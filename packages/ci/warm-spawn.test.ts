@@ -197,6 +197,25 @@ test('a program that needs a process of its own gets one before anything of it h
   }
 });
 
+test('what this pool itself needs of Node does not show', () => {
+  stays(put('flags.ts', `import vm from 'node:vm'; console.log(Object.keys(vm).join(), process.execArgv, process.env['NODE_OPTIONS']);`));
+  assert.match(same(put('module.ts', `import { SourceTextModule } from 'node:vm'; console.log(typeof SourceTextModule);`)).how, /^needs its own/);
+  const file = put('strip.ts', `import { stripTypeScriptTypes as strip } from 'node:module'; console.log(strip('let a: 1'), strip('let b: 2'));`);
+  const real = spawnSync(process.execPath, [file], { cwd: home, env, encoding: 'utf8' });
+  assert.ok(pool.ready(60_000));
+  const warm = pool.run(file, [], { cwd: home, env }), own = (text: string): string => text.replace(/node:\d+/, 'node:1');
+  assert.deepEqual([warm.how, String(warm.stdout), own(String(warm.stderr))], ['warm', real.stdout, own(real.stderr)]);
+  assert.match(real.stderr, /ExperimentalWarning/);
+});
+
+test('the same file with another ?query is another module', () => {
+  put('kind.ts', `import { name } from './name.ts'; export const at = import.meta.url.split('/').at(-1), own = {}; export { name };`);
+  put('name.ts', `export const name = {};`);
+  stays(put('query.ts', `import * as a from './kind.ts'; import * as b from './kind.ts?b';
+    const c = await import('./kind.ts?' + 'c'), again = await import('./kind.ts?b');
+    console.log(a.at, b.at, c.at, a.own === b.own, b.own === c.own, again.own === b.own, a.name === c.name);`));
+});
+
 test('import() of a package, a missing file or a file with a slip: all modules stay one of a kind, and the words are the same', () => {
   put('node_modules/box/package.json', '{"name":"box","main":"main.js"}');
   put('node_modules/box/main.js', `let n = 0; exports.next = () => ++n;`);

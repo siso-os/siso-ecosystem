@@ -171,6 +171,15 @@ async function measure(rounds: number, size: number, scratch: string): Promise<M
   return { rows, each, boot, fresh, cpu: pooled(), processes };
 }
 
+/** By how long the real process takes, in which the pool has no part: the quick ones are mostly the start of Node, the slow ones their own work. */
+const BANDS = [[0, 50], [50, 100], [100, Infinity]] as const;
+const gainOf = (row: Row): number => middle(row.cold) / middle(row.warm);
+function band(rows: readonly Row[], [from, to]: readonly [number, number]): Readonly<Record<string, unknown>> {
+  const here = rows.filter(({ cold }) => middle(cold) >= from && middle(cold) < to);
+  const wall = round(sum(here.flatMap(({ cold }) => cold)) / sum(here.flatMap(({ warm }) => warm)));
+  return { node: `${String(from)} to ${String(to)} ms`, commands: here.length, wall, fiveTimes: here.filter((row) => gainOf(row) >= 5).length };
+}
+
 interface Report {
   readonly different: number; readonly edits: number; readonly fresh: number; readonly gain: Side; readonly rows: readonly Record<string, unknown>[];
 }
@@ -188,9 +197,10 @@ function report({ rows, each, boot, fresh, cpu, processes }: Measured): Report &
     firstRoundWithBoot: { wall: round(first.cold.wall / (first.warm.wall + boot.wall)), cpu: round(first.cold.cpu / (first.warm.cpu + boot.cpu)) },
     laterRounds: { wall: gain('wall'), cpu: gain('cpu') },
     perCall: { coldWall: round(cold.wall / pairs), warmWall: round(warm.wall / pairs), coldCpu: round(cold.cpu / pairs), warmCpu: round(warm.cpu / pairs) },
+    bands: BANDS.map((limits) => band(rows, limits)),
     processes, boot: { wall: round(boot.wall), cpu: round(boot.cpu) },
     rows: rows.map((row) => ({
-      command: row.command, cold: round(middle(row.cold), 1), warm: round(middle(row.warm), 1), gain: round(middle(row.cold) / middle(row.warm), 1),
+      command: row.command, cold: round(middle(row.cold), 1), warm: round(middle(row.warm), 1), gain: round(gainOf(row), 1),
       different: row.different, notes: [...[...row.how].filter((how) => how !== 'warm'), ...row.ended].join('; '),
     })),
   };

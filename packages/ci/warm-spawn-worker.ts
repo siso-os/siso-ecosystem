@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // One warm Node process of warm-spawn.ts. It runs `node <file.ts> <args>` again and again, each time as if in a new process:
-//   modules      every call makes new instances of every module, so no state is left from the last call. Every source is read again and compared byte
-//                for byte: only its stripped text and its compiled code are kept, and only for the very same bytes. A date is never believed.
+//   modules      every call makes new instances of every module, so no state is left from the last call. Every source is read again and compared in
+//                full: only its stripped text and its compiled code are kept, and only for the very same text. A date is never believed.
 //   the process  cwd, environment, arguments, exit code and the files behind 0, 1 and 2 are set for each call, so programs it starts get them too.
 //   the end      a call is over when Node says that nothing is left to do, or at process.exit().
 //   anything odd what a next call could notice (a changed built-in or global, a listener, a timer without a claim on the process, a pid that was read)
@@ -14,39 +14,48 @@
 // Start: node --experimental-vm-modules --experimental-import-meta-resolve warm-spawn-worker.ts <folder with the pipes `jobs` and `said`>
 import asyncHooks from 'node:async_hooks';
 import { ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { closeSync, constants, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
-import loader, { isBuiltin, stripTypeScriptTypes, syncBuiltinESMExports } from 'node:module';
+import { closeSync, constants, existsSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import loader, { isBuiltin, syncBuiltinESMExports } from 'node:module';
 import { Server, Socket } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
-import v8 from 'node:v8';
-import { SourceTextModule, SyntheticModule, type Module } from 'node:vm';
+import v8, { deserialize, serialize } from 'node:v8';
+import vm, { type Module, type SourceTextModule as TextModule } from 'node:vm';
 import { Worker } from 'node:worker_threads';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { isWarmJob, type WarmJob } from './warm-spawn.ts';
 
 /** In Node since 24.8 and 22.21, not yet in its types. */
-type Program = SourceTextModule & { linkRequests(modules: readonly Module[]): void; instantiate(): void; createCachedData(): Buffer };
-const isProgram = (x: SourceTextModule): x is Program => ['linkRequests', 'instantiate', 'createCachedData'].every((name) => name in x);
-interface Kept { readonly bytes: Buffer; readonly source: string; readonly code: Buffer }
+type Program = TextModule & { linkRequests(modules: readonly Module[]): void; instantiate(): void; createCachedData(): Buffer };
+const isProgram = (x: TextModule): x is Program => ['linkRequests', 'instantiate', 'createCachedData'].every((name) => name in x);
+/** One import of a file: a file by its path, or something only Node can load. The same file with another `?query` is another module. */
+interface Want { readonly to: string; readonly path: string | null; readonly query: string; readonly json: boolean }
+/** What a file with exactly this text is, for good: its code, and where its imports point. */
+interface Kept {
+  readonly text: string; readonly source: string; readonly id: string; readonly code: Buffer; readonly wants: readonly Want[];
+}
 interface Call {
   readonly main: string;
   readonly modules: Map<string, Module>;
+  /** The same by the name that was asked for: where a name leads is looked up once in a call. */
+  readonly names: Map<string, Module>;
   /** Folders whose .ts files are modules. */
   readonly types: Map<string, boolean>;
   readonly started: Map<Module, Promise<void>>;
   /** What Node itself has loaded for it, by who asked for what. */
   readonly outside: Map<string, Module>;
 }
-const newCall = (main: string): Call => ({ main, modules: new Map(), types: new Map(), started: new Map(), outside: new Map() });
+const newCall = (main: string): Call => ({ main, modules: new Map(), names: new Map(), types: new Map(), started: new Map(), outside: new Map() });
 type Exports = ReadonlyMap<string, unknown>;
 
 const [folder = ''] = process.argv.slice(2), { pid } = process, nodeModule = process.getBuiltinModule.bind(process);
 const MAX_CALLS = 500, MAX_BYTES = 1_500_000_000;
 const EXIT = new Error('process.exit() was called');
+const { SourceTextModule, SyntheticModule } = vm, { stripTypeScriptTypes } = loader;
 /** This program needs a process of its own, and nothing of it has run yet. */
 class Cold extends Error {}
 /** It imports what only Node itself can load, such as a package: that stays in a process for good. */
@@ -63,6 +72,9 @@ class Outside extends Cold {
 // ---- What is kept between calls: text and code of the same bytes, and Node's own modules.
 const kept = new Map<string, Kept>();
 const builtins = new Map<string, { readonly module: Module; readonly real: Exports; readonly set: (values: Exports) => void }>();
+/** Whoever does this at the top changes what is loaded after it. */
+const HOOKS = /^(?:\w+\.)?(?:registerHooks|register|syncBuiltinESMExports)\(/m;
+const FILE = /^(?:\.{0,2}\/|file:)/;
 const OWN_PROCESS = new Set(['node:test', 'node:test/reporters', 'node:inspector', 'node:inspector/promises', 'node:repl', 'node:cluster']);
 
 function builtin(specifier: string): Module {
@@ -81,96 +93,139 @@ function builtin(specifier: string): Module {
   return module;
 }
 
+/** What one process of the pool knows about a file the others need not find out: a new one is then as quick as the one it follows. */
+const placeOf = (path: string): string => join(dirname(folder), 'kept', createHash('sha256').update(path).digest('hex'));
+const isKept = (x: unknown): x is Kept => isRecord(x) && [x['text'], x['source'], x['id']].every((part) => typeof part === 'string')
+  && Buffer.isBuffer(x['code']) && Array.isArray(x['wants']);
+function keptByAnother(path: string, text: string): Kept | null {
+  const place = placeOf(path);
+  if (!existsSync(place)) return null;
+  const found: unknown = deserialize(readFileSync(place));
+  return isKept(found) && found.text === text ? found : null;
+}
+function share(path: string, what: Kept): void {
+  const place = placeOf(path), draft = `${place}.${String(pid)}`;
+  writeFileSync(draft, serialize(what));
+  renameSync(draft, place);
+}
+
+/** That this file uses young parts of Node is not the program's business. */
+function quietly<T>(work: () => T): T {
+  const before = Object.getOwnPropertyDescriptor(process, 'emitWarning') ?? {};
+  process.emitWarning = () => undefined;
+  try {
+    return work();
+  } finally {
+    Object.defineProperty(process, 'emitWarning', before);
+  }
+}
+
 // ---- The modules of one call.
 /** Node reads a .ts or .js file as a module only where the nearest package.json says so. */
 function isModule(folderOf: string, types: Map<string, boolean>): boolean {
   const known = types.get(folderOf);
   if (known !== undefined) return known;
-  let found = dirname(folderOf) !== folderOf && isModule(dirname(folderOf), types);
-  try {
-    const manifest = parseJson(readFileSync(join(folderOf, 'package.json'), 'utf8'));
+  const file = join(folderOf, 'package.json');
+  let found = false;
+  if (existsSync(file)) {
+    const manifest = parseJson(readFileSync(file, 'utf8'));
     found = isRecord(manifest) && manifest['type'] === 'module';
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error)) throw new Cold('a package.json that cannot be read');
-  }
+  } else if (dirname(folderOf) !== folderOf) found = isModule(dirname(folderOf), types);
   types.set(folderOf, found);
   return found;
 }
-function readSource(path: string): Kept | { readonly bytes: Buffer; readonly source: string; readonly code: undefined } {
-  const bytes = readFileSync(path), before = kept.get(path);
-  if (before?.bytes.equals(bytes) === true) return before;
-  const text = bytes.toString('utf8');
-  if (/^(?:\w+\.)?(?:registerHooks|register|syncBuiltinESMExports)\(/m.test(text)) throw new Cold('it changes how Node loads modules');
-  return { bytes, source: path.endsWith('ts') ? stripTypeScriptTypes(text) : text, code: undefined };
+/** For import.meta.resolve(). Where a package is Node looks up once and never again. */
+function resolveFor(to: string, from: string): string {
+  if (!isBuiltin(to) && !FILE.test(to)) last('import.meta.resolve()');
+  return import.meta.resolve(to, from);
+}
+/** Where an import of this file points. The file system is not asked: that is for every call to do. */
+function pointer(to: string, from: string, json: boolean): Want {
+  if (isBuiltin(to) || !FILE.test(to)) return { to, json, path: null, query: '' };
+  const url = new URL(to, from);
+  return { to, json, path: fileURLToPath(url), query: `${url.search}${url.hash}` };
 }
 /** This file and all it imports, new for this call and linked. Throws `Cold` or the reader's own error while nothing has run yet. */
 function load(asked: string, by: string, isJson: boolean, call: Call): Module {
-  const fresh: Program[] = [];
-  const open = (name: string, json: boolean): Module => {
-    const path = realpathSync.native(name), id = pathToFileURL(path).href, known = call.modules.get(id);
-    if (known !== undefined) return known;
-    if (json) {
-      const value = parseJson(readFileSync(path, 'utf8'));
-      const data = new SyntheticModule(['default'], () => { data.setExport('default', value); }, { identifier: id });
-      call.modules.set(id, data);
-      return data;
-    }
-    const kind = extname(path);
+  const fresh: { readonly module: Program; readonly kept: Kept }[] = [];
+  const program = (path: string, query: string): Module => {
+    const kind = extname(path), text = readFileSync(path, 'utf8'), before = query === '' ? kept.get(path) : undefined;
+    const id = before?.id ?? `${pathToFileURL(path).href}${query}`;
     const asModule = kind === '.mts' || kind === '.mjs' || ((kind === '.ts' || kind === '.js') && isModule(dirname(path), call.types));
     if (!asModule) return outside(id, id, `${path} is not a module`);
-    const { bytes, source, code } = readSource(path);
-    const made = new SourceTextModule(source, {
-      identifier: id, ...(code === undefined ? {} : { cachedData: code }),
+    const same = before?.text === text ? before : query === '' ? keptByAnother(path, text) : null;
+    if (same === null && HOOKS.test(text)) throw new Cold('it changes how Node loads modules');
+    const source = same?.source ?? (path.endsWith('ts') ? quietly(() => stripTypeScriptTypes(text)) : text);
+    const module = new SourceTextModule(source, {
+      identifier: id, ...(same === null ? {} : { cachedData: same.code }),
       initializeImportMeta: (meta) => {
-        Object.assign(meta, { dirname: dirname(path), filename: path, main: id === call.main, resolve: (to: string) => import.meta.resolve(to, id), url: id });
+        Object.assign(meta, { dirname: dirname(path), filename: path, main: id === call.main, resolve: (to: string) => resolveFor(to, id), url: id });
       },
       importModuleDynamically: (to: string, _from: unknown, how: Readonly<Record<string, unknown>>) => importLater(to, id, how['type'] === 'json', call),
     });
-    if (!isProgram(made)) throw new Cold('this Node is too old for it');
-    if (code === undefined) kept.set(path, { bytes, source, code: made.createCachedData() });
-    call.modules.set(id, made);
-    fresh.push(made);
-    return made;
+    if (!isProgram(module)) throw new Cold('this Node is too old for it');
+    const now = same ?? {
+      text, source, id, code: module.createCachedData(), wants: module.moduleRequests.map((r) => pointer(r.specifier, id, r.attributes['type'] === 'json')),
+    };
+    if (same === null && query === '') share(path, now);
+    if (query === '') kept.set(path, now);
+    fresh.push({ module, kept: now });
+    return module;
+  };
+  const data = (path: string): Module => {
+    const value = parseJson(readFileSync(path, 'utf8'));
+    const module = new SyntheticModule(['default'], () => { module.setExport('default', value); }, { identifier: pathToFileURL(path).href });
+    return module;
+  };
+  const open = (name: string, query: string, json: boolean): Module => {
+    const rest = json ? `${query} as data` : query, full = `${name}${rest}`, known = call.names.get(full);
+    if (known !== undefined) return known;
+    const path = realpathSync.native(name), key = `${path}${rest}`, module = call.modules.get(key) ?? (json ? data(path) : program(path, query));
+    call.modules.set(key, module);
+    call.names.set(full, module);
+    return module;
   };
   const outside = (to: string, from: string, why: string): Module => {
     const known = call.outside.get(`${to} ${from}`);
     if (known === undefined) throw new Outside(to, from, why);
     return known;
   };
-  const wanted = (to: string, from: string, json: boolean): Module => {
-    if (isBuiltin(to)) return OWN_PROCESS.has(to) ? outside(to, from, to) : builtin(to);
-    if (!/^(?:\.{0,2}\/|file:)/.test(to)) return outside(to, from, `${to} is a package`);
-    return open(fileURLToPath(new URL(to, from)), json);
+  const wanted = ({ to, path, query, json }: Want, from: string): Module => {
+    if (path !== null) return open(path, query, json);
+    return !isBuiltin(to) || OWN_PROCESS.has(to) ? outside(to, from, isBuiltin(to) ? to : `${to} is a package`) : builtin(to);
   };
   try {
-    const root = wanted(asked, by, isJson);
-    for (const module of fresh) { // grows while it is read
-      module.linkRequests(module.moduleRequests.map((r) => wanted(r.specifier, module.identifier, r.attributes['type'] === 'json')));
-    }
-    if (fresh[0] === root) fresh[0].instantiate(); // or else it was here before, and linked
+    const root = wanted(pointer(asked, by, isJson), by);
+    for (const { module, kept: { wants, id } } of fresh) module.linkRequests(wants.map((want) => wanted(want, id))); // `fresh` grows while it is read
+    if (fresh[0]?.module === root) fresh[0].module.instantiate(); // or else it was here before, and linked
     return root;
-  } catch (error) {
-    for (const { identifier } of fresh) call.modules.delete(identifier); // half linked: of no use to a later import()
+  } catch (error) { // half linked modules are of no use to a later import()
+    const half = new Set<Module>(fresh.map(({ module }) => module));
+    for (const map of [call.modules, call.names]) for (const [name, module] of map) if (half.has(module)) map.delete(name);
     throw error;
   }
 }
+/** Node loads just this one, and all else stays as it is. */
+async function loadOutside({ to, from }: Outside, call: Call): Promise<void> {
+  last(`import(${to})`);
+  const url = import.meta.resolve(to, from), space: unknown = await import(url);
+  const all = new Map(Object.entries(isRecord(space) ? space : {}));
+  const module = new SyntheticModule([...all.keys()], () => { for (const [name, value] of all) module.setExport(name, value); }, { identifier: url });
+  call.outside.set(`${to} ${from}`, module);
+}
 /** `import()`: the program runs already, so there is no way back to a real process. */
 async function importLater(to: string, from: string, json: boolean, call: Call): Promise<Module> {
-  let module: Module;
-  try {
-    module = load(to, from, json, call);
-  } catch (error) {
-    if (error instanceof Outside) { // Node loads just that one, and all else stays as it is. Then again.
-      const { to: name, from: by } = error, url = import.meta.resolve(name, by), space: unknown = await import(url);
-      last(`import(${name})`);
-      if (typeof space !== 'object' || space === null) throw error;
-      const all = new Map(Object.entries(space));
-      const wrapped = new SyntheticModule([...all.keys()], () => { for (const [key, value] of all) wrapped.setExport(key, value); }, { identifier: url });
-      call.outside.set(`${name} ${by}`, wrapped);
-      return await importLater(to, from, json, call);
+  let module: Module | null = null;
+  while (module === null) {
+    try {
+      module = load(to, from, json, call);
+    } catch (error) {
+      if (error instanceof Outside) await loadOutside(error, call); // one more of them every time
+      else {
+        if (!(error instanceof Cold)) await fail(to, from);
+        return refuse(`import(${to})`);
+      }
     }
-    if (!(error instanceof Cold)) await fail(to, from);
-    return refuse(`import(${to})`);
   }
   if (module.status !== 'evaluating' || call.started.has(module)) await run(module, call);
   return module;
@@ -365,10 +420,13 @@ notice(loader, 'createRequire', last);
 for (const name of ['registerHooks', 'register'] as const) notice(loader, name, refuse);
 for (const kind of [Socket, Server, ChildProcess, Worker]) notice(kind.prototype as { unref(): unknown }, 'unref', last);
 notice(Object.getPrototypeOf(timer) as { unref(): unknown }, 'unref', last);
-const warn = process.emitWarning.bind(process);
-process.emitWarning = () => undefined; // that this uses young parts of Node is not the caller's business
-load(import.meta.resolve('./warm-spawn.ts'), import.meta.url, false, newCall('')); // the first of its kind is slow
-process.emitWarning = warn;
+// Node warns only once, and this file has used it: said here for the program, which would hear it in a new process.
+notice(loader, 'stripTypeScriptTypes', (name) => {
+  if (odd !== name) process.emitWarning(`${name} is an experimental feature and might change at any time`, 'ExperimentalWarning');
+  last(name);
+});
+for (const name of ['Module', 'SourceTextModule', 'SyntheticModule']) Reflect.deleteProperty(vm, name); // there only by the flag that this was started with
+quietly(() => load(import.meta.resolve('./warm-spawn.ts'), import.meta.url, false, newCall(''))); // the first of its kind is slow
 process.execArgv = [];
 for (const fd of [1, 2] as const) aim(fd, '/dev/null'); // so that Node takes both for files, which they will be
 const outputs = [process.stdout, process.stderr];

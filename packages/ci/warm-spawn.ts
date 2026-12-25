@@ -6,6 +6,7 @@
 //   <n>.idle | <n>.busy   free or taken. Taking it is a rename, so only one caller can.
 //   <n>/jobs, <n>/said    pipes: a bell for a new job, and the answer
 //   <n>/pid, job.json, in, out, err
+//   kept/                 stripped text and compiled code of the files that ran, each beside its full text
 // Never a wait for a free one, never a guess: nobody free, another start-up environment or a program that needs a process of its own means a real one.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -163,6 +164,7 @@ export class WarmPool {
     const read = startUp(this.#env);
     if (read === null) throw new Error('warm-spawn: with NODE_OPTIONS or NODE_V8_COVERAGE every program needs a process of its own');
     writeFileSync(join(this.folder, 'start-up'), read);
+    mkdirSync(join(this.folder, 'kept'));
     for (let i = 0; i < size; i++) this.#start();
   }
   #start(): void {
