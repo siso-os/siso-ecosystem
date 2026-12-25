@@ -1,5 +1,5 @@
 // Draws a component, presses what can be pressed, and writes down everything that can be seen. Two programs are the same if they leave the same story.
-import { Script } from 'node:vm';
+import { compileFunction, Script } from 'node:vm';
 import { call, load } from './contenders.ts';
 import { say, stub } from './stubs.ts';
 
@@ -64,8 +64,12 @@ export class World {
       construct: (target, given: unknown[]) => Object(Reflect.construct(target, given.length === 0 ? [NOON] : given)),
       get: (target, key): unknown => (key === 'now' ? () => NOON : Reflect.get(target, key)),
     });
-    const run = new Function('require', 'module', 'exports', 'console', 'Math', 'Date', 'setTimeout', 'setInterval', 'requestAnimationFrame', 'fetch', String(js));
-    run((name: string) => (own.has(name) ? load(name) : others(name)), module, module.exports, console, still, Now, never, never, never, () => new Promise(never));
+    const given = {
+      require: (name: string) => (own.has(name) ? load(name) : others(name)), module, exports: module.exports, console, Math: still, Date: Now,
+      setTimeout: never, setInterval: never, requestAnimationFrame: never, fetch: () => new Promise(never),
+    };
+    const run: unknown = compileFunction(String(js), Object.keys(given));
+    if (isFn(run)) run(...Object.values(given));
     return module.exports;
   }
 
@@ -155,8 +159,9 @@ interface Root { render(node: unknown): void; unmount(): void }
 const isRoot = (value: unknown): value is Root => isObject(value) && isFn(value['render']) && isFn(value['unmount']);
 const isDocument = (value: unknown): value is { readonly body: { append(node: unknown): void }; createElement(tag: string): Page } =>
   isObject(value) && 'body' in value && 'createElement' in value;
+const isElement = (value: unknown): boolean => isObject(value) && '$$typeof' in value;
 const isDrawable = (value: unknown): boolean =>
-  value === null || (isObject(value) && '$$typeof' in value) || (Array.isArray(value) && value.length > 0 && value.every((item: unknown) => isObject(item) && '$$typeof' in item));
+  value === null || isElement(value) || (Array.isArray(value) && value.length > 0 && value.every(isElement));
 
 /** `useId` counts across the whole page, so its numbers depend on what was drawn before. */
 function tidy(html: string): string {

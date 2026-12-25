@@ -87,7 +87,8 @@ class Flattener {
       if (test === null) return;
       const at = this.unit({ name: '', init: null, node, guard, region }, test);
       const other = kid(node, 'alternate');
-      const whole: Unit = { ...at, taken: this.block(blockOf(kid(node, 'consequent')), guard), otherwise: other === null ? null : this.block(blockOf(other), guard) };
+      const taken = this.block(blockOf(kid(node, 'consequent')), guard);
+      const whole: Unit = { ...at, taken, otherwise: other === null ? null : this.block(blockOf(other), guard) };
       this.all[at.index] = whole;
       steps.push(whole);
     };

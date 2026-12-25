@@ -139,7 +139,8 @@ class Brief {
     }
     for (const key of TYPES) {
       const type = kid(node, key);
-      if (type !== null) this.cut(node.type === 'Identifier' && node['optional'] === true ? startOf(node) + text(node, 'name').length : startOf(type), endOf(type), '');
+      const asked = node.type === 'Identifier' && node['optional'] === true;
+      if (type !== null) this.cut(asked ? startOf(node) + text(node, 'name').length : startOf(type), endOf(type), '');
     }
   }
 
@@ -158,7 +159,9 @@ class Brief {
         return;
       }
       case 'Literal':
-        if (typeof node['bigint'] === 'string' || (typeof node['regex'] === 'object' && node['regex'] !== null)) this.cut(startOf(node), endOf(node), this.stand('re', node));
+        if (typeof node['bigint'] === 'string' || (typeof node['regex'] === 'object' && node['regex'] !== null)) {
+          this.cut(startOf(node), endOf(node), this.stand('re', node));
+        }
         return;
       case 'VariableDeclarator': for (const name of boundNames(kid(node, 'id'))) this.bound.add(name); break;
       case 'TemplateLiteral': case 'TaggedTemplateExpression': this.template(node); break;

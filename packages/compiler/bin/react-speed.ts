@@ -7,19 +7,20 @@ import { basename, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { compileReactFast, type Compiler } from '../brc-guard.ts';
-import { loadBrc } from '../brc-wasm.ts';
+import { loadBrc, startBrc } from '../brc-wasm.ts';
 import { babel, filesIn, oxc, parser, read } from '../bench/contenders.ts';
-import { quantile } from '../quantile.core.ts';
+import { quantile, row } from '../quantile.core.ts';
 
 const { values: args, positionals: dirs } = parseArgs({
   allowPositionals: true,
-  options: { wasm: { type: 'string' }, native: { type: 'string' }, rounds: { type: 'string', default: '10' }, out: { type: 'string' } },
+  options: { wasm: { type: 'string' }, 'own-build': { type: 'boolean', default: false }, native: { type: 'string' },
+    rounds: { type: 'string', default: '10' }, out: { type: 'string' } },
 });
 if (args.wasm === undefined || dirs.length === 0) throw new Error('--wasm <brc.wasm> and at least one directory are needed');
 
 const rounds = Number(args.rounds);
 const parse = parser();
-const brc = loadBrc(readFileSync(args.wasm));
+const brc = (args['own-build'] ? startBrc : loadBrc)(readFileSync(args.wasm));
 const [react, port] = [babel(), oxc()];
 const guarded = (fallbacks: readonly Compiler[]) => (file: string, source: string): string => compileReactFast(file, source, { brc, parse, fallbacks }).code;
 const lanes: readonly (Compiler & { readonly note: string })[] = [
@@ -74,15 +75,18 @@ for (const dir of dirs) {
     }
   }
   const worked = files.length - nothing;
-  console.log(`\n== ${title}: ${files.length} files, ${nothing} with nothing to memoize, brc's answer proven for ${byBrc.size} of the other ${worked} (${(100 * byBrc.size / Math.max(1, worked)).toFixed(1)}%), n=${rounds}`);
+  const share = `${byBrc.size} of the other ${worked} (${(100 * byBrc.size / Math.max(1, worked)).toFixed(1)}%)`;
+  console.log(`\n== ${title}: ${files.length} files, ${nothing} with nothing to memoize, brc's answer proven for ${share}, n=${rounds}`);
   const base = took.get('babel');
   const slow = base === undefined ? 0 : quantile(base.wall, 0.5);
   const slowHits = base === undefined ? 0 : quantile(base.hits, 0.5);
-  console.log('| lane | p50 ms | p95 ms | CPU p50 ms | ms per file | against babel | against babel, files brc answered | no answer |\n|---|---|---|---|---|---|---|---|');
+  console.log(row('lane', 'p50 ms', 'p95 ms', 'CPU p50 ms', 'ms per file', 'against babel', 'against babel, files brc answered', 'no answer'));
+  console.log(row(...Array.from({ length: 8 }, () => '---')));
   const rows = lanes.map(({ name, note }) => {
     const kept = took.get(name) ?? { wall: [], cpu: [], hits: [], failed: 0 };
     const [p50, p95, cpu, hits] = [quantile(kept.wall, 0.5), quantile(kept.wall, 0.95), quantile(kept.cpu, 0.5), quantile(kept.hits, 0.5)];
-    console.log(`| ${name} | ${p50.toFixed(1)} | ${p95.toFixed(1)} | ${cpu.toFixed(1)} | ${(p50 / files.length).toFixed(3)} | ${(slow / p50).toFixed(1)}x | ${(slowHits / hits).toFixed(1)}x | ${kept.failed} |`);
+    const times = [`${(slow / p50).toFixed(1)}x`, `${(slowHits / hits).toFixed(1)}x`];
+    console.log(row(name, p50.toFixed(1), p95.toFixed(1), cpu.toFixed(1), (p50 / files.length).toFixed(3), ...times, kept.failed));
     return { name, note, p50, p95, cpu, hits, failed: kept.failed };
   });
   if (args.native !== undefined) {

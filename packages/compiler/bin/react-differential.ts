@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { boundNames, kid, kids, nameOf, present, type Ast } from '../ast.core.ts';
 import { compileReactFast, type Compiler } from '../brc-guard.ts';
-import { loadBrc } from '../brc-wasm.ts';
+import { loadBrc, startBrc } from '../brc-wasm.ts';
 import { componentsOf } from '../components.core.ts';
 import { babel, filesIn, forgetReact, oxc, parser, read } from '../bench/contenders.ts';
 import { stub } from '../bench/stubs.ts';
@@ -19,14 +19,15 @@ import { Hung, World, type Entry, type Import, type Story } from '../bench/world
 
 const { values: args } = parseArgs({
   options: {
-    wasm: { type: 'string' }, native: { type: 'string' }, react: { type: 'string' }, real: { type: 'string', multiple: true }, out: { type: 'string' },
-    show: { type: 'string', default: '6' }, record: { type: 'boolean', default: false },
+    wasm: { type: 'string' }, 'own-build': { type: 'boolean', default: false }, native: { type: 'string' },
+    react: { type: 'string' }, real: { type: 'string', multiple: true },
+    out: { type: 'string' }, show: { type: 'string', default: '6' }, record: { type: 'boolean', default: false },
   },
 });
 if (args.wasm === undefined) throw new Error('--wasm <brc.wasm> is needed');
 
 const parse = parser();
-const brc = loadBrc(readFileSync(args.wasm));
+const brc = (args['own-build'] ? startBrc : loadBrc)(readFileSync(args.wasm));
 const [react, port] = [babel(), oxc()];
 const heard = new Map<string, string>();
 const tools = {
@@ -90,7 +91,7 @@ function parting(a: readonly Story[], b: readonly Story[]): string {
     const line = story.lines.findIndex((said, n) => said !== other[n]);
     if (line >= 0) {
       const [x, y] = [story.lines[line] ?? '', other[line] ?? '(nothing)'];
-      const from = Math.max(0, [...x].findIndex((char, n) => char !== y[n]) - 40);
+      const from = Math.max(0, Array.from({ length: x.length }, (_, n) => n).findIndex((n) => x[n] !== y[n]) - 40);
       return `source: ${x.slice(from, from + 130)}\n        output: ${y.slice(from, from + 130)}`;
     }
   }
@@ -172,12 +173,15 @@ const fromEntrypoint: Plan = (exports) => {
   return [{ fn: entry['fn'], renders, clicks: list(entry['clicks']).map(String) }];
 };
 
+const FLAG = new RegExp('^(?:is|has|show|can|hide|with)[A-Z]|^default(?:Open|Checked)$'
+  + '|^(?:disabled|open|active|checked|loading|selected|collapsible|asChild|invert|inset|required)$');
+const MANY = /(?:data|list|children|[^s]s)$/;
 /** A value that suits a prop with this name, in one of two versions. */
 function valueFor(name: string, version: 1 | 2): unknown {
   if (/^on[A-Z]/.test(name)) return version === 1 ? pressedOne : pressedTwo;
-  if (/^(?:is|has|show|can|hide|with)[A-Z]|^(?:disabled|open|active|checked|loading|selected|collapsible|asChild|invert|inset|required)$|^default(?:Open|Checked)$/.test(name)) return version === 2;
+  if (FLAG.test(name)) return version === 2;
   if (/(?:count|size|index|value|min|max|step|width|height|progress|total|offset|gap|radius|level|duration|page)$/i.test(name)) return 3 * version;
-  if (/(?:items|data|rows|options|list|entries|columns|links|files|children|tags|users|messages|[^s]s)$/.test(name) && name !== 'children' && !/class/i.test(name)) return stub(`${name}${version}`);
+  if (MANY.test(name) && name !== 'children' && !/class/i.test(name)) return stub(`${name}${version}`);
   if (name === 'ref') return undefined;
   return `${name}${version}`;
 }
@@ -298,14 +302,18 @@ if (args.react !== undefined) {
       return runtime;
     };
   };
-  wrong += await section("React's own fixtures", files.map((file) => ({ file, source: read(file), others, plan: fromEntrypoint })), lanesFor(dir, files), false);
+  const cases = files.map((file) => ({ file, source: read(file), others, plan: fromEntrypoint }));
+  wrong += await section("React's own fixtures", cases, lanesFor(dir, files), false);
 }
 
 for (const dir of args.real ?? []) {
   const files = filesIn(dir, /\.tsx$/).filter((file) => read(file).length < 200_000);
-  wrong += await section(`real code: ${relative(process.cwd(), dir)}`, files.map((file) => ({ file, source: read(file), others: strangers, plan: fromExports })), lanesFor(dir, files), false);
+  const cases = files.map((file) => ({ file, source: read(file), others: strangers, plan: fromExports }));
+  wrong += await section(`real code: ${relative(process.cwd(), dir)}`, cases, lanesFor(dir, files), false);
 }
 
 if (args.out !== undefined) writeFileSync(args.out, `${JSON.stringify(report, null, 1)}\n`);
-console.log(wrong === 0 ? '\nPASS: every answer the guard took from brc told the same story as the source.' : `\nFAIL: ${wrong} answers from brc got past the guard and told another story.`);
+console.log(wrong === 0
+  ? '\nPASS: every answer the guard took from brc told the same story as the source.'
+  : `\nFAIL: ${wrong} answers from brc got past the guard and told another story.`);
 process.exit(wrong === 0 ? 0 : 1);

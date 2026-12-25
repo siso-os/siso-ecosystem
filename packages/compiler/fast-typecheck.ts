@@ -56,7 +56,8 @@ export async function slowChecker(from: string): Promise<Checker> {
 }
 
 /** Switches that change how a port checks are left behind: what was measured is what runs. */
-const cleanEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:TSRS_|GOPORT_|GOMAXPROCS$|GODEBUG$)/.test(name)));
+const cleanEnv = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:TSRS_|GOPORT_|GOMAXPROCS$|GODEBUG$)/.test(name)));
 
 function run({ exe, args }: Checker, more: readonly string[], cwd: string, timeout: number): Promise<Ran> {
   return new Promise((done) => {

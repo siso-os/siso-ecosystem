@@ -5,7 +5,11 @@ import { EDITS, plant } from './planted.core.ts';
 import { quantile } from './quantile.core.ts';
 
 test('a case is taken apart the way TypeScript writes them', () => {
-  const found = caseOf('one.ts', '// What it is.\n// @Strict: true\n// @target: es2022, esnext\n// @lib: es2022,dom\n// @expect: TS1, TS2\n// @filename: /src/../a.ts\r\nlet a;\r\n// @filename: ../out.ts\nlet b;\n// @filename: node_modules/x/index.d.ts\nexport {};\n// @filename: b.js\n');
+  const found = caseOf('one.ts', [
+    '// What it is.', '// @Strict: true', '// @target: es2022, esnext', '// @lib: es2022,dom', '// @expect: TS1, TS2',
+    '// @filename: /src/../a.ts\r', 'let a;\r',
+    '// @filename: ../out.ts', 'let b;', '// @filename: node_modules/x/index.d.ts', 'export {};', '// @filename: b.js', '',
+  ].join('\n'));
   assert.deepEqual([...found.options], [['strict', 'true'], ['target', 'es2022'], ['lib', 'es2022,dom']]);
   assert.deepEqual(found.files.map(({ path }) => path), ['a.ts', 'node_modules/x/index.d.ts', 'b.js']);
   assert.equal(found.files[0]?.text, 'let a;');
@@ -32,7 +36,8 @@ test('an answer is held against the referee, and a false green is told apart fro
   assert.equal(agree(red, { code: 101, text: 'panicked' }), 'stopped');
   assert.equal(agree(fine, { code: null, text: '' }), 'stopped');
   assert.deepEqual(codesIn(`${red.text}${red.text}`), ['TS1', 'TS2']);
-  assert.deepEqual(refusedOptions("error TS5023: Unknown compiler option '--fooBar'.\nerror TS5108: Option 'target=ES5' has been removed.\na.ts(1,1): error TS2: 'c'\n"), ['foobar', 'target']);
+  const said = "error TS5023: Unknown compiler option '--fooBar'.\nerror TS5108: Option 'target=ES5' has been removed.\na.ts(1,1): error TS2: 'c'\n";
+  assert.deepEqual(refusedOptions(said), ['foobar', 'target']);
 });
 
 test('the same files give the same planted mistakes, of every kind that fits', () => {

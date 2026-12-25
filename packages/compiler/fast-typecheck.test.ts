@@ -36,7 +36,7 @@ const sees = `echo "${NOTICED}"; exit 2`;
 const real = pretend('real', sees, 'echo "asked: $*"; exit 1');
 
 test('the measured checker is the one installed here, and it says what the compiler behind it says', async () => {
-  assert.ok(typeof fast !== 'string', String(fast));
+  assert.ok(typeof fast !== 'string', 'the measured checker is not installed');
   await assert.rejects(fastTypecheck({ cwd: good }), /^Error: no TypeScript 7 here/);
   for (const [cwd, code, output] of [[good, 0, ''], [bad, 2, ERROR]] as const) {
     assert.deepEqual(await fastTypecheck({ cwd, fast, slow: real }), { code, output, by: fast.name, why: null });

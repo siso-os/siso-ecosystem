@@ -33,7 +33,8 @@ export function ask(checker: Checker, args: readonly string[], cwd: string): Pro
     child.stderr.on('data', (data: Buffer) => { out.push(data); });
     child.on('error', fail);
     child.on('close', (code) => {
-      const text = Buffer.concat(out).toString();
+      // Each package brings its own copy of lib.*.d.ts, so the same error in one of them has another path in front.
+      const text = Buffer.concat(out).toString().replace(/[^\s'"(]*node_modules\/@(?:typescript|tsc-rs|tsrs)\/[^\s'"(]*\/(lib\.[\w.]*d\.ts)/g, '<lib>/$1');
       // Go ends a crash with the same code as a type error.
       done({ code: /^(?:panic|fatal error): /m.test(text) ? null : code, text });
     });

@@ -89,7 +89,7 @@ test('no lie put into an answer of brc is believed', () => {
       });
       for (const { index, 0: found } of heard.matchAll(find)) {
         const text = heard.slice(0, index) + put + heard.slice(index + found.length);
-        if (text === heard || /^import/.test(heard.slice(heard.lastIndexOf('\n', index) + 1))) continue;
+        if (text === heard || heard.startsWith('import', heard.lastIndexOf('\n', index) + 1)) continue;
         const { by, code } = compile(file, () => text);
         told += 1;
         // An answer may be taken only when the lie did not change what comes out.

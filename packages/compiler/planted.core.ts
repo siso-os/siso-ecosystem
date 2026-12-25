@@ -19,7 +19,9 @@ export const EDITS: Readonly<Record<string, Edit>> = {
   'a member taken out of an interface': (text) => first(text, /(export interface \w+ \{\n)\s+readonly \w+: [^\n]+\n/, (found) => found[1] ?? ''),
   'a parameter with no type': (text) => `${text}\nexport const planted = (value) => value;\n`,
   'a possible undefined used at once': (text) => `${text}\nexport const planted = 'a'.split(',')[0].length;\n`,
-  'a case left out of a switch': (text) => `${text}\nexport function planted(kind: 'a' | 'b'): string { switch (kind) { case 'a': return 'a'; default: { const never: never = kind; return never; } } }\n`,
+  'a case left out of a switch': (text) => `${text}
+export function planted(kind: 'a' | 'b'): string { switch (kind) { case 'a': return 'a'; default: { const never: never = kind; return never; } } }
+`,
 };
 
 /** `count` edits, spread evenly over the files and taking the kinds in turn. The same files give the same edits. */

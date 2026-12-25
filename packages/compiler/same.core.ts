@@ -10,16 +10,18 @@ import { TEMP, type Block, type Compiled, type Unit } from './units.core.ts';
 
 /** Parts of a node that are gone, or mean nothing, when the program runs. */
 const IGNORED: ReadonlySet<string> = new Set([
-  'type', 'start', 'end', 'range', 'loc', 'parent', 'raw', 'typeAnnotation', 'returnType', 'typeParameters', 'typeArguments', 'superTypeArguments', 'implements',
-  'shorthand', 'selfClosing', 'closingElement', 'closingFragment', 'openingFragment', 'definite', 'accessibility', 'importKind', 'exportKind', 'expression', 'phase',
-  'hashbang', 'origin', 'comments', 'override', 'readonly', 'abstract', 'method',
+  'type', 'start', 'end', 'range', 'loc', 'parent', 'raw', 'typeAnnotation', 'returnType', 'typeParameters', 'typeArguments', 'superTypeArguments',
+  'shorthand', 'selfClosing', 'closingElement', 'closingFragment', 'openingFragment', 'definite', 'accessibility', 'importKind', 'exportKind', 'expression',
+  'implements', 'phase', 'hashbang', 'origin', 'comments', 'override', 'readonly', 'abstract', 'method',
 ]);
 const RESERVED = /^(?:t\d+|\$|_c)$/;
 const EFFECTS: ReadonlySet<string> = new Set([
   'CallExpression', 'NewExpression', 'TaggedTemplateExpression', 'AwaitExpression', 'YieldExpression', 'AssignmentExpression', 'UpdateExpression',
   'ReturnStatement', 'ThrowStatement', 'ImportExpression',
 ]);
-const LOOPS: ReadonlySet<string> = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement', 'TryStatement', 'SwitchStatement']);
+const LOOPS: ReadonlySet<string> = new Set([
+  'ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement', 'TryStatement', 'SwitchStatement',
+]);
 /** Expressions whose keys sit under `expression`, which the generic walk leaves out because a parser uses the same word for a flag. */
 const HOLDS_EXPRESSION: ReadonlySet<string> = new Set(['ExpressionStatement', 'JSXExpressionContainer', 'ChainExpression', 'JSXSpreadChild', 'Decorator']);
 /** Hooks that hand back a list, so `[a, b]` can be read as `[0]` and `[1]`. */
@@ -165,7 +167,8 @@ export class Comparison {
     if (s.type === 'ConditionalExpression' || s.type === 'LogicalExpression') return this.branches(s, o);
     if (s.type === 'CallExpression') this.callee(kid(s, 'callee'), kid(o, 'callee'));
     for (const key of new Set([...Object.keys(s), ...Object.keys(o)])) {
-      if (IGNORED.has(key) || (key === 'callee' && s.type === 'CallExpression') || (key === 'optional' && s.type !== 'CallExpression' && s.type !== 'MemberExpression')) continue;
+      if (IGNORED.has(key) || (key === 'callee' && s.type === 'CallExpression')) continue;
+      if (key === 'optional' && s.type !== 'CallExpression' && s.type !== 'MemberExpression') continue;
       this.value(s[key], o[key], key);
     }
     return undefined;
@@ -227,7 +230,9 @@ export class Comparison {
     for (const node of source) {
       if (node.type === 'VariableDeclaration') for (const d of present(kids(node, 'declarations'))) this.declaration(node, d, made, next);
       else if (node.type === 'IfStatement') this.choice(node, next(), made.region);
-      else if (node.type === 'FunctionDeclaration') this.named(nameOf(kid(node, 'id')), { ...node, type: 'FunctionExpression', origin: node }, node, made, next);
+      else if (node.type === 'FunctionDeclaration') {
+        this.named(nameOf(kid(node, 'id')), { ...node, type: 'FunctionExpression', origin: node }, node, made, next);
+      }
       else {
         const step = next();
         this.in(step, () => this.same(node, step.node));
@@ -301,7 +306,8 @@ export class Comparison {
       const spare = given?.type === 'AssignmentPattern' ? kid(given, 'right') : null;
       const target = spare === null || given === null ? given : kid(given, 'left');
       const name = nameOf(target);
-      if (name === '' || (!list && (part.type !== 'Property' || part['computed'] === true || key?.type !== 'Identifier'))) refuse('a pattern the proof cannot unfold');
+      const plain = list || (part.type === 'Property' && part['computed'] !== true && key?.type === 'Identifier');
+      if (name === '' || !plain) refuse('a pattern the proof cannot unfold');
       const unit = this.take(name, made);
       const read = unit.init === null ? null : bare(unit.init);
       const object = read?.type === 'MemberExpression' ? kid(read, 'object') : null;
@@ -333,7 +339,9 @@ export class Comparison {
     const [set, ...rest] = step.taken?.steps ?? [];
     const inner = set === undefined ? null : kid(set.node, 'expression');
     const right = inner === null ? null : kid(inner, 'right');
-    if (test === null || set === undefined || inner === null || right === null || rest.length > 0 || step.otherwise !== null) return refuse('a default the proof cannot unfold');
+    if (test === null || set === undefined || inner === null || right === null || rest.length > 0 || step.otherwise !== null) {
+      return refuse('a default the proof cannot unfold');
+    }
     const asked = test['operator'] === '===' && nameOf(kid(test, 'left')) === name && nameOf(kid(test, 'right')) === 'undefined';
     if (!asked || inner['operator'] !== '=' || nameOf(kid(inner, 'left')) !== name) refuse('a default the proof cannot unfold');
     this.use(set);
@@ -341,7 +349,9 @@ export class Comparison {
   }
 
   finish(): void {
-    for (const unit of this.temps.values()) if (!this.used.has(unit) && !(unit.init !== null && inert(unit.init))) refuse('the output works out a value the source does not');
+    for (const unit of this.temps.values()) {
+      if (!this.used.has(unit) && !(unit.init !== null && inert(unit.init))) refuse('the output works out a value the source does not');
+    }
   }
 }
 

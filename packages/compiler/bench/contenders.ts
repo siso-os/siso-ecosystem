@@ -14,7 +14,7 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
 export function load(name: string): Readonly<Record<string, unknown>> {
   const found: unknown = need(name);
   if (isObject(found)) return found;
-  if (isFn(found)) return { ...found, default: found };
+  if (isFn(found)) return { ...Object.fromEntries(Object.entries(found)), default: found };
   throw new Error(`${name} exports nothing`);
 }
 /** Forgets React, so the next `load` starts from one that is in the middle of nothing. */

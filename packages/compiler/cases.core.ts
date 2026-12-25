@@ -61,7 +61,8 @@ export function argumentsFor({ options, files }: TypeCase): { readonly flags: Re
 
 /** The options a compiler refuses to hear of, by the names in its complaints. */
 export function refusedOptions(output: string): readonly string[] {
-  return output.split('\n').filter((line) => /^error TS\d+:/.test(line)).flatMap((line) => [...line.matchAll(/'(?:--)?(\w+)(?:=[^']*)?'/g)].map((found) => (found[1] ?? '').toLowerCase()));
+  return output.split('\n').filter((line) => /^error TS\d+:/.test(line))
+    .flatMap((line) => [...line.matchAll(/'(?:--)?(\w+)(?:=[^']*)?'/g)].map((found) => (found[1] ?? '').toLowerCase()));
 }
 
 export interface Said { readonly code: number | null; readonly text: string }

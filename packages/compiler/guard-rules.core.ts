@@ -10,14 +10,17 @@ export interface Hint { readonly unit: Unit; readonly fn: Ast; readonly deps: re
 
 /** Methods and functions that change neither what they are called on nor what they are given. */
 const PURE: ReadonlySet<string> = new Set((
-  'map filter join slice concat includes indexOf lastIndexOf find findIndex findLast findLastIndex some every reduce reduceRight flatMap flat toString toFixed toLocaleString '
-  + 'toLocaleDateString toLocaleTimeString toISOString getTime getFullYear getMonth getDate getDay getHours getMinutes toUpperCase toLowerCase trim trimStart trimEnd split '
-  + 'startsWith endsWith at charAt charCodeAt codePointAt padStart padEnd substring repeat localeCompare normalize has keys values entries toSorted toReversed toSpliced with '
-  + 'cn clsx cva twMerge classNames classnames cx String Number Boolean parseInt parseFloat isNaN isFinite stringify isArray abs ceil floor round max min pow sqrt sign trunc '
-  + 'from of fromEntries forwardRef memo createElement isValidElement Symbol for'
+  'map filter join slice concat includes indexOf lastIndexOf find findIndex findLast findLastIndex some every reduce reduceRight flatMap flat '
+  + 'toString toFixed toLocaleString toLocaleDateString toLocaleTimeString toISOString getTime getFullYear getMonth getDate getDay getHours '
+  + 'getMinutes toUpperCase toLowerCase trim trimStart trimEnd split startsWith endsWith at charAt charCodeAt codePointAt padStart padEnd substring '
+  + 'repeat localeCompare normalize has keys values entries toSorted toReversed toSpliced with cn clsx cva twMerge classNames classnames cx String '
+  + 'Number Boolean parseInt parseFloat isNaN isFinite stringify isArray abs ceil floor round max min pow sqrt sign trunc from of fromEntries '
+  + 'forwardRef memo createElement isValidElement Symbol for'
 ).split(' '));
 /** Not the same twice, so not something to keep. */
-const RESTLESS: ReadonlySet<string> = new Set(['Date.now', 'Math.random', 'performance.now', 'crypto.randomUUID', 'crypto.getRandomValues', 'nanoid', 'uuid', 'uuidv4']);
+const RESTLESS: ReadonlySet<string> = new Set([
+  'Date.now', 'Math.random', 'performance.now', 'crypto.randomUUID', 'crypto.getRandomValues', 'nanoid', 'uuid', 'uuidv4',
+]);
 const PRIMITIVE: ReadonlySet<string> = new Set(['Literal', 'TemplateLiteral', 'BinaryExpression', 'UnaryExpression', 'UpdateExpression']);
 const MAKES: ReadonlySet<string> = new Set(['ArrayExpression', 'ObjectExpression', 'NewExpression', 'CallExpression', 'TaggedTemplateExpression']);
 /** What `new` may be given a value without changing it. */
@@ -150,7 +153,8 @@ class Rules {
     const receiver = call.on === null ? '' : memberPath(call.on).root;
     if (unit.guard !== null && call.bareStatement) {
       const own = this.reach.get(receiver) ?? new Set<string>();
-      if (own.size === 0 || [...own].some((name) => this.from.get(name)?.guard !== unit.guard)) refuse(`${call.name}() runs for what it does, and a memo guard would skip it`);
+      const outside = own.size === 0 || [...own].some((name) => this.from.get(name)?.guard !== unit.guard);
+      if (outside) refuse(`${call.name}() runs for what it does, and a memo guard would skip it`);
     }
     if (PURE.has(call.name) || (call.node.type === 'NewExpression' && BUILT_IN.test(path))) return;
     const touched = this.reached(call.inner ? unit.facts.reads.keys() : factsOf(call.node).reads.keys());
@@ -203,7 +207,8 @@ class Rules {
       if (from === undefined) continue;
       if (from.index >= unit.index && !(unit.facts.captured.has(name) && !this.readNow(unit, name))) refuse(`${name} is used before it has a value`);
       if (from.guard !== null && from.guard !== unit.guard && !from.guard.outs.includes(name)) refuse(`${name} never leaves its memo guard`);
-      if (unit.facts.captured.has(name) && (this.rewrites.get(name) ?? []).some((index) => index >= unit.index)) refuse(`a function holds ${name}, which is written to later`);
+      const later = (this.rewrites.get(name) ?? []).some((index) => index >= unit.index);
+      if (later && unit.facts.captured.has(name)) refuse(`a function holds ${name}, which is written to later`);
     }
   }
 
@@ -225,7 +230,9 @@ class Rules {
     const { guard } = hint.unit;
     if (primitive(hint.made)) return;
     if (guard === null) return refuse('a value the author kept is made on every render');
-    for (const dep of guard.deps) if (!this.steady.has(dep) && !deps.some((d) => covers(d, dep))) refuse(`a value the author kept is now made again when ${dep} changes`);
+    for (const dep of guard.deps) {
+      if (!this.steady.has(dep) && !deps.some((d) => covers(d, dep))) refuse(`a value the author kept is now made again when ${dep} changes`);
+    }
   }
 
   check(hints: readonly Hint[]): void {

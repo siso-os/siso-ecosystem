@@ -9,17 +9,19 @@ import { basename, dirname, join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { mapBounded } from '../../contract/contract.api.ts';
 import { ask, checkers, REFEREE } from '../bench/checkers.ts';
 import { filesIn, read } from '../bench/contenders.ts';
 import { agree, argumentsFor, caseOf, codesIn, refusedOptions, type Agreement, type Said } from '../cases.core.ts';
 import type { Checker } from '../fast-typecheck.ts';
 import { plant } from '../planted.core.ts';
-import { quantile } from '../quantile.core.ts';
+import { quantile, row } from '../quantile.core.ts';
 
 const { values: args, positionals: [mode, repo] } = parseArgs({
   allowPositionals: true,
   options: {
-    typescript: { type: 'string' }, shard: { type: 'string', default: '1/1' }, rounds: { type: 'string', default: '10' }, planted: { type: 'string', default: '48' },
+    typescript: { type: 'string' }, shard: { type: 'string', default: '1/1' },
+    rounds: { type: 'string', default: '10' }, planted: { type: 'string', default: '48' },
     show: { type: 'string', default: '25' },
   },
 });
@@ -54,22 +56,31 @@ class Tally {
       const later = await again(next);
       const as = varies ? 'the referee itself changes its mind here' : agree(later, said) === 'same' ? 'exactly what TypeScript 7.2.0-dev says' : 'its own';
       const [a, b] = [truth.text.split('\n'), said.text.split('\n')];
-      const lines = [...a.filter((line) => !b.includes(line)).slice(0, 2).map((line) => `- ${line}`), ...b.filter((line) => !a.includes(line)).slice(0, 2).map((line) => `+ ${line}`)];
-      this.found.set(checker.name, [...(this.found.get(checker.name) ?? []), { at, how, as, codes: codesIn(truth.text).join(' '), lines: lines.map((line) => line.slice(0, 260)).join('\n        ') }]);
+      const gone = a.filter((line) => !b.includes(line)).slice(0, 2).map((line) => `- ${line}`);
+      const come = b.filter((line) => !a.includes(line)).slice(0, 2).map((line) => `+ ${line}`);
+      const lines = [...gone, ...come].map((line) => line.slice(0, 260)).join('\n        ');
+      this.found.set(checker.name, [...(this.found.get(checker.name) ?? []), { at, how, as, codes: codesIn(truth.text).join(' '), lines }]);
     }
   }
 
   tell(title: string): void {
-    console.log(`\n== ${title}: ${this.asked} programs, ${this.red} with errors, ${this.errors} errors of ${this.codes.size} kinds${this.unsure > 0 ? `; ${this.unsure} left out because the referee crashed or gave up` : ''}`);
-    console.log('| checker | same bytes | another order | other lines | false red | FALSE GREEN | stopped | not explained by 7.2 or by the referee changing its mind |\n|---|---|---|---|---|---|---|---|');
+    const unsure = this.unsure > 0 ? `; ${this.unsure} left out because the referee crashed or gave up` : '';
+    console.log(`\n== ${title}: ${this.asked} programs, ${this.red} with errors, ${this.errors} errors of ${this.codes.size} kinds${unsure}`);
+    const unexplained = 'not explained by 7.2 or by the referee changing its mind';
+    console.log(row('checker', 'same bytes', 'another order', 'other lines', 'false red', 'FALSE GREEN', 'stopped', unexplained));
+    console.log(row(...Array.from({ length: 8 }, () => '---')));
     for (const [name, counts] of this.counts) {
       const n = (how: Agreement): number => counts.get(how) ?? 0;
       const own = (this.found.get(name) ?? []).filter(({ as }) => as === 'its own');
-      console.log(`| ${name} | ${n('same')} | ${n('another order')} | ${n('other lines')} | ${n('false red')} | ${n('false green')} | ${n('stopped')} | ${own.length} (${own.filter(({ how }) => how === 'false green').length} false green) |`);
+      const green = own.filter(({ how }) => how === 'false green').length;
+      const all = [n('same'), n('another order'), n('other lines'), n('false red'), n('false green'), n('stopped')];
+      console.log(row(name, ...all, `${own.length} (${green} false green)`));
     }
     for (const [name, all] of this.found) {
-      const worst = all.toSorted((a, b) => Number(b.how === 'false green') - Number(a.how === 'false green') || Number(b.as === 'its own') - Number(a.as === 'its own'));
-      for (const { at, how, as, codes, lines } of worst.slice(0, Number(args.show))) console.log(`  [${name}] ${how}: ${at} (${codes}); ${as}\n        ${lines}`);
+      const weight = (one: { readonly how: Agreement; readonly as: string }): number => 2 * Number(one.how === 'false green') + Number(one.as === 'its own');
+      for (const { at, how, as, codes, lines } of all.toSorted((a, b) => weight(b) - weight(a)).slice(0, Number(args.show))) {
+        console.log(`  [${name}] ${how}: ${at} (${codes}); ${as}\n        ${lines}`);
+      }
     }
   }
 }
@@ -84,7 +95,6 @@ function write(dir: string, files: readonly { readonly path: string; readonly te
 
 async function parity(title: string, paths: readonly string[], from: string): Promise<number> {
   const tally = new Tally();
-  let turn = 0;
   let missed = 0;
   const one = async (path: string): Promise<void> => {
     const found = caseOf(basename(path), read(path));
@@ -109,7 +119,8 @@ async function parity(title: string, paths: readonly string[], from: string): Pr
       const codes = codesIn(truth.text);
       if (found.expect !== null && (found.expect.some((code) => !codes.includes(code)) || (found.expect.length === 0 && codes.length > 0))) {
         missed += 1;
-        console.log(`  ${basename(path)} was written for ${found.expect.join(' ') || 'no error'}, and ${REFEREE} says ${codes.join(' ') || 'nothing'}\n${truth.text}`);
+        const [meant, said] = [found.expect.join(' ') || 'no error', codes.join(' ') || 'nothing'];
+        console.log(`  ${basename(path)} was written for ${meant}, and ${REFEREE} says ${said}\n${truth.text}`);
       }
       const answers = new Map<Checker, Said>();
       for (const checker of others) answers.set(checker, await ask(checker, line(), dir));
@@ -118,12 +129,7 @@ async function parity(title: string, paths: readonly string[], from: string): Pr
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  await Promise.all(Array.from({ length: availableParallelism() }, async () => {
-    for (let path = paths[turn]; path !== undefined; path = paths[turn]) {
-      turn += 1;
-      await one(path);
-    }
-  }));
+  await mapBounded(paths, availableParallelism(), one);
   tally.tell(title);
   return missed;
 }
@@ -133,7 +139,8 @@ interface Took { readonly wall: number[]; readonly cpu: number[]; readonly rss: 
 function clocked(checker: Checker, argv: readonly string[], cwd: string, took: Took): number | null {
   const note = join(work, 'time');
   const start = performance.now();
-  const ran = spawnSync('/usr/bin/time', ['-q', '-f', '%U %S %M', '-o', note, checker.exe, ...argv, ...checker.args], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
+  const under = ['-q', '-f', '%U %S %M', '-o', note, checker.exe, ...argv, ...checker.args];
+  const ran = spawnSync('/usr/bin/time', under, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
   took.wall.push(performance.now() - start);
   const [user = 0, system = 0, kb = 0] = readFileSync(note, 'utf8').trim().split(' ').map(Number);
   took.cpu.push((user + system) * 1000);
@@ -143,7 +150,7 @@ function clocked(checker: Checker, argv: readonly string[], cwd: string, took: T
 
 function race(title: string, argv: readonly string[], cwd: string, rounds: number): void {
   const all = [referee, ...others];
-  const took = new Map(all.map((checker) => [checker, { wall: [], cpu: [], rss: [] } as Took]));
+  const took = new Map<Checker, Took>(all.map((checker) => [checker, { wall: [], cpu: [], rss: [] }]));
   const codes = new Map<string, Set<number | null>>();
   // One round nobody counts, so that everybody finds the files in memory. Then each goes first as often as the others.
   for (let round = 0; round <= rounds; round += 1) {
@@ -157,10 +164,13 @@ function race(title: string, argv: readonly string[], cwd: string, rounds: numbe
   }
   const base = took.get(referee);
   console.log(`\n== ${title}, n=${rounds}, taking turns`);
-  console.log('| checker | wall p50 ms | wall p95 ms | CPU p50 ms | peak RSS p50 MB | wall | CPU | RSS | exit |\n|---|---|---|---|---|---|---|---|---|');
+  console.log(row('checker', 'wall p50 ms', 'wall p95 ms', 'CPU p50 ms', 'CPU p95 ms', 'peak RSS p50 MB', 'peak RSS p95 MB', 'wall', 'CPU', 'RSS', 'exit'));
+  console.log(row(...Array.from({ length: 11 }, () => '---')));
   for (const [checker, { wall, cpu, rss }] of took) {
-    const ratio = (mine: readonly number[], other: readonly number[] | undefined): string => `${(quantile(other ?? [], 0.5) / quantile(mine, 0.5)).toFixed(2)}x`;
-    console.log(`| ${checker.name} | ${quantile(wall, 0.5).toFixed(0)} | ${quantile(wall, 0.95).toFixed(0)} | ${quantile(cpu, 0.5).toFixed(0)} | ${quantile(rss, 0.5).toFixed(0)} | ${ratio(wall, base?.wall)} | ${ratio(cpu, base?.cpu)} | ${ratio(rss, base?.rss)} | ${[...(codes.get(checker.name) ?? [])].join(',')} |`);
+    const ratio = (mine: readonly number[], other: readonly number[] = []): string => `${(quantile(other, 0.5) / quantile(mine, 0.5)).toFixed(2)}x`;
+    const spread = [wall, cpu, rss].flatMap((each) => [quantile(each, 0.5).toFixed(0), quantile(each, 0.95).toFixed(0)]);
+    const against = [ratio(wall, base?.wall), ratio(cpu, base?.cpu), ratio(rss, base?.rss)];
+    console.log(row(checker.name, ...spread, ...against, [...(codes.get(checker.name) ?? [])].join(',')));
   }
 }
 
@@ -171,7 +181,8 @@ async function planted(root: string, count: number): Promise<void> {
   execFileSync('tar', ['x', '-C', copy], { input: execFileSync('git', ['-C', root, 'archive', 'HEAD'], { maxBuffer: 1 << 30 }) });
   symlinkSync(join(root, 'node_modules'), join(copy, 'node_modules'));
   const listed = await ask(referee, [...QUIET, '-p', 'tsconfig.json', '--listFilesOnly'], copy);
-  const files = listed.text.split('\n').filter((path) => path.startsWith(copy) && !path.includes('node_modules')).map((path) => ({ path: relative(copy, path), text: read(path) }));
+  const files = listed.text.split('\n').filter((path) => path.startsWith(copy) && !path.includes('node_modules'))
+    .map((path) => ({ path: relative(copy, path), text: read(path) }));
   const tally = new Tally();
   const argv = [...QUIET, '-p', 'tsconfig.json'];
   for (const { kind, path, text } of plant(files, count)) {
