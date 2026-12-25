@@ -98,7 +98,8 @@ export function steps(repo: string): Step[] {
     { name: 'gitleaks', cmd: gitleaks ? [gitleaks, 'dir', '--no-banner', '--redact', '.'] : missing('gitleaks', 'install it (or set GITLEAKS)') },
     // Named for what it proves: that the scanner works, on a list of made-up words. The private list is siso ship's and CI's own step.
     { name: 'oss-check (practice list)',
-      cmd: [NODE, 'bin/siso-oss-check.ts', '--repo', '.', '--require-deny', '--deny-file', 'bin/fixtures/oss-canary-deny.txt'] },
+      cmd: [NODE, 'bin/siso-oss-check.ts', '--repo', '.', '--accept', '.github/oss-accept.txt', '--require-deny',
+        '--deny-file', 'bin/fixtures/oss-canary-deny.txt'] },
     { name: 'locks', cmd: [NODE, 'packages/teeth/bin/siso-locks.ts', '--repo', '.'] },
     { name: 'shape', cmd: [NODE, 'bin/siso-format-check.ts'] },
     { name: 'doc-gc', cmd: [NODE, 'bin/siso-doc-gc.ts'] },

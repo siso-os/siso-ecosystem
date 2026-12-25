@@ -196,6 +196,9 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
     'oss-check (practice list)': 'bin/siso-oss-check.ts', locks: 'npm run locks' };
   const left = certSteps(KIT_ROOT).map((s) => s.name).filter((n) => !pr.has(n) && !job.includes(own[n] ?? '\0'));
   assert.deepEqual(left, ['actionlint', 'shellcheck', 'gitleaks'], 'only the walls that need a scanner the job does not install');
+  const ossPractice = certSteps(KIT_ROOT).find((s) => s.name === 'oss-check (practice list)')?.cmd.slice(1);
+  assert.deepEqual(ossPractice, ['bin/siso-oss-check.ts', '--repo', '.', '--accept', '.github/oss-accept.txt', '--require-deny',
+    '--deny-file', 'bin/fixtures/oss-canary-deny.txt']);
 });
 
 test('old bugs: ship and a pull request put back the ones a change can reach, certification puts back every one', (t) => {
