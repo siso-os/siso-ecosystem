@@ -166,9 +166,9 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     }), 'locks/verify-filter'],
     // Re-audit #2 (P02 P03 P06): the heavy job installs every tool verify needs, the pull-request job runs the tests,
     // the locks and diff mutants.
-    ['drop the gitleaks install from the heavy job', (d) => edit(d, '.github/workflows/verify.yml', /^.*gitleaks.*\n/gm, ''), 'workflow/tool-not-installed'],
-    ['drop the actionlint install from the heavy job', (d) => edit(d, '.github/workflows/verify.yml', /^.*actionlint.*\n/gm, ''), 'workflow/tool-not-installed'],
-    ['drop shellcheck from the apt line', (d) => edit(d, WF, / python3-yaml shellcheck/g, ' python3-yaml'), 'workflow/tool-not-installed'],
+    ['drop the gitleaks install from the heavy job', (d) => edit(d, '.github/ci-tools.sh', /^.*gitleaks.*\n/gm, ''), 'workflow/tool-not-installed'],
+    ['drop the actionlint install from the heavy job', (d) => edit(d, '.github/ci-tools.sh', /^.*actionlint.*\n/gm, ''), 'workflow/tool-not-installed'],
+    ['drop shellcheck from the apt line', (d) => edit(d, '.github/ci-tools.sh', / python3-yaml shellcheck/g, ' python3-yaml'), 'workflow/tool-not-installed'],
     ['drop the locks from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run locks\n', ''), 'workflow/fast-job'],
     ['measure no mutants on a pull request', (d) => edit(d, WF, /^.*siso-diff-mutants.*--merge-base.*\n/m, ''), 'workflow/fast-job'],
     ['measure only the first ten mutants',
@@ -198,10 +198,10 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       '      - shell: \'true {0}\'\n        run: npm run locks\n'), 'workflow/job-disabled'],
     ['P01: drop a planted mutant from proof.features.json by hand', (d) => json(d, 'proof.features.json', (v) => { const f = Array.isArray(v['features']) ? v['features'][0] : undefined; if (isRecord(f) && Array.isArray(f['planted'])) f['planted'].pop(); }), 'proof/features-drift'],
     // Re-audit #3 (V04): the nine weakenings that stayed green on v1.1.2, plus the private deny list (V16).
-    ['drop the gitleaks checksum line', (d) => edit(d, '.github/workflows/verify.yml', /^.*sha256sum -c.*gitleaks.*\n|^.*gitleaks\.tgz' \| sha256sum -c -\n/m, ''), 'workflow/unchecked-download'],
-    ['fetch the latest gitleaks release', (d) => edit(d, '.github/workflows/verify.yml', /releases\/download\/v8\.30\.1\/gitleaks_8\.30\.1_linux_x64\.tar\.gz/, 'releases/latest/download/gitleaks_linux_x64.tar.gz'), 'workflow/unpinned-download'],
-    ['replace the actionlint install with a comment naming it', (d) => edit(d, '.github/workflows/verify.yml', /^.*actionlint.*\n/gm, '          # actionlint comes with the runner image\n'), 'workflow/tool-not-installed'],
-    ['build kamal-proxy @latest', (d) => edit(d, '.github/workflows/verify.yml', /kamal-proxy@v0\.10\.4/g, 'kamal-proxy@latest'), 'workflow/unpinned-download'],
+    ['take the sum of gitleaks out of the list of tools', (d) => edit(d, '.github/ci-tools.sh', /get gitleaks\.tgz [0-9a-f]{64} [0-9a-f]{64}/, 'get gitleaks.tgz none none'), 'workflow/unchecked-download'],
+    ['fetch the latest gitleaks release', (d) => edit(d, '.github/ci-tools.sh', /releases\/download\/v8\.30\.1\/gitleaks_8\.30\.1_linux_\{arm64\|x64\}\.tar\.gz/, 'releases/latest/download/gitleaks_linux_x64.tar.gz'), 'workflow/unpinned-download'],
+    ['replace the actionlint install with a comment naming it', (d) => edit(d, '.github/ci-tools.sh', /^.*actionlint.*\n/gm, '  # actionlint comes with the runner image\n'), 'workflow/tool-not-installed'],
+    ['build kamal-proxy @latest', (d) => edit(d, '.github/ci-tools.sh', /kamal-proxy@v0\.10\.4/g, 'kamal-proxy@latest'), 'workflow/unpinned-download'],
     ['diff mutants at --threshold 0', (d) => edit(d, '.github/workflows/verify.yml', '")" --threshold 80', '")" --threshold 79'), 'workflow/mutant-threshold'],
     ['drop queue trigger', (d) => edit(d, WF, '  merge_group:\n', ''), 'workflow/job-disabled'],
     ['skip fast on queue', (d) => edit(d, WF, " || github.event_name == 'merge_group'", ''), 'workflow/job-disabled'],
@@ -311,7 +311,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     const dir = join(BEDROCK, '.github', 'workflows');
     const curls = readdirSync(dir).filter((f) => f.endsWith('.yml')).flatMap((f) => readFileSync(join(dir, f), 'utf8').split('\n')
       .filter((l) => /(?:^|[\s;&|(])curl\s/.test(l) && !/^\s*#/.test(l)).map((l) => `${f}: ${l.trim()}`));
-    assert.ok(curls.length > 20, 'the downloads are still found');
+    assert.ok(curls.length > 0, 'the downloads are still found');
     assert.deepEqual(curls.filter((l) => !l.includes('curl --retry 4 --retry-all-errors ')), []);
   });
 

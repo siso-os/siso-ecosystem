@@ -58,3 +58,4 @@ export { CI_MANIFEST_V2_SCHEMA, mintManifestV2, signManifestV2, verifyManifestV2
 export type { ManifestContext, ManifestPlan, ManifestV2, InputSpec, TracedAction } from './manifest.ts';
 export { publishTrunkManifest, requireTrunkSigner } from './trunk.ts';
 export { inputDigester, manifestContext } from './cache.ts';
+export { oldTools } from './old-tools.ts';

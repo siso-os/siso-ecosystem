@@ -11,6 +11,7 @@ import { isRecord, parseJson, readJsonOrNull, sha256 } from '../contract/contrac
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
 import { checkMachines, checkRequiredNames } from './required-names.ts';
+import { checkToolList, TOOL_LIST } from './tool-list.ts';
 import { checkWorkflowPins, WORKFLOW_PINS } from './workflow-pins.ts';
 import { STRICT_RUNNER, TEST_FILTER, checkNeeds, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
   from './workflow-and-lint-lock.ts';
@@ -298,9 +299,10 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     out.push(...floorFindings(wf, wfText, false));
     if (check !== null) {
       out.push(...coreFindings(repo, wf, wfText), ...checkRequiredNames(workflows(repo), wf), ...checkMachines(workflows(repo), wf));
-      out.push(...checkWorkflowPins(wf, wfText, readJsonOrNull(join(repo, WORKFLOW_PINS))));
+      const pins = readJsonOrNull(join(repo, WORKFLOW_PINS)), tools = read(repo, TOOL_LIST);
+      out.push(...checkWorkflowPins(wf, wfText, pins), ...checkToolList(wfText, tools, pins));
       out.push(...checkPlaneWorkflow(wf, wfText, {
-        hostTools: hostTools(repo),
+        hostTools: hostTools(repo), toolList: tools ?? '',
         proof: existsSync(join(repo, 'proof.features.json')) && existsSync(join(repo, 'docs/proof')),
         rehearsal: existsSync(join(repo, 'packages/deploy/rehearsal.test.ts')), ossDeny: existsSync(join(repo, 'bin/siso-oss-check.ts')),
       }));
