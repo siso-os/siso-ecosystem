@@ -19,9 +19,49 @@ jobs:
           node-version: 24.22.3
       - run: |
           gcc -O2 -Wall -shared -fPIC -o experiments/p4/warpclock.so experiments/p4/warpclock.c -ldl -pthread
+      - run: |
           if ! command -v ffmpeg || ! test -x /usr/lib/postgresql/16/bin/postgres; then
             sudo apt-get -qq update
             sudo apt-get -qq install -y ffmpeg postgresql-16
           fi
+      - run: npm ci --ignore-scripts --no-audit && npm rebuild @ast-grep/cli
+      - run: timeout 240 python3 -u experiments/p4/clock.py
+  ghost:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [probes, 0, 1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - run: |
+          cd experiments/p4
+          gcc -Wall -O2 -fPIC -shared ghost_exec.c -ldl -o ghost_exec.so
+          gcc -Wall -O2 -DPROXY ghost_exec.c -ldl -o client
+          gcc -Wall -O2 launch.c -o launch
+          gcc -Wall -O2 -fPIC -shared -I"$(dirname "$(command -v node)")/../include/node" fd_swap.c -o fd_swap.node
+      - if: matrix.group != 'probes'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.cache/siso-ci-tools
+          key: siso-tools-v6-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/ci-tools.sh', 'packages/formal/every-input.ts') }}
+      - if: matrix.group != 'probes'
+        run: |
+          bash .github/ci-tools.sh baseline
+          bash .github/ci-tools.sh integration
           npm ci --ignore-scripts --no-audit && npm rebuild @ast-grep/cli
-          python3 -u experiments/p4/clock.py
+      - if: matrix.group == 3
+        run: |
+          testfile=packages/truth/test/self-mutants.test.ts
+          git show "efc0af8865a81701bd9ce164a91dbf39f1dc2e47:$testfile" > "$testfile"
+          test "$(git hash-object "$testfile")" = 876d58d4aa306573c26f2e0a41a6817dc123e144
+      - env:
+          GROUP: ${{ matrix.group }}
+        run: python3 -u experiments/p4/ghost.py "$GROUP"
