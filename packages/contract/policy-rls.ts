@@ -32,9 +32,13 @@ export interface PolicyRow {
 /** The core's answer in bytes (main.rt says how they are laid out). */
 export const askPolicyCore = provedCore('policy-rls');
 
+/** The core's number of each name. A name that is not there is 255, which the core refuses: never 0, which is a reader who reads. */
+const numbers = (names: readonly string[]): ReadonlyMap<string, number> => new Map(names.map((name, i) => [name, i]));
+const ROLE_NUMBERS = numbers(ROLES), ACTION_NUMBERS = numbers(ACTIONS), UNKNOWN = 255;
+
 /** The core only asks whether two ids are the same, so 1 and 2 stand for them. */
 const question = (p: Omit<PolicyRow, 'allowed'>): number[] =>
-  [ROLES.indexOf(p.role), ACTIONS.indexOf(p.action), 1, p.sameOwner ? 1 : 2, 1, p.sameTenant ? 1 : 2, p.approved ? 1 : 0];
+  [ROLE_NUMBERS.get(p.role) ?? UNKNOWN, ACTION_NUMBERS.get(p.action) ?? UNKNOWN, 1, p.sameOwner ? 1 : 2, 1, p.sameTenant ? 1 : 2, p.approved ? 1 : 0];
 
 /** May they? An empty id is nobody's, as in the SQL below: refused. */
 export function may(a: Access): boolean {

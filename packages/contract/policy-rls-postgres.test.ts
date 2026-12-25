@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { findPgBin, TempCluster } from '../db/index.ts';
 import { must } from '../../test-support/support.ts';
-import { ACTIONS, may, policyTable, rlsSql, ROLES, type Action } from './policy-rls.ts';
+import { ACTIONS, may, policyTable, rlsSql, ROLES, type Action, type Role } from './policy-rls.ts';
 
 const PORT = 54_361;
 const bin = must(findPgBin(), 'PG16 binaries (pg_ctl, initdb, psql 16.x; set PG_BIN): a required host tool, never a skip');
@@ -56,7 +56,7 @@ BEGIN
   END;
 END $$;
 `;
-interface Try { readonly role: string; readonly command: string; readonly named: string; readonly row: Kind; readonly to: Kind }
+interface Try { readonly role: Role; readonly command: string; readonly named: Action | ''; readonly row: Kind; readonly to: Kind }
 function attempts(tries: readonly Try[]): boolean[] {
   const lines = tries.map((t, i) => [i, t.role, t.command, t.named, t.row.id, tenant(t.to), owner(t.to), t.to.approved].join('\t'));
   const said = psql('app', ['BEGIN;', 'COPY tries FROM STDIN;', ...lines, '\\.',
@@ -82,10 +82,10 @@ test('Postgres and the proved policy agree on every row of the table', () => {
 });
 
 test('no statement turns a row into one that its action may not leave, whatever the session says it does', () => {
-  const tries = ROLES.flatMap((role) => ['', ...ACTIONS].flatMap((named) =>
+  const tries = ROLES.flatMap((role) => (['', ...ACTIONS] as const).flatMap((named) =>
     KINDS.flatMap((row) => KINDS.map((to): Try => ({ role, command: 'UPDATE', named, row, to })))));
   const allowed = (t: Try): boolean => {
-    const action = ACTIONS.find((a) => a === t.named), role = must(ROLES.find((r) => r === t.role));
+    const { role, named: action } = t;
     if (action !== 'update' && action !== 'approve' && action !== 'pay') return false;
     const ok = (k: Kind): boolean => may({ role, action, actor: 'me', owner: owner(k), home: 'here', tenant: tenant(k), approved: k.approved });
     return ok(t.row) && (action === 'approve' ? t.to.approved && ok(like(t.to, false)) : ok(t.to));

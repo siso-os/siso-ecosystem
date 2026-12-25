@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { InvariantError } from './assert.ts';
@@ -74,6 +75,7 @@ test('the split that every machine runs answers as the proved program', () => {
     assert.equal(digest(proved(PROGRAM, more)), digest(framed(more.map(askMoneyCore))));
   }
   assert.equal(digest(ours), PROVED);
+  assert.ok(statSync(join(CORE, 'money.wasm')).size < 20_000);
 });
 
 test('every small split, and 10 000 of any size, is the split by the book', () => {

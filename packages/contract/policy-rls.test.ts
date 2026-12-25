@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { InvariantError } from './assert.ts';
@@ -33,6 +34,7 @@ test('the policy that every machine runs answers as the proved program, to every
     assert.deepEqual(new Uint8Array(stdout), ours);
   }
   assert.equal(digest(ours), PROVED);
+  assert.ok(statSync(join(CORE, 'policy-rls.wasm')).size < 20_000);
 });
 
 test('the table: who may do what, and nothing else', () => {
@@ -54,6 +56,15 @@ test('an id is compared as it is, and an empty one is nobody', () => {
   assert.equal(may({ ...pay, approved: false }), false);
   assert.equal(may({ ...pay, actor: '' }), false);
   assert.equal(may({ ...pay, home: '', tenant: '' }), false);
+});
+
+test('a role or an action that does not exist is refused, and is not taken for the first of the list', () => {
+  const read: Access = { role: 'reader', action: 'read', actor: 'ann', owner: 'bob', home: 't1', tenant: 't1', approved: false };
+  assert.equal(may(read), true);
+  for (const name of ['root', '', 'Reader', 'constructor']) {
+    assert.equal(may(Object.assign({ ...read }, { role: name })), false, name);
+    assert.equal(may(Object.assign({ ...read }, { action: name })), false, name);
+  }
 });
 
 const INVOICES: RlsTable = { table: 'invoices', tenant: 'tenant_id', owner: 'owner_id', approved: 'approved', idType: 'uuid' };
