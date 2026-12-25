@@ -157,7 +157,7 @@ test "the reach of a pattern, and none where a match need not hold the keyword" 
 fn five_rules() -> str {
     let named = "${NAMED}acme|initech${GIVEN}[\\s'\"=]{0,5}([a-f0-9]{4})(?:[\\s;]|$)"
     let out = ""
-    let n = 0
+    let n: u64 = 0
     for (p, w) in [
         ("\\b(sk-[a-z0-9]{3,6})(?:[\\s;]|$)", "\"sk-\""), (named, "\"acme\", \"initech\""), ("pat[0-9]{4}", "\"acme\""),
         ("tok_[a-z0-9]+", "\"tok_\""), ("(?:ab|cd)x[pe](?:-[0-9]{2}){2}[a-z]{0,9}", "\"abxp-\", \"abxe-\", \"cdxp-\", \"cdxe-\""),
