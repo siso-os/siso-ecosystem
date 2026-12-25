@@ -3,7 +3,7 @@
 // may excuse: a download without its sum, a version that moves, a tool a job fetches past the list.
 import { isRecord } from '../contract/contract.api.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
-import { pinnedDownloads, RUNS_LIST, uncommented, workflowJobs } from './workflow-and-lint-lock.ts';
+import { pinnedDownloads, RUNS_LIST, workflowJobs } from './workflow-and-lint-lock.ts';
 import { pin, WORKFLOW_PINS } from './workflow-pins.ts';
 
 export const TOOL_LIST = '.github/ci-tools.sh';
@@ -17,12 +17,16 @@ const EXACT = /^@?[\w./-]+(?:@|==)\d+\.\d+\.\d+$/;
 const finding = (rule: string, line: number, message: string, fix: string): Finding =>
   ({ gate: 'workflow-lock', rule, file: TOOL_LIST, line, message, fix, see: 'packages/teeth/tool-list.ts', severity: 'error', kind: 'safety' });
 
+/** The list without its comments, each line where it was; a line that goes on in the next ends in a space. */
+const bare = (list: string): string =>
+  list.split('\n').map((l) => /^\s*#/.test(l) ? '' : l.replace(/\s+#.*$/, '').replace(/\\$/, ' ')).join('\n');
+
 /** The list is what was last checked, every line of it fetches one version by its sum, and the jobs that need tools run it. */
 export function checkToolList(workflow: string, list: string | null, pins: unknown): Finding[] {
   if (list === null) {
     return workflow.includes(TOOL_LIST) ? [finding('workflow/tool-list', 1, 'the list of tools is gone, and jobs run it.', `restore ${TOOL_LIST}.`)] : [];
   }
-  const out: Finding[] = [], sha = pin(list), code = uncommented(list).replaceAll('\\\n', ' \n');
+  const out: Finding[] = [], sha = pin(list), code = bare(list);
   if (!isRecord(pins) || pins[TOOL_LIST] !== sha) {
     out.push(finding('workflow/tool-list', 1, 'the list of tools is not what was last checked.',
       `read your change: does every tool still come, by its own sum? Then set "${TOOL_LIST}": "${sha}" in ${WORKFLOW_PINS}.`));
@@ -46,7 +50,7 @@ export function checkToolList(workflow: string, list: string | null, pins: unkno
       if (!EXACT.test(p)) out.push(finding('workflow/unpinned-download', k + 1, `${p} is not one version.`, 'write name@x.y.z (or name==x.y.z).'));
     }
   }
-  out.push(...pinnedDownloads(TOOL_LIST, [{ line: 1, text: code }]));
+  out.push(...pinnedDownloads(TOOL_LIST, [{ line: 0, text: code }]));
   for (const j of workflowJobs(workflow)) {
     const runs = j.runs.map((r) => r.text.trim()).filter((t) => t.includes(TOOL_LIST));
     if (runs.some((t) => !RUNS_LIST.test(t))) {

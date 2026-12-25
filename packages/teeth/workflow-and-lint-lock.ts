@@ -448,7 +448,7 @@ const READY_RUNS = /^  pull_request:\n    types: \[opened, synchronize, reopened
 /** Every share of the mutants scored as one change, by the job nothing merges without. */
 const SCORES_ALL = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
-export const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
+const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
 /** A model-check step: bare `quint verify`, or the gate that wraps it and accepts only its "[ok]" verdict. */
 const MODEL_CHECK = /\bquint\s+verify\b|quint-verify-gate\.ts\b/;

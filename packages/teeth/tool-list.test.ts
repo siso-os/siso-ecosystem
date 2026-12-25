@@ -51,6 +51,22 @@ test('no pin excuses a file without its sum, a version that moves, or a list who
   assert.deepEqual([rules(null), rules(null, 'jobs:\n')], [['workflow/tool-list'], []]);
 });
 
+test('a red names the line it is about and what to write', () => {
+  const said = (from: string, to: string): string[] => {
+    const l = edit(from, to);
+    return checkToolList(wf, l, { [TOOL_LIST]: pin(l) }).map((f) => `${l.split('\n')[f.line - 1]?.trim().split(' ').slice(0, 2).join(' ')} <- ${f.fix}`);
+  };
+  assert.deepEqual(said('linux_{arm64|x64}.tar.gz', 'linux_x64.tar.gz'),
+    ["get gitleaks.tgz <- write it as `get <file> <sha256 arm64> <sha256 amd64> '<url with {arm64|amd64}>'`."]);
+  assert.deepEqual(said('squawk-cli@2.75.0', 'squawk-cli'), ['NPM_CONFIG_PREFIX="$CACHE/gold" npm <- write name@x.y.z (or name==x.y.z).']);
+  assert.match(said('download/v2.7.1/', 'download/nightly/').join(), /^get osv-scanner <- download a fixed vX\.Y\.Z release\.$/);
+  assert.match(said('kamal-proxy@v0.10.4', 'kamal-proxy@main').join(), /^GOTOOLCHAIN=auto GOFLAGS=-mod=readonly <- pin @vX/);
+  assert.match(said(' | sha256sum -c -', '').join(), /<- fetch with `get <file> <sha256> <sha256> <url>` only\.$/);
+  const [unpinned] = checkToolList(wf, list, {}), [hidden] = checkToolList(edit('ci-tools.sh baseline', 'ci-tools.sh baseline || true', wf), list, pins);
+  assert.match(unpinned?.fix ?? '', new RegExp(`set "\\.github/ci-tools\\.sh": "${pin(list)}" in packages/teeth/workflow-pins\\.json`));
+  assert.match(hidden?.fix ?? '', /`run: bash \.github\/ci-tools\.sh baseline`/);
+});
+
 /** The list on a machine where every program it calls is a stand-in that writes down what it was asked. */
 function run(t: Parameters<typeof makeTmp>[0], sums: string, ...args: string[]): { status: number | null; asked: string[]; path: string } {
   const dir = makeTmp(t, 'ci-tools'), bin = join(dir, 'bin'), asked = join(dir, 'asked'), path = join(dir, 'path');

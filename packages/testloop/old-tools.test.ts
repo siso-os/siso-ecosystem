@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeTmp } from '../../test-support/harness.ts';
+import { makeTmp, ROOT } from '../../test-support/harness.ts';
 import { oldTools } from './old-tools.ts';
 
 test('a box whose image has another list says so in one line; the same list, no list and no image say nothing', (t) => {
@@ -20,4 +21,12 @@ test('a box whose image has another list says so in one line; the same list, no 
   assert.doesNotMatch(line, /\n/);
   list('');
   assert.match(oldTools(root, kept) ?? '', / is unreadable: /);
+});
+
+test('on any other machine siso-test says nothing beside its result', (t) => {
+  const root = makeTmp(t, 'no-image');
+  writeFileSync(join(root, 'package.json'), '{"type":"module"}');
+  writeFileSync(join(root, 'a.test.ts'), "import { test } from 'node:test';\ntest('a', () => {});\n");
+  const r = spawnSync(process.execPath, [join(ROOT, 'bin/siso-test.ts'), '--repo', root, '--mode=cold', '--trace=off', 'a.test.ts'], { encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stderr], [0, '']);
 });
