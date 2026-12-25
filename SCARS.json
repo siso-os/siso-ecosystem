@@ -467,6 +467,66 @@
         "replace": "try { throw new Error('no'); }"
       },
       "safeToDeleteWhen": "Every test runs in a container that ends with the run."
+    },
+    {
+      "id": "SCAR-038",
+      "title": "A fetch that resolved with a 4xx or 5xx was counted as success because nobody read its status",
+      "astGrepRule": "scar-038-fetch-status-unread",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-038-fetch-status-unread.yml",
+        "search": "(?:healthz?|livez|readyz?|status)",
+        "replace": "(?:never-a-health-path)"
+      },
+      "safeToDeleteWhen": "Every HTTP call goes through one client whose result type carries the status."
+    },
+    {
+      "id": "SCAR-039",
+      "title": "A window message handler acted on event.data from any sender because it never checked the origin",
+      "astGrepRule": "scar-039-window-message-no-origin",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-039-window-message-no-origin.yml",
+        "search": "regex: \"\\\\b(?:origin|source)\\\\b\"",
+        "replace": "regex: \"data\""
+      },
+      "safeToDeleteWhen": "Every cross-window message goes through one typed bridge that takes the allowed origins."
+    },
+    {
+      "id": "SCAR-040",
+      "title": "Chunks forwarded to a peer that had stopped reading piled up in memory until the process died",
+      "astGrepRule": "scar-040-socket-forward-no-backpressure",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-040-socket-forward-no-backpressure.yml",
+        "search": "pattern: $TO.write($CHUNK)\n    - not:",
+        "replace": "pattern: $TO.never($CHUNK)\n    - not:"
+      },
+      "safeToDeleteWhen": "Every socket forward goes through stream.pipeline, enforced by types."
+    },
+    {
+      "id": "SCAR-041",
+      "title": "A catch that answered ok: true turned network and login failures into successes",
+      "astGrepRule": "scar-041-catch-returns-success",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-041-catch-returns-success.yml",
+        "search": "- pattern: $WORK.catch($RESCUE)",
+        "replace": "- pattern: $WORK.never($RESCUE)"
+      },
+      "safeToDeleteWhen": "Every fallible call returns a typed Result that a catch cannot turn into a success."
+    },
+    {
+      "id": "SCAR-042",
+      "title": "A version taken from the wall clock jumped ahead once, and every later write with a correct clock lost",
+      "astGrepRule": "scar-042-wall-clock-version",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-042-wall-clock-version.yml",
+        "search": "(?:Date\\\\.)?now",
+        "replace": "(?:Date\\\\.)?never"
+      },
+      "safeToDeleteWhen": "Version counters have a branded type that only the store can advance."
     }
   ]
 }
