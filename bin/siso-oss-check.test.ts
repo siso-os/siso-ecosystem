@@ -227,7 +227,7 @@ test('V16: the obfuscated forms of the canary terms, two hidden mail forms, a pu
 
 test('V16: the allow lists: resolvers, private and documentation ranges (never Tailscale host IPs); 555, drama range and repeated digits', () => {
   const ok = [
-    '1.1.1.1', '8.8.8.8', '10.2.3.4', '127.0.0.1', '172.31.255.1', '192.168.0.9',
+    '1.1.1.1', '8.8.8.8', '208.67.220.220', '10.2.3.4', '127.0.0.1', '172.31.255.1', '192.168.0.9',
     '169.254.1.1', '100.64.0.0', '192.0.2.1', '198.51.100.2', '224.0.0.1',
   ]
   for (const ip of ok) assert.equal(oss.allowedIp(ip), true, ip)
