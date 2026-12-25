@@ -16,6 +16,7 @@ import { ROOT } from '../test-support/harness.ts';
 
 const BEDROCK = ROOT;
 const TL = join(ROOT, 'packages', 'teeth');
+const TESTS_STEP = '      - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json\n';
 const WF = '.github/workflows/verify.yml', PROOF_SHARDS = /(\n {2}proofs:\n[\s\S]*?)shard: \[1\/3, 2\/3, 3\/3\]/;
 /** What a lock's message must say for the attacks whose rule alone does not name the cause. */
 const ATTACK_SAYS: Readonly<Record<string, RegExp>> = {
@@ -129,9 +130,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['float Node to 24', (d) => edit(d, '.github/workflows/verify.yml', 'node-version: 24.22.3', 'node-version: 24'), 'workflow/node-not-exact'],
     ['run plain node --test again', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = 'node --test'; }), 'workflow/fail-on-skip'],
     ['run CI\'s cold suite through plain node --test', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test:cold'] = 'node --test'; }), 'locks/test-script'],
-    ['swallow the test exit code', (d) => edit(d, '.github/workflows/verify.yml', '- run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json\n', '- run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json || true\n'), 'workflow/swallowed-failure'],
-    ['continue on error', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json\n',
-      '      - run: npm run test:cold -- --shard ${{ matrix.shard }}\n        continue-on-error: true\n'), 'workflow/swallowed-failure'],
+    ['swallow the test exit code', (d) => edit(d, WF, TESTS_STEP, TESTS_STEP.replace('\n', ' || true\n')), 'workflow/swallowed-failure'],
+    ['continue on error', (d) => edit(d, WF, TESTS_STEP, `${TESTS_STEP}        continue-on-error: true\n`), 'workflow/swallowed-failure'],
     ['drop the live re-proof', (d) => {
       edit(d, '.github/workflows/verify.yml', /          npm run prove:verify-live.*\n/, '');
     }, 'workflow/prove-live'],
@@ -152,8 +152,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) delete v['scripts']['formal:typecheck']; }),
       'workflow/missing-script'],
     ['filter tests out of the strict run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --test-skip-pattern refund`; }), 'locks/test-filter'],
-    ['filter tests out of the CI step', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json\n',
-      '      - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json --test-name-pattern smoke\n'), 'workflow/test-filter'],
+    ['filter tests out of the CI step', (d) => edit(d, WF, TESTS_STEP, TESTS_STEP.replace('\n', ' --test-name-pattern smoke\n')), 'workflow/test-filter'],
     ['run only the changed files in the gating run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --changed`; }), 'locks/test-filter'],
     ['filter the cold run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test:cold'] = `${String(v['scripts']['test:cold'])} --test-only`; }), 'locks/test-filter'],
     ['skip tests in scripts.verify', (d) => json(d, 'package.json', (v) => {
@@ -253,7 +252,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['a second job answers to certified', (d) => edit(d, '.github/workflows/basics.yml', /^jobs:\n/m, 'jobs:\n  certified:\n    runs-on: x\n'),
       'workflow/required-name'],
     ['skip a proof on a change to its core', (d) => edit(d, WF, 'HEAD -- "packages/formal/$core-core" ', 'HEAD -- '), 'workflow/changed-job'],
-    ['measure the cores from the change ahead', (d) => edit(d, WF, '&& tip=$(git rev-parse --verify --quiet refs/remotes/origin/main)', '&& tip=$(git rev-parse --verify --quiet HEAD^1)'), 'workflow/changed-job'],
+    ['measure the cores from the change ahead', (d) => edit(d, WF, /(&& tip=.* )refs\/remotes\/origin\/main\)/, '$1HEAD^1)'), 'workflow/changed-job'],
     ['prove no core at all', (d) => edit(d, WF, 'bash packages/formal/prove-core.sh "$CORE" "$CRATE"', 'true'), 'workflow/changed-job'],
     // The proofs matrix: a shard no job runs leaves its features unproven under a green check.
     ['drop pre-merge release freshness', (d) => edit(d, WF, '  certified:\n', '  certified-disabled:\n'), 'workflow/certify-gate'],
@@ -272,7 +271,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['leave a shard out of the matrix', (d) => edit(d, WF, PROOF_SHARDS, '$1shard: [1/3, 2/3]'), 'workflow/proof-shard'],
     ['exclude a shard from the matrix', (d) => edit(d, WF, PROOF_SHARDS,
       '$1shard: [1/3, 2/3, 3/3]\n        exclude:\n          - shard: 3/3'), 'workflow/proof-shard'],
-    ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, 'prove:verify-live -- --jobs 4 --shard ${{ matrix.shard }}', 'prove:verify-live -- --jobs 4 --shard ${{ matrix.part }}'),
+    ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, '--jobs 4 --shard ${{ matrix.shard }}', '--jobs 4 --shard ${{ matrix.part }}'),
       'workflow/proof-shard'],
     ['run the CI clock and test:cold nowhere', (d) => edit(d, WF, / {6}- run: npm run test:cold.*\n/g, ''), 'workflow/ci-clock'],
     ['skip the receipt check on every CI run', (d) => edit(d, WF, /npm run verify:ci\n/, 'npm run verify:ci -- --certifying\n'),
@@ -562,9 +561,11 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['measure the last change of a group only', 'DIFF_BASE: ${{ needs.plan.outputs.base }}', 'DIFF_BASE: HEAD^1', 'workflow/fast-job'],
     ['measure something else in the queue', '      - *measure-share\n', '      - run: echo measured\n', 'workflow/fast-job'],
     ['leave a green to tests and count it nowhere', '        run: npm run greens -- .siso/greens\n', '        run: ls .siso/greens\n', 'workflow/certify-gate'],
-    ['count the greens of a folder of its own', 'npm run greens -- .siso/greens\n', 'npm run greens -- .siso/receipts\n', 'workflow/certify-gate workflow/job-disabled'],
-    ['count the greens on some changes', "      - if: github.event_name == 'merge_group'\n        run: npm run greens", "      - if: github.actor == 'a'\n        run: npm run greens", 'workflow/job-disabled'],
-    ['count the greens and go on', '-- .siso/greens\n', '-- .siso/greens\n        continue-on-error: true\n', 'workflow/job-disabled workflow/swallowed-failure'],
+    ['count the greens of a folder of its own', ' greens -- .siso/greens\n', ' greens -- .siso/receipts\n', 'workflow/certify-gate workflow/job-disabled'],
+    ['count the greens on some changes', "if: github.event_name == 'merge_group'\n        run: npm run greens", "if: github.actor == 'a'\n        run: npm run greens",
+      'workflow/job-disabled'],
+    ['count the greens and go on', '-- .siso/greens\n', '-- .siso/greens\n        continue-on-error: true\n',
+      'workflow/job-disabled workflow/swallowed-failure'],
     ['prove without writing down what was green', ' --greens ".siso/greens/proofs-${{ strategy.job-index }}.json" "${opts[@]}"', '', 'workflow/certify-gate'],
     ['test without writing down what was green', ' --greens .siso/greens/tests-${{ strategy.job-index }}.json', '', 'workflow/certify-gate'],
     ['land past a release', ' --shas "$RELEASES_AHEAD"', ' --shas ""', 'workflow/certify-gate workflow/job-disabled'],
