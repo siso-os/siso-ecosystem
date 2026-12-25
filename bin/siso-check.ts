@@ -19,7 +19,6 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { mapBounded, mayAskMemory, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
-import { knipCache, knipCacheDir } from '../packages/lint/knip-cache.api.ts';
 import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/engine/index.ts';
 import {
   changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey, type TreeKey,
@@ -90,7 +89,7 @@ export function steps(repo: string): Step[] {
     // every locked rule stays at error (packages/teeth/lint-lock.json).
     { name: 'oxlint', cmd: [oxlint, '-c', 'packages/lint/oxlint.json', ...OX] },
     { name: 'oxlint-typeaware', cmd: [oxlint, '-c', 'packages/lint/oxlint.typeaware.json', '--type-aware', '--deny-warnings', ...OX] },
-    { name: 'knip', cmd: knip ? [knip, '--no-progress', '--cache', '--cache-location', knipCacheDir('full')] : missing('knip', 'npm ci') },
+    { name: 'knip', cmd: knip ? [NODE, 'packages/lint/bin/siso-knip.ts', knip, '--no-progress'] : missing('knip', 'npm ci') },
     { name: 'actionlint', cmd: actionlint && shellcheck
       ? [actionlint, '-shellcheck', shellcheck, ...workflows]
       : missing('actionlint or shellcheck', 'install them (set ACTIONLINT / SHELLCHECK to the binaries)') },
@@ -373,7 +372,6 @@ export async function main(argv: readonly string[]): Promise<number> {
     list = one.list;
     if (one.line) process.stderr.write(`siso-check: ${one.line}\n`);
   }
-  if (list.some((s) => s.name === 'knip')) knipCache(repo, 'full'); // drops a cache that no longer holds, before the step reads it
   if (v['only-tests']) {
     if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
     list = list.filter((s) => s.name === 'tests');
