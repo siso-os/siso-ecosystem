@@ -16,12 +16,13 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (55) — run `npm run ctx <pkg>` for full signatures
+## Packages (56) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
 - **`archive`** (`packages/archive/index.ts`): archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
 - **`bench`** (`packages/bench/index.ts`): The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.
+- **`blood-next`** (`packages/blood-next/`): 0 ts files
 - **`blood-tools`** (`packages/blood-tools/index.ts`): The door of blood-tools: three small tools as native Blood, as wasm or in TypeScript.
 - **`boundary-contract`** (`packages/boundary-contract/index.ts`): The door of boundary-contract: the server's alert kinds against what the screen says about them.
 - **`cachelint`** (`packages/cachelint/index.ts`): The cache lint's door: everything bin/siso-cache-lint.ts and its tests import.

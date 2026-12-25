@@ -1,0 +1,12 @@
+/// A secret scanner that answers as gitleaks does: 32 bytes at a time through `std.simd`, over `pkg/walk` and `pkg/toml`.
+Package {
+    name: "leaks"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "leaks.main"
+    deps: [
+        Dep { name: "regex", source: .Blood, caps: [] },
+        Dep { name: "toml", source: .Blood, caps: [] },
+        Dep { name: "walk", source: .Blood, caps: [.Env, .Fs], allow_ffi: true },
+    ]
+}

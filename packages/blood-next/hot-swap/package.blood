@@ -1,0 +1,9 @@
+/// A running process that keeps a repo's files and nodes in memory while its rule is rebuilt and swapped underneath it.
+Package {
+    name: "hotswap"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "hotswap.main"
+    ffi: Ffi { symbols: ["dlopen", "dlsym", "dlerror", "memmem", "@indirect", "rule_image"] }
+    deps: [Dep { name: "walk", source: .Blood, caps: [.Env, .Fs], allow_ffi: true }]
+}

@@ -1,0 +1,183 @@
+/// The same lexer as `lexer.blood`, if-converted to gates over `simd<u8, 64>`. Lane k is mutant k and bit j of a lane is
+/// test j, so one gate steps 512 (mutant, test) pairs. A mutant is not code here: it is a set of masks that bend one
+/// gate in one lane.
+namespace mutants
+
+/// Condition `s` in lane k is `(v & keep[s]) ^ (other & swap[s]) ^ flip[s]`.
+pub struct Plan { keep: [simd<u8, 64>; 19], flip: [simd<u8, 64>; 19], swap: [simd<u8, 64>; 19] }
+
+/// The lexer's mode as one bit each, plus its flag.
+@derive(Copy)
+struct Bits {
+    code: simd<u8, 64>
+    single: simd<u8, 64>
+    double: simd<u8, 64>
+    line: simd<u8, 64>
+    block: simd<u8, 64>
+    flag: simd<u8, 64>
+}
+
+fn set_lane(v: simd<u8, 64>, k: u64, b: u8) -> simd<u8, 64> {
+    let a: [u8; 64] = std.simd.u8x64.to_array(v)
+    a[k] = b
+    std.simd.u8x64.from_array(a)
+}
+
+pub fn plan_of(set: [Mutant]) -> Plan {
+    let none = std.simd.u8x64.splat(0)
+    let p = Plan { keep: [std.simd.u8x64.splat(0xff); 19], flip: [none; 19], swap: [none; 19] }
+    for k in 0..64 {
+        let m = set[k]
+        if m.site >= SITES { continue }
+        if m.change != Change.Negate { p.keep[m.site] = set_lane(p.keep[m.site], k, 0) }
+        if m.change == Change.Always || m.change == Change.Negate { p.flip[m.site] = set_lane(p.flip[m.site], k, 0xff) }
+        if m.change == Change.OtherChar { p.swap[m.site] = set_lane(p.swap[m.site], k, 0xff) }
+    }
+    p
+}
+
+@inline(always)
+fn gate(p: Plan, site: u64, v: simd<u8, 64>) -> simd<u8, 64> { (v & p.keep[site]) ^ p.flip[site] }
+
+@inline(always)
+fn gate_or(p: Plan, site: u64, v: simd<u8, 64>, w: simd<u8, 64>) -> simd<u8, 64> {
+    (v & p.keep[site]) ^ (w & p.swap[site]) ^ p.flip[site]
+}
+
+/// What the lexer asks about a byte, one bit per question in a byte of its own, ready to be shifted to test j's bit.
+fn class_of(b: u8) -> u64 {
+    match b {
+        '\'' => 1,
+        '"' => 1 << 8,
+        '\\' => 1 << 16,
+        '/' => 1 << 24,
+        '*' => 1 << 32,
+        '\n' => 1 << 40,
+        _ => 0,
+    }
+}
+
+pub fn class_table() -> [u64; 256] {
+    let t: [u64; 256] = [0; 256]
+    for b in 0..256u64 { t[b] = class_of(b.to_u8()) }
+    t
+}
+
+/// Byte `i` of 8 tests, turned on its side: 6 class bytes and the wanted answers, 8 tests to a byte.
+@inline(always)
+fn slice_at(classes: [u64; 256], s: Suite, first: u64, i: u64) -> u64 {
+    let w: u64 = 0
+    for j in 0..8 {
+        let at = (first + j) * LEN + i
+        w |= (classes[s.texts[at].to_u64()] | s.want[at].to_u64() << 48) << j
+    }
+    w
+}
+
+@inline(always)
+fn plane(w: u64, k: u64) -> simd<u8, 64> { std.simd.u8x64.splat((w >> (8 * k)).to_u8()) }
+
+@inline(always)
+fn start_bits() -> Bits {
+    let none = std.simd.u8x64.splat(0)
+    Bits { code: std.simd.u8x64.splat(0xff), single: none, double: none, line: none, block: none, flag: none }
+}
+
+/// One byte of 8 tests through all 64 mutants.
+@inline(always)
+fn step_bits(p: Plan, mut s: Bits, w: u64) -> simd<u8, 64> {
+    let q1 = plane(w, 0)
+    let q2 = plane(w, 1)
+    let back = plane(w, 2)
+    let slash = plane(w, 3)
+    let star = plane(w, 4)
+    let newline = plane(w, 5)
+
+    let open1 = gate_or(p, OPEN_SINGLE, q1, q2)
+    let to_single = s.code & open1
+    let left = s.code & ~open1
+    let open2 = gate_or(p, OPEN_DOUBLE, q2, q1)
+    let to_double = left & open2
+    left = left & ~open2
+    let sl = gate_or(p, SLASH, slash, back)
+    let at_slash = left & sl
+    left = left & ~sl
+    let second = gate(p, SECOND_SLASH, s.flag)
+    let to_line = at_slash & second
+    let to_block = left & gate(p, AFTER_SLASH, s.flag) & gate_or(p, OPEN_BLOCK, star, slash)
+    let code_flag = at_slash & ~second
+    let code_stays = s.code & ~(to_single | to_double | to_line | to_block)
+
+    let open = s.single & ~gate(p, SINGLE_ESCAPED, s.flag)
+    let esc1 = gate_or(p, SINGLE_ESCAPE, back, slash)
+    let single_flag = open & esc1
+    let single_ends = open & ~esc1 & (gate_or(p, SINGLE_CLOSE, q1, q2) | gate(p, SINGLE_NEWLINE, newline))
+
+    let open_d = s.double & ~gate(p, DOUBLE_ESCAPED, s.flag)
+    let esc2 = gate(p, DOUBLE_ESCAPE, back)
+    let double_flag = open_d & esc2
+    let double_ends = open_d & ~esc2 & (gate(p, DOUBLE_CLOSE, q2) | gate(p, DOUBLE_NEWLINE, newline))
+
+    let line_ends = s.line & gate(p, LINE_END, newline)
+
+    let block_ends = s.block & gate(p, AFTER_STAR, s.flag) & gate_or(p, CLOSE_BLOCK, slash, star)
+    let block_flag = s.block & ~block_ends & gate(p, STAR, star)
+
+    s.code = code_stays | single_ends | double_ends | line_ends | block_ends
+    s.single = (s.single & ~single_ends) | to_single
+    s.double = (s.double & ~double_ends) | to_double
+    s.line = (s.line & ~line_ends) | to_line
+    s.block = (s.block & ~block_ends) | to_block
+    s.flag = code_flag | single_flag | double_flag | block_flag
+    gate(p, PLAIN, s.code)
+}
+
+/// The kill matrix of all 64 mutants, in the layout of [[scalar_matrix]].
+pub fn simd_matrix(p: Plan, classes: [u64; 256], s: Suite) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(s.tests() / 8 * 64, 0u8)
+    for block in 0..s.tests() / 8 {
+        let bits = start_bits()
+        let dead = std.simd.u8x64.splat(0)
+        for i in 0..LEN {
+            let w = slice_at(classes, s, block * 8, i)
+            dead = dead | (step_bits(p, mut bits, w) ^ plane(w, 6))
+        }
+        std.simd.u8x64.store_slice(dead, mut out[..], block * 64)
+    }
+    out
+}
+
+/// Only which mutants die, stopping once none is left alive.
+pub fn simd_mask(p: Plan, classes: [u64; 256], s: Suite) -> u64 {
+    let killed: u64 = 0
+    for block in 0..s.tests() / 8 {
+        let bits = start_bits()
+        let dead = std.simd.u8x64.splat(0)
+        for i in 0..LEN {
+            let w = slice_at(classes, s, block * 8, i)
+            dead = dead | (step_bits(p, mut bits, w) ^ plane(w, 6))
+        }
+        killed |= (dead != 0).bitmask()
+        if ~killed == 0 { break }
+    }
+    killed
+}
+
+/// Every answer bit of every mutant against the scalar lexer: how many of the 64 mutants differ anywhere.
+pub fn lanes_that_differ(set: [Mutant], p: Plan, classes: [u64; 256], s: Suite) -> u64 {
+    let wrong: u64 = 0
+    for block in 0..s.tests() / 8 {
+        let bits = start_bits()
+        let lex: Vec<Lexer> = Vec.filled(512, new_lexer())
+        for i in 0..LEN {
+            let got: [u8; 64] = std.simd.u8x64.to_array(step_bits(p, mut bits, slice_at(classes, s, block * 8, i)))
+            for k in 0..64 {
+                for j in 0..8u64 {
+                    let one = lex_step(mut lex[k * 8 + j], s.texts[(block * 8 + j) * LEN + i], set[k])
+                    if one != ((got[k] >> j.to_u8()) & 1 == 1) { wrong |= 1u64 << k }
+                }
+            }
+        }
+    }
+    std.u64.popcount(wrong)
+}
