@@ -10,6 +10,7 @@
     "packages/contract": "core",
     "packages/archive": "foundation",
     "packages/bench": "foundation",
+    "packages/blood-tools": "foundation",
     "packages/boundary-contract": "foundation",
     "packages/cachelint": "foundation",
     "packages/code-grader": "foundation",

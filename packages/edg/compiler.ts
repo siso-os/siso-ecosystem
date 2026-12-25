@@ -1,13 +1,14 @@
-// EDG compiler: graph spec -> plan -> static proof -> SQL + HTTP artifacts -> artifact read-back proof.
+// EDG compiler: graph spec -> plan -> static proof -> SQL + HTTP artifacts -> artifact read-back proof. A second prover reads the raw text.
 import { createHash } from "node:crypto";
-import { buildPlan, parseGraph } from "./spec.ts";
+import { run } from "../blood-tools/index.ts";
+import { buildPlan, isObject, parseGraph } from "./spec.ts";
 import type { Graph, GraphPlan } from "./spec.ts";
 import { emitPlatformSql, emitSql } from "./emit-sql.ts";
 import type { SqlArtifacts } from "./emit-sql.ts";
 import { emitHttp } from "./emit-http.ts";
 import type { HttpArtifacts } from "./emit-http.ts";
 import { formatCounterexample, prove, proveArtifacts, proveStatic } from "./prover.ts";
-import type { Proof } from "./prover.ts";
+import type { Counterexample, Proof } from "./prover.ts";
 export const OUTPUT_FILES = ["schema.sql", "policies.sql", "handler.ts", "proof.json"] as const;
 export interface Compiled {
   readonly graph: Graph; readonly plan: GraphPlan; readonly sql: SqlArtifacts; readonly http: HttpArtifacts;
@@ -35,9 +36,28 @@ export function parseSpecText(specText: string): Graph {
   return parseGraph(json);
 }
 
+/**
+ * The same text through edg_prove_fast (packages/blood-tools). It reads the raw JSON, so it sees a key that is there twice; JSON.parse
+ * keeps the last one and says nothing. What it finds is added to the proof. It reads printable ASCII without escapes only: exit 2 means
+ * it could not read this text, and then the proof stands on the TypeScript prover alone.
+ */
+function provenTwice(specText: string, proof: Proof): Proof {
+  // One character per byte, or a letter above U+00FF would be cut down to some other one.
+  const { exit, out } = run("edg_prove_fast", Buffer.from(specText, "utf8").toString("latin1"));
+  if (exit !== 1) return proof;
+  const said: unknown = JSON.parse(out);
+  const found = isObject(said) && Array.isArray(said["violations"]) ? said["violations"] : [];
+  const violations = found.map((v: unknown): Counterexample => {
+    const [rule, at] = isObject(v) ? [String(v["rule"]), String(v["at"])] : ["unknown", "*"];
+    const message = rule === "unique-id" ? "this name is there twice, and only one of the two would be compiled" : `the ${rule} rule does not hold here`;
+    return { check: `EDG-BLOOD ${rule}`, entity: at, tier: "*", action: "*", evidence: `edg_prove_fast: ${rule} ${at}`, message };
+  });
+  return { ...proof, ok: false, violations: [...proof.violations, ...violations] };
+}
+
 /** Static half only: parse, plan and run the lattice. Refuses before any artifact exists. */
 export function checkSpec(specText: string): Proof {
-  const proof = proveStatic(buildPlan(parseSpecText(specText)));
+  const proof = provenTwice(specText, proveStatic(buildPlan(parseSpecText(specText))));
   if (!proof.ok) throw new EdgRefusal(proof);
   return proof;
 }
@@ -54,7 +74,7 @@ export function compile(specText: string, tamper: Tamper = {}): Compiled {
   };
   const h0 = emitHttp(plan, sql, specSha256);
   const http: HttpArtifacts = tamper.handlerSource === undefined ? h0 : { ...h0, source: tamper.handlerSource(h0.source) };
-  const proof = prove(plan, { schemaSql: sql.schemaSql, policySql: sql.policySql, handlerSource: http.source });
+  const proof = provenTwice(specText, prove(plan, { schemaSql: sql.schemaSql, policySql: sql.policySql, handlerSource: http.source }));
   if (!proof.ok) throw new EdgRefusal(proof);
   const files = new Map<string, string>([
     ["schema.sql", sql.schemaSql],
@@ -71,7 +91,7 @@ export function compile(specText: string, tamper: Tamper = {}): Compiled {
  */
 export function verifyEmitted(specText: string, files: { readonly schemaSql: string; readonly policySql: string; readonly handlerSource: string }): Proof {
   const plan = buildPlan(parseSpecText(specText));
-  return proveArtifacts(plan, files);
+  return provenTwice(specText, proveArtifacts(plan, files));
 }
 
 export { emitPlatformSql };

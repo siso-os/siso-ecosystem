@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
+import { run } from "../blood-tools/index.ts";
 import { findPoolPgBin, PgConn, PgWireError as PgError, stopWhenGone } from "../db/index.ts";
 import { buildPlan, checkSpec, compile, EdgRefusal, EdgSpecError, emitPlatformSql, parseSpecText, proveStatic, verifyEmitted } from "./index.ts";
 import type { Proof } from "./index.ts";
@@ -227,6 +228,62 @@ describe("EDG v2 static prover: 2-entity relational graph", () => {
       [setField("order", "customer_id", "text internal required ref=customer"), /ref needs a non-generated uuid/],
     ];
     for (const [text, re] of bad) assert.throws(() => parseSpecText(text), (e: unknown) => e instanceof EdgSpecError && re.test(e.message));
+  });
+});
+
+describe("EDG v2 second prover: edg_prove_fast reads the raw text", () => {
+  const latin1 = (text: string): string => Buffer.from(text, "utf8").toString("latin1");
+  const swap = (from: string, to: string): string => {
+    assert.equal(SPEC.split(from).length, 2, `${from} is there once`);
+    return SPEC.replace(from, () => to);
+  };
+  const PHONE = '"phone":         "text pii nullable max=32"';
+
+  it("runs as the pinned wasm, not as its TypeScript twin", () => {
+    const { by, exit } = run("edg_prove_fast", latin1(SPEC), { builds: "" });
+    assert.deepEqual([by, exit], ["wasm", 0]);
+  });
+
+  it("a key that is there twice is refused by checkSpec, compile and verifyEmitted, though JSON.parse drops the first", () => {
+    const { sql, http } = compile(SPEC);
+    const emitted = { schemaSql: sql.schemaSql, policySql: sql.policySql, handlerSource: http.source };
+    const twice: readonly (readonly [string, string])[] = [
+      [swap(PHONE, `"phone": "text pii nullable", ${PHONE}`), "entities.customer.fields.phone"],
+      [swap('"tenant": "cafe_id"', '"tenant": "shop_id", "tenant": "cafe_id"'), "tenant"],
+      [swap('"scopes": { "cafe": "", "self"', '"scopes": { "cafe": "id = claim:subject_id", "cafe": "", "self"'), "entities.customer.scopes.cafe"],
+    ];
+    for (const [text, at] of twice) {
+      assert.deepEqual(parseSpecText(text), parseSpecText(SPEC), "the parsed graph shows nothing");
+      assert.equal(proveStatic(buildPlan(parseSpecText(text))).ok, true, "so the TypeScript prover alone lets it through");
+      const only = [["EDG-BLOOD unique-id", at]];
+      const said = (p: Proof): string[][] => p.violations.map((v) => [v.check, v.entity]);
+      assert.throws(() => checkSpec(text), (e: unknown) => e instanceof EdgRefusal && !e.proof.ok && e.message.includes(`unique-id ${at}`), at);
+      assert.deepEqual(said(refusal(text)), only);
+      const readBack = verifyEmitted(text, emitted);
+      assert.deepEqual([readBack.ok, said(readBack)], [false, only]);
+    }
+  });
+
+  it("text it cannot read is neither passed nor refused by it: the TypeScript prover decides", () => {
+    const FLAG = '"anonymous": "anonymous"';
+    // The first is escaped ASCII. The second holds a real U+2003, which the reader trims, and which is no quote when it is cut to one byte.
+    for (const flag of [String.raw`"anonymous": "\u0061nonymous"`, '"anonymous": "anonymous\u2003"']) {
+      const text = swap(FLAG, flag);
+      assert.equal(run("edg_prove_fast", latin1(text)).exit, 2);
+      assert.equal(checkSpec(text).ok, true);
+      assert.equal(compile(text).proof.ok, true);
+      const leak = text.replace('"allow barista update status @cafe"', '"allow barista update status @cafe", "allow barista get pickup_note @cafe"');
+      assert.equal(run("edg_prove_fast", latin1(leak)).exit, 2);
+      assert.ok(hasViolation(refusal(leak), "EDG-P1", "pickup_note"));
+      assert.throws(() => checkSpec(leak), EdgRefusal);
+    }
+    assert.throws(() => checkSpec(swap('"cafe-ops"', '"caf\u00e9"')), (e: unknown) => e instanceof EdgSpecError && e.code === "EDG_SHAPE");
+  });
+
+  it("a spec the reader refuses keeps its typed error, also when the second prover would refuse it too", () => {
+    const text = swap("uuid internal required ref=customer", "uuid internal required ref=supplier");
+    assert.equal(run("edg_prove_fast", latin1(text)).exit, 1);
+    for (const ask of [checkSpec, compile]) assert.throws(() => ask(text), (e: unknown) => e instanceof EdgSpecError && e.code === "EDG_RELATION");
   });
 });
 
