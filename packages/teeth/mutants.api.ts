@@ -2,4 +2,5 @@
 export * from './diff-mutants.ts'
 export * from './mutant-shares.ts'
 export * from './mutant-wall.ts'
+export * from './mutant-ceiling.ts'
 export * from './wall-tests.ts'
