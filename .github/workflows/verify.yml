@@ -62,13 +62,22 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      # The packages are the same whatever this repo calls its own version, and a release changes nothing else in the lockfile: a key with
+      # the version in it cost every job an `npm ci` after each of 9 releases on 24 Dec 2026.
+      - &nm-key
+        id: nm_key
+        run: |
+          set -eu
+          packages=$(jq -cS 'del(.version, .packages[""].version)' package-lock.json)
+          echo "key=$(printf '%s' "$packages" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      # Restored only. `plan` saves them, on main alone: a job that runs tests never writes the packages another job trusts.
       - &nm-cache
         id: nm_cache
         if: runner.environment != 'self-hosted'
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
+          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ steps.nm_key.outputs.key }}
       - &tools-cache
         id: tools_cache
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -277,6 +286,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - id: oss_history
         if: runner.environment != 'self-hosted'
@@ -341,6 +351,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -395,6 +406,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -430,6 +442,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -580,6 +593,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       # Restored only: this job installs two of the tools, and a cache saved by it would lack the rest for everyone.
       - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -652,12 +666,13 @@ jobs:
         with:
           node-version: 24.22.3
       # A cache saved on main is the only one every pull request and queue run can read, so main saves the packages at each landing.
+      - *nm-key
       - if: github.event_name == 'push'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         id: main_nm
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
+          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ steps.nm_key.outputs.key }}
       - if: github.event_name == 'push' && steps.main_nm.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - id: decide
@@ -715,6 +730,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -759,6 +775,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -797,6 +814,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -838,6 +856,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *tools-cache
       - id: ach_cache
@@ -880,6 +899,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *install-nm
       - *certify-tree
@@ -918,6 +938,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      - *nm-key
       - *nm-cache
       - *install-nm
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
