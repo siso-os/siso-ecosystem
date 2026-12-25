@@ -10,7 +10,7 @@ import { ENFORCEMENT_PLANE, GUARDS, PLANE } from '../../.agents/hooks/index.ts';
 import { isRecord, parseJson, readJsonOrNull, sha256 } from '../contract/contract.api.ts';
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
-import { checkRequiredNames } from './required-names.ts';
+import { checkMachines, checkRequiredNames } from './required-names.ts';
 import { checkWorkflowPins, WORKFLOW_PINS } from './workflow-pins.ts';
 import { STRICT_RUNNER, TEST_FILTER, checkNeeds, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
   from './workflow-and-lint-lock.ts';
@@ -297,7 +297,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     if (isRecord(pkg)) out.push(...checkWorkflowScripts(wf, wfText, new Set(isRecord(pkg['scripts']) ? Object.keys(pkg['scripts']) : [])));
     out.push(...floorFindings(wf, wfText, false));
     if (check !== null) {
-      out.push(...coreFindings(repo, wf, wfText), ...checkRequiredNames(workflows(repo), wf));
+      out.push(...coreFindings(repo, wf, wfText), ...checkRequiredNames(workflows(repo), wf), ...checkMachines(workflows(repo), wf));
       out.push(...checkWorkflowPins(wf, wfText, readJsonOrNull(join(repo, WORKFLOW_PINS))));
       out.push(...checkPlaneWorkflow(wf, wfText, {
         hostTools: hostTools(repo),
