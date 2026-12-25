@@ -167,7 +167,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop the actionlint install from the heavy job', (d) => edit(d, '.github/workflows/verify.yml', /^.*actionlint.*\n/gm, ''), 'workflow/tool-not-installed'],
     ['drop shellcheck from the apt line', (d) => edit(d, WF, / python3-yaml shellcheck/g, ' python3-yaml'), 'workflow/tool-not-installed'],
     ['drop the locks from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run locks\n', ''), 'workflow/fast-job'],
-    ['measure no mutants on a pull request', (d) => edit(d, WF, /^.*siso-diff-mutants.*--base.*\n/m, ''), 'workflow/fast-job'],
+    ['measure no mutants on a pull request', (d) => edit(d, WF, /^.*siso-diff-mutants.*--merge-base.*\n/m, ''), 'workflow/fast-job'],
     ['measure only the first ten mutants',
       (d) => edit(d, WF, '--merge-base --direct --json', '--merge-base --max-mutants 10 --direct --json'), 'workflow/fast-job'],
     ['drop the tests job', (d) => edit(d, WF, '\n  tests:\n', '\n  tests-later:\n'), 'workflow/certify-gate'],
