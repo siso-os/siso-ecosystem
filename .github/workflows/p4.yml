@@ -1,0 +1,27 @@
+name: P4 Linux timing proof
+on:
+  push:
+    branches: [proof/w1-warp-ghost-1225]
+permissions:
+  contents: read
+env:
+  TZ: UTC
+jobs:
+  clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - run: |
+          gcc -O2 -Wall -shared -fPIC -o experiments/p4/warpclock.so experiments/p4/warpclock.c -ldl -pthread
+          if ! command -v ffmpeg || ! test -x /usr/lib/postgresql/16/bin/postgres; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install -y ffmpeg postgresql-16
+          fi
+          npm ci --ignore-scripts --no-audit && npm rebuild @ast-grep/cli
+          python3 -u experiments/p4/clock.py
