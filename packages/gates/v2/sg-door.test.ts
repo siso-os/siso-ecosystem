@@ -57,6 +57,19 @@ test("PLANTED: a mistake that ast-grep does not see, for its parser fails in tha
   assert.ok(own[0]?.startsWith(`src/lost.ts:${String(line)}:1: error[ban-handrolled-retry-loop]: `), own[0]);
 });
 
+test('PLANTED: a mistake under a line without a semicolon that ast-grep reads on from, and marks no error, is said by the engine', (t) => {
+  const ends = { arrow: 'export const f = (a: string): string[] => { return [a] }', 'as-const': 'export const x = { a: 1 } as const', postfix: 'let i = 0\ni++' };
+  const bad = "\n\n['admin', 'staff'].includes(u.role);\n", args = ['scan', ...CONFIG, '--report-style', 'short', 'src'];
+  const cwd = repoOf(t, Object.fromEntries(Object.entries(ends).map(([n, end]) => [`src/${n}.ts`, end + bad])));
+  const itself = spawnSync(resolveBin(KIT, 'ast-grep'), args, { cwd, encoding: 'utf8' });
+  assert.deepEqual([itself.status, itself.stdout], [0, ''], 'ast-grep alone calls them clean');
+  const r = spawnSync(process.execPath, [DOOR, ...args], { cwd, encoding: 'utf8' }), own = r.stdout.split('\n').filter((l) => l !== '').toSorted();
+  assert.equal(r.status, 1);
+  assert.deepEqual(own.map((l) => l.replace(/ [^ ].*(?=\()/, ' ')), ['arrow.ts:3', 'as-const.ts:3', 'postfix.ts:4'].map((at) =>
+    `src/${at}:1: (found by the engine: ast-grep's parser misreads this file)`));
+  assert.ok(own.every((l) => l.includes('error[v2-role-list]: ')), own.join('\n'));
+});
+
 test('what it does not know is all for ast-grep to read, and it says what that was', async (t) => {
   const cwd = repoOf(t, TREE), why = async (...args: string[]): Promise<string> => { const r = await toRead(cwd, args); return 'why' in r ? r.why : 'known'; };
   for (const [args, said] of [

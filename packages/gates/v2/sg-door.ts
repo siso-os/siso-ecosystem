@@ -103,6 +103,22 @@ function matches(bin: string, cwd: string, config: string, files: readonly strin
   if (!Array.isArray(list)) throw new Error(`ast-grep gave no list: ${r.stderr.slice(0, 200)}`);
   return list.map((m) => ({ file: isRecord(m) ? String(m['file']) : '', ruleId: isRecord(m) ? String(m['ruleId']) : '' }));
 }
+/** Where ast-grep's parser reads something the language has not. An ERROR it marks itself. It also takes a line that starts with `[` or `(`
+ *  for more of the line before, where that one ends without a semicolon and cannot go on: after an arrow function with a body, after
+ *  `as const` and after `i++`. None of those can be asked for a member or called, so where one is, the file was misread. */
+const MISREAD = `rule:
+  any:
+    - kind: ERROR
+    - all:
+        - any: [{ kind: arrow_function }, { kind: as_expression }, { kind: satisfies_expression }, { kind: update_expression }]
+        - any:
+            - inside: { field: object, any: [{ kind: subscript_expression }, { kind: member_expression }] }
+            - inside: { field: function, kind: call_expression }
+    - kind: arrow_function
+      any:
+        - inside: { field: left, kind: binary_expression }
+        - inside: { field: condition, kind: ternary_expression }
+`;
 /** Of these files, those whose text ast-grep's own parser cannot make sense of: a mistake in there it may not see, or name another line. */
 export function lostIn(bin: string, cwd: string, files: readonly string[]): ReadonlySet<string> {
   if (files.length === 0) return new Set();
@@ -111,12 +127,12 @@ export function lostIn(bin: string, cwd: string, files: readonly string[]): Read
     mkdirSync(join(dir, 'rules'));
     writeFileSync(config, `languageGlobs:\n${JS_AS_TS}\nruleDirs:\n  - rules\n`);
     for (const l of ['typescript', 'tsx']) {
-      writeFileSync(join(dir, 'rules', `${l}.yml`), `id: lost-${l}\nlanguage: ${l}\nseverity: error\nmessage: lost\nrule:\n  kind: ERROR\n`);
+      writeFileSync(join(dir, 'rules', `${l}.yml`), `id: lost-${l}\nlanguage: ${l}\nseverity: error\nmessage: lost\n${MISREAD}`);
     }
     return new Set(matches(bin, cwd, config, files).map((m) => m.file));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-/** What the engine found where ast-grep's parser failed and ast-grep said nothing of that rule, or not as often: in the short style of ast-grep. */
+/** What the engine found where ast-grep's parser misread the file and ast-grep said nothing of that rule, or not as often: in the short style of ast-grep. */
 export function unseen(bin: string, cwd: string, config: string, hits: Hits): { readonly lines: readonly string[]; readonly error: boolean } {
   const lost = [...lostIn(bin, cwd, [...hits.keys()])], lines: string[] = [];
   let error = false;
@@ -125,7 +141,7 @@ export function unseen(bin: string, cwd: string, config: string, hits: Hits): { 
     const ours = hits.get(file)?.filter((h) => h.ruleId === rule) ?? [], said = theirs.filter((m) => m.file === file && m.ruleId === rule).length;
     if (said >= ours.length) continue;
     for (const h of ours) lines.push(`${file}:${String(h.line)}:1: ${h.severity}[${rule}]: ${h.message.trim()} `
-      + `(found by the engine: ast-grep's parser fails in this file)`);
+      + `(found by the engine: ast-grep's parser misreads this file)`);
     error ||= ours.some((h) => h.severity === 'error');
   }
   return { lines, error };
