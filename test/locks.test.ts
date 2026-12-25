@@ -565,6 +565,24 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   }
 });
 
+/** The workflow as somebody leaves it who takes a job out for good: its block, its place in `needs`, its result, and what `certified` asks of it. */
+function without(text: string, job: string): string {
+  const word = `${job.replaceAll('-', '_').toUpperCase()}_RESULT`, lines = text.split('\n'), from = lines.indexOf(`  ${job}:`);
+  assert.ok(from > 0, `${job} stands in the workflow`);
+  const more = lines.slice(from + 1).findIndex((l) => /^ {2}\S/.test(l));
+  return [...lines.slice(0, from), ...lines.slice(from + 1 + more)]
+    .map((l) => (l.startsWith('    needs: [fast, plan,') ? l.replace(` ${job},`, '') : l.replace(`"${job}:$${word}"`, '')))
+    .filter((l) => !l.includes(word)).join('\n');
+}
+
+test('a job the queue needs cannot go from everywhere at once and leave a green verdict', () => {
+  const base = readFileSync(join(BEDROCK, WF), 'utf8');
+  for (const job of ['tests', 'proofs', 'heavy', 'cores', 'rehearsal', 'queue-mutants']) {
+    const said = checkPlaneWorkflow(WF, without(base, job), { hostTools: [], proof: false }).filter((f) => f.rule === 'workflow/certify-gate');
+    assert.match(said.map((f) => f.message).join('\n'), new RegExp(`\\b${job}\\b`), `${job} is gone, and nobody said a word`);
+  }
+});
+
 test('the push and the pull request may skip what the queue runs only where a merge queue runs it on the same commit', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
   const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], proof: false })
@@ -595,7 +613,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     QUEUE_MUTANTS_RESULT: 'success', SHARES_RESULT: 'skipped', TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
-  const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'CORES_RESULT', 'CORES_RESULT', 'REHEARSAL_RESULT', 'QUEUE_MUTANTS_RESULT'];
+  const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'CORES_RESULT', 'REHEARSAL_RESULT', 'QUEUE_MUTANTS_RESULT'];
   const pr = { ...baseEnv, EVENT_NAME: 'pull_request', DRAFT: 'false', ...Object.fromEntries(queue.map((k) => [k, 'skipped'])), ROUTER_STATE: '', SHARES_RESULT: 'success' };
   const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
   assert.equal(run(pr).status, 0);
