@@ -75,7 +75,7 @@ test('the cache: the baseline fills it, each run after it reads a copy, and what
   const top = makeTmp(t, 'wall-cache'), own = join(top, 'own'), cache = { dir: join(top, 'cache'), filled: false }, kind = findWall({})
   mkdirSync(own); mkdirSync(cache.dir)
   const add = (word: string): Promise<string> => {
-    const sh = `printf ${word} >> "$XDG_CACHE_HOME/f"; cat "$XDG_CACHE_HOME/f"`
+    const sh = `printf ${word} >> "$XDG_CACHE_HOME/f"; cat "$XDG_CACHE_HOME"/*`
     return walled(kind ?? 'none', ['/bin/sh', '-c', sh], own, process.env, [own], [top], cache, (w) => {
       const [cmd = '', ...args] = w.argv
       return Promise.resolve(spawnSync(cmd, args, { cwd: own, env: w.env, encoding: 'utf8' }).stdout)
