@@ -1,8 +1,8 @@
 // The prover behind bin/siso-prove.ts, as a function. What it is asked, how it starts a program and where it speaks are arguments, so its
 // rules are tested on told results.
 import { parseArgs } from 'node:util';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { featureProven, parseFeatureMap, parseReceipt, RECEIPTS_DIR, runsTest } from '../../contract/contract.api.ts';
 import type { Feature, Receipt } from '../../contract/contract.api.ts';
@@ -12,6 +12,9 @@ import { failTail, runCmd, tail } from './run.ts';
 import { harnessVerdict, pinTap, quoted } from './harness.ts';
 import { treeSha } from './tree.ts';
 import { proveCosts } from './prove-cost.ts';
+import { classify, makeGraph } from '../../testloop/index.ts';
+import { greensFile, unitsOf } from './greens.ts';
+import type { CleanRun } from './greens.ts';
 import { commandCosts } from './queue.ts';
 
 const MUTATE = fileURLToPath(new URL('../bin/siso-ach-mutate.ts', import.meta.url));
@@ -49,7 +52,8 @@ const whyAlive = (ledger: Ledger, ids: readonly string[]): string => ids.map((id
 const ms = (row: Record<string, unknown> | undefined): number => (typeof row?.['durationMs'] === 'number' ? row['durationMs'] : 0);
 
 type Opts = {
-  repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string; 'check-names'?: string;
+  repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string;
+  'clean-elsewhere'?: boolean; greens?: string; 'check-names'?: string;
 };
 /** How it starts a program, and where it speaks: `say` for its answer, `warn` for a wrong use. */
 export interface ProveWays { readonly run?: typeof runCmd; readonly say: (line: string) => void; readonly warn: (line: string) => void }
@@ -59,10 +63,12 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
   try {
     v = parseArgs({ args: [...argv], options: {
       repo: { type: 'string', default: '.' }, only: { type: 'string' }, check: { type: 'boolean' }, 'verify-live': { type: 'boolean' },
-      jobs: { type: 'string', default: '1' }, shard: { type: 'string' }, 'check-names': { type: 'string', default: 'HEAD^' },
+      jobs: { type: 'string', default: '1' }, shard: { type: 'string' },
+      'clean-elsewhere': { type: 'boolean' }, greens: { type: 'string' }, 'check-names': { type: 'string', default: 'HEAD^' },
     } }).values;
   } catch (e) { usage(String(e)); }
   if (v.check && v['verify-live']) usage('--check runs nothing, --verify-live runs every verifier: pick one');
+  if (v['clean-elsewhere'] && v.greens === undefined) usage('--clean-elsewhere needs --greens FILE: whoever counts the two greens reads it');
   // By default a commit checks the names it may have broken: those of the mistakes it changed.
   const since = v['check-names'] ?? 'HEAD^';
   if (!/^[\w./^~-]+$/.test(since) || since.startsWith('-')) usage(`--check-names ${since}: all, or a commit`);
@@ -83,10 +89,22 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
   const mutantTest = new Map<string, unknown>();
   for (const m of mutantRows) if (typeof m === 'object' && m !== null && 'id' in m && 'test' in m && typeof m.id === 'string') mutantTest.set(m.id, m.test);
 
+  const graph = v['clean-elsewhere'] ? makeGraph(realpathSync(repo)) : null;
+  /** The commands `npm run test:cold` runs as they stand, a process a file. Those it runs many in one process are not the same command. */
+  const elsewhere = new Set(graph === null ? [] : sharded.flatMap((f) => unitsOf(f.verifier)).filter((c) => {
+    const file = /^node --test ([\w./-]+\.test\.ts)$/.exec(c)?.[1];
+    return file !== undefined && classify(graph, file).isolation === 'process';
+  }));
+  const made: CleanRun[] = [];
   const receiptFile = (f: Feature): string => join(repo, RECEIPTS_DIR, `${f.id}.json`);
   /** The verdict line for `f` given its receipt and the tree's current inputs hash. */
   function verdict(f: Feature, receipt: Receipt | null, now: string): { readonly proven: boolean; readonly line: string } {
     const p = featureProven(f, receipt, now);
+    // One green, and the other is another job's: everything but the count is judged here, the count by siso-greens.
+    if (!p.proven && receipt?.runs.length === 1 && unitsOf(f.verifier).some((c) => elsewhere.has(c))) {
+      const rest = featureProven(f, { ...receipt, runs: [...receipt.runs, ...receipt.runs] }, now);
+      if (rest.proven) return { proven: true, line: `ONE GREEN ${f.id}: planted red killed, inputs hash current; siso-greens counts the other green` };
+    }
     // `p.why` names the mutants without a kill. A mistake whose test this verifier never runs is not planted at all: say that, not only its id.
     const idle = p.proven ? [] : f.planted.filter((id) => !runsTest(f.verifier, mutantTest.get(id)));
     const testOf = (id: string): string => { const t = mutantTest.get(id); return typeof t === 'string' ? t : 'and mutants.json names none'; };
@@ -114,32 +132,42 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     return { exit, harnessOk, tests: typeof c['tests'] === 'number' ? c['tests'] : null, ms: ms(c),
       why: exit === 0 && harnessOk ? '' : `exit ${String(exit)}\n${typeof c['tail'] === 'string' ? c['tail'] : ''}` };
   }
-  /** Proves `features` together: each verifier once, every planted mistake in one mutation run, and that run's clean run of a verifier as
+  /** A verifier's run from those of its commands: green when each is, and red as the first that is not. */
+  const whole = (runs: readonly Clean[]): Clean => {
+    const bad = runs.find((r) => r.why !== ''), tests = runs.map((r) => r.tests);
+    return { exit: bad === undefined ? 0 : bad.exit, harnessOk: runs.every((r) => r.harnessOk), ms: runs.reduce((n, r) => n + r.ms, 0), why: bad?.why ?? '',
+      tests: tests.includes(null) ? null : tests.reduce<number>((n, t) => n + (t ?? 0), 0) };
+  };
+  /** Proves `features` together: each command once, every planted mistake in one mutation run, and that run's clean run of a command as
    *  its second. Whatever has no such second run runs again. */
   async function proveThese(features: readonly Feature[]): Promise<readonly Receipt[]> {
-    const tree = treeSha(repo), verifiers = [...new Set(features.map((f) => String(f.verifier)))];
+    const tree = treeSha(repo), commands = [...new Set(features.flatMap((f) => unitsOf(f.verifier)))];
     // A receipt keys the inputs its verifier saw in its last run on this tree, so a verifier that edits another's inputs later is caught.
     const saw = new Map<string, Receipt['inputs']>();
     const live = async (c: string): Promise<readonly [string, Clean]> => {
       const r = await cleanRun(c), files = walk(repo);
-      for (const f of features) if (f.verifier === c) saw.set(f.id, inputsSha(repo, f.paths, files));
+      for (const f of features) if (unitsOf(f.verifier).includes(c)) saw.set(f.id, inputsSha(repo, f.paths, files));
       return [c, r];
     };
-    const costs = commandCosts(repo), longest = verifiers.toSorted((a, b) => costs(b) - costs(a)); // what begins last is waited for alone
-    const first = new Map(await mapBounded(longest, jobs, live));
+    const costs = commandCosts(repo), longest = commands.toSorted((a, b) => costs(b) - costs(a)); // what begins last is waited for alone
+    const first = new Map(await mapBounded(longest.filter((c) => !elsewhere.has(c)), jobs, live));
     const eligible = new Map(features.map((f) => [f.id, f.planted.filter((id) => runsTest(f.verifier, mutantTest.get(id)))]));
     const ids = [...new Set([...eligible.values()].flat())];
     const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json --check-names ${since}`;
     // The mutation run makes every verifier's second run, on its copy without a mistake, among its other runs: afterwards each would be waited for.
     // As written, not pinned: `runCmd` writes its own reporter over a pinned one wherever it stands in a command.
-    const second = longest.map((c) => ` --also-clean ${quoted(c)}`).join('');
-    const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json${second}`, { cwd: repo, timeoutMs: 900_000 });
+    const also = longest.map((c) => ` --also-clean ${quoted(c)}`).join('');
+    const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json${also}`, { cwd: repo, timeoutMs: 900_000 });
     const ledger = readLedger(m?.out ?? '');
-    const again = verifiers.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
+    const again = commands.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
+    const second = (c: string): Clean | null => rerun.get(c) ?? counted(c, ledger, tree);
+    for (const c of commands) {
+      for (const r of [first.get(c), second(c)]) if (r) made.push({ command: c, exit: r.exit, harnessOk: r.harnessOk, tests: r.tests });
+    }
     if (m !== null && again.length > 0) {
       const why = ledger.tree === undefined ? 'there is none' : ledger.tree !== tree ? 'the tree changed during the proofs'
         : ledger.node !== process.version ? 'another node' : 'it did not run that command';
-      say(`${again.length} of ${verifiers.length} verifiers ran again, the mutation run's clean run does not count: ${why}`);
+      say(`${again.length} of ${commands.length} commands ran again, the mutation run's clean run does not count: ${why}`);
     }
     if (ledger.renamed.length > 0) {
       const now = ledger.renamed.map((x) => `${x.id} (now: ${x.by})`).join(', ');
@@ -148,7 +176,10 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     }
     return features.map((f) => {
       const mine = eligible.get(f.id) ?? [];
-      const runs = [first.get(f.verifier), rerun.get(f.verifier) ?? counted(f.verifier, ledger, tree)].filter((r) => r !== undefined && r !== null);
+      const units = unitsOf(f.verifier);
+      const all = (from: (c: string) => Clean | null | undefined): Clean[] => units.map(from).filter((r) => r !== undefined && r !== null);
+      // Of a verifier with one file left to the tests job, no first run is whole.
+      const runs = [all((c) => first.get(c)), all(second)].filter((r) => r.length === units.length).map(whole);
       const killed = mine.filter((id) => ledger.killed.has(id)), alive = mine.filter((id) => !ledger.killed.has(id));
       const bad = runs.findIndex((r) => r.why !== '');
       const why = bad >= 0 ? `run ${bad + 1}: ${runs[bad]?.why ?? ''}` : alive.length === 0 || m === null ? ''
@@ -176,7 +207,11 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
       say(c.line);
     }
   } else {
-    const proved = await proveThese(sharded);
+    const before = treeSha(repo), proved = await proveThese(sharded);
+    if (v.greens !== undefined) {
+      mkdirSync(dirname(resolve(v.greens)), { recursive: true });
+      writeFileSync(v.greens, greensFile(repo, `proofs ${v.shard ?? ''}`.trim(), before, made));
+    }
     // Every receipt lands after the last run: a receipt written mid-run changed the tree under a verifier still running
     // beside it (tools.kb's own check that the live repo is untouched went red at --jobs 2).
     mkdirSync(join(repo, RECEIPTS_DIR), { recursive: true });
