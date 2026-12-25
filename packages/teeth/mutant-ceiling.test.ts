@@ -79,9 +79,10 @@ test('over the ceiling is no verdict when the clean code goes over too, or is re
   assert.deepEqual(ceilingOver({ processes: 100, tasks: 1000, bytes: 1e9 }), { processes: 400, tasks: 4000, bytes: 4e9 })
   assert.deepEqual([refused({ code: 1, tail: 'Error: spawn sh EAGAIN' }), refused({ code: 1, tail: 'sh: fork: retry: Resource temporarily unavailable' }),
     refused({ code: 0, tail: 'EAGAIN' }), refused({ code: 1, tail: 'AssertionError' })], [true, true, false, false])
-  const memory = ['RangeError: Array buffer allocation failed', 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory',
+  const memory = ['RangeError: Failed to allocate memory', 'RangeError: Array buffer allocation failed',
+     'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory',
     'spawn ENOMEM', 'OSError: Cannot allocate memory', 'MemoryError', 'AssertionError: out of stock']
-  assert.deepEqual(memory.map((tail) => outOfMemory({ code: 1, tail })), [true, true, true, true, true, false])
+  assert.deepEqual(memory.map((tail) => outOfMemory({ code: 1, tail })), [true, true, true, true, true, true, false])
   assert.deepEqual([outOfMemory({ code: 0, tail: 'MemoryError' }), outOfMemory({ code: 1, tail: '', why: 'spawn ENOMEM' })], [false, true])
 })
 
