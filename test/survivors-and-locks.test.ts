@@ -371,7 +371,7 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
 describe('the headline forgery is red on bedrock itself', { concurrency: true }, () => {
   const FAULTS: ReadonlyArray<readonly [string, RegExp, string]> = [
     ['packages/formal/release-core/src/main.rt', /never_during_show \{ result\.moved_in_show ≡ false \}/, 'never_during_show { 0 ≡ 0 }'],
-    ['.github/workflows/verify.yml', /^ *bash packages\/formal\/prove-core\.sh .*$/m, '            true'],
+    ['.github/workflows/verify.yml', /^ *- run: bash packages\/formal\/prove-core\.sh .*$/m, '      - run: true'],
     ['.agents/hooks/command-guard.ts', /\.filter\(\(n\) => n !== '' && !\/\[\*\?!\]\/\.test\(n\)\)\.map\(\(n\) => n\.toLowerCase\(\)\)/, ".filter((n) => n !== '' && !/[*?!]/.test(n))"],
     ['bin/siso-oss-check.ts', /l === 'noreply' \|\| l === 'no-reply'/, "l.startsWith('no')"],
   ];
