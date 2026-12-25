@@ -123,7 +123,8 @@ export class WaveQueue {
   }
   /** Is this very set being checked on this very main? */
   #runs(set: readonly string[]): boolean {
-    return [...this.#running.values()].some(({ job }) => job.on === this.#main && job.changes.length === set.length && set.every((id) => job.changes.includes(id)));
+    return [...this.#running.values()].some(({ job: { on, changes } }) => on === this.#main && changes.length === set.length
+      && set.every((id) => changes.includes(id)));
   }
   /** How likely each is bad: a red set puts the blame on those in it that no green set has cleared. */
   #suspicion(): Map<string, number> {

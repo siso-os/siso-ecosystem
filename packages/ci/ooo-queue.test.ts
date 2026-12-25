@@ -34,7 +34,10 @@ interface Replay {
   /** Stopped before their end. They count as runs. */
   readonly stopped: number; readonly falseGreens: number; readonly end: number;
 }
-interface World { readonly changes: readonly LaneChange[]; readonly bad: Bad; readonly slots: number; readonly seconds: () => number; readonly badShare?: number }
+interface World {
+  readonly changes: readonly LaneChange[]; readonly bad: Bad; readonly slots: number; readonly seconds: () => number; readonly badShare?: number;
+}
+interface Burst extends World { readonly red: readonly string[]; readonly pair: readonly [string, string] }
 
 /** Our queue. Every promise is asked of the world, not of the queue. */
 function replayWaves({ changes, bad, slots, seconds, badShare = 0.18 }: World, start: Bad = bad): Replay {
@@ -94,19 +97,20 @@ function replayChain({ changes, bad, slots, seconds }: World): Replay {
 
 interface Mood { readonly reds: number; readonly paired: boolean; readonly badShare?: number }
 /** 20 at once: 13 in packages of their own, 7 in three shared ones, some red by themselves, and perhaps 2 that are each good and red together. */
-function burst(seed: number, slots: number, { reds, paired, badShare }: Mood): World & { readonly red: readonly string[]; readonly pair: readonly [string, string] } {
+function burst(seed: number, slots: number, { reds, paired, badShare }: Mood): Burst {
   const roll = dice(seed);
   const pick = <T>(from: T[]): T => {
     const [one] = from.splice(Math.floor(roll() * from.length), 1);
     if (one === undefined) throw new Error('nothing left to pick');
     return one;
   };
-  const left = [...Array.from({ length: 13 }, (_, i) => `packages/own${String(i)}/a.ts`), ...['x', 'x', 'x', 'y', 'y', 'z', 'z'].map((p) => `packages/${p}/a.ts`)];
+  const own13 = Array.from({ length: 13 }, (_, i) => `own${String(i)}`), left = [...own13, 'x', 'x', 'x', 'y', 'y', 'z', 'z'].map((p) => `packages/${p}/a.ts`);
   const line = Array.from({ length: 20 }, (_, i) => change(`pr${String(i + 1)}`, pick(left)));
   const alone = line.filter((c) => c.files[0]?.startsWith('packages/own')).map((c) => c.id), red = Array.from({ length: reds }, () => pick(alone));
   const pair = [pick(alone), pick(alone)] as const, together = both(...pair);
   // 476 to 582 seconds: what the whole check of this repo took.
-  return { changes: line, slots, seconds: () => 476 + 106 * roll(), bad: (on) => red.some((id) => on.has(id)) || (paired && together(on)), red, pair, ...(badShare === undefined ? {} : { badShare }) };
+  const bad: Bad = (on) => red.some((id) => on.has(id)) || (paired && together(on));
+  return { changes: line, slots, seconds: () => 476 + 106 * roll(), bad, red, pair, ...(badShare === undefined ? {} : { badShare }) };
 }
 const middle = (all: Iterable<number>): number => {
   const sorted = [...all].toSorted((a, b) => a - b);
@@ -130,7 +134,9 @@ test('two changes in different packages, each green, red together: caught by the
 });
 
 test('who waits for whom: shared files, packages and manifests; nobody waits for a stranger', () => {
-  const { after } = planWaves([change('1', 'packages/a/x.ts'), change('2', 'packages/b/x.ts'), change('3', 'packages/a/y.ts'), change('4', 'package.json'), own('5')]);
+  const { after } = planWaves([
+    change('1', 'packages/a/x.ts'), change('2', 'packages/b/x.ts'), change('3', 'packages/a/y.ts'), change('4', 'package.json'), own('5'),
+  ]);
   assert.deepEqual(Object.fromEntries(after), { 1: [], 2: [], 3: ['1'], 4: ['1', '2', '3'], 5: ['4'] });
   const graph = { files: ['a.ts', 'b.ts', 'both.test.ts'], tests: ['both.test.ts'], edges: [['both.test.ts', 'a.ts'], ['both.test.ts', 'b.ts']] as const };
   assert.deepEqual([...planWaves([change('1', 'a.ts'), change('2', 'b.ts'), change('3', 'new.ts')], graph).after.values()], [[], ['1'], []]);
@@ -207,7 +213,10 @@ test('2,000 random queues: main is never red, no good change is lost, no one is 
       if (fate === 'landed') continue;
       assert.ok(bad(new Set([...main, id])), `seed ${String(seed)}: ${id} was turned away and would have been fine`);
       if (red.has(id)) assert.equal(fate, 'red', `seed ${String(seed)}: ${id}`);
-      else assert.ok(pairs.some(([a, b]) => (a === id && beside.includes(b)) || (b === id && beside.includes(a))), `seed ${String(seed)}: ${id} is not told whom it broke on`);
+      else {
+        const told = pairs.some(([a, b]) => (a === id && beside.includes(b)) || (b === id && beside.includes(a)));
+        assert.ok(told, `seed ${String(seed)}: ${id} is not told whom it broke on`);
+      }
     }
   }
 });
@@ -248,7 +257,8 @@ for (const [name, mood] of Object.entries(MOODS)) {
 
 test('real git: the pair is caught, the third lands, the red one stays out, and bisect.ts names the same change', async () => {
   const repo = mkdtempSync(join(tmpdir(), 'siso-ooo-queue-'));
-  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', ...args], { encoding: 'utf8' }).trim();
+  const who = ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid'];
+  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...who, ...args], { encoding: 'utf8' }).trim();
   const write = (file: string, text: string): void => {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     writeFileSync(join(repo, file), text);
@@ -260,7 +270,9 @@ test('real git: the pair is caught, the third lands, the red one stays out, and 
     git('commit', '--quiet', '-m', 'start');
     const start = git('rev-parse', 'HEAD'), heads = new Map<string, string>(), changes: LaneChange[] = [];
     // A lowers the limit, B counts to four, C is a stranger, D is broken by itself.
-    for (const [id, file, text] of [['A', 'packages/a/limit', '3'], ['B', 'packages/b/count', '4'], ['C', 'packages/c/x', 'x'], ['D', 'packages/d/broken', '']] as const) {
+    for (const [id, file, text] of [
+      ['A', 'packages/a/limit', '3'], ['B', 'packages/b/count', '4'], ['C', 'packages/c/x', 'x'], ['D', 'packages/d/broken', ''],
+    ] as const) {
       git('checkout', '--quiet', '-b', id, start);
       write(file, text);
       git('add', '.');
