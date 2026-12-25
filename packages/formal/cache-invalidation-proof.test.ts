@@ -34,9 +34,10 @@ test('the day a pass was kept and the day it is asked for change no answer, as t
   const table = readFileSync(join(CORE, 'holds.bin')), size = 3 ** 5, days = [0, 1, 2, 3].map((k) => [...table.subarray(k * size, (k + 1) * size)])
   assert.equal(table.length, 4 * size)
   for (const day of days) assert.deepEqual(day, days[0])
-  if (PROGRAM === null) return
-  const facts = Array.from({ length: size }, (_, n) => [4, 3, 2, 1, 0].map((k) => Math.floor(n / 3 ** k) % 3))
-  for (const [keptOn, today] of [[0, 0], [0, 1], [1, 0], [7, 255], [255, 7]] as const) {
-    assert.deepEqual(proved(PROGRAM, facts.flatMap((f) => [keptOn, today, ...f])), days[0], `kept on ${keptOn}, asked on ${today}`)
+  if (PROGRAM !== null) {
+    const facts = Array.from({ length: size }, (_, n) => [4, 3, 2, 1, 0].map((k) => Math.floor(n / 3 ** k) % 3))
+    for (const [keptOn, today] of [[0, 0], [0, 1], [1, 0], [7, 255], [255, 7]] as const) {
+      assert.deepEqual(proved(PROGRAM, facts.flatMap((f) => [keptOn, today, ...f])), days[0], `kept on ${keptOn}, asked on ${today}`)
+    }
   }
 })
