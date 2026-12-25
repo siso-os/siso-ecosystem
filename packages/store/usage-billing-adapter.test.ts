@@ -143,8 +143,59 @@ void test('default twin fixture loads cleanly with synthetic @example domains an
   for (const customer of fixture.customers) {
     assert.match(customer.email, /@example\.(com|org)$/);
   }
-  assert.equal(fixture.invoices[0]?.journal?.totalDebitMinor, '3100');
-  assert.equal(fixture.invoices[0]?.journal?.totalCreditMinor, '3100');
+  assert.deepEqual(fixture.invoices[0], {
+    id: 'inv-100',
+    number: 'INV-2026-0100',
+    externalSubscriptionId: 'ext-sub-101',
+    externalCustomerId: 'cust-syn-01',
+    planCode: 'starter_monthly',
+    periodStart: '2026-11-01T00:00:00Z',
+    periodEnd: '2026-12-01T00:00:00Z',
+    status: 'finalized',
+    currency: 'USD',
+    baseAmountMinor: '2900',
+    meteredUnits: '100',
+    meteredAmountMinor: '200',
+    totalAmountMinor: '3100',
+    wire: 'int-string+iso4217',
+    ledgerSync: 'post-journal',
+    lineItems: [
+      {
+        kind: 'base_fee',
+        description: 'Starter Monthly recurring base fee',
+        quantity: '1',
+        unitPriceMinor: '2900',
+        amountMinor: '2900',
+        currency: 'USD',
+      },
+      {
+        kind: 'metered_usage',
+        description: 'api_calls metered usage',
+        quantity: '100',
+        unitPriceMinor: '2',
+        amountMinor: '200',
+        currency: 'USD',
+      },
+    ],
+    journal: {
+      entryId: 'jrn-inv-100',
+      currency: 'USD',
+      wire: 'int-string+iso4217',
+      ledgerSync: 'post-journal',
+      referenceType: 'usage_billing.invoice',
+      referenceId: 'inv-100',
+      totalDebitMinor: '3100',
+      totalCreditMinor: '3100',
+      lines: [
+        { account: 'ar:customer', debitMinor: '3100', creditMinor: '0' },
+        { account: 'revenue:subscription', debitMinor: '0', creditMinor: '2900' },
+        { account: 'revenue:metered', debitMinor: '0', creditMinor: '200' },
+      ],
+    },
+    finalizedAt: '2026-12-01T00:10:00Z',
+    idempotencyKey: 'seed-inv-100',
+  });
+  assert.equal(fixture.subscriptions[0]?.canceledAt, null);
   assert.ok(KNOWN_ISO4217_CURRENCIES.has('USD'));
   assert.ok(!KNOWN_ISO4217_CURRENCIES.has('ZZZ'));
 });
@@ -173,7 +224,8 @@ void test('parseMinorMoney and assertSameCurrency enforce strict BigInt integer-
   );
   assert.throws(() => parseMinorMoney({ amountMinor: '10', currency: 'usd' }), hasErr('BAD_INPUT', '3-letter uppercase ISO-4217'));
   assert.throws(() => parseMinorMoney({ amountMinor: '10', currency: 'ZZZ' }), hasErr('BAD_INPUT', 'not a supported ISO-4217'));
-  assert.throws(() => assertSameCurrency('USD', 'EUR', 'price'), hasErr('BAD_INPUT', 'currency mismatch: "USD" !== "EUR"'));
+  assert.throws(() => assertSameCurrency('USD', 'EUR', 'price'), hasErr('BAD_INPUT', 'price currency mismatch: "USD" !== "EUR"'));
+  assert.throws(() => assertSameCurrency('USD', 'ZZZ', 'price'), hasErr('BAD_INPUT', 'price.expectedCurrency'));
 });
 
 void test('buildBalancedInvoiceJournal and validateBalancedJournal enforce double-entry invariants', () => {
@@ -201,8 +253,17 @@ void test('buildBalancedInvoiceJournal and validateBalancedJournal enforce doubl
 
   assert.throws(() => buildBalancedInvoiceJournal('inv-n', 'USD', -1n, 0n), hasErr('BAD_INPUT', 'non-negative'));
   assert.throws(() => buildBalancedInvoiceJournal('inv-n2', 'USD', 0n, -1n), hasErr('BAD_INPUT', 'non-negative'));
+  assert.throws(() => buildBalancedInvoiceJournal('bad id', 'USD', 100n, 0n), hasErr('BAD_INPUT', 'journal.entryId'));
 
   const valid: LedgerJournalEntry = both;
+  assert.throws(
+    () => validateBalancedJournal({ ...valid, entryId: 'bad id' }),
+    hasErr('BAD_INPUT', 'journal.entryId'),
+  );
+  assert.throws(
+    () => validateBalancedJournal({ ...valid, referenceId: 'bad id' }),
+    hasErr('BAD_INPUT', 'journal.referenceId'),
+  );
   const badWire = JSON.parse(JSON.stringify({ ...valid, wire: 'float' }));
   assert.throws(
     () => validateBalancedJournal(badWire),
@@ -334,13 +395,26 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
     hasErr('BAD_INPUT', 'monthly" or "yearly'),
   );
   await assert.rejects(
+    () => twin.createPlan(WRITER, { ...createdPlan, code: 'bad id' }),
+    hasErr('BAD_INPUT', 'code must be 1..128 chars'),
+  );
+  await assert.rejects(
     () => twin.createPlan(WRITER, {
       ...createdPlan,
       code: 'bad_cur',
       unitPrice: { amountMinor: '100', currency: 'EUR' },
     }),
-    hasErr('BAD_INPUT', 'currency mismatch'),
+    hasErr('BAD_INPUT', 'unitPrice currency mismatch'),
   );
+  const zeroUnitPlan = await twin.createPlan(WRITER, {
+    code: 'flat_monthly',
+    name: 'Flat Monthly',
+    interval: 'monthly',
+    baseFee: { amountMinor: '1500', currency: 'USD' },
+    billableMetricCode: 'events',
+    unitPrice: { amountMinor: '0', currency: 'USD' },
+  });
+  assert.deepEqual(zeroUnitPlan.unitPrice, { amountMinor: '0', currency: 'USD' });
 
   // crm.contact.created consumer
   const crmEv: CrmContactCreatedEvent = {
@@ -397,9 +471,54 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
   };
   const s1 = await twin.createSubscription(WRITER, subInput);
   const s2 = await twin.createSubscription(WRITER, subInput);
+  assert.deepEqual(s1, {
+    id: 'sub-103',
+    externalSubscriptionId: 'ext-sub-103',
+    externalCustomerId: 'cust-syn-03',
+    planCode: 'scale_yearly',
+    currency: 'USD',
+    status: 'active',
+    startedAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    canceledAt: null,
+    idempotencyKey: 'sub-k-103',
+  });
   assert.deepEqual(s1, s2);
-  assert.equal(s1.status, 'active');
-  assert.equal(s1.currency, 'USD');
+  // Seed subscription idempotency replay and conflict
+  const seedReplay = await twin.createSubscription(WRITER, {
+    externalSubscriptionId: 'ext-sub-101',
+    externalCustomerId: 'cust-syn-01',
+    planCode: 'starter_monthly',
+    startedAt: '2026-12-01T00:00:00Z',
+    idempotencyKey: 'seed-sub-101',
+  });
+  assert.equal(seedReplay.id, 'sub-101');
+  await assert.rejects(
+    () => twin.createSubscription(WRITER, {
+      externalSubscriptionId: 'ext-sub-101',
+      externalCustomerId: 'cust-syn-01',
+      planCode: 'scale_yearly',
+      startedAt: '2026-12-01T00:00:00Z',
+      idempotencyKey: 'seed-sub-101',
+    }),
+    hasErr('IDEMPOTENCY_CONFLICT', 'seed-sub-101'),
+  );
+  await assert.rejects(
+    () => twin.createSubscription(WRITER, { ...subInput, externalSubscriptionId: 'bad id' }),
+    hasErr('BAD_INPUT', 'externalSubscriptionId must be 1..128 chars'),
+  );
+  await assert.rejects(
+    () => twin.createSubscription(WRITER, { ...subInput, externalCustomerId: 'bad id' }),
+    hasErr('BAD_INPUT', 'externalCustomerId must be 1..128 chars'),
+  );
+  await assert.rejects(
+    () => twin.createSubscription(WRITER, { ...subInput, idempotencyKey: 'bad id' }),
+    hasErr('BAD_INPUT', 'idempotencyKey must be 1..128 chars'),
+  );
+  await assert.rejects(
+    () => twin.createSubscription(WRITER, { ...subInput, startedAt: 'bad-date' }),
+    hasErr('BAD_INPUT', 'startedAt must match'),
+  );
   await assert.rejects(
     () => twin.createSubscription(WRITER, { ...subInput, planCode: 'starter_monthly' }),
     hasErr('IDEMPOTENCY_CONFLICT', 'sub-k-103'),
@@ -468,6 +587,16 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
     hasErr('CONFLICT', 'from "canceled" to "active"'),
   );
   await assert.rejects(
+    () => twin.transitionSubscription(WRITER, 'bad id', 'paused'),
+    hasErr('BAD_INPUT', 'externalSubscriptionId must be 1..128 chars'),
+  );
+  clock = 'bad-clock';
+  await assert.rejects(
+    () => twin.transitionSubscription(WRITER, 'ext-sub-104', 'paused'),
+    hasErr('BAD_INPUT', 'clock must match'),
+  );
+  clock = '2026-12-25T13:30:00Z';
+  await assert.rejects(
     () => twin.transitionSubscription(WRITER, 'ext-sub-missing', 'paused'),
     hasErr('NOT_FOUND', 'does not exist'),
   );
@@ -476,6 +605,39 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
     () => twin.transitionSubscription(WRITER, 'ext-sub-101', badStatus),
     hasErr('BAD_INPUT', 'active", "paused", or "canceled"'),
   );
+});
+
+void test('twin mode handles idempotent metered usage ingestion, invoice calculation, and balanced journal finalization', async () => {
+  const outbox: UsageBillingOutboxEvent[] = [];
+  let clock = '2026-12-25T13:00:00Z';
+  const twin = createUsageBillingTwin({
+    now: () => clock,
+    onOutboxEvent: (ev) => { outbox.push(ev); },
+  });
+  await twin.registerCustomerFromEvent(WRITER, {
+    topic: 'crm.contact.created',
+    idempotencyKey: 'crm-ev-u',
+    payload: {
+      externalCustomerId: 'cust-syn-03',
+      contactRef: 'contact-synthetic-03',
+      name: 'Acme Demo Co',
+      email: 'ops@example.com',
+      currency: 'USD',
+    },
+  });
+  await twin.createSubscription(WRITER, {
+    externalSubscriptionId: 'ext-sub-103',
+    externalCustomerId: 'cust-syn-03',
+    planCode: 'starter_monthly',
+    idempotencyKey: 'sub-k-u-103',
+  });
+  await twin.transitionSubscription(WRITER, 'ext-sub-103', 'canceled');
+  await twin.createSubscription(WRITER, {
+    externalSubscriptionId: 'ext-sub-104',
+    externalCustomerId: 'cust-syn-03',
+    planCode: 'starter_monthly',
+    idempotencyKey: 'sub-k-u-104',
+  });
 
   // Usage event ingestion & deduplication
   const uSeed = await twin.listUsageEvents(READER);
@@ -529,7 +691,14 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
     timestamp: '2026-12-15T00:00:00Z',
   });
 
-  // Sort order check when two events share same timestamp
+  // Sort order check when two events share same timestamp (inserted out of transactionId order)
+  await twin.ingestUsageEvent(METER, {
+    transactionId: 'tx-tie-b',
+    externalSubscriptionId: 'ext-sub-104',
+    metricCode: 'api_calls',
+    units: '1',
+    timestamp: '2026-12-15T00:00:00Z',
+  });
   await twin.ingestUsageEvent(METER, {
     transactionId: 'tx-tie-a',
     externalSubscriptionId: 'ext-sub-104',
@@ -538,7 +707,7 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
     timestamp: '2026-12-15T00:00:00Z',
   });
   const sub104Events = await twin.listUsageEvents(READER, 'ext-sub-104');
-  assert.deepEqual(sub104Events.map((e) => e.transactionId), ['tx-other-sub', 'tx-tie-a']);
+  assert.deepEqual(sub104Events.map((e) => e.transactionId), ['tx-other-sub', 'tx-tie-a', 'tx-tie-b']);
 
   // Invoice generation: ext-sub-101 December has 150 + 350 + 250 = 750 units @ 2 minor = 1500 metered + 2900 base = 4400
   const invInput = {
@@ -550,17 +719,75 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
   const draft = await twin.generateInvoice(FULL, invInput);
   const draftReplay = await twin.generateInvoice(FULL, invInput);
   assert.deepEqual(draftReplay, draft);
-  assert.equal(draft.id, 'inv-101');
-  assert.equal(draft.number, 'INV-2026-0101');
-  assert.equal(draft.status, 'draft');
-  assert.equal(draft.currency, 'USD');
-  assert.equal(draft.baseAmountMinor, '2900');
-  assert.equal(draft.meteredUnits, '750');
-  assert.equal(draft.meteredAmountMinor, '1500');
-  assert.equal(draft.totalAmountMinor, '4400');
-  assert.equal(draft.journal, null);
-  assert.equal(draft.finalizedAt, null);
-  assert.equal(draft.lineItems.length, 2);
+  assert.deepEqual(draft, {
+    id: 'inv-101',
+    number: 'INV-2026-0101',
+    externalSubscriptionId: 'ext-sub-101',
+    externalCustomerId: 'cust-syn-01',
+    planCode: 'starter_monthly',
+    periodStart: '2026-12-01T00:00:00Z',
+    periodEnd: '2027-01-01T00:00:00Z',
+    status: 'draft',
+    currency: 'USD',
+    baseAmountMinor: '2900',
+    meteredUnits: '750',
+    meteredAmountMinor: '1500',
+    totalAmountMinor: '4400',
+    wire: 'int-string+iso4217',
+    ledgerSync: 'post-journal',
+    lineItems: [
+      {
+        kind: 'base_fee',
+        description: 'Starter Monthly recurring base fee',
+        quantity: '1',
+        unitPriceMinor: '2900',
+        amountMinor: '2900',
+        currency: 'USD',
+      },
+      {
+        kind: 'metered_usage',
+        description: 'api_calls metered usage',
+        quantity: '750',
+        unitPriceMinor: '2',
+        amountMinor: '1500',
+        currency: 'USD',
+      },
+    ],
+    journal: null,
+    finalizedAt: null,
+    idempotencyKey: 'inv-k-dec-101',
+  });
+  // Seed invoice idempotency replay and conflict
+  const seedInvReplay = await twin.generateInvoice(FULL, {
+    externalSubscriptionId: 'ext-sub-101',
+    periodStart: '2026-11-01T00:00:00Z',
+    periodEnd: '2026-12-01T00:00:00Z',
+    idempotencyKey: 'seed-inv-100',
+  });
+  assert.equal(seedInvReplay.id, 'inv-100');
+  await assert.rejects(
+    () => twin.generateInvoice(FULL, {
+      externalSubscriptionId: 'ext-sub-102',
+      periodStart: '2026-11-01T00:00:00Z',
+      periodEnd: '2026-12-01T00:00:00Z',
+      idempotencyKey: 'seed-inv-100',
+    }),
+    hasErr('IDEMPOTENCY_CONFLICT', 'seed-inv-100'),
+  );
+  // Equal periodStart and periodEnd rejected
+  await assert.rejects(
+    () => twin.generateInvoice(FULL, {
+      ...invInput,
+      periodStart: '2026-12-01T00:00:00Z',
+      periodEnd: '2026-12-01T00:00:00Z',
+      idempotencyKey: 'inv-k-eq-period',
+    }),
+    hasErr('BAD_INPUT', 'strictly after periodStart'),
+  );
+  await assert.rejects(
+    () => twin.generateInvoice(FULL, { ...invInput, idempotencyKey: 'bad id' }),
+    hasErr('BAD_INPUT', 'idempotencyKey must be 1..128 chars'),
+  );
   await assert.rejects(
     () => twin.generateInvoice(FULL, { ...invInput, periodEnd: '2027-01-02T00:00:00Z' }),
     hasErr('IDEMPOTENCY_CONFLICT', 'inv-k-dec-101'),
@@ -579,12 +806,28 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
     hasErr('BAD_INPUT', 'strictly after periodStart'),
   );
 
+  // Invoice sort tie-breaker by id when two invoices share same periodStart
+  const invTieA = await twin.generateInvoice(FULL, {
+    externalSubscriptionId: 'ext-sub-102',
+    periodStart: '2026-12-01T00:00:00Z',
+    periodEnd: '2027-01-01T00:00:00Z',
+    idempotencyKey: 'inv-k-dec-102',
+  });
   const listAllInv = await twin.listInvoices(READER);
-  assert.deepEqual(listAllInv.map((i) => i.id), ['inv-100', 'inv-101']);
+  assert.deepEqual(listAllInv.map((i) => i.id), ['inv-100', 'inv-101', invTieA.id]);
   const listEurInv = await twin.listInvoices(READER, 'ext-sub-102');
-  assert.deepEqual(listEurInv, []);
+  assert.deepEqual(listEurInv.map((i) => i.id), ['inv-102']);
 
   // Finalize invoice + idempotent finalize + emit outbox event once
+  clock = 'bad-clock';
+  await assert.rejects(
+    () => twin.finalizeInvoice(WRITER, draft.id, 'fin-k-bad-clock'),
+    hasErr('BAD_INPUT', 'clock must match'),
+  );
+  await assert.rejects(
+    () => twin.finalizeInvoice(WRITER, draft.id, 'bad id'),
+    hasErr('BAD_INPUT', 'idempotencyKey must be 1..128 chars'),
+  );
   clock = '2026-12-25T14:00:00Z';
   const finalized = await twin.finalizeInvoice(WRITER, draft.id, 'fin-k-101');
   assert.equal(finalized.status, 'finalized');
@@ -592,9 +835,26 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
   assert.equal(finalized.journal?.totalDebitMinor, '4400');
   assert.equal(finalized.journal?.totalCreditMinor, '4400');
   assert.equal(outbox.length, 1);
-  assert.equal(outbox[0]?.topic, 'billing.invoice.finalized');
-  assert.equal(outbox[0]?.idempotencyKey, 'fin-k-101');
-  assert.equal(outbox[0]?.payload['totalAmountMinor'], '4400');
+  assert.deepEqual(outbox[0], {
+    topic: 'billing.invoice.finalized',
+    idempotencyKey: 'fin-k-101',
+    payload: {
+      invoiceId: 'inv-101',
+      number: 'INV-2026-0101',
+      externalSubscriptionId: 'ext-sub-101',
+      externalCustomerId: 'cust-syn-01',
+      planCode: 'starter_monthly',
+      currency: 'USD',
+      baseAmountMinor: '2900',
+      meteredUnits: '750',
+      meteredAmountMinor: '1500',
+      totalAmountMinor: '4400',
+      wire: 'int-string+iso4217',
+      ledgerSync: 'post-journal',
+      finalizedAt: '2026-12-25T14:00:00Z',
+      journal: finalized.journal,
+    },
+  });
 
   const reFinalized = await twin.finalizeInvoice(WRITER, draft.id, 'fin-k-101');
   assert.deepEqual(reFinalized, finalized);
@@ -613,28 +873,34 @@ void test('twin mode covers plans, crm.contact.created, subscriptions state mach
   assert.equal(replayAfterFinalize.status, 'finalized');
 });
 
-void test('loadUsageBillingTwinFixture validates top-level and nested schema fields strictly', (t) => {
+const FIXTURE_BASE = {
+  schema: 'siso.twin-fixture/1',
+  block: 'usage-billing',
+  version: '0.1.0',
+  syntheticOnly: true,
+  upstream: 'getlago/lago',
+  plans: [],
+  customers: [],
+  subscriptions: [],
+  usageEvents: [],
+  invoices: [],
+};
+
+const makeFixtureWriter = (t: test.TestContext): ((name: string, data: unknown) => string) => {
   const dir = mkdtempSync(join(tmpdir(), 'usage-billing-fixture-'));
   t.after(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  const write = (name: string, data: unknown): string => {
+  return (name: string, data: unknown): string => {
     const filePath = join(dir, name);
     writeFileSync(filePath, JSON.stringify(data), 'utf8');
     return filePath;
   };
-  const base = {
-    schema: 'siso.twin-fixture/1',
-    block: 'usage-billing',
-    version: '0.1.0',
-    syntheticOnly: true,
-    upstream: 'getlago/lago',
-    plans: [],
-    customers: [],
-    subscriptions: [],
-    usageEvents: [],
-    invoices: [],
-  };
+};
+
+void test('loadUsageBillingTwinFixture validates top-level, plan, customer, subscription, and usageEvent fields', (t) => {
+  const write = makeFixtureWriter(t);
+  const base = FIXTURE_BASE;
 
   assert.throws(() => loadUsageBillingTwinFixture(write('arr.json', [])), hasErr('BAD_INPUT', 'JSON object'));
   assert.throws(
@@ -654,27 +920,96 @@ void test('loadUsageBillingTwinFixture validates top-level and nested schema fie
     hasErr('BAD_INPUT', 'plans, customers, subscriptions, usageEvents, and invoices'),
   );
   assert.throws(
+    () => loadUsageBillingTwinFixture(write('missing-events.json', { ...base, usageEvents: 'nope' })),
+    hasErr('BAD_INPUT', 'plans, customers, subscriptions, usageEvents, and invoices'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('missing-invoices.json', { ...base, invoices: 'nope' })),
+    hasErr('BAD_INPUT', 'plans, customers, subscriptions, usageEvents, and invoices'),
+  );
+  assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-ver.json', { ...base, version: '   ' })),
     hasErr('BAD_INPUT', 'fixture.version'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-upstream.json', { ...base, upstream: '' })),
+    hasErr('BAD_INPUT', 'fixture.upstream'),
   );
   assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-plan.json', { ...base, plans: ['bad'] })),
     hasErr('UPSTREAM', 'plans[0] must be an object'),
   );
   assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-plan-int.json', { ...base, plans: [{ ...SAMPLE_PLAN, interval: 'weekly' }] })),
+    hasErr('BAD_INPUT', 'plans[0].interval'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-plan-id.json', { ...base, plans: [{ ...SAMPLE_PLAN, id: 'bad id' }] })),
+    hasErr('BAD_INPUT', 'plans[0].id'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-plan-name.json', { ...base, plans: [{ ...SAMPLE_PLAN, name: ' ' }] })),
+    hasErr('BAD_INPUT', 'plans[0].name'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-plan-metric.json', {
+      ...base, plans: [{ ...SAMPLE_PLAN, billableMetricCode: 'bad id' }],
+    })),
+    hasErr('BAD_INPUT', 'plans[0].billableMetricCode'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-plan-unit-cur.json', {
+      ...base, plans: [{ ...SAMPLE_PLAN, unitPrice: { amountMinor: '3', currency: 'EUR' } }],
+    })),
+    hasErr('BAD_INPUT', 'plans[0].unitPrice currency mismatch'),
+  );
+  assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-cust.json', { ...base, customers: [null] })),
     hasErr('UPSTREAM', 'customers[0] must be an object'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-cust-email.json', {
+      ...base,
+      customers: [{
+        externalCustomerId: 'c1', contactRef: 'r1', name: 'N', email: 'nope', currency: 'USD',
+      }],
+    })),
+    hasErr('BAD_INPUT', 'customers[0].email'),
   );
   assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-sub.json', { ...base, subscriptions: [1] })),
     hasErr('UPSTREAM', 'subscriptions[0] must be an object'),
   );
   assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-sub-status.json', {
+      ...base, subscriptions: [{ ...SAMPLE_SUB, status: 'trial' }],
+    })),
+    hasErr('BAD_INPUT', 'subscriptions[0].status'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-sub-cust.json', {
+      ...base, subscriptions: [{ ...SAMPLE_SUB, externalCustomerId: 'bad id' }],
+    })),
+    hasErr('BAD_INPUT', 'subscriptions[0].externalCustomerId'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-sub-cur.json', {
+      ...base, subscriptions: [{ ...SAMPLE_SUB, currency: 'ZZZ' }],
+    })),
+    hasErr('BAD_INPUT', 'subscriptions[0].currency'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-sub-canceled.json', {
+      ...base, subscriptions: [{ ...SAMPLE_SUB, canceledAt: 'bad' }],
+    })),
+    hasErr('BAD_INPUT', 'subscriptions[0].canceledAt'),
+  );
+  assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-sub-date.json', {
       ...base,
       subscriptions: [{ ...SAMPLE_SUB, startedAt: '2026-02-30T00:00:00Z' }],
     })),
-    hasErr('BAD_INPUT', 'not a valid calendar UTC timestamp'),
+    hasErr('BAD_INPUT', 'subscriptions[0].startedAt is not a valid calendar UTC timestamp'),
   );
   assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-sub-fmt.json', {
@@ -695,6 +1030,18 @@ void test('loadUsageBillingTwinFixture validates top-level and nested schema fie
     hasErr('UPSTREAM', 'usageEvents[0] must be an object'),
   );
   assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-ev-sub.json', {
+      ...base, usageEvents: [{ ...SAMPLE_EVENT, externalSubscriptionId: 'bad id' }],
+    })),
+    hasErr('BAD_INPUT', 'usageEvents[0].externalSubscriptionId'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-ev-ts.json', {
+      ...base, usageEvents: [{ ...SAMPLE_EVENT, timestamp: 'bad' }],
+    })),
+    hasErr('BAD_INPUT', 'usageEvents[0].timestamp'),
+  );
+  assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-ev-units.json', {
       ...base,
       usageEvents: [{ ...SAMPLE_EVENT, units: '0' }],
@@ -705,6 +1052,11 @@ void test('loadUsageBillingTwinFixture validates top-level and nested schema fie
     () => loadUsageBillingTwinFixture(write('bad-inv.json', { ...base, invoices: [[]] })),
     hasErr('UPSTREAM', 'invoices[0] must be an object'),
   );
+});
+
+void test('loadUsageBillingTwinFixture validates invoice, lineItem, journal, and zero-amount edge fields', (t) => {
+  const write = makeFixtureWriter(t);
+  const base = FIXTURE_BASE;
   assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-inv-status.json', {
       ...base,
@@ -742,6 +1094,60 @@ void test('loadUsageBillingTwinFixture validates top-level and nested schema fie
       }],
     })),
     hasErr('BAD_INPUT', 'base_fee" or "metered_usage'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-inv-line-desc.json', {
+      ...base,
+      invoices: [{
+        ...SAMPLE_INVOICE_FINAL,
+        lineItems: [{ ...SAMPLE_INVOICE_FINAL.lineItems[0], description: ' ' }],
+      }],
+    })),
+    hasErr('BAD_INPUT', 'invoices[0].lineItems[0].description'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-inv-id.json', {
+      ...base, invoices: [{ ...SAMPLE_INVOICE_FINAL, id: 'bad id' }],
+    })),
+    hasErr('BAD_INPUT', 'invoices[0].id'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-inv-sub.json', {
+      ...base, invoices: [{ ...SAMPLE_INVOICE_FINAL, externalSubscriptionId: 'bad id' }],
+    })),
+    hasErr('BAD_INPUT', 'invoices[0].externalSubscriptionId'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-inv-plan.json', {
+      ...base, invoices: [{ ...SAMPLE_INVOICE_FINAL, planCode: 'bad id' }],
+    })),
+    hasErr('BAD_INPUT', 'invoices[0].planCode'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-inv-cur.json', {
+      ...base, invoices: [{ ...SAMPLE_INVOICE_FINAL, currency: 'ZZZ' }],
+    })),
+    hasErr('BAD_INPUT', 'invoices[0].currency'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-inv-jrn-id.json', {
+      ...base,
+      invoices: [{ ...SAMPLE_INVOICE_FINAL, journal: { ...SAMPLE_INVOICE_FINAL.journal, entryId: 'bad id' } }],
+    })),
+    hasErr('BAD_INPUT', 'invoices[0].journal.entryId'),
+  );
+  assert.throws(
+    () => loadUsageBillingTwinFixture(write('bad-inv-jrn-acct.json', {
+      ...base,
+      invoices: [{
+        ...SAMPLE_INVOICE_FINAL,
+        journal: {
+          ...SAMPLE_INVOICE_FINAL.journal,
+          lines: [{ account: ' ', debitMinor: '10', creditMinor: '0' }],
+        },
+      }],
+    })),
+    hasErr('BAD_INPUT', 'invoices[0].journal.lines[0].account'),
   );
   assert.throws(
     () => loadUsageBillingTwinFixture(write('bad-inv-sum.json', {
@@ -827,14 +1233,47 @@ void test('loadUsageBillingTwinFixture validates top-level and nested schema fie
     hasErr('BAD_INPUT', '1..128 chars'),
   );
 
-  // Fixture with canceled subscription and draft invoice exercises optional null/non-null branches
+  // Fixture with zero-amount draft invoice, zero-unit plan, canceled subscription exercises all non-positive branches
   const loaded = loadUsageBillingTwinFixture(write('ok-mixed.json', {
     ...base,
+    plans: [{ ...SAMPLE_PLAN, baseFee: { amountMinor: '0', currency: 'USD' }, unitPrice: { amountMinor: '0', currency: 'USD' } }],
     subscriptions: [{ ...SAMPLE_SUB, status: 'canceled', canceledAt: '2026-12-20T08:00:00.123Z' }],
-    invoices: [{ ...SAMPLE_INVOICE_FINAL, status: 'draft', journal: null, finalizedAt: null }],
+    invoices: [{
+      ...SAMPLE_INVOICE_FINAL,
+      status: 'draft',
+      baseAmountMinor: '0',
+      meteredUnits: '0',
+      meteredAmountMinor: '0',
+      totalAmountMinor: '0',
+      lineItems: [{
+        kind: 'metered_usage',
+        description: 'zero usage',
+        quantity: '0',
+        unitPriceMinor: '0',
+        amountMinor: '0',
+        currency: 'USD',
+      }],
+      journal: {
+        entryId: 'jrn-zero',
+        currency: 'USD',
+        wire: 'int-string+iso4217',
+        ledgerSync: 'post-journal',
+        referenceType: 'usage_billing.invoice',
+        referenceId: 'inv-200',
+        totalDebitMinor: '0',
+        totalCreditMinor: '0',
+        lines: [],
+      },
+      finalizedAt: null,
+    }],
   }));
+  assert.equal(loaded.plans[0]?.unitPrice.amountMinor, '0');
   assert.equal(loaded.subscriptions[0]?.canceledAt, '2026-12-20T08:00:00.123Z');
-  assert.equal(loaded.invoices[0]?.journal, null);
+  assert.equal(loaded.invoices[0]?.finalizedAt, null);
+  assert.equal(loaded.invoices[0]?.journal?.totalDebitMinor, '0');
+  assert.equal(loaded.invoices[0]?.lineItems[0]?.quantity, '0');
+  assert.equal(loaded.invoices[0]?.wire, 'int-string+iso4217');
+  assert.equal(loaded.invoices[0]?.ledgerSync, 'post-journal');
 });
 
 void test('live mode validates baseUrl, enforces https (or loopback), checks timeout, and never mutates fetch', async () => {
@@ -889,7 +1328,13 @@ void test('live mode exercises all Lago REST endpoints with injected fetchImpl, 
     delete process.env[envKey];
   });
 
-  const seen: { readonly url: string; readonly method: string; readonly auth: string | null; readonly key: string | null }[] = [];
+  const seen: {
+    readonly url: string;
+    readonly method: string;
+    readonly auth: string | null;
+    readonly key: string | null;
+    readonly body: string | null;
+  }[] = [];
   const outbox: UsageBillingOutboxEvent[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -900,6 +1345,7 @@ void test('live mode exercises all Lago REST endpoints with injected fetchImpl, 
       method: init?.method ?? 'GET',
       auth: headers.get('authorization'),
       key: headers.get('idempotency-key'),
+      body: typeof init?.body === 'string' ? init.body : null,
     });
     if (url.endsWith('/api/v1/plans') && init?.method === 'GET') return jsonRes({ plans: [SAMPLE_PLAN] });
     if (url.endsWith('/api/v1/plans') && init?.method === 'POST') return jsonRes(SAMPLE_PLAN);
@@ -934,7 +1380,12 @@ void test('live mode exercises all Lago REST endpoints with injected fetchImpl, 
   });
 
   assert.equal((await adapter.listPlans(READER))[0]?.code, 'pro_monthly');
-  assert.equal((await adapter.createPlan(WRITER, SAMPLE_PLAN)).code, 'pro_monthly');
+  assert.equal(
+    (await adapter.createPlan(WRITER, {
+      ...SAMPLE_PLAN, unitPrice: { amountMinor: '0', currency: 'USD' },
+    })).code,
+    'pro_monthly',
+  );
   assert.equal(
     (await adapter.registerCustomerFromEvent(WRITER, {
       topic: 'crm.contact.created',
@@ -961,6 +1412,15 @@ void test('live mode exercises all Lago REST endpoints with injected fetchImpl, 
     })).id,
     'sub-200',
   );
+  assert.equal(
+    (await adapter.createSubscription(WRITER, {
+      externalSubscriptionId: 'ext-sub-200',
+      externalCustomerId: 'cust-syn-01',
+      planCode: 'pro_monthly',
+      idempotencyKey: 'k-sub-200-no-start',
+    })).id,
+    'sub-200',
+  );
   assert.equal((await adapter.transitionSubscription(WRITER, 'ext-sub-200', 'paused')).status, 'paused');
   assert.equal((await adapter.listUsageEvents(READER)).length, 1);
   assert.equal((await adapter.listUsageEvents(READER, 'ext-sub-200')).length, 1);
@@ -979,15 +1439,77 @@ void test('live mode exercises all Lago REST endpoints with injected fetchImpl, 
   const fin = await adapter.finalizeInvoice(WRITER, 'inv-200', 'k-fin-200');
   assert.equal(fin.status, 'finalized');
   assert.equal(outbox.length, 1);
-  assert.equal(outbox[0]?.topic, 'billing.invoice.finalized');
-  assert.equal(outbox[0]?.idempotencyKey, 'k-fin-200');
+  assert.deepEqual(outbox[0], {
+    topic: 'billing.invoice.finalized',
+    idempotencyKey: 'k-fin-200',
+    payload: {
+      invoiceId: 'inv-200',
+      number: 'INV-2026-0200',
+      externalSubscriptionId: 'ext-sub-200',
+      externalCustomerId: 'cust-syn-01',
+      planCode: 'pro_monthly',
+      currency: 'USD',
+      baseAmountMinor: '5000',
+      meteredUnits: '25',
+      meteredAmountMinor: '75',
+      totalAmountMinor: '5075',
+      wire: 'int-string+iso4217',
+      ledgerSync: 'post-journal',
+      finalizedAt: '2026-12-25T09:00:00Z',
+      journal: SAMPLE_INVOICE_FINAL.journal,
+    },
+  });
 
   assert.equal(seen[0]?.url, 'https://lago.example.com/proxy/api/v1/plans');
+  assert.equal(seen[0]?.method, 'GET');
   assert.equal(seen[0]?.auth, 'Bearer demo-lago-bearer-val');
+  assert.equal(seen[0]?.body, null);
+  assert.ok(seen.some((s) => s.url.endsWith('/api/v1/plans') && s.method === 'POST' && s.body?.includes('"unitPrice":{"amountMinor":"0"')));
+  assert.ok(seen.some((s) => s.url.endsWith('/api/v1/customers') && s.method === 'POST' && s.key === 'k-crm'));
   assert.ok(seen.some((s) => s.url === 'https://lago.example.com/proxy/api/v1/subscriptions?external_customer_id=cust-syn-01'));
+  assert.ok(seen.some((s) => s.url.endsWith('/api/v1/subscriptions') && s.key === 'k-sub-200' && s.body?.includes('"startedAt"')));
+  assert.ok(seen.some((s) => s.url.endsWith('/api/v1/subscriptions') && s.key === 'k-sub-200-no-start' && !s.body?.includes('"startedAt"')));
   assert.ok(seen.some((s) => s.url === 'https://lago.example.com/proxy/api/v1/events?external_subscription_id=ext-sub-200'));
+  assert.ok(seen.some((s) => s.url.endsWith('/api/v1/events') && s.method === 'POST' && s.key === 'tx-200' && s.body?.includes('"units":"25"')));
   assert.ok(seen.some((s) => s.url === 'https://lago.example.com/proxy/api/v1/invoices?external_subscription_id=ext-sub-200'));
   assert.ok(seen.some((s) => s.url === 'https://lago.example.com/proxy/api/v1/invoices/inv-200/finalize' && s.key === 'k-fin-200'));
+
+  // Live validation labels for caller errors
+  await assert.rejects(() => adapter.createPlan(WRITER, { ...SAMPLE_PLAN, code: 'bad id' }), hasErr('BAD_INPUT', 'code must be'));
+  await assert.rejects(() => adapter.createPlan(WRITER, { ...SAMPLE_PLAN, name: '' }), hasErr('BAD_INPUT', 'name must be'));
+  await assert.rejects(
+    () => adapter.createPlan(WRITER, { ...SAMPLE_PLAN, billableMetricCode: 'bad id' }),
+    hasErr('BAD_INPUT', 'billableMetricCode must be'),
+  );
+  await assert.rejects(
+    () => adapter.createSubscription(WRITER, {
+      externalSubscriptionId: 'bad id', externalCustomerId: 'c1', planCode: 'p1', idempotencyKey: 'k1',
+    }),
+    hasErr('BAD_INPUT', 'externalSubscriptionId must be'),
+  );
+  await assert.rejects(
+    () => adapter.createSubscription(WRITER, {
+      externalSubscriptionId: 's1', externalCustomerId: 'bad id', planCode: 'p1', idempotencyKey: 'k1',
+    }),
+    hasErr('BAD_INPUT', 'externalCustomerId must be'),
+  );
+  await assert.rejects(
+    () => adapter.createSubscription(WRITER, {
+      externalSubscriptionId: 's1', externalCustomerId: 'c1', planCode: 'p1', idempotencyKey: 'bad id',
+    }),
+    hasErr('BAD_INPUT', 'idempotencyKey must be'),
+  );
+  await assert.rejects(
+    () => adapter.generateInvoice(WRITER, {
+      externalSubscriptionId: 'bad id',
+      periodStart: '2026-12-01T00:00:00Z',
+      periodEnd: '2027-01-01T00:00:00Z',
+      idempotencyKey: 'k1',
+    }),
+    hasErr('BAD_INPUT', 'externalSubscriptionId must be'),
+  );
+  await assert.rejects(() => adapter.finalizeInvoice(WRITER, 'bad id', 'k1'), hasErr('BAD_INPUT', 'invoiceId must be'));
+  await assert.rejects(() => adapter.finalizeInvoice(WRITER, 'inv-1', 'bad id'), hasErr('BAD_INPUT', 'idempotencyKey must be'));
 });
 
 void test('live mode maps HTTP errors, redacts secrets, and rejects malformed upstream payloads', async (t) => {
@@ -1014,9 +1536,96 @@ void test('live mode maps HTTP errors, redacts secrets, and rejects malformed up
       assert.equal(err.code, 'DENIED');
       assert.ok(!err.message.includes(sampleVal));
       assert.ok(!err.message.includes(fakeStripeShape));
-      assert.ok(err.message.includes('HTTP 401'));
+      assert.ok(err.message.includes('HTTP 401: bad '));
+      assert.ok(err.message.includes('sk_l…('));
       return true;
     },
+  );
+  // Empty token must not corrupt error message text, and long error details are truncated to 200 chars
+  const longDetail = 'x'.repeat(300);
+  const noTokenLive = createUsageBillingAdapter({
+    mode: 'live',
+    liveBaseUrl: 'https://lago.example.com',
+    fetchImpl: async () => jsonRes({ error: longDetail }, 500),
+  });
+  await assert.rejects(
+    () => noTokenLive.listPlans(READER),
+    (err: unknown) => {
+      assert.ok(err instanceof UsageBillingError);
+      assert.equal(err.code, 'UPSTREAM');
+      assert.equal(err.message, `UPSTREAM: failed listing plans (HTTP 500: ${'x'.repeat(200)})`);
+      return true;
+    },
+  );
+  // Per-endpoint upstream error labels and response decode labels
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).registerCustomerFromEvent(WRITER, {
+      topic: 'crm.contact.created',
+      idempotencyKey: 'k-crm',
+      payload: { externalCustomerId: 'c1', contactRef: 'r1', name: 'N', email: 'a@example.com', currency: 'USD' },
+    }),
+    hasErr('UPSTREAM', 'failed registering customer'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes('bad')).registerCustomerFromEvent(WRITER, {
+      topic: 'crm.contact.created',
+      idempotencyKey: 'k-crm',
+      payload: { externalCustomerId: 'c1', contactRef: 'r1', name: 'N', email: 'a@example.com', currency: 'USD' },
+    }),
+    hasErr('UPSTREAM', 'customer must be an object'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({ subscriptions: ['bad'] })).listSubscriptions(READER),
+    hasErr('UPSTREAM', 'subscriptions[0] must be an object'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).createSubscription(WRITER, {
+      externalSubscriptionId: 's1', externalCustomerId: 'c1', planCode: 'p1', idempotencyKey: 'k1',
+    }),
+    hasErr('UPSTREAM', 'failed creating subscription'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes('bad')).createSubscription(WRITER, {
+      externalSubscriptionId: 's1', externalCustomerId: 'c1', planCode: 'p1', idempotencyKey: 'k1',
+    }),
+    hasErr('UPSTREAM', 'subscription must be an object'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).transitionSubscription(WRITER, 's1', 'paused'),
+    hasErr('UPSTREAM', 'failed transitioning subscription'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes('bad')).transitionSubscription(WRITER, 's1', 'paused'),
+    hasErr('UPSTREAM', 'subscription must be an object'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).listUsageEvents(READER),
+    hasErr('UPSTREAM', 'failed listing usage events'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).ingestUsageEvent(METER, SAMPLE_EVENT),
+    hasErr('UPSTREAM', 'failed ingesting usage event'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).listInvoices(READER),
+    hasErr('UPSTREAM', 'failed listing invoices'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).generateInvoice(WRITER, {
+      externalSubscriptionId: 's1',
+      periodStart: '2026-12-01T00:00:00Z',
+      periodEnd: '2027-01-01T00:00:00Z',
+      idempotencyKey: 'k1',
+    }),
+    hasErr('UPSTREAM', 'failed generating invoice'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes({}, 500)).finalizeInvoice(WRITER, 'inv-1', 'k1'),
+    hasErr('UPSTREAM', 'failed finalizing invoice'),
+  );
+  await assert.rejects(
+    () => makeLive(async () => jsonRes('bad')).finalizeInvoice(WRITER, 'inv-1', 'k1'),
+    hasErr('UPSTREAM', 'invoice must be an object'),
   );
   await assert.rejects(() => makeLive(async () => jsonRes({}, 403)).listPlans(READER), hasErr('DENIED', 'HTTP 403'));
   await assert.rejects(() => makeLive(async () => jsonRes({}, 404)).listPlans(READER), hasErr('NOT_FOUND', 'HTTP 404'));
