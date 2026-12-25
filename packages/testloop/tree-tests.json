@@ -1,1536 +1,211 @@
 {
-  "bin/siso-basics-elapsed.test.ts": [
-    "bin/*",
-    "packages/agent-kit/*",
-    "packages/ci/**",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/deploy/*",
-    "packages/dst/*",
-    "packages/engine/*",
-    "packages/fleet/*",
-    "packages/flywheel/test/**",
-    "packages/formal/*",
-    "packages/gates/*",
-    "packages/gates/v2/*",
-    "packages/host/*",
-    "packages/kb/*",
-    "packages/kit/*",
-    "packages/lint/*",
-    "packages/race/**",
-    "packages/radar/test/**",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/think/*",
-    "packages/truth/lib/**",
-    "packages/truth/test/**",
-    "packages/ui-verify/*",
-    "packages/vaccines/*",
-    "test-support/**",
-    "test/*"
-  ],
-  "bin/siso-bugs.test.ts": [
-    "bin/*"
-  ],
-  "bin/siso-check.test.ts": [
-    ".agents/hooks/**",
-    "bin/*",
-    "packages/*",
-    "packages/agent-kit/*",
-    "packages/approvals/**",
-    "packages/archive/**",
-    "packages/bench/*",
-    "packages/blood-next/*",
-    "packages/boundary-contract/**",
-    "packages/cachelint/**",
-    "packages/ci/**",
-    "packages/cockpit/*",
-    "packages/code-grader/*",
-    "packages/compound/*",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/deploy/*",
-    "packages/docgc/**",
-    "packages/dst/*",
-    "packages/edg/*",
-    "packages/engine/*",
-    "packages/equiv/**",
-    "packages/evolve/*",
-    "packages/fix/*",
-    "packages/fleet/*",
-    "packages/flywheel/*",
-    "packages/formal/*",
-    "packages/gates/*",
-    "packages/god-questions/*",
-    "packages/healer/**",
-    "packages/hear-users/**",
-    "packages/host/*",
-    "packages/kb/*",
-    "packages/kit/*",
-    "packages/knowledge/**",
-    "packages/labs-gen/*",
-    "packages/lint/*",
-    "packages/live-types/*",
-    "packages/packs/*",
-    "packages/proved-skip/*",
-    "packages/race/**",
-    "packages/radar/*",
-    "packages/rewrite-gates/**",
-    "packages/scan/**",
-    "packages/scar-promote/*",
-    "packages/shadow/**",
-    "packages/spells/**",
-    "packages/store/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/think/*",
-    "packages/trace-compile/**",
-    "packages/truth/*",
-    "packages/ui-recipes/*",
-    "packages/ui-verify/*",
-    "packages/vaccines/*",
-    "packages/vault/*"
-  ],
-  "bin/siso-ctx.test.ts": [
-    "packages/*",
-    "packages/contract/**",
-    "packages/deploy/*",
-    "packages/deploy/bin/**"
-  ],
-  "bin/siso-disk.test.ts": [
-    "packages/host/*"
-  ],
-  "bin/siso-kit-tools.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "bin/siso-kit.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "bin/siso-missing-pack.test.ts": [
-    "packages/contract/*",
-    "packages/think/*",
-    "packs/business-starter/store/*",
-    "packs/business-starter/store/growth/**",
-    "packs/business-starter/store/ops/**",
-    "packs/business-starter/store/revenue/**"
-  ],
-  "bin/siso-oss-check-git.test.ts": [
-    "**"
-  ],
-  "bin/siso-oss-check.repo.test.ts": [
-    "**"
-  ],
-  "bin/siso-pin-proof.test.ts": [
-    ".github/workflows/**"
-  ],
-  "bin/siso-race.test.ts": [
-    "packages/race/**",
-    "packages/scan/**",
-    "packages/truth/lib/**"
-  ],
-  "bin/siso-scaffold-slice.test.ts": [
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/*",
-    "packages/gates/gates/**",
-    "packages/gates/v2/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "bin/siso-spell.test.ts": [
-    "GOD-QUESTIONS/**",
-    "corpus/*",
-    "corpus/infra/**",
-    "corpus/strata/**",
-    "spells/**"
-  ],
-  "bin/siso-test.test.ts": [
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "bin/siso-types.test.ts": [
-    "packages/contract/**",
-    "packages/live-types/**"
-  ],
-  "bin/siso-verbs.test.ts": [
-    "**"
-  ],
-  "evals/skill-opening.test.ts": [
-    ".agents/hooks/**",
-    "skills/*"
-  ],
-  "evals/verify-skills.test.ts": [
-    "./*",
-    "bin/*",
-    "packages/contract/**",
-    "packages/gates/gates/**",
-    "packages/radar/**",
-    "skills/**"
-  ],
-  "packages/agent-kit/compute-pack.test.ts": [
-    "skills/*",
-    "skills/agent-compute-ecosystem/**"
-  ],
-  "packages/agent-kit/release.test.ts": [
-    "packages/agent-kit/**",
-    "packages/contract/**",
-    "packages/rewrite-gates/**",
-    "skills/**"
-  ],
-  "packages/agent-kit/spawn.test.ts": [
-    "packages/agent-kit/templates/**"
-  ],
-  "packages/agent-kit/ui-pack.test.ts": [
-    "skills/*"
-  ],
-  "packages/bench/bench.test.ts": [
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/bench/matrix-cli.test.ts": [
-    ".agents/hooks/**",
-    "packages/**"
-  ],
-  "packages/bench/matrix.test.ts": [
-    "packages/**"
-  ],
-  "packages/blood-tools/runner.test.ts": [
-    "packs/business-starter/packs/industries/*"
-  ],
-  "packages/ci/sandbox-f05.test.ts": [
-    "packages/testloop/*"
-  ],
-  "packages/code-grader/bin/siso-grade-agent.test.ts": [
-    "packages/code-grader/fixtures/clean-repo/**"
-  ],
-  "packages/code-grader/bin/siso-grade.test.ts": [
-    "packages/code-grader/fixtures/clean-repo/**"
-  ],
-  "packages/code-grader/kit/drop-in-manifest.test.ts": [
-    "packages/code-grader/**"
-  ],
-  "packages/code-grader/signals/caps.test.ts": [
-    "packages/code-grader/fixtures/clean-repo/**"
-  ],
-  "packages/code-grader/signals/false-positives.test.ts": [
-    "packages/code-grader/fixtures/clean-repo/**"
-  ],
-  "packages/code-grader/signals/signals.test.ts": [
-    "packages/code-grader/fixtures/clean-repo/**"
-  ],
-  "packages/compiler/brc-guard.test.ts": [
-    "packages/compiler/fixtures/react/**"
-  ],
-  "packages/compiler/fast-typecheck.test.ts": [
-    "packages/compiler/fixtures/types/**"
-  ],
-  "packages/compiler/react-bins.test.ts": [
-    "packages/compiler/*",
-    "packages/compiler/fixtures/bench/**",
-    "packages/compiler/fixtures/react/**"
-  ],
-  "packages/compiler/types-race.test.ts": [
-    "packages/compiler/fixtures/bench/**",
-    "packages/compiler/fixtures/types/**"
-  ],
-  "packages/contract/contract.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**"
-  ],
-  "packages/contract/egress-relay-rattle.test.ts": [
-    "packages/formal/egress-relay-core/*"
-  ],
-  "packages/contract/write-file-callers.test.ts": [
-    "bin/**",
-    "packages/**"
-  ],
-  "packages/db/stop-when-gone.test.ts": [
-    "packages/contract/**"
-  ],
-  "packages/engine/engine.test.ts": [
-    "./*",
-    ".agents/hooks/**",
-    ".github/*",
-    ".github/workflows/**",
-    "GOALS/**",
-    "GOD-QUESTIONS/registry/**",
-    "bin/*",
-    "corpus/*",
-    "corpus/infra/**",
-    "corpus/strata/**",
-    "docs/adr/**",
-    "docs/flywheel/**",
-    "evals/**",
-    "packages/agent-kit/*",
-    "packages/agent-kit/templates/advisor/*",
-    "packages/approvals/**",
-    "packages/bench/*",
-    "packages/blood-next/hot-swap/*",
-    "packages/blood-next/leaks-simd/*",
-    "packages/blood-next/simd-mutants/*",
-    "packages/cachelint/**",
-    "packages/ci/**",
-    "packages/cockpit/*",
-    "packages/code-grader/*",
-    "packages/code-grader/fixtures/clean-repo/*",
-    "packages/code-grader/fixtures/clean-repo/packages/app/http/**",
-    "packages/code-grader/fixtures/clean-repo/packages/app/test/**",
-    "packages/code-grader/fixtures/clean-repo/receipts/**",
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/compound/*",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/deploy/*",
-    "packages/docgc/**",
-    "packages/dst/*",
-    "packages/edg/*",
-    "packages/edg/emitters/*",
-    "packages/engine/*",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/evolve/*",
-    "packages/fleet/*",
-    "packages/flywheel/test/**",
-    "packages/formal/*",
-    "packages/formal/cache-invalidation-core/*",
-    "packages/formal/egress-relay-core/*",
-    "packages/formal/secret-egress-core/*",
-    "packages/formal/shard-core/*",
-    "packages/gates/*",
-    "packages/gates/v2/*",
-    "packages/god-questions/src/**",
-    "packages/host/*",
-    "packages/kb/*",
-    "packages/kit/*",
-    "packages/knowledge/**",
-    "packages/labs-gen/src/**",
-    "packages/lint/*",
-    "packages/lint/ast-grep/opt-in/rule-tests/**",
-    "packages/lint/ast-grep/opt-in/rules/**",
-    "packages/lint/ast-grep/rule-tests/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/lint/oxlint-v22/*",
-    "packages/live-types/*",
-    "packages/live-types/crate/src/**",
-    "packages/live-types/licenses/**",
-    "packages/live-types/race/**",
-    "packages/packs/*",
-    "packages/proved-skip/*",
-    "packages/race/**",
-    "packages/radar/*",
-    "packages/radar/src/**",
-    "packages/radar/test/**",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/scar-promote/*",
-    "packages/shadow/**",
-    "packages/spells/**",
-    "packages/store/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/think/*",
-    "packages/trace-compile/**",
-    "packages/truth/*",
-    "packages/truth/bin/**",
-    "packages/truth/lib/**",
-    "packages/truth/test/**",
-    "packages/ui-recipes/**",
-    "packages/ui-verify/*",
-    "packages/vaccines/*",
-    "packages/vault/*",
-    "packs/agent-stack/*",
-    "packs/agent-stack/bin/**",
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/prompts/bricks/**",
-    "packs/agent-stack/prompts/missions/**",
-    "packs/agent-stack/showcase/*",
-    "packs/agent-stack/src/*",
-    "packs/agent-stack/src/cantrips/**",
-    "packs/agent-stack/src/forge/*",
-    "packs/agent-stack/test/*",
-    "packs/agent-stack/test/fixtures/golden/**",
-    "packs/ui-bank/*",
-    "packs/ui-bank/bin/**",
-    "packs/ui-bank/examples/agency-ops/*",
-    "packs/ui-bank/examples/atelier-os/*",
-    "packs/ui-bank/examples/clinic-portal/*",
-    "packs/ui-bank/packages/compiler/*",
-    "packs/ui-bank/packages/contract/**",
-    "packs/ui-bank/packages/crucible/*",
-    "packs/ui-bank/packages/dna/*",
-    "packs/ui-bank/packages/edg/**",
-    "packs/ui-bank/packages/gate/**",
-    "packs/ui-bank/packages/mcp/**",
-    "packs/ui-bank/test-support/**",
-    "packs/ui-bank/test/*",
-    "packs/ui-bank/test/organs/**",
-    "skills/agent-compute-ecosystem/**",
-    "skills/ui-hub/**",
-    "test-support/**",
-    "test/*"
-  ],
-  "packages/engine/pinned.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**"
-  ],
-  "packages/fleet/fleet-git.test.ts": [
-    "GOALS/**",
-    "GOD-QUESTIONS/**",
-    "packages/scan/**",
-    "packages/think/*"
-  ],
-  "packages/fleet/topology-roles.test.ts": [
-    "packages/contract/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/fleet/v140-guards.test.ts": [
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/flywheel/test/budget.test.ts": [
-    "packages/flywheel/bin/**",
-    "packages/flywheel/lib/**"
-  ],
-  "packages/flywheel/test/dispatch-roundtrip.test.ts": [
-    "packages/testloop/*"
-  ],
-  "packages/formal/egress-relay-proof.test.ts": [
-    "packages/formal/egress-relay-core/*"
-  ],
-  "packages/formal/every-input.test.ts": [
-    ".agents/hooks/**",
-    "bin/*",
-    "evals/**",
-    "packages/agent-kit/*",
-    "packages/bench/*",
-    "packages/cachelint/**",
-    "packages/ci/**",
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/compound/*",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/deploy/*",
-    "packages/docgc/**",
-    "packages/dst/*",
-    "packages/edg/*",
-    "packages/engine/*",
-    "packages/evolve/*",
-    "packages/fleet/*",
-    "packages/flywheel/test/**",
-    "packages/formal/*",
-    "packages/gates/*",
-    "packages/gates/gates/**",
-    "packages/gates/v2/*",
-    "packages/god-questions/src/**",
-    "packages/host/*",
-    "packages/kb/*",
-    "packages/kit/*",
-    "packages/knowledge/**",
-    "packages/labs-gen/src/**",
-    "packages/lint/*",
-    "packages/live-types/race/*",
-    "packages/packs/*",
-    "packages/proved-skip/*",
-    "packages/race/**",
-    "packages/radar/*",
-    "packages/radar/src/**",
-    "packages/radar/test/**",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/scan/**",
-    "packages/shadow/**",
-    "packages/spells/**",
-    "packages/store/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/think/*",
-    "packages/truth/*",
-    "packages/truth/bin/**",
-    "packages/truth/lib/**",
-    "packages/truth/test/**",
-    "packages/ui-recipes/*",
-    "packages/ui-verify/*",
-    "packages/vaccines/*",
-    "packages/vault/*",
-    "test-support/**",
-    "test/*"
-  ],
-  "packages/formal/siso-formal.test.ts": [
-    "./*",
-    ".agents/**",
-    ".claude/**",
-    ".github/**",
-    "GOALS/**",
-    "GOD-QUESTIONS/**",
-    "bin/*",
-    "corpus/**",
-    "docs/**",
-    "evals/**",
-    "packages/*",
-    "packages/agent-kit/**",
-    "packages/approvals/**",
-    "packages/archive/**",
-    "packages/bench/**",
-    "packages/cachelint/**",
-    "packages/ci/**",
-    "packages/cockpit/**",
-    "packages/code-grader/*",
-    "packages/code-grader/bin/**",
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/compound/**",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/deploy/*",
-    "packages/deploy/bin/**",
-    "packages/docgc/**",
-    "packages/dst/**",
-    "packages/edg/**",
-    "packages/engine/**",
-    "packages/equiv/**",
-    "packages/evolve/*",
-    "packages/evolve/bin/**",
-    "packages/fix/**",
-    "packages/fleet/**",
-    "packages/flywheel/**",
-    "packages/formal/*",
-    "packages/formal/approvals-core/**",
-    "packages/formal/backoff-core/**",
-    "packages/formal/bin/**",
-    "packages/formal/ledger-core/**",
-    "packages/formal/release-core/**",
-    "packages/formal/shard-core/**",
-    "packages/gates/*",
-    "packages/gates/bin/**",
-    "packages/gates/gates/**",
-    "packages/gates/v2/**",
-    "packages/god-questions/**",
-    "packages/healer/**",
-    "packages/hear-users/**",
-    "packages/host/**",
-    "packages/kb/*",
-    "packages/kit/**",
-    "packages/knowledge/**",
-    "packages/labs-gen/**",
-    "packages/lint/*",
-    "packages/lint/ast-grep/**",
-    "packages/lint/bin/**",
-    "packages/lint/oxlint-v22/*",
-    "packages/live-types/*",
-    "packages/live-types/crate/**",
-    "packages/live-types/licenses/**",
-    "packages/live-types/race/*",
-    "packages/live-types/race/lint/**",
-    "packages/packs/*",
-    "packages/packs/industries/**",
-    "packages/packs/templates/**",
-    "packages/proved-skip/*",
-    "packages/proved-skip/bin/**",
-    "packages/proved-skip/core/**",
-    "packages/race/**",
-    "packages/radar/**",
-    "packages/rewrite-gates/**",
-    "packages/scan/**",
-    "packages/shadow/**",
-    "packages/spells/**",
-    "packages/store/**",
-    "packages/teeth/*",
-    "packages/teeth/bin/**",
-    "packages/teeth/templates/**",
-    "packages/testloop/**",
-    "packages/think/*",
-    "packages/trace-compile/**",
-    "packages/truth/*",
-    "packages/truth/bin/**",
-    "packages/truth/lib/**",
-    "packages/truth/test/**",
-    "packages/ui-recipes/**",
-    "packages/ui-verify/*",
-    "packages/vaccines/**",
-    "packages/vault/**",
-    "skills/**",
-    "specs/**",
-    "spells/**",
-    "test-support/**",
-    "test/*",
-    "test/bugs/**",
-    "test/corpus/**",
-    "test/crucible/*"
-  ],
-  "packages/formal/way-out.test.ts": [
-    "packages/formal/*"
-  ],
-  "packages/gates/gate-fixtures.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/fixtures/anchor-lock/**",
-    "packages/gates/fixtures/capability-not-role/**",
-    "packages/gates/fixtures/doc-links/**",
-    "packages/gates/fixtures/float-money/**",
-    "packages/gates/fixtures/migrations-forward/**",
-    "packages/gates/fixtures/poteto-audit/**",
-    "packages/gates/fixtures/retired-claims/**",
-    "packages/gates/fixtures/secret-scan/**",
-    "packages/gates/fixtures/slice-layout/**"
-  ],
-  "packages/gates/gates.test.ts": [
-    "./*",
-    ".agents/**",
-    ".claude/**",
-    ".github/**",
-    "GOALS/**",
-    "GOD-QUESTIONS/**",
-    "bin/*",
-    "bin/fixtures/federated-laws/**",
-    "bin/fixtures/kit-doctor/**",
-    "bin/fixtures/oss-check/**",
-    "bin/fixtures/unsourced-numbers/**",
-    "corpus/**",
-    "docs/**",
-    "evals/**",
-    "packages/*",
-    "packages/agent-kit/**",
-    "packages/approvals/**",
-    "packages/archive/**",
-    "packages/bench/**",
-    "packages/cachelint/**",
-    "packages/ci/**",
-    "packages/cockpit/**",
-    "packages/code-grader/*",
-    "packages/code-grader/bin/**",
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/compound/**",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/deploy/*",
-    "packages/deploy/bin/**",
-    "packages/deploy/fixtures/release-config/**",
-    "packages/docgc/**",
-    "packages/dst/**",
-    "packages/edg/**",
-    "packages/engine/**",
-    "packages/equiv/**",
-    "packages/evolve/*",
-    "packages/evolve/bin/**",
-    "packages/fix/**",
-    "packages/fleet/**",
-    "packages/flywheel/**",
-    "packages/formal/*",
-    "packages/formal/approvals-core/**",
-    "packages/formal/backoff-core/**",
-    "packages/formal/bin/**",
-    "packages/formal/ledger-core/**",
-    "packages/formal/release-core/**",
-    "packages/formal/shard-core/**",
-    "packages/gates/**",
-    "packages/god-questions/**",
-    "packages/healer/**",
-    "packages/hear-users/**",
-    "packages/host/**",
-    "packages/kb/*",
-    "packages/kit/**",
-    "packages/knowledge/**",
-    "packages/labs-gen/**",
-    "packages/lint/*",
-    "packages/lint/ast-grep/**",
-    "packages/lint/bin/**",
-    "packages/lint/fixtures/ban-ambient-clock-in-core/**",
-    "packages/lint/fixtures/ban-empty-catch/**",
-    "packages/lint/fixtures/ban-fetch-redirect-error/**",
-    "packages/lint/fixtures/ban-floating-json-parse-unvalidated/**",
-    "packages/lint/fixtures/ban-handrolled-retry-loop/**",
-    "packages/lint/fixtures/ban-unbounded-fetch-no-timeout/**",
-    "packages/lint/fixtures/ban-unbounded-promise-all/**",
-    "packages/lint/fixtures/no-console/**",
-    "packages/lint/fixtures/oxlint-strict/**",
-    "packages/lint/fixtures/raw-use-effect/**",
-    "packages/lint/oxlint-v22/*",
-    "packages/live-types/*",
-    "packages/live-types/crate/**",
-    "packages/live-types/licenses/**",
-    "packages/live-types/race/*",
-    "packages/live-types/race/lint/**",
-    "packages/packs/*",
-    "packages/packs/industries/**",
-    "packages/packs/templates/**",
-    "packages/proved-skip/*",
-    "packages/proved-skip/bin/**",
-    "packages/proved-skip/core/**",
-    "packages/race/**",
-    "packages/radar/**",
-    "packages/rewrite-gates/**",
-    "packages/scan/**",
-    "packages/shadow/**",
-    "packages/spells/**",
-    "packages/store/**",
-    "packages/teeth/*",
-    "packages/teeth/bin/**",
-    "packages/teeth/templates/**",
-    "packages/testloop/**",
-    "packages/think/*",
-    "packages/trace-compile/**",
-    "packages/truth/*",
-    "packages/truth/bin/**",
-    "packages/truth/fixtures/every-test-runs/**",
-    "packages/truth/lib/**",
-    "packages/truth/test/**",
-    "packages/ui-recipes/**",
-    "packages/ui-verify/*",
-    "packages/vaccines/**",
-    "packages/vault/**",
-    "skills/**",
-    "specs/**",
-    "spells/**",
-    "test-support/**",
-    "test/*",
-    "test/bugs/**",
-    "test/corpus/**",
-    "test/crucible/*"
-  ],
-  "packages/gates/migrations.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**"
-  ],
-  "packages/gates/mistakes.test.ts": [
-    "packages/gates/*",
-    "packages/gates/gates/**",
-    "packages/gates/v2/*"
-  ],
-  "packages/gates/v2/baseline-v2.test.ts": [
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/gates/v2/cache.test.ts": [
-    "packages/contract/**",
-    "packages/engine/**",
-    "packages/gates/**",
-    "packages/lint/**",
-    "packages/scan/**"
-  ],
-  "packages/gates/v2/ci-physics.test.ts": [
-    ".agents/hooks/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/v2/structural/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/gates/v2/engine-judge.test.ts": [
-    "**"
-  ],
-  "packages/gates/v2/file-pass.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/v2/structural/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/gates/v2/kept-scan.test.ts": [
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/gates/v2/layer-order.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/v2/structural/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/gates/v2/lint-owners.test.ts": [
-    "packages/contract/**",
-    "packages/engine/**",
-    "packages/gates/**",
-    "packages/lint/**",
-    "packages/scan/**"
-  ],
-  "packages/gates/v2/live-hosts.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/v2/structural/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/gates/v2/rule-events.test.ts": [
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/gates/v2/rule-folder.test.ts": [
-    "packages/gates/v2/structural/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/gates/v2/scar-reach.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/v2/structural/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/gates/v2/sg-door.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/god-questions/test/god-questions.test.ts": [
-    "GOD-QUESTIONS/**"
-  ],
-  "packages/kb/ask.test.ts": [
-    "GOALS/map/**",
-    "GOD-QUESTIONS/registry/**",
-    "corpus/**",
-    "docs/adr/**"
-  ],
-  "packages/kb/cold.test.ts": [
-    "corpus/**"
-  ],
-  "packages/kb/feeds.test.ts": [
-    "GOALS/map/**",
-    "GOD-QUESTIONS/registry/**",
-    "corpus/**",
-    "docs/adr/**",
-    "packages/contract/**",
-    "packages/kb/*"
-  ],
-  "packages/kb/lessons.test.ts": [
-    "GOALS/map/**",
-    "GOD-QUESTIONS/registry/**",
-    "corpus/**",
-    "docs/adr/**",
-    "packages/contract/**",
-    "packages/kb/*"
-  ],
-  "packages/kb/map.test.ts": [
-    "**"
-  ],
-  "packages/kb/open.test.ts": [
-    "GOALS/map/**",
-    "GOD-QUESTIONS/registry/**",
-    "corpus/**",
-    "docs/adr/**",
-    "packages/contract/**",
-    "packages/kb/*",
-    "packages/knowledge/**"
-  ],
-  "packages/kit/auto-update.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "packages/kit/crater.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/edg/*",
-    "packages/gates/**",
-    "packages/kit/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/packs/*",
-    "packages/scan/**",
-    "packages/store/**",
-    "packages/think/*",
-    "packages/ui-recipes/*"
-  ],
-  "packages/kit/fail-open.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/kit/gold-gate.test.ts": [
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/kit/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/kit/guide.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "packages/kit/held.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/kit/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/kit/kit.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/kit/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/kit/laid.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/kit/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/kit/machine-guard.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "packages/kit/old-bugs.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packages/kit/params.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "packages/kit/runner-store.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "packages/kit/skills.test.ts": [
-    "./*",
-    ".agents/**",
-    "bin/**",
-    "packages/**",
-    "skills/**"
-  ],
-  "packages/lint/ast-grep/ast-grep-rules.test.ts": [
-    "packages/lint/ast-grep/opt-in/rule-tests/**",
-    "packages/lint/ast-grep/opt-in/rules/**",
-    "packages/lint/ast-grep/rule-tests/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/lint/ast-grep/scar-rules.test.ts": [
-    "packages/lint/ast-grep/rule-tests/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/lint/ast-grep/t3-rules.test.ts": [
-    "packages/lint/ast-grep/opt-in/rule-tests/**",
-    "packages/lint/ast-grep/opt-in/rules/**",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/lint/mock-ratchet.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "packages/lint/oxlint-v22/oxlint-config.test.ts": [
-    "**"
-  ],
-  "packages/lint/rule-pruner.test.ts": [
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "packages/live-types/live-types.test.ts": [
-    "packages/live-types/crate/**"
-  ],
-  "packages/live-types/race/lint.test.ts": [
-    "packages/live-types/race/lint/**"
-  ],
-  "packages/live-types/race/ox.test.ts": [
-    "packages/live-types/crate/src/**",
-    "packages/live-types/race/lint/**"
-  ],
-  "packages/live-types/race/race.test.ts": [
-    "packages/live-types/race/*"
-  ],
-  "packages/live-types/race/throwaway.test.ts": [
-    "packages/live-types/race/*"
-  ],
-  "packages/radar/test/radar-cli.test.ts": [
-    "packages/scan/**",
-    "packages/truth/lib/**"
-  ],
-  "packages/rewrite-gates/bedrock-feedback.test.ts": [
-    "packages/rewrite-gates/**"
-  ],
-  "packages/rewrite-gates/v22/kit/oss-leak-check.test.ts": [
-    "packages/lint/ast-grep/**",
-    "packages/lint/oxlint-v22/**",
-    "packages/rewrite-gates/v22/**"
-  ],
-  "packages/scan/scan.test.ts": [
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**"
-  ],
-  "packages/screen-map/bin/siso-screen-map.test.ts": [
-    "packages/screen-map/example/app/**"
-  ],
-  "packages/screen-map/map.test.ts": [
-    "packages/screen-map/example/app/**"
-  ],
-  "packages/spells/spells.test.ts": [
-    "spells/*",
-    "spells/spell-evolve/**"
-  ],
-  "packages/teeth/landed-mutants.test.ts": [
-    ".github/workflows/**"
-  ],
-  "packages/teeth/workflow-credentials.test.ts": [
-    ".github/workflows/**"
-  ],
-  "packages/testloop/attribute.test.ts": [
-    "packages/testloop/*"
-  ],
-  "packages/testloop/compact-out.test.ts": [
-    ".agents/hooks/**",
-    "bin/*",
-    "packages/gates/*",
-    "packages/gates/gates/**",
-    "packages/gates/v2/*",
-    "packages/host/*",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/testloop/manifest-v2.test.ts": [
-    "packages/testloop/*"
-  ],
-  "packages/testloop/old-tools.test.ts": [
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/testloop/proof-store.test.ts": [
-    "packages/testloop/*"
-  ],
-  "packages/testloop/settle.test.ts": [
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/testloop/shard.test.ts": [
-    "**"
-  ],
-  "packages/think/corpus-reasoner.test.ts": [
-    "corpus/*",
-    "corpus/infra/**",
-    "corpus/strata/**"
-  ],
-  "packages/think/kv-cache-lint.test.ts": [
-    "packages/agent-kit/*",
-    "skills/*"
-  ],
-  "packages/think/think-git.test.ts": [
-    "packages/think/*"
-  ],
-  "packages/truth/lib/harness.test.ts": [
-    "packages/testloop/*"
-  ],
-  "packages/truth/lib/prove-cost.test.ts": [
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/ach-mutate-perf.test.ts": [
-    "packages/contract/**",
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/ach-mutate.test.ts": [
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/ach-stop.test.ts": [
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/connected.test.ts": [
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/greens.test.ts": [
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/ledger-shares.test.ts": [
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/mutants-on-diff.test.ts": [
-    "packages/contract/**",
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/truth/test/sign-in-drill.test.ts": [
-    "packages/truth/*"
-  ],
-  "packages/truth/test/take-out.test.ts": [
-    "packages/contract/**",
-    "packages/scan/**",
-    "packages/testloop/*",
-    "packages/truth/lib/**"
-  ],
-  "packages/ui-recipes/ui-recipes.test.ts": [
-    "packages/ui-recipes/templates/**"
-  ],
-  "packages/vaccines/door.test.ts": [
-    "packages/contract/**",
-    "packages/deploy/*",
-    "packages/gates/*",
-    "packages/gates/gates/**",
-    "packages/gates/v2/*",
-    "packages/host/*",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/scan/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/truth/lib/**",
-    "packages/vaccines/*"
-  ],
-  "packages/vaccines/scar-guards.test.ts": [
-    "./*",
-    ".agents/hooks/**",
-    "GOALS/**",
-    "GOD-QUESTIONS/**",
-    "packages/bench/*",
-    "packages/ci/**",
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/compound/*",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/evolve/*",
-    "packages/fleet/*",
-    "packages/gates/**",
-    "packages/host/*",
-    "packages/kit/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/scan/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/think/*",
-    "packages/truth/lib/**",
-    "packages/ui-verify/*",
-    "packages/vaccines/*"
-  ],
-  "packs/agent-stack/test/adopt-kit.test.ts": [
-    "packs/agent-stack/clients/*",
-    "packs/agent-stack/packets/*",
-    "packs/agent-stack/skills/*"
-  ],
-  "packs/agent-stack/test/adopt.test.ts": [
-    "packs/agent-stack/clients/**",
-    "packs/agent-stack/packets/**",
-    "packs/agent-stack/skills/**"
-  ],
-  "packs/agent-stack/test/bullshit-detector.test.ts": [
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/check.test.ts": [
-    "packs/agent-stack/clients/**",
-    "packs/agent-stack/packets/**",
-    "packs/agent-stack/skills/**",
-    "packs/agent-stack/src/*"
-  ],
-  "packs/agent-stack/test/ci-stall-guard.test.ts": [
-    "packs/agent-stack/skills/*",
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/cockpit-cli.test.ts": [
-    "packs/agent-stack/**"
-  ],
-  "packs/agent-stack/test/eval-cli-mutants.test.ts": [
-    "packs/agent-stack/evals/**",
-    "packs/agent-stack/prompts/**"
-  ],
-  "packs/agent-stack/test/eval-harness.test.ts": [
-    "packs/agent-stack/evals/**",
-    "packs/agent-stack/prompts/**"
-  ],
-  "packs/agent-stack/test/familiar-guard.test.ts": [
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/familiar-radar-tithe.test.ts": [
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/spells/**"
-  ],
-  "packs/agent-stack/test/field-manual-cli-mutants.test.ts": [
-    "packs/agent-stack/skills/*",
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/field-manual-mutants.test.ts": [
-    "packs/agent-stack/skills/*",
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/field-manual.test.ts": [
-    "packs/agent-stack/skills/*",
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/forge-cli-mutants.test.ts": [
-    "packs/agent-stack/src/forge/*"
-  ],
-  "packs/agent-stack/test/forge-registry-mutants.test.ts": [
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/install.test.ts": [
-    "packs/agent-stack/clients/**",
-    "packs/agent-stack/packets/**",
-    "packs/agent-stack/skills/**"
-  ],
-  "packs/agent-stack/test/prompt-os-usage.test.ts": [
-    "packs/agent-stack/prompts/bricks/**",
-    "packs/agent-stack/prompts/missions/**"
-  ],
-  "packs/agent-stack/test/prompt-os.test.ts": [
-    "packs/agent-stack/prompts/**"
-  ],
-  "packs/agent-stack/test/prompts-v2-library.test.ts": [
-    "packs/agent-stack/prompts/bricks/**",
-    "packs/agent-stack/prompts/missions/**"
-  ],
-  "packs/agent-stack/test/rest-adopt-run.test.ts": [
-    "packs/agent-stack/clients/**",
-    "packs/agent-stack/packets/**",
-    "packs/agent-stack/skills/**"
-  ],
-  "packs/agent-stack/test/rest-bin-sync.test.ts": [
-    "packs/agent-stack/bin/**"
-  ],
-  "packs/agent-stack/test/rest-bins.test.ts": [
-    "packs/agent-stack/bin/**"
-  ],
-  "packs/agent-stack/test/rest-prompt-bin.test.ts": [
-    "packs/agent-stack/prompts/bricks/**",
-    "packs/agent-stack/prompts/missions/**"
-  ],
-  "packs/agent-stack/test/retirement-guards.test.ts": [
-    "packs/agent-stack/packets/*",
-    "packs/agent-stack/skills/*"
-  ],
-  "packs/agent-stack/test/self-test-gate.test.ts": [
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/showcase-mutants.test.ts": [
-    "packs/agent-stack/test/fixtures/golden/**"
-  ],
-  "packs/agent-stack/test/siso-bin-sync.test.ts": [
-    "packs/agent-stack/bin/**"
-  ],
-  "packs/agent-stack/test/siso-forge.test.ts": [
-    "**"
-  ],
-  "packs/agent-stack/test/siso-names.test.ts": [
-    "packs/agent-stack/bin/**",
-    "packs/agent-stack/clients/**",
-    "packs/agent-stack/packets/**",
-    "packs/agent-stack/skills/**",
-    "packs/agent-stack/src/*"
-  ],
-  "packs/agent-stack/test/skill-routes.test.ts": [
-    "packs/agent-stack/clients/**",
-    "packs/agent-stack/packets/**",
-    "packs/agent-stack/skills/**"
-  ],
-  "packs/agent-stack/test/skills.test.ts": [
-    "packs/agent-stack/**"
-  ],
-  "packs/agent-stack/test/spell-seal-and-rail-routing.test.ts": [
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/spells-compile.test.ts": [
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/spells/**"
-  ],
-  "packs/agent-stack/test/spells-grimoires.test.ts": [
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/spells/**"
-  ],
-  "packs/agent-stack/test/spells-mcp-t0-exec.test.ts": [
-    "**"
-  ],
-  "packs/agent-stack/test/spells-mcp.test.ts": [
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/agent-stack/test/spells-v2.test.ts": [
-    "packs/agent-stack/bin/**",
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/spells/**",
-    "packs/agent-stack/src/*",
-    "packs/agent-stack/test/*"
-  ],
-  "packs/agent-stack/test/spells.test.ts": [
-    "packs/agent-stack/grimoires/**",
-    "packs/agent-stack/spells/**"
-  ],
-  "packs/agent-stack/test/trace-to-cantrip-bridge.test.ts": [
-    "packs/agent-stack/src/*",
-    "packs/agent-stack/test/*",
-    "packs/agent-stack/test/fixtures/*"
-  ],
-  "packs/agent-stack/test/uadp-autonomy.test.ts": [
-    "packs/agent-stack/skills/*",
-    "packs/agent-stack/spells/*"
-  ],
-  "packs/business-starter/packs/packs-births.test.ts": [
-    ".agents/hooks/**",
-    "packages/contract/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/gates/**",
-    "packages/lint/ast-grep/rules/**",
-    "packages/scan/**"
-  ],
-  "packs/business-starter/packs/packs.test.ts": [
-    "packs/business-starter/packs/industries/cafe-ops/**",
-    "packs/business-starter/packs/industries/clinic-ops/**"
-  ],
-  "packs/business-starter/packs/universal-starter.test.ts": [
-    ".agents/hooks/**",
-    "packs/business-starter/packs/industries/universal-starter/**"
-  ],
-  "packs/ui-bank/test/cli-tools.test.ts": [
-    "packs/ui-bank/**"
-  ],
-  "packs/ui-bank/test/crucible-v2.test.ts": [
-    "packs/ui-bank/examples/*",
-    "packs/ui-bank/examples/agency-ops/screens/**",
-    "packs/ui-bank/examples/atelier-os/screens/**",
-    "packs/ui-bank/examples/clinic-portal/screens/**"
-  ],
-  "packs/ui-bank/test/crucible.test.ts": [
-    "packs/ui-bank/examples/**"
-  ],
-  "packs/ui-bank/test/examples.test.ts": [
-    "packs/ui-bank/examples/**"
-  ],
-  "packs/ui-bank/test/gate-v2.test.ts": [
-    "packs/ui-bank/examples/**",
-    "packs/ui-bank/packages/**"
-  ],
-  "packs/ui-bank/test/gate.test.ts": [
-    "packs/ui-bank/examples/**",
-    "packs/ui-bank/packages/gate/fixtures/**"
-  ],
-  "packs/ui-bank/test/genome.test.ts": [
-    "packs/ui-bank/examples/**"
-  ],
-  "packs/ui-bank/test/golden-emit.test.ts": [
-    "packs/ui-bank/examples/**"
-  ],
-  "packs/ui-bank/test/laws.test.ts": [
-    "packs/ui-bank/**"
-  ],
-  "packs/ui-bank/test/spell.test.ts": [
-    "packs/ui-bank/bin/**"
-  ],
-  "specs/conformance/cli.test.ts": [
-    ".agents/hooks/**",
-    "packages/bench/*",
-    "packages/ci/**",
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/compound/*",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/engine/blood/**",
-    "packages/engine/on/darwin/**",
-    "packages/engine/on/linux/**",
-    "packages/evolve/*",
-    "packages/fleet/*",
-    "packages/gates/**",
-    "packages/host/*",
-    "packages/kit/*",
-    "packages/lint/ast-grep/rules/**",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/scan/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/truth/lib/**",
-    "packages/ui-verify/*",
-    "packages/vaccines/*"
-  ],
-  "specs/scars/adr-name/filename.test.ts": [
-    "bin/**",
-    "packages/**"
-  ],
-  "specs/security/crucible.test.ts": [
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/edg/*"
-  ],
-  "test/agents-md-congruence-lint.test.ts": [
-    ".github/workflows/**",
-    "skills/*",
-    "spells/*"
-  ],
-  "test/boot-reads.test.ts": [
-    "packages/*",
-    "packages/scan/**"
-  ],
-  "test/bypass-75.test.ts": [
-    "**"
-  ],
-  "test/ci-preflight-and-scar-rule.test.ts": [
-    ".github/workflows/**"
-  ],
-  "test/doors.test.ts": [
-    "packages/agent-kit/*",
-    "packages/bench/*",
-    "packages/ci/**",
-    "packages/code-grader/kit/**",
-    "packages/code-grader/signals/**",
-    "packages/compound/*",
-    "packages/contract/**",
-    "packages/db/**",
-    "packages/deploy/*",
-    "packages/dst/*",
-    "packages/edg/*",
-    "packages/evolve/*",
-    "packages/fleet/*",
-    "packages/gates/*",
-    "packages/gates/gates/**",
-    "packages/gates/v2/*",
-    "packages/host/*",
-    "packages/kit/*",
-    "packages/knowledge/**",
-    "packages/packs/*",
-    "packages/race/**",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/scan/**",
-    "packages/store/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/think/*",
-    "packages/truth/lib/**",
-    "packages/ui-recipes/*",
-    "packages/ui-verify/*",
-    "packages/vaccines/*"
-  ],
-  "test/hooks-45.test.ts": [
-    ".agents/**",
-    ".claude/**",
-    "packages/gates/**",
-    "packages/kit/**",
-    "packages/lint/**",
-    "packages/teeth/**",
-    "test/corpus/**"
-  ],
-  "test/hooks-hostile-corpus.test.ts": [
-    "packages/contract/**",
-    "packages/deploy/*",
-    "packages/gates/*",
-    "packages/gates/gates/**",
-    "packages/gates/v2/*",
-    "packages/rewrite-gates/*",
-    "packages/rewrite-gates/v22/gates/**",
-    "packages/scan/**",
-    "packages/teeth/*",
-    "packages/testloop/*",
-    "packages/truth/*",
-    "packages/truth/lib/**",
-    "packages/vaccines/*"
-  ],
-  "test/host-lint.test.ts": [
-    ".agents/hooks/**"
-  ],
-  "test/kit-8of8.test.ts": [
-    "**"
-  ],
-  "test/lint-and-diff.test.ts": [
-    "packages/lint/ast-grep/opt-in/rule-tests/*",
-    "packages/lint/ast-grep/opt-in/rules/**",
-    "packages/lint/ast-grep/rule-tests/*",
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "test/locks.test.ts": [
-    "**"
-  ],
-  "test/repo.test.ts": [
-    "**"
-  ],
-  "test/scar-to-rule.test.ts": [
-    "packages/lint/ast-grep/rules/**"
-  ],
-  "test/siso-cache-lint-cli.test.ts": [
-    "**"
-  ],
-  "test/siso-doc-gc.repo.test.ts": [
-    "**"
-  ],
-  "test/siso-kb-cli.test.ts": [
-    "**"
-  ],
-  "test/siso-kb.test.ts": [
-    "GOD-QUESTIONS/registry/**",
-    "corpus/**"
-  ],
-  "test/survivors-and-locks.test.ts": [
-    "**"
-  ],
-  "test/touched-cores.test.ts": [
-    "packages/formal/*"
-  ]
+"bin/siso-basics-elapsed.test.ts": ["bin/*","packages/agent-kit/*","packages/ci/**","packages/contract/**","packages/db/**","packages/deploy/*","packages/dst/*","packages/engine/*","packages/fleet/*","packages/flywheel/test/**","packages/formal/*","packages/gates/*","packages/gates/v2/*","packages/host/*","packages/kb/*","packages/kit/*","packages/lint/*","packages/race/**","packages/radar/test/**","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/teeth/*","packages/testloop/*","packages/think/*","packages/truth/lib/**","packages/truth/test/**","packages/ui-verify/*","packages/vaccines/*","test-support/**","test/*"],
+"bin/siso-bugs.test.ts": ["bin/*"],
+"bin/siso-check.test.ts": [".agents/hooks/**","bin/*","packages/*","packages/agent-kit/*","packages/approvals/**","packages/archive/**","packages/bench/*","packages/blood-next/*","packages/boundary-contract/**","packages/cachelint/**","packages/ci/**","packages/cockpit/*","packages/code-grader/*","packages/compound/*","packages/contract/**","packages/db/**","packages/deploy/*","packages/docgc/**","packages/dst/*","packages/edg/*","packages/engine/*","packages/equiv/**","packages/evolve/*","packages/fix/*","packages/fleet/*","packages/flywheel/*","packages/formal/*","packages/gates/*","packages/god-questions/*","packages/healer/**","packages/hear-users/**","packages/host/*","packages/kb/*","packages/kit/*","packages/knowledge/**","packages/labs-gen/*","packages/lint/*","packages/live-types/*","packages/packs/*","packages/proved-skip/*","packages/race/**","packages/radar/*","packages/rewrite-gates/**","packages/scan/**","packages/scar-promote/*","packages/shadow/**","packages/spells/**","packages/store/**","packages/teeth/*","packages/testloop/*","packages/think/*","packages/trace-compile/**","packages/truth/*","packages/ui-recipes/*","packages/ui-verify/*","packages/vaccines/*","packages/vault/*"],
+"bin/siso-ctx.test.ts": ["packages/*","packages/contract/**","packages/deploy/*","packages/deploy/bin/**"],
+"bin/siso-disk.test.ts": ["packages/host/*"],
+"bin/siso-kit-tools.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"bin/siso-kit.test.ts": [".agents/hooks/**"],
+"bin/siso-missing-pack.test.ts": ["packages/contract/*","packages/think/*","packs/business-starter/store/*","packs/business-starter/store/growth/**","packs/business-starter/store/ops/**","packs/business-starter/store/revenue/**"],
+"bin/siso-oss-check-git.test.ts": ["**"],
+"bin/siso-oss-check.repo.test.ts": ["**"],
+"bin/siso-pin-proof.test.ts": [".github/workflows/**"],
+"bin/siso-race.test.ts": ["packages/race/**","packages/scan/**","packages/truth/lib/**"],
+"bin/siso-scaffold-slice.test.ts": ["packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"bin/siso-spell.test.ts": ["GOD-QUESTIONS/**","corpus/*","corpus/infra/**","corpus/strata/**","spells/**"],
+"bin/siso-test.test.ts": ["packages/testloop/*","packages/truth/lib/**"],
+"bin/siso-types.test.ts": ["packages/contract/**","packages/live-types/**"],
+"bin/siso-verbs.test.ts": ["**"],
+"evals/skill-opening.test.ts": [".agents/hooks/**","skills/*"],
+"evals/verify-skills.test.ts": ["./*","bin/*","packages/contract/**","packages/gates/gates/**","packages/radar/**","skills/**"],
+"packages/agent-kit/compute-pack.test.ts": ["skills/*","skills/agent-compute-ecosystem/**"],
+"packages/agent-kit/release.test.ts": ["packages/agent-kit/**","packages/contract/**","packages/rewrite-gates/**","skills/**"],
+"packages/agent-kit/spawn.test.ts": ["packages/agent-kit/templates/**"],
+"packages/agent-kit/ui-pack.test.ts": ["skills/*"],
+"packages/bench/bench.test.ts": ["packages/lint/ast-grep/rules/**"],
+"packages/bench/matrix-cli.test.ts": [".agents/hooks/**","packages/**"],
+"packages/bench/matrix.test.ts": ["packages/**"],
+"packages/blood-tools/runner.test.ts": ["packs/business-starter/packs/industries/*"],
+"packages/ci/sandbox-f05.test.ts": ["packages/testloop/*"],
+"packages/code-grader/bin/siso-grade-agent.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
+"packages/code-grader/bin/siso-grade.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
+"packages/code-grader/kit/drop-in-manifest.test.ts": ["packages/code-grader/**"],
+"packages/code-grader/signals/caps.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
+"packages/code-grader/signals/false-positives.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
+"packages/code-grader/signals/signals.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
+"packages/compiler/brc-guard.test.ts": ["packages/compiler/fixtures/react/**"],
+"packages/compiler/fast-typecheck.test.ts": ["packages/compiler/fixtures/types/**"],
+"packages/compiler/react-bins.test.ts": ["packages/compiler/*","packages/compiler/fixtures/bench/**","packages/compiler/fixtures/react/**"],
+"packages/compiler/types-race.test.ts": ["packages/compiler/fixtures/bench/**","packages/compiler/fixtures/types/**"],
+"packages/contract/contract.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**"],
+"packages/contract/egress-relay-rattle.test.ts": ["packages/formal/egress-relay-core/*"],
+"packages/contract/write-file-callers.test.ts": ["bin/**","packages/**"],
+"packages/db/stop-when-gone.test.ts": ["packages/contract/**"],
+"packages/engine/engine.test.ts": ["./*",".agents/hooks/**",".github/*",".github/workflows/**","GOALS/**","GOD-QUESTIONS/registry/**","bin/*","corpus/*","corpus/infra/**","corpus/strata/**","docs/adr/**","docs/flywheel/**","evals/**","packages/agent-kit/*","packages/agent-kit/templates/advisor/*","packages/approvals/**","packages/bench/*","packages/blood-next/hot-swap/*","packages/blood-next/leaks-simd/*","packages/blood-next/simd-mutants/*","packages/cachelint/**","packages/ci/**","packages/cockpit/*","packages/code-grader/*","packages/code-grader/fixtures/clean-repo/*","packages/code-grader/fixtures/clean-repo/packages/app/http/**","packages/code-grader/fixtures/clean-repo/packages/app/test/**","packages/code-grader/fixtures/clean-repo/receipts/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/*","packages/contract/**","packages/db/**","packages/deploy/*","packages/docgc/**","packages/dst/*","packages/edg/*","packages/edg/emitters/*","packages/engine/*","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/evolve/*","packages/fleet/*","packages/flywheel/test/**","packages/formal/*","packages/formal/cache-invalidation-core/*","packages/formal/egress-relay-core/*","packages/formal/secret-egress-core/*","packages/formal/shard-core/*","packages/gates/*","packages/gates/v2/*","packages/god-questions/src/**","packages/host/*","packages/kb/*","packages/kit/*","packages/knowledge/**","packages/labs-gen/src/**","packages/lint/*","packages/lint/ast-grep/opt-in/rule-tests/**","packages/lint/ast-grep/opt-in/rules/**","packages/lint/ast-grep/rule-tests/**","packages/lint/ast-grep/rules/**","packages/lint/oxlint-v22/*","packages/live-types/*","packages/live-types/crate/src/**","packages/live-types/licenses/**","packages/live-types/race/**","packages/packs/*","packages/proved-skip/*","packages/race/**","packages/radar/*","packages/radar/src/**","packages/radar/test/**","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scar-promote/*","packages/shadow/**","packages/spells/**","packages/store/**","packages/teeth/*","packages/testloop/*","packages/think/*","packages/trace-compile/**","packages/truth/*","packages/truth/bin/**","packages/truth/lib/**","packages/truth/test/**","packages/ui-recipes/**","packages/ui-verify/*","packages/vaccines/*","packages/vault/*","packs/agent-stack/*","packs/agent-stack/bin/**","packs/agent-stack/grimoires/**","packs/agent-stack/prompts/bricks/**","packs/agent-stack/prompts/missions/**","packs/agent-stack/showcase/*","packs/agent-stack/src/*","packs/agent-stack/src/cantrips/**","packs/agent-stack/src/forge/*","packs/agent-stack/test/*","packs/agent-stack/test/fixtures/golden/**","packs/ui-bank/*","packs/ui-bank/bin/**","packs/ui-bank/examples/agency-ops/*","packs/ui-bank/examples/atelier-os/*","packs/ui-bank/examples/clinic-portal/*","packs/ui-bank/packages/compiler/*","packs/ui-bank/packages/contract/**","packs/ui-bank/packages/crucible/*","packs/ui-bank/packages/dna/*","packs/ui-bank/packages/edg/**","packs/ui-bank/packages/gate/**","packs/ui-bank/packages/mcp/**","packs/ui-bank/test-support/**","packs/ui-bank/test/*","packs/ui-bank/test/organs/**","skills/agent-compute-ecosystem/**","skills/ui-hub/**","test-support/**","test/*"],
+"packages/engine/pinned.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**"],
+"packages/fleet/fleet-git.test.ts": ["GOALS/**","GOD-QUESTIONS/**","packages/scan/**","packages/think/*"],
+"packages/fleet/topology-roles.test.ts": ["packages/contract/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/fleet/v140-guards.test.ts": ["packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/flywheel/test/budget.test.ts": ["packages/flywheel/bin/**","packages/flywheel/lib/**"],
+"packages/flywheel/test/dispatch-roundtrip.test.ts": ["packages/testloop/*"],
+"packages/formal/egress-relay-proof.test.ts": ["packages/formal/egress-relay-core/*"],
+"packages/formal/every-input.test.ts": [".agents/hooks/**","bin/*","evals/**","packages/agent-kit/*","packages/bench/*","packages/cachelint/**","packages/ci/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/*","packages/contract/**","packages/db/**","packages/deploy/*","packages/docgc/**","packages/dst/*","packages/edg/*","packages/engine/*","packages/evolve/*","packages/fleet/*","packages/flywheel/test/**","packages/formal/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/god-questions/src/**","packages/host/*","packages/kb/*","packages/kit/*","packages/knowledge/**","packages/labs-gen/src/**","packages/lint/*","packages/live-types/race/*","packages/packs/*","packages/proved-skip/*","packages/race/**","packages/radar/*","packages/radar/src/**","packages/radar/test/**","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/shadow/**","packages/spells/**","packages/store/**","packages/teeth/*","packages/testloop/*","packages/think/*","packages/truth/*","packages/truth/bin/**","packages/truth/lib/**","packages/truth/test/**","packages/ui-recipes/*","packages/ui-verify/*","packages/vaccines/*","packages/vault/*","test-support/**","test/*"],
+"packages/formal/siso-formal.test.ts": ["./*",".agents/**",".claude/**",".github/**","GOALS/**","GOD-QUESTIONS/**","bin/*","corpus/**","docs/**","evals/**","packages/*","packages/agent-kit/**","packages/approvals/**","packages/archive/**","packages/bench/**","packages/cachelint/**","packages/ci/**","packages/cockpit/**","packages/code-grader/*","packages/code-grader/bin/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/**","packages/contract/**","packages/db/**","packages/deploy/*","packages/deploy/bin/**","packages/docgc/**","packages/dst/**","packages/edg/**","packages/engine/**","packages/equiv/**","packages/evolve/*","packages/evolve/bin/**","packages/fix/**","packages/fleet/**","packages/flywheel/**","packages/formal/*","packages/formal/approvals-core/**","packages/formal/backoff-core/**","packages/formal/bin/**","packages/formal/ledger-core/**","packages/formal/release-core/**","packages/formal/shard-core/**","packages/gates/*","packages/gates/bin/**","packages/gates/gates/**","packages/gates/v2/**","packages/god-questions/**","packages/healer/**","packages/hear-users/**","packages/host/**","packages/kb/*","packages/kit/**","packages/knowledge/**","packages/labs-gen/**","packages/lint/*","packages/lint/ast-grep/**","packages/lint/bin/**","packages/lint/oxlint-v22/*","packages/live-types/*","packages/live-types/crate/**","packages/live-types/licenses/**","packages/live-types/race/*","packages/live-types/race/lint/**","packages/packs/*","packages/packs/industries/**","packages/packs/templates/**","packages/proved-skip/*","packages/proved-skip/bin/**","packages/proved-skip/core/**","packages/race/**","packages/radar/**","packages/rewrite-gates/**","packages/scan/**","packages/shadow/**","packages/spells/**","packages/store/**","packages/teeth/*","packages/teeth/bin/**","packages/teeth/templates/**","packages/testloop/**","packages/think/*","packages/trace-compile/**","packages/truth/*","packages/truth/bin/**","packages/truth/lib/**","packages/truth/test/**","packages/ui-recipes/**","packages/ui-verify/*","packages/vaccines/**","packages/vault/**","skills/**","specs/**","spells/**","test-support/**","test/*","test/bugs/**","test/corpus/**","test/crucible/*"],
+"packages/formal/way-out.test.ts": ["packages/formal/*"],
+"packages/gates/gate-fixtures.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/fixtures/anchor-lock/**","packages/gates/fixtures/capability-not-role/**","packages/gates/fixtures/doc-links/**","packages/gates/fixtures/float-money/**","packages/gates/fixtures/migrations-forward/**","packages/gates/fixtures/poteto-audit/**","packages/gates/fixtures/retired-claims/**","packages/gates/fixtures/secret-scan/**","packages/gates/fixtures/slice-layout/**"],
+"packages/gates/gates.test.ts": ["./*",".agents/**",".claude/**",".github/**","GOALS/**","GOD-QUESTIONS/**","bin/*","bin/fixtures/federated-laws/**","bin/fixtures/kit-doctor/**","bin/fixtures/oss-check/**","bin/fixtures/unsourced-numbers/**","corpus/**","docs/**","evals/**","packages/*","packages/agent-kit/**","packages/approvals/**","packages/archive/**","packages/bench/**","packages/cachelint/**","packages/ci/**","packages/cockpit/**","packages/code-grader/*","packages/code-grader/bin/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/**","packages/contract/**","packages/db/**","packages/deploy/*","packages/deploy/bin/**","packages/deploy/fixtures/release-config/**","packages/docgc/**","packages/dst/**","packages/edg/**","packages/engine/**","packages/equiv/**","packages/evolve/*","packages/evolve/bin/**","packages/fix/**","packages/fleet/**","packages/flywheel/**","packages/formal/*","packages/formal/approvals-core/**","packages/formal/backoff-core/**","packages/formal/bin/**","packages/formal/ledger-core/**","packages/formal/release-core/**","packages/formal/shard-core/**","packages/gates/**","packages/god-questions/**","packages/healer/**","packages/hear-users/**","packages/host/**","packages/kb/*","packages/kit/**","packages/knowledge/**","packages/labs-gen/**","packages/lint/*","packages/lint/ast-grep/**","packages/lint/bin/**","packages/lint/fixtures/ban-ambient-clock-in-core/**","packages/lint/fixtures/ban-empty-catch/**","packages/lint/fixtures/ban-fetch-redirect-error/**","packages/lint/fixtures/ban-floating-json-parse-unvalidated/**","packages/lint/fixtures/ban-handrolled-retry-loop/**","packages/lint/fixtures/ban-unbounded-fetch-no-timeout/**","packages/lint/fixtures/ban-unbounded-promise-all/**","packages/lint/fixtures/no-console/**","packages/lint/fixtures/oxlint-strict/**","packages/lint/fixtures/raw-use-effect/**","packages/lint/oxlint-v22/*","packages/live-types/*","packages/live-types/crate/**","packages/live-types/licenses/**","packages/live-types/race/*","packages/live-types/race/lint/**","packages/packs/*","packages/packs/industries/**","packages/packs/templates/**","packages/proved-skip/*","packages/proved-skip/bin/**","packages/proved-skip/core/**","packages/race/**","packages/radar/**","packages/rewrite-gates/**","packages/scan/**","packages/shadow/**","packages/spells/**","packages/store/**","packages/teeth/*","packages/teeth/bin/**","packages/teeth/templates/**","packages/testloop/**","packages/think/*","packages/trace-compile/**","packages/truth/*","packages/truth/bin/**","packages/truth/fixtures/every-test-runs/**","packages/truth/lib/**","packages/truth/test/**","packages/ui-recipes/**","packages/ui-verify/*","packages/vaccines/**","packages/vault/**","skills/**","specs/**","spells/**","test-support/**","test/*","test/bugs/**","test/corpus/**","test/crucible/*"],
+"packages/gates/migrations.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**"],
+"packages/gates/mistakes.test.ts": ["packages/gates/*","packages/gates/gates/**","packages/gates/v2/*"],
+"packages/gates/v2/baseline-v2.test.ts": ["packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/gates/v2/cache.test.ts": ["packages/contract/**","packages/engine/**","packages/gates/**","packages/lint/**","packages/scan/**"],
+"packages/gates/v2/ci-physics.test.ts": [".agents/hooks/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/v2/structural/**","packages/lint/ast-grep/rules/**"],
+"packages/gates/v2/engine-judge.test.ts": ["**"],
+"packages/gates/v2/file-pass.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/v2/structural/**","packages/lint/ast-grep/rules/**"],
+"packages/gates/v2/kept-scan.test.ts": ["packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/gates/v2/layer-order.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/v2/structural/**","packages/lint/ast-grep/rules/**"],
+"packages/gates/v2/lint-owners.test.ts": ["packages/contract/**","packages/engine/**","packages/gates/**","packages/lint/**","packages/scan/**"],
+"packages/gates/v2/live-hosts.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/v2/structural/**","packages/lint/ast-grep/rules/**"],
+"packages/gates/v2/rule-events.test.ts": ["packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/gates/v2/rule-folder.test.ts": ["packages/gates/v2/structural/**","packages/lint/ast-grep/rules/**"],
+"packages/gates/v2/scar-reach.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/v2/structural/**","packages/lint/ast-grep/rules/**"],
+"packages/gates/v2/sg-door.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/lint/ast-grep/rules/**"],
+"packages/god-questions/test/god-questions.test.ts": ["GOD-QUESTIONS/**"],
+"packages/kb/ask.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**"],
+"packages/kb/cold.test.ts": ["corpus/**"],
+"packages/kb/feeds.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**","packages/contract/**","packages/kb/*"],
+"packages/kb/lessons.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**","packages/contract/**","packages/kb/*"],
+"packages/kb/map.test.ts": ["**"],
+"packages/kb/open.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**","packages/contract/**","packages/kb/*","packages/knowledge/**"],
+"packages/kit/auto-update.test.ts": [".agents/hooks/**"],
+"packages/kit/crater.test.ts": [".agents/hooks/**","packages/contract/**","packages/edg/*","packages/gates/**","packages/kit/*","packages/lint/ast-grep/rules/**","packages/packs/*","packages/scan/**","packages/store/**","packages/think/*","packages/ui-recipes/*"],
+"packages/kit/fail-open.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/kit/gold-gate.test.ts": ["packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/kit/*","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/kit/guide.test.ts": [".agents/hooks/**"],
+"packages/kit/held.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/kit/*","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/kit/kit.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/kit/*","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/kit/laid.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/kit/*","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/kit/machine-guard.test.ts": [".agents/hooks/**"],
+"packages/kit/old-bugs.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packages/kit/params.test.ts": [".agents/hooks/**"],
+"packages/kit/runner-store.test.ts": [".agents/hooks/**"],
+"packages/kit/skills.test.ts": ["./*",".agents/**","bin/**","packages/**","skills/**"],
+"packages/lint/ast-grep/ast-grep-rules.test.ts": ["packages/lint/ast-grep/opt-in/rule-tests/**","packages/lint/ast-grep/opt-in/rules/**","packages/lint/ast-grep/rule-tests/**","packages/lint/ast-grep/rules/**"],
+"packages/lint/ast-grep/scar-rules.test.ts": ["packages/lint/ast-grep/rule-tests/**","packages/lint/ast-grep/rules/**"],
+"packages/lint/ast-grep/t3-rules.test.ts": ["packages/lint/ast-grep/opt-in/rule-tests/**","packages/lint/ast-grep/opt-in/rules/**","packages/lint/ast-grep/rules/**"],
+"packages/lint/mock-ratchet.test.ts": [".agents/hooks/**"],
+"packages/lint/oxlint-v22/oxlint-config.test.ts": ["**"],
+"packages/lint/rule-pruner.test.ts": ["packages/lint/ast-grep/rules/**"],
+"packages/live-types/live-types.test.ts": ["packages/live-types/crate/**"],
+"packages/live-types/race/lint.test.ts": ["packages/live-types/race/lint/**"],
+"packages/live-types/race/ox.test.ts": ["packages/live-types/crate/src/**","packages/live-types/race/lint/**"],
+"packages/live-types/race/race.test.ts": ["packages/live-types/race/*"],
+"packages/live-types/race/throwaway.test.ts": ["packages/live-types/race/*"],
+"packages/radar/test/radar-cli.test.ts": ["packages/scan/**","packages/truth/lib/**"],
+"packages/rewrite-gates/bedrock-feedback.test.ts": ["packages/rewrite-gates/**"],
+"packages/rewrite-gates/v22/kit/oss-leak-check.test.ts": ["packages/lint/ast-grep/**","packages/lint/oxlint-v22/**","packages/rewrite-gates/v22/**"],
+"packages/scan/scan.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**"],
+"packages/screen-map/bin/siso-screen-map.test.ts": ["packages/screen-map/example/app/**"],
+"packages/screen-map/map.test.ts": ["packages/screen-map/example/app/**"],
+"packages/spells/spells.test.ts": ["spells/*","spells/spell-evolve/**"],
+"packages/teeth/landed-mutants.test.ts": [".github/workflows/**"],
+"packages/teeth/workflow-credentials.test.ts": [".github/workflows/**"],
+"packages/testloop/attribute.test.ts": ["packages/testloop/*"],
+"packages/testloop/compact-out.test.ts": [".agents/hooks/**","bin/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/host/*","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/teeth/*","packages/testloop/*","packages/truth/lib/**"],
+"packages/testloop/manifest-v2.test.ts": ["packages/testloop/*"],
+"packages/testloop/old-tools.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/testloop/proof-store.test.ts": ["packages/testloop/*"],
+"packages/testloop/settle.test.ts": ["packages/testloop/*","packages/truth/lib/**"],
+"packages/testloop/shard.test.ts": ["**"],
+"packages/think/corpus-reasoner.test.ts": ["corpus/*","corpus/infra/**","corpus/strata/**"],
+"packages/think/kv-cache-lint.test.ts": ["packages/agent-kit/*","skills/*"],
+"packages/think/think-git.test.ts": ["packages/think/*"],
+"packages/truth/lib/harness.test.ts": ["packages/testloop/*"],
+"packages/truth/lib/prove-cost.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/ach-mutate-perf.test.ts": ["packages/contract/**","packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/ach-mutate.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/ach-stop.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/connected.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/greens.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/ledger-shares.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/mutants-on-diff.test.ts": ["packages/contract/**","packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/truth/test/sign-in-drill.test.ts": ["packages/truth/*"],
+"packages/truth/test/take-out.test.ts": ["packages/contract/**","packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
+"packages/ui-recipes/ui-recipes.test.ts": ["packages/ui-recipes/templates/**"],
+"packages/vaccines/door.test.ts": ["packages/contract/**","packages/deploy/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/host/*","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/teeth/*","packages/testloop/*","packages/truth/lib/**","packages/vaccines/*"],
+"packages/vaccines/scar-guards.test.ts": ["./*",".agents/hooks/**","GOALS/**","GOD-QUESTIONS/**","packages/bench/*","packages/ci/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/*","packages/contract/**","packages/db/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/evolve/*","packages/fleet/*","packages/gates/**","packages/host/*","packages/kit/*","packages/lint/ast-grep/rules/**","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/teeth/*","packages/testloop/*","packages/think/*","packages/truth/lib/**","packages/ui-verify/*","packages/vaccines/*"],
+"packs/agent-stack/test/adopt-kit.test.ts": ["packs/agent-stack/clients/*","packs/agent-stack/packets/*","packs/agent-stack/skills/*"],
+"packs/agent-stack/test/adopt.test.ts": ["packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**"],
+"packs/agent-stack/test/bullshit-detector.test.ts": ["packs/agent-stack/spells/*"],
+"packs/agent-stack/test/check.test.ts": ["packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**","packs/agent-stack/src/*"],
+"packs/agent-stack/test/ci-stall-guard.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
+"packs/agent-stack/test/cockpit-cli.test.ts": ["packs/agent-stack/**"],
+"packs/agent-stack/test/eval-cli-mutants.test.ts": ["packs/agent-stack/evals/**","packs/agent-stack/prompts/**"],
+"packs/agent-stack/test/eval-harness.test.ts": ["packs/agent-stack/evals/**","packs/agent-stack/prompts/**"],
+"packs/agent-stack/test/familiar-guard.test.ts": ["packs/agent-stack/spells/*"],
+"packs/agent-stack/test/familiar-radar-tithe.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/**"],
+"packs/agent-stack/test/field-manual-cli-mutants.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
+"packs/agent-stack/test/field-manual-mutants.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
+"packs/agent-stack/test/field-manual.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
+"packs/agent-stack/test/forge-cli-mutants.test.ts": ["packs/agent-stack/src/forge/*"],
+"packs/agent-stack/test/forge-registry-mutants.test.ts": ["packs/agent-stack/spells/*"],
+"packs/agent-stack/test/install.test.ts": ["packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**"],
+"packs/agent-stack/test/prompt-os-usage.test.ts": ["packs/agent-stack/prompts/bricks/**","packs/agent-stack/prompts/missions/**"],
+"packs/agent-stack/test/prompt-os.test.ts": ["packs/agent-stack/prompts/**"],
+"packs/agent-stack/test/prompts-v2-library.test.ts": ["packs/agent-stack/prompts/bricks/**","packs/agent-stack/prompts/missions/**"],
+"packs/agent-stack/test/rest-adopt-run.test.ts": ["packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**"],
+"packs/agent-stack/test/rest-bin-sync.test.ts": ["packs/agent-stack/bin/**"],
+"packs/agent-stack/test/rest-bins.test.ts": ["packs/agent-stack/bin/**"],
+"packs/agent-stack/test/rest-prompt-bin.test.ts": ["packs/agent-stack/prompts/bricks/**","packs/agent-stack/prompts/missions/**"],
+"packs/agent-stack/test/retirement-guards.test.ts": ["packs/agent-stack/packets/*","packs/agent-stack/skills/*"],
+"packs/agent-stack/test/self-test-gate.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/*"],
+"packs/agent-stack/test/showcase-mutants.test.ts": ["packs/agent-stack/test/fixtures/golden/**"],
+"packs/agent-stack/test/siso-bin-sync.test.ts": ["packs/agent-stack/bin/**"],
+"packs/agent-stack/test/siso-forge.test.ts": ["**"],
+"packs/agent-stack/test/siso-names.test.ts": ["packs/agent-stack/bin/**","packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**","packs/agent-stack/src/*"],
+"packs/agent-stack/test/skill-routes.test.ts": ["packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**"],
+"packs/agent-stack/test/skills.test.ts": ["packs/agent-stack/**"],
+"packs/agent-stack/test/spell-seal-and-rail-routing.test.ts": ["packs/agent-stack/spells/*"],
+"packs/agent-stack/test/spells-compile.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/**"],
+"packs/agent-stack/test/spells-grimoires.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/**"],
+"packs/agent-stack/test/spells-mcp-t0-exec.test.ts": ["**"],
+"packs/agent-stack/test/spells-mcp.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/*"],
+"packs/agent-stack/test/spells-v2.test.ts": ["packs/agent-stack/bin/**","packs/agent-stack/grimoires/**","packs/agent-stack/spells/**","packs/agent-stack/src/*","packs/agent-stack/test/*"],
+"packs/agent-stack/test/spells.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/**"],
+"packs/agent-stack/test/trace-to-cantrip-bridge.test.ts": ["packs/agent-stack/src/*","packs/agent-stack/test/*","packs/agent-stack/test/fixtures/*"],
+"packs/agent-stack/test/uadp-autonomy.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
+"packs/business-starter/packs/packs-births.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
+"packs/business-starter/packs/packs.test.ts": ["packs/business-starter/packs/industries/cafe-ops/**","packs/business-starter/packs/industries/clinic-ops/**"],
+"packs/business-starter/packs/universal-starter.test.ts": [".agents/hooks/**","packs/business-starter/packs/industries/universal-starter/**"],
+"packs/ui-bank/test/cli-tools.test.ts": ["packs/ui-bank/**"],
+"packs/ui-bank/test/crucible-v2.test.ts": ["packs/ui-bank/examples/*","packs/ui-bank/examples/agency-ops/screens/**","packs/ui-bank/examples/atelier-os/screens/**","packs/ui-bank/examples/clinic-portal/screens/**"],
+"packs/ui-bank/test/crucible.test.ts": ["packs/ui-bank/examples/**"],
+"packs/ui-bank/test/examples.test.ts": ["packs/ui-bank/examples/**"],
+"packs/ui-bank/test/gate-v2.test.ts": ["packs/ui-bank/examples/**","packs/ui-bank/packages/**"],
+"packs/ui-bank/test/gate.test.ts": ["packs/ui-bank/examples/**","packs/ui-bank/packages/gate/fixtures/**"],
+"packs/ui-bank/test/genome.test.ts": ["packs/ui-bank/examples/**"],
+"packs/ui-bank/test/golden-emit.test.ts": ["packs/ui-bank/examples/**"],
+"packs/ui-bank/test/laws.test.ts": ["packs/ui-bank/**"],
+"packs/ui-bank/test/spell.test.ts": ["packs/ui-bank/bin/**"],
+"specs/conformance/cli.test.ts": [".agents/hooks/**","packages/bench/*","packages/ci/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/*","packages/contract/**","packages/db/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/evolve/*","packages/fleet/*","packages/gates/**","packages/host/*","packages/kit/*","packages/lint/ast-grep/rules/**","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/teeth/*","packages/testloop/*","packages/truth/lib/**","packages/ui-verify/*","packages/vaccines/*"],
+"specs/scars/adr-name/filename.test.ts": ["bin/**","packages/**"],
+"specs/security/crucible.test.ts": ["packages/code-grader/kit/**","packages/code-grader/signals/**","packages/edg/*"],
+"test/agents-md-congruence-lint.test.ts": [".github/workflows/**","skills/*","spells/*"],
+"test/boot-reads.test.ts": ["packages/*","packages/scan/**"],
+"test/bypass-75.test.ts": ["**"],
+"test/ci-preflight-and-scar-rule.test.ts": [".github/workflows/**"],
+"test/doors.test.ts": ["packages/agent-kit/*","packages/bench/*","packages/ci/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/*","packages/contract/**","packages/db/**","packages/deploy/*","packages/dst/*","packages/edg/*","packages/evolve/*","packages/fleet/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/host/*","packages/kit/*","packages/knowledge/**","packages/packs/*","packages/race/**","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/store/**","packages/teeth/*","packages/testloop/*","packages/think/*","packages/truth/lib/**","packages/ui-recipes/*","packages/ui-verify/*","packages/vaccines/*"],
+"test/hooks-45.test.ts": [".agents/**",".claude/**","packages/gates/**","packages/kit/**","packages/lint/**","packages/teeth/**","test/corpus/**"],
+"test/hooks-hostile-corpus.test.ts": ["packages/contract/**","packages/deploy/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/teeth/*","packages/testloop/*","packages/truth/*","packages/truth/lib/**","packages/vaccines/*"],
+"test/host-lint.test.ts": [".agents/hooks/**"],
+"test/kit-8of8.test.ts": ["**"],
+"test/lint-and-diff.test.ts": ["packages/lint/ast-grep/opt-in/rule-tests/*","packages/lint/ast-grep/opt-in/rules/**","packages/lint/ast-grep/rule-tests/*","packages/lint/ast-grep/rules/**"],
+"test/locks.test.ts": ["**"],
+"test/repo.test.ts": ["**"],
+"test/scar-to-rule.test.ts": ["packages/lint/ast-grep/rules/**"],
+"test/siso-cache-lint-cli.test.ts": ["**"],
+"test/siso-doc-gc.repo.test.ts": ["**"],
+"test/siso-kb-cli.test.ts": ["**"],
+"test/siso-kb.test.ts": ["GOD-QUESTIONS/registry/**","corpus/**"],
+"test/survivors-and-locks.test.ts": ["**"],
+"test/touched-cores.test.ts": ["packages/formal/*"]
 }
