@@ -9,16 +9,7 @@ import { CAUGHT, type CliIo, type MutantResult, type Report } from './diff-mutan
 import { git, listIn, stoodFor, type Stood } from './measured-once.ts'
 import { mergeShares } from './mutant-shares.ts'
 
-const FLOW = '.github/workflows/verify.yml', BACK = 100, BAR = 80
-
-/** The shell of a step of verify.yml by its anchor, so that its pinned tools and their checksums stand in one place. */
-export function stepScript(flow: string, anchor: string): string {
-  const lines = flow.split('\n'), at = lines.findIndex((l) => l.trim() === `- &${anchor}`),
-    run = lines.findIndex((l, i) => i > at && l === '        run: |'), next = lines.findIndex((l, i) => i > at && /^ {6}- /.test(l))
-  const text = lines.slice(run + 1, next).filter((l) => !/^ {6}#/.test(l))
-  if (at < 0 || run < 0 || next < run || text.some((l) => l.includes('${{'))) throw new Error(`${FLOW} has no plain step &${anchor}`)
-  return `${text.map((l) => l.slice(10)).join('\n')}\n`
-}
+const BACK = 100, BAR = 80
 
 /** The commits of main that landed without the queue's measuring and have not been measured since, the oldest first.
  *  One that the queue measured goes into `done`, so that nobody asks GitHub about it again. */
@@ -92,15 +83,14 @@ function doneIn(file: string): readonly string[] {
   return Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []
 }
 
-/** `--landed setup ANCHOR..` prints steps of verify.yml. `--landed list DIR`: what is due, without the commits of DIR/done.json. `--landed tell DIR`:
+/** `--landed list DIR`: what is due, without the commits of DIR/done.json. `--landed tell DIR`:
  *  what the reports there say of DIR/landed.json, and DIR/done.json with those commits too. */
 export async function landedMain(repo: string, argv: readonly string[], io: CliIo, ask: Ask): Promise<number> {
   const [verb, ...rest] = argv.filter((a) => a !== '--landed'), dir = rest[0] ?? ''
-  if (verb === 'setup') { for (const a of rest) io.out(`(\n${stepScript(readFileSync(join(repo, FLOW), 'utf8'), a)})`); return 0 }
   const ledger = join(dir, 'done.json'), done = new Set(doneIn(ledger))
   const keep = (): void => { writeFileSync(ledger, JSON.stringify([...done].slice(-4 * BACK))) }
   if (verb === 'list') { io.out(JSON.stringify(await due(repo, done, ask))); keep(); return 0 }
-  if (verb !== 'tell' || !existsSync(join(dir, 'landed.json'))) { io.err('usage: --landed setup ANCHOR.. | list DIR | tell DIR'); return 2 }
+  if (verb !== 'tell' || !existsSync(join(dir, 'landed.json'))) { io.err('usage: --landed list DIR | tell DIR'); return 2 }
   const raw: unknown = parseJson(readFileSync(join(dir, 'landed.json'), 'utf8'))
   const all = (Array.isArray(raw) ? raw.filter(isRecord) : []).map((l): Stood =>
     ({ sha: String(l['sha']), number: Number(l['number']), head: String(l['head']), run: Number(l['run']) }))

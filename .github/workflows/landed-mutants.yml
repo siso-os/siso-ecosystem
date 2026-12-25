@@ -52,10 +52,7 @@ jobs:
           echo "due=$(jq length "$work/landed.json")" >> "$GITHUB_OUTPUT"
       - if: steps.list.outputs.due != '0'
         name: The tools of verify.yml
-        run: |
-          set -eu
-          node bin/siso-diff-mutants.ts --landed setup baseline-tools integration-tools > "$RUNNER_TEMP/tools.sh"
-          bash -e "$RUNNER_TEMP/tools.sh"
+        run: bash .github/ci-tools.sh baseline && bash .github/ci-tools.sh integration
       # No token here: the tests of what landed run in this step. The first landing starts at once, none after four hours, and what is left
       # is due in the next run.
       - if: steps.list.outputs.due != '0'

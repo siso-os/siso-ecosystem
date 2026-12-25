@@ -98,6 +98,7 @@
 "packages/rewrite-gates/v22/kit/oss-leak-check.test.ts": ["packages/lint/ast-grep/**","packages/lint/oxlint-v22/**","packages/rewrite-gates/v22/**"],
 "packages/scan/scan.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**"],
 "packages/spells/spells.test.ts": ["spells/*","spells/spell-evolve/**"],
+"packages/teeth/landed-mutants.test.ts": [".github/workflows/**"],
 "packages/teeth/workflow-credentials.test.ts": [".github/workflows/**"],
 "packages/testloop/attribute.test.ts": ["packages/testloop/*"],
 "packages/testloop/compact-out.test.ts": [".agents/hooks/**","bin/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/host/*","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/teeth/*","packages/testloop/*","packages/truth/lib/**"],
