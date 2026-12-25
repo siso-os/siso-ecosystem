@@ -95,7 +95,8 @@ fn make_ready(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, mut h: Hear
     // something else was read than was looked at before: once more, with that looked at first
     if !same_lines(extras, h.extras) { h.extras = extras.clone(); return .Some(0) }
     let k = name ?? { return .Some(QUIET) }
-    // what has no stamp may have gone and come back while the answer was made: then it was made from something else than was named
+    // what was swapped and put back while the answer was made: then it was made from something else than was named
+    if !as_looked(c, look) { return .Some(QUIET) }
     if !still(q.root, c.walk_from) || !still(q.root, c.rules_from) || !still(q.root, c.join_from) { return .Some(QUIET) }
     if q.dir == "" && (c.base.a == 0 || refs_key(q.root) != .Some(c.base)) { return .Some(QUIET) }
     if tree_name(q.root, look, looked, h.extras, q.day) != .Some(k) { return .Some(QUIET) }
@@ -103,6 +104,19 @@ fn make_ready(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, mut h: Hear
     m.with { mut x => { if c.used >= x.dropped { lay_ready(mut x, r.clone()) } } }
     desk.with { mut x => { x.laid += 1 } }
     .None
+}
+
+/// Was every file that was read for this answer the one that the look saw?
+fn as_looked(c: Checkout, look: Vec<Listed>) -> bool {
+    let flat: u64 = 0
+    for l in look { for e in l.items {
+        let i = c.pos[flat]
+        flat += 1
+        if i == NONE || e.kind != 1 { continue }
+        let r = c.recs[i.to_u64()]
+        if r.content == GONE || r.stamp != (Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime }) { return false }
+    } }
+    true
 }
 
 fn is_laid(m: Memory, whose: str, k: Key) -> bool { for r in m.ready { if r.whose == whose && r.name == k { return true } }; false }

@@ -14,6 +14,7 @@ jobs:
           - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b }
           - { on: ubuntu-24.04-arm, machine: linux-arm64, blood: linux-arm64, sum: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468 }
           - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4 }
+          - { on: macos-14, machine: darwin-arm64, blood: macos-arm64, sum: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4 }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 30
     env:
@@ -49,15 +50,11 @@ jobs:
           blood pkg fetch
           blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/new"
           "$RUNNER_TEMP/out/new" version
-          cp ready.blood "$RUNNER_TEMP/ready.kept"; cp serve.blood "$RUNNER_TEMP/serve.kept"
+          cp ready.blood "$RUNNER_TEMP/ready.kept"
           perl -pi -e 's/^    seen == r\.name$/    true || seen == r.name/' ready.blood
           grep -n "|| seen == r.name" ready.blood
           blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/blind"
           cp "$RUNNER_TEMP/ready.kept" ready.blood
-          perl -0pi -e 's/fork \{ listen_on\(m, desk\) \}\)\n        watch_self\(tally, d, own, was\)/fork { watch_self(tally, d, own, was) })\n        listen_on(m, desk)/; s/(fn watch_self\([^\n]*needs \{ )std\.sys\.Host,/$1std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix,/' serve.blood
-          grep -n "listen_on\|watch_self" serve.blood
-          blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/main"
-          cp "$RUNNER_TEMP/serve.kept" serve.blood
       - name: Judge the one without its guard
         run: ONEPASS_BIN="$RUNNER_TEMP/out/blind" node --test packages/engine/judge-live.test.ts 2>&1 | head -120
       - name: Judges
@@ -69,13 +66,12 @@ jobs:
           set -eu
           O="$RUNNER_TEMP/out"
           git clone -q --single-branch --branch main https://github.com/siso-os/siso-ecosystem "$RUNNER_TEMP/tree"
-          node packages/engine/proof/race.mjs "$RUNNER_TEMP/tree" "$O/report.json" "pinned=$O/pinned" "new=$O/new" "main=$O/main"
+          node packages/engine/proof/race.mjs "$RUNNER_TEMP/tree" "$O/report.json" "pinned=$O/pinned" "new=$O/new"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: race-${{ matrix.machine }}
+          name: race-${{ matrix.on }}-${{ matrix.machine }}
           path: |
             ${{ runner.temp }}/out/report.json
             ${{ runner.temp }}/out/new
-            ${{ runner.temp }}/out/main
           retention-days: 7

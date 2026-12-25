@@ -160,7 +160,7 @@ fn end_server(d: str, why: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Proce
 }
 
 /// Ends the server when its own file changed or nobody asked for half an hour.
-fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>) needs { std.sys.Host, std.tasks.Tasks } {
+fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     while true {
         nap(500)
         if stamp_at(own) != was { nap(2000); end_server(d, "its program changed") }
@@ -199,8 +199,9 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     scope {
         let hands = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, g, tally, desk, d, me, home) }) }
-        hands.push_linear(fork { listen_on(m, desk) })
-        watch_self(tally, d, own, was)
+        hands.push_linear(fork { watch_self(tally, d, own, was) })
+        // whoever listens does not lend his place while he waits: here it costs none of those who answer
+        listen_on(m, desk)
         hands.drain_with { move t => std.tasks.Task.join_ok(move t) }
     }
     0
