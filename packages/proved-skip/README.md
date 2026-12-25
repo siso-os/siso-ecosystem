@@ -33,6 +33,8 @@ command always runs. Off unless you call it. Linux with gcc.
   that SHA-256 has no collision among the states compared. `core/holds-linux-x64` is that program as Rattle built it, and it alone says skip;
   where it does not run (anything but Linux on x64) every command runs. `proved-skip-core.yml` proves it again when it changes and compares
   the bytes. `holds.core.ts` is the same decision in plain code, asked beside it: where the two differ the command is red.
+- A pass is signed with these files and with the node and recorder that made it. It stands only when `keptPassHolds`, a second proved rule
+  (`packages/formal/cache-invalidation-core`), says that its input, rule and toolchain are the ones of now and that it is whole and green.
 - Taken not to matter: the process number in the names git gives its temporary files, and the random end of a temporary folder's name.
 - What a command takes over from whoever starts it (umask, user, groups, limits) is part of the name its pass is kept under.
 - Not seen: a timeout on a slow machine, processor time that a program other than node asks for with `getrusage` or `times`, a clock read without
