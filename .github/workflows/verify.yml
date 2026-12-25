@@ -833,6 +833,34 @@ jobs:
       - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - run: node bin/siso-one-pass.ts fetch
       - run: bash .github/judge-seeds.sh 420 "$GITHUB_RUN_ID"
+  # Every week each test runs once under the trace: one that reads a folder tree-tests.json does not give it is red here, with its line.
+  # A pull request asks this of the tests it changes only, and a helper can start to read a folder while no test changes.
+  tree-list:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      SISO_TIME_SCALE: '4'
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - *nm-key
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *tools-save
+      - *install-nm
+      - run: node packages/testloop/bin/siso-tree-tests.ts --all
   # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
   # proofs proves every feature live; certify-pass-k (three whole runs, each in two halves), certify-verify (--cert --runs 3), certify-mutants
   # (the ACH ledger in two halves) and certify-audit run beside it, all on the commit that lands; certify-assemble checks the receipts
@@ -1229,7 +1257,7 @@ jobs:
   # Nobody looks at a run nobody started: a red weekly run opens one issue, the next red writes into it and a green one closes it. This job
   # holds a token that writes issues, so it checks nothing out and runs no code of ours; what the logs say reaches GitHub in a file.
   weekly-red:
-    needs: [heavy, proofs, formal, cores, tag, judge-seeds, plan, tests]
+    needs: [heavy, proofs, formal, cores, tag, judge-seeds, tree-list, plan, tests]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

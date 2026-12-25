@@ -34,6 +34,8 @@ export interface SuiteOptions {
   readonly proofStore?: ProofStore; readonly manifestId?: string;
   readonly serviceDigest?: string; readonly trunkSha?: string; readonly todayUtc?: string;
   readonly collectTrace?: (file: string, action: TracedAction) => void;
+  /** What each green traced run looked at, also when its verdict is not kept because a file was edited while it ran. */
+  readonly saw?: (file: string, inputs: readonly Input[]) => void;
   readonly serviceDaemon?: string; readonly serviceEnv?: string;
   /** `i/n`: run only this runner's share of the files. */
   readonly shard?: string;
@@ -236,6 +238,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
             ]).values()]
               .toSorted((a, b) => (a.path === b.path ? (a.kind < b.kind ? -1 : 1) : a.path < b.path ? -1 : 1))
           : untraced ? withTree(row.graphInputs) : row.graphInputs;
+        if (res.ok && tracedIn.length > 0) o.saw?.(res.file, inputs);
         const s = settle(cacheDir, root, res, { salt: row.salt, mode: traced ? 'trace' : 'graph', inputs, startedAt: run.startedAt }, hashes);
         if (s.stored && inputs.some((i) => i.kind === 'T')) wholeTree.push(res.file);
         const effects = traceEffects(run.trace ?? '', root);
