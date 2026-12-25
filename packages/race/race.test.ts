@@ -31,12 +31,12 @@ test('the hidden cases catch one that learned the open ones, and today\'s versio
   const by: Readonly<Record<string, (n: number) => string>> = { right, learned: (n) => known[n] ?? '5' }, commands = new Set<string>();
   const run: Run = async (cmd, { cwd, input = '' }) => {
     const asked = input.split('\n').filter(Boolean).map((l) => Number([parseJson(l)].flat()[0])), rival = by[cmd[0] ?? ''];
-    if (rival) return told(asked.map(rival).join('\n'), asked.length / 100);
+    if (rival) return told(asked.map(rival).join('\n'), 100 + asked.length / 100);
     commands.add(cmd.slice(1, 3).join(' '));
     const [file = '', fn = ''] = cmd.slice(-2), weeks: unknown = field(await import(pathToFileURL(join(cwd, file)).href), fn);
     assert.ok(typeof weeks === 'function');
     const answer = (n: number): unknown => { try { return weeks(n); } catch (e) { return { throws: field(e, 'name') }; } };
-    return told(asked.map((n) => JSON.stringify(answer(n))).join('\n'), asked.length);
+    return told(asked.map((n) => JSON.stringify(answer(n))).join('\n'), 100 + asked.length);
   };
   const spec: Race = {
     name: 'weeks', today: { file: 'today.ts', fn: 'weeks' }, rivals: { right: { run: ['right'] }, learned: { run: ['learned'] } },
@@ -44,6 +44,9 @@ test('the hidden cases catch one that learned the open ones, and today\'s versio
   };
   const r = await race(spec, { folder: dir, seed: 11, run, copy }), [ahead, learned] = r.rivals;
   assert.equal(r.verdict.winner, 'right', render(r));
+  // 20,032 cases a round. The 100 ms that each takes to start are its own number, and are in the clock but not in the work.
+  assert.deepEqual([r.today.each, r.today.start, ahead?.start, Math.round(100 * (ahead?.each ?? 0))], [1, 100, 100, 1], render(r));
+  assert.deepEqual([ahead?.spent?.[0]?.toFixed(3), ahead?.clock[0]?.toFixed(3)], ['100.000', (20_132 / 300.32).toFixed(3)], render(r));
   assert.deepEqual([ahead?.clock.length, learned?.clock.length], [15, 1], 'one that was wrong is not timed for long');
   assert.deepEqual([r.judge.seen, r.judge.hidden, ahead?.right, ahead?.asked], [r.judge.planted, 60, 64, 64], render(r));
   assert.ok(learned && learned.right >= 4 && learned.right < learned.asked, render(r));
