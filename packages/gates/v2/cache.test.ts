@@ -395,8 +395,11 @@ test('digest: an unsettled >=1 MiB binary is neither persisted nor trusted from 
   assert.equal(existsSync(binFile), false, 'unsettled >=1 MiB file must not write .bin-hashes');
 
   // 2. Seed matching nanosecond stamp in .bin-hashes: unsettled read must ignore it (and HASH_MEMO) and see same-size edits.
-  const st = statSync(realAst, { bigint: true });
-  const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+  const stampOf = (p: string): string => {
+    const { dev, ino, size, mtimeNs, ctimeNs } = statSync(p, { bigint: true });
+    return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+  };
+  const stamp = stampOf(realAst);
   mkdirSync(cacheDir, { recursive: true });
   writeFileSync(binFile, JSON.stringify({ [realAst]: { stamp, hash: '0'.repeat(64) } }));
   const unsettledSeeded = key(kit, env, 'cfg', () => now);
@@ -409,8 +412,7 @@ test('digest: an unsettled >=1 MiB binary is neither persisted nor trusted from 
   assert.notEqual(unsettledB, unsettledA, 'unsettled same-size/same-mtime edit must not hit HASH_MEMO');
 
   // 3. Settled (>2s past ctime): trusts matching .bin-hashes entry.
-  const stB = statSync(realAst, { bigint: true });
-  const stampB = `${stB.dev}:${stB.ino}:${stB.size}:${stB.mtimeNs}:${stB.ctimeNs}`;
+  const stampB = stampOf(realAst);
   writeFileSync(binFile, JSON.stringify({ [realAst]: { stamp: stampB, hash: 'f'.repeat(64) } }));
   const settledSeeded = key(kit, env, 'cfg', () => Date.now() + 2_100);
   assert.notEqual(settledSeeded, unsettledB, 'settled file must trust matching .bin-hashes entry');
@@ -423,6 +425,5 @@ test('digest: an unsettled >=1 MiB binary is neither persisted nor trusted from 
   const settledC = key(kit, env, 'cfg', settledClock);
   assert.ok(settledC);
   const saved = JSON.parse(readFileSync(binFile, 'utf8'));
-  const stC = statSync(realAst, { bigint: true });
-  assert.equal(saved[realAst]?.stamp, `${stC.dev}:${stC.ino}:${stC.size}:${stC.mtimeNs}:${stC.ctimeNs}`);
+  assert.equal(saved[realAst]?.stamp, stampOf(realAst));
 });
