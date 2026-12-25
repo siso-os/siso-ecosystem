@@ -62,7 +62,8 @@ test('oxlint: each finding as `--format unix` prints it, and a reason when one l
   assert.deepEqual(await lint('ox-red', { ...at, message: 'a\nb', code: 'eslint(x)', severity: 'error' }, { ...at, message: 'c', severity: 'warning' }), {
     findings: [{ file: 'src/b.ts', text: 'src/b.ts:2:7: a\nb [Error/eslint(x)]' }, { file: 'src/b.ts', text: 'src/b.ts:2:7: c [Warning]' }], line: head });
   const odd = { why: 'it said something that is no finding' }, good = { ...at, message: 'c', severity: 'error' };
-  for (const [i, bad] of [{ ...good, filename: 1 }, { ...good, message: null }, { ...good, severity: 'advice' }, { ...good, labels: [] }, '{ "message": "c'].entries())
+  const bads = [{ ...good, filename: 1 }, { ...good, message: null }, { ...good, severity: 'advice' }, { ...good, labels: [] }, '{ "message": "c'];
+  for (const [i, bad] of bads.entries())
     assert.deepEqual(await lint(`ox-odd-${String(i)}`, good, bad), odd, String(i));
   const unsaid = { why: 'it did not say what it read' };
   assert.deepEqual(await askOxlint([], box, pinned('ox-mute', 'exit 0'), {}), unsaid);

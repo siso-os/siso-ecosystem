@@ -58,6 +58,13 @@ describe('the oxlint race', { concurrency: true }, () => {
     assert.equal(await git('status', '--porcelain'), '?? src/mine.ts\n');
   });
 
+  test('refuses: a program that says what it finds in a tree it cannot know is told, once for each', async (t) => {
+    const r = await race(t, 'first', 'refuses'), lines = r.out.trim().split('\n');
+    assert.equal(lines.length, 11, r.err);
+    for (const l of lines) assert.match(l, /^WRONG a [a-z ]+: nothing$/);
+    assert.equal(r.code, 1);
+  });
+
   test('plants: every mistake finds its place in lint_ox.rs, and a program that is not what the source says is told', async (t) => {
     const box = realpathSync(makeTmp(t, 'ox-plants')), bin = join(box, 'bin'), program = join(box, 'first');
     mkdirSync(bin);
@@ -74,6 +81,6 @@ describe('the oxlint race', { concurrency: true }, () => {
   test('a verb it does not know is told how it is used', async () => {
     const r = await run(process.execPath, [OX, 'trees'], HERE);
     assert.equal(r.code, 64);
-    assert.equal(r.err, 'use: ox.ts random|tree|plants ...');
+    assert.equal(r.err, 'use: ox.ts random|tree|refuses|plants ...');
   });
 });

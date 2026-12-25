@@ -12,6 +12,7 @@ four() { # <command...>: four at once, {} is the number; each line as it comes
   for i in 0 1 2 3; do (set -o pipefail; node "$here/../ox.ts" "${@//\{\}/$i}" 2>&1 | while IFS= read -r l; do echo "$i  $l"; done) & pids+=($!); done
   for p in "${pids[@]}"; do wait "$p" || bad=1; done
 }
+node "$here/../ox.ts" refuses "$work/build/release/lint-race" "$tool" || bad=1
 time four random "$work/build/release/lint-race" "$tool" "$seed{}" "$((edits / 4))"
 for i in 0 1 2 3; do git worktree add -q --detach "$work/t$i" HEAD || exit 3; done
 time four tree "$work/build/release/lint-race" "$tool" "$seed{}" "$((edits / 12))" "$work/t{}" packages/lint/oxlint.json packages,bin,test '**/fixtures/bad/**'

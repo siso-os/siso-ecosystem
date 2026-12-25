@@ -628,6 +628,11 @@ impl Ox {
     fn settle(&mut self) -> Result<bool, String> {
         let mut quiet = self.top()?;
         quiet &= self.tree.look()?;
+        // The tool goes into them, and what is in there has two names then.
+        let mut links = self.tree.dirs.iter().flat_map(|(d, dir)| dir.links.iter().map(|l| join(d, l)));
+        if let Some(l) = links.find(|l| self.setup.roots.iter().any(|r| l == r || l.starts_with(&format!("{r}/")))) {
+            return Err(format!("{l} is a link to a folder"));
+        }
         let mut settings = Vec::new();
         let mut code = Vec::new();
         for f in self.tree.names() {

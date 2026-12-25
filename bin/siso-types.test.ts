@@ -17,7 +17,8 @@ case "$*" in
   "lint --program "*" --config late.yml --ignore fixtures src") echo src/a.ts; exit 2;;
   "oxlint --node "*" --script "*"/oxlint/bin/oxlint --library "*.node" --config ox-clean.json src") echo "$ok"; exit 0;;
   "oxlint --node "*" --config ox-told.json --ignore-pattern **/left/** src lib") echo "$ok"
-    for f in src/b.ts src/ignored.ts; do echo '{"message": "m","severity": "error","filename": "'$f'","labels": [{"span": {"line": 1,"column": 2}}]}'; done; exit 0;;
+    for f in src/b.ts src/ignored.ts; do
+      echo '{"message": "m","severity": "error","filename": "'$f'","labels": [{"span": {"line": 1,"column": 2}}]}'; done; exit 0;;
   "oxlint --node "*" --config ox-warned.json src") echo "$ok"
     echo '{"message": "m","code": "eslint(x)","severity": "warning","filename": "src/b.ts","labels":' \\
       '[{"span": {"line": 1,"column": 2}}]}'; exit 0;;

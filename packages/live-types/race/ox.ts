@@ -2,6 +2,7 @@
 //   node ox.ts random <program> <node,script,library> <seed> <edits>   random edits of a small tree full of imports; exit 1 when an answer differed
 //   node ox.ts tree <program> <node,script,library> <seed> <edits> <worktree> <config> <folder,...> <pattern,...>   the same in a real
 //                                                                      worktree that is there to be written in; it is put back at the end
+//   node ox.ts refuses <program> <node,script,library>   trees and configs that it does not know: it has to say so, and never what it finds
 //   node ox.ts plants <build folder> <node,script,library> <share, as 0/4> <edits>   each mistake planted in lint_ox.rs has to give a wrong answer
 // The tree is small so that nearly every edit reaches another file: a ring opens or closes, a name stops or starts to be exported, a file
 // takes another's place, a setting or an installed package changes. Two in ten edits are made while the lane is still at work: what it says
@@ -220,24 +221,32 @@ async function cold({ root, args: [config, roots, leftOut] }: Raced, [node = '',
 }
 
 const small = (d: Dice): Raced => new World(d, readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'));
-interface Sum { readonly wrong: string[]; readonly line: string }
-/** `quiet`: a mistake is planted, and the first wrong answer is enough. */
-async function random(bin: string, tool: string, seed: number, edits: number, quiet = false, make = small): Promise<Sum> {
-  const d = throws(seed), w = make(d), wrong: string[] = [];
+interface Said { readonly us: number; readonly judged: number; readonly of: number; readonly got: string[] }
+/** The program, and one lane in it. */
+function talk(bin: string, tool: string, w: Raced): { readonly ask: () => Promise<Said>; readonly quit: () => void } {
   const p = spawn(bin, [tool, ...w.args, w.root], { stdio: ['pipe', 'pipe', 'inherit'] });
   const waits: ((line: string) => void)[] = [];
-  let have = '', judged = 0, rings = 0, red = 0, us = 0, few = 0;
+  let have = '';
   p.stdout.setEncoding('utf8').on('data', (text: string) => {
     const lines = (have + text).split('\n');
     have = lines.pop() ?? '';
     for (const line of lines) waits.shift()?.(line);
   });
   p.on('exit', () => { for (const ok of waits) ok('0 0 0 ended'); });
-  const ask = async (): Promise<{ us: number; judged: number; of: number; got: string[] }> => {
+  const ask = async (): Promise<Said> => {
     const said = /^0 (\d+) (\d+) (\w+) (?:\w{32} (\d+) )?(.*)$/.exec(await new Promise<string>((ok) => { waits.push(ok); p.stdin.write('ask 0\n'); }));
     const got = said?.[3] === 'listed' ? list(parseJson(said[5] ?? '')) : [`${said?.[3] ?? 'nothing'} ${said?.[5] ?? ''}`];
     return { us: Number(said?.[1]), judged: Number(said?.[2]), of: Number(said?.[4]), got };
   };
+  return { ask, quit: () => { p.stdin.end(); } };
+}
+
+interface Sum { readonly wrong: string[]; readonly line: string }
+/** `quiet`: a mistake is planted, and the first wrong answer is enough. */
+async function random(bin: string, tool: string, seed: number, edits: number, quiet = false, make = small): Promise<Sum> {
+  const d = throws(seed), w = make(d), wrong: string[] = [];
+  const { ask, quit } = talk(bin, tool, w);
+  let rings = 0, red = 0, us = 0, few = 0, judged = 0;
   const at = (): Promise<string[]> => cold(w, tool.split(','));
   const same = (x: readonly string[], y: readonly string[]): boolean => x.join('\n') === y.join('\n');
   const differs = (what: string, got: readonly string[], want: readonly string[]): void => {
@@ -266,12 +275,45 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
       if (!same(got, want)) differs(`${String(n)} ${what}`, got, want);
     }
   } finally {
-    p.stdin.end();
+    quit();
     w.done();
   }
   const each = (x: number): string => (x / (edits + 1)).toFixed(1);
   return { wrong, line: `seed ${String(seed)}: ${String(edits)} edits, ${String(wrong.length)} different; at each ${each(judged)} files judged ` +
     `in ${each(us / 1000)} ms, ${each(rings)} rings and ${each(red)} other findings of the import rules; not all files judged ${String(few)} times` };
+}
+
+/** Each is one thing that nobody tried, put into the small tree. */
+const REFUSES: Readonly<Record<string, (w: World, config: string) => void>> = {
+  'a link to a folder': (w) => { symlinkSync('../tools', join(w.root, 'packages/linked')); },
+  'a link to a file': (w) => { symlinkSync('../tools/t0.ts', join(w.root, 'packages/linked.ts')); },
+  'a file that is no text': (w) => { writeFileSync(join(w.root, 'apps/bytes.ts'), Buffer.from([0xff, 0xfe, 0x00])); },
+  'a kind of file that has imports too': (w) => { w.put('apps/one.vue', '<script>debugger;</script>'); },
+  'a list of its own of what is left out': (w) => { w.put('.eslintignore', 'packages'); },
+  'a config that leaves files out': (w, config) => { w.put('oxlint.json', config.replace('{', '{ "ignorePatterns": ["packages"],')); },
+  'a config that goes on elsewhere': (w, config) => { w.put('oxlint.json', config.replace('{', '{ "extends": ["./more.json"],')); w.put('more.json', '{}'); },
+  'a rule that looks at other files': (w, config) => { w.put('oxlint.json', config.replace('"import/no-self-import"', '"import/max-dependencies"')); },
+  'a tsconfig with more than one root': (w) => { w.put('tsconfig.json', '{ "compilerOptions": { "rootDirs": ["packages", "apps"] } }'); },
+  'a tsconfig that begins elsewhere': (w) => { w.put('tsconfig.json', '{ "compilerOptions": { "baseUrl": "./packages" } }'); },
+  'a tsconfig that goes on elsewhere': (w) => { w.put('packages/tsconfig.json', '{ "extends": "../base.json" }'); w.put('base.json', '{}'); },
+};
+async function refuses(bin: string, tool: string): Promise<number> {
+  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8');
+  let wrong = 0;
+  for (const [i, [name, put]] of Object.entries(REFUSES).entries()) {
+    const w = new World(throws(i), config);
+    try {
+      put(w, config);
+      await wait(60);
+      const { ask, quit } = talk(bin, tool, w), [first = 'nothing'] = (await ask()).got, ok = first.startsWith('cannot ');
+      quit();
+      if (!ok) wrong++;
+      say(`${ok ? 'ok   ' : 'WRONG'} ${name}: ${first.slice(0, 120)}`);
+    } finally {
+      w.done();
+    }
+  }
+  return wrong;
 }
 
 /** A name, then what is replaced by what. */
@@ -329,11 +371,13 @@ if (verb === 'random' || verb === 'tree') {
   const r = await random(program, tool, Number(a), Number(b), false, verb === 'tree' ? (d) => real(d, tree, [config, roots, leftOut]) : small);
   say(r.line);
   process.exitCode = r.wrong.length > 0 ? 1 : 0;
+} else if (verb === 'refuses') {
+  process.exitCode = await refuses(program, tool) > 0 ? 1 : 0;
 } else if (verb === 'plants') {
   const lived = await plants(program, tool, a, Number(b));
   say(`share ${a} of ${String(PLANTS.length)} mistakes planted, ${String(lived)} not caught`);
   process.exitCode = lived > 0 ? 1 : 0;
 } else {
-  process.stderr.write('use: ox.ts random|tree|plants ...\n');
+  process.stderr.write('use: ox.ts random|tree|refuses|plants ...\n');
   process.exitCode = 64;
 }

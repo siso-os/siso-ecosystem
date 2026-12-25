@@ -126,6 +126,8 @@ pub(crate) struct Dir {
     dirs: Vec<String>,
     /// Folders in it that are left out by `SKIPPED`.
     pub skipped: Vec<String>,
+    /// Links to folders. Nobody goes into them here.
+    pub links: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -564,7 +566,7 @@ impl Tree {
             let Ok(list) = std::fs::read_dir(&path) else {
                 return if path.is_dir() { Err(format!("{d} cannot be read")) } else { Err(MOVED.to_string()) };
             };
-            let (mut files, mut dirs, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut files, mut dirs, mut skipped, mut links) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for e in list {
                 let e = e.map_err(|e| e.to_string())?;
                 let kind = e.file_type().map_err(|_| MOVED.to_string())?;
@@ -584,6 +586,9 @@ impl Tree {
                         return Err(format!("a name in {d} is no plain text"));
                     }
                     files.push(name.into_owned());
+                } else if kind.is_symlink() && e.path().is_dir() {
+                    let list = if SKIPPED.iter().any(|s| *s == name) { &mut skipped } else { &mut links };
+                    list.push(name.into_owned());
                 }
             }
             for sub in &dirs {
@@ -601,7 +606,7 @@ impl Tree {
             }
             let sure = is_sure(stamp, at);
             late |= !sure;
-            self.dirs.insert(d, Dir { stamp, sure, files, dirs, skipped });
+            self.dirs.insert(d, Dir { stamp, sure, files, dirs, skipped, links });
         }
         if late {
             std::thread::sleep(TICK);
