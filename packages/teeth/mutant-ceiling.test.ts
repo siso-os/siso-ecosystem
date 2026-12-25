@@ -6,7 +6,8 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { afterCrowd, ceilingOver, CEILING, everyProcess, formatReport, fromPs, fromStat, ofRun, refused, runGroup, type Report, type RunResult, type Seen } from './mutants.api.ts'
+import { afterCrowd, ceilingOver, CEILING, everyProcess, formatReport, fromPs, fromStat, ofRun, refused, runGroup, type Report, type RunResult,
+  type Seen } from './mutants.api.ts'
 
 const CLI = resolve(import.meta.dirname, '../../bin/siso-diff-mutants.ts'), STOP = 300
 /** `$1` generations below it, `$2` a folder with a file for each that ran. */
@@ -36,7 +37,8 @@ test('the tool: the mistake that takes the check away is caught as crowded, and 
   git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'one')
   put(repo, {
     'src/family.ts': ['export const family = (lines: string[]): string => {', `  const script = ${JSON.stringify(FAMILY.slice(0, 2))}`,
-      `  script.push(${JSON.stringify(FAMILY[2])})`, "  return [...script, ...lines].join('\\n')", '}', 'export const seen = (n: number): number => n + 1', ''].join('\n'),
+      `  script.push(${JSON.stringify(FAMILY[2])})`, "  return [...script, ...lines].join('\\n')", '}',
+      'export const seen = (n: number): number => n + 1', ''].join('\n'),
     'src/family.test.ts': ["import assert from 'node:assert/strict'", "import { spawn, spawnSync } from 'node:child_process'",
       "import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'", "import { tmpdir } from 'node:os'", "import { join } from 'node:path'",
       "import { test } from 'node:test'", "import { family, seen } from './family.ts'", "test('family', () => {",
@@ -66,7 +68,7 @@ test('over the ceiling is no verdict when the clean code goes over too, or is re
     refused({ code: 0, tail: 'EAGAIN' }), refused({ code: 1, tail: 'AssertionError' })], [true, true, false, false])
 })
 
-test('what belongs to a run: its children, their groups, and one that left the group and lost its parent, but never a later process with that number', async () => {
+test('what belongs to a run: its children, their groups, one that left the group and lost its parent, never a later process with that number', async () => {
   const p = (pid: number, parent: number, group: number, born = 'a'): Seen => ({ pid, parent, group, tasks: 1, born })
   const all = [p(1, 0, 1), p(10, 1, 10), p(11, 10, 10), p(12, 11, 12), p(13, 1, 12), p(20, 1, 20), p(21, 20, 20), p(30, 1, 30, 'late')]
   assert.deepEqual([...ofRun(all, 10, new Map()).keys()].toSorted((a, b) => a - b), [10, 11, 12, 13])

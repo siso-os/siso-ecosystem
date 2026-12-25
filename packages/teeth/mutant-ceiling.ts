@@ -58,7 +58,8 @@ export function macLimit(argv: readonly string[], now = execFileSync('/bin/ps', 
   return ['/bin/sh', '-c', 'ulimit -S -u "$0" 2>/dev/null; exec "$@"', String(now + MAC_ROOM), ...argv]
 }
 
-const signal = (pid: number, name: 'SIGSTOP' | 'SIGKILL'): void => { try { process.kill(pid, name) } catch { /* it had ended */ } }
+/** False when it had ended already. */
+const signal = (pid: number, name: 'SIGSTOP' | 'SIGKILL'): boolean => { try { return process.kill(pid, name) } catch { return false } }
 /** End a run that grows: stop all of it first, for what is stopped starts nothing, until a look finds no new one; then kill. */
 async function endAll(root: number, known: Map<number, string>, look = everyProcess): Promise<void> {
   const stopped = new Set<string>()
