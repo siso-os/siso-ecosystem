@@ -2,7 +2,7 @@
 # Fetches what the bench needs and nothing else, each at an exact commit or hash: brc and its compiler Blood, and the code the compilers are tried on.
 #   packages/compiler/bench/fetch.sh <empty dir> <linux-x86_64|macos-arm64>     brc, built from its source, and React code
 #   packages/compiler/bench/fetch.sh <empty dir> linux-x86_64 patched           the same, and brc built again with brc.patch on it
-#   packages/compiler/bench/fetch.sh <empty dir> typescript                     TypeScript's own test cases
+#   packages/compiler/bench/fetch.sh <empty dir> types                          TypeScript's own test cases, and bloody-tsc for Linux
 set -euo pipefail
 dir="$1" platform="$2" ours="$PWD/packages/compiler"
 mkdir -p "$dir" && cd "$dir"
@@ -16,7 +16,10 @@ at() { # at <folder> <repo> <commit> [path ...]
 }
 check() { echo "$1  $2" | shasum -a 256 -c -; }
 
-if [ "$platform" = typescript ]; then
+if [ "$platform" = types ]; then
+  curl -fsSL --retry 3 -o bloody-tsc.tar.gz https://github.com/smolcars/bloody-tsc/releases/download/v0.2.2/bloody-tsc-v0.2.2-linux-x64.tar.gz
+  check 1378c1a5fc1af9d3005ab85fa81153254fe1016952246b066400d90dcd2b8722 bloody-tsc.tar.gz
+  tar xzf bloody-tsc.tar.gz --strip-components 1 bloody-tsc-v0.2.2-linux-x64/bloody-tsc
   # 6.0.3, the last release whose repo holds the cases: TypeScript 7 keeps only what they should answer.
   at typescript microsoft/TypeScript 050880ce59e30b356b686bd3144efe24f875ebc8 '/tests/cases/compiler/' '/tests/cases/conformance/'
   exit 0

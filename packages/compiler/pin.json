@@ -9,5 +9,11 @@
     "name": "tsc-rs",
     "version": "0.9.0",
     "args": []
+  },
+  "bloodyTsc": {
+    "version": "0.2.2",
+    "url": "https://github.com/smolcars/bloody-tsc/releases/download/v0.2.2/bloody-tsc-v0.2.2-linux-x64.tar.gz",
+    "sha256": "4b4273d31b5cbfb2f9da32ad78d959f159b135fbdc44413bec604fd7b3a32672",
+    "license": "MIT"
   }
 }

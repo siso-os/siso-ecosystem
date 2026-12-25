@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { argumentsFor, caseOf, codesIn } from './cases.core.ts';
-import { fastChecker, fastTypecheck, slowChecker, type Checked, type Checker } from './fast-typecheck.ts';
+import { bloodyTsc, fastChecker, fastTypecheck, slowChecker, type Checked, type Checker } from './fast-typecheck.ts';
 
 const box = mkdtempSync(join(tmpdir(), 'fast-typecheck-test-'));
 after(() => { rmSync(box, { recursive: true, force: true }); });
@@ -63,6 +63,10 @@ test('a checker that gives a reason to doubt it is not heard', async () => {
   process.env['TSRS_FAST'] = '1';
   assert.deepEqual(await doubt(pretend('env', sees, 'test -z "$TSRS_FAST" && exit 0; exit 3')), { code: 0, output: '', by: 'env', why: null });
   delete process.env['TSRS_FAST'];
+  // A download is heard only if it is the file that was measured.
+  const other = pretend('other', sees, 'exit 0').exe;
+  assert.equal(bloodyTsc(other), `${other} is not the bloody-tsc 0.2.2 that was measured`);
+  assert.equal(bloodyTsc(join(box, 'nowhere')), `there is no ${join(box, 'nowhere')}`);
   await assert.rejects(fastTypecheck({ cwd: bad, fast: 'no', slow: pretend('dies', sees, 'kill -9 $$') }), /dies did not finish/);
 });
 

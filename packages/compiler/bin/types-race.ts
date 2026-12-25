@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Do the Rust type checkers say what Microsoft's says, and how much sooner?
-//   node packages/compiler/bin/types-race.ts parity [--typescript <microsoft/TypeScript>] [--shard 1/3]
-//   node packages/compiler/bin/types-race.ts repo <repo with node_modules> [--rounds 10] [--planted 48]
+//   node packages/compiler/bin/types-race.ts parity [--typescript <microsoft/TypeScript>] [--shard 1/3] [--bloody <bloody-tsc>]
+//   node packages/compiler/bin/types-race.ts repo <repo with node_modules> [--rounds 10] [--planted 48] [--bloody <bloody-tsc>]
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -22,10 +22,10 @@ const { values: args, positionals: [mode, repo] } = parseArgs({
   options: {
     typescript: { type: 'string' }, shard: { type: 'string', default: '1/1' },
     rounds: { type: 'string', default: '10' }, planted: { type: 'string', default: '48' },
-    show: { type: 'string', default: '25' },
+    bloody: { type: 'string' }, show: { type: 'string', default: '25' },
   },
 });
-const { referee, others, next } = await checkers();
+const { referee, others, next } = await checkers(args.bloody);
 const QUIET = ['--noEmit', '--pretty', 'false'];
 const work = mkdtempSync(join(tmpdir(), 'types-race-'));
 

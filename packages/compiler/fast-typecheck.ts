@@ -2,6 +2,7 @@
 // The one answer that does harm is "no errors" where there are some, so a port is heard only if it is the version the parity run was held with,
 // and only if, on this machine and at this moment, it also finds a mistake that was planted for it.
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as module from 'node:module';
 import { tmpdir } from 'node:os';
@@ -49,6 +50,17 @@ export async function fastChecker(from: string): Promise<Checker | string> {
   return found === version ? { name: `${name} ${version}`, exe, args } : `${name} is ${found}, and only ${version} was measured`;
 }
 
+/** For `fast`, if you want it: TypeScript 7.1.2 in Blood, which no registry has. Only the program that was measured is heard, byte for byte. */
+export function bloodyTsc(exe: string): Checker | string {
+  const name = `bloody-tsc ${pin.bloodyTsc.version}`;
+  try {
+    const sha256 = createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
+    return sha256 === pin.bloodyTsc.sha256 ? { name, exe, args: [] } : `${exe} is not the ${name} that was measured`;
+  } catch {
+    return `there is no ${exe}`;
+  }
+}
+
 export async function slowChecker(from: string): Promise<Checker> {
   const exe = await programOf('@typescript/native', from) ?? await programOf('typescript', from);
   if (exe === null) throw new Error('no TypeScript 7 here: install @typescript/native@npm:typescript@7');
@@ -57,7 +69,7 @@ export async function slowChecker(from: string): Promise<Checker> {
 
 /** Switches that change how a port checks are left behind: what was measured is what runs. */
 const cleanEnv = (): NodeJS.ProcessEnv =>
-  Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:TSRS_|GOPORT_|GOMAXPROCS$|GODEBUG$)/.test(name)));
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:TSRS_|GOPORT_|BLOOD_|GOMAXPROCS$|GODEBUG$)/.test(name)));
 
 function run({ exe, args }: Checker, more: readonly string[], cwd: string, timeout: number): Promise<Ran> {
   return new Promise((done) => {

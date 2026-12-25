@@ -2,5 +2,5 @@
 export { compileReactFast } from './brc-guard.ts';
 export type { Compiler, Fast, Tools } from './brc-guard.ts';
 export { loadBrc } from './brc-wasm.ts';
-export { fastTypecheck } from './fast-typecheck.ts';
+export { bloodyTsc, fastTypecheck } from './fast-typecheck.ts';
 export type { Checked } from './fast-typecheck.ts';

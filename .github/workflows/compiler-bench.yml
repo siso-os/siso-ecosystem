@@ -106,11 +106,13 @@ jobs:
         with:
           node-version: 24.22.3
       - run: npm ci --ignore-scripts --prefix packages/compiler/bench
-      - run: packages/compiler/bench/fetch.sh "$RUNNER_TEMP/bench" typescript
+      - run: packages/compiler/bench/fetch.sh "$RUNNER_TEMP/bench" types
       - name: Do the Rust checkers say what Microsoft's says?
         env:
           SHARD: ${{ matrix.shard }}
-        run: node packages/compiler/bin/types-race.ts parity --typescript "$RUNNER_TEMP/bench/typescript" --shard "$SHARD/3"
+        run: |
+          B="$RUNNER_TEMP/bench"
+          node packages/compiler/bin/types-race.ts parity --typescript "$B/typescript" --shard "$SHARD/3" --bloody "$B/bloody-tsc"
   types-race:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -125,5 +127,6 @@ jobs:
           node-version: 24.22.3
       - run: npm ci --ignore-scripts
       - run: npm ci --ignore-scripts --prefix packages/compiler/bench
+      - run: packages/compiler/bench/fetch.sh "$RUNNER_TEMP/bench" types
       - name: This repo, ten times each, and then broken in 48 small ways
-        run: node packages/compiler/bin/types-race.ts repo "$GITHUB_WORKSPACE" --rounds 10 --planted 48
+        run: node packages/compiler/bin/types-race.ts repo "$GITHUB_WORKSPACE" --rounds 10 --planted 48 --bloody "$RUNNER_TEMP/bench/bloody-tsc"

@@ -10,7 +10,8 @@ async function program(name: string): Promise<string> {
 }
 
 export const REFEREE = 'tsgo 7.1.2';
-export async function checkers(): Promise<{ readonly referee: Checker; readonly others: readonly Checker[]; readonly next: Checker }> {
+/** `bloody` is a downloaded bloody-tsc, which is on no registry. */
+export async function checkers(bloody?: string): Promise<{ readonly referee: Checker; readonly others: readonly Checker[]; readonly next: Checker }> {
   const [tsgo, next, theo, oxc] = await Promise.all([program('@typescript/native'), program('@typescript/next'), program('tsc-rs'), program('tsrs')]);
   return {
     referee: { name: REFEREE, exe: tsgo, args: [] },
@@ -19,12 +20,14 @@ export async function checkers(): Promise<{ readonly referee: Checker; readonly 
       { name: 'tsc-rs 0.9.0 --fast', exe: theo, args: ['--fast'] },
       { name: 'tsrs 7.1.0', exe: oxc, args: [] },
       { name: 'tsrs 7.1.0 --fast', exe: oxc, args: ['--fast'] },
+      ...(bloody === undefined ? [] : [{ name: 'bloody-tsc 0.2.2', exe: bloody, args: [] }]),
     ],
     // tsc-rs is a port of a later TypeScript than the one we use, so where it differs it is asked whether that later one says the same.
     next: { name: 'tsgo 7.2.0-dev', exe: next, args: [] },
   };
 }
 
+const OWN_LIB = /(?:[^\s'"(]*node_modules\/@(?:typescript|tsc-rs|tsrs)\/[^\s'"(]*\/|bundled:\/\/\/libs\/)(lib\.[\w.]*d\.ts)/g;
 export function ask(checker: Checker, args: readonly string[], cwd: string): Promise<Said> {
   return new Promise((done, fail) => {
     const out: Buffer[] = [];
@@ -33,8 +36,8 @@ export function ask(checker: Checker, args: readonly string[], cwd: string): Pro
     child.stderr.on('data', (data: Buffer) => { out.push(data); });
     child.on('error', fail);
     child.on('close', (code) => {
-      // Each package brings its own copy of lib.*.d.ts, so the same error in one of them has another path in front.
-      const text = Buffer.concat(out).toString().replace(/[^\s'"(]*node_modules\/@(?:typescript|tsc-rs|tsrs)\/[^\s'"(]*\/(lib\.[\w.]*d\.ts)/g, '<lib>/$1');
+      // Each brings its own copy of lib.*.d.ts, in its package or inside the program, so the same error in one of them has another path in front.
+      const text = Buffer.concat(out).toString().replace(OWN_LIB, '<lib>/$1');
       // Go ends a crash with the same code as a type error.
       done({ code: /^(?:panic|fatal error): /m.test(text) ? null : code, text });
     });
