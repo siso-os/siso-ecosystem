@@ -1,0 +1,8 @@
+{
+  "brc": {
+    "version": "0.4.0",
+    "url": "https://github.com/saadel/blood-react-compiler/releases/download/v0.4.0/brc.wasm",
+    "sha256": "76455b006741f29b4f94155a7b6b2b3540c8dcf543259548d55e8fcbc3fa21b7",
+    "license": "MIT"
+  }
+}
