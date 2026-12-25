@@ -398,7 +398,8 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
     const t = order[i]
     if (t === undefined) return { status: 'survived', ms }
     // A command of the caller's own runs in the one tree there is, so nothing can run beside it: it gets one try, and a hang is a miss.
-    const limit = o.testCmd === null ? Math.min(firstLimit(t), timeoutMs) : timeoutMs
+    // A limit the caller gave with --timeout-ms holds for the first try too.
+    const limit = o.testCmd === null && o.timeoutMs === null ? Math.min(firstLimit(t), timeoutMs) : timeoutMs
     const mutated = (most: number): Promise<RunResult> => (o.testCmd === null
       ? sticky(m.file, t, (args) => group(testArgv(null, args), cwd, active, most, true))
       : group(testArgv(o.testCmd, [t]), cwd, active, most))
