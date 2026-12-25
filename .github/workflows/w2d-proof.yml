@@ -1,0 +1,68 @@
+# Only on this branch, never merged: the four worlds in real cages, the warp driver on real timer tests, and the git template, on Linux.
+name: w2d-proof
+on:
+  push:
+    branches: ['proof/w2d-activate-1225*']
+permissions:
+  contents: read
+concurrency:
+  group: w2d-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        what: [unit, gate, mutants]
+    name: ${{ matrix.what }}
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: bash .github/ci-tools.sh baseline && bash .github/ci-tools.sh integration
+      - run: npm ci --ignore-scripts > /dev/null && npm rebuild @ast-grep/cli > /dev/null && mkdir -p /tmp/out && sudo mkdir -p /opt/w && sudo chown "$(id -u)" /opt/w
+      - if: ${{ matrix.what == 'unit' }}
+        run: |
+          code=0
+          node --test --test-reporter=tap packages/proved-skip/*.test.ts packages/proved-skip/bin/*.test.ts packages/testloop/fast-git-template.test.ts packages/testloop/warpclock*.test.ts > /tmp/out/unit.out 2>&1 || code=$?
+          grep -E '^ *(not )?ok |^# (tests|pass|fail|skipped|duration)' /tmp/out/unit.out; grep -A40 -E '^ *not ok ' /tmp/out/unit.out | head -200 || true; exit $code
+      - if: ${{ matrix.what == 'worlds' }}
+        run: node proof-w2d/worlds.mjs
+      - if: ${{ matrix.what == 'files' }}
+        run: node proof-w2d/worlds.mjs packages/kit/module-pr.test.ts packages/fleet/fleet-git.test.ts
+      - if: ${{ matrix.what == 'rounds-a' }}
+        run: node proof-w2d/rounds.mjs packages/vaccines/scar-guards.test.ts packages/hear-users/hear-users.test.ts
+      - if: ${{ matrix.what == 'rounds-b' }}
+        run: node proof-w2d/rounds.mjs packages/db/pg-pool.test.ts packages/deploy/mediamtx-loopback.test.ts packages/contract/do-once.test.ts packages/approvals/approvals.test.ts packages/testloop/settle.test.ts packages/testloop/root-ended.test.ts packages/race/count-runs.test.ts packages/db/pg-rollback-harness.test.ts
+      - if: ${{ matrix.what == 'hang' }}
+        run: bash proof-w2d/hang.sh packages/kit/module-pr.test.ts
+      - if: ${{ matrix.what == 'mutants' }}
+        run: |
+          git -c user.name=proof -c user.email=proof@localhost rm -rq --cached proof-w2d .github/workflows/w2d-proof.yml && rm -rf proof-w2d .github/workflows/w2d-proof.yml
+          git -c user.name=proof -c user.email=proof@localhost commit -qm landing
+          node bin/siso-diff-mutants.ts --base origin/main --merge-base --direct 2>&1 > /tmp/out/mutants.out 2>&1 || true; tail -200 /tmp/out/mutants.out
+      - if: ${{ matrix.what == 'gate' }}
+        name: The checks of the repo, on what would land
+        run: |
+          git -c user.name=proof -c user.email=proof@localhost rm -rq --cached proof-w2d .github/workflows/w2d-proof.yml && rm -rf proof-w2d .github/workflows/w2d-proof.yml
+          git -c user.name=proof -c user.email=proof@localhost commit -qm landing; git diff --stat origin/main | tail -3
+          code=0
+          for c in typecheck lint sg locks doc-gc format:check gates verify; do o=${c/:/-}; npm run -s $c > /tmp/out/$o.out 2>&1 && echo "GATE $c ok" || { code=1; echo "GATE $c RED"; tail -60 /tmp/out/$o.out; }; done
+          npm run -s check:fast -- $(git diff --name-only origin/main -- '*.ts') > /tmp/out/fast.out 2>&1 && echo "GATE check:fast ok" || { code=1; echo "GATE check:fast RED"; tail -80 /tmp/out/fast.out; }
+          exit $code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: out-${{ matrix.what }}
+          path: /tmp/out
+          retention-days: 14
