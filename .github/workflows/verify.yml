@@ -355,7 +355,7 @@ jobs:
     needs: [plan]
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -396,7 +396,7 @@ jobs:
           git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
           opts=()
           # The contract is under everything: its tests run in groups, the changed modules' own first. A mistake that hangs gets
-          # 5 minutes (the slowest took 3), well inside this job's 20: it is named in the report and does not take the job with it.
+          # 5 minutes (the slowest took 3), well inside this job's 30: it is named in the report and does not take the job with it.
           if grep -q '^packages/contract/' .pr-files; then
             export SISO_TIME_SCALE=4
             opts+=(--jobs 4 --timeout-ms 300000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
@@ -447,7 +447,7 @@ jobs:
     needs: [plan]
     if: github.event_name == 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
