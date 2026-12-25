@@ -58,7 +58,10 @@ test("PLANTED: a mistake that ast-grep does not see, for its parser fails in tha
 });
 
 test('PLANTED: a mistake under a line without a semicolon that ast-grep reads on from, and marks no error, is said by the engine', (t) => {
-  const ends = { arrow: 'export const f = (a: string): string[] => { return [a] }', 'as-const': 'export const x = { a: 1 } as const', postfix: 'let i = 0\ni++' };
+  const ends = {
+    arrow: 'export const f = (a: string): string[] => { return [a] }',
+    'as-const': 'export const x = { a: 1 } as const', postfix: 'let i = 0\ni++',
+  };
   const bad = "\n\n['admin', 'staff'].includes(u.role);\n", args = ['scan', ...CONFIG, '--report-style', 'short', 'src'];
   const cwd = repoOf(t, Object.fromEntries(Object.entries(ends).map(([n, end]) => [`src/${n}.ts`, end + bad])));
   const itself = spawnSync(resolveBin(KIT, 'ast-grep'), args, { cwd, encoding: 'utf8' });
