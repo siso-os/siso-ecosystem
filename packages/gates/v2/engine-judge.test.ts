@@ -3,6 +3,7 @@
 //   JUDGE_TREE=<another checkout> node --test packages/gates/v2/engine-judge.test.ts     plants into the files of that tree
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -57,7 +58,7 @@ function beyond(list: readonly string[], other: readonly string[]): string[] {
   return list.filter((row) => { const at = left.indexOf(row); if (at >= 0) left.splice(at, 1); return at < 0; });
 }
 /** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
-async function both(repo: string): Promise<Judged> {
+async function both(repo: string, about: (file: string) => string = String): Promise<Judged> {
   const files = codeOf(repo), told = (await engineReport(repo)).split('\n').map((l) => /^(\S+) (.+):(\d+) (\S+) /.exec(l)).filter((m) => m !== null);
   const asked = await passFiles({ repo, files, today: '2026-12-24', liveHosts: [], layers: null, ruleDirs: astGrepRules.dirs });
   const without = (list: readonly string[]): Set<string> => { const left = new Set(list); return new Set(files.filter((f) => !left.has(f))); };
@@ -73,11 +74,21 @@ async function both(repo: string): Promise<Judged> {
   const alone = beyond(byEngine, byTool), less = beyond(byTool, byEngine);
   const nameOf = (row: string): string => { const f = parseJson(row); return isRecord(f) ? String(f['file']) : ''; };
   const dim = lostIn(resolveBin(kit, 'ast-grep'), repo, [...new Set([...alone, ...less].map(nameOf))]);
+  /** The files of these rows, each with both answers: what a red has to say to whoever looks for the reason. */
+  type Rows = readonly string[];
+  const answers = (title: string, off: Rows, fileIn: (row: string) => string, engineSaid: Rows, toolSaid: Rows): string =>
+    [title, ...[...new Set(off.map(fileIn))].slice(0, 20).flatMap((f) => [about(f),
+      ...([['the engine', engineSaid], ['ast-grep', toolSaid]] as const).flatMap(([who, list]) => {
+        const own = list.filter((r) => fileIn(r) === f);
+        return own.length === 0 ? [`  ${who} says nothing`] : own.slice(0, 10).map((r) => `  ${who}: ${r.slice(0, 260)}`);
+      })])].join('\n');
   const lineless = (row: string): string => row.replace(/"line":\d+/, '');
   // There it can also take many lines for one match, and so miss the comment that silences it: how often it names a rule is no measure.
   const ours = new Set(byEngine.map(lineless)), elsewhere = less.filter((r) => dim.has(nameOf(r)) && !ours.has(lineless(r)));
-  assert.deepEqual([...less.filter((r) => !dim.has(nameOf(r))), ...elsewhere], [], 'ast-grep has findings that the engine did not say in its place');
-  assert.deepEqual(alone.filter((r) => !dim.has(nameOf(r))), [], 'the engine has findings that ast-grep has not, in a file ast-grep reads well');
+  const unsaid = [...less.filter((r) => !dim.has(nameOf(r))), ...elsewhere], extra = alone.filter((r) => !dim.has(nameOf(r)));
+  const said = (title: string, off: readonly string[]): string => answers(title, off, nameOf, byEngine, byTool);
+  assert.equal(unsaid.length, 0, said('ast-grep has findings that the engine did not say in its place', unsaid));
+  assert.equal(extra.length, 0, said('the engine has findings that ast-grep has not, in a file ast-grep reads well', extra));
   assert.deepEqual(ox.filter((f) => oxClean.has(f.file)), [], 'oxlint was not asked about a file with a finding');
   const unread = new Set(told.filter((m) => m[1] === 'parse').map((m) => m[2] ?? ''));
   const seen = new Set(told.filter((m) => m[4]?.startsWith('one-pass-read-')).map((m) => m[2] ?? ''));
@@ -94,7 +105,8 @@ async function both(repo: string): Promise<Judged> {
   // Where it lost its way it also calls a comment unused that silences the mistake it does not see.
   const idle = (row: string): boolean => row.endsWith(' unused-suppression'), named = new Set([...engine].map(kindOf));
   const blind = lostIn(resolveBin(kit, 'ast-grep'), repo, [...new Set(missed.map(fileOf))]);
-  assert.deepEqual(missed.filter((r) => !(blind.has(fileOf(r)) && (idle(r) || named.has(kindOf(r))))), [], 'ast-grep has matches that the engine missed');
+  const unseen = missed.filter((r) => !(blind.has(fileOf(r)) && (idle(r) || named.has(kindOf(r)))));
+  assert.equal(unseen.length, 0, answers('ast-grep has matches that the engine missed', unseen, fileOf, [...engine], [...plain]));
   return { plain, unread, clean, ox, oxClean, alone, engine }; // one the engine has alone costs ast-grep a file to read, no more
 }
 
@@ -147,6 +159,25 @@ const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: strin
 const LOST = 'export function f(using?: string): object {\n  return { ...(using === undefined ? {} : { using }) };\n}\n';
 /** Files whose last line ast-grep reads on from, for want of a semicolon, and marks no ERROR: it does not see a plant that starts with `[`. */
 const OPEN = ['export const f = (a: string): string[] => { return [a] }\n', 'export const x = { a: 1 } as const\n', 'let i = 0\ni++\n'];
+/** Which of the files a case is planted into: the one that draws the lowest number with it. So a new file takes only the cases it wins itself,
+ *  about two of them, and nobody is red for a mistake of ast-grep's that their new file only dealt to somebody else's case. */
+function hostsOf(paths: readonly string[]): (key: string) => string {
+  const of = (text: string): number => createHash('sha256').update(text).digest().readInt32LE();
+  const drawn = paths.map((p) => [p, of(p)] as const);
+  return (key) => {
+    const own = of(key);
+    let best = '', lowest = Infinity;
+    for (const [p, n] of drawn) {
+      let x = Math.imul(n ^ own, 0x9E37_79B1);
+      x = Math.imul(x ^ (x >>> 15), 0x85EB_CA77);
+      x = (x ^ (x >>> 13)) >>> 0;
+      if (x < lowest) [best, lowest] = [p, x];
+    }
+    return best;
+  };
+}
+/** What a case is, for its draw: never how many came before it. */
+const keyOf = (seed: string, place: string, m: { rule: string; text: string }): string => [seed, place, m.rule, m.text].join('\0');
 const blank = (host: string): string => host.replaceAll(/[^\r\n]+/g, '//');
 
 test('this tree: plain ast-grep and oxlint over every file say what the engine says', async (t) => {
@@ -156,14 +187,31 @@ test('this tree: plain ast-grep and oxlint over every file say what the engine s
   assert.ok(clean.size > 1000 && oxClean.size > 1000, `${String(clean.size)} ${String(oxClean.size)}`);
 });
 
+test('PLANTED: one new file takes a handful of the cases for itself, and no other case gets another host', () => {
+  const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)), old = hostsOf(hosts);
+  const keys = Object.keys(PLACES).flatMap((place) => [...mistakes(), ...OX.map(([rule, text]) => ({ rule, text }))].map((m) => keyOf('', place, m)));
+  assert.ok(new Set(keys).size >= 1900, String(new Set(keys).size));
+  const before = keys.map(old), taken: number[] = [];
+  for (let i = 0; i < 40; i++) {
+    const file = `packages/new/file-${String(i)}.ts`, now = keys.map(hostsOf([...hosts, file])), moved = now.filter((f, at) => f !== before[at]);
+    assert.deepEqual(moved.filter((f) => f !== file), []);
+    assert.ok(moved.length <= 12, `${file} took ${String(moved.length)}`);
+    taken.push(moved.length);
+  }
+  assert.ok(taken.some((n) => n > 0), 'a new file is a host too');
+  const each = new Map<string, number>();
+  for (const f of before) each.set(f, (each.get(f) ?? 0) + 1);
+  const most = Math.max(...each.values());
+  const used = each.size;
+  assert.ok(used > hosts.length / 2 && most <= 16, `${String(used)} of ${String(hosts.length)} hosts, one with ${String(most)}`);
+});
+
 test('a thousand planted mistakes, every rule, in odd places: none is missed', async (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'engine-judge-')), all = [...mistakes(), ...OX.map(([rule, text]) => ({ rule, text }))];
-  const planted = new Map<string, { rule: string; place: string }>(), twins = new Map<string, string>();
+  const planted = new Map<string, { rule: string; place: string; from: string }>(), twins = new Map<string, string>();
   t.after(() => { rmSync(repo, { recursive: true, force: true }); });
-  const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)).map((f) => join(TREE, f));
-  let seed = Number(process.env['JUDGE_SEED'] ?? 1224);
-  const next = (n: number): number => { seed = (seed * 48_271) % 2_147_483_647; return seed % n; };
-  const plant = (host: string, place: string, { rule, text }: { rule: string; text: string }, at: number, dark: boolean): void => {
+  const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)), hostFor = hostsOf(hosts), seed = process.env['JUDGE_SEED'];
+  const plant = (host: string, place: string, { rule, text }: { rule: string; text: string }, at: number, dark: boolean, from: string): void => {
     const [ext, put] = PLACES[place] ?? assert.fail(place);
     // a path that every rule with a `files:` list covers
     const file = `planted/core/server/bin/csv-export-${String(planted.size)}.${ext}`, twin = file.replace('planted/', 'planted/twin/');
@@ -174,19 +222,19 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
       writeFileSync(join(repo, f), put(h, text, at));
     }
     if (texts.length === 2) twins.set(twin, file);
-    planted.set(file, { rule, place });
+    planted.set(file, { rule, place, from: `${JSON.stringify(text)} ${place}, in ${from}` });
   };
   // JUDGE_SEED=<number> looks for more: which files of this tree are such ones takes a scan of its own. The run in each certification
   // plants "at the end" into LOST alone; the other places end in the same way.
-  const wide = process.env['JUDGE_SEED'] !== undefined, dark = wide ? lostIn(resolveBin(kit, 'ast-grep'), TREE, hosts) : new Set<string>();
+  const wide = seed !== undefined, dark = wide ? lostIn(resolveBin(kit, 'ast-grep'), TREE, hosts) : new Set<string>();
   for (const place of Object.keys(PLACES).filter((p) => wide || p !== 'at the end')) for (const m of all) {
-    const f = hosts[next(hosts.length)] ?? '';
-    plant(readFileSync(f, 'utf8'), place, m, next(10_000), dark.has(f));
+    const key = keyOf(seed ?? '', place, m), f = hostFor(key);
+    plant(readFileSync(join(TREE, f), 'utf8'), place, m, createHash('sha256').update(`line\0${key}`).digest().readUInt32LE() % 10_000, dark.has(f), f);
   }
-  for (const m of all) plant(LOST, 'at the end', m, 0, true);
-  for (const place of Object.keys(PLACES)) plant(LOST, place, { rule: 'v2-raw-use-effect-tsx', text: 'React.useEffect(() => {});' }, 0, true);
+  for (const m of all) plant(LOST, 'at the end', m, 0, true, 'LOST');
+  for (const place of Object.keys(PLACES)) plant(LOST, place, { rule: 'v2-raw-use-effect-tsx', text: 'React.useEffect(() => {});' }, 0, true, 'LOST');
   const roles = { rule: 'v2-role-list', text: "['admin', 'staff'].includes(u.role);" };
-  for (const host of OPEN) for (const place of ['at the end', 'with CRLF']) plant(host, place, roles, 0, true);
+  for (const host of OPEN) for (const place of ['at the end', 'with CRLF']) plant(host, place, roles, 0, true, JSON.stringify(host));
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['add', '-A'], { cwd: repo });
   // The door for any `ast-grep scan` says the same as ast-grep by itself, on all of it.
@@ -197,7 +245,7 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   const own = / \(found by the engine: ast-grep's parser misreads this file\)$/, lines = (s: string): string[] => s.split('\n').toSorted();
   assert.match(door.stderr, /^siso-ast-grep: \d+ of \d+ file\(s\) for ast-grep to read\n/);
   assert.deepEqual([door.status, lines(door.stdout).filter((l) => !own.test(l))], [1, lines(itself.stdout)]);
-  const { plain, unread, ox, alone, engine } = await both(repo);
+  const { plain, unread, ox, alone, engine } = await both(repo, (f) => `${twins.get(f) ?? f}: ${planted.get(twins.get(f) ?? f)?.from ?? ''}`);
   // A file that is no TypeScript at all is not the engine's to read: it goes to ast-grep, and tsc is red for it.
   const due = [...plain].flatMap((r) => {
     const twin = r.replace(/:\d+ \S+$/, ''), f = twins.get(twin);
