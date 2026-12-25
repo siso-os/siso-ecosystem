@@ -105,6 +105,13 @@ export function notACage(): string[] {
     ...own.flatMap((d) => { try { return readdirSync(d).filter((f) => f !== 'node-cache').map((f) => `${d}/${f} was there before`); } catch { return [`${d} cannot be read`]; } })];
 }
 
+/** The tree when writes go to a layer over it (cage.sh), and where it is seen as it was. */
+function layered(tree: string): { at: string; was: string } | undefined {
+  const mounts = readFileSync('/proc/self/mountinfo', 'utf8').split('\n').map((l) => l.split(' ')), kind = (w: readonly string[]): string => w[w.indexOf('-') + 1] ?? '';
+  const over = mounts.findLast((w) => w[4] === tree), was = mounts.findLast((w) => w[4] === '/mnt/was');
+  return over !== undefined && was !== undefined && kind(over) === 'overlay' && kind(was) !== 'overlay' && was[5]?.split(',')[0] === 'ro' ? { at: tree, was: '/mnt/was' } : undefined;
+}
+
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
  *  It is given an empty standard input: what came in there would be an input that no one could ask for again.
  *  `world` is '' for the real clock and real random bytes, or <second>-<seed>: then both are fixed (recorder.c), and a pass holds in that world only.
@@ -117,10 +124,12 @@ export function shadow(store: string, recorder: string, command: readonly string
     const open = notACage();
     if (open.length > 0) throw new Error(`this is no cage: ${few(open)}`);
   }
+  const layer = cage === '' ? undefined : layered(process.cwd());
+  if (cage !== '' && layer === undefined) throw new Error('this is no cage: what is written in the tree stays there');
   const options = `--require=${readyIn(store)} ${env['NODE_OPTIONS'] ?? ''}`.trim();
-  const run: RunShape = { sealed: cage !== '', world: world !== '', command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
+  const run: RunShape = { sealed: cage !== '', ...(layer === undefined ? {} : { tree: { ...layer, start: Date.now() } }), world: world !== '', command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
-  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const file = join(store, `${sha256(JSON.stringify([rule, world, cage, run.command]))}.json`), kept = keptIn(file);
   const why: string[] = [];
   let apart = false;
@@ -144,7 +153,7 @@ export function shadow(store: string, recorder: string, command: readonly string
   const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => run.sealed && i[0] === 'A' && seen.made.has(i[1]) ? '-' : stateOf(i, run));
   rmSync(tmp, { recursive: true, force: true });
   const lost = [...seen.lost,
-    ...changedMeanwhile(seen, run.sealed).map((p) => `changed while it ran: ${p}`),
+    ...changedMeanwhile(seen, run).map((p) => `changed while it ran: ${p}`),
     ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
   if (lost.length === 0) {

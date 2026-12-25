@@ -420,6 +420,12 @@ static void numbered(pid_t pid, const char *who) {
   char l[PATH_MAX + 32]; snprintf(l, sizeof l, cage_us ? "%2$d %1$s" : "process number %1$s", who, pid);
   if (first(cage_us ? 'Q' : 'T', l)) fprintf(out, "%c\t-\t%s\n", cage_us ? 'Q' : 'T', l);
 }
+// pgrep -n, -o, --newest, --oldest, --older: one of its own words, not a piece of the name it looks for.
+static int asks_age(pid_t pid) {
+  static char b[1 << 21]; ssize_t n = slurp(pid, "cmdline", b, sizeof b);
+  for (char *w = b; n > 0 && w < b + n; w += strlen(w) + 1) if (w[0] == '-' && (w[1] == '-' ? w[2] == 'n' || w[2] == 'o' : strpbrk(w, "no") != NULL)) return 1;
+  return n <= 0;
+}
 static void untold(const char *what, const char *who) { char l[PATH_MAX + 64]; snprintf(l, sizeof l, "%s %s", what, who); if (first('T', l)) fprintf(out, "T\t-\t%s\n", l); }
 // OpenSSL stirs the processor's own counter into what it draws, and no filter sees that. libdw.so gives a program that is linked with it the kernel's
 // bytes instead, which are fixed; without libdw.so, and for keys OpenSSL makes inside itself, nothing is.
@@ -506,7 +512,7 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
     if ((asks || fares) && strchr("OLD", kind) && !(p && p->node && !p->ready)) {
       const char *who = exe_of(of, b, sizeof b);
       // These files also say when it started and what it used, and a cage fixes neither. pgrep reads them for the name, unless asked for an age.
-      int name_only = (!strcmp(who, "pgrep") || !strcmp(who, "pkill")) && !started_with(of, "cmdline", "-n") && !started_with(of, "cmdline", "-o") && !started_with(of, "cmdline", "older");
+      int name_only = (!strcmp(who, "pgrep") || !strcmp(who, "pkill")) && !asks_age(of);
       if (cage_us && fares && !name_only) untold("process-state", who); else numbered(of, who);
     }
   }

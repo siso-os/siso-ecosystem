@@ -71,7 +71,7 @@ const OWN = {
 const GAP = { 'gap: elapsed time in a program other than node': () => ({ cmd: ['python3', '-c', 'import time; assert time.monotonic_ns() // 1000 % 3'], lucky: true }) };
 const outside = (cmd, env) => new Promise((ok) => { const p = spawn(cmd[0], cmd.slice(1), { env: { ...ENV0, ...env }, stdio: 'ignore' }); p.on('close', (status) => ok(status)); });
 async function put(c) {
-  const at = (row, env) => caged(row, { tree: W, keep: `${dir}/keep`, command: c.cmd, env });
+  const at = (row, env) => caged(row, { tree: W, keep: `${dir}/keep`, command: c.cmd, env, longest: 60_000 });
   c.prep?.(); const [a] = await Promise.all([at('A', c.first), c.during?.()]);
   if (a.lost.some((w) => w.startsWith('the cage itself'))) throw new Error(a.lost.join().slice(-600)); // or every case would look safe
   const kept = a.exit === 0 && a.lost.length === 0;

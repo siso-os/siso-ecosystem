@@ -115,3 +115,20 @@ test('a file that is not now what the run met was changed meanwhile', () => {
   assert.deepEqual(changed(`O\t${met(f)}\t${way}`), [], 'what was read through the link is the file');
   assert.deepEqual(changed(`O\t${met(way, lstatSync)}\t${way}`), [way]);
 });
+
+test('in a cage a path of the tree is asked about as it was before the run wrote there, and a change under it is seen by its date', () => {
+  const at = join(dir, 'tree'), was = join(dir, 'was');
+  for (const d of [at, was]) { mkdirSync(d); writeFileSync(join(d, 'f'), 'one', { mode: 0o644 }); }
+  const cage = (start: number): RunShape => ({ ...sealed, tree: { at, was, start } }), later = Date.now() + 5000, f = join(at, 'f'), g = join(at, 'g');
+  const all: readonly Input[] = [['O', f], ['D', at], ['S', f], ['A', g]], before = all.map((i) => stateOf(i, cage(later)));
+  writeFileSync(f, 'two'); writeFileSync(g, 'new');
+  assert.deepEqual(all.map((i) => stateOf(i, cage(later))), before);
+  assert.equal(before[3], '-');
+  const met = readTrace([`O\t8:644:3:1.0:1.0:1\t${f}`, `D\t4:755:3:1.0:1.0:1\t${at}`, `W\t-\t${g}`].join('\n'), cage(later));
+  assert.deepEqual(changedMeanwhile(met, cage(later)), [], 'the run cannot write there');
+  assert.deepEqual(changedMeanwhile(met, cage(0)), [f, at], 'another program did');
+  unlinkSync(join(was, 'f'));
+  assert.deepEqual(changedMeanwhile(met, cage(later)), [f], 'it is gone');
+  writeFileSync(join(was, 'f'), 'other');
+  assert.notEqual(stateOf(['O', f], cage(later)), before[0]);
+});

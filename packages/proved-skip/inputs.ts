@@ -20,6 +20,8 @@ export interface Recorded {
 export interface RunShape {
   /** It ran alone: its own empty /tmp, /var/tmp, /run and /dev/shm, its own process list, no network but its own loopback (seal.sh). */
   readonly sealed: boolean;
+  /** There the run's writes go to a layer over the tree. `was` is where the tree under it is seen, `start` when the run began (ms, the real clock). */
+  readonly tree?: { readonly at: string; readonly was: string; readonly start: number };
   /** The clock and random bytes were fixed, and so the dates of what the run made (recorder.c). */
   readonly world: boolean;
   /** The whole environment it was given, and its command: both are inputs. */
@@ -80,8 +82,11 @@ function host(name: string): string | null {
     text('/proc/net/route'), text('/proc/net/ipv6_route')]);
   return null;
 }
+/** Where to look for what the next run will meet there: in a cage the tree as it was, without what this run wrote. */
+const before = (p: string, { tree }: RunShape): string => tree !== undefined && under(p, tree.at) ? tree.was + p.slice(tree.at.length) : p;
 /** The state of one input now: all that the call could have learned. null when it cannot be read; then the run is not skipped. */
-export function stateOf([kind, p]: Input, run: RunShape): string | null {
+export function stateOf([kind, name]: Input, run: RunShape): string | null {
+  const p = kind === 'H' || kind === 'V' ? name : before(name, run);
   if (kind === 'H') return host(p);
   if (kind === 'V' && p === 'the command') return JSON.stringify(run.command);
   if (kind === 'V' && p === 'the names') return JSON.stringify(Object.keys(run.env).filter((k) => run.env[k] !== undefined).toSorted());
@@ -102,12 +107,22 @@ export function stateOf([kind, p]: Input, run: RunShape): string | null {
 }
 /** What another program changed while the run was going. The states are asked after it, so such a run may have passed on something older.
  *  Ask this after the states. A path the run itself made is not its input, and is not here. */
-export function changedMeanwhile(run: Recorded, sealed = false): string[] {
+export function changedMeanwhile(run: Recorded, shape?: RunShape): string[] {
   const out: string[] = [], timed = new Set(run.inputs.filter(([kind]) => kind === 'M').map(([, p]) => p));
   for (const [kind, p] of run.inputs) {
     const then = run.met.get(`${kind}\t${p}`);
     // In a cage nobody else is there to make or mount anything, and the date of /proc/mounts is the moment of the look.
-    if (then === undefined || (sealed && ((kind === 'A' && run.made.has(p)) || p === '/proc/mounts'))) continue;
+    if (then === undefined || (shape?.sealed === true && ((kind === 'A' && run.made.has(p)) || p === '/proc/mounts'))) continue;
+    if (shape?.tree !== undefined && under(p, shape.tree.at)) {
+      // The run cannot write there: whatever changed under it since it began was another program. No one can set this date back.
+      let touched = true;
+      try {
+        const own = lstatSync(before(p, shape), { throwIfNoEntry: false }), s = kind === 'L' ? own : statSync(before(p, shape), { throwIfNoEntry: false });
+        touched = (then === '-') !== (s === undefined) || Math.max(own?.ctimeMs ?? 0, s?.ctimeMs ?? 0) > shape.tree.start - 20;
+      } catch { /* it cannot be told */ }
+      if (touched) out.push(p);
+      continue;
+    }
     let now = '-';
     try {
       const s = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false, bigint: true });

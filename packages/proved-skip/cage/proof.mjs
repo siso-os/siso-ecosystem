@@ -11,7 +11,7 @@ export const ROWS = { A: ['1766534400-a', '1000-1-1'], B: ['1800000000-b', '5000
 const GO = /^\d+ (tsc|tsgo|tsgolint|esbuild|gitleaks|actionlint|caddy|restic)$/;
 export const numbersOf = (r) => r.numbers.filter((n) => !GO.test(n)).toSorted().join();
 let runs = 0;
-export async function caged(row, { tree, keep, command, env = {} }) {
+export async function caged(row, { tree, keep, command, env = {}, longest = 420_000 }) {
   const store = `${keep}/store`, [world, cage] = ROWS[row], log = `${keep}/${row}-${++runs}.out`;
   mkdirSync(store, { recursive: true });
   const said = () => { try { return readFileSync(`${store}/said.jsonl`, 'utf8').trimEnd().split('\n'); } catch { return []; } };
@@ -19,7 +19,7 @@ export async function caged(row, { tree, keep, command, env = {} }) {
   const code = await new Promise((ok) => {
     const p = spawn('bash', [`${HERE}cage.sh`, ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), tree, keep,
       process.execPath, `${HERE}../bin/siso-proved-skip.ts`, store, `--world=${world}`, `--cage=${cage}`, '--', ...command], { stdio: ['ignore', fd, fd] });
-    const end = setTimeout(() => p.kill('SIGKILL'), 420_000);
+    const end = setTimeout(() => p.kill('SIGKILL'), longest);
     p.on('close', (c) => { clearTimeout(end); ok(c); });
   });
   closeSync(fd);
