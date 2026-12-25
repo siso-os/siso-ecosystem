@@ -39,15 +39,16 @@ jobs:
           cp -R packages/engine/blood "$RUNNER_TEMP/fab"
           cp packages/engine/fabric/{package.blood,package.lock,fabric.blood} "$RUNNER_TEMP/fab/"
           perl -0pi -e 's/(if a\.len\(\) > 0 && a\[0\] == "live" )/if a.len() > 0 && a[0] == "fabric" { return fabric_word(a.slice(1, a.len()))? }\n            $1/ or die' "$RUNNER_TEMP/fab/main.blood"
-          (cd packages/engine/blood && blood pkg fetch)
           cd "$RUNNER_TEMP/fab" && blood pkg fetch
           O="$RUNNER_TEMP/out"
           t0=$(date +%s)
-          (cd "$GITHUB_WORKSPACE/packages/engine/blood" && blood --db "$RUNNER_TEMP/db0" build op.main -o "$O/onepass" > "$O/onepass.log" 2>&1) & a=$!
+          # from zero is the engine as it is shipped, held to its pin
+          curl --retry 4 --retry-all-errors -fsSLo "$O/onepass" "https://github.com/siso-os/siso-ecosystem/releases/download/$(node -p 'require(process.env.GITHUB_WORKSPACE + "/packages/engine/pin.json").release')/onepass-linux-x64"
+          echo "$(node -p 'require(process.env.GITHUB_WORKSPACE + "/packages/engine/pin.json").binaries["linux-x64"]')  $O/onepass" | shasum -a 256 -c -
+          chmod +x "$O/onepass"
           blood --db "$RUNNER_TEMP/db1" build op.main -o "$O/fabricd" > "$O/fabricd.log" 2>&1 & b=$!
           blood --db "$RUNNER_TEMP/db2" build . --emit cdylib --emit-header "$O/siso_fabric.h" --opt 3 --lto thin -o "$O/libsiso_fabric.so" > "$O/lib.log" 2>&1 & c=$!
           bad=0
-          wait $a || { bad=1; echo "== onepass"; head -c 6000 "$O/onepass.log"; }
           wait $b || { bad=1; echo "== fabricd"; head -c 9000 "$O/fabricd.log"; }
           wait $c || { bad=1; echo "== library"; head -c 9000 "$O/lib.log"; }
           echo "built in $(($(date +%s) - t0)) s"

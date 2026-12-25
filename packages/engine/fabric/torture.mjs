@@ -1,7 +1,7 @@
 // The answer that siso-fabric keeps, against onepass from zero, after each of many edits: a disposable tree is needed, it is written to.
 //   node torture.mjs <onepass> <fabricd> <reader> <library> <tree> <edits> <seed> <report.json>
 // The bars were set before the first run: a warm question 20 ms, settling a body edit 50 ms (both the middle one), under 400 MB, no edit
-// missed 300 ms later, and no answer that differs from the one from zero, two lost queues included. Exit 1 when one is not met.
+// missed 300 ms later, and no answer that differs from the one from zero, two lost queues included. The last bar, a dead keeper, came with the second run. Exit 1 when one is not met.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -91,26 +91,29 @@ const OPS = [
   ['what git ignores', (i) => { const was = text('.gitignore'); undo.push(() => writeFileSync(path('.gitignore'), was)); writeFileSync(path('.gitignore'), `${was}packages/fab${i}/\n`); }],
 ];
 const warm = [], settle = [], settleAll = [], heard = [], early = [];
-const before = await ask('ask', 5000);
-for (let i = 0; i < edits; i++) {
+/** One edit. Nobody asks before 300 ms are over, so that only what the keeper heard can have made the answer ready; `once`: asked at once. */
+async function cycle(i, once) {
   const [kind, op] = OPS[i % OPS.length], isBody = kind.startsWith('body');
   op(i);
   const trust = await ask('trust', 0);
-  // every other time somebody asks at once, and may tell the keeper before the event does
-  const now = i % 2 === 0 ? await ask('ask', 5000) : undefined;
-  await wait(300);
+  const now = once ? await ask('ask', 5000) : undefined;
+  if (!once) await wait(300);
   const got = await ask('ask', 0), c = cold();
   colds.push(c.ms);
   if (c.code !== 0) reds.cold++;
   if (trust.code !== c.code || trust.out !== c.out) { trustWrong++; if (trust.code === 0 && c.code !== 0) trustGreen++; }
   if (now) { if (now.n < 0) pending.push(`${i} ${kind}: asked at once`); else { early.push(now.ms); compare(`${i} ${kind}: asked at once`, now, c); } }
-  if (got.n < 0) { pending.push(`${i} ${kind}: ${got.n} after 300 ms`); continue; }
+  if (got.n < 0) { pending.push(`${i} ${kind}: ${got.n} after ${once ? 'an answer' : '300 ms'}`); return; }
   compare(`${i} ${kind}`, got, c);
+  if (once) return;
   warm.push(got.ms);
   settleAll.push(got.settle / 1000);
   if (isBody) { settle.push(got.settle / 1000); heard.push(got.heard / 1000); }
 }
+const before = await ask('ask', 5000);
+for (let i = 0; i < edits; i++) await cycle(i, false);
 const after = await ask('ask', 5000), missed = pending.length;
+for (let i = edits; i < edits + 40; i++) await cycle(i, true);
 
 /** The keeper is held still while more happens than its queue takes, so the queue is lost for certain. */
 const bursts = [], home = git('rev-parse', 'HEAD').trim();
@@ -130,8 +133,11 @@ async function burst(what, act) {
 for (const u of undo) u();
 undo = [];
 git('checkout', '-q', '-f', home);
+// The folders are there and heard before: what is written into one that nobody listens to yet makes no event, and no queue is lost by it.
+for (let k = 0; k < 30; k++) mkdirSync(path(`packages/burst/d${k}`), { recursive: true });
+await wait(500);
 await burst('3000 files and an older commit', () => {
-  for (let k = 0; k < 3000; k++) { if (k % 100 === 0) mkdirSync(path(`packages/burst/d${k / 100}`), { recursive: true }); writeFileSync(path(`packages/burst/d${Math.floor(k / 100)}/f${k}.ts`), `export const v${k} = ${k};\n`); }
+  for (let k = 0; k < 3000; k++) { writeFileSync(path(`packages/burst/d${Math.floor(k / 100)}/f${k}.ts`), `export const v${k} = ${k};\n`); }
   writeFileSync(path('packages/burst/d7/f700.ts'), `export const v700 = '${key()}';\n`);
   git('checkout', '-q', '-f', 'HEAD~40');
 });
@@ -142,22 +148,37 @@ await burst('all of them gone and the commit back', () => {
   over(f, `${text(f)}export const late = '${key()}';\n`);
 });
 
+const last = await ask('ask', 5000);
 const status = readFileSync(`/proc/${daemon.pid}/status`, 'utf8'), kb = (k) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(status)?.[1]) / 1024;
 const cpu = readFileSync(`/proc/${daemon.pid}/stat`, 'utf8').split(') ')[1].split(' ');
-const asker = readFileSync(`/proc/${reader.pid}/status`, 'utf8'), last = await ask('ask', 5000);
-reader.stdin.end();
+const asker = readFileSync(`/proc/${reader.pid}/status`, 'utf8');
+// Nobody keeps it any more: what still holds may be said, and after an edit nothing is.
 daemon.kill('SIGKILL');
+await wait(50);
+const deadSame = await ask('ask', 100), deadCold = cold();
+over(files[0], `${text(files[0])}export const dead = '${key()}';\n`);
+const deadEdit = await ask('ask', 300), dead = { sameTree: deadSame.n < 0 ? 'nothing' : deadSame.out === deadCold.out && deadSame.code === deadCold.code ? 'the right answer' : 'WRONG', afterAnEdit: deadEdit.n };
+reader.stdin.end();
+// The server that Bedrock has today, asked the way Bedrock asks: a process for each question.
+const env = { ...process.env, SISO_LIVE_DIR: join(dirname(report), `live-${seedArg}`) }, today = [];
+mkdirSync(env.SISO_LIVE_DIR, { mode: 0o700 });
+const server = spawn(onepass, ['live', 'serve'], { env, stdio: 'ignore' });
+await wait(500);
+const live = () => { const t = performance.now(), r = spawnSync(onepass, ['live', 'check', `--secrets=${RULES}`], { cwd: tree, env }); return r.status === 0 || r.status === 1 ? performance.now() - t : NaN; };
+for (let i = 0; i < 3; i++) live();
+for (let i = 0; i < 30; i++) today.push(live());
+server.kill('SIGKILL');
 const r2 = (x) => Math.round(x * 100) / 100, sum = {
   seed: Number(seedArg), edits, filesInTree: git('ls-files').split('\n').length - 1, compared, falseGreens, different: wrong.length, missed, pending, redByZero: reds.cold,
   warmMs: { quietMiddle: r2(middle(quiet)), quietP99: r2(worst(quiet, 0.99)), afterEditMiddle: r2(middle(warm)), afterEditP99: r2(worst(warm, 0.99)) }, pageOnlyMs: { middle: middle(page), p99: worst(page, 0.99) },
   settleMs: { bodyMiddle: r2(middle(settle)), bodyP99: r2(worst(settle, 0.99)), allMiddle: r2(middle(settleAll)), allWorst: r2(worst(settleAll)) }, heardToPublishedBodyMs: { middle: r2(middle(heard)), worst: r2(worst(heard)) },
   askedAtOnceMs: { middle: r2(middle(early)), worst: r2(worst(early)) }, zeroMs: { middle: r2(middle(colds)), worst: r2(worst(colds)) },
   rssMB: { now: r2(kb('VmRSS')), most: r2(kb('VmHWM')), asker: r2(Number(/VmHWM:\s+(\d+)/.exec(asker)?.[1]) / 1024) }, keeperCpuS: (Number(cpu[11]) + Number(cpu[12])) / 100,
-  settlesByEventOnly: after.settles - before.settles - (after.kicked - before.kicked), kicked: last.kicked, lostQueues: last.lost, events: last.events, broken: last.broken,
+  settlesByEventOnly: after.settles - before.settles - (after.kicked - before.kicked), todaysServerMs: { middle: r2(middle(today)), worst: r2(worst(today)) }, withoutAKeeper: dead, kicked: last.kicked, lostQueues: last.lost, events: last.events, broken: last.broken,
   withoutTheLook: { wrong: trustWrong, falseGreens: trustGreen }, bursts, wrong: wrong.slice(0, 5), log: log.slice(0, 2000),
 };
 const bars = { 'warm question <= 20 ms': sum.warmMs.afterEditMiddle <= 20, 'body edit settles <= 50 ms': sum.settleMs.bodyMiddle <= 50, 'under 400 MB': sum.rssMB.most < 400, 'no edit missed': missed === 0,
-  'no false green': falseGreens === 0, 'byte for byte': wrong.length === 0, 'both queues were lost': bursts.length === 2 && bursts.every((b) => b.lost > 0 && b.heldWas === -1), 'without the look it is wrong': trustGreen > 0 };
+  'no false green': falseGreens === 0, 'byte for byte': wrong.length === 0, 'both queues were lost': bursts.length === 2 && bursts.every((b) => b.lost > 0 && b.heldWas === -1), 'without the look it is wrong': trustGreen > 0, 'a dead keeper is no answer': deadEdit.n === -1 && dead.sameTree !== 'WRONG' };
 writeFileSync(report, `${JSON.stringify({ bars, ...sum }, null, 1)}\n`);
 process.stdout.write(`${JSON.stringify({ bars, ...sum }, null, 1)}\n`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\`\`\`json\n${JSON.stringify({ bars, ...sum }, null, 1)}\n\`\`\`\n`);

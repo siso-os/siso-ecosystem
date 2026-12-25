@@ -178,12 +178,12 @@ fn fab_note(p: std.SharedRwPin, i: u64, v: u64) { let _ = p.store_u64_le(FAB_NOT
 
 /// The answer for the tree as it is now, published with what it was worked out for. False when it has to be tried again.
 fn fabric_settle(m: std.sync.Mutex<Memory>, q0: Request, p: std.SharedRwPin, mut f: Fabric) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let t = std.perf.now_ns()
     let looked = wall()
     let look = list_all(q0.root, entered_of(f.extras))
     let new = newest_of(look)
     // too new to be told from a second write in the same step of the clock
     if new + FAB_STEP >= looked { nap(if new > looked { 1 } else { (new + FAB_STEP - looked) / 1000000 + 1 }); return false }
-    let t = std.perf.now_ns()
     let q = Request { root: q0.root.clone(), secrets: q0.secrets.clone(), dir: "", own: false, day: today(), extra: [], home: q0.home.clone() }
     // before anything is read: whatever is written from here on has another digest
     let was = digest_of(q.root, look, f.extras, q.day)
