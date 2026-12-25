@@ -8,7 +8,7 @@ import { lintMigration, statements } from './gates/migrations-forward.ts';
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
     | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins' | 'never-starts'
-    | 'two-hold-the-lock';
+    | 'two-hold-the-lock' | 'missing-setting-default' | 'weak-signature-check' | 'cache-without-ttl';
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -236,6 +236,14 @@ const HEADERS = /\bJSON\.stringify\(\s*(?:(?:\w+\.)*headers\s*[,)]|\{[^{}]*?(?:\
 const LOCAL_ONLY = /127\.0\.0\.1|localhost|loopback/;
 const NEXT = /\.get\(\s*(['"])(?:next|back|return|return_?to|redirect|redirect_?(?:to|uri|url)|continue|callback_?url)\1\s*\)/gi;
 
+const SECRET_ENV = new RegExp(
+  '(?:^|_)(?:API_KEY|AUTH_SECRET|JWT_SECRET|SESSION_SECRET|WEBHOOK_SECRET|SIGNING_SECRET|SIGNING_KEY|'
+  + 'MASTER_KEY|ENCRYPTION_KEY|ADMIN_TOKEN|PRIVATE_KEY|DB_PASSWORD|CLIENT_SECRET)$',
+);
+const ENV_FALLBACK = /\b(?:process\.)?env(?:\.([A-Z][A-Z0-9_]*)|\[['"]([A-Z][A-Z0-9_]*)['"]\])\s*(?:\?\?|\|\|)\s*(['"`])([^'"`\n$]*)\3/g;
+const CACHE_CONTROL = /(['"`])cache-control\1\s*[,:=]\s*(['"`])([^'"`\n]+)\2/gi;
+const SIG_NAME = /\b(?:expected|computed|actual|given|received|header|req|raw)?_?(?:sig(?:nature)?|hmac)\b/i;
+
 /** What only the raw text shows, because it sits in strings. `code` says where a comment or a string begins. */
 function inText(text: string, code: string, add: (rule: Mistake['rule'], from: number, to: number, message: string, fix: string) => void): void {
   for (const m of text.matchAll(NEXT)) {
@@ -255,6 +263,15 @@ function inText(text: string, code: string, add: (rule: Mistake['rule'], from: n
     add('csv-formula', quotes.index, quotes.index + quotes[0].length,
       'a cell that begins with =, +, - or @ is run as a formula when a person opens this in Excel',
       "When a person may open it, put a `'` before any typed value that begins with one of `= + - @`, a tab or a line break.");
+  }
+  for (const m of text.matchAll(CACHE_CONTROL)) {
+    if (code[m.index] === ' ' && !/^\s*$/.test(code.slice(m.index, m.index + 1))) continue;
+    const value = (m[3] ?? '').toLowerCase();
+    if (/\b(?:public|private)\b/.test(value) && !/\b(?:s-maxage|max-age|no-store|no-cache|must-revalidate)\b/.test(value)) {
+      add('cache-without-ttl', m.index, m.index + m[0].length,
+        'this cache header names no greatest allowed age, so an old answer can be served without bound',
+        'Set `max-age=<seconds>` (or `s-maxage=<seconds>`, `no-store`, `no-cache`, or `must-revalidate`) next to `public` or `private`.');
+    }
   }
 }
 
@@ -378,6 +395,30 @@ function inCode(file: string, text: string): Mistake[] {
     add('two-hold-the-lock', from, to, 'this lock is made empty and its holder written after; another process that reads it then, or reads a dead holder, '
       + 'removes it and goes in too', 'Write the pid to a file of your own beside it and `linkSync` that into place, so the lock never stands empty. '
       + 'Let only the holder of a second lock (`<lock>.clearing`) remove a dead one, after it reads the holder again.');
+  }
+  for (const m of said.matchAll(ENV_FALLBACK)) {
+    const key = m[1] ?? m[2] ?? '';
+    if (!SECRET_ENV.test(key) || code[m.index] === ' ') continue;
+    add('missing-setting-default', m.index, m.index + m[0].length,
+      `${key} falls back to a literal default instead of stopping the program when it is missing`,
+      'Validate required settings at startup (for example with `parseEnv` from `packages/contract/env.ts`) and give no default to a secret or guard key.');
+  }
+  if (/\bcreateHmac\b|\bsubtle\.verify\b|\bconstructEvent\b/.test(code)) {
+    for (const m of said.matchAll(/\bcreateHmac\s*\([^()]*\)\s*\.update\(\s*JSON\.stringify\(/g)) {
+      if (code[m.index] === ' ') continue;
+      add('weak-signature-check', m.index, m.index + m[0].length,
+        'this signs re-serialized JSON instead of the exact raw bytes that arrived, so whitespace or key order breaks verification',
+        'Verify the HMAC over the exact raw request bytes before parsing JSON.');
+    }
+    for (const m of code.matchAll(/[!=]==?/g)) {
+      const [start, end] = sides(code, m.index, m.index + m[0].length), expr = said.slice(start, end);
+      if (/\btypeof\b/.test(expr) || /\.(?:length|startsWith|endsWith)\b/.test(expr) || /\b(?:null|undefined)\b|['"`]{2}/.test(expr)) continue;
+      if (!SIG_NAME.test(expr) && !/\bcreateHmac\b/.test(expr)) continue;
+      if (/timingSafeEqual/.test(said.slice(Math.max(0, start - 120), end + 120))) continue;
+      add('weak-signature-check', start + code.slice(start, end).search(/\S/), end,
+        'this compares a signature with a plain equality operator instead of a constant-time comparison',
+        'Compare the expected and received signatures as text of equal length with `crypto.timingSafeEqual`.');
+    }
   }
   inText(text, code, add);
   return found;
