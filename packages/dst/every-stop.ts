@@ -41,6 +41,8 @@ export interface Program<W> {
   readonly world: () => W | Promise<W>;
   readonly start: (world: W, life: Life) => unknown;
   readonly holds: (world: W) => unknown;
+  /** Optional deep copy of an in-memory world so `stop` breaks fork after act k instead of replaying acts 1..k. */
+  readonly clone?: (world: W) => W;
 }
 export interface EveryStopOptions {
   /** How many breaks in one run (2). */
@@ -71,17 +73,27 @@ export class ActFailed extends Error {
 interface Act { readonly name: string; readonly ways: readonly How[] }
 /** Names of temporary files differ from run to run; what was done to them does not. */
 const verb = (a: Pick<Act, 'name'> | undefined): string | undefined => a?.name.split(' ')[0];
-interface Tried { readonly acts: readonly Act[]; readonly red: string | null }
+interface Snap<W> { readonly world: W; readonly nth: number }
+interface Seed<W> { readonly fork: () => W; readonly acts: readonly Act[]; readonly nth: number; readonly tried: number }
+interface Tried<W> { readonly acts: readonly Act[]; readonly red: string | null; readonly snaps: ReadonlyMap<number, Snap<W>> }
 
 /** `later`: the acts that answered with a promise when nothing was broken, so a refusal comes the same way. */
-async function lives<W>(p: Program<W>, plan: readonly Break[], later: Set<string>): Promise<Tried> {
-  const world = await p.world();
-  const acts: Act[] = [];
+async function lives<W>(
+  p: Program<W>,
+  plan: readonly Break[],
+  later: Set<string>,
+  capture: ((world: W) => W) | undefined,
+  seed?: Seed<W>,
+): Promise<Tried<W>> {
+  const world = seed === undefined ? await p.world() : seed.fork();
+  const acts: Act[] = seed === undefined ? [] : [...seed.acts];
+  const snaps = new Map<number, Snap<W>>();
+  let usedNode = false;
   const breakAt = (n: number): Break | undefined => plan.find((b) => b.at === n);
-  let tried = 0; // breaks that happened
+  let tried = seed?.tried ?? 0; // breaks that happened
   const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
   try {
-    for (let nth = 0; nth <= plan.length; nth++) { // every start but the last was broken
+    for (let nth = seed?.nth ?? 0; nth <= plan.length; nth++) { // every start but the last was broken
       const before = tried;
       let gone = false, leave = (): void => {};
       const left = new Promise<'gone'>((resolve) => { leave = () => { gone = true; resolve('gone'); }; });
@@ -90,6 +102,7 @@ async function lives<W>(p: Program<W>, plan: readonly Break[], later: Set<string
         acts.push({ name, ways: ['stop', 'lost', 'fail'] });
         const how = breakAt(acts.length)?.how;
         if (how !== undefined) tried++;
+        if (capture !== undefined && !usedNode) snaps.set(acts.length, { world: capture(world), nth });
         if (how === 'stop') leave();
         return how;
       };
@@ -126,6 +139,7 @@ async function lives<W>(p: Program<W>, plan: readonly Break[], later: Set<string
       });
       const node: Life['node'] = async (args, options = {}) => {
         if (gone) return never();
+        usedNode = true;
         const r = await child(args, options, acts.length, plan);
         for (const a of r.acts) { acts.push(a); if (breakAt(acts.length) !== undefined) tried++; }
         if (r.gone) { leave(); return never(); }
@@ -141,8 +155,8 @@ async function lives<W>(p: Program<W>, plan: readonly Break[], later: Set<string
       }
     }
     await p.holds(world);
-    return { acts, red: null };
-  } catch (error) { return { acts, red: words(error) }; }
+    return { acts, red: null, snaps };
+  } catch (error) { return { acts, red: words(error), snaps }; }
 }
 
 interface ChildRun { readonly acts: readonly Act[]; readonly gone: boolean; readonly status: number | null; readonly out: string; readonly err: string }
@@ -175,22 +189,39 @@ async function child(args: readonly string[], o: NodeOptions, from: number, plan
 export async function everyStop<W>(p: Program<W>, o: EveryStopOptions = {}): Promise<EveryStopResult> {
   const { breaks = 2, ways = ['stop', 'lost', 'fail', 'half'], atOnce = 1, limit = 20_000, skip = () => false } = o;
   const later = new Set<string>();
-  const whole = await lives(p, [], later);
+  const clone = p.clone;
+  const whole = await lives(p, [], later, breaks >= 1 ? clone : undefined);
   if (whole.red !== null) throw new Error(`every stop: wrong with nothing broken: ${whole.red}`);
   if (whole.acts.every((a) => skip(a.name))) {
     throw new Error('every stop: no act on the outside was seen, so nothing was tried: hand the ports through life.on, or run it with life.node');
   }
   let runs = 1;
-  let known: { plan: readonly Break[]; acts: readonly Act[] }[] = [{ plan: [], acts: whole.acts }];
+  type Known = {
+    readonly plan: readonly Break[];
+    readonly acts: readonly Act[];
+    readonly snaps: ReadonlyMap<number, Snap<W>>;
+    readonly resume: Seed<W> | undefined;
+  };
+  let known: Known[] = [{ plan: [], acts: whole.acts, snaps: whole.snaps, resume: undefined }];
   for (let depth = 1; depth <= breaks; depth++) {
-    const next = known.flatMap(({ plan, acts }) => acts.flatMap((act, i) => (i + 1 <= (plan.at(-1)?.at ?? 0) || skip(act.name) ? []
-      : ways.filter((how) => act.ways.includes(how)).map((how) => ({ plan: [...plan, { at: i + 1, how, verb: verb(act) }], before: acts })))));
+    const captureNext = depth < breaks ? clone : undefined;
+    const next = known.flatMap(({ plan, acts, snaps, resume }) => acts.flatMap((act, i) => (
+      i + 1 <= (plan.at(-1)?.at ?? 0) || skip(act.name) ? []
+        : ways.filter((how) => act.ways.includes(how)).map((how) => ({
+          plan: [...plan, { at: i + 1, how, verb: verb(act) }], before: acts, snaps, resume,
+        }))
+    )));
     if (runs + next.length > limit) throw new RangeError(`every stop: more than ${limit} runs; make the program smaller or set breaks: 1`);
     const red: string[] = [];
     known = [];
-    await mapBounded(next, atOnce, async ({ plan, before }) => {
-      const last = plan.at(-1)?.at ?? 0;
-      const r = await lives(p, plan, later);
+    await mapBounded(next, atOnce, async ({ plan, before, snaps, resume }) => {
+      const top = plan.at(-1);
+      const last = top?.at ?? 0;
+      const snap = top?.how === 'stop' ? snaps.get(last) : undefined;
+      const seed: Seed<W> | undefined = snap !== undefined && clone !== undefined
+        ? { fork: () => clone(snap.world), acts: before.slice(0, last), nth: snap.nth + 1, tried: plan.length }
+        : resume;
+      const r = await lives(p, plan, later, captureNext, seed);
       runs++;
       const same = r.acts.length >= last && before.slice(0, last).every((a, i) => verb(a) === verb(r.acts[i]));
       if (!same) {
@@ -198,7 +229,7 @@ export async function everyStop<W>(p: Program<W>, o: EveryStopOptions = {}): Pro
         throw new Error(`every stop: the program did other things before act ${last} than the run before (${acts});`
           + ' the world must be the same each run');
       }
-      if (r.red === null) known.push({ plan, acts: r.acts });
+      if (r.red === null) known.push({ plan, acts: r.acts, snaps: r.snaps, resume: seed });
       else {
         const broken = plan.map((b) => `${SAID[b.how]} act ${b.at}, ${r.acts[b.at - 1]?.name}`).join('; then ');
         red.push(`${broken}: ${r.red.replaceAll(/\s+/g, ' ').trim().slice(0, 240)}`);
