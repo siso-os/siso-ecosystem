@@ -101,8 +101,9 @@ test('LIVE bwrap: filesystem is read-only outside the scratch dir, the host home
   const scratch = mk()
   // The host file sits where no sandbox mount reaches. Beside the scratch dir it did not: for a checkout under /tmp the
   // scratch dir's parents exist inside the sandbox's own writable /tmp, so the "host" write landed there and passed.
-  mkdirSync(join(homedir(), '.cache'), { recursive: true })
-  const outsideDir = mkdtempSync(join(homedir(), '.cache', 'siso-bwrap-probe-'))
+  const caches = process.env['XDG_CACHE_HOME'] ?? join(homedir(), '.cache')
+  mkdirSync(caches, { recursive: true })
+  const outsideDir = mkdtempSync(join(caches, 'siso-bwrap-probe-'))
   t.after(() => { rmSync(outsideDir, { recursive: true, force: true }) })
   const outside = join(outsideDir, 'outside-probe.txt')
   try {
