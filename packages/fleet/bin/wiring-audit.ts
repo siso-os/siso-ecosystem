@@ -63,8 +63,9 @@ function wrongWith(entry: Entry, day: string, consumers?: string): string | null
     if (owner === undefined || path.split('/').includes('..') || owner + '/' + repo === SELF) return 'consumer is not <owner>/<another repo>:<path>';
     return consumers === undefined || existsSync(join(consumers, repo, path)) ? null : 'consumer is not there: ' + String(consumer);
   }
-  const at = typeof reviewBy === 'string' && /^\d{4}-\d\d-\d\d$/.test(reviewBy) ? Date.parse(reviewBy) : NaN;
-  if (Number.isNaN(at) || new Date(at).toISOString().startsWith(String(reviewBy)) === false) return 'reviewBy is not a date';
+  const until = typeof reviewBy === 'string' ? reviewBy : '';
+  const at = /^\d{4}-\d\d-\d\d$/.test(until) ? Date.parse(until) : NaN;
+  if (Number.isNaN(at) || new Date(at).toISOString().startsWith(until) === false) return 'reviewBy is not a date';
   if (at < Date.parse(day)) return 'reviewBy has passed: wire the package or delete it';
   return at > Date.parse(day) + 14 * DAY ? 'reviewBy is more than 14 days away' : null;
 }
