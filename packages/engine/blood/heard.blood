@@ -79,7 +79,7 @@ fn make_ready(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, mut h: Hear
     let look = list_all(q.root, entered_of(h.extras))
     // named before anything is read: whatever is written from here on makes it another tree
     let name = tree_name(q.root, look, looked, h.extras, q.day)
-    if name is .Some(k) { if m.with { mut x => is_laid(x, whose, k) } { return .None } }
+    if name is .Some(k) { if m.with({ mut x => is_laid(x, whose, k) }) { return .None } }
     let c = new_checkout("", "")
     let mine = false
     let before = m.with({ mut x => take(mut x, q, LIMIT, mut c, mut mine) })
