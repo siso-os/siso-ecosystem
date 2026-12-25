@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Catches: a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and one that has to be there for a proof.
+// Catches: a promise that the prover named and prove-core.sh did not read, so that a refused mistake was said to be not refused; a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and one that has to be there for a proof.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync } from 'node:fs'
+import { chmodSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeTmp, put } from '../../test-support/harness.ts'
@@ -22,4 +22,16 @@ test('rattle-guard is asked where it is installed, its no is a no, and without i
   assert.deepEqual(run(named, `${says}0`), [1, 'scan a-core --fail-on high\nto be proved\n'])
   assert.deepEqual(run(only, `${says}0`), [1, 'scan core --fail-on high\nto be proved\n'])
   for (const no of [1, 2]) assert.deepEqual(run(named, `${says}${no}`), [1, 'scan a-core --fail-on high\nrattle-guard refuses the contracts of a\n'])
+})
+
+test('a promise is read by its name, whatever the path to it is called', () => {
+  const script = readFileSync(join(import.meta.dirname, 'prove-core.sh'), 'utf8'), named = /^named\(\) .*$/m.exec(script)?.[0]
+  assert.ok(named, 'prove-core.sh reads the names in one place')
+  const log = [
+    '    goal returns-clause-kept, line 7 : x', '    goal returns-then-n-eq0-clause-in_order, line 31 : x',
+    '    goal returns-then-most_frames-eq0-clause-none_is_early, line 454 : x', '    goal loop-clause-not_a_promise, line 9 : x',
+    '    pub f-returns-then-n-eq0-clause-in_order {l} : an answer to write, not a goal',
+  ].join('\n')
+  const { stdout } = spawnSync('bash', ['-c', `${named}\nnamed`], { encoding: 'utf8', input: log, timeout: 20_000 })
+  assert.equal(stdout, 'kept 7\nin_order 31\nnone_is_early 454\n')
 })
