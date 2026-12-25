@@ -50,7 +50,7 @@
 - **`kit`** (`packages/kit/index.ts`): The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, v
 - **`knowledge`** (`packages/knowledge/index.ts`): SPDX-License-Identifier: MIT
 - **`labs-gen`** (`packages/labs-gen/`): 0 ts files
-- **`lint`** (`packages/lint/knip-cache.api.ts`): knip's cache keeps, for each file, where its imports lead, and drops that only when the file its
+- **`lint`** (`packages/lint/`): 4 ts files
 - **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
 - **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
