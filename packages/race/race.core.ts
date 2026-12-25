@@ -92,7 +92,11 @@ export function plant(file: string, source: string, [from, to]: readonly [number
   }))));
 }
 
-export const median = (xs: readonly number[]): number => { const s = [...xs].toSorted((a, b) => a - b); return s[s.length >> 1] ?? 0; };
+/** The middle one, or halfway between the two in the middle: with two rounds the better one must not speak for both. */
+export const median = (xs: readonly number[]): number => {
+  const s = [...xs].toSorted((a, b) => a - b), half = s.length >> 1;
+  return ((s[half] ?? 0) + (s[s.length - 1 - half] ?? 0)) / 2;
+};
 
 export interface Result {
   readonly name: string;
@@ -105,6 +109,8 @@ export interface Result {
   readonly peakMb: number | null;
   /** today's seconds over this one's, taking turns, one number a round. */
   readonly clock: readonly number[];
+  /** The same of processor time, where the counter does not see everybody's work. null where it does: one run each is then enough. */
+  readonly spent: readonly number[] | null;
   /** How long its server took to be ready, when it has one. The counter does not see a server's work: only the clock can judge it. */
   readonly readyMs: number | null;
 }
@@ -126,13 +132,25 @@ const WORTH = 1.2;
 /** Twice today's memory, and a little for a program that is small to begin with. */
 const ROOM_MB = 64;
 
-export const gain = (r: Result, today: Result): number => (r.readyMs !== null || r.each <= 0 ? median(r.clock) : today.each / r.each);
+/** Rounds that a verdict takes when it rests on time and not on counted work. Measured 25 Dec 2026 with programs of 50 ms on a machine with
+ *  six times the load it has processors for: one round in twenty of the same program against itself was 6% off in processor time and 2.3
+ *  times off by the clock, so it is the middle round by the clock that takes this many. */
+export const ENOUGH = 15;
+
+/** The rounds that speak for this one, or null when its work was counted. */
+const byClock = (r: Result): boolean => r.readyMs !== null || r.each <= 0;
+const timed = (r: Result): readonly number[] | null => (byClock(r) ? r.clock : r.spent);
+export const gain = (r: Result, today: Result): number => { const rounds = timed(r); return rounds ? median(rounds) : today.each / r.each; };
+/** What the gain is a gain of: a server's work is out of sight, so nobody may call its speed less work. */
+const unit = (r: Result): string => (byClock(r) ? 'times as fast by the clock' : 'times less work');
 
 /** Why this one cannot win, or null: it is right everywhere, a fifth cheaper at least, faster by the clock, and not hungry. */
 function against(r: Result, today: Result): string | null {
   if (r.asked === 0) return 'was asked nothing';
   if (r.right < r.asked) return `wrong ${r.asked - r.right} of ${r.asked} times`;
-  if (gain(r, today) < WORTH) return `${gain(r, today).toFixed(2)} times less work, and it takes ${WORTH}`;
+  const rounds = timed(r)?.length ?? ENOUGH;
+  if (rounds < ENOUGH) return `too few rounds to tell: it is judged by time, and that takes ${ENOUGH} rounds, not ${rounds}`;
+  if (gain(r, today) < WORTH) return `${gain(r, today).toFixed(2)} ${unit(r)}, and it takes ${WORTH}`;
   // The middle round, so that one round lost to a busy machine decides nothing.
   if (r.clock.length && median(r.clock) <= 1) return `no faster by the clock (${median(r.clock).toFixed(2)}x)`;
   const [mine, now] = [r.peakMb ?? 0, today.peakMb ?? Number.POSITIVE_INFINITY];
@@ -153,5 +171,5 @@ export function decide(judge: Judge, today: Result, rivals: readonly Result[]): 
   if (!strong) return { ...told, winner: null, why: weak };
   const best = rivals.filter((r) => !out.has(r.name)).toSorted((a, b) => gain(b, today) - gain(a, today))[0];
   if (!best) return { ...told, winner: null, why: 'nobody was right and clearly cheaper' };
-  return { ...told, winner: best.name, why: `right all ${best.asked} times, ${gain(best, today).toFixed(1)} times less work` };
+  return { ...told, winner: best.name, why: `right all ${best.asked} times, ${gain(best, today).toFixed(1)} ${unit(best)}` };
 }
