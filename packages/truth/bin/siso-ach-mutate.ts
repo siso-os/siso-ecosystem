@@ -10,7 +10,7 @@
 //   - Runs in a temp copy of --repo (no .git; node_modules and the kit are links to the live ones, so a test that runs a
 //     pinned dev tool sees it, and a mutant may not aim at them); the live tree is hashed before and after and must not
 //     change. The copy is removed in finally, even on a crash.
-//   - Baselines and mutants run --jobs at a time (default: SISO_INNER_JOBS, else the core count) in a pool of at most
+//   - Baselines and mutants run --jobs at a time (default: SISO_INNER_JOBS, else the cores that are free) in a pool of at most
 //     --jobs persistent hardlink clones of that copy: a mutant writes its target file (unlink first, so the hardlink
 //     never reaches the copy), runs with a fresh TMPDIR, and restores the original in finally; the clone's .out is
 //     dropped between runs, and a clone whose files a run added, removed or rewrote (a snapshot check) is discarded.
@@ -44,13 +44,13 @@
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
-import { commandCosts, startQueue } from '../lib/queue.ts';
+import { commandCosts, coresToUse, startQueue } from '../lib/queue.ts';
 import { failTail, ownFolder, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
@@ -99,7 +99,7 @@ const mutFile = resolve(need('mutants'));
 if (!existsSync(repo) || !statSync(repo).isDirectory()) usage(`--repo ${repo} is not a directory`);
 const timeoutSec = Number(str('timeout'));
 const innerJobs = /^[1-9]\d*$/.test(process.env['SISO_INNER_JOBS'] ?? '') ? process.env['SISO_INNER_JOBS'] : undefined;
-const jobs = Math.max(1, Math.floor(Number(str('jobs') ?? innerJobs ?? availableParallelism())) || 1);
+const jobs = Math.max(1, Math.floor(Number(str('jobs') ?? innerJobs ?? coresToUse(availableParallelism(), loadavg()[0] ?? 0, process.env))) || 1);
 const cacheDir = opt['no-cache'] === true || opt['merge'] !== undefined ? null : resolve(str('cache-dir') ?? join(repo, '.out', 'ach-cache'));
 if (!(timeoutSec > 0)) usage('--timeout must be a positive number of seconds');
 const rawMode = str('mode') ?? 'auto';

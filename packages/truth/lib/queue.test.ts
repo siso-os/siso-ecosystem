@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../../test-support/support.ts';
-import { commandCosts, startQueue } from './queue.ts';
+import { commandCosts, coresToUse, startQueue } from './queue.ts';
 
 const COST: Record<string, number> = { short: 10, long: 90, locks: 1, memory: 500 };
 const order = (work: Partial<Parameters<typeof startQueue>[0]>): string[] =>
@@ -27,4 +27,10 @@ test('a command costs what its test files cost together, and one without any cos
   put(d, { 'packages/testloop/test-costs.json': { 'a.test.ts': 4000, 'b.test.ts': 300 } });
   const cost = commandCosts(d);
   assert.deepEqual(['node --test a.test.ts b.test.ts', 'node --test b.test.ts', 'npm run lint'].map(cost), [4300, 300, 0]);
+});
+
+test('on a machine others work on too it takes only the free cores, and two at least; a CI machine is its own', () => {
+  const at = (cores: number, load: number, env = {}): number => coresToUse(cores, load, env);
+  assert.deepEqual([at(10, 0), at(10, 3.2), at(10, 8), at(10, 83), at(1, 0)], [10, 6, 2, 2, 1]);
+  assert.equal(at(4, 83, { CI: 'true' }), 4);
 });
