@@ -2,7 +2,7 @@
 name: w2d-proof
 on:
   push:
-    branches: [proof/w2d-activate-1225]
+    branches: ['proof/w2d-activate-1225*']
 permissions:
   contents: read
 concurrency:
