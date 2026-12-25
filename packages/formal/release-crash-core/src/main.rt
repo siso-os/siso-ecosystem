@@ -1,0 +1,207 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// Linear (non-droppable, non-copyable) obligations: rollback, unit reload, and live walk.
+pub struct BackOwed { pub target: u64 }
+pub struct ReloadDirty { pub want_digest: u64 }
+pub struct WalkOwed { pub sha: u64 }
+
+/// Durable host + protocol state. `intent_phase`: 0=Idle, 1=Forward, 2=Rollback, 3=PutBack.
+/// `reply`: 0=None, 1=Confirmed, 2=Refused, 3=Unknown. `last_op`: 1=ShowRead, 2=Reload, 3=Restart, 4=Health, 5=Walk.
+#[derive(Clone, Copy)]
+pub struct DiskState {
+    pub is_live: bool, pub link: u64, pub running: u64, pub prev: u64,
+    pub intent_phase: u64, pub intent_from: u64, pub intent_to: u64,
+    pub unit_digest: u64, pub loaded_digest: u64, pub order_sha: u64, pub order_is_back: bool,
+    pub owed_walk: u64, pub owed_back: bool, pub reload_dirty: bool,
+    pub health_sha: u64, pub walk_done_sha: u64, pub journal_sha: u64, pub journal_tag: u64,
+}
+
+/// Next atomic action: 0=Done, 1=WriteIntent, 2=SwapLink, 3=DaemonReload, 4=RestartUnits,
+/// 5=CheckHealth, 6=CheckWalk, 7=WriteOrderBack, 8=AppendJournal, 9=WaitShow, 10=RetryRead, 11=CommitPrev.
+#[derive(Clone, Copy)]
+pub struct StepOut { pub action: u64, pub act_sha: u64, pub s: DiskState }
+
+#[total]
+pub fn rollback_target(s: DiskState) -> u64
+    ensures rollback_pins_target { s.intent_phase ≡ 2 → 1 ≤ s.intent_to → result ≡ s.intent_to }
+    ensures forward_pins_origin { (s.intent_phase ≡ 1) ⊎ (s.intent_phase ≡ 3) → 1 ≤ s.intent_from → result ≡ s.intent_from }
+    ensures never_aliases_link { s.intent_phase ≡ 0 → result ≢ 0 → result ≢ s.link }
+{
+    if s.intent_phase == 2 && s.intent_to >= 1 { s.intent_to }
+    else if (s.intent_phase == 1 || s.intent_phase == 3) && s.intent_from >= 1 { s.intent_from }
+    else if s.prev >= 1 && s.prev != s.link { s.prev }
+    else { 0 }
+}
+
+#[total]
+pub fn discharge_back(tok: BackOwed, reply: u64, s: DiskState) -> DiskState
+    ensures keeps_owed_on_unconfirmed { reply ≢ 1 → result.owed_back ≡ true }
+    ensures keeps_owed_until_running { (s.link ≢ tok.target) ⊎ (s.running ≢ tok.target) → result.owed_back ≡ true }
+{
+    let BackOwed { target } = tok;
+    if reply == 1 && s.link == target && s.running == target && s.loaded_digest == target {
+        DiskState { owed_back: false, ..s }
+    } else { DiskState { owed_back: true, intent_phase: 2, intent_to: target, ..s } }
+}
+
+#[total]
+pub fn discharge_reload(tok: ReloadDirty, reply: u64, s: DiskState) -> DiskState
+    ensures dirty_on_unconfirmed { reply ≢ 1 → (result.reload_dirty ≡ true) × (result.unit_digest ≡ s.unit_digest) }
+{
+    let ReloadDirty { want_digest } = tok;
+    if reply == 1 { DiskState { reload_dirty: false, unit_digest: want_digest, loaded_digest: want_digest, ..s } }
+    else { DiskState { reload_dirty: true, ..s } }
+}
+
+#[total]
+pub fn discharge_walk(tok: WalkOwed, person_walk: bool, reply: u64, s: DiskState) -> DiskState
+    ensures person_persists_owed { person_walk ≡ true → result.owed_walk ≡ tok.sha }
+    ensures auto_fail_owes_back { person_walk ≡ false → reply ≢ 1 → (result.intent_phase ≡ 2) × (result.owed_back ≡ true) }
+{
+    let WalkOwed { sha } = tok;
+    if person_walk { DiskState { owed_walk: sha, walk_done_sha: sha, ..s } }
+    else if reply == 1 { DiskState { owed_walk: 0, walk_done_sha: sha, ..s } }
+    else { let bo = BackOwed { target: rollback_target(s) }; discharge_back(bo, 2, DiskState { intent_from: 0, ..s }) }
+}
+
+#[total]
+pub fn frame_checksum(seq: u64, sha: u64, tag: u64) -> u64
+    requires { seq < 65536 × sha < 65536 × tag < 256 }
+{ (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536 }
+
+#[total]
+pub fn frame_valid(byte_len: u64, seq: u64, sha: u64, tag: u64, checksum: u64) -> bool
+    requires { seq < 65536 × sha < 65536 × tag < 256 }
+    ensures rejects_torn { byte_len < 16 → result ≡ false }
+    ensures checks_sum { result ≡ true → checksum ≡ (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536 }
+{ byte_len >= 16 && checksum == frame_checksum(seq, sha, tag) }
+
+#[total]
+pub fn decide(s0: DiskState, cmd: u64, want: u64, person_walk: bool, on_air: bool, last_op: u64, reply: u64) -> StepOut
+    requires { s0.intent_phase ≤ 3 }
+    ensures unknown_read_retries { last_op ≡ 1 → reply ≡ 3 → result.action ≡ 10 }
+    ensures safe_commit { (result.action ≡ 0 → (result.s.link ≡ result.s.running) × (result.s.reload_dirty ≡ false) × (result.s.owed_back ≡ false) × (result.s.intent_phase ≡ 0)) × (result.action ≡ 11 → result.act_sha ≢ result.s.link) }
+{
+    if last_op == 1 && reply == 3 { return StepOut { action: 10, act_sha: s0.link, s: s0 }; }
+    let mut s = s0;
+    if last_op == 2 { s = discharge_reload(ReloadDirty { want_digest: s.link }, reply, s); }
+    else if last_op == 3 {
+        if s.intent_phase == 2 { s = discharge_back(BackOwed { target: rollback_target(s) }, reply, s); }
+        else if s.intent_phase == 1 && reply != 1 { s = discharge_back(BackOwed { target: rollback_target(s) }, 2, DiskState { intent_from: 0, ..s }); }
+    } else if last_op == 4 {
+        if s.intent_phase == 1 {
+            s = if reply == 1 { DiskState { health_sha: s.link, ..s } }
+                else { discharge_back(BackOwed { target: rollback_target(s) }, 2, DiskState { intent_from: 0, ..s }) };
+        } else if s.intent_phase == 2 {
+            s = if reply == 1 { discharge_back(BackOwed { target: rollback_target(s) }, 1, DiskState { health_sha: s.link, ..s }) }
+                else { discharge_back(BackOwed { target: rollback_target(s) }, 2, s) };
+        }
+    } else if last_op == 5 && s.intent_phase == 1 { s = discharge_walk(WalkOwed { sha: s.link }, person_walk, reply, s); }
+    if s.intent_phase == 3 {
+        let back = rollback_target(s);
+        if s.link != back { return StepOut { action: 2, act_sha: back, s: s }; }
+        if s.reload_dirty || s.loaded_digest != back || s.unit_digest != back { return StepOut { action: 3, act_sha: back, s: s }; }
+        if s.journal_sha != back || s.journal_tag != 5 { return StepOut { action: 8, act_sha: back, s: DiskState { journal_tag: 5, ..s } }; }
+        return StepOut { action: 9, act_sha: back, s: DiskState { intent_phase: 0, intent_from: 0, intent_to: 0, ..s } };
+    }
+    if s.intent_phase == 2 || s.owed_back {
+        let back = rollback_target(s);
+        if back == 0 { return StepOut { action: 9, act_sha: 0, s: s }; }
+        if on_air && s.running != back {
+            let s1 = DiskState { owed_back: true, intent_phase: 2, intent_to: back, ..s };
+            if s1.journal_sha != s1.running || s1.journal_tag != 6 { return StepOut { action: 8, act_sha: s1.running, s: DiskState { journal_tag: 6, ..s1 } }; }
+            return StepOut { action: 9, act_sha: back, s: s1 };
+        }
+        if s.link != back { return StepOut { action: 2, act_sha: back, s: s }; }
+        if s.reload_dirty || s.loaded_digest != back || s.unit_digest != back { return StepOut { action: 3, act_sha: back, s: s }; }
+        if s.running != back { return StepOut { action: 4, act_sha: back, s: s }; }
+        if s.health_sha != back { return StepOut { action: 5, act_sha: back, s: s }; }
+        if s.is_live && (s.order_sha != back || !s.order_is_back || s.owed_walk != 0) { return StepOut { action: 7, act_sha: back, s: s }; }
+        if s.intent_from >= 1 && s.intent_from != back && s.prev != s.intent_from { return StepOut { action: 11, act_sha: s.intent_from, s: s }; }
+        if s.journal_sha != back || (s.journal_tag != 2 && s.journal_tag != 4) { return StepOut { action: 8, act_sha: back, s: DiskState { journal_tag: 2, ..s } }; }
+        return StepOut { action: 0, act_sha: back, s: DiskState { intent_phase: 0, intent_from: 0, intent_to: 0, owed_back: false, ..s } };
+    }
+    if s.intent_phase == 1 {
+        let to = s.intent_to;
+        if s.link != to { return StepOut { action: if on_air { 9 } else { 2 }, act_sha: to, s: s }; }
+        if s.reload_dirty || s.loaded_digest != to || s.unit_digest != to { return StepOut { action: 3, act_sha: to, s: s }; }
+        if s.running != to {
+            if on_air { return StepOut { action: 1, act_sha: s.intent_from, s: DiskState { intent_phase: 3, ..s } }; }
+            return StepOut { action: 4, act_sha: to, s: s };
+        }
+        if s.health_sha != to { return StepOut { action: 5, act_sha: to, s: s }; }
+        if s.is_live && s.walk_done_sha != to {
+            if person_walk && s.owed_walk == to { s = DiskState { walk_done_sha: to, ..s }; }
+            else { return StepOut { action: 6, act_sha: to, s: s }; }
+        }
+        if s.intent_from >= 1 && s.intent_from != to && s.prev != s.intent_from { return StepOut { action: 11, act_sha: s.intent_from, s: s }; }
+        if s.journal_sha != to || s.journal_tag != 1 { return StepOut { action: 8, act_sha: to, s: DiskState { journal_tag: 1, ..s } }; }
+        return StepOut { action: 0, act_sha: to, s: DiskState { intent_phase: 0, intent_from: 0, intent_to: 0, ..s } };
+    }
+    if cmd == 4 && s.is_live && s.owed_walk == s.link && s.link >= 1 {
+        let back = rollback_target(s);
+        if back >= 1 { return StepOut { action: 1, act_sha: back, s: DiskState { intent_phase: 2, intent_from: 0, intent_to: back, owed_back: true, ..s } }; }
+    }
+    if cmd == 3 && s.is_live && s.owed_walk == s.link && s.link >= 1 { return StepOut { action: 8, act_sha: s.link, s: DiskState { owed_walk: 0, journal_tag: 3, ..s } }; }
+    if cmd == 2 {
+        let back = rollback_target(s);
+        if back >= 1 { return StepOut { action: 1, act_sha: back, s: DiskState { intent_phase: 2, intent_from: s.link, intent_to: back, owed_back: true, ..s } }; }
+        return StepOut { action: 9, act_sha: 0, s: s };
+    }
+    if (cmd == 0 || cmd == 1) && want >= 1 && want != s.link {
+        if on_air { return StepOut { action: 9, act_sha: want, s: s }; }
+        return StepOut { action: 1, act_sha: want, s: DiskState { intent_phase: 1, intent_from: s.link, intent_to: want, health_sha: 0, walk_done_sha: 0, ..s } };
+    }
+    if s.link != s.running || s.reload_dirty || s.loaded_digest != s.link { return StepOut { action: 3, act_sha: s.link, s: s }; }
+    if s.link >= 1 && s.journal_sha != s.link { return StepOut { action: 8, act_sha: s.link, s: DiskState { journal_tag: 1, ..s } }; }
+    StepOut { action: 0, act_sha: s.link, s: s }
+}
+
+#[total]
+fn at(b: &[u8], i: usize) -> u8 { if i < b.len() { b[i] } else { 0 } }
+
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mode = at(q, 0) as u64;
+    if mode == 1 {
+        let sum = frame_checksum(at(q, 2) as u64 + 256 * (at(q, 3) as u64), at(q, 4) as u64, at(q, 5) as u64);
+        out.push((sum % 256) as u8); out.push((sum / 256) as u8); return out;
+    }
+    if mode == 2 {
+        let ok = frame_valid(at(q, 1) as u64, at(q, 2) as u64 + 256 * (at(q, 3) as u64), at(q, 4) as u64, at(q, 5) as u64, at(q, 6) as u64 + 256 * (at(q, 7) as u64));
+        out.push(if ok { 1 } else { 0 }); return out;
+    }
+    let fl = at(q, 11) as u64;
+    let s = DiskState {
+        is_live: at(q, 1) != 0, link: at(q, 2) as u64, running: at(q, 3) as u64, prev: at(q, 4) as u64,
+        intent_phase: (at(q, 5) as u64) % 4, intent_from: at(q, 6) as u64, intent_to: at(q, 7) as u64,
+        unit_digest: at(q, 8) as u64, loaded_digest: at(q, 9) as u64, order_sha: at(q, 10) as u64,
+        order_is_back: fl % 2 == 1, owed_back: (fl / 2) % 2 == 1, reload_dirty: (fl / 4) % 2 == 1,
+        owed_walk: at(q, 12) as u64, health_sha: at(q, 13) as u64, walk_done_sha: at(q, 14) as u64,
+        journal_sha: at(q, 15) as u64, journal_tag: at(q, 16) as u64,
+    };
+    let op_rep = at(q, 19) as u64;
+    let res = decide(s, at(q, 17) as u64, at(q, 18) as u64, (fl / 8) % 2 == 1, (fl / 16) % 2 == 1, op_rep / 16, op_rep % 16);
+    let ns = res.s;
+    let ofl = (if ns.order_is_back { 1 } else { 0 }) + (if ns.owed_back { 2 } else { 0 }) + (if ns.reload_dirty { 4 } else { 0 }) + (if ns.is_live { 8 } else { 0 });
+    out.push((res.action % 256) as u8); out.push((res.act_sha % 256) as u8);
+    out.push((ns.link % 256) as u8); out.push((ns.running % 256) as u8); out.push((ns.prev % 256) as u8);
+    out.push((ns.intent_phase % 256) as u8); out.push((ns.intent_from % 256) as u8); out.push((ns.intent_to % 256) as u8);
+    out.push((ns.unit_digest % 256) as u8); out.push((ns.loaded_digest % 256) as u8); out.push((ns.order_sha % 256) as u8);
+    out.push(ofl as u8); out.push((ns.owed_walk % 256) as u8); out.push((ns.health_sha % 256) as u8);
+    out.push((ns.walk_done_sha % 256) as u8); out.push((ns.journal_sha % 256) as u8); out.push((ns.journal_tag % 256) as u8);
+    out.push((rollback_target(ns) % 256) as u8); out.push(0); out.push(0);
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() { std::process::exit(2); }
+    let mut out: Vec<u8> = Vec::new();
+    for q in bytes.chunks(20) { for b in answer(q) { out.push(b); } }
+    use std::io::Write;
+    if std::io::stdout().write_all(&out).is_err() { std::process::exit(2); }
+}

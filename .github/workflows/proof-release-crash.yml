@@ -1,0 +1,88 @@
+# Wave-1 P2 Proof: Linear Rattle release-crash-core (cargo-rattle prove + --lint-contracts + linear-drop check + wasm-core.sh + 12/12 mistakes + WASM replay)
+name: proof-release-crash
+on:
+  push:
+    branches:
+      - 'proof/w1-everystop-rattle-1225'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: proof-release-crash-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prove-and-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Fetch pinned cargo-rattle v0.1.0-preview.2
+        run: |
+          mkdir -p /tmp/rattle-bin
+          cd /tmp/rattle-bin
+          curl --retry 4 --retry-all-errors -fsSLo r.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
+          echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  r.tar.xz" | sha256sum -c -
+          tar -xf r.tar.xz && rm r.tar.xz
+          echo "/tmp/rattle-bin/rattle-x86_64-linux" >> "$GITHUB_PATH"
+          ls -la /tmp/rattle-bin/rattle-x86_64-linux
+      - name: Time cargo-rattle prove, inspect --lint-contracts, and verify linear-drop rejection
+        run: |
+          set -euo pipefail
+          WORK=$(mktemp -d)
+          cd "$WORK"
+          cargo-rattle new release_crash
+          cp -r "$GITHUB_WORKSPACE/packages/formal/release-crash-core"/{src,specs,proofs} release_crash/
+          cd release_crash
+          echo "=== LOC ==="
+          wc -l src/main.rt specs/Lib.antt proofs/Lib.antt "$GITHUB_WORKSPACE/packages/formal/release-crash-core/mistakes.txt"
+          echo "=== PROVE (timed) ==="
+          T0=$(date +%s%3N)
+          cargo-rattle prove
+          T1=$(date +%s%3N)
+          PROVE_MS=$((T1 - T0))
+          echo "PROVE_TIME_MS=$PROVE_MS ($(awk "BEGIN{printf \"%.2f\", $PROVE_MS/1000}") s)"
+          [ "$PROVE_MS" -lt 45000 ] || { echo "FAIL: prove exceeded 45 s ($PROVE_MS ms)"; exit 1; }
+          echo "=== CHECK --lint-contracts SUPPORT ==="
+          rattle --help 2>&1 || true
+          rattle theorem --help 2>&1 || true
+          if rattle theorem --lint-contracts 2>&1; then
+            echo "LINT_CONTRACTS=SUPPORTED_PASS"
+          else
+            echo "LINT_CONTRACTS_EXIT=$?"
+          fi
+          echo "=== LINEAR NON-DROPPABLE TOKEN REJECTION CHECK ==="
+          for tok in BackOwed ReloadDirty WalkOwed; do
+            D="$WORK/lin-$tok"
+            mkdir -p "$D"
+            tar -cf - --exclude=./target . | tar -xf - -C "$D"
+            if [ "$tok" = "BackOwed" ]; then
+              node -e 'const fs=require("fs"),f=process.argv[1];const s=fs.readFileSync(f,"utf8");fs.writeFileSync(f,s.replace("let BackOwed { target } = tok;","let target = tok.target;"));' "$D/src/main.rt"
+            elif [ "$tok" = "ReloadDirty" ]; then
+              node -e 'const fs=require("fs"),f=process.argv[1];const s=fs.readFileSync(f,"utf8");fs.writeFileSync(f,s.replace("let ReloadDirty { want_digest } = tok;","let want_digest = tok.want_digest;"));' "$D/src/main.rt"
+            else
+              node -e 'const fs=require("fs"),f=process.argv[1];const s=fs.readFileSync(f,"utf8");fs.writeFileSync(f,s.replace("let WalkOwed { sha } = tok;","let sha = tok.sha;"));' "$D/src/main.rt"
+            fi
+            if (cd "$D" && cargo-rattle prove > "$D/log" 2>&1); then
+              echo "FAIL: dropping linear token $tok was NOT rejected!"
+              exit 1
+            else
+              echo "PASS: dropping linear token $tok REJECTED:"
+              grep -iE "drop|linear|move|consume|error" "$D/log" | head -n 5 || head -n 5 "$D/log"
+            fi
+          done
+      - name: Compile release-crash.wasm via wasm-core.sh + prove-core.sh (12/12 mistakes + 20k ELF/WASM diff + WASM stop1/lost1/depth-2 replay)
+        run: |
+          set -euo pipefail
+          KEEP=1 bash packages/formal/wasm-core.sh release-crash
+          ls -lh packages/formal/release-crash-core/release-crash.wasm
+          sha256sum packages/formal/release-crash-core/release-crash.wasm
+          KEEP=1 bash packages/formal/prove-core.sh release-crash release_crash
+          echo "=== RE-RUN REPLAY TEST EXPLICITLY FOR FULL LOG ==="
+          PROGRAM="$GITHUB_WORKSPACE/packages/formal/release-crash-core/release-crash-linux-x64" node --test packages/formal/release-crash-proof.test.ts
