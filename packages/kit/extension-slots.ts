@@ -259,7 +259,9 @@ function checkAgents(config: Row, hostRoot: string | undefined, report: Report):
   if (sizes.every(([, n]) => n === 0)) return;
   for (const [slot, n] of sizes) if (n === 0) report('SLOT_PARTIAL', slot, 'roleAgents, askProviders and agentBudgets come together: all three or none');
 
-  const ids = new Set(providers.map((p) => p['id'])), funded = new Set(budgets.map(([role]) => role)), roleNames = new Set(agents.map(([role]) => role));
+  const ids = new Set(providers.map((p) => p['id']));
+  const funded = new Set(budgets.map(([key]) => key));
+  const configured = new Set(agents.map(([key]) => key));
   const places: { role: string; at: string }[] = [];
   for (const [role, agent] of agents) {
     if (!ids.has(agent['provider'])) report('SLOT_PARTIAL', `roleAgents.${role}.provider`, 'names no askProviders id');
@@ -271,7 +273,7 @@ function checkAgents(config: Row, hostRoot: string | undefined, report: Report):
     if (shared) report('SLOT_NOT_ISOLATED', `roleAgents.${role}.directory`, `overlaps the directory of ${shared.role}`);
     places.push({ role, at });
   }
-  for (const role of funded) if (!roleNames.has(role)) report('SLOT_PARTIAL', `roleAgents.${role}`, 'this role has a budget and no agent');
+  for (const name of funded) if (!configured.has(name)) report('SLOT_PARTIAL', `roleAgents.${name}`, 'this role has a budget and no agent');
 }
 
 function checkSuites(suites: unknown, { hostRoot, sharedRoots = [] }: HostSlotsOptions, report: Report): void {

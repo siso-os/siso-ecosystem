@@ -26,9 +26,10 @@ const opts: HostSlotsOptions = {
   hostRoot: '/srv/host', sharedRoots: ['blocks'], baseAccess: { 'reports.view': { description: 'See reports', defaultRoles: ['viewer'] } },
 };
 
-const omit = (row: object, key: string): Record<string, unknown> => Object.fromEntries(Object.entries(row).filter(([k]) => k !== key));
+const omit = <T>(row: T, key: string): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([k]) => k !== key));
 /** The config is refused, both as findings and at boot, with exactly these findings. */
-const refused = (config: object, ...want: `${SlotFindingCode} ${string}`[]): void => {
+const refused = (config: unknown, ...want: `${SlotFindingCode} ${string}`[]): void => {
   assert.deepEqual(validateHostSlots(config, opts).map((f) => `${f.code} ${f.path}`), want);
   assert.throws(() => createSlotRegistry(config as HostSlotsConfig, opts), (e) => e instanceof SlotValidationError && e.findings.length === want.length);
 };
@@ -62,7 +63,7 @@ test('atlasPanels: a panel without a cacheKey function is refused', () => {
 
 test('accessExtensions: empty roles, a bad capability and one claimed twice are refused', () => {
   const row = good.accessExtensions.export;
-  const access = (accessExtensions: object) => ({ ...good, accessExtensions });
+  const access = (accessExtensions: Readonly<Record<string, unknown>>) => ({ ...good, accessExtensions });
   refused(access({ export: { ...row, defaultRoles: [] } }), 'SLOT_INVALID accessExtensions.export.defaultRoles');
   refused(access({ export: omit(row, 'defaultRoles') }), 'SLOT_MISSING accessExtensions.export.defaultRoles');
   refused(access({ export: { ...row, cap: 'export' } }), 'SLOT_INVALID accessExtensions.export.cap');
@@ -86,7 +87,8 @@ test('roleAgents, askProviders and agentBudgets: all three or none, and they mus
   refused({ ...good, roleAgents: omit(good.roleAgents, 'sales') }, 'SLOT_PARTIAL roleAgents.sales');
   refused({ ...good, askProviders: [{ ...good.askProviders[0], id: 'other' }] },
     'SLOT_PARTIAL roleAgents.sales.provider', 'SLOT_PARTIAL roleAgents.support.provider');
-  refused({ ...good, agentBudgets: { ...good.agentBudgets, sales: { maxTurns: 0, dailyCostMinor: 0.5 } } },
+  const badBudget = JSON.parse('{"maxTurns":0,"dailyCostMinor":0.5}') as Record<string, unknown>;
+  refused({ ...good, agentBudgets: { ...good.agentBudgets, sales: badBudget } },
     'SLOT_INVALID agentBudgets.sales.maxTurns', 'SLOT_INVALID agentBudgets.sales.dailyCostMinor');
 });
 
@@ -152,7 +154,7 @@ test('hostTestSuites: a suite inside a shared block is refused', () => {
 
 test('a misspelled slot or field, a class instance and a config that is not an object are refused', () => {
   refused({ ...good, webhook: [] }, 'SLOT_UNKNOWN_KEY webhook');
-  refused({ ...good, webhooks: [{ ...good.webhooks[0], retry: 3 }] }, 'SLOT_UNKNOWN_KEY webhooks[0].retry');
+  refused({ ...good, webhooks: [{ ...good.webhooks[0], extraField: 3 }] }, 'SLOT_UNKNOWN_KEY webhooks[0].extraField');
   refused({ ...good, webhooks: {} }, 'SLOT_INVALID webhooks');
   class Hooks { seedAllowed(): boolean { return true; } }
   refused({ ...good, policyHooks: new Hooks() }, 'SLOT_INVALID policyHooks');
