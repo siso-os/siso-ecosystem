@@ -1,11 +1,12 @@
 // Who may win a race, and what counts as the same answer.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decide, differs, isStrong, leftDiffers, linesOf, maskOf, plant, repeats } from './race.core.ts';
+import { decide, differs, ENOUGH, isStrong, leftDiffers, linesOf, maskOf, plant, repeats } from './race.core.ts';
 import type { Judge, Result } from './race.core.ts';
 
 const judge: Judge = { planted: 10, seen: 9, missed: [], excused: 0, cases: 5, hidden: 0, seed: 1, laws: 0 };
-const base: Omit<Result, 'name'> = { right: 5, asked: 5, wrong: [], each: 100, start: 0, readyMs: null, peakMb: 50, clock: [] };
+const base: Omit<Result, 'name'> = { right: 5, asked: 5, wrong: [], each: 100, start: 0, readyMs: null, peakMb: 50, clock: [], spent: null };
+const rounds = (x: number): number[] => Array.from({ length: ENOUGH }, () => x);
 const run = (name: string, more: Partial<Result> = {}): Result => ({ name, ...base, ...more });
 
 test('a winner is right everywhere, clearly cheaper, faster by the clock and not hungry; the best of those wins', () => {
@@ -19,13 +20,30 @@ test('a winner is right everywhere, clearly cheaper, faster by the clock and not
   assert.equal(why({ clock: [3, 0.4, 2] }), undefined, 'one round lost to a busy machine');
   assert.match(why({ peakMb: 165 }) ?? '', /165 MB where today needs 50/);
   // A server's work is out of the counter's sight: its cheap client says nothing, the clock decides.
-  assert.match(why({ each: 1, readyMs: 9, clock: [1.1, 1.1, 1.1] }) ?? '', /1\.10 times less work/);
+  assert.match(why({ each: 1, readyMs: 9, clock: rounds(1.1) }) ?? '', /1\.10 times less work/);
   assert.equal(decide(judge, today, [run('good', { each: 50, clock: [2] }), run('best', { each: 20, clock: [2] })]).winner, 'best');
   // The lines themselves: a fifth cheaper is enough, as fast is not faster, and twice today's memory and 64 MB is still allowed.
   assert.equal(decide(judge, run('today', { each: 120 }), [run('x', { each: 100, clock: [2] })]).winner, 'x');
   assert.match(why({ clock: [1, 1, 1] }) ?? '', /no faster by the clock \(1\.00x\)/);
   assert.equal(why({ peakMb: 164 }), undefined);
   assert.equal(decide({ ...judge, seen: 8 }, today, [run('good', { each: 50, clock: [2] })]).winner, null);
+});
+
+test('where work is not counted the rounds decide, and too few of them name nobody', () => {
+  // The night of 25 Dec 2026 on a machine of GitHub's: `same` is today's own program, raced for one round.
+  const own = run('today', { each: 65 }), same: Partial<Result> = { asked: 6, right: 6, each: 53, spent: [65 / 53], clock: [1.7] };
+  const said = (more: Partial<Result>): ReturnType<typeof decide> => decide(judge, own, [run('same', { ...same, ...more })]);
+  assert.deepEqual(said({}).against, { same: 'too few rounds to tell: it is judged by time, and that takes 15 rounds, not 1' });
+  assert.equal(said({}).winner, null);
+  const bad = [65 / 53, 1.3, 1.25, 1.4, 1.5, 1.3, 1.3], more = (n: number, x: number): number[] => Array.from({ length: n }, () => x);
+  assert.match(said({ spent: [...bad, ...more(8, 1)], clock: rounds(1.7) }).against['same'] ?? '', /1\.00 times less work/);
+  assert.equal(said({ spent: [...bad, 1.2, ...more(7, 1)], clock: rounds(1.7) }).winner, 'same', 'the middle one decides, not the single run before them');
+  assert.match(said({ spent: rounds(1.5).slice(1), clock: rounds(1.7) }).against['same'] ?? '', /takes 15 rounds, not 14/);
+  // A server is judged by the clock, whether the others were counted or not.
+  assert.match(said({ readyMs: 9, spent: null, clock: [3, 3, 3] }).against['same'] ?? '', /takes 15 rounds, not 3/);
+  assert.equal(said({ readyMs: 9, spent: null, clock: rounds(3) }).winner, 'same');
+  // Two in the middle: halfway, so the better one does not speak for both.
+  assert.match(said({ spent: [...more(8, 1), ...more(8, 1.3)], clock: rounds(2) }).against['same'] ?? '', /1\.15 times less work/);
 });
 
 test('excuses are for a few planted mistakes, never for most of them', () => {
