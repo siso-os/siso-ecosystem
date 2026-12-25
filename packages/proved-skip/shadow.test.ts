@@ -204,7 +204,8 @@ test('the exit code is the command\'s own, and a green one is red where the two 
 test('what is only left out in a cage is not left out where there is none', () => {
   const openReasons = notACage();
   assert.notDeepEqual(openReasons, []);
-  assert.ok(openReasons.includes('the first process is not bwrap'));
+  const pid1 = linux ? readFileSync('/proc/1/comm', 'utf8').trim() : '';
+  assert.equal(openReasons.includes('the first process is not bwrap'), pid1 !== 'bwrap');
   if (linux) {
     assert.ok(openReasons.some((r) => r.startsWith('network: ')), JSON.stringify(openReasons));
     assert.ok(openReasons.some((r) => r.endsWith(' is not its own') || r.endsWith(' was there before')), JSON.stringify(openReasons));
