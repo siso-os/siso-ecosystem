@@ -172,9 +172,9 @@ pub fn lanes_that_differ(set: [Mutant], p: Plan, classes: [u64; 256], s: Suite) 
         for i in 0..LEN {
             let got: [u8; 64] = std.simd.u8x64.to_array(step_bits(p, mut bits, slice_at(classes, s, block * 8, i)))
             for k in 0..64 {
-                for j in 0..8 {
+                for j in 0..8u64 {
                     let one = lex_step(mut lex[k * 8 + j], s.texts[(block * 8 + j) * LEN + i], set[k])
-                    if one != ((got[k] >> j) & 1 == 1) { wrong |= 1u64 << k }
+                    if one != ((got[k] >> j.to_u8()) & 1 == 1) { wrong |= 1u64 << k }
                 }
             }
         }

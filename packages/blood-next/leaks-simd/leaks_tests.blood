@@ -107,7 +107,7 @@ test "the line of a match, as gitleaks counts it" {
     assert line_of("no breaks", 3, 5) == (0, 0, 9)
 }
 
-test "entropy" {
+test "entropy counts characters" {
     assert entropy("") == 0.0
     assert entropy("aaaa") == 0.0
     assert entropy("abab") == 1.0

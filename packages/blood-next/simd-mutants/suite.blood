@@ -63,7 +63,7 @@ pub fn scalar_matrix(set: [Mutant], s: Suite) -> Vec<u8> {
     let out: Vec<u8> = Vec.filled(s.tests() / 8 * 64, 0u8)
     for k in 0..64 {
         for j in 0..s.tests() {
-            if fails_test(set[k], s.texts, s.want, j * LEN) { out[j / 8 * 64 + k] |= 1u8 << (j % 8) }
+            if fails_test(set[k], s.texts, s.want, j * LEN) { out[j / 8 * 64 + k] |= 1u8 << (j % 8).to_u8() }
         }
     }
     out
