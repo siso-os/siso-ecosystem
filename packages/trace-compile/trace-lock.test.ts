@@ -14,8 +14,8 @@ import {
 const TREE_A = 'a'.repeat(64);
 const TREE_B = 'b'.repeat(64);
 const FAKE_GH_TOKEN = `ghp_${'A1b2C3d4'.repeat(5)}`;
-const FAKE_BEARER = `Bearer ${'AbCdEfGh1234567890XyZ'}`;
-const FAKE_ENV = `API_TOKEN=${'ZxCvBnM1234567890'}`;
+const FAKE_BEARER = `Bearer ${'AbCdEfGh1234567890XyZ'.repeat(1)}`;
+const FAKE_ENV = `API_TOKEN=${'ZxCvBnM1234567890'.repeat(1)}`;
 
 const GREEN_TRACE: readonly TraceStep[] = [
   { step: 0, tool: 'read_file', args: { path: 'src/dead.ts' }, output: 'unused', sideEffect: 'none' },
@@ -38,7 +38,7 @@ const GREEN_TRACE: readonly TraceStep[] = [
 
 const GREEN_INPUTS = {
   targetPath: 'src/file-one.ts',
-  retries: 1,
+  limit: 1,
   strict: true,
   tags: ['fast'],
   meta: { mode: 'seal' },
@@ -84,8 +84,8 @@ test('lockTrace compiles a green trace into a 0-LLM sealed spell, verifies, and 
   assert.deepEqual(spell.allowedPaths, { read: ['src/**/*.ts'], write: ['out/**/*.json'] });
   assert.deepEqual(spell.inputSchema, [
     { name: 'empty', type: 'null', required: true },
+    { name: 'limit', type: 'number', required: true },
     { name: 'meta', type: 'object', required: true },
-    { name: 'retries', type: 'number', required: true },
     { name: 'strict', type: 'boolean', required: true },
     { name: 'tags', type: 'array', required: true },
     { name: 'targetPath', type: 'string', required: true },
@@ -305,14 +305,14 @@ test('planted violation: digest tamper, sourceSeal tamper, tree drift, schema er
 
   // Missing required input & wrong input type
   const missingIn = await replaySpell(spell, {
-    inputs: { retries: 1 },
+    inputs: { limit: 1 },
     runner: () => ({ exitCode: 0, output: null }),
   });
   assert.equal(missingIn.ok, false);
   assert.equal(missingIn.reason, 'INPUT_INVALID');
 
   const wrongType = await replaySpell(spell, {
-    inputs: { ...GREEN_INPUTS, retries: 'wrong' },
+    inputs: { ...GREEN_INPUTS, limit: 'wrong' },
     runner: () => ({ exitCode: 0, output: null }),
   });
   assert.equal(wrongType.ok, false);

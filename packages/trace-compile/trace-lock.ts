@@ -413,7 +413,7 @@ function materializeArgs(stepArgs: readonly Argument[], inputs: Args, outputs: R
     } else if ('source' in binding) {
       const root: Value | undefined = binding.source.producer === null ? inputs : outputs.get(binding.source.producer);
       val = readPathValue(root, binding.source.path);
-      if (binding.kind === 'transform') val = `${binding.prefix}${String(val)}${binding.suffix}`;
+      if (binding.kind === 'transform') val = `${binding.prefix}${typeof val === 'string' ? val : JSON.stringify(val)}${binding.suffix}`;
     } else {
       throw new Error('unsupported residual_llm binding');
     }
@@ -542,7 +542,7 @@ export async function traceLockMain(argv: readonly string[], deps: TraceLockCliD
         inputTreeDigest: parsed.values.tree ?? '',
         ...(isRecord(raw['inputs']) ? { inputs: raw['inputs'] as Args } : {}),
         ...(isRecord(raw['coverage']) ? { coverage: raw['coverage'] as Readonly<Record<number, BranchCoverage>> } : {}),
-        ...(isRecord(raw['allowedPaths']) ? { allowedPaths: raw['allowedPaths'] as Partial<AllowedPaths> } : {}),
+        ...(isRecord(raw['allowedPaths']) ? { allowedPaths: raw['allowedPaths'] } : {}),
       });
       if (!res.ok) {
         err(parsed.values.json ? `${JSON.stringify(res)}\n` : `siso-trace-lock: ${res.reason}: ${res.detail}\n`);
