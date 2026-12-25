@@ -8,8 +8,14 @@ import { isRecord, parseJson } from '../contract/contract.api.ts'
 import { formatReport, parseArgs as measureArgs, planChange, scored, tooWide, type CliIo, type Report } from './diff-mutants.ts'
 
 const STATUSES: ReadonlySet<unknown> = new Set(['killed', 'hung', 'crowded', 'bloated', 'timeout', 'infra', 'survived', 'no-coverage', 'no-operator'])
-const isShare = (r: unknown): r is Report => isRecord(r) && r['schema'] === 'siso.diff-mutants/1' && isRecord(r['shard']) && isRecord(r['plan'])
-  && Array.isArray(r['mutants']) && r['mutants'].every((m) => isRecord(m) && typeof m['id'] === 'string' && STATUSES.has(m['status']))
+const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+const isPosInt = (v: unknown): v is number => isNonNegInt(v) && v >= 1
+const isShardObj = (v: unknown): boolean => isRecord(v) && isPosInt(v['index']) && isPosInt(v['count']) && isNonNegInt(v['mutants'])
+const isPlanObj = (v: unknown): boolean => isRecord(v) && isNonNegInt(v['capped']) && isNonNegInt(v['missed']) && typeof v['seed'] === 'string'
+const isMutantObj = (m: unknown): boolean =>
+  isRecord(m) && typeof m['id'] === 'string' && typeof m['file'] === 'string' && isPosInt(m['place']) && STATUSES.has(m['status'])
+const isShare = (r: unknown): r is Report => isRecord(r) && r['schema'] === 'siso.diff-mutants/1'
+  && isShardObj(r['shard']) && isPlanObj(r['plan']) && Array.isArray(r['mutants']) && r['mutants'].every(isMutantObj)
 
 /** The whole change's report from every share's, or why they do not add up to one. */
 export function mergeShares(files: readonly string[], threshold: number): Parsed<Report> {

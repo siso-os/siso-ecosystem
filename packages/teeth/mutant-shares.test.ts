@@ -168,10 +168,10 @@ test('two shares score the change as one run does; a lost, doubled, foreign or u
   assert.equal(cli(['--merge', `${one},${two}`, '--threshold', '75']).code, 0)
   assert.match(cli(['--merge', `${one},${two}`]).out, /score: 75\.0% \(3 of 4 killed\) is below the 80% threshold/)
 
-  const edited = (from: string, change: (r: Record<string, unknown>) => void): string => {
+  const edited = (from: string, change: (r: Record<string, unknown>) => void, name = 'edited.json'): string => {
     const r: Record<string, unknown> = JSON.parse(readFileSync(from, 'utf8'))
     change(r)
-    const file = join(out, 'edited.json')
+    const file = join(out, name)
     writeFileSync(file, JSON.stringify(r))
     return file
   }
@@ -191,6 +191,17 @@ test('two shares score the change as one run does; a lost, doubled, foreign or u
   assert.deepEqual([short.code, short.err], [2, 'diff-mutants: 2 of 4 mutants measured, in 2 results\n'], 'a share that dropped its mutants')
   const whole2 = cli(['--merge', edited(two, (r) => { r['shard'] = null })])
   assert.match(whole2.err, /not the --json report of a --shard run/)
+  // False-green hardening: negative plan.capped, missing plan.missed/seed, or stripped mutant file/place must be refused (exit 2).
+  // Without this check, 3/4 killed (75% < 80%) with plan.capped = -1 falsely passed as 100% (exit 0).
+  const neg1 = edited(one, (r) => { (r['plan'] as Record<string, unknown>)['capped'] = -1 }, 'neg1.json')
+  const neg2 = edited(two, (r) => { (r['plan'] as Record<string, unknown>)['capped'] = -1 }, 'neg2.json')
+  const negCap = cli(['--merge', `${neg1},${neg2}`])
+  assert.equal(negCap.code, 2, `negative plan.capped must never inflate atLeast into a false green (got exit ${negCap.code}: ${negCap.out})`)
+  assert.match(negCap.err, /not the --json report of a --shard run/)
+  const missingMissed = cli(['--merge', edited(one, (r) => { delete (r['plan'] as Record<string, unknown>)['missed'] }, 'nomiss.json')])
+  assert.equal(missingMissed.code, 2, 'missing plan.missed must be refused')
+  const strippedMutant = cli(['--merge', edited(one, (r) => { delete ((r['mutants'] as Record<string, unknown>[])[0] ?? {})['place'] }, 'noplace.json')])
+  assert.equal(strippedMutant.code, 2, 'mutant missing stratification place must be refused')
   assert.equal(cli(['--merge', one, '--threshold', 'high']).code, 2)
   assert.throws(() => parseArgs([...args, '--shard', '3/2']), /--shard takes i\/n/)
   assert.deepEqual(parseArgs([...args, '--shard', '2/3']).shard, { index: 2, count: 3 })

@@ -12,10 +12,10 @@ const SHA = 'a'.repeat(40), STOOD = { sha: SHA, number: 7, head: 'b'.repeat(40),
 
 /** The report of one share: a line of a.ts for each status. */
 function share(dir: string, name: string, statuses: readonly string[], from = 1): string {
-  const mutants = statuses.map((status, i) => ({ id: `m${i}`, kind: 'line', file: 'a.ts', line: from + i, original: `x${i}`, mutated: `y${i} @cam`,
-    status, killedBy: null, ms: 1 }))
+  const mutants = statuses.map((status, i) => ({ id: `m${i}`, kind: 'line', file: 'a.ts', line: from + i, place: i + 1, original: `x${i}`,
+    mutated: `y${i} @cam`, status, killedBy: null, ms: 1 }))
   const plan = { suppressed: {}, changedTsLines: mutants.length, testLines: 0, otherLines: 0, noOperator: 0, deleted: 0, capped: 0, missed: 0,
-    unsafe: [], stale: 0 }
+    seed: '', unsafe: [], stale: 0 }
   put(dir, { [name]: JSON.stringify({ schema: 'siso.diff-mutants/1', mode: 'base', base: 'x', head: 'y', threshold: 80, ok: true, score: 100,
     shard: { index: 1, count: 1, mutants: mutants.length }, plan, counts: {}, baseline: { tests: [], ms: 1 }, mutants }) })
   return join(dir, name)
