@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.egress_relay.crate.given use walk-given
+from RattleGenerated.Prelude use length, ◌<◌, ⊤
+
+abbrev pub walk {𝓁} : walk-given {𝓁, _}
+walk = record {
+  loop-i = λ now. ⊤;
+  loop-n = λ now. now.i < length now.seen;
+}

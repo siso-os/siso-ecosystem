@@ -1,0 +1,31 @@
+{
+  "schema": "siso.ecosystem-role/1",
+  "repo": "siso-ui-bank",
+  "role": "pack",
+  "domain": "ui",
+  "what": "Design DNA physics compiler, Bedrock EDG v2 + ScreenSpec compiler, six zero-dependency business organs, App Genome verifier, agent MCP server, anti-rewrite gate and real-Chrome crucible, consumed through package doors.",
+  "mayImport": [
+    "core"
+  ],
+  "doors": {
+    "contract": "packages/contract/index.ts",
+    "dna": "packages/dna/index.ts",
+    "organs": "packages/organs/index.ts",
+    "compiler": "packages/compiler/index.ts",
+    "shared": "packages/shared/index.ts",
+    "genome": "packages/genome/index.ts",
+    "mcp": "packages/mcp/index.ts",
+    "gate": "packages/gate/index.ts",
+    "crucible": "packages/crucible/index.ts"
+  },
+  "laws": [
+    "no-submodules",
+    "repo-size",
+    "blob-size",
+    "boot-bytes",
+    "tz-utc"
+  ],
+  "runtimeDependencies": 0,
+  "node": ">=22.18",
+  "reviewBy": "2027-03-10"
+}

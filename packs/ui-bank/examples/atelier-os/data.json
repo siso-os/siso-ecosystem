@@ -1,0 +1,15 @@
+{
+  "patron": [
+    { "id": "p-01", "name": "Ines Duarte", "email": "ines@example.com", "city": "Lisbon", "tier": "collector", "since": "2019-04-12", "lifetime_spend": 4820000 },
+    { "id": "p-02", "name": "Theo Marchetti", "email": "theo@example.com", "city": "Milan", "tier": "trade", "since": "2021-11-02", "lifetime_spend": 12650000 },
+    { "id": "p-03", "name": "Ada Nwosu", "email": "ada@example.com", "city": "London", "tier": "studio", "since": "2024-02-29", "lifetime_spend": 189000 },
+    { "id": "p-04", "name": "Lena Vogel", "city": "Vienna", "tier": "studio", "since": "2026-06-30", "lifetime_spend": 0 }
+  ],
+  "commission": [
+    { "id": "c-201", "title": "Signet with family crest", "patron": "p-01", "piece": "ring", "stage": "setting", "quote": 285000, "deposit": 95000, "due_on": "2026-12-20", "rush": false },
+    { "id": "c-202", "title": "Riviera necklace", "patron": "p-02", "piece": "necklace", "stage": "casting", "quote": 1480000, "deposit": 500000, "due_on": "2027-02-14", "rush": false },
+    { "id": "c-203", "title": "Pearl drop earrings", "patron": "p-01", "piece": "earrings", "stage": "polishing", "quote": 96000, "deposit": 48000, "due_on": "2026-12-12", "rush": true },
+    { "id": "c-204", "title": "Stacking bands (set of 3)", "patron": "p-03", "piece": "ring", "stage": "sketch", "quote": 72000, "deposit": 0, "due_on": "2027-01-30", "rush": false },
+    { "id": "c-205", "title": "Heirloom reset", "patron": "p-02", "piece": "bespoke", "stage": "delivered", "quote": 640000, "deposit": 640000, "due_on": "2026-10-01", "rush": false }
+  ]
+}

@@ -40,6 +40,7 @@ cp src/main.rt "target/prove/in/$crate/src/main.rt"; echo "every clause says som
 if [ -n "${KEEP:-}" ]; then install -m 755 "target/prove/bin/$crate" "$core/$1-linux-x64"; fi
 cmp "target/prove/bin/$crate" "$core/$1-linux-x64" || { echo "the kept program is not this source's: KEEP=1 $0 $1 $crate"; exit 1; }
 if [ -e "$core/$1.wasm" ]; then bash "$home/wasm-core.sh" "$1" || exit 1; fi   # the same source for every machine
+if [ -d "$core/rust" ]; then CORES="$home" bash "$here/rust-core.sh" "$1" || exit 1; fi   # and as a library for a Rust program
 if [ -e "$core/tables.txt" ]; then CORES="$home" bash "$here/lut-core.sh" "$1" || exit 1; fi   # every answer, as tables
 PROGRAM="$core/$1-linux-x64" $TEST || exit 1
 program() { find "$1/target" -type f -perm -u+x -name "$crate" ! -path "$1/target/prove/*" | head -1; }   # the one built without a proof

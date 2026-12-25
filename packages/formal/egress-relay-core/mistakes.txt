@@ -1,0 +1,24 @@
+aStatusPageIsToldThatItFlowsBeforeTheRemoteTookAByte~s.verdict == 1 && s.delivered && now < s.at + stall~s.verdict == 1 && now < s.at + stall
+itFlowsAndNobodyIsTold~s.verdict == 1 && s.delivered && now < s.at + stall~s.verdict == 1 && s.delivered && now < s.at
+aWordThatNoShellKnows~return Did { word: 4, ..none };~return Did { word: 9, ..none };
+bytesFromThisMachineClearTheRefusals~s: Relay { waits: s.waits + e.n, since:~s: Relay { refused: 0, waits: s.waits + e.n, since:
+bytesFromThisMachineEndTheHold~s: Relay { waits: s.waits + e.n, since:~s: Relay { held: false, waits: s.waits + e.n, since:
+theKeyThatWasRefusedOnceMoreEndsTheHold~if e.n <= s.key {~if e.n < s.key {
+aDialClearsTheRefusals~dialed: s.key, waits: 0, since: e.now~dialed: s.key, refused: 0, waits: 0, since: e.now
+anAcceptedSocketFlowsAtOnce~Relay { verdict: 1, since: e.now, ..s }~Relay { verdict: 1, since: e.now, delivered: true, ..s }
+onlyTheNewBytesCountAgainstTheLimit~if s.waits + e.n > c.most {~if e.n > c.most {
+tooManyBytesAndTheSocketIsLeftAsItIs~word: 5, epoch: s.epoch, s: dropped~word: 4, epoch: s.epoch, s: dropped
+aDialThatNobodyAnswersWaitsForEver~(s.verdict == 0 || s.waits > 0)~s.waits > 0
+bytesOfTheOldSocketWaitForTheNewOne~Relay { verdict: 3, waits: 0, delivered: false, ..s }~Relay { verdict: 3, delivered: false, ..s }
+anOlderSocketSpeaksForTheNewOne~if s.verdict >= 2 || e.of != s.epoch {~if s.verdict >= 2 || e.of > s.epoch {
+aLateSocketAndTheNewOneIsEnded~Did { word: 8, epoch: e.of, s: s }~Did { word: 8, epoch: s.epoch, s: s }
+aSecondSocketBesideOneThatIsBeingDialed~        if s.verdict < 2 {\n            return none;~        if s.verdict == 1 {\n            return none;
+aNewKeyIsANewEpoch~Relay { key: e.n, refused: 0, held: false, ..s }~Relay { key: e.n, epoch: s.epoch + 1, refused: 0, held: false, ..s }
+bytesAreWrittenBeforeTheRemoteAccepted~if s.verdict != 1 || e.n == 0 {~if s.verdict == 3 || e.n == 0 {
+aBusySourcePutsTheStallOff~since: if s.waits == 0 { e.now } else { s.since }~since: e.now
+aRefusalIsNotCounted~if s.dialed == s.key { s.refused + 1 } else { s.refused }~s.refused
+heldOneRefusalTooLate~held: refused >= c.refusals~held: refused > c.refusals
+aRelayOnHoldDials~if s.held {\n            return Did { word: 1~if s.held && s.verdict < 2 {\n            return Did { word: 1
+aNumberLargerThanItsSevenBytes~281474976710656 * q[at + 6]~562949953421312 * q[at + 6]
+theSmallRelayStartsAtAnotherEpoch~epoch: 5, since: 16~epoch: 6, since: 16
+tenBytesWhereNineWereAsked~if what == 5 { 9 }~if what == 5 { 10 }

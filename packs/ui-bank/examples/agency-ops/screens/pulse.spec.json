@@ -1,0 +1,15 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "pulse",
+  "title": "Studio pulse",
+  "organ": "kpi-telemetry-strip",
+  "entity": "week_stat",
+  "capability": "week_stat:list",
+  "bind": { "date": "week" },
+  "metrics": [
+    { "field": "revenue", "label": "Weekly revenue", "floor": 4000000, "better": "higher", "alertBp": 2500 },
+    { "field": "utilisation_bp", "label": "Utilisation", "floor": 7000, "better": "higher", "alertBp": 1500 },
+    { "field": "active_projects", "label": "Active projects", "better": "higher" },
+    { "field": "response_minutes", "label": "First response", "floor": 60, "better": "lower", "alertBp": 5000 }
+  ]
+}

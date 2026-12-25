@@ -1,0 +1,16 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "engagements",
+  "title": "Engagements",
+  "organ": "record-table",
+  "entity": "engagement",
+  "capability": "engagement:list",
+  "columns": ["name", "client", "lead", "stage", "retainer", "hours_budget", "starts_on", "billable"],
+  "editable": ["stage", "retainer", "hours_budget"],
+  "actions": [
+    { "id": "save", "label": "Save edits", "kind": "write", "capability": "engagement:update", "idempotent": true, "reversibility": "reversible" }
+  ],
+  "escapeSlots": [
+    { "id": "pipeline-note", "region": "aside", "component": "PipelineNote", "note": "Account-lead commentary goes here (custom component)" }
+  ]
+}

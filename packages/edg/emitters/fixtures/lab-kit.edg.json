@@ -1,0 +1,45 @@
+{
+  "edg": 2, "name": "lab-kit", "schema": "lab", "tenant": "lab_id",
+  "idempotency": true, "audit": true, "cursorPagination": false, "pageSize": 20,
+  "tiers": { "lead": "privileged", "helper": "", "visitor": "anonymous" },
+  "entities": {
+    "bench": {
+      "path": "/benches", "table": "benches", "primaryKey": "bench_id",
+      "fields": {
+        "bench_id": "uuid public generated",
+        "label":    "text public required min=2 max=40 unique",
+        "open":     "bool public default=false",
+        "pin":      "text secret nullable"
+      },
+      "scopes": { "lab": "", "open": "open = true" },
+      "rules": [
+        "allow lead get * @lab",
+        "allow helper list,get bench_id,label @lab",
+        "allow visitor list bench_id,label @open"
+      ]
+    },
+    "sample": {
+      "path": "/samples", "table": "samples", "primaryKey": "id",
+      "fields": {
+        "id":       "uuid public generated",
+        "bench":    "uuid internal nullable ref=bench",
+        "taken_by": "text internal required",
+        "crew":     "uuid internal nullable",
+        "state":    "enum internal required values=stored|used|lost final=stored",
+        "weight":   "float internal nullable",
+        "vials":    "int internal nullable min=1 max=9",
+        "spare":    "int internal nullable max=-3",
+        "seen_at":  "timestamptz internal nullable",
+        "kept":     "bool internal default=true",
+        "size":     "enum internal nullable values=s|m"
+      },
+      "scopes": { "lab": "", "mine": "taken_by = claim:subject_id", "ours": "crew = claim:team_id" },
+      "rules": [
+        "allow lead * * @lab",
+        "allow helper create state,vials,weight @mine",
+        "allow helper update state,weight @ours",
+        "allow helper get id,state,weight @mine"
+      ]
+    }
+  }
+}
