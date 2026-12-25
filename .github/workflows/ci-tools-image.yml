@@ -1,0 +1,106 @@
+# Builds and publishes the immutable Bedrock CI tools (from .github/ci-tools.sh) as a free public multi-arch OCI image
+# on ghcr.io/siso-os/ci-tools (0 B Actions cache, unlimited public pull bandwidth for every SISO runner and client box).
+name: ci-tools-image
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/ci-tools.sh'
+      - 'packages/formal/every-input.ts'
+      - '.github/workflows/ci-tools-image.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-tools-image-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TZ: UTC
+jobs:
+  build:
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
+      matrix:
+        include:
+          - { on: ubuntu-24.04, arch: amd64 }
+          - { on: ubuntu-24.04-arm, arch: arm64 }
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Install pinned baseline tools
+        run: bash .github/ci-tools.sh baseline
+      - name: Install pinned integration tools and formal prover
+        run: bash .github/ci-tools.sh integration
+      - name: Pack verified tools archive
+        run: |
+          set -eu
+          id=$(bash .github/ci-tools.sh id)
+          mkdir -p "$RUNNER_TEMP/out"
+          printf '%s\n' "$id" > "$RUNNER_TEMP/out/tools-id.txt"
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/out/ci-tools.tar" -C "$HOME/.cache/siso-ci-tools" .
+          ls -lh "$RUNNER_TEMP/out/ci-tools.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-tools-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-tools-amd64
+          path: ctx/amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-tools-arm64
+          path: ctx/arm64
+      - id: meta
+        name: Prepare OCI scratch context
+        run: |
+          set -eu
+          id=$(cat ctx/amd64/tools-id.txt)
+          id_arm=$(cat ctx/arm64/tools-id.txt)
+          test "$id" = "$id_arm"
+          printf 'id=%s\n' "$id" >> "$GITHUB_OUTPUT"
+          cat <<'EOF' > ctx/Dockerfile
+          FROM scratch
+          ARG TARGETARCH
+          LABEL org.opencontainers.image.source="https://github.com/siso-os/siso-ecosystem"
+          LABEL org.opencontainers.image.licenses="MIT"
+          COPY ${TARGETARCH}/ci-tools.tar /siso-ci-tools.tar
+          COPY ${TARGETARCH}/tools-id.txt /tools-id.txt
+          EOF
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ctx
+          file: ctx/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/siso-os/ci-tools:${{ steps.meta.outputs.id }}
+            ghcr.io/siso-os/ci-tools:latest
