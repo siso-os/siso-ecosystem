@@ -43,7 +43,7 @@ export async function residentsOf(command: string): Promise<number[]> {
   return (await run('pgrep', ['-f', command], '/')).out.split('\n').map(Number).filter((pid) => pid > 1);
 }
 /** Kills one process. 0 is this whole group and -1 is everything, so neither they nor a pid that is missing get through. */
-export function end(pid: number | undefined, kill: (pid: number, signal: 'SIGKILL') => unknown = process.kill): void {
+export function end(pid: number | undefined, kill = (one: number, signal: 'SIGKILL'): void => { process.kill(one, signal); }): void {
   if (pid === undefined || !Number.isInteger(pid) || pid <= 1 || pid === process.pid) throw new Error(`refused to kill ${String(pid)}`);
   kill(pid, 'SIGKILL');
 }

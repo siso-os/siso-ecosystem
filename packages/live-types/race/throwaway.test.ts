@@ -34,7 +34,8 @@ test('clear: every other folder is refused before anything is touched', (t) => {
   no(TEMP, /not directly inside the temp folder/);
   no(dirname(TEMP), /not directly inside the temp folder/);
   no(homedir(), /leads elsewhere|not directly inside the temp folder/);
-  no(process.cwd(), /not directly inside the temp folder/);
+  // The mutation tool works in a folder of its own, directly inside the temp folder.
+  no(process.cwd(), /not directly inside the temp folder|no name of ours/);
   no('', /no whole path/);
   no('.', /no whole path/);
   no(basename(mine), /no whole path/);
