@@ -139,3 +139,58 @@ test "a rule file with a key this reader does not know is refused" {
         assert (try { let _ = new_rules("$good\nsurprise = 1\n", .None)?; false } catch { Bad { .. } => true })
     }
 }
+
+test "the reach of a pattern, and none where a match need not hold the keyword" {
+    assert reach_of("\\b(sk-[a-z]{3})(?:;|$)", ["sk-"]) == .Some(Reach { back: 3, wide: 7 })
+    assert reach_of("(?i)[\\w.-]{0,50}?(?:[Aa]cme|initech)=.", ["acme", "initech"]) == .Some(Reach { back: 57, wide: 62 })
+    assert reach_of("xox[pe](?:-[0-9]{2}){3}", ["xoxp-", "xoxe-"]) == .Some(Reach { back: 5, wide: 13 })
+    assert (reach_of("ops_[a-z]{250,}", ["ops_"]) ?? Reach { back: 0, wide: 0 }).back == 4
+    assert reach_of("pat[a-z]{14}", ["airtable"]) == .None
+    assert reach_of("(?:acme|b)[0-9]", ["acme"]) == .None
+    assert reach_of("(?:acme)?[0-9]", ["acme"]) == .None
+    assert reach_of("hooks.example.com", ["hooks.example.com"]) == .None
+    assert reach_of("[a-z]{9}", []) == .None
+}
+
+/// Rules of every shape: a bounded one, one with a sign, one whose keyword stands elsewhere, one without an end, one with a
+/// keyword that runs into a repeat.
+fn five_rules() -> str {
+    let named = "${NAMED}acme|initech${GIVEN}[\\s'\"=]{0,5}([a-f0-9]{4})(?:[\\s;]|$)"
+    let out = ""
+    let n = 0
+    for (p, w) in [
+        ("\\b(sk-[a-z0-9]{3,6})(?:[\\s;]|$)", "\"sk-\""), (named, "\"acme\", \"initech\""), ("pat[0-9]{4}", "\"acme\""),
+        ("tok_[a-z0-9]+", "\"tok_\""), ("(?:ab|cd)x[pe](?:-[0-9]{2}){2}[a-z]{0,9}", "\"abxp-\", \"abxe-\", \"cdxp-\", \"cdxe-\""),
+    ] {
+        out = "${out}[[rules]]\nid = \"r$n\"\nregex = '''$p'''\nkeywords = [$w]\n"
+        n += 1
+    }
+    out
+}
+
+test "a pattern run around its keywords finds what it finds in the whole text" {
+    provide { std.tasks.PoolTasks } {
+        let k = new_rules(five_rules(), .None)?
+        let slow = new_rules(five_rules(), .None)?
+        for i in 0..slow.rules.len() {
+            assert k.rules[i].near is .Some(_) || i == 2
+            slow.rules[i].near = .None
+            slow.rules[i].signs = 0
+        }
+        assert k.rules[1].signs > 0
+        let bits = ["sk-", "acme", "initech", " = ", "'", "pat1234", "tok_", "abxp-12-34", "cdxe-", "\n", ";", "a1b2", "c3", " ", "kl", ":", "\u{17f}", "-56", "abcdefgh"]
+        let d = Dice { s: 23 }
+        let met: Vec<u64> = Vec.filled(5, 0)
+        for n in 0..3000u64 {
+            let t: Vec<u8> = []
+            for _ in 0..d.roll(60) + 2 { t.push_str(bits[if n % 4 == 0 { d.roll(bits.len()) } else { d.roll(16) }]) }
+            let a = leaks_in(k, "a.txt", t)
+            let b = leaks_in(slow, "a.txt", t)
+            a.sort()
+            b.sort()
+            assert a == b
+            for (r, _) in a { met[r.to_u64()] += 1 }
+        }
+        for m in met { assert m > 5 }
+    }
+}

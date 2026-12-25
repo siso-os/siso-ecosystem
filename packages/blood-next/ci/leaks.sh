@@ -32,7 +32,6 @@ for t in "$CONFIG ." "- $WORK/src"; do
   perf record -q -e cpu-clock -F 1999 -o "$WORK/perf.data" leaks scan "$RULES" $t --time > /dev/null || true
   perf report -i "$WORK/perf.data" --stdio --no-children -s symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | head -45 | tee -a "$OUT/numbers.txt"
 done
-exit 0
 # theirs <config> <tree> <out>; ours <binary> <rules> <config or -> <tree> <out>
 theirs() {
   gitleaks dir "$2" --config "$1" --no-banner --log-level error --exit-code 0 --report-format template --report-template "$WORK/lines.tmpl" --report-path "$3.raw"
@@ -86,11 +85,11 @@ ours leaks "$RULES" - "$WORK/named" "$WORK/named.ours"
 say "app.browser.ts: gitleaks finds $(grep -c 'app.browser.ts' "$WORK/named.gitleaks" || true), ours $(grep -c 'app.browser.ts' "$WORK/named.ours" || true)"
 grep -q 'app.browser.ts' "$WORK/named.ours" || die "app.browser.ts was not read"
 
-# The comparison has to see a scanner that loses a vector's tail, half the keyword groups, or the base64 pass.
+# The comparison has to see a scanner that loses a vector's tail, half the keyword groups, the base64 pass, or a match's end.
 same_as_gitleaks() {
   ours "$1" "$RULES" - "$WORK/torture-1" "$WORK/$1.ours" && cmp -s "$WORK/torture-1.gitleaks" "$WORK/$1.ours"
 }
-for bug in short-tail half-the-groups no-base64; do
+for bug in short-tail half-the-groups no-base64 narrow-window; do
   planted "$HERE/leaks-simd" "$bug"
   built "$WORK/$bug" leaks.main "leaks-$bug"
   red "$bug" same_as_gitleaks "leaks-$bug"

@@ -93,19 +93,38 @@ fn beaten(k: RuleSet, hits: Vec<Hit>, i: u64) -> bool {
 fn holds(d: [u8], w: [u8]) -> bool { w.len == 0 || w.len <= d.len && std.bytes.find(d, 0, d.len, w) < d.len }
 
 fn pass(k: RuleSet, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, mut hits: Vec<Hit>) {
-    let on: Vec<bool> = Vec.filled(k.rules.len(), false)
     let found: Vec<(u32, u64)> = []
     words_in(k.words, cur, mut found)
-    let ends: Vec<u64> = []
+    // rule and keyword end, once for every keyword its pattern has a chance behind
+    let woken: Vec<(u32, u64)> = []
     for (w, end) in found {
-        for r in k.words.wakes[w.to_u64()] {
-            let guard = k.rules[r.to_u64()].guard
-            if guard == Guard.Generic { if may(cur, end) != 0 { ends.push(end); on[r.to_u64()] = true } }
-            else if !on[r.to_u64()] && followed(guard, cur, end) { on[r.to_u64()] = true }
-        }
+        for r in k.words.wakes[w.to_u64()] { if chance(k.rules[r.to_u64()], cur, end) { woken.push((r, end)) } }
     }
-    ends.sort()
-    for i in 0..k.rules.len() { if on[i] || k.rules[i].always() { rule_in(k, i, path, src, cur, levels, ends, mut hits) } }
+    for i in 0..k.rules.len() { if k.rules[i].always() { rule_in(k, i, path, src, cur, levels, [], mut hits) } }
+    if woken.len() == 0 { return }
+    woken.sort()
+    // a pattern takes these two for s and k, and no keyword is found in them
+    let odd = holds(cur, "\u{17f}") || holds(cur, "\u{212a}")
+    let ends: Vec<u64> = []
+    for j in 0..woken.len() {
+        let (r, end) = woken[j]
+        ends.push(end)
+        if j + 1 < woken.len() && woken[j + 1].0 == r { continue }
+        if !k.rules[r.to_u64()].always() {
+            if odd { ends = [] }
+            rule_in(k, r.to_u64(), path, src, cur, levels, ends, mut hits)
+        }
+        ends = []
+    }
+}
+
+/// Could the rule's pattern match around a keyword that ends at `end`? Cheap, and never no wrongly.
+fn chance(r: Rule, d: [u8], end: u64) -> bool {
+    match r.guard {
+        .Generic => may(d, end) != 0,
+        .Free => r.signs == 0 || given(d, end, r.signs),
+        _ => followed(r.guard, d, end),
+    }
 }
 
 /// The run three patterns ask for right behind their keyword, which ends at `from`.
@@ -159,6 +178,7 @@ pub fn path_ok(k: RuleSet, path: str) -> bool {
 /// An allowlist of the whole run that `targetRules` keeps for some rules.
 fn aimed(a: Allow, id: str) -> bool { for x in a.only { if x == id { return true } }; false }
 
+/// One rule over one text. `ends` are the ends of its keywords in order; without any, its pattern reads the whole text.
 fn rule_in(k: RuleSet, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, ends: Vec<u64>, mut hits: Vec<Hit>) {
     let r = k.rules[i]
     for a in r.allow { if path_alone(k, a, path) { return } }
@@ -169,25 +189,53 @@ fn rule_in(k: RuleSet, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<
     }
     let .Some(body) = r.body else { return }
     let m = k.rx[body.to_u64()]
-    let generic = r.guard == Guard.Generic
     let from: u64 = 0
-    let to = cur.len
     let n: u64 = 0
-    while from <= cur.len {
-        if generic {
+    if r.guard == Guard.Generic && ends.len() > 0 {
+        while from <= cur.len {
             while n < ends.len() && ends[n] <= from { n += 1 }
             if n == ends.len() { return }
             // its longest way in before the word is 50 and the longest word 10
             if ends[n] > from + 61 { from = ends[n] - 61 }
-            to = may(cur, ends[n])
+            if m.find_bytes_at(cur[0..may(cur, ends[n])], from) is .Some(s) {
+                one_match(k, i, path, m, src, cur, levels, s.lo, s.hi, mut hits)
+                from = if s.hi > s.lo { s.hi } else { s.hi + 1 }
+            } else { n += 1 }
         }
-        if m.find_bytes_at(cur[0..to], from) is .Some(s) {
+        return
+    }
+    let near = r.near ?? Reach { back: 0, wide: 0 }
+    if near.wide == 0 || ends.len() == 0 {
+        while from <= cur.len {
+            let .Some(s) = m.find_bytes_at(cur, from) else { return }
             one_match(k, i, path, m, src, cur, levels, s.lo, s.hi, mut hits)
             from = if s.hi > s.lo { s.hi } else { s.hi + 1 }
-        } else {
-            if !generic { return }
-            n += 1
         }
+        return
+    }
+    // Only around the keywords. What is cut off behind `to` cannot change a match that starts at `last` or before it, for it
+    // ends with a byte to spare; a match that starts later is met again from its own keyword.
+    while true {
+        while n < ends.len() && ends[n] <= from { n += 1 }
+        if n == ends.len() { return }
+        if ends[n] > from + near.back { from = ends[n] - near.back }
+        let last = ends[n]
+        let far = n + 1
+        while far < ends.len() && ends[far] <= last + near.back + near.wide { last = ends[far]; far += 1 }
+        let to = std.num.min(last + near.wide + 5, cur.len)
+        while true {
+            if from > to { return }
+            let hit = m.find_bytes_at(cur[0..to], from)
+            if hit is .Some(s) {
+                if s.lo <= last || to == cur.len {
+                    one_match(k, i, path, m, src, cur, levels, s.lo, s.hi, mut hits)
+                    from = if s.hi > s.lo { s.hi } else { s.hi + 1 }
+                    if from <= last { continue }
+                }
+            }
+            break
+        }
+        from = std.num.max(from, last)
     }
 }
 

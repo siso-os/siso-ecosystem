@@ -24,6 +24,10 @@ pub struct Rule {
     body: Option<u32>
     file: Option<u32>
     guard: Guard
+    /// Where its matches can lie around a keyword, when its pattern says so.
+    near: Option<Reach>
+    /// How far behind the keyword a sign must stand, 0 when none must.
+    signs: u64
 }
 
 pub struct RuleSet { rules: Vec<Rule>, allow: Vec<Allow>, rx: Vec<regex.Matcher>, words: Words }
@@ -113,7 +117,8 @@ fn guard_of(pattern: str) -> Guard {
 
 fn add_rule(mut r: Reader, v: toml.Value) fails { Bad } {
     let .Table(entries) = v else { fail Bad { why: "a rule is not a table" } }
-    let one = Rule { id: "", entropy: 0.0, group: 0, keywords: [], allow: [], body: .None, file: .None, guard: Guard.Free }
+    let one = Rule { id: "", entropy: 0.0, group: 0, keywords: [], allow: [], body: .None, file: .None, guard: Guard.Free, near: .None, signs: 0 }
+    let pattern = ""
     for e in entries {
         match e.key {
             "description" | "tags" => {}
@@ -126,6 +131,7 @@ fn add_rule(mut r: Reader, v: toml.Value) fails { Bad } {
                 let p = text_of(e.value, e.key)?
                 one.guard = guard_of(p)
                 one.body = .Some(add_pattern(mut r, p))
+                pattern = p
             }
             "allowlist" | "allowlists" => { for a in move add_allows(mut r, e.value, true)? { one.allow.push(move a) } }
             _ => { fail Bad { why: "this reader does not know rules.${e.key}" } }
@@ -133,6 +139,10 @@ fn add_rule(mut r: Reader, v: toml.Value) fails { Bad } {
     }
     if one.id == "" { fail Bad { why: "a rule has no id" } }
     if one.body is .None && one.file is .None { fail Bad { why: "${one.id} has no pattern" } }
+    if one.body is .Some(_) {
+        one.near = reach_of(pattern, one.keywords)
+        one.signs = sign_within(pattern, one.keywords)
+    }
     r.rules.push(move one)
 }
 
