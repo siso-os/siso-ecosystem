@@ -236,7 +236,10 @@ const HEADERS = /\bJSON\.stringify\(\s*(?:(?:\w+\.)*headers\s*[,)]|\{[^{}]*?(?:\
 const LOCAL_ONLY = /127\.0\.0\.1|localhost|loopback/;
 const NEXT = /\.get\(\s*(['"])(?:next|back|return|return_?to|redirect|redirect_?(?:to|uri|url)|continue|callback_?url)\1\s*\)/gi;
 
-const SECRET_ENV = /(?:^|_)(?:API_KEY|AUTH_SECRET|JWT_SECRET|SESSION_SECRET|WEBHOOK_SECRET|SIGNING_SECRET|SIGNING_KEY|MASTER_KEY|ENCRYPTION_KEY|ADMIN_TOKEN|PRIVATE_KEY|DB_PASSWORD|CLIENT_SECRET)$/;
+const SECRET_ENV = new RegExp(
+  '(?:^|_)(?:API_KEY|AUTH_SECRET|JWT_SECRET|SESSION_SECRET|WEBHOOK_SECRET|SIGNING_SECRET|SIGNING_KEY|'
+  + 'MASTER_KEY|ENCRYPTION_KEY|ADMIN_TOKEN|PRIVATE_KEY|DB_PASSWORD|CLIENT_SECRET)$',
+);
 const ENV_FALLBACK = /\b(?:process\.)?env(?:\.([A-Z][A-Z0-9_]*)|\[['"]([A-Z][A-Z0-9_]*)['"]\])\s*(?:\?\?|\|\|)\s*(['"`])([^'"`\n$]*)\3/g;
 const CACHE_CONTROL = /(['"`])cache-control\1\s*[,:=]\s*(['"`])([^'"`\n]+)\2/gi;
 const SIG_NAME = /\b(?:expected|computed|actual|given|received|header|req|raw)?_?(?:sig(?:nature)?|hmac)\b/i;

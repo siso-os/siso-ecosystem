@@ -439,7 +439,8 @@ it('finds a weak signature check (JSON re-serialize or non-constant-time compare
     "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nif (expected !== signature) return 401;",
     "const mac = createHmac('sha256', secret).update(raw).digest('hex');\nreturn mac === req.headers['x-sig'];");
   each([],
-    "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nreturn expected.length === sig.length && timingSafeEqual(Buffer.from(expected), Buffer.from(sig));",
+    "const expected = createHmac('sha256', secret).update(raw).digest('hex');\n"
+      + 'return expected.length === sig.length && timingSafeEqual(Buffer.from(expected), Buffer.from(sig));',
     "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nif (!sig || sig === '') return 401;",
     "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nif (typeof sig === 'string' && sha256(file) !== digest) return 401;",
     'if (a === b) return 1;');
