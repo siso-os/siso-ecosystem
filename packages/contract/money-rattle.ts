@@ -4,47 +4,28 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { invariant } from './assert.ts';
+import { provedCore } from './bounded.ts';
 import { MAX_CENTS, must, parseCents } from './parse.ts';
-import { isRecord } from './strict-json.ts';
 import type { Cents } from './brand.ts';
 
-interface Core {
-  readonly memory: { readonly buffer: ArrayBuffer };
-  room(n: number): number;
-  ask(at: number, n: number): bigint;
-}
-interface Wasm {
-  readonly Module: new (bytes: Uint8Array) => unknown;
-  readonly Instance: new (module: unknown, imports: Readonly<Record<string, never>>) => { readonly exports: unknown };
-}
-const isWasm = (x: unknown): x is Wasm => typeof x === 'object' && x !== null && 'Module' in x && 'Instance' in x;
-const isCore = (x: unknown): x is Core =>
-  isRecord(x) && typeof x['room'] === 'function' && typeof x['ask'] === 'function' && isRecord(x['memory']);
+/** A core never gives back the room of an answer. So a server that asks for months takes a fresh one, once this many bytes went through it. */
+const MOST_BYTES = 4 * 1024 * 1024;
 
-/** A core never gives back the room of an answer. So a server that asks for months takes a fresh one, once it holds this much. */
-const MOST_BYTES = 16 * 1024 * 1024;
-
-/** The rule of a proved core that formal/wasm-core.sh compiled: a question in bytes, the answer in bytes. It is read at the first question. */
-export function provedCore(name: 'money' | 'policy-rls'): (question: Uint8Array) => Uint8Array {
-  let core: Core | undefined;
-  const load = (): Core => {
-    const wasm: unknown = Reflect.get(globalThis, 'WebAssembly');
-    if (!isWasm(wasm)) throw new Error(`${name}: this Node has no WebAssembly`);
-    const { exports } = new wasm.Instance(new wasm.Module(readFileSync(join(import.meta.dirname, `../formal/${name}-core/${name}.wasm`))), {});
-    if (!isCore(exports)) throw new Error(`${name}: ${name}.wasm is not a core`);
-    return exports;
-  };
+/** `provedCore` of bounded.ts, the one way to ask a core, for a caller that never stops asking. */
+export function lastingCore(name: 'money' | 'policy-rls'): (question: Uint8Array) => Uint8Array {
+  const fresh = (): ((question: Uint8Array) => Uint8Array) =>
+    provedCore(() => readFileSync(join(import.meta.dirname, `../formal/${name}-core/${name}.wasm`)));
+  let ask = fresh(), through = 0;
   return (question) => {
-    if (core === undefined || core.memory.buffer.byteLength > MOST_BYTES) core = load();
-    const at = core.room(question.length);
-    new Uint8Array(core.memory.buffer, at, question.length).set(question);
-    const said = core.ask(at, question.length);
-    return new Uint8Array(core.memory.buffer, Number(said >> 32n), Number(said & 0xffffffffn)).slice();
+    if (through > MOST_BYTES) [ask, through] = [fresh(), 0];
+    const said = ask(question);
+    through += question.length + said.length;
+    return said;
   };
 }
 
 /** The core's answer in bytes (main.rt says how they are laid out). */
-export const askMoneyCore = provedCore('money');
+export const askMoneyCore = lastingCore('money');
 
 /** One question for a split. The numbers are not looked at here: refusing is the core's work. */
 export function splitQuestion(total: number, weights: readonly number[]): Uint8Array {

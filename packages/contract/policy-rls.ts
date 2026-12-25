@@ -2,7 +2,7 @@
 // One policy, answered twice. The proved core (packages/formal/policy-rls-core, as policy-rls.wasm) decides here, and `rlsSql` writes Postgres row
 // policies out of the core's own answers: it asks for every combination there is, so the rule is not written a second time.
 import { invariant } from './assert.ts';
-import { provedCore } from './money-rattle.ts';
+import { lastingCore } from './money-rattle.ts';
 
 /** In the order of the core's numbers. */
 export const ROLES = ['reader', 'writer', 'approver', 'payer', 'admin'] as const;
@@ -30,7 +30,7 @@ export interface PolicyRow {
 }
 
 /** The core's answer in bytes (main.rt says how they are laid out). */
-export const askPolicyCore = provedCore('policy-rls');
+export const askPolicyCore = lastingCore('policy-rls');
 
 /** The core's number of each name. A name that is not there is 255, which the core refuses: never 0, which is a reader who reads. */
 const numbers = (names: readonly string[]): ReadonlyMap<string, number> => new Map(names.map((name, i) => [name, i]));
