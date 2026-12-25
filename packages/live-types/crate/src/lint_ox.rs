@@ -155,25 +155,58 @@ fn skip(text: &str, mut at: usize) -> usize {
     }
 }
 
-/// The word that begins the statement, looked for backwards from `at`: where
-/// it stands and where it ends. One inside a line is no beginning.
-fn begins(text: &str, at: usize) -> Option<(usize, usize)> {
-    let mut before = at;
+/// Can a statement begin at `at`? Only what ends another one, a comment or
+/// nothing stands before it in its line.
+fn is_free(text: &str, at: usize) -> bool {
+    let line = text[..at].trim_end_matches(|c: char| c.is_whitespace() && !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'));
+    let after = line.is_empty() || line.ends_with(['\n', '\r', ';', '}', '/', '\u{feff}', '\u{2028}', '\u{2029}']);
+    after && !line.ends_with("//")
+}
+
+/// What stands between `import` or `export` and `from`, without comments.
+/// `None` when no statement has that there: names, commas, a star and braces,
+/// and quotes only in the braces.
+fn clause(text: &str) -> Option<String> {
+    let (mut out, mut at, mut deep) = (String::new(), 0, false);
     loop {
-        let head = &text[..before];
-        let (i, e) = (head.rfind("import"), head.rfind("export"));
-        let from = i.max(e)?;
-        let line = head[..from].trim_end_matches([' ', '\t']);
-        let free = line.is_empty() || line.ends_with(['\n', '\r', ';', '}', '/', '\u{feff}', '\u{2028}', '\u{2029}']);
-        if free && !line.ends_with("//") && !text.as_bytes().get(from + 6).is_some_and(|b| is_word(*b)) {
-            return Some((from, from + 6));
+        let next = skip(text, at);
+        if next > at {
+            out.push(' ');
         }
-        before = from;
+        at = next;
+        let Some(c) = text[at..].chars().next() else { return Some(out.trim().to_string()) };
+        match c {
+            '{' if !deep => deep = true,
+            '}' if deep => deep = false,
+            '"' | '\'' if deep => {}
+            ',' | '*' | '\\' => {}
+            c if !c.is_ascii() || is_word(c as u8) => {}
+            _ => return None,
+        }
+        out.push(c);
+        at += c.len_utf8();
     }
 }
 
-/// Every place where `from` or `import` is followed by a text. One in a
-/// comment or a text counts too: that only makes more to judge.
+/// The statement that has its `from` at `at`: is it an export, and what it
+/// takes. Looked for backwards: a word in a comment on the way leaves the end
+/// of that comment behind, and no statement has that.
+fn begins(text: &str, at: usize) -> Option<(bool, String)> {
+    let mut before = at;
+    loop {
+        let head = &text[..before];
+        let start = head.rfind("import").max(head.rfind("export"))?;
+        if is_free(text, start) && !text.as_bytes().get(start + 6).is_some_and(|b| is_word(*b)) {
+            if let Some(clause) = clause(&text[start + 6..at]) {
+                return Some((text[start..].starts_with("export"), clause));
+            }
+        }
+        before = start;
+    }
+}
+
+/// Every statement that takes something from another file. A text that only
+/// looks like one counts too: that makes more to judge, never less.
 fn imports(file: &str, text: &str) -> Imports {
     let (mut edges, mut said) = (Vec::new(), Vec::new());
     let bytes = text.as_bytes();
@@ -188,27 +221,23 @@ fn imports(file: &str, text: &str) -> Imports {
             let Some(quote) = bytes.get(open).filter(|b| matches!(b, b'"' | b'\'')) else { continue };
             let Some(len) = text[open + 1..].find([char::from(*quote), '\n']) else { continue };
             let spec = &text[open + 1..open + 1 + len];
-            let start = if word == "from" { begins(text, at) } else { None };
-            let clause = start.map_or("", |(_, e)| text[e..at].trim());
-            let export = start.is_some_and(|(s, _)| text[s..].starts_with("export"));
+            let began = if word == "from" { begins(text, at) } else { is_free(text, at).then(|| (false, String::new())) };
+            let Some((export, clause)) = began else { continue };
             said.push(key(&[&[u8::from(export)], word.as_bytes(), clause.as_bytes(), spec.as_bytes()]).to_le_bytes());
-            let names = clause.strip_prefix("type").unwrap_or(clause).trim_start();
-            let named = names.starts_with('{') && names.ends_with('}') && !names.contains('*') && !names.contains("default");
-            let star = names.contains('*');
-            let on = export || words(clause).any(|w| shown.contains(w));
-            // One that no statement begins: all of it may be so.
-            let lost = word == "from" && start.is_none();
-            let is_path = spec.starts_with('.');
+            let names = clause.strip_prefix("type").unwrap_or(&clause).trim_start();
+            let named = names.starts_with('{') && names.ends_with('}') && !names.contains("default");
+            let on = export || words(&clause).any(|w| shown.contains(w));
             // An escape: it may lead anywhere.
-            let raw = if spec.contains('\\') { "\\".into() } else if is_path { under(parent(file), spec) } else { spec.to_string() };
-            let is_path = is_path && raw != "\\";
+            let escaped = spec.contains('\\');
+            let is_path = spec.starts_with('.') && !escaped;
+            let raw = if escaped { "\\".into() } else if is_path { under(parent(file), spec) } else { spec.to_string() };
             edges.push(Edge {
                 to: if is_path { bare(&raw) } else { raw.to_lowercase() },
                 raw,
                 is_path,
                 whole: word == "from" && !named,
-                gives: on || lost,
-                space: star && on && names.contains("as") || lost,
+                gives: on,
+                space: names.contains('*') && on && names.contains("as"),
             });
         }
     }
@@ -259,6 +288,11 @@ fn under(dir: &str, spec: &str) -> String {
 /// A comment that turns rules off, and names the one for rings or none.
 fn hides(text: &str) -> bool {
     text.match_indices("lint-disable").any(|(at, w)| {
+        // `eslint` or `oxlint`, and it is the first word of its comment.
+        let head = text[..at].trim_end_matches(char::is_alphabetic).trim_end();
+        if !head.ends_with(['/', '*']) {
+            return false;
+        }
         let rest = &text[at + w.len()..];
         let rest = rest.strip_prefix("-next-line").or(rest.strip_prefix("-line")).unwrap_or(rest);
         let line = rest.split(['\n', '\r']).next().unwrap_or_default();
@@ -275,6 +309,8 @@ fn hides(text: &str) -> bool {
 #[derive(Default)]
 struct Homes {
     homes: Vec<(String, Vec<String>)>,
+    /// A name that a tsconfig gives to a path.
+    given: Vec<(String, String)>,
     loose: Vec<String>,
 }
 
@@ -316,15 +352,19 @@ impl Homes {
                 of = text;
             } else if of == "extends" && text.starts_with('.') && !is_setting(last(&format!("{}.json", text.trim_end_matches(".json")))) {
                 return Err(format!("{file} extends {text}, which is not read here"));
+            } else if of == "baseUrl" && !matches!(*text, "." | "./") {
+                return Err(format!("{file} has a baseUrl that is not known here"));
             }
         }
         // Its names lead to lists of paths, so its first end is its own.
         let Some(paths) = json.split_once("\"paths\"").and_then(|(_, r)| r.split_once('}')) else { return Ok(()) };
         for (text, is_name) in texts(paths.0) {
-            // `@/*` to `./src/*`: the last part stays. Else it says nothing.
+            // `@/*` to `./src/*`: the last part stays. Else it may be any.
             if is_name {
                 of = text;
-            } else if !(of.ends_with('*') && text.ends_with('*') || last(&bare(of)) == last(&bare(text)) || text.contains("node_modules/")) {
+            } else if !of.contains('*') {
+                self.given.push((of.to_lowercase(), bare(&under(parent(file), text))));
+            } else if !(of.ends_with('*') && text.ends_with('*')) {
                 self.loose.push(of.split('*').next().unwrap_or_default().to_lowercase());
             }
         }
@@ -342,7 +382,7 @@ struct Index<'a> {
 }
 
 impl<'a> Index<'a> {
-    fn new(files: &'a FxHashMap<String, Seen>, homes: &Homes) -> Index<'a> {
+    fn new(files: &'a FxHashMap<String, Seen>, homes: &'a Homes) -> Index<'a> {
         let mut ix = Index::default();
         for (f, seen) in files {
             for e in &seen.edges {
@@ -355,6 +395,9 @@ impl<'a> Index<'a> {
                 } else if e.to.starts_with(['#', '\\']) || homes.loose.iter().any(|l| e.to.starts_with(l.as_str())) {
                     ix.any.push(one);
                 } else {
+                    for (_, path) in homes.given.iter().filter(|(name, _)| *name == e.to) {
+                        ix.paths.entry(path).or_default().push(one);
+                    }
                     ix.lasts.entry(last(&bare(&e.to)).to_string()).or_default().push(one);
                     ix.packages.entry(package(&e.to)).or_default().push(one);
                 }
@@ -620,11 +663,12 @@ impl Ox {
         } else {
             self.stale.iter().filter(|f| self.files.contains_key(*f)).cloned().collect()
         };
-        let said = self.run(&run)?;
+        let said = self.run(&run);
         self.judged += run.len();
         if !self.still() {
             return Ok(false);
         }
+        let said = said?;
         if self.all {
             self.found.clear();
         }
@@ -654,8 +698,10 @@ impl Ox {
     /// Reads the files that changed, and says what has to be judged again.
     /// True when none did.
     fn take_up(&mut self, code: Vec<String>) -> Result<bool, String> {
-        let there: FxHashSet<&String> = code.iter().collect();
-        let gone: Vec<String> = self.files.keys().filter(|f| !there.contains(f)).cloned().collect();
+        let gone: Vec<String> = {
+            let there: FxHashSet<&String> = code.iter().collect();
+            self.files.keys().filter(|f| !there.contains(f)).cloned().collect()
+        };
         for f in &gone {
             self.files.remove(f);
             self.found.remove(f);

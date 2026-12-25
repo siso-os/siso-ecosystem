@@ -241,6 +241,7 @@ const PLANTS: readonly (readonly string[])[] = [
   ['an installed package changes nothing', 'if !same(&self.outside) {', 'if false {'],
   ['names by an alias are not followed', 'ix.lasts.entry(',
     'if e.to.starts_with(\'~\') { continue }\n                    ix.lasts.entry('],
+  ['a name that a tsconfig gives is not followed', 'for (_, path) in homes.given.iter()', 'for (_, path) in homes.given.iter().take(0)'],
   ['a package of the tree is not followed', 'out.extend(names.iter()', 'out.extend(names.iter().take(0)'],
   ['an index is not found by its folder', 'if last(&at) == "index" {', 'if false {'],
   ['the ending has to be right', 'let name = name.split([\'.\', \'?\', \'#\']).next().unwrap_or_default();', ''],
