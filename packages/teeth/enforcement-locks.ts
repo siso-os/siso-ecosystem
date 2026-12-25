@@ -183,7 +183,8 @@ const PROMISE_PINS: Readonly<Record<string, string>> = {
 };
 const CORES = 'packages/formal';
 const promises = (repo: string, core: string): string => {
-  const said = (read(repo, `${CORES}/${core}/src/main.rt`) ?? '').split('\n').filter((l) => /^\s*(?:#!?\[|(?:pub )?(?:fn|ensures|requires)\b)/.test(l));
+  const said = (read(repo, `${CORES}/${core}/src/main.rt`) ?? '').split('\n')
+    .filter((l) => /^\s*(?:#!?\[|(?:pub )?(?:fn|ensures|requires)\b)/.test(l));
   return sha256([...said, read(repo, `${CORES}/${core}/specs/Lib.antt`) ?? ''].join('\n').replace(/\s+/g, ' ')).slice(0, 16);
 };
 function promiseFindings(repo: string): Finding[] {
@@ -226,9 +227,10 @@ function breakFitFindings(repo: string): Finding[] {
   if (!isRecord(list) || !Array.isArray(list['mutants'])) return [misfit('it cannot be read as { "mutants": [] }')];
   const idOf = (m: unknown): unknown => (isRecord(m) ? m['id'] : undefined), planted = new Set(list['mutants'].map(idOf));
   const names = readJsonOrNull(join(repo, 'mutants.killers.json'));
-  const left = (Array.isArray(names) ? names : []).map(idOf).filter((id) => !planted.has(id)).map((id) => finding('proof/killer-left-over', 'mutants.killers.json', 1,
+  const left = (Array.isArray(names) ? names : []).map(idOf).filter((id) => !planted.has(id));
+  const gone = left.map((id) => finding('proof/killer-left-over', 'mutants.killers.json', 1,
     `${String(id)} has a test that catches it, and mutants.json has no such mistake.`, 'take its row out, or put the mistake back.'));
-  return [...left, ...list['mutants'].flatMap((m: unknown) => {
+  return [...gone, ...list['mutants'].flatMap((m: unknown) => {
     const { id, file, search } = isRecord(m) ? m : {};
     if (typeof file !== 'string' || typeof search !== 'string' || search === '') return [misfit(`${String(id)} names no file and line`)];
     const times = (read(repo, file) ?? '').split(search).length - 1;
