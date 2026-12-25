@@ -112,6 +112,44 @@ test('private terms come from a deny file outside the repo: whole word, case and
   assert.equal(run(dir).status, 0, 'without the deny file the repo is clean')
 })
 
+test('regex deny terms (raw regex lines and /pattern/) match text and paths without leaking patterns, and invalid/empty regexes fail closed', (t) => {
+  const dir = folder(t, 'deny-regex', {
+    'docs/notes.md': 'Shipped for globex9 and beta-ops.\nClean line: globexian.\n',
+    'docs/folded.md': 'Mentions Oster   Dam explicitly.\n',
+    'paths/alpha-v2/readme.txt': 'clean body\n',
+  })
+  const tmp = makeTmp(t, 'oss-regex-deny')
+  const deny = join(tmp, 'private-terms.txt')
+  writeFileSync(deny, '# One regex per line\n\\bglobex[0-9]?\\b\n/(?:alpha|beta)[-_](?:ops|v2)/\nøst[eé]r\\s+đam\n')
+  const r = run(dir, '--deny-file', deny)
+  assert.equal(r.status, 1)
+  const hits = r.report.findings.filter((f) => f.rule === 'private-term').map((f) => `${f.where}:${f.line} ${f.hint}`).toSorted()
+  assert.deepEqual(hits, [
+    'docs/folded.md:1 term#3',
+    'docs/notes.md:1 term#1',
+    'docs/notes.md:1 term#2',
+    'paths/term#2/readme.txt (path):0 term#2',
+  ])
+  for (const leak of ['globex', 'beta-ops', 'alpha-v2', 'oster']) {
+    assert.ok(!r.out.toLowerCase().includes(leak), `report leaked ${leak}`)
+  }
+  const bad = join(tmp, 'bad.txt')
+  writeFileSync(bad, 'secret-[unclosed\n')
+  let err = ''
+  const badStatus = oss.main([dir, '--json', '--deny-file', bad], { out: () => {}, err: (s) => { err += s } })
+  assert.equal(badStatus, 2)
+  assert.match(err, /invalid regex deny term#1/)
+  assert.ok(!err.includes('secret-'), 'invalid regex error never echoes the pattern')
+  const empty = join(tmp, 'empty.txt')
+  writeFileSync(empty, '(?:secret)*\n')
+  err = ''
+  const emptyStatus = oss.main([dir, '--json', '--deny-file', empty], { out: () => {}, err: (s) => { err += s } })
+  assert.equal(emptyStatus, 2)
+  assert.match(empty, /empty\.txt/)
+  assert.match(err, /empty-matching regex deny term#1/)
+  assert.ok(!err.includes('secret'), 'empty regex error never echoes the pattern')
+})
+
 test('--accept never excuses a finding in the files themselves, and a line it did not need fails', (t) => {
   const dir = folder(t, 'accept-files', { 'docs/a.md': 'Built for the Globex rollout.\n' }), tmp = makeTmp(t, 'oss-accept-files')
   const deny = join(tmp, 'deny.txt'), acc = join(tmp, 'accept.txt')
