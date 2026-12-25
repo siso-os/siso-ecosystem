@@ -47,16 +47,28 @@ jobs:
           blood pkg fetch
           blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/new"
           "$RUNNER_TEMP/out/new" version
+          for v in blind noready; do
+            cp ready.blood "$RUNNER_TEMP/ready.kept"
+            if [ $v = blind ]; then by='true || seen == r.name'; else by='false \&\& seen == r.name'; fi
+            sed -i "s/^    seen == r.name$/    $by/" ready.blood
+            grep -n "|| seen == r.name\|&& seen == r.name" ready.blood
+            blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/$v"
+            cp "$RUNNER_TEMP/ready.kept" ready.blood
+          done
+      - name: Judge the one without its guard
+        run: ONEPASS_BIN="$RUNNER_TEMP/out/blind" node --test packages/engine/judge-live.test.ts 2>&1 | head -120
       - name: Judges
-        run: ONEPASS_BIN="$RUNNER_TEMP/out/new" node --test packages/engine/judge.test.ts packages/engine/judge-live.test.ts 2>&1 | tail -150
+        run: |
+          set -o pipefail
+          ONEPASS_BIN="$RUNNER_TEMP/out/new" node --test packages/engine/judge.test.ts packages/engine/judge-live.test.ts 2>&1 | tail -150
       - name: Race
         run: |
           set -eu
           O="$RUNNER_TEMP/out"
           git clone -q --single-branch --branch main https://github.com/siso-os/siso-ecosystem "$RUNNER_TEMP/tree"
-          node packages/engine/proof/race.mjs "$RUNNER_TEMP/tree" "$O/report.json" "pinned=$O/pinned" "new=$O/new" "nopage=$O/new+nopage"
+          node packages/engine/proof/race.mjs "$RUNNER_TEMP/tree" "$O/report.json" "pinned=$O/pinned" "new=$O/new" "noready=$O/noready"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: race-${{ matrix.machine }}
           path: ${{ runner.temp }}/out/report.json

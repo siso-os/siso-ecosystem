@@ -15,6 +15,7 @@ type Say = (line: string) => void;
 interface Said { readonly code: number | null; readonly out: string; readonly err: string }
 interface Server {
   readonly ask: (args: readonly string[], input?: string, more?: NodeJS.ProcessEnv) => Said; readonly stop: () => void; readonly kill: () => Promise<void>;
+  readonly signal: (s: NodeJS.Signals) => void;
 }
 
 /** A server in a folder of its own. The folder is short: the path of a socket may have about a hundred letters. */
@@ -26,18 +27,25 @@ async function serve(bin: string, dir: string): Promise<Server> {
     const r = spawnSync(bin, ['live', ...args], { env: { ...env, ...more }, input, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
-  return { ask, stop: () => { ask(['stop']); }, kill: async () => { child.kill('SIGKILL'); await gone; } };
+  return { ask, stop: () => { ask(['stop']); }, kill: async () => { child.kill('SIGKILL'); await gone; }, signal: (s) => { child.kill(s); } };
+}
+
+function git(cwd: string, ...args: string[]): void {
+  const who = ['-c', 'user.name=judge', '-c', 'user.email=judge@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
+  const r = spawnSync('git', [...who, ...args], { cwd, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+}
+
+/** This repo once more, at `to`. */
+function copy(to: string): void {
+  git(HERE, 'clone', '-q', resolve(HERE, '../..'), to);
+  git(to, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
 }
 
 /** The changes a memory could miss, in two copies of this repo. */
 async function judgeCheck(bin: string, say: Say): Promise<boolean> {
   const top = mkdtempSync('/tmp/sl-'), a = join(top, 'a'), b = join(top, 'b'), server = await serve(bin, join(top, 's'));
   let ok = true, last = '';
-  const git = (cwd: string, ...args: string[]): void => {
-    const who = ['-c', 'user.name=judge', '-c', 'user.email=judge@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
-    const r = spawnSync('git', [...who, ...args], { cwd, encoding: 'utf8' });
-    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
-  };
   /** `moves`: must the answer be another than the one before (null: either will do)? `alone`: is there no server to answer? */
   const same = (name: string, moves: boolean | null, more: readonly string[] = [], repo = a, alone = false, env: NodeJS.ProcessEnv = {}): void => {
     const kept = server.ask(['check', repo, SECRETS, '--time', ...more], '', env);
@@ -51,10 +59,8 @@ async function judgeCheck(bin: string, say: Say): Promise<boolean> {
     last = kept.out;
   };
   try {
-    for (const d of [a, b]) {
-      git(top, 'clone', '-q', resolve(HERE, '../..'), d);
-      git(d, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-    }
+    copy(a);
+    copy(b);
     const file = 'packages/contract/brand.ts', at = join(a, file), text = readFileSync(at, 'utf8');
     const plant = 'try { x(); } catch {}', blank = ' '.repeat(plant.length);
     last = 'nothing asked yet';
@@ -102,6 +108,63 @@ async function judgeCheck(bin: string, say: Say): Promise<boolean> {
     await server.kill();
     same('the server is dead', false, [], a, true);
   } finally {
+    server.stop();
+    rmSync(top, { recursive: true, force: true });
+  }
+  return ok;
+}
+
+/**
+ * An answer that was made before the question, and then the tree is another one. Before every change the old answer lies ready, so a
+ * server that gives it without looking is caught at the first change. The last ones are changes the server cannot have heard of.
+ */
+async function judgeReady(bin: string, say: Say): Promise<boolean> {
+  const top = mkdtempSync('/tmp/sl-'), a = join(top, 'a'), words = join(top, 'words.toml'), check = ['check', a, `--secrets=${words}`, '--time'];
+  const server = await serve(bin, join(top, 's'));
+  let ok = true;
+  const after = (name: string, change: () => void): void => {
+    // asking again and again is what makes it ready, as soon as the last save is old enough to be told from another
+    let old = server.ask(check);
+    for (let i = 0; i < 5000 && !/^(?:ok|compare) ready /.test(old.err); i++) old = server.ask(check);
+    const lay = /^(?:ok|compare) ready /.test(old.err);
+    change();
+    const kept = server.ask(check), zero = spawnSync(bin, ['check', `--secrets=${words}`], { cwd: a, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
+    const right = kept.code === zero.status && kept.out === zero.stdout && kept.code !== 2, moved = zero.stdout !== old.out;
+    const why = right ? (lay ? 'the plant did nothing, or no server answered' : 'no answer lay ready') : 'an answer from before the change';
+    const good = right && lay && moved && /^(?:ok|compare) /.test(kept.err);
+    say(good ? `ok    ready, then ${name}` : `WRONG ready, then ${name}: ${why}; exit ${String(kept.code)} and ${String(zero.status)}\n${kept.err.slice(0, 400)}`);
+    ok &&= good;
+  };
+  try {
+    copy(a);
+    const at = join(a, 'packages/contract/brand.ts'), text = readFileSync(at, 'utf8'), more = join(a, 'packages/contract/more.ts');
+    const plant = 'try { x(); } catch {}', blank = ' '.repeat(plant.length), rules = readFileSync(join(HERE, 'gitleaks.toml'), 'utf8');
+    writeFileSync(words, rules);
+    writeFileSync(at, `${blank}\n${text}`);
+    after('a save', () => { writeFileSync(at, `${plant}\n${text}`); });
+    after('the same size with the old time put back', () => {
+      const { atime, mtime } = statSync(at);
+      writeFileSync(at, `${blank}\n${text}`);
+      utimesSync(at, atime, mtime);
+    });
+    after('a new file', () => { writeFileSync(more, `${plant}\n`); });
+    after('a new name', () => { renameSync(more, join(a, 'packages/contract/moved.ts')); });
+    after('a file gone', () => { rmSync(join(a, 'packages/contract/moved.ts')); });
+    after('a rule outside the checkout, which nobody listens to', () => {
+      writeFileSync(words, `${rules}\n[[rules]]\nid = "judge-word"\ndescription = "a word"\nregex = '''(judge-planted-word)'''\nkeywords = ["judge-planted-word"]\n`);
+      writeFileSync(more, '// judge-planted-word\n');
+    });
+    after('more saves than the queue holds while the server stood still, and then one', () => {
+      server.signal('SIGSTOP');
+      for (let i = 0; i < 9000; i++) { const f = join(a, 'packages', `crowd-${i}`); writeFileSync(f, 'x'); rmSync(f); }
+      writeFileSync(at, `${plant}\n${text}`);
+      server.signal('SIGCONT');
+    });
+    const heard = server.ask(['status']).out, lost = Number(/(\d+) queues lost/.exec(heard)?.[1] ?? 0);
+    if (process.platform === 'linux' && lost === 0) { ok = false; say(`WRONG the queue was not lost: ${heard}`); }
+    say(`      ${heard.trim()}`);
+  } finally {
+    server.signal('SIGCONT');
     server.stop();
     rmSync(top, { recursive: true, force: true });
   }
@@ -184,6 +247,7 @@ if (build !== undefined) {
   // The module graph is judged with it, on every machine: a build whose graph was not held against a known tree cannot be pinned green.
   await import('./judge-graph.test.ts');
   test('no change to a checkout gets an answer from before it', () => judged((say) => judgeCheck(bin, say)));
+  test('an answer that lay ready is for the tree it was made from and no other', () => judged((say) => judgeReady(bin, say)));
   test('an answer kept for another tool is given only while it is true', () =>
     judged((say) => judgeRecall(bin, say, Number(process.env['JUDGE_ROUNDS'] ?? 300), Number(process.env['JUDGE_SEED'] ?? 1))));
 }

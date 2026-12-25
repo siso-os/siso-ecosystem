@@ -49,6 +49,7 @@ pub linear struct Memory {
     busy: Vec<str>, free: Vec<std.sync.Shared<std.sync.WaitFlag>>
     /// Files being checked right now: whoever needs the same one waits for it.
     flights: std.sync.SingleFlight<FactKey, u32, u32>
+    ready: Vec<Ready>
 }
 
 /// What a question cost, for the measurements.
@@ -57,11 +58,15 @@ pub struct Cost { pub walked: u64 = 0, pub read: u64 = 0, pub parsed: u64 = 0, p
 
 pub struct Request { pub root: str, pub secrets: str, pub dir: str, pub own: bool, pub day: str, pub extra: Vec<str>, pub home: str }
 
-pub struct Reply { pub code: u8, pub out: Vec<u8>, pub cost: Cost }
+/// `ready`: it was there before the question.
+pub struct Reply { pub code: u8, pub out: Vec<u8>, pub cost: Cost, pub ready: bool }
 
-pub fn new_memory() -> Memory { Memory { paths: [], path_ids: std.Map.new(), shas: [], sha_ids: std.Map.new(), facts: [], fact_ids: std.Map.new(), sets: Vec.new_linear<std.sync.Shared<Rules2>>(), set_used: std.Map.new(), next_set: 0, bases: [], checkouts: [], clock: 0, dropped: 0, busy: [], free: Vec.new_linear<std.sync.Shared<std.sync.WaitFlag>>(), flights: std.sync.SingleFlight.new<FactKey, u32, u32>() } }
+pub fn new_memory() -> Memory { Memory { paths: [], path_ids: std.Map.new(), shas: [], sha_ids: std.Map.new(), facts: [], fact_ids: std.Map.new(), sets: Vec.new_linear<std.sync.Shared<Rules2>>(), set_used: std.Map.new(), next_set: 0, bases: [], checkouts: [], clock: 0, dropped: 0, busy: [], free: Vec.new_linear<std.sync.Shared<std.sync.WaitFlag>>(), flights: std.sync.SingleFlight.new<FactKey, u32, u32>(), ready: [] } }
 
 fn opts_of(q: Request) -> str { let s = "${q.secrets}\n${q.own}\n${q.dir}"; for e in q.extra { s.push("\n"); s.push(e) }; s }
+
+/// A checkout and the words it was asked with.
+fn whose_of(q: Request) -> str { "${q.root}\n${opts_of(q)}" }
 
 fn path_id(mut m: Memory, p: str) -> u32 {
     if m.path_ids.lookup(p) is .Some(i) { return i }

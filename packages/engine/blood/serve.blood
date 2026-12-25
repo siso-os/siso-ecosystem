@@ -92,16 +92,14 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
     if verb == "status" {
         let (c, f, b) = m.with { mut x => (x.checkouts.len(), x.facts.len(), weight(x)) }
         let (n, z, k) = tally.with { mut t => (t.asked, t.differed, t.broken) }
-        let ears = desk.with { mut x => "listening to ${x.kept}: ${x.heard} saves heard, ${x.lost} queues lost, ${x.ready} times made ready, ${x.laid} pages laid down" }
+        let ears = desk.with { mut x => "listening to ${x.kept}: ${x.heard} saves heard, ${x.lost} queues lost, ${x.made} times worked ahead, ${x.laid} answers laid ready" }
         send_parts(fd, [bytes("ok"), bytes("$n questions, $k handed back, $z different; $c checkouts, $f facts, about ${b / 1000000} MB; $ears\n")])?
         return true
     }
     if verb == "differs" && p.len() > 3 {
         // somebody's answer from zero was another: nothing kept is believed any more
         tally.with { mut t => { t.differed += 1 } }
-        drop_pages(d)
         m.with { mut x => forget(mut x) }
-        desk.with { mut x => { x.forget = true } }
         forget_recall(a)
         g.with { mut x => { x = new_graphs() } }
         log_line(d, "DIFFERENT ${as_text(p[2])}: ${as_text(p[3])}")
@@ -134,7 +132,10 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
     for i in 9..p.len() { q.extra.push(as_text(p[i])) }
     let n = tally.with { mut t => { if !again { t.asked += 1 }; t.last = wall(); t.asked } }
     let r: Option<Reply> = try { .Some(ask(m, q, LIMIT)?) } catch { Bad { .. } | std.sys.IoError { .. } => .None }
-    if r is .Some(x) { send_parts(fd, [bytes(if !again && n % EVERY == 0 { "compare" } else { "ok" }), [x.code], x.out.clone(), bytes(show_cost(x.cost))])?; if q.day == today() { desk.with { mut y => tell_desk(mut y, q) } } }
+    if r is .Some(x) {
+        send_parts(fd, [bytes(if !again && n % EVERY == 0 { "compare" } else { "ok" }), [x.code], x.out.clone(), bytes("${if x.ready { "ready " } else { "" }}${show_cost(x.cost)}")])?
+        if q.day == today() { desk.with { mut y => tell_desk(mut y, q, x.ready) } }
+    }
     else { tally.with { mut t => { t.broken += 1 } }; send_parts(fd, [bytes("yourself")])? }
     true
 }
@@ -155,12 +156,11 @@ fn acceptor(listener: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Re
 fn end_server(d: str, why: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix } {
     log_line(d, "ends: $why")
     std.sys.Fs.remove(socket_path(d)) ?? {}
-    drop_pages(d)
     std.sys.Process.exit(0)
 }
 
 /// Ends the server when its own file changed or nobody asked for half an hour.
-fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>) needs { std.sys.Host, std.tasks.Tasks } {
     while true {
         nap(500)
         if stamp_at(own) != was { nap(2000); end_server(d, "its program changed") }
@@ -192,7 +192,6 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     defer drop_tally(std.sync.Mutex.into_inner(move tally))
     let desk = std.sync.Mutex.new(new_desk())
     defer drop_desk(std.sync.Mutex.into_inner(move desk))
-    drop_pages(d)
     log_line(d, "starts ${PROGRAM[0..16]}")
     std.sys.Stdio.eprintln("ready")
     let home = std.sys.Env.var("HOME") ?? ""
@@ -200,9 +199,8 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     scope {
         let hands = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, g, tally, desk, d, me, home) }) }
-        hands.push_linear(fork { watch_self(tally, d, own, was) })
-        // the system's calls for listening belong to one thread: this one
-        listen_on(m, desk, tally, d)
+        hands.push_linear(fork { listen_on(m, desk) })
+        watch_self(tally, d, own, was)
         hands.drain_with { move t => std.tasks.Task.join_ok(move t) }
     }
     0
@@ -250,23 +248,17 @@ fn question(q: Request, how: str) -> Option<(str, u8, Vec<u8>, str)> needs { std
     .Some((as_text(a[0]), a[1][0], a[2].clone(), as_text(a[3])))
 }
 
-/// The answer somebody else made: from the page when it is for this very tree, else from the server.
-fn kept_for(q: Request, how: str) -> Option<(str, u8, Vec<u8>, str)> needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } {
-    if from_page(q, how == "again") is .Some(p) { return .Some(p.clone()) }
-    question(q, how)
-}
-
-/// `check [folder]`: what One Pass prints for that folder, from the page or the server when there is one. The process is in the folder already.
-pub fn check_live(q: Request, timed: bool) -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+/// `check [folder]`: what One Pass prints for that folder, from the server when there is one. The process is in the folder already.
+pub fn check_live(q: Request, timed: bool) -> u8 needs { std.sys.Host, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
     let odd = git_elsewhere() || std.sys.Env.var("SISO_LIVE_OFF") is .Some(_)
-    let a: Option<(str, u8, Vec<u8>, str)> = if odd { .None } else { kept_for(q, "") }
+    let a: Option<(str, u8, Vec<u8>, str)> = if odd { .None } else { question(q, "") }
     if a is .Some((how, code, out, cost)) {
         if timed { std.sys.Stdio.eprintln("$how $cost") }
         if how == "compare" {
             let (c, o) = from_zero(q)?
             if c != code || o != out {
                 // the files may have changed in between: only a server that says the old thing again, and still not this, is wrong
-                let b = kept_for(q, "again")
+                let b = question(q, "again")
                 let (c2, o2) = from_zero(q)?
                 if b is .Some((_, code2, out2, _)) { if (code2 != c2 || out2 != o2) && c == c2 && o == o2 {
                     std.sys.Stdio.eprintln("siso-live: the kept answer was different from the one made from zero; this is the one from zero")
