@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        shard:
-        - 1/2
-        - 2/2
+        part:
+        - zz-cost.sh
+        - zz-own.sh
     env:
       TZ: UTC
       PG_BIN: "/usr/lib/postgresql/16/bin"
@@ -33,7 +33,7 @@ jobs:
       with:
         persist-credentials: false
         fetch-depth: 0
-        ref: 2ff2a85c27c75c828e04bd10c8bae0835715854c
+        ref: d679241b4e13decd89d6c6fc22a0ca9d71abb1d9
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: 24.22.3
@@ -227,12 +227,5 @@ jobs:
     - if: steps.nm_cache.outputs.cache-hit != 'true'
       run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
     - run: |-
-        set +e
-        TZ=UTC node bin/siso-test.ts --mode=cached --trace=on --isolation=process --shard ${{ matrix.shard }} --json > traced.json; echo "exit $?"
-        node -e 'const r=JSON.parse(require("fs").readFileSync("traced.json","utf8"));console.log(JSON.stringify([r.trace,r.counts,r.wallMs]));for(const f of r.files)if(f.status!=="pass")console.log(f.file,f.status,String(f.reason).slice(0,200))'
-        mkdir -p up && cp traced.json up/ && cp -r .out/test-cache/entries up/entries; ls up/entries | wc -l
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-      with:
-        name: traced-${{ strategy.job-index }}
-        path: up/
-        retention-days: 1
+        git show ${{ github.sha }}:${{ matrix.part }} > $RUNNER_TEMP/p.sh
+        set +e; bash $RUNNER_TEMP/p.sh
