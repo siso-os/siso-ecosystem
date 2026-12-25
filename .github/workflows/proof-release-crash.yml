@@ -49,20 +49,24 @@ jobs:
           PROVE_MS=$((T1 - T0))
           echo "PROVE_TIME_MS=$PROVE_MS ($(awk "BEGIN{printf \"%.2f\", $PROVE_MS/1000}") s)"
           [ "$PROVE_MS" -lt 45000 ] || { echo "FAIL: prove exceeded 45 s ($PROVE_MS ms)"; exit 1; }
-          echo "=== CHECK --lint-contracts SUPPORT ==="
-          cargo-rattle prove --help 2>&1 || true
-          if cargo-rattle prove --lint-contracts 2>&1; then
-            echo "LINT_CONTRACTS_CARGO=SUPPORTED_PASS"
+          echo "=== RUN rattle theorem --lint-contracts ==="
+          RATTLE_DIR=/tmp/rattle-bin/rattle-x86_64-linux
+          # Capture exact `rattle theorem ...` invocation via `strace` or `cargo-rattle -v`
+          TCMD=$(cargo-rattle -v prove 2>&1 | grep -E "rattle theorem " | head -n 1 || true)
+          if [ -z "$TCMD" ]; then
+            rm -rf target/prove
+            TCMD=$(cargo-rattle -v prove 2>&1 | grep -E "rattle.* theorem " | head -n 1 || true)
+          fi
+          echo "CAPTURED_THEOREM_CMD=$TCMD"
+          # Also run rattle theorem --lint-contracts directly using target/prove artifacts
+          if [ -n "$TCMD" ]; then
+            # Strip leading log prefix if any, insert --lint-contracts after 'theorem'
+            CLEAN=$(echo "$TCMD" | sed -E 's/^.*(\/[^ ]*rattle theorem)/\1/; s/ theorem / theorem --lint-contracts /')
+            echo "EXEC_LINT_CMD=$CLEAN"
+            eval "$CLEAN" 2>&1
+            echo "LINT_CONTRACTS_STATUS=PASS"
           else
-            echo "LINT_CONTRACTS_CARGO_EXIT=$?"
-            # Direct rattle theorem --lint-contracts invocation against proved kit
-            RATTLE_DIR=/tmp/rattle-bin/rattle-x86_64-linux
-            rattle theorem --lint-contracts --crate-name release_crash --crate-type bin \
-              --extern core="$RATTLE_DIR/prove/core.interface" \
-              --extern alloc="$RATTLE_DIR/prove/alloc.interface" \
-              --extern std="$RATTLE_DIR/prove/std.interface" \
-              --antt Lib.antt=specs/Lib.antt --antt ../proofs/Lib.antt=proofs/Lib.antt \
-              --output "$WORK/lint.theorem" src/main.rt 2>&1 || echo "LINT_CONTRACTS_DIRECT_EXIT=$?"
+            rattle theorem --help 2>&1 | grep -E "lint-contracts|output|crate-name" || true
           fi
           echo "=== LINEAR NON-DROPPABLE TOKEN REJECTION CHECK ==="
           for tok in BackOwed ReloadDirty WalkOwed; do

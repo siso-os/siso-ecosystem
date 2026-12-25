@@ -135,12 +135,16 @@ pub fn decide(s0: DiskState, cmd: u64, want: u64, person_walk: bool, on_air: boo
         if s.journal_sha != to || s.journal_tag != 1 { return StepOut { action: 8, act_sha: to, s: DiskState { journal_tag: 1, ..s } }; }
         return StepOut { action: 0, act_sha: to, s: DiskState { intent_phase: 0, intent_from: 0, intent_to: 0, ..s } };
     }
+    if s.intent_phase != 0 { return StepOut { action: 9, act_sha: 0, s: s }; }
     if cmd == 4 && s.is_live && s.owed_walk == s.link && s.link >= 1 {
         let back = rollback_target(s);
         if back >= 1 { return StepOut { action: 1, act_sha: back, s: DiskState { intent_phase: 2, intent_from: s.link, intent_to: back, owed_back: true, ..s } }; }
     }
     if cmd == 3 && s.is_live && s.owed_walk == s.link && s.link >= 1 { return StepOut { action: 8, act_sha: s.link, s: DiskState { owed_walk: 0, journal_tag: 3, ..s } }; }
     if cmd == 2 {
+        if s.link >= 1 && s.link == s.running && !s.reload_dirty && s.loaded_digest == s.link && s.journal_sha == s.link && s.journal_tag == 2 {
+            return StepOut { action: 0, act_sha: s.link, s: s };
+        }
         let back = rollback_target(s);
         if back >= 1 { return StepOut { action: 1, act_sha: back, s: DiskState { intent_phase: 2, intent_from: s.link, intent_to: back, owed_back: true, ..s } }; }
         return StepOut { action: 9, act_sha: 0, s: s };
@@ -149,7 +153,6 @@ pub fn decide(s0: DiskState, cmd: u64, want: u64, person_walk: bool, on_air: boo
         if on_air { return StepOut { action: 9, act_sha: want, s: s }; }
         return StepOut { action: 1, act_sha: want, s: DiskState { intent_phase: 1, intent_from: s.link, intent_to: want, health_sha: 0, walk_done_sha: 0, ..s } };
     }
-    if s.intent_phase != 0 { return StepOut { action: 9, act_sha: 0, s: s }; }
     if s.link != s.running || s.reload_dirty || s.loaded_digest != s.link { return StepOut { action: 3, act_sha: s.link, s: s }; }
     if s.link >= 1 && s.journal_sha != s.link { return StepOut { action: 8, act_sha: s.link, s: DiskState { journal_tag: 1, ..s } }; }
     StepOut { action: 0, act_sha: s.link, s: s }
