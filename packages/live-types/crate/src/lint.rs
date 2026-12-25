@@ -31,15 +31,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use xxhash_rust::xxh3::Xxh3;
 
 /// Inode, size and change time. No program can set the last one.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Stamp {
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Stamp {
     ino: u64,
     size: u64,
     changed: i128,
 }
 
 /// A file system can give two writes this near each other the same time.
-const TICK: Duration = Duration::from_millis(50);
+pub(crate) const TICK: Duration = Duration::from_millis(50);
 /// So many files go to the tool at once.
 const BATCH: usize = 400;
 /// So many verdicts are kept; past that all of them go.
@@ -47,28 +47,28 @@ const MOST: usize = 400_000;
 /// How long the tool may take for one batch.
 const PATIENCE: Duration = Duration::from_secs(60);
 /// So often the disk may change under an answer before it says so.
-const TRIES: usize = 6;
+pub(crate) const TRIES: usize = 6;
 /// Folders that git ignores and that are too big to judge. That git does
 /// ignore them is asked, not believed.
-const SKIPPED: [&str; 3] = ["node_modules", ".git", ".out"];
+pub(crate) const SKIPPED: [&str; 3] = ["node_modules", ".git", ".out"];
 
 fn stamp(m: &Metadata) -> Stamp {
     let changed = i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec());
     Stamp { ino: m.ino(), size: m.size(), changed }
 }
 
-fn now() -> i128 {
+pub(crate) fn now() -> i128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i128)
 }
 
 /// Was it left alone long enough before `at` that a later write must show?
-fn is_sure(s: Stamp, at: i128) -> bool {
+pub(crate) fn is_sure(s: Stamp, at: i128) -> bool {
     s.changed + TICK.as_nanos() as i128 <= at
 }
 
-type Key = u128;
+pub(crate) type Key = u128;
 
-fn key(parts: &[&[u8]]) -> Key {
+pub(crate) fn key(parts: &[&[u8]]) -> Key {
     let mut h = Xxh3::new();
     for p in parts {
         h.update(&(p.len() as u64).to_le_bytes());
@@ -113,15 +113,22 @@ pub enum Said {
     Clean { state: Key, files: usize },
     /// The files that it has something to say about.
     Found(Vec<String>),
+    /// Each finding in the tool's own words, in this state of the tree, or
+    /// why the tool was run over all of it and nobody knows the state.
+    Listed { state: Result<Key, String>, files: usize, lines: Vec<String> },
     Cannot(String),
 }
 
-struct Dir {
-    stamp: Stamp,
+pub(crate) struct Dir {
+    pub stamp: Stamp,
     /// False: written so lately that a change since may not show.
-    sure: bool,
-    files: Vec<String>,
+    pub sure: bool,
+    pub files: Vec<String>,
     dirs: Vec<String>,
+    /// Folders in it that are left out by `SKIPPED`.
+    pub skipped: Vec<String>,
+    /// Links to files and folders. Nobody goes into those here.
+    pub links: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -139,16 +146,31 @@ struct Rules {
     key: Key,
 }
 
+/// The folders of a worktree and the names of the files in them.
+pub(crate) struct Tree {
+    pub root: PathBuf,
+    /// Folders under the root; an empty name is the root itself.
+    pub roots: Vec<String>,
+    /// Names of folders that are left out.
+    pub ignore: Vec<String>,
+    /// Folders at the top that are left out.
+    pub skip: Vec<String>,
+    /// Which names of files are of any use.
+    pub wanted: fn(&str) -> bool,
+    pub dirs: FxHashMap<String, Dir>,
+    /// The index and the root's ignore file when git was asked last.
+    pub git: Option<[Option<Stamp>; 3]>,
+    pub index: Option<PathBuf>,
+    pub stop: Arc<AtomicBool>,
+}
+
 pub struct Lint {
     root: PathBuf,
     setup: Setup,
     kept: Arc<Verdicts>,
-    dirs: FxHashMap<String, Dir>,
+    tree: Tree,
     files: FxHashMap<String, Held>,
     rules: Option<Rules>,
-    /// The index and the root's ignore file when git was asked last.
-    git: Option<[Option<Stamp>; 2]>,
-    index: Option<PathBuf>,
     /// Nobody wants the answer any more: a tool that runs is ended.
     stop: Arc<AtomicBool>,
     /// Files the tool was run on, for whoever wants to know what it cost.
@@ -163,11 +185,11 @@ fn is_lintable(name: &str) -> bool {
     matches!(end, "ts" | "tsx" | "js" | "jsx") || name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".xhtml")
 }
 
-fn join(dir: &str, name: &str) -> String {
+pub(crate) fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") }
 }
 
-fn look(path: &Path) -> Option<Stamp> {
+pub(crate) fn look(path: &Path) -> Option<Stamp> {
     std::fs::metadata(path).ok().as_ref().map(stamp)
 }
 
@@ -245,7 +267,7 @@ impl Rules {
     }
 }
 
-const MOVED: &str = "the files changed all the time";
+pub(crate) const MOVED: &str = "the files changed all the time";
 
 const ARGS: [&str; 5] = ["scan", "--json=stream", "--inspect", "summary", "--config"];
 
@@ -293,7 +315,7 @@ impl Setup {
 
 /// Runs to the end, or is stopped after a while or when nobody wants it any
 /// more. `None`: it did not end by itself.
-fn output(mut c: Command, stop: &AtomicBool) -> Option<(i32, String, String)> {
+pub(crate) fn output(mut c: Command, stop: &AtomicBool) -> Option<(i32, String, String)> {
     if stop.load(Ordering::Relaxed) {
         return None;
     }
@@ -330,7 +352,7 @@ fn file_of(line: &str) -> Option<String> {
 }
 
 /// The stamps of many paths, in the order they came.
-fn looks(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
+pub(crate) fn looks(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
     let part = paths.len().div_ceil(4).max(64);
     std::thread::scope(|s| {
         let all: Vec<_> = paths.chunks(part).map(|c| s.spawn(move || c.iter().map(|p| look(p)).collect::<Vec<_>>())).collect();
@@ -340,16 +362,15 @@ fn looks(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
 
 impl Lint {
     fn new(root: &Path, setup: Setup, kept: &Arc<Verdicts>) -> Lint {
+        let stop: Arc<AtomicBool> = Arc::default();
         Lint {
             root: root.to_path_buf(),
+            tree: Tree::new(root, &setup.roots, &setup.ignore, is_lintable, &stop),
             setup,
             kept: kept.clone(),
-            dirs: FxHashMap::default(),
             files: FxHashMap::default(),
             rules: None,
-            git: None,
-            index: None,
-            stop: Arc::default(),
+            stop,
             judged: 0,
         }
     }
@@ -398,16 +419,8 @@ impl Lint {
             }
             self.rules = Some(new);
         }
-        quiet &= self.folders().inspect_err(|_| {
-            // Half a list would leave files out for good.
-            self.dirs.clear();
-        })?;
-        quiet &= self.git_agrees()?;
-
-        let mut names: Vec<String> = Vec::new();
-        for (d, dir) in &self.dirs {
-            names.extend(dir.files.iter().map(|f| join(d, f)));
-        }
+        quiet &= self.tree.look()?;
+        let names = self.tree.names();
         {
             let there: FxHashSet<&String> = names.iter().collect();
             self.files.retain(|f, _| there.contains(f));
@@ -492,6 +505,36 @@ impl Lint {
         }
         mute.map_or(Ok(()), |f| Err(format!("ast-grep did not say that it read {f}")))
     }
+}
+
+impl Tree {
+    pub fn new(root: &Path, roots: &[String], ignore: &[String], wanted: fn(&str) -> bool, stop: &Arc<AtomicBool>) -> Tree {
+        Tree {
+            root: root.to_path_buf(),
+            roots: roots.to_vec(),
+            ignore: ignore.to_vec(),
+            skip: Vec::new(),
+            wanted,
+            dirs: FxHashMap::default(),
+            git: None,
+            index: None,
+            stop: stop.clone(),
+        }
+    }
+
+    /// One look at the folders, and what git says of the ones that are
+    /// skipped. True when nothing moved.
+    pub fn look(&mut self) -> Result<bool, String> {
+        let quiet = self.folders().inspect_err(|_| {
+            // Half a list would leave files out for good.
+            self.dirs.clear();
+        })?;
+        Ok(self.git_agrees()? && quiet)
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.dirs.iter().flat_map(|(d, dir)| dir.files.iter().map(move |f| join(d, f))).collect()
+    }
 
     /// Lists the folders whose stamp moved. True when none did.
     fn folders(&mut self) -> Result<bool, String> {
@@ -505,7 +548,7 @@ impl Lint {
                 todo.push(d);
             }
         }
-        for r in &self.setup.roots {
+        for r in &self.roots {
             if !self.dirs.contains_key(r) && self.root.join(r).is_dir() {
                 todo.push(r.clone());
             }
@@ -524,25 +567,32 @@ impl Lint {
             let Ok(list) = std::fs::read_dir(&path) else {
                 return if path.is_dir() { Err(format!("{d} cannot be read")) } else { Err(MOVED.to_string()) };
             };
-            let (mut files, mut dirs) = (Vec::new(), Vec::new());
+            let (mut files, mut dirs, mut skipped, mut links) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for e in list {
                 let e = e.map_err(|e| e.to_string())?;
                 let kind = e.file_type().map_err(|_| MOVED.to_string())?;
                 let raw = e.file_name();
                 let name = raw.to_string_lossy();
                 if kind.is_dir() {
-                    if SKIPPED.contains(&&*name) || self.setup.ignore.iter().any(|i| *i == name) {
+                    if SKIPPED.contains(&&*name) || self.ignore.iter().any(|i| *i == name) || d.is_empty() && self.skip.iter().any(|i| *i == name) {
+                        skipped.push(name.into_owned());
                         continue;
                     }
                     if raw.to_str().is_none() {
                         return Err(format!("a name in {d} is no text"));
                     }
                     dirs.push(name.into_owned());
-                } else if is_lintable(&name) {
+                } else if (self.wanted)(&name) && !(kind.is_symlink() && !name.contains('.') && e.path().is_dir()) {
                     if raw.to_str().is_none() || name.contains(['"', '\\']) || name.chars().any(char::is_control) {
                         return Err(format!("a name in {d} is no plain text"));
                     }
+                    if kind.is_symlink() {
+                        links.push(name.to_string());
+                    }
                     files.push(name.into_owned());
+                } else if kind.is_symlink() && e.path().is_dir() {
+                    let list = if SKIPPED.iter().any(|s| *s == name) { &mut skipped } else { &mut links };
+                    list.push(name.into_owned());
                 }
             }
             for sub in &dirs {
@@ -560,7 +610,7 @@ impl Lint {
             }
             let sure = is_sure(stamp, at);
             late |= !sure;
-            self.dirs.insert(d, Dir { stamp, sure, files, dirs });
+            self.dirs.insert(d, Dir { stamp, sure, files, dirs, skipped, links });
         }
         if late {
             std::thread::sleep(TICK);
@@ -589,20 +639,24 @@ impl Lint {
             self.index = Some(self.root.join(at.trim_end()));
         }
         let index = self.index.clone().unwrap_or_default();
-        let seen = [look(&index), look(&self.root.join(".gitignore"))];
+        let seen = [look(&index), look(&self.root.join(".gitignore")), look(&self.root.join("node_modules"))];
         if self.git == Some(seen) {
             return Ok(true);
         }
-        let inside: Vec<String> = SKIPPED.iter().flat_map(|s| self.setup.roots.iter().map(move |r| format!(":(glob){r}/**/{s}/**"))).collect();
+        let inside: Vec<String> = SKIPPED.iter().flat_map(|s| self.roots.iter().map(move |r| format!(":(glob){}", join(r, &format!("**/{s}/**"))))).collect();
         let mut args = vec!["ls-files", "-z", "--"];
         args.extend(inside.iter().map(String::as_str));
         let held = git(&args).ok_or("git could not say what it holds")?;
-        if let Some(f) = held.split('\0').find(|f| is_lintable(f) && !self.setup.ignore.iter().any(|i| f.split('/').any(|p| p == i))) {
+        if let Some(f) = held.split('\0').find(|f| (self.wanted)(f) && !self.ignore.iter().any(|i| f.split('/').any(|p| p == i))) {
             return Err(format!("git holds {f}, in a folder that is not judged"));
         }
         for s in SKIPPED.iter().filter(|s| **s != ".git") {
-            for r in &self.setup.roots {
-                if git(&["check-ignore", "-q", &format!("{r}/{s}/a.ts")]).is_none() {
+            for r in &self.roots {
+                // Nobody judges what lies at the top beside the folders, and git does not look behind a link.
+                if r.is_empty() && *s == "node_modules" && self.root.join(s).is_symlink() {
+                    continue;
+                }
+                if git(&["check-ignore", "-q", &join(r, &format!("{s}/a.ts"))]).is_none() {
                     return Err(format!("git does not ignore {r}/{s}"));
                 }
             }
@@ -624,21 +678,53 @@ pub struct LintLane {
     stop: Arc<AtomicBool>,
 }
 
+/// Whoever can say what a tool says of a worktree as it is now.
+pub(crate) trait Judge: Send + 'static {
+    fn ask(&mut self) -> Said;
+    /// Something was saved, and nobody asks yet.
+    fn hear(&mut self) {
+        self.ask();
+    }
+    /// What can wait until whoever asked has the answer.
+    fn rest(&mut self) {}
+    /// On how many files the tool was run up to now.
+    fn judged(&self) -> usize;
+}
+
+impl Judge for Lint {
+    fn ask(&mut self) -> Said {
+        Lint::ask(self)
+    }
+
+    fn judged(&self) -> usize {
+        self.judged
+    }
+}
+
 impl LintLane {
     pub fn start(root: &Path, setup: Setup, kept: &Arc<Verdicts>) -> LintLane {
-        let mut lint = Lint::new(root, setup, kept);
+        let lint = Lint::new(root, setup, kept);
         let stop = lint.stop.clone();
+        LintLane::of(lint, stop)
+    }
+
+    pub(crate) fn of(mut lint: impl Judge, stop: Arc<AtomicBool>) -> LintLane {
         let (send, events) = mpsc::channel::<Option<Tell>>();
         std::thread::spawn(move || {
             while let Ok(first) = events.recv() {
                 // Those that wait by now are all served by one look, which
                 // begins after the last of them came.
                 let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();
-                let was = lint.judged;
+                if asks.is_empty() {
+                    lint.hear();
+                    continue;
+                }
+                let was = lint.judged();
                 let said = lint.ask();
                 for tell in asks {
-                    tell(said.clone(), lint.judged - was);
+                    tell(said.clone(), lint.judged() - was);
                 }
+                lint.rest();
             }
         });
         LintLane { send, stop }

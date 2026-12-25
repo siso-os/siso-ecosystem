@@ -1,9 +1,12 @@
 //! `lint.rs` alone, so that a mistake planted in it is built in seconds.
 #[path = "../../crate/src/lint.rs"]
 mod lint;
+#[path = "../../crate/src/lint_ox.rs"]
+mod lint_ox;
 
 use lint::{LintLane, Said, Setup, Verdicts};
-use std::path::Path;
+use lint_ox::{Ox, OxSetup};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,7 +17,8 @@ fn main() {
 
 /// For the race, one lane for each folder: `ask <n>`, `hear <n>` or
 /// `drop <n>` for each line on the input.
-/// `<program> <config> <roots> <ignore> <folder>...`
+/// `<program> <config> <roots> <ignore> <folder>...`, where the program is
+/// ast-grep, or `<node>,<script>,<library>` for oxlint.
 fn stdio(args: &[String]) -> i32 {
     let [program, config, roots, ignore, trees @ ..] = args else { return 64 };
     let list = |s: &str| s.split(',').filter(|p| !p.is_empty()).map(str::to_string).collect::<Vec<_>>();
@@ -23,6 +27,10 @@ fn stdio(args: &[String]) -> i32 {
         .iter()
         .map(|t| {
             let root = Path::new(t);
+            if let [node, script, library] = &program.split(',').map(Into::into).collect::<Vec<_>>()[..] {
+                let (node, script, library) = (PathBuf::clone(node), PathBuf::clone(script), PathBuf::clone(library));
+                return Some(Ox::start(root, OxSetup { node, script, library, config: root.join(config), roots: list(roots), ignore: list(ignore) }));
+            }
             let setup = Setup { program: program.into(), config: root.join(config), roots: list(roots), ignore: list(ignore) };
             Some(LintLane::start(root, setup, &kept))
         })
@@ -36,6 +44,8 @@ fn stdio(args: &[String]) -> i32 {
                     let said = match said {
                         Said::Clean { state, files } => format!("clean {state:032x} {files}"),
                         Said::Found(f) => format!("found {}", f.join(" ")),
+                        Said::Listed { state: Ok(state), files, lines } => format!("listed {state:032x} {files} [{}]", lines.join(",")),
+                        Said::Listed { state: Err(why), files, lines } => format!("listed {} {files} [{}]", why.replace(' ', "·"), lines.join(",")),
                         Said::Cannot(why) => format!("cannot {why}"),
                     };
                     println!("{n} {} {judged} {said}", t.elapsed().as_micros());

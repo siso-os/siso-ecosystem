@@ -1,25 +1,36 @@
 // The command on a copy of its own files, with a program of a few lines of shell in place of the checker, and Microsoft's compiler as it is.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeTmp, put } from '../test-support/harness.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), MACHINE = `${process.platform}-${process.arch}`;
 const PROGRAM = `#!/bin/sh
-case "$*" in "lint "*) ;; *) echo "asked: $*";; esac
+ok="3 files, state 0123456789abcdef0123456789abcdef"
+case "$*" in "lint "*|"oxlint "*) ;; *) echo "asked: $*";; esac
 case "$*" in
   "lint --program "*" --config clean.yml --ignore fixtures src") echo "3 files, state 0123456789abcdef0123456789abcdef"; exit 0;;
   "lint --program "*" --config wrong.yml --ignore fixtures src") echo src/b.ts; exit 2;;
   "lint --program "*" --config late.yml --ignore fixtures src") echo src/a.ts; exit 2;;
+  "oxlint --node "*" --script "*"/oxlint/bin/oxlint --library "*.node" --config ox-clean.json src") echo "$ok"; exit 0;;
+  "oxlint --node "*" --config ox-told.json --ignore-pattern **/left/** src lib") echo "$ok"
+    for f in src/b.ts src/ignored.ts; do
+      echo '{"message": "m","severity": "error","filename": "'$f'","labels": [{"span": {"line": 1,"column": 2}}]}'; done; exit 0;;
+  "oxlint --node "*" --config ox-warned.json src") echo "$ok"
+    echo '{"message": "m","code": "eslint(x)","severity": "warning","filename": "src/b.ts","labels":' \\
+      '[{"span": {"line": 1,"column": 2}}]}'; exit 0;;
   *busy*|stop) echo "live-types: in use for another project" >&2; exit 75;;
   *broken*) exit 2;;
 esac
 `;
 interface Said { readonly status: number | null; readonly out: string; readonly err: string }
-interface World { readonly root: string; readonly builds: string; readonly ask: (...args: string[]) => Said }
+interface World {
+  readonly root: string; readonly builds: string
+  readonly ask: (...args: string[]) => Said; readonly askWith: (env: NodeJS.ProcessEnv, ...args: string[]) => Said
+}
 
 function world(t: TestContext): World {
   const box = makeTmp(t, 'siso-types'), root = join(box, 'kit'), builds = join(box, 'builds'), project = join(box, 'project'), cache = join(box, 'cache');
@@ -32,18 +43,19 @@ function world(t: TestContext): World {
   put(project, { 'a.ts': "export const a: number = 'x';\n", 'tsconfig.json': config, 'busy.json': config });
   mkdirSync(builds);
   writeFileSync(join(builds, `live-types-${MACHINE}`), PROGRAM);
-  const ask = (...args: string[]): Said => {
-    const env = { ...process.env, XDG_CACHE_HOME: cache, SISO_LIVE: '1' };
+  const askWith = (extra: NodeJS.ProcessEnv, ...args: string[]): Said => {
+    const env = { ...process.env, XDG_CACHE_HOME: cache, SISO_LIVE: '1', ...extra };
     const r = spawnSync(process.execPath, [join(root, 'bin/siso.ts'), 'types', ...args], { cwd: project, encoding: 'utf8', env });
     return { status: r.status, out: r.stdout, err: r.stderr };
   };
+  const ask = (...args: string[]): Said => askWith({}, ...args);
   assert.deepEqual(ask('pin', 'live-types-test', builds), { status: 0, out: '', err: '' });
   const pin = readFileSync(join(root, 'packages/live-types/pin.json'), 'utf8'), sum = /"([0-9a-f]{64})"\n {2}\}/.exec(pin)?.[1] ?? '';
   const home = join(cache, 'live-types', sum);
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'live-types'), PROGRAM);
   chmodSync(join(home, 'live-types'), 0o755);
-  return { root, builds, ask };
+  return { root, builds, ask, askWith };
 }
 const WRONG = "a.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n";
 
@@ -90,4 +102,30 @@ test('types lint: green comes from memory, and for anything else ast-grep says i
   assert.deepEqual([late.status, files(late)], [1, ['src/b.ts', 'src/c.ts']], 'the one it named is mended: all folders');
   assert.deepEqual([busy.status, files(busy)], [1, ['src/b.ts', 'src/c.ts']]);
   assert.match(busy.err, /^live-types is not used: in use for another project\n/);
+});
+
+test('types oxlint: the whole answer comes from memory, as oxlint prints it, and for anything else oxlint runs with the same words', (t) => {
+  const { root, ask, askWith } = world(t), project = join(root, '../project');
+  const config = { rules: { 'no-debugger': 'error' } }, names = ['ox-clean.json', 'ox-told.json', 'ox-warned.json', 'ox-busy.json'];
+  put(project, { ...Object.fromEntries(names.map((n) => [n, config])), 'src/b.ts': 'debugger;\n', 'src/ignored.ts': 'debugger;\n',
+    '.gitignore': 'ignored.ts\n' });
+  spawnSync('git', ['init', '-q', '--template='], { cwd: project });
+  const globalIgnore = join(root, '../global-ignore');
+  writeFileSync(globalIgnore, 'b.ts\n');
+  spawnSync('git', ['config', 'core.excludesFile', globalIgnore], { cwd: project });
+  const lint = (name: string, ...more: string[]): Said => ask('oxlint', '-c', name, '--format', 'unix', ...more);
+  const fakeBin = join(root, '../fake-bin'), gitRan = join(root, '../git-ran');
+  mkdirSync(fakeBin);
+  writeFileSync(join(fakeBin, 'git'), `#!/bin/sh\ntouch '${gitRan}'\n`, { mode: 0o755 });
+  const clean = askWith({ PATH: `${fakeBin}${delimiter}${process.env['PATH'] ?? ''}` }, 'oxlint', '-c', 'ox-clean.json', '--format', 'unix', 'src');
+  assert.deepEqual(clean, { status: 0, out: '', err: '' });
+  assert.equal(existsSync(gitRan), false, 'clean answer from memory never asks git');
+  assert.deepEqual(lint('ox-told.json', '--ignore-pattern', '**/left/**', 'src', 'lib'), { status: 1, out: 'src/b.ts:1:2: m [Error]\n\n1 problem\n', err: '' });
+  assert.deepEqual(lint('ox-warned.json', 'src'), { status: 0, out: 'src/b.ts:1:2: m [Warning/eslint(x)]\n\n1 problem\n', err: '' });
+  const cold = { status: 1, out: 'src/b.ts:1:1: `debugger` statement is not allowed [Error/eslint(no-debugger)]\n\n1 problem\n' };
+  assert.deepEqual(lint('ox-busy.json', 'src'), { ...cold, err: 'live-types is not used: in use for another project\n' });
+  const only = 'live-types is not used: only `-c <file> --format unix` is answered from memory\n';
+  assert.deepEqual(lint('ox-clean.json', '--quiet', 'src'), { ...cold, err: only });
+  const json = ask('oxlint', '-c', 'ox-clean.json', '--format', 'json', 'src');
+  assert.deepEqual([json.status, json.err, json.out.includes('"number_of_files": 1')], [1, only, true]);
 });

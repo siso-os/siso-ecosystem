@@ -3,6 +3,7 @@
 //   siso-types.ts [-p <tsconfig>] [--typeRoots <dir>]   the errors, as tsc --noEmit prints them. Exit 0 or 2, as tsc
 //   siso-types.ts --proof [...]                          the same question to Microsoft's compiler, which has the last word
 //   siso-types.ts lint --config <file> [--ignore <name>] <folder>...   what `ast-grep scan` says of these folders, in its own words. Exit 0, or as it
+//   siso-types.ts oxlint -c <file> --format unix [--ignore-pattern <pattern>] <folder>...   what oxlint says of these folders, as it says it
 //   siso-types.ts status | stop                          the resident program: one for a machine and all its worktrees, gone after 20 idle minutes
 //   siso-types.ts why                                    would it be used here, and if not, why not
 //   siso-types.ts pin <release> <dir>                    write pin.json for the live-types-<machine> files in <dir>
@@ -13,7 +14,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { askLint, askLive, liveBinary, makePin, sameAsPinned } from '../packages/live-types/index.ts';
+import { askLint, askLive, askOxlint, liveBinary, makePin, sameAsPinned } from '../packages/live-types/index.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
@@ -53,6 +54,39 @@ async function lint(args: readonly string[]): Promise<number> {
   return scan([...ignore.flatMap((i) => ['--globs', `!**/${i}/**`]), ...positionals]);
 }
 
+/** oxlint's script, and the library that does the work. */
+function oxlintFiles(): { script: string; library: string } {
+  const modules = root('node_modules/@oxlint'), mine = `binding-${process.platform}-${process.arch}`;
+  const dirs = existsSync(modules) ? readdirSync(modules).filter((d) => d.startsWith(mine)).toSorted() : [];
+  const files = dirs.flatMap((d) => readdirSync(join(modules, d)).filter((f) => f.endsWith('.node')).map((f) => join(modules, d, f)));
+  return { script: root('node_modules/oxlint/bin/oxlint'), library: files[0] ?? modules };
+}
+
+/** The answer from memory is the whole answer, green or red. oxlint leaves out what git ignores, also when it is named by a pattern of folders. */
+async function oxlint(args: readonly string[]): Promise<number> {
+  const { script, library } = oxlintFiles();
+  const text = { type: 'string' } as const;
+  const options = { config: { ...text, short: 'c' }, format: { ...text, short: 'f' }, 'ignore-pattern': { ...text, multiple: true } } as const;
+  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options, strict: false });
+  const known = Object.keys(values).every((k) => k in options) && values.format === 'unix' && typeof values.config === 'string';
+  const left = (values['ignore-pattern'] ?? []).flatMap((i) => ['--ignore-pattern', String(i)]);
+  const tools = ['--node', process.execPath, '--script', script, '--library', library, '--config', String(values.config)];
+  const said = known ? await askOxlint([...tools, ...left, ...positionals], process.cwd()) : { why: 'only `-c <file> --format unix` is answered from memory' };
+  if ('why' in said) {
+    process.stderr.write(`live-types is not used: ${said.why}\n`);
+    const r = spawnSync(process.execPath, [script, ...args], { stdio: 'inherit' });
+    if (r.error) throw r.error;
+    return r.status ?? 1;
+  }
+  // A run over the folders just now left them out itself.
+  const files = said.line.includes(', state ') ? [...new Set(said.findings.map((f) => f.file))] : [];
+  const gitArgs = ['-c', 'core.excludesFile=/dev/null', 'check-ignore', '--no-index', '-z', '--stdin'];
+  const git = files.length > 0 ? spawnSync('git', gitArgs, { input: files.join('\0'), encoding: 'utf8' }).stdout : '';
+  const ignored = new Set(git.split('\0')), told = said.findings.filter((f) => !ignored.has(f.file)).map((f) => f.text);
+  if (told.length > 0) process.stdout.write(`${told.join('\n')}\n\n${String(told.length)} problem${told.length === 1 ? '' : 's'}\n`);
+  return told.some((t) => /\[Error(?:\/[^\]]*)?\]$/.test(t)) ? 1 : 0;
+}
+
 export async function typesCli(args: readonly string[]): Promise<number> {
   const [verb, a, b] = args;
   if (verb === 'why') {
@@ -70,6 +104,7 @@ export async function typesCli(args: readonly string[]): Promise<number> {
     return ok ? 0 : 1;
   }
   if (verb === 'lint') return lint(args.slice(1));
+  if (verb === 'oxlint') return oxlint(args.slice(1));
   if (verb === '--proof') return microsoft(args.slice(1));
   const said = await askLive(verb === 'status' || verb === 'stop' ? args : ['check', ...args], process.cwd());
   if ('status' in said) return said.status;

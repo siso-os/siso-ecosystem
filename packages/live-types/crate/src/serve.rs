@@ -7,6 +7,11 @@
 //! `lint --program <ast-grep> --config <file> [--ignore <name>] <folder>...`
 //! says what ast-grep finds in those folders: exit 0 when nothing, with the
 //! state of the tree that it is about, else 2 and the files (`lint`).
+//! `oxlint --node <node> --script <oxlint> --library <file> --config <file>
+//! [--ignore-pattern <pattern>] <folder>...` says what oxlint finds in them:
+//! exit 0, the state of the tree, and each finding as oxlint's JSON has it.
+//! Or `read just now` and why, when oxlint was run over all of it for this
+//! question (`lint_ox`).
 //! `status` and `stop` do what they say.
 //!
 //! It holds every project that somebody asks for. The worktrees of a repo share
@@ -26,6 +31,7 @@
 
 use super::lane::{self, Pool};
 use super::lint::{LintLane, Said, Setup, Verdicts};
+use super::lint_ox::{Ox, OxSetup};
 use super::{Engine, options, scan, threads};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -77,16 +83,20 @@ fn project(args: &[String]) -> Option<String> {
     lines(&[cwd.to_str()?, cwd.join(config).to_str()?, &roots])
 }
 
-/// The same for ast-grep: the folder, its program, the config, the names of
-/// folders that are left out and the folders to judge.
-fn lint_project(args: &[String]) -> Option<String> {
-    let (mut program, mut config, mut ignore, mut roots) = (None, None, Vec::new(), Vec::new());
+/// The same for a linter: the folder, what it is made of, the config, what is
+/// left out and the folders to judge. `tools` are the options that name its
+/// files: one for ast-grep, three for oxlint.
+fn lint_project(args: &[String], tools: &[&str]) -> Option<String> {
+    let (mut programs, mut config, mut ignore, mut roots) = (vec![None; tools.len()], None, Vec::new(), Vec::new());
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
+        if let Some(i) = tools.iter().position(|t| t == a) {
+            programs[i] = Some(PathBuf::from(rest.next()?));
+            continue;
+        }
         match a.as_str() {
-            "--program" => program = Some(PathBuf::from(rest.next()?)),
             "--config" => config = Some(PathBuf::from(rest.next()?)),
-            "--ignore" => ignore.push(rest.next()?.as_str()),
+            "--ignore" | "--ignore-pattern" => ignore.push(rest.next()?.as_str()),
             _ if a.starts_with('-') || a.contains('\t') => return None,
             _ => roots.push(a.trim_end_matches('/')),
         }
@@ -98,8 +108,12 @@ fn lint_project(args: &[String]) -> Option<String> {
         return None;
     }
     let cwd = std::env::current_dir().ok()?;
-    let (program, config) = (cwd.join(program?).canonicalize().ok()?, cwd.join(config?));
-    lines(&[cwd.to_str()?, program.to_str()?, config.to_str()?, &ignore.join("\t"), &roots.join("\t")])
+    let programs: Vec<PathBuf> = programs.into_iter().map(|p| cwd.join(p?).canonicalize().ok()).collect::<Option<_>>()?;
+    let mut parts = vec![cwd.to_str()?];
+    parts.extend(programs.iter().map(|p| p.to_str()).collect::<Option<Vec<_>>>()?);
+    let (config, ignore, roots) = (cwd.join(config?), ignore.join("\t"), roots.join("\t"));
+    parts.extend([config.to_str()?, &ignore, &roots]);
+    lines(&parts)
 }
 
 /// A line for each part, this build first.
@@ -119,10 +133,13 @@ pub fn client(args: &[String]) -> i32 {
         Some("stop") => {
             ask("stop");
         }
-        Some("check") => return put("check", project(&args[1..])),
-        Some("lint") => return put("lint", lint_project(&args[1..])),
+        Some("check") => return put("check", CHECK, project(&args[1..])),
+        Some("lint") => return put("lint", LINT, lint_project(&args[1..], &["--program"])),
+        // By the word that older builds know: one that is asked with it sees
+        // that this is another build, and ends for it.
+        Some("oxlint") => return put("lint", OXLINT, lint_project(&args[1..], &["--node", "--script", "--library"])),
         _ => {
-            eprintln!("use: {CHECK} | {LINT} | status | stop | version");
+            eprintln!("use: {CHECK} | {LINT} | {OXLINT} | status | stop | version");
             return 64;
         }
     }
@@ -149,11 +166,12 @@ fn talk(mut s: UnixStream, question: &str) -> Option<(i32, String)> {
 
 const CHECK: &str = "check [-p <tsconfig>] [--typeRoots <dir>]";
 const LINT: &str = "lint --program <ast-grep> --config <file> [--ignore <name>] <folder>...";
+const OXLINT: &str = "oxlint --node <node> --script <oxlint> --library <file> --config <file> [--ignore-pattern <pattern>] <folder>...";
 
 /// Asks the resident program, and starts one when there is none.
-fn put(what: &str, project: Option<String>) -> i32 {
+fn put(what: &str, usage: &str, project: Option<String>) -> i32 {
     let Some(project) = project else {
-        return cannot(&format!("use: {}", if what == "lint" { LINT } else { CHECK }));
+        return cannot(&format!("use: {usage}"));
     };
     let question = format!("{what}\n{project}");
     let mut own: Option<Child> = None;
@@ -244,6 +262,7 @@ enum Event {
 /// the disk itself, so nobody waits for it here.
 struct Linted {
     of: String,
+    tool: &'static str,
     lane: LintLane,
     asked: Instant,
 }
@@ -251,10 +270,20 @@ struct Linted {
 impl Linted {
     fn start(of: &str, kept: &Arc<Verdicts>) -> Option<Linted> {
         let parts: Vec<&str> = of.split('\n').collect();
-        let [cwd, program, config, ignore, roots] = parts[..] else { return None };
         let list = |s: &str| s.split('\t').filter(|p| !p.is_empty()).map(str::to_string).collect();
-        let setup = Setup { program: program.into(), config: config.into(), roots: list(roots), ignore: list(ignore) };
-        Some(Linted { of: of.to_string(), lane: LintLane::start(Path::new(cwd), setup, kept), asked: Instant::now() })
+        let (tool, lane) = match parts[..] {
+            [cwd, program, config, ignore, roots] => {
+                let setup = Setup { program: program.into(), config: config.into(), roots: list(roots), ignore: list(ignore) };
+                ("ast-grep", LintLane::start(Path::new(cwd), setup, kept))
+            }
+            [cwd, node, script, library, config, ignore, roots] => {
+                let (node, script, library) = (node.into(), script.into(), library.into());
+                let setup = OxSetup { node, script, library, config: config.into(), roots: list(roots), ignore: list(ignore) };
+                ("oxlint", Ox::start(Path::new(cwd), setup))
+            }
+            _ => return None,
+        };
+        Some(Linted { of: of.to_string(), tool, lane, asked: Instant::now() })
     }
 }
 
@@ -495,7 +524,7 @@ pub fn serve(args: &[String]) {
                     );
                 }
                 for l in &linted {
-                    text += &format!("{}: ast-grep, asked {} s ago\n", folder(&l.of), l.asked.elapsed().as_secs());
+                    text += &format!("{}: {}, asked {} s ago\n", folder(&l.of), l.tool, l.asked.elapsed().as_secs());
                 }
                 answer(s, 0, &text);
             }
@@ -513,6 +542,11 @@ pub fn serve(args: &[String]) {
                 linted[at].asked = Instant::now();
                 linted[at].lane.ask(Box::new(move |said, _| match said {
                     Said::Clean { state, files } => answer(s, 0, &format!("{files} files, state {state:032x}\n")),
+                    Said::Listed { state, files, lines } => {
+                        let more: String = lines.iter().map(|l| format!("{l}\n")).collect();
+                        let state = state.map_or_else(|why| format!("read just now: {why}"), |k| format!("state {k:032x}"));
+                        answer(s, 0, &format!("{files} files, {state}\n{more}"));
+                    }
                     Said::Found(files) => answer(s, 2, &(files.join("\n") + "\n")),
                     Said::Cannot(why) => answer(s, CANNOT, &why),
                 }));

@@ -588,7 +588,8 @@ const COARSE = [
   'let changed = (i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec())) / 20_000_000 * 20_000_000;',
 ] as const;
 const ASKS = 'let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();';
-const LOOK = 'let was = lint.judged;\n                let said = lint.ask();';
+const LOOK = 'let was = lint.judged();\n                let said = lint.ask();';
+const HEAR = 'if asks.is_empty() {\n                    lint.hear();\n                    continue;\n                }';
 /** A name, then what is replaced by what. */
 const PLANTS: readonly (readonly string[])[] = [
   ['no second look after the tool', 'if s != now {\n                continue;', 'if false {\n                continue;'],
@@ -616,7 +617,7 @@ const PLANTS: readonly (readonly string[])[] = [
   ['a dropped lane lets its tool run', 'self.stop.store(true, Ordering::Relaxed);', ''],
   [
     'those that wait share an answer from before they came',
-    `${ASKS}\n                ${LOOK}`,
+    `${ASKS}\n                ${HEAR}\n                ${LOOK}`,
     `${LOOK}\n                std::thread::sleep(Duration::from_millis(20));\n                ${ASKS}`,
   ],
   ['pages are left out', ' || name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".xhtml")', ''],
@@ -624,7 +625,7 @@ const PLANTS: readonly (readonly string[])[] = [
   ['hidden files are left out', 'if SKIPPED.contains(&&*name)', "if name.starts_with('.') || SKIPPED.contains(&&*name)"],
   ['a hint counts as a fault', 'if line.contains("\\"severity\\":\\"error\\"") {', 'if true {'],
   ['a link is not followed', 'std::fs::metadata(path).ok().as_ref().map(stamp)', 'std::fs::symlink_metadata(path).ok().as_ref().map(stamp)'],
-  ['the ignore list is not used', 'SKIPPED.contains(&&*name) || self.setup.ignore.iter().any(|i| *i == name)', 'SKIPPED.contains(&&*name)'],
+  ['the ignore list is not used', 'SKIPPED.contains(&&*name) || self.ignore.iter().any(|i| *i == name)', 'SKIPPED.contains(&&*name)'],
 ];
 
 const FINE_AS_IT_IS = 'nothing planted',
@@ -634,7 +635,8 @@ async function plants(work: string, share: string, saves: number): Promise<numbe
   const crate = join(work, 'race/lint'),
     source = join(work, 'crate/src/lint.rs'),
     was = readFileSync(join(HERE, '../crate/src/lint.rs'), 'utf8');
-  mkdirSync(dirname(source), { recursive: true });
+  // All of it: the race's program is built of more than one file.
+  cpSync(join(HERE, '../crate/src'), dirname(source), { recursive: true });
   cpSync(join(HERE, 'lint'), crate, { recursive: true });
   let lived = 0;
   const texts = [[FINE_AS_IT_IS], [COARSE_ONLY, ...COARSE], ...PLANTS].map(([name = '', ...swaps]) => {
