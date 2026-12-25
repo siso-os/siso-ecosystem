@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { auditScars, EXIT_OK, EXIT_USAGE, formatScarAudit } from '../bin/siso-scar-to-rule.ts';
+import { auditScars, EXIT_OK, EXIT_USAGE, formatScarAudit } from '../packages/compound/scar-to-rule.api.ts';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 const BIN = join(REPO_ROOT, 'bin/siso-scar-to-rule.ts');
