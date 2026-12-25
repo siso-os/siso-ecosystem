@@ -25,8 +25,10 @@ const BIN_DNA_EXTRACT = fileURLToPath(new URL("../bin/ui-dna-extract.ts", import
 const BIN_HUB_LOOKS = fileURLToPath(new URL("../bin/ui-hub-looks.ts", import.meta.url));
 const BIN_TOURNAMENT = fileURLToPath(new URL("../bin/ui-tournament.ts", import.meta.url));
 const BIN_UI_GATE = fileURLToPath(new URL("../bin/siso-ui-gate.ts", import.meta.url));
+const BIN_BUILD_EXAMPLES = fileURLToPath(new URL("../bin/build-examples.ts", import.meta.url));
 const BIN_RUN_CRUCIBLE = fileURLToPath(new URL("../bin/run-crucible.ts", import.meta.url));
 const BIN_GENOME = fileURLToPath(new URL("../bin/genome.ts", import.meta.url));
+const BIN_MCP = fileURLToPath(new URL("../bin/siso-ui-bank-mcp.ts", import.meta.url));
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 const ONE_BY_ONE_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
@@ -215,6 +217,7 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(pagesDir, "b.html"), "<!doctype html><title>B</title>");
   writeFileSync(join(pagesDir, "a.html"), "<!doctype html><title>A</title>");
+  writeFileSync(join(pagesDir, "a.json"), '{"ok":true}');
   writeFileSync(join(pagesDir, "sub", "c.html"), "<!doctype html><title>C</title>");
   writeFileSync(join(pagesDir, ".hidden", "skip.html"), "<!doctype html>");
 
@@ -222,9 +225,14 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
   assert.deepEqual(listed, ["a.html", "b.html", "sub/c.html"]);
 
   const srv = await serveDir(pagesDir);
+  const jsonRes = await fetch(`${srv.origin}/a.json`, { signal: AbortSignal.timeout(5_000) });
+  assert.equal(jsonRes.ok, true);
+  assert.equal(jsonRes.headers.get("content-type"), "application/json");
   let releaseHoldFn: () => void = () => undefined;
   let injectErrors = false;
+  const wsCalls: { method?: string; params?: Record<string, unknown> }[] = [];
   const ws = await startMockWs((msg, send) => {
+    wsCalls.push({ ...(msg.method === undefined ? {} : { method: msg.method }), ...(msg.params === undefined ? {} : { params: msg.params }) });
     const id = msg.id;
     if (msg.method === "Browser.getVersion") return send({ id, result: { product: "Chrome/mock" } });
     if (msg.method === "Browser.close") { send({ id, result: {} }); releaseHoldFn(); return; }
@@ -273,6 +281,10 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
     assert.equal(run.metrics.consoleErrors, 0);
     assert.equal(run.metrics.keyboardReachableCount, 1);
     assert.ok(run.screenshot !== null && run.screenshot.bytes > 0);
+    assert.ok(Array.isArray(run.evidence.apca));
+    assert.ok(wsCalls.some((m) => m.method === "Accessibility.enable"));
+    assert.ok(wsCalls.some((m) => m.method === "Emulation.setDeviceMetricsOverride" && m.params?.["width"] === vp.width));
+    assert.ok(wsCalls.some((m) => m.method === "Emulation.setFocusEmulationEnabled" && m.params?.["enabled"] === true));
 
     injectErrors = true;
     const errRun = await runPage(fakeBrowser, srv.origin, "a.html", vp, outDir, "dark");
@@ -298,9 +310,12 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
     ].join("\n"));
     chmodSync(fakeChrome, 0o755);
     const pagesOut = join(dir, "pages-out");
-    const ran = await runPages(pagesDir, ["a.html"], pagesOut, { chromePath: fakeChrome, viewports: [vp], themes: ["light"] });
+    wsCalls.length = 0;
+    const ran = await runPages(pagesDir, ["a.html"], pagesOut, { chromePath: fakeChrome, viewports: [vp], themes: ["dark"] });
     assert.equal(ran.receipt.browser, "Chrome/mock");
     assert.equal(ran.runs.length, 1);
+    assert.equal(ran.runs[0]?.theme, "dark");
+    assert.ok(wsCalls.some((m) => m.method === "Emulation.setEmulatedMedia" && JSON.stringify(m.params).includes("dark")));
     const savedReceipt = readFileSync(ran.receiptPath, "utf8");
     assert.ok(savedReceipt.includes('\n  "browser": "Chrome/mock"'));
 
@@ -357,6 +372,14 @@ test("bin CLIs: ui-dna-extract, ui-hub-looks, ui-tournament, siso-ui-gate, laws,
     writeFileSync(badLooks, "{}");
     const looksRun = runNode(BIN_HUB_LOOKS, [badLooks]);
     assert.notEqual(looksRun.code, 0);
+    const goodLooks = runNode(BIN_HUB_LOOKS, []);
+    assert.equal(goodLooks.code, 0);
+    assert.match(goodLooks.stdout, /^\d+ looks, all readable\n/);
+
+    const builtEx = runNode(BIN_BUILD_EXAMPLES, ["agency-ops"]);
+    assert.equal(builtEx.code, 0, builtEx.stderr);
+    assert.equal(existsSync(join(ROOT, ".out", "examples", "agency-ops", "index.html")), true);
+    rmSync(join(ROOT, ".out", "examples", "agency-ops"), { recursive: true, force: true });
 
     const tourApp = join(dir, "tour-app");
     mkdirSync(tourApp, { recursive: true });
@@ -380,6 +403,15 @@ test("bin CLIs: ui-dna-extract, ui-hub-looks, ui-tournament, siso-ui-gate, laws,
     const liveRoot = join(dir, "live");
     assert.equal(runNode(BIN_UI_GATE, ["--emit-gaps", liveRoot, tsxCopy]).code, 0);
     assert.equal(existsSync(join(liveRoot, ".siso", "ui-bank-gaps.jsonl")), true);
+    const badTsx = join(dir, "bad.tsx");
+    writeFileSync(badTsx, 'export const X = () => <div dangerouslySetInnerHTML={{ __html: "x" }} />;\n');
+    const relGate = runNode(BIN_UI_GATE, ["--json", badTsx]);
+    assert.equal(relGate.code, 1);
+    const relParsed = JSON.parse(relGate.stdout) as { files: number; findings: { file: string }[] };
+    assert.equal(relParsed.files, 1);
+    const firstRel = relParsed.findings[0];
+    assert.ok(firstRel !== undefined && !firstRel.file.startsWith("/") && firstRel.file.endsWith("bad.tsx"), relGate.stdout);
+    assert.equal(runNode(BIN_UI_GATE, [badTsx]).code, 1);
     const badGate = runNode(BIN_UI_GATE, [join(dir, "does-not-exist.tsx")]);
     assert.equal(badGate.code, 2);
     assert.match(badGate.stderr, /siso-ui-gate:/);
@@ -401,10 +433,21 @@ test("bin CLIs: ui-dna-extract, ui-hub-looks, ui-tournament, siso-ui-gate, laws,
 
     const agDir = join(ROOT, "examples/agency-ops");
     const desc = describeReport(agDir, checkGenome(readGenome(agDir)));
+    assert.ok(desc.startsWith("OK  "), desc);
     assert.match(desc, /engagements\s+record-table/);
     const badGenome = runNode(BIN_GENOME, ["unknown-cmd"]);
     assert.equal(badGenome.code, 2);
     assert.match(badGenome.stderr, /usage: node bin\/genome\.ts/);
+
+    const mcpValid = runNode(BIN_MCP, ["--validate", join(ROOT, "examples/agency-ops/screens/engagements.spec.json"),
+      join(ROOT, "examples/agency-ops/edg.json")]);
+    assert.equal(mcpValid.code, 0, mcpValid.stderr);
+    assert.equal(runNode(BIN_MCP, ["--validate", join(ROOT, "examples/agency-ops/screens/engagements.spec.json")]).code, 2);
+    assert.equal(runNode(BIN_MCP, ["--spec-template", "does-not-exist"]).code, 1);
+    assert.equal(runNode(BIN_MCP, ["--query", "table", "--fields", "id,name", "--max", "2"]).code, 0);
+    assert.equal(runNode(BIN_MCP, ["--log-gap", "{bad"]).code, 2);
+    assert.equal(runNode(BIN_MCP, ["--log-gap", "[]"]).code, 2);
+    assert.equal(runNode(BIN_MCP, ["--stats"]).code, 0);
 
     const prevKey = process.env["SISO_UI_BANK_SEAL_KEY"];
     try {

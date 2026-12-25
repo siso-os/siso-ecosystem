@@ -81,6 +81,9 @@ describe("form-wizard: submit, drafts", () => {
     const s = run(s0, ...FILLED, input("email", "broken"), { type: "submit", scope: "signup" });
     assert.equal(s.submitted, null);
     assert.equal(s.index, 0);
+    const s1 = run(s0, ...FILLED, input("seats", "not-an-int"), { type: "submit", scope: "signup" });
+    assert.equal(s1.submitted, null);
+    assert.equal(s1.index, 1);
   });
   it("drafts round-trip as stable JSON; junk and unknown fields are dropped", () => {
     const mid = run(s0, ...FILLED.slice(0, 5));

@@ -306,4 +306,7 @@ test("UIB-31 catches scaffold placeholder copy and stamped batch HTML template c
   assert.equal(batch[0]?.rule, "UIB-31");
   assert.equal(batch[0]?.file, "02-beta.html");
   assert.match(batch[0]?.message ?? "", /stamped template clone/);
+  assert.equal(UI_GATE_CAST_SCHEMA.costUsd, 0);
+  assert.ok(UI_GATE_CAST_SCHEMA.flags.some((f) => f.name === "--self-test"));
+  assert.ok(UI_GATE_CAST_SCHEMA.flags.some((f) => f.name === "--theme"));
 });

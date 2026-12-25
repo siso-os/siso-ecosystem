@@ -20,7 +20,7 @@ import { BORDERS, brandFromLook, compileDna, concentricRadius, contrastRatio, DE
   toOklch } from "../packages/dna/index.ts";
 import { scanSource } from "../packages/gate/index.ts";
 import { BLOCK_TIERS, checkGenome, lockGenome, MODULES_SCHEMA, MODULES_SCHEMAS } from "../packages/genome/index.ts";
-import { buildCatalog, fitBudget, handleMessage, queryBank, RPC, starterSpec, TOOLS, validateSpec } from "../packages/mcp/index.ts";
+import { buildCatalog, cleanFields, fitBudget, handleMessage, queryBank, RPC, starterSpec, TOOLS, validateSpec } from "../packages/mcp/index.ts";
 import { barsOf, createDrawer, createQueue, createTable, isStatusField, ORGAN_IDS, reduceQueue, reduceTable, renderApprovalQueue,
   renderLedger, sparkline, visibleRows } from "../packages/organs/index.ts";
 import type { OrganInput } from "../packages/organs/index.ts";
@@ -594,4 +594,62 @@ test("targeted survivor kills: brand physics, compiler errors, genome, mcp, gate
   assert.equal(exactTarget.some((f) => f.rule === "UIC-01"), false);
   const smallTarget = auditLayout({ width: 1440, height: 900, targets: [mkTarget(MIN_TARGET_PX - 1, MIN_TARGET_PX)], blocks: [], rails: [] });
   assert.equal(smallTarget.some((f) => f.rule === "UIC-01"), true);
+
+  // 11. Round-3 precision kills: schema paths, money fallthrough, saliency y1, craft tags/slice/radius, genome per-file hash, mcp, table outbox
+  const nullIssues = new Issues();
+  assert.throws(() => parseScreenSpec(null, nullIssues), ScreenSpecError);
+  assert.ok(nullIssues.list.some((i) => i.code === "bad-shape" && i.path === "screen"));
+  const detailIssues = new Issues();
+  parseScreenSpec({
+    id: "ok-s", title: "Ok", organ: "form-wizard", entity: "e", capability: "e:list",
+    sections: [{ id: "BAD_SEC", title: "S", fields: [] }],
+    bind: { amount: 123 },
+    metrics: [{ field: "x", label: "X", floor: parseJson("1.5", "f") }],
+  }, detailIssues);
+  assert.ok(detailIssues.list.some((i) => i.path === "screen.sections[0].id"));
+  assert.ok(detailIssues.list.some((i) => i.path === "screen.bind.amount"));
+  assert.ok(detailIssues.list.some((i) => i.path === "screen.metrics[0].floor"));
+
+  assert.throws(() => parseCell(amtField, parseJson("19.99", "d")), (err) => err instanceof FieldError && !err.message.includes("not an integer"));
+
+  const bandGrid = attentionGrid([{ id: "top", kind: "cta", left: 0, top: 0, right: 1000, bottom: 100, fontPx: 20, lc: 90, focus: true }], 1000, 1000);
+  assert.equal(bandGrid[8 * GRID + 10], 0);
+
+  assert.equal(scanSource("src/m1.css", ".spinner {\n  &:hover { color: blue; }\n  transition: opacity 200ms linear;\n}", "test").findings
+    .some((f) => f.rule === "UIB-17"), false);
+  assert.equal(scanSource("src/m2.css", ".spinner { color: red; }\n.ok {\n  transition: opacity 200ms linear;\n}", "test").findings
+    .some((f) => f.rule === "UIB-17"), true);
+  assert.equal(scanSource("src/n.tsx", '<div style="border-radius: 16px; padding: 4px"><span style="border-radius: 12px"></span>' +
+    '<em style="border-radius: 2px"></em></div>', "test").findings.some((f) => f.rule === "UIB-15"), true);
+  assert.equal(scanSource("src/r.tsx", '<div style="border-radius: 16px; padding: 4px"><span style="border-radius: 10px">ok</span></div>',
+    "test").findings.some((f) => f.rule === "UIB-15"), false);
+
+  const lockRec = parseJson(lockedText, "genome.lock");
+  assert.ok(typeof lockRec === "object" && lockRec !== null && "files" in lockRec && typeof lockRec.files === "object" && lockRec.files !== null);
+  const tamperedFiles: Record<string, string> = {};
+  for (const [k, v] of Object.entries(lockRec.files)) tamperedFiles[k] = String(v);
+  tamperedFiles["edg.json"] = "f".repeat(64);
+  const perFileLock = checkGenome({ ...v1Files, "genome.lock": JSON.stringify({ ...lockRec, files: tamperedFiles }) });
+  assert.ok(perFileLock.issues.some((i) => i.code === "lock-mismatch" && i.path === "genome.lock.files.edg.json"));
+  const badDigestLock = checkGenome({ ...v1Files, "genome.lock": JSON.stringify({ ...lockRec, genome: "0".repeat(64) }) });
+  assert.ok(badDigestLock.issues.some((i) => i.code === "lock-mismatch" && i.path === "genome.lock.genome"));
+
+  const valTool = TOOLS.find((t) => t.name === "ui_bank_validate_spec");
+  assert.ok(valTool !== undefined && JSON.stringify(valTool.inputSchema.properties).includes('"edg":{"type":"object"}'));
+  const notifRes = await handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, {
+    catalog, readGapLog: () => Promise.resolve(""), appendGapLine: () => Promise.resolve(), now: () => "2026-12-25T00:00:00Z",
+  });
+  assert.equal(notifRes, null);
+  assert.equal(cleanFields(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]).length, 8);
+  assert.equal(queryBank(catalog, { intent: "table ledger approvals kpi wizard drawer", maxResults: 2 }).result.alt?.length, 1);
+
+  let editTbl = createTable(tblCols, tblRows, ["a", "b"]);
+  editTbl = reduceTable(editTbl, { type: "key", key: "Enter" });
+  editTbl = reduceTable(editTbl, { type: "edit-input", draft: "x2" });
+  editTbl = reduceTable(editTbl, { type: "edit-commit" });
+  editTbl = reduceTable(editTbl, { type: "focus", row: 0, col: 1 });
+  editTbl = reduceTable(editTbl, { type: "key", key: "Enter" });
+  editTbl = reduceTable(editTbl, { type: "edit-input", draft: "y2" });
+  editTbl = reduceTable(editTbl, { type: "edit-commit" });
+  assert.equal(editTbl.outbox.length, 2);
 });

@@ -12,6 +12,8 @@ const run = (rows: unknown[], source = "fixture") =>
   score(JSON.stringify({ source, pairs: rows }));
 test("chance and perfect agreement", () => {
   const r = run(pairs);
+  assert.equal(r.gate.tp, 1);
+  assert.equal(r.crucible.tp, 2);
   assert.deepEqual(
     [r.gate.kappa, r.gate.precision, r.gate.recall, r.crucible.kappa],
     [0, 0.5, 0.5, 1],
