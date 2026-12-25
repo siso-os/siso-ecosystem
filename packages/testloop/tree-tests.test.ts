@@ -56,7 +56,7 @@ test('planted: a new test that walks a folder is named until the map has it; the
   const line = /^"packages\/walk\/w\.test\.ts": \["packages\/lib\/\*\*"\]$/m.exec(first.stdout)?.[0];
   assert.ok(line, first.stdout);
   assert.match(first.stdout, /^siso-tree-tests: 1 files changed since HEAD: 1 changed tests, 0 reached through a folder$/m);
-  assert.match(first.stdout, /^FAIL packages\/walk\/w\.test\.ts reads folders [^]*\nsiso-tree-tests: FAIL\n$/m);
+  assert.match(first.stdout, /^RED packages\/walk\/w\.test\.ts reads packages\/lib\/\*\*\n[^]*\nsiso-tree-tests: FAIL\n$/m);
   assert.ok(inputsOf(join(repo, '.out/test-cache'), 'packages/walk/w.test.ts')?.some((i) => i.kind === 'D' && i.path === 'packages/lib'));
   put(repo, { 'packages/testloop/tree-tests.json': `{\n${line}\n}\n` });
   const said = check();
