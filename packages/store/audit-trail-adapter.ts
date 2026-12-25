@@ -182,7 +182,7 @@ function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_RE.test(normalized);
 }
 
-function normalizeJsonValue(value: unknown, seen: WeakSet<object>): unknown {
+function normalizeJsonValue(value: unknown, seen: Set<unknown>): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new AuditTrailError('BAD_INPUT', 'non-finite number is not allowed in audit data.');
@@ -211,10 +211,10 @@ function normalizeJsonValue(value: unknown, seen: WeakSet<object>): unknown {
 
 /** Deterministic sorted-key JSON serialization; rejects non-finite numbers, cycles, and non-JSON types. */
 export function canonicalJson(value: unknown): string {
-  return JSON.stringify(normalizeJsonValue(value, new WeakSet()));
+  return JSON.stringify(normalizeJsonValue(value, new Set<unknown>()));
 }
 
-function redactValue(value: unknown, path: string, redacted: Set<string>, seen: WeakSet<object>): unknown {
+function redactValue(value: unknown, path: string, redacted: Set<string>, seen: Set<unknown>): unknown {
   if (typeof value === 'string') {
     if (findSecrets(value).length > 0) {
       redacted.add(path || '<root>');
@@ -261,7 +261,7 @@ export function redactPayload(payload: Readonly<Record<string, unknown>>): {
   readonly redactedFields: readonly string[];
 } {
   const redacted = new Set<string>();
-  const cleaned = redactValue(payload, '', redacted, new WeakSet());
+  const cleaned = redactValue(payload, '', redacted, new Set<unknown>());
   if (!isRecord(cleaned)) throw new AuditTrailError('BAD_INPUT', 'audit payload must be a JSON object.');
   return { payload: cleaned, redactedFields: [...redacted].toSorted() };
 }
@@ -284,7 +284,7 @@ export function computeEntryHash(body: AuditRecordBody): string {
 }
 
 function cloneRecord(record: AuditRecord): AuditRecord {
-  const payload = normalizeJsonValue(record.payload, new WeakSet());
+  const payload = normalizeJsonValue(record.payload, new Set<unknown>());
   if (!isRecord(payload)) throw new AuditTrailError('INTEGRITY', 'stored audit payload is not an object.');
   return { ...record, payload, redactedFields: [...record.redactedFields] };
 }
