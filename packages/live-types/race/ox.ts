@@ -423,17 +423,17 @@ async function tryOne({ steps, during }: Case, bin: string, [node = '', script =
   }
   return wrong;
 }
-/** Every case, five at a time, and what went wrong. */
+/** Every case, five at a time, and what went wrong, in the order of the list. */
 async function cases(bin: string, tool: string, quiet = false): Promise<string[]> {
-  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'), todo = Object.entries(CASES), wrong: string[] = [];
+  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'), todo = [...Object.entries(CASES).entries()], wrong: string[][] = [];
   await Promise.all(Array.from({ length: 5 }, async () => {
     for (let next = todo.shift(); next; next = todo.shift()) {
-      const [name, it] = next, said = await tryOne(it, bin, tool.split(','), config);
-      wrong.push(...said.map((x) => `${name}, ${x}`));
+      const [i, [name, it]] = next, said = await tryOne(it, bin, tool.split(','), config);
+      wrong[i] = said.map((x) => `${name}, ${x}`);
       if (!quiet) say(said.length === 0 ? `ok    ${name}` : said.map((x) => `WRONG ${name}, ${x}`).join('\n'));
     }
   }));
-  return wrong;
+  return wrong.flat();
 }
 
 /** A name, then what is replaced by what. */
