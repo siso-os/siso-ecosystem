@@ -2,7 +2,7 @@
 /// A key nobody here knows is an error: a rule that is read by halves would miss secrets quietly.
 namespace leaks
 
-error Bad { why: str }
+pub struct Bad { why: str }
 
 /// What an allowlist's patterns are held against.
 @derive(Copy, Eq)

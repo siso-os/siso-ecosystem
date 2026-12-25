@@ -9,6 +9,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: blood-next-bench-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   engine:
     strategy:
