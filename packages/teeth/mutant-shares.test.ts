@@ -45,6 +45,11 @@ test('a change whose last file nobody tests is red, however many good lines come
   }
 })
 
+test('another head commit draws other lines', () => {
+  const of = (seed: string): number[] => planned([['src/a.ts', 500]], seed).mutants.map((m) => m.line)
+  assert.deepEqual(of('one'), of('one')); assert.notDeepEqual(of('one'), of('two'))
+})
+
 test('more files than lines a run measures: one has none drawn, so it is never green', () => {
   const { mutants, ...plan } = planned(Array.from({ length: LARGEST + 1 }, (_, i) => [`src/f${i}.ts`, 1] as const), 'wide')
   assert.deepEqual([mutants.length, plan.missed], [LARGEST, 1])

@@ -36,5 +36,8 @@ test('the whole change: a draw proves less than it scores, and a full measuremen
   const all = lines({ a: 500, b: 100, c: 5 }), judged = draw(all, 400, 's').drawn.map((l) => ({ ...l, caught: l.line % 10 !== 0 }))
   const bound = atLeast(judged, 205, 's'), score = (judged.filter((l) => l.caught).length / 400) * 100
   assert.ok(bound < score && bound > score - 3, `${bound} of ${score}`)
+  // The known line of a file is the one the same seed drew first: the bound may not take another line for it.
+  const some = lines({ a: 20 }), known = draw(some, 1, 's').drawn[0]
+  assert.equal(atLeast(some.map((l) => ({ ...l, caught: l !== known })), 20, 's'), (leastCaught(19, 19, 39) / 40) * 100)
   assert.equal(atLeast(lines({ a: 10 }).map((l) => ({ ...l, caught: l.line > 2 })), 0, 's'), 80)
 })
