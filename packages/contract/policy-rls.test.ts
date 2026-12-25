@@ -24,16 +24,22 @@ const EVERY = Uint8Array.from(upTo(7).flatMap((role) => upTo(8).flatMap((action)
   [role, action, ids % 3, Math.floor(ids / 3) % 3, Math.floor(ids / 9) % 3, Math.floor(ids / 27), approved])))));
 const digest = (said: Uint8Array): string => createHash('sha256').update(said).digest('hex');
 
-test('the policy that every machine runs answers as the proved program, to every question', () => {
-  const ours = askPolicyCore(EVERY);
-  assert.equal(ours.length, 9072);
+/** What policy-rls.wasm answers. Where the proved program runs, it has to give the same answers. */
+export function askedAsProved(questions: Uint8Array): Uint8Array {
+  const ours = askPolicyCore(questions);
+  assert.equal(ours.length, questions.length / 7);
   if (PROGRAM !== null) {
-    const { status, stdout, error } = spawnSync(PROGRAM, { input: EVERY });
+    const { status, stdout, error } = spawnSync(PROGRAM, { input: questions });
     assert.equal(error, undefined);
     assert.equal(status, 0);
     assert.deepEqual(new Uint8Array(stdout), ours);
   }
-  assert.equal(digest(ours), PROVED);
+  return ours;
+}
+
+test('the policy that every machine runs answers as the proved program, to every question', () => {
+  assert.equal(EVERY.length, 9072 * 7);
+  assert.equal(digest(askedAsProved(EVERY)), PROVED);
   assert.ok(statSync(join(CORE, 'policy-rls.wasm')).size < 20_000);
 });
 

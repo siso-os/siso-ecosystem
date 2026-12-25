@@ -67,14 +67,16 @@ function byTheBook(total: number, weights: readonly number[]): number[] {
 const LISTS = [1, 2, 3, 4].flatMap((n) => Array.from({ length: 6 ** n }, (_, code) => Array.from({ length: n }, (__, k) => Math.floor(code / 6 ** k) % 6)))
   .filter((w) => w.some((x) => x > 0));
 
+/** The digest of what money.wasm answers to so many questions. Where the proved program runs, it has to give the same answers. */
+export function askedAsProved(many: number, start: number): string {
+  const asked = questions(many, start), ours = digest(framed(asked.map(askMoneyCore)));
+  if (PROGRAM !== null) assert.equal(digest(proved(PROGRAM, asked)), ours);
+  return ours;
+}
+
 test('the split that every machine runs answers as the proved program', () => {
-  const asked = questions(3000, 1), ours = framed(asked.map(askMoneyCore));
-  if (PROGRAM !== null) {
-    assert.equal(digest(proved(PROGRAM, asked)), digest(ours));
-    const more = questions(20_000, 20261225);
-    assert.equal(digest(proved(PROGRAM, more)), digest(framed(more.map(askMoneyCore))));
-  }
-  assert.equal(digest(ours), PROVED);
+  assert.equal(askedAsProved(3000, 1), PROVED);
+  askedAsProved(20_000, 20261225);
   assert.ok(statSync(join(CORE, 'money.wasm')).size < 20_000);
 });
 
