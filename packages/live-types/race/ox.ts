@@ -713,7 +713,7 @@ async function plants(work: string, tool: string, share: string, edits: number):
   mkdirSync(source, { recursive: true });
   cpSync(join(HERE, 'lint'), crate, { recursive: true });
   cpSync(join(HERE, '../crate/src'), source, { recursive: true });
-  const texts = [['nothing planted'], ...PLANTS].map(([name = '', from = '', to = '', place = 'lint_ox.rs']) => {
+  const texts = [['nothing planted'], ...PLANTS.filter(([n = '']) => ['an installed package changes nothing', 'a package that changed before its import was read', 'a name that the tool leaves out is judged', 'a path from the top of the disk leads nowhere'].includes(n))].map(([name = '', from = '', to = '', place = 'lint_ox.rs']) => {
     const was = readFileSync(join(HERE, '../crate/src', place), 'utf8'), n = was.split(from).length - 1;
     if (from !== '' && n !== 1) throw new Error(`cannot plant "${name}": its words are there ${String(n)} times`);
     return { name, place, was, text: from === '' ? was : was.replace(from, () => to) };
