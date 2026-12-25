@@ -2,7 +2,7 @@
 /// `simd`, `scalar-mask` or `simd-mask`. The two runners of a pair print the same bytes, so bbench can compare them.
 namespace mutants
 
-pub error Usage { why: str }
+error Usage { why: str }
 
 fn number(a: Vec<str>, i: u64) -> u64 fails { Usage } {
     if i >= a.len() { fail Usage { why: "argument ${i} is missing" } }

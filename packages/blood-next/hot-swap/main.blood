@@ -2,7 +2,7 @@
 /// into the same process. `once <tree> <image>` is the same answer from a cold start. `trap <tree> <drift>` must die.
 namespace hotswap
 
-pub error Bad { why: str }
+error Bad { why: str }
 
 extern service Loader {
     fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen";
