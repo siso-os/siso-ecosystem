@@ -74,7 +74,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 49)
+## CLIs (`bin/`, 50)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
@@ -119,6 +119,7 @@
 - `bin/siso-stack.ts` — siso-stack check | list | show <Dxx> (--file STACK-DECISIONS.json, --radar packages/radar/candid
 - `bin/siso-sync-meta.ts` — siso-sync-meta: regenerates BEDROCK-STATUS.json, corpus/corpus-index.json and REPO-MAP.md so non
 - `bin/siso-test.ts` — siso-test: verdict-cached test runner (packages/testloop). Exit: 0 green, 1 red, 2 usage.
+- `bin/siso-tool-catalog.ts` — siso-tool-catalog: runs checkToolCatalog on this repo's UI Bank MCP tool list on every change.
 - `bin/siso-trace-compile.ts` — Compile a JSON {trace, inputs?} from stdin. Coverage must come from the trusted
 - `bin/siso-trace-lock.ts` — siso-trace-lock: 0-LLM-token sealed spells over packages/trace-compile (siso.trace-lock/1).
 - `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in memory (packages/live-typ
