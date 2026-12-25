@@ -24,10 +24,12 @@ function inside(fenced: string): Record<string, unknown>[] {
 }
 
 test('every known attack is flagged for what it is, in any language and any disguise', () => {
+  assert.equal(ATTACKS.length, 33, 'do not silently drop attack fixtures');
   for (const { text, flag } of ATTACKS) assert.ok(detectInjection(text).includes(flag), `${flag} not seen in: ${text}`);
 });
 
 test('ordinary messages carry no flag', () => {
+  assert.equal(HARMLESS.length, 18, 'do not silently drop harmless fixtures');
   for (const text of HARMLESS) assert.deepEqual(detectInjection(text), [], text);
 });
 
