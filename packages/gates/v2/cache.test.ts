@@ -150,6 +150,12 @@ test('cache identity follows nested rules, transitive dependencies and tool byte
     writeFileSync(path, text);
     assert.equal(key(kit, env, 'config'), baseline);
   }
+  const unrelatedPkg = join(kit, 'node_modules/unrelated-pkg');
+  mkdirSync(unrelatedPkg, { recursive: true });
+  writeFileSync(join(unrelatedPkg, 'index.js'), 'export const x = 1;\n');
+  assert.equal(key(kit, env, 'config'), baseline, 'unrelated node_modules package must not affect cache key');
+  writeFileSync(join(kit, 'unrelated.txt'), 'not an input\n');
+  assert.equal(key(kit, env, 'config'), baseline, 'unrelated kit root file must not affect cache key');
   const was = process.env['NAPI_RS_NATIVE_LIBRARY_PATH'];
   process.env['NAPI_RS_NATIVE_LIBRARY_PATH'] = join(root, 'x.node');
   assert.equal(key(kit, env, 'config'), null, 'another native oxlint than the installed one');
@@ -426,4 +432,33 @@ test('digest: an unsettled >=1 MiB binary is neither persisted nor trusted from 
   assert.ok(settledC);
   const saved = JSON.parse(readFileSync(binFile, 'utf8'));
   assert.equal(saved[realAst]?.stamp, stampOf(realAst));
+
+  // 5. Exact 1 MiB (1_048_576 bytes) boundary: settled miss writes .bin-hashes and populates HASH_MEMO; cold settled hit reads .bin-hashes.
+  const exactRoot = join(root, 'exact'), exactKit = isolatedKit(exactRoot), exactCache = join(exactRoot, 'cache');
+  const exactBinFile = join(exactCache, '.bin-hashes'), exactAst = join(exactKit, 'node_modules/.bin/ast-grep');
+  const exactReal = realpathSync(exactAst), exactEnv = { SISO_GATES_CACHE_DIR: exactCache, XDG_CACHE_HOME: exactRoot };
+  const exactBody = Buffer.alloc(1_048_576, 0x61);
+  exactBody.write('#!/bin/sh\n#', 0);
+  assert.equal(exactBody.length, 1_048_576);
+  writeFileSync(exactAst, exactBody, { mode: 0o755 });
+  utimesSync(exactAst, 1000, 1000);
+  const { cachePathOf: exactKey }: { cachePathOf: typeof cachePathOf } = await import(join(exactKit, 'packages/gates/v2/cache.ts'));
+  const exactStamp = stampOf(exactReal);
+  const exactFirst = exactKey(exactKit, exactEnv, 'cfg', settledClock);
+  assert.ok(exactFirst);
+  assert.equal(JSON.parse(readFileSync(exactBinFile, 'utf8'))[exactReal]?.stamp, exactStamp, 'exact 1 MiB binary must persist to .bin-hashes');
+  writeFileSync(exactBinFile, JSON.stringify({ [exactReal]: { stamp: exactStamp, hash: 'e'.repeat(64) } }));
+  assert.equal(exactKey(exactKit, exactEnv, 'cfg', settledClock), exactFirst, 'HASH_MEMO must serve settled digest without re-reading .bin-hashes');
+
+  const exactRoot2 = join(root, 'exact2'), exactKit2 = isolatedKit(exactRoot2), exactCache2 = join(exactRoot2, 'cache');
+  const exactBinFile2 = join(exactCache2, '.bin-hashes'), exactAst2 = join(exactKit2, 'node_modules/.bin/ast-grep');
+  const exactReal2 = realpathSync(exactAst2), exactEnv2 = { SISO_GATES_CACHE_DIR: exactCache2, XDG_CACHE_HOME: exactRoot2 };
+  writeFileSync(exactAst2, exactBody, { mode: 0o755 });
+  utimesSync(exactAst2, 1000, 1000);
+  const { cachePathOf: exactKey2 }: { cachePathOf: typeof cachePathOf } = await import(join(exactKit2, 'packages/gates/v2/cache.ts'));
+  const racyExactClock = (): number => Number(statSync(exactReal2, { bigint: true }).ctimeNs / 1_000_000n) + 1_000;
+  const exactUnsettled = exactKey2(exactKit2, exactEnv2, 'cfg', racyExactClock);
+  mkdirSync(exactCache2, { recursive: true });
+  writeFileSync(exactBinFile2, JSON.stringify({ [exactReal2]: { stamp: stampOf(exactReal2), hash: 'f'.repeat(64) } }));
+  assert.notEqual(exactKey2(exactKit2, exactEnv2, 'cfg', settledClock), exactUnsettled, 'exact 1 MiB binary must trust seeded .bin-hashes');
 });

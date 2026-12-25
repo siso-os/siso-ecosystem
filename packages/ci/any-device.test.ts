@@ -1,7 +1,7 @@
 // Tests for any-device distributed CI primitives promoted from a client repo into Bedrock packages/ci.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -175,11 +175,13 @@ test('doctor fails closed on missing tools, Node mismatch, old git, or unpinned 
   assert.equal(gitVersionCached(execTool2, cacheFile, spawnVer, settledClock), '2.45');
   assert.equal(spawns, 2);
   // Touching execTool back inside the racy window bypasses even a matching cached entry.
-  const seeded = readFileSync(cacheFile, 'utf8');
   writeFileSync(execTool, '#!/bin/sh\nexit 0\n');
   chmodSync(execTool, 0o755);
-  writeFileSync(cacheFile, seeded);
-  assert.equal(gitVersionCached(execTool, cacheFile, () => '2.46', () => Date.now()), '2.46');
+  const realExec = realpathSync(execTool), stExec = statSync(realExec, { bigint: true });
+  const freshKey = `${realExec}\0${stExec.dev}\0${stExec.ino}\0${stExec.size}\0${stExec.mtimeNs}\0${stExec.ctimeNs}`;
+  const racyClock = (): number => Number(stExec.ctimeNs / 1_000_000n) + 1_000;
+  writeFileSync(cacheFile, JSON.stringify({ key: freshKey, version: '2.45' }));
+  assert.equal(gitVersionCached(execTool, cacheFile, () => '2.46', racyClock), '2.46');
   // Corrupt / wrong-key entries are misses once settled.
   writeFileSync(cacheFile, '{broken');
   assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, settledClock), '2.45');
