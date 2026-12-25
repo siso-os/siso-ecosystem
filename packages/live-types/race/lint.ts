@@ -764,7 +764,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
       },
     };
     const names = Object.keys(kinds),
-      kind = n % 20 === 0 ? 'a rule' : n % 27 === 0 ? 'another commit' : nth(names, pick(names.length - 2));
+      kind = n % 5 === 0 ? 'a rule' : n % 11 === 0 ? 'another commit' : nth(names, pick(names.length - 2));
     kinds[kind]?.();
     last = f;
     if (n % 2 === 0) l.tell('hear', t);

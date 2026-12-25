@@ -76,22 +76,23 @@ WRONG two worktrees: one is wrong: clean clean, not found clean
 20 cases, 20 wrong
 `.trim().split('\n');
 
-/** Seed 3 on the two trees: each edit, and what the race then says. */
+/** Seed 10 on the two trees: each edit, and what the race then says.
+ *  The rule at 5 brings a finding in a file that nobody touched, and the other commit at 11 takes all of them away. */
 const ROWS = `
-first answers: _ ms, 13 files judged, clean 0 | _ ms, 9 files judged, clean 0
-ok    1 tree 0 as in the commit packages/p5/src/a.ts: _ ms, 13 files judged, clean 0
-ok    2 tree 1 its folder moved bin/b2.ts: _ ms, 9 files judged, clean 0
-ok    3 tree 1 a fault bin/b2.ts: _ ms, 9 files judged, found 1
-ok    4 tree 1 moved over it packages/p3/src/a.ts: _ ms, 9 files judged, found 1
-ok    5 tree 1 another name bin/b3.ts: _ ms, 9 files judged, found 1
-ok    6 tree 1 a new file bin/b2.ts: _ ms, 10 files judged, found 2
-ok    7 tree 0 gone bin/b3.ts: _ ms, 12 files judged, clean 0
-ok    8 tree 0 its folder moved bin/b5.ts: _ ms, 12 files judged, clean 0
-ok    9 tree 1 moved over it bin/b3.moved5.ts: _ ms, 10 files judged, found 2
-ok    10 tree 0 as in the commit bin/b6.ts: _ ms, 12 files judged, clean 0
-ok    11 tree 1 gone packages/p3/src/a.ts: _ ms, 9 files judged, found 2
-ok    12 tree 0 another name packages/p3/src/a.ts: _ ms, 12 files judged, clean 0
-12 edits, 0 different, 6 answers red, 0 times "cannot"
+first answers: _ ms, 14 files judged, clean 0 | _ ms, 10 files judged, clean 0
+ok    1 tree 1 a fault bin/b3.ts: _ ms, 10 files judged, found 1
+ok    2 tree 0 a fault bin/b5.ts: _ ms, 14 files judged, found 1
+ok    3 tree 0 another name bin/b5.ts: _ ms, 14 files judged, found 1
+ok    4 tree 0 as in the commit packages/p5/src/a.ts: _ ms, 14 files judged, found 1
+ok    5 tree 0 a rule packages/p3/src/a.ts: _ ms, 14 files judged, found 2
+ok    6 tree 0 its folder moved packages/p3/src/a.ts: _ ms, 14 files judged, found 2
+ok    7 tree 0 as in the commit bin/b6.ts: _ ms, 14 files judged, found 2
+ok    8 tree 0 the text of another tree bin/b2.ts: _ ms, 14 files judged, found 2
+ok    9 tree 1 a new file bin/b2.ts: _ ms, 11 files judged, found 2
+ok    10 tree 0 a rule bin/b1.ts: _ ms, 14 files judged, found 2
+ok    11 tree 1 another commit bin/b3.ts: _ ms, 6 files judged, clean 0
+ok    12 tree 1 a comment test/left-out.test.ts: _ ms, 6 files judged, clean 0
+12 edits, 0 different, 10 answers red, 0 times "cannot"
 `.trim().split('\n');
 
 describe('the lint race', { concurrency: true }, () => {
@@ -133,7 +134,7 @@ describe('the lint race', { concurrency: true }, () => {
     });
     for (const n of ['1', '2', '3', '4', '5', '6']) {
       const text = `export const a = ${n};\n`;
-      put(tree, { [`packages/p${n}/src/a.ts`]: text, [`bin/b${n}.ts`]: text, 'test/same.ts': text });
+      put(tree, { [`packages/p${n}/src/a.ts`]: text, [`bin/b${n}.ts`]: text, 'test/same.ts': text, 'test/left-out.test.ts': 'try { f(); } catch {}\n' });
       await git('add', '.');
       await git('commit', '-qm', n);
     }
@@ -142,7 +143,7 @@ describe('the lint race', { concurrency: true }, () => {
   };
   const random = async (t: TestContext, name: Name, edits: string): Promise<Run> => {
     const { box, program } = standIn(t, name);
-    return run(process.execPath, [LINT, 'random', program, astGrep(), await repo(box), '3', edits], box);
+    return run(process.execPath, [LINT, 'random', program, astGrep(), await repo(box), '10', edits], box);
   };
 
   test('random: a right program gives the answers of a cold run, and one that never looks again does not', async (t) => {
@@ -155,7 +156,7 @@ describe('the lint race', { concurrency: true }, () => {
       `processor seconds a question, .*: ${process.platform === 'linux' ? String.raw`[0-4]\.\d{3}` : 'NaN'}\n` +
       String.raw`ast-grep cold over the folders: \d\.\d\d processor seconds, \d+\.\d\d s$`));
     assert.equal(wrong.code, 1);
-    assert.match(wrong.out, /\n4 edits, 2 different, 0 answers red, 0 times "cannot"\n/);
+    assert.match(wrong.out, /\n4 edits, 4 different, 0 answers red, 0 times "cannot"\n/);
   });
 
   test('plants: every mistake finds its place in lint.rs, and a program that is not what the source says is told', async (t) => {
