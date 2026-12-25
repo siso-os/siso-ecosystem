@@ -88,7 +88,7 @@
     "test:node": "TZ=UTC node --test --test-timeout=300000 \"packages/**/*.test.ts\" \"packs/business-starter/**/*.test.ts\" \"bin/**/*.test.ts\" \".agents/**/*.test.ts\" \"test-support/**/*.test.ts\" \"evals/**/*.test.ts\" \"specs/**/*.test.ts\" \"test/*.test.ts\"",
     "crucible": "TZ=UTC node --test --test-timeout=600000 test/crucible/*.test.ts",
     "typecheck": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo",
-    "typecheck:quick": "tsc-rs -p tsconfig.json",
+    "typecheck:quick": "node packages/compiler/bin/fast-typecheck.ts",
     "typecheck:tsc": "tsc -p tsconfig.json",
     "lint": "oxlint -c packages/lint/oxlint.json --deny-warnings --ignore-pattern '**/fixtures/**' . .agents",
     "sg": "ast-grep test --skip-snapshot-tests && ast-grep scan --error --globs '!**/fixtures/**' . .agents",
