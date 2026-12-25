@@ -2,7 +2,7 @@
 // unusable. Each must be told apart, because "green" from a guard that guards nothing is how an old bug comes back.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -260,12 +260,40 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
     writeFileSync(join(repo, 'more.json'), ledger([row('REAL', 'src/hollow.test.ts', BUG)]));
     const both = run('--replant', '--ledger', 'SCARS.json', '--ledger', 'more.json', '--only', 'more.json#REAL', '--timeout', '60');
     assert.match(both.stdout, /^MISSED more\.json#REAL .*\nFAIL old bugs put back: 0 of 1 caught by their guard; 2 of 3 rows/);
-    for (const [flag, ...value] of [['--ledger', 'x'], ['--base', 'x'], ['--touched'], ['--direct'], ['--only', 'x'], ['--jobs', '1'], ['--timeout', '1']]) {
+    for (const [flag, ...value] of [['--ledger', 'x'], ['--base', 'x'], ['--touched'], ['--direct'], ['--only', 'x'], ['--mode', 'auto'],
+      ['--cache-dir', 'x'], ['--jobs', '1'], ['--timeout', '1']]) {
       const alone = run(String(flag), ...value);
       assert.deepEqual([alone.status, alone.stderr.split('\n')[0]], [2, `siso-scar-guards: ${String(flag)} needs --replant`]);
     }
-    for (const args of [['--touched'], ['--base', base, '--direct'], ['--jobs', '0'], ['--only', 'NOPE'], ['--base', 'nope'], ['--ledger', 'none.json']]) {
+    for (const args of [['--touched'], ['--base', base, '--direct'], ['--mode', 'schemata'], ['--cache-dir', ''],
+      ['--jobs', '0'], ['--only', 'NOPE'], ['--base', 'nope'], ['--ledger', 'none.json']]) {
       assert.equal(run('--replant', ...args).status, 2, args.join(' '));
     }
   });
+});
+
+test('--mode auto and --cache-dir isolate disk writes, replay cached verdicts, and keep --guards sound', () => {
+  const cache = mkdtempSync(join(tmpdir(), 'siso-replant-cache-'));
+  try {
+    withRepo([row('REAL', 'src/catches.test.ts', BUG), row('HOLLOW', 'src/hollow.test.ts', BUG), row('FOLDER', 'src/folder.test.ts', BUG)], (repo) => {
+      writeFileSync(join(repo, 'src/folder.test.ts'), `${HEAD}import { writeFileSync } from 'node:fs';\n`
+        + `test('writes', () => { writeFileSync('written.txt', 'x'); assert.notEqual(process.cwd(), ${JSON.stringify(repo)}); });\n`);
+      const rows = readLedgers(repo, ['SCARS.json']);
+      const first = replantScars(repo, rows, undefined, { jobs: 2, mode: 'auto', cacheDir: cache });
+      assert.deepEqual(first.rows.map((x) => [x.scar, x.status]), [['REAL', 'caught'], ['HOLLOW', 'missed'], ['FOLDER', 'missed']]);
+      assert.equal(existsSync(join(repo, 'written.txt')), false, 'disk-writing guard fell back to an isolated clone');
+      assert.equal(existsSync(join(repo, '.out')), false, 'cache lives outside the repo');
+      assert.equal(readFileSync(join(repo, 'src/pay.ts'), 'utf8'), PAY);
+      const entries = readdirSync(cache);
+      assert.ok(entries.length >= 3 && entries.includes('killers.json'), `expected cached verdicts and killers.json, got ${entries.join(',')}`);
+      const second = replantScars(repo, rows, undefined, { jobs: 2, mode: 'auto', cacheDir: cache });
+      assert.deepEqual(second.rows.map((x) => [x.scar, x.status]), [['REAL', 'caught'], ['HOLLOW', 'missed'], ['FOLDER', 'missed']]);
+      assert.deepEqual(second.clean, {}, 'cached replay did not fabricate fresh baseline verdicts');
+      save(repo, [row('REAL', 'src/catches.test.ts', BUG)]);
+      const cli = spawnSync(process.execPath, [CLI, '--replant', '--guards', '--repo', repo, '--mode', 'auto', '--cache-dir', cache, '--jobs', '1'],
+        { encoding: 'utf8' });
+      assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+      assert.match(cli.stdout, /PASS scar guards: 1\/1 executed/);
+    });
+  } finally { rmSync(cache, { recursive: true, force: true }); }
 });

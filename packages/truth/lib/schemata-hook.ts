@@ -91,11 +91,15 @@ function ioKind(src: string): 'spawn' | 'fs' | null {
   return fs ? 'fs' : null;
 }
 
-/** Whether `testCmd` is a plain `node --test <files>` command with no shell operators. */
+/** Whether `testCmd` is a plain `node --test <files>` or direct `node --test-<opt>=<val>... <files>` command with no shell operators. */
 export function isPlainNodeTest(testCmd: string): boolean {
   if (SHELL_META.test(testCmd)) return false;
   const parts = testCmd.trim().split(/\s+/);
-  return parts[0] === 'node' && parts[1] === '--test' && !parts.some((p) => p === '-e' || p === '--eval' || p === '-p' || p === '--print');
+  if (parts[0] !== 'node' || parts.length < 3) return false;
+  if (parts[1] === '--test') return !parts.some((p) => p === '-e' || p === '--eval' || p === '-p' || p === '--print');
+  if (!parts[1]?.startsWith('--test-')) return false;
+  const rest = parts.slice(1);
+  return rest.every((p) => !p.startsWith('-') || (p.startsWith('--test-') && p.includes('='))) && rest.some((p) => !p.startsWith('-'));
 }
 
 /** The static import closure of a plain `node --test` command: every repo file it reads to load (barrels included) and
@@ -105,7 +109,7 @@ export function isPlainNodeTest(testCmd: string): boolean {
 export interface TestClosure { readonly files: readonly string[]; readonly kind: 'pure' | 'fs' }
 export function testClosure(repo: string, testCmd: string, opts: { readonly full?: boolean } = {}): TestClosure | null {
   if (!isPlainNodeTest(testCmd)) return null;
-  const testFiles = testCmd.trim().split(/\s+/).slice(2).filter((tok) => !tok.startsWith('-'));
+  const testFiles = testCmd.trim().split(/\s+/).slice(1).filter((tok) => !tok.startsWith('-'));
   if (testFiles.length === 0) return null;
   const resolvedTests = testFiles.map((f) => relative(repo, resolve(repo, f)).split(sep).join('/'));
   if (resolvedTests.some((f) => f.startsWith('..') || !JS_TS.test(f) || !isFile(join(repo, f)))) return null;

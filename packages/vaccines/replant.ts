@@ -173,10 +173,14 @@ export function unfit(root: string, s: PlantedScar): string | null {
   return times === 1 ? null : `the line it takes out is in ${file} ${String(times)} times, not once`;
 }
 
-export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: number; readonly by?: Programs }
+export type ReplantMode = 'clone' | 'auto';
+export interface ReplantOptions {
+  readonly jobs?: number; readonly timeoutSec?: number; readonly mode?: ReplantMode; readonly cacheDir?: string; readonly by?: Programs;
+}
 /** Put each planted bug back and run its guard. Only a guard that fails on an assertion has caught it. */
 export function replantScars(repoRoot: string, asked: readonly PlantedScar[], total: readonly PlantedScar[] = asked, opts: ReplantOptions = {}): ReplantReport {
   if (process.env[SCAR_GUARD_ENV] === '1') throw new Error('a guard started this: a guard that puts old bugs back would never end');
+  if (opts.cacheDir !== undefined && opts.cacheDir.trim() === '') throw new Error('--cache-dir must not be empty');
   const repo = realpathSync(resolve(repoRoot));
   const scars = asked.map((s) => ({ ...s, problem: unfit(repo, s) }));
   const planted = scars.filter((s) => s.plant !== null && s.problem === null);
@@ -189,8 +193,12 @@ export function replantScars(repoRoot: string, asked: readonly PlantedScar[], to
       writeFileSync(inv, JSON.stringify({ invariants: planted.map((s) => ({ id: s.key, statement: s.title })) }));
       writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key,
         ...s.plant, test: `node ${guardArgs().join(' ')} ${s.guard}` })) }));
+      const cacheArgs = opts.cacheDir === undefined ? ['--no-cache'] : ['--cache-dir', resolve(opts.cacheDir)];
+      const modeArgs = opts.mode === undefined
+        ? ['--with-parent', String(process.pid), '--mode', 'clone', '--timeout']
+        : ['--with-parent', String(process.pid), '--mode', opts.mode, '--timeout'];
       const said = (opts.by ?? REAL).judge(repo, ['--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
-        '--no-cache', '--with-parent', String(process.pid), '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
+        ...cacheArgs, ...modeArgs, String(opts.timeoutSec ?? 180),
         ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])], dir);
       verdicts = verdictsOf(out);
       const ran = runMark(guardArgs(), guardEnv(process.env, dir));

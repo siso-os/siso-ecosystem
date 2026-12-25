@@ -3,7 +3,7 @@ export type { ScarVaccine, VaccineAuditRow, VaccineSuiteReport } from './vaccine
 export { judgeGuardRun, loadRepoVaccines, runRepoVaccines, runScarGuardTests, scanRepoVaccineState, SCAR_GUARD_ENV } from './repo-vaccines.ts';
 export type { GuardCounts, RepoVaccineState, ScarGuardReport, ScarGuardRow } from './repo-vaccines.ts';
 export { goneSince, PUT_BACK, readLedgers, readPlants, replantScars, touchedSince, unfit, unplantedNews } from './replant.ts';
-export type { Plant, PlantedScar, ReplantReport, ReplantRow } from './replant.ts';
+export type { Plant, PlantedScar, ReplantMode, ReplantOptions, ReplantReport, ReplantRow } from './replant.ts';
 export { businessVaccines, releasePassed } from './business.ts';
 export type { BusinessEvidence, ReleaseRun } from './business.ts';
 export { multistreamVaccines, runMultistreamGate } from './multistream-gate.ts';

@@ -225,8 +225,9 @@ const checkName = since === undefined ? () => false : since === 'all' ? () => tr
   : changedSince(repo, since, { mutants: { file: mutFile, rows: allMutants }, names: { file: KILLERS, of: killers } });
 const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
 const day = new Date().toISOString().slice(0, 10);
+const ENV_SKIP = new Set(['NODE_TEST_CONTEXT', 'SISO_INNER_JOBS', 'SISO_ACH_MUTANT_ID', 'SISO_SCAR_VERDICTS']);
 const envKey = Object.entries(process.env)
-  .filter(([k]) => /^(?:SISO_|NODE_)/.test(k) && k !== 'NODE_TEST_CONTEXT' && k !== 'SISO_INNER_JOBS' && k !== 'SISO_ACH_MUTANT_ID')
+  .filter(([k]) => /^(?:SISO_|NODE_)/.test(k) && !ENV_SKIP.has(k))
   .map(String).toSorted();
 const envDigest = buildEnvDigest({
   nodeVersion: process.version, arch: process.arch, platform: process.platform, runnerSha, envKey, mode, killPattern: kp ?? null,
@@ -283,7 +284,7 @@ function killerOf(out: string): string | null {
 function withKiller(cmd: string, killer: string): string | null {
   if (!isPlainNodeTest(cmd) || /--test-name-pattern/.test(cmd)) return null;
   const pattern = killer.replace(/[^A-Za-z0-9_-]/g, '.').slice(0, 200);
-  return pattern.replace(/\./g, '') === '' ? null : cmd.replace(/^(\s*node\s+--test)(?=\s)/, `$1 --test-name-pattern=${pattern}`);
+  return pattern.replace(/\./g, '') === '' ? null : cmd.replace(/^(\s*node(?:\s+--test)?)(?=\s)/, `$1 --test-name-pattern=${pattern}`);
 }
 
 const results: Result[] = [];

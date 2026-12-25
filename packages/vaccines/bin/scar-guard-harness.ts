@@ -52,12 +52,13 @@ export const verdictFile = (dir: string, guard: string): string => join(dir, `${
 
 // Read as this file loads, before the guard does: a test may give the process other arguments or another environment while it runs.
 const guard = process.argv[1] ?? '', dir = process.env['SISO_SCAR_VERDICTS'], bug = process.env['SISO_ACH_MUTANT_ID'], cwd = process.cwd();
+const filtered = process.execArgv.some((a) => a.startsWith('--test-name-pattern'));
 const ran = runMark(process.execArgv, process.env);
 export default async function* report(events: AsyncIterable<TestEvent>): AsyncGenerator<string> {
   const counts = await guardCounts(events, guard);
   // A guard can also turn itself red without a test: by the exit code it leaves behind.
   if (counts.fail + counts.cancelled === 0 && Number(process.exitCode ?? 0) !== 0) counts.fileFailed = true;
-  if (dir !== undefined && bug === undefined) {
+  if (!filtered && dir !== undefined && bug === undefined) {
     writeFileSync(verdictFile(dir, relative(cwd, guard)), `${JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ran, ...counts })}\n`);
   }
   yield '';

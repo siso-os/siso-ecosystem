@@ -86,13 +86,15 @@ test('a guard run with it leaves the verdict under its own name, and none when a
     writeFileSync(file, "import test from 'node:test'; test('pass', () => { process.argv[1] = 'other'; });\n");
     const env: NodeJS.ProcessEnv = { ...process.env, SISO_SCAR_VERDICTS: dir };
     delete env['NODE_TEST_CONTEXT'];
-    const run = (more: NodeJS.ProcessEnv, status = 0): void => {
-      const child = spawnSync(process.execPath, [...guardArgs(), file],
+    const run = (more: NodeJS.ProcessEnv, status = 0, extra: readonly string[] = []): void => {
+      const child = spawnSync(process.execPath, [...extra, ...guardArgs(), file],
         { cwd: dir, env: { ...env, ...more }, encoding: 'utf8', timeout: 40_000 });
       assert.equal(child.status, status, child.stderr);
     };
     run({ SISO_ACH_MUTANT_ID: 'SCAR-1' });
     assert.equal(existsSync(verdict), false);
+    run({}, 0, ['--test-name-pattern=pass']);
+    assert.equal(existsSync(verdict), false, 'filtered killer-hint probe never writes a full guard verdict');
     run({});
     assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green });
     writeFileSync(file, "import test from 'node:test'; test('pass', () => { process.exitCode = 3; });\n");
