@@ -3,6 +3,8 @@
 // TypeScript source walk (strip comments and strings, exports, imports, closures) shared by the lint and mutant tools.
 export { askOnce, findHostTool, findOnPath, formatProbe, probeTool } from './tool-probe.ts';
 export type { MiseInstall, ToolProbe, ToolStatus } from './tool-probe.ts';
+export { keptRun, upwards } from './kept-run.ts';
+export type { Said } from './kept-run.ts';
 export { checkoutTree, gitRead, revParseCommit, safeRepoPath } from './git-read.ts';
 export { importClosures, isSourceTs, lineAt, moduleInfo, stripCode, TEST_FILE, walkTs } from './ts-source.ts';
 export type { ModuleInfo } from './ts-source.ts';

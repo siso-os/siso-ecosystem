@@ -1,7 +1,9 @@
 // Mutate one executable change per line in a disposable tree. The unmutated baseline must pass.
-// Missing coverage and lines without a valid mutation stay in the denominator as survivors.
+// Missing coverage and lines without a valid mutation stay in the denominator as survivors. A line of structure only (mutant-lines.ts)
+// is no part of the score; the report lists it.
 // Default to transitive tests. The PR's --direct score requires a kill by a direct consumer in the standard suite.
 // --all-tests includes the separate product integration suites and requires their external fixtures.
+// A mutant whose tests hang is caught only when it hangs again beside the same tests without it, and those finish.
 // --jobs N clones trees; a mutant stops at its first red test file; --cache-dir replays exact-key verdicts.
 // The plan and the cache are read from git objects (or the working tree) first: a change with nothing to mutate, or one
 // whose every verdict replays, never copies a tree. git is initialised in the copy only when a test that runs reaches it.
@@ -19,7 +21,8 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { stripTypeScriptTypes } from 'node:module'
 import { checkoutTree, gitRead, importClosures, isSourceTs, moduleInfo, revParseCommit, safeRepoPath, stripCode, TEST_FILE } from '../host/index.ts'
-import { directReach } from './mutant-reach.ts'
+import { directReach, measuredBy } from './mutant-reach.ts'
+import { isStructure, openTemplates, REACH } from './mutant-lines.ts'
 
 // --- planning
 export interface AridRule { readonly id: string; readonly re: RegExp; readonly why: string }
@@ -60,9 +63,12 @@ const DECLARATION_HEAD = new RegExp(String.raw`^\s*(?:export\s+)?(?:default\s+)?
 /** The JavaScript node runs for a source (types stripped, each line's spacing collapsed), or null if it does not parse.
  *  node's TypeScript stripper is the parser: two sources with the same runtime differ only in their types. */
 export function runtimeOf(source: string): string | null {
+  return stripTypes(source)?.split('\n').map((l) => l.trim().replace(/\s+/g, ' ')).join('\n') ?? null
+}
+function stripTypes(source: string): string | null {
   const warn = Object.getOwnPropertyDescriptor(process, 'emitWarning')
   process.emitWarning = (): void => {} // stripTypeScriptTypes is "experimental": no warning on stderr
-  try { return stripTypeScriptTypes(source).split('\n').map((l) => l.trim().replace(/\s+/g, ' ')).join('\n') } catch { return null } finally {
+  try { return stripTypeScriptTypes(source) } catch { return null } finally {
     if (warn !== undefined) Object.defineProperty(process, 'emitWarning', warn)
   }
 }
@@ -121,6 +127,8 @@ export interface PlannedMutant {
 export interface Plan {
   readonly mutants: readonly PlannedMutant[]
   readonly suppressed: Readonly<Record<string, number>>
+  /** Lines that only open or close something (mutant-lines.ts): not scored, listed in the report. */
+  readonly structure: readonly DiffLine[]
   readonly changedTsLines: number; readonly testLines: number; readonly otherLines: number
   readonly noOperator: number; readonly deleted: number; readonly capped: number
   readonly stale: readonly DiffLine[]; readonly unsafe: readonly string[]
@@ -128,12 +136,27 @@ export interface Plan {
 
 const sha = (b: string | Buffer): string => createHash('sha256').update(b).digest('hex'), sha8 = (s: string): string => sha(s).slice(0, 8)
 
+/** A source with its types and strings blanked and the expressions of its templates open, column for column. */
+function openCode(src: string): string {
+  const js = stripTypes(src)
+  return js === null || js.length !== src.length ? stripCode(src) : openTemplates(js, stripCode(js))
+}
+/** The first change of REACH that makes another program of a line no plain operator breaks. */
+function furtherChange(code: string, text: string, runs: (line: string) => boolean): { op: string; mutated: string } | null {
+  for (const op of code.length === text.length ? REACH : []) {
+    const mutated = op.make(code, text).find((x) => runs(x))
+    if (mutated !== undefined) return { op: op.id, mutated }
+  }
+  return null
+}
+
 /** One mutant per non-arid changed line of a non-test .ts file, read from `read` (the tree being measured). */
 export function planMutants(lines: readonly DiffLine[], read: (file: string) => string | null,
   opts: { readonly maxMutants?: number; readonly rules?: readonly AridRule[] } = {}): Plan {
   const rules = opts.rules ?? ARID_RULES, max = opts.maxMutants ?? 200, suppressed: Record<string, number> = {}, mutants: PlannedMutant[] = []
   const stale: DiffLine[] = [], unsafe = new Set<string>()
-  const files = new Map<string, { lines: string[]; code: string[]; runtime: string | null } | null>()
+  const files = new Map<string, { lines: string[]; code: string[]; runtime: string | null; open: () => string[] } | null>()
+  const structure: DiffLine[] = []
   let changedTsLines = 0, testLines = 0, otherLines = 0, noOperator = 0, deleted = 0, capped = 0
   for (const l of lines) {
     if (!safeRepoPath(l.file)) { unsafe.add(l.file); continue }
@@ -144,7 +167,9 @@ export function planMutants(lines: readonly DiffLine[], read: (file: string) => 
     if (rule !== undefined) { suppressed[rule] = (suppressed[rule] ?? 0) + 1; continue }
     if (!files.has(l.file)) {
       const src = read(l.file)
-      files.set(l.file, src === null ? null : { lines: src.split('\n'), code: stripCode(src).split('\n'), runtime: runtimeOf(src) })
+      let open: string[] | undefined // types blanked, template expressions open: made only for a file with a line that needs it
+      files.set(l.file, src === null ? null : { lines: src.split('\n'), code: stripCode(src).split('\n'), runtime: runtimeOf(src),
+        open: () => (open ??= openCode(src).split('\n')) })
     }
     const f = files.get(l.file)
     if (f === null || f === undefined || f.lines[l.line - 1] !== l.text) { stale.push(l); continue }
@@ -168,12 +193,14 @@ export function planMutants(lines: readonly DiffLine[], read: (file: string) => 
     if (hit === null && judged && runs('')) { hit = { op: DELETE_LINE, mutated: '' }; deleted++ }
     if (hit === null && erased) { suppressed['type-only'] = (suppressed['type-only'] ?? 0) + 1; continue }
     if (hit === null && DECLARATION_HEAD.test(code)) { suppressed['declaration-head'] = (suppressed['declaration-head'] ?? 0) + 1; continue }
+    if (hit === null && before !== null && isStructure(before.split('\n')[l.line - 1] ?? '')) { structure.push(l); continue }
+    if (hit === null && judged) hit = furtherChange(f.open()[l.line - 1] ?? '', l.text, runs)
     if (mutants.length >= max) { capped++; continue }
     if (hit === null) noOperator++
     const op = hit?.op ?? 'none'
     mutants.push({ id: `M-${sha8(`${l.file}:${l.line}:${op}`)}`, file: l.file, line: l.line, operator: op, original: l.text, mutated: hit?.mutated ?? l.text })
   }
-  return { mutants, suppressed, changedTsLines, testLines, otherLines, noOperator, deleted, capped, stale, unsafe: [...unsafe] }
+  return { mutants, suppressed, structure, changedTsLines, testLines, otherLines, noOperator, deleted, capped, stale, unsafe: [...unsafe] }
 }
 
 // --- workspace
@@ -201,6 +228,17 @@ function walkAll(root: string, rel = ''): string[] {
 // --- running
 export interface RunResult {
   readonly code: number | null; readonly timedOut: boolean; readonly ms: number; readonly tail: string; readonly failure?: string
+  /** The first failed test's own `error:` lines, which `tail` has lost when many tests ran after it. */
+  readonly why?: string
+}
+
+/** Lines of the first `error:` value in a TAP report, up to the key after it: at most 15, of 300 characters each. */
+export function errorBlock(tap: string): string {
+  const lines = tap.split('\n'), at = lines.findIndex((l) => /^\s*error: /.test(l))
+  if (at < 0) return ''
+  const deep = (l: string): number => l.search(/\S|$/), own = deep(lines[at] ?? '')
+  const end = lines.findIndex((l, i) => i > at && l.trim() !== '' && deep(l) <= own)
+  return lines.slice(at, end < 0 ? undefined : end).slice(0, 15).map((l) => l.slice(0, 300)).join('\n')
 }
 
 const FAST_KILL_RE = /AssertionError|ERR_ASSERTION|^\s*not ok \d+ - /m
@@ -211,7 +249,7 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
   durations?: Map<string, number>): Promise<RunResult> {
   return new Promise((done) => {
     const started = performance.now(), [cmd = '', ...args] = argv
-    let tail = '', failure = '', timedOut = false, killedEarly = false, settled = false, partial = ''
+    let tail = '', failure = '', from = '', timedOut = false, killedEarly = false, settled = false, partial = ''
     let block: { ms: number; loc: string } | null = null
     const scan = (b: Buffer): void => {
       if (durations === undefined) return
@@ -241,11 +279,13 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
       settled = true
       clearTimeout(timer)
       killGroup()
-      done({ code: killedEarly ? 1 : code, timedOut, ms: Math.round(performance.now() - started), tail, ...(failure ? { failure } : {}) })
+      const red = failure ? { failure, why: errorBlock(from) } : {}
+      done({ code: killedEarly ? 1 : code, timedOut, ms: Math.round(performance.now() - started), tail, ...red })
     }
     const keep = (b: Buffer): void => {
       const text = `${tail}${b.toString('utf8')}`
-      failure ||= /^\s*not ok \d+ - (.+)$/m.exec(text)?.[1] ?? ''
+      const red = failure ? null : /^\s*not ok \d+ - (.+)$/m.exec(text)
+      if (red !== null) { failure = red[1] ?? ''; from = text.slice(red.index) } else if (failure && from.length < 20_000) from += b.toString('utf8')
       tail = text.slice(-4000)
       if (stopOnFail && !killedEarly && (failure || FAST_KILL_RE.test(tail))) { killedEarly = true; killGroup() }
     }
@@ -267,8 +307,10 @@ export interface Options {
   readonly group?: typeof runGroup
 }
 
-export type MutantStatus = 'killed' | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
-export function mutationVerdict(r: Pick<RunResult, 'code' | 'timedOut'>): 'timeout' | 'infra' | 'killed' | 'survived' {
+/** `hung`: caught. The tests hung twice, and finished without the mutant on the same machine at the same time. */
+export type MutantStatus = 'killed' | 'hung' | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
+type Judged = 'timeout' | 'infra' | 'killed' | 'survived'
+export function mutationVerdict(r: Pick<RunResult, 'code' | 'timedOut'>): Judged {
   if (r.timedOut || r.code === 124) return 'timeout'
   if (r.code === null || r.code === 126 || r.code === 127 || r.code >= 128) return 'infra'
   return r.code === 0 ? 'survived' : 'killed'
@@ -284,13 +326,13 @@ export interface Report {
 }
 
 export class UsageError extends Error {}
-/** The report of these results: the score is killed over all, and one share alone never fails it. */
+/** The report of these results: the score is caught (killed or hung) over all, and one share alone never fails it. */
 export function scored(
   about: Omit<Report, 'score' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
 ): Report {
-  const counts: Record<MutantStatus, number> = { killed: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
+  const counts: Record<MutantStatus, number> = { killed: 0, hung: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
   for (const m of mutants) counts[m.status]++
-  const score = mutants.length === 0 ? null : Math.round((counts.killed / mutants.length) * 1000) / 10
+  const score = mutants.length === 0 ? null : Math.round(((counts.killed + counts.hung) / mutants.length) * 1000) / 10
   return { ...about, score, counts, baseline, mutants, ok: about.shard !== null || score === null || score >= about.threshold }
 }
 /** Slow is not red: the baseline gets a generous limit; a mutant gets mutantTimeout() of its own tests' baseline, as
@@ -325,7 +367,19 @@ function settledResult(m: PlannedMutant, tests: readonly string[], cached: strin
   return hit === null ? null : { ...m, status: hit, tests, ms: 0 }
 }
 
-/** Where a mutant runs: `shared` is the pristine workspace (only I/O-free schemata runs use it, and they never write);
+/** How long a mutant that passed its first limit gets on its second try. Of 27 that hung twice under the first limit, each given 120 s, 18 were
+ *  still running, 6 went red and 3 ended green, after 18, 19 and 27 s: slow, not caught. Those three get 33, 33 and 76 s here.
+ *  Those 18 ran once more with 600 s: 17 were still running, one went red by itself after 288 s, none ended green. */
+export const secondLimit = (first: number): number => first * 4 + 20_000
+/** What a run that passed its first limit came to. Beside its second try the same tests run without the mutant: only a hang while those
+ *  finish is the mutant's. When they do not finish either, the machine is slow, and the timeout is a miss. */
+export async function secondTry(mutated: (limit: number) => Promise<RunResult>, clean: (limit: number) => Promise<RunResult>,
+  limit: number): Promise<{ readonly status: Judged | 'hung'; readonly ms: number }> {
+  const [again, beside] = await Promise.all([mutated(limit), clean(limit)]), status = mutationVerdict(again)
+  return { status: status === 'timeout' && beside.code === 0 && !beside.timedOut ? 'hung' : status, ms: again.ms }
+}
+
+/** Where a mutant runs: `shared` is the pristine workspace (used by I/O-free schemata runs, which never write, and by the clean run beside a second try);
  *  `lease` hands out a tree no other run touches until `release`. */
 interface Trees { readonly shared: string; readonly lease: () => Promise<string>; readonly release: (tree: string) => void }
 
@@ -334,7 +388,8 @@ interface Trees { readonly shared: string; readonly lease: () => Promise<string>
  *  A closure that touches the file system stays on disk: it may read the target's source text, and needs a private tree
  *  anyway, so RAM would save nothing and could judge it against text the run never sees. */
 async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[], o: Options, env: NodeJS.ProcessEnv, timeoutMs: number,
-  cached: string | null, timings: ReadonlyMap<string, number>, useSchemata: boolean, sticky: ReturnType<typeof stickyKiller>): Promise<MutantResult> {
+  firstLimit: (test: string) => number, cached: string | null, timings: ReadonlyMap<string, number>, useSchemata: boolean,
+  sticky: ReturnType<typeof stickyKiller>): Promise<MutantResult> {
   const settled = settledResult(m, tests, cached)
   if (settled !== null) return settled
   const group = o.group ?? runGroup
@@ -343,11 +398,17 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
   const run = async (cwd: string, active: NodeJS.ProcessEnv, i = 0, ms = 0): Promise<{ status: MutantStatus; ms: number }> => {
     const t = order[i]
     if (t === undefined) return { status: 'survived', ms }
-    const r = o.testCmd === null
-      ? await sticky(m.file, t, (args) => group(testArgv(null, args), cwd, active, timeoutMs, true))
-      : await group(testArgv(o.testCmd, [t]), cwd, active, timeoutMs)
-    const status = mutationVerdict(r)
-    return status !== 'survived' ? { status, ms: ms + r.ms } : run(cwd, active, i + 1, ms + r.ms)
+    // A command of the caller's own runs in the one tree there is, so nothing can run beside it: it gets one try, and a hang is a miss.
+    // A limit the caller gave with --timeout-ms holds for the first try too.
+    const limit = o.testCmd === null && o.timeoutMs === null ? Math.min(firstLimit(t), timeoutMs) : timeoutMs
+    const mutated = (most: number): Promise<RunResult> => (o.testCmd === null
+      ? sticky(m.file, t, (args) => group(testArgv(null, args), cwd, active, most, true))
+      : group(testArgv(o.testCmd, [t]), cwd, active, most))
+    const r = await mutated(limit), first = mutationVerdict(r)
+    const { status, ms: more } = first !== 'timeout' || o.testCmd !== null ? { status: first, ms: 0 }
+      : await secondTry((most) => group(testArgv(null, [t]), cwd, active, most, true),
+        (most) => group(testArgv(null, [t]), trees.shared, { ...env, SISO_DIFF_MUTANT: 'baseline' }, most), secondLimit(limit))
+    return status !== 'survived' ? { status, ms: ms + r.ms + more } : run(cwd, active, i + 1, ms + r.ms + more)
   }
   const done = (status: MutantStatus, ms: number): MutantResult => {
     if (cached !== null && (status === 'killed' || status === 'survived')) writeFileSync(cached, `${status}\n`)
@@ -486,7 +547,8 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     const reach = new Map(tests.map(t => [t, o.direct
       ? directReach(t, texts.get(t) ?? '', files, info)
       : coverage(t, files, texts, closures)]))
-    const testsFor = (file: string): string[] => o.allTests ? allTests : tests.filter(t => reach.get(t)?.has(file))
+    const nearest = o.direct ? measuredBy(reach, info) : null
+    const testsFor = (file: string): string[] => o.allTests ? allTests : nearest?.(file) ?? tests.filter(t => reach.get(t)?.has(file))
     const childEnv: NodeJS.ProcessEnv = { ...env }
     delete childEnv['NODE_TEST_CONTEXT'] // a parent `node --test` must not capture the runs below
     const jobs = o.jobs ?? defaultJobs(env, o.testCmd)
@@ -517,11 +579,12 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
       Math.max(o.timeoutMs ?? 0, BASELINE_TIMEOUT_MS), false, fileMs)
     if (b.timedOut || b.code !== 0) {
       throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
-        + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
+        + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
     }
     const baseline = { tests: needed, ms: b.ms }
     const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
     const timeoutFor = (m: PlannedMutant): number => mutantTimeout(o.timeoutMs, ownMs(testsFor(m.file), fileMs, dir, b.ms))
+    const firstLimit = (t: string): number => Math.ceil(ownMs([t], fileMs, dir, b.ms) * 2) + 1_000
     const timings = loadMemory(join(repo, '.out', 'test-cache')).timings
     for (const m of runnableUncached) insideWorkspace(dir, m.file)
     const pureSet = new Set(o.testCmd === null
@@ -543,7 +606,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     // A schemata mutant that falls back to disk takes a free tree, or one more made on demand.
     const pool: Trees = { shared: dir, lease: async () => free.pop() ?? clone(), release: (t) => { free.push(t) } }
     const results = await mapBounded(plan.mutants, Math.max(jobs, 1), async (m, i) => settled[i]
-      ?? await runMutant(m, pool, testsFor(m.file), o, childEnv, timeoutFor(m), keyOf(m), timings, pureSet.has(m.id), sticky))
+      ?? await runMutant(m, pool, testsFor(m.file), o, childEnv, timeoutFor(m), firstLimit, keyOf(m), timings, pureSet.has(m.id), sticky))
     return report(results, baseline)
   } finally {
     for (const t of trees) rmSync(t, { recursive: true, force: true })
@@ -681,21 +744,24 @@ export function formatReport(r: Report): string[] {
   const where = r.mode === 'base' ? `${(r.base ?? '').slice(0, 12)}..${r.head.slice(0, 12)}` : 'diff file on the working tree'
   const out = [
     `diff-mutants ${where}: ${p.changedTsLines} changed .ts line(s), ${r.mutants.length} mutant(s); arid: ${arid}; no operator: ${p.noOperator}; `
+      + `structure, not scored: ${p.structure.length}; `
       + `deleted: ${p.deleted}; test-file lines: ${p.testLines}; other files: ${p.otherLines}`
       + (p.capped > 0 ? `; CAPPED: ${p.capped} line(s) not measured` : ''),
   ]
   if (r.baseline !== null) out.push(`baseline: ${r.baseline.tests.length} test file(s) green in ${r.baseline.ms} ms`)
   for (const m of r.mutants) {
     const label = m.status === 'no-coverage' ? 'NO-COVER' : m.status === 'no-operator' ? 'NO-OP' : m.status.toUpperCase()
+    const again = m.status === 'hung' ? 'hung twice while the same tests finished without it; ' : ''
     const detail = m.status === 'no-coverage' ? `no test imports ${m.file}, takes it through its own door, or runs it by path`
-      : m.status === 'no-operator' ? 'no operator breaks this line and deleting it does not parse' : `tests: ${m.tests.join(' ')} (${m.ms} ms)`
+      : m.status === 'no-operator' ? 'no operator breaks this line and deleting it does not parse' : `${again}tests: ${m.tests.join(' ')} (${m.ms} ms)`
     out.push(`  ${label.padEnd(9)} ${m.file}:${m.line}  ${m.operator}  \`${m.original.trim()}\` -> \`${m.mutated.trim()}\`  ${detail}`)
   }
-  const killed = r.counts.killed
+  for (const l of p.structure) out.push(`  STRUCTURE ${l.file}:${l.line}  \`${l.text.trim()}\`  not scored: it only opens or closes something`)
+  const killed = r.counts.killed + r.counts.hung
   if (r.shard !== null) {
     const share = `share ${r.shard.index}/${r.shard.count}`;
     out.push(`${share}: ${killed} of ${r.mutants.length} killed (${r.shard.mutants} in all); --merge scores the shares together`)
-  } else if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, a test, or has no operator)')
+  } else if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, structure, or a test)')
   else {
     out.push(`score: ${r.score.toFixed(1)}% (${killed} of ${r.mutants.length} killed) ${r.ok ? 'meets' : 'is below'} the ${r.threshold}% threshold`
       + (r.ok ? '' : ': inspect survivors, missing coverage and execution failures'))

@@ -179,7 +179,7 @@ test('diff-mutants: the planted untested `if (amount > 0)` boundary survives, an
   assert.equal(rep.mode, 'base')
   assert.equal(rep.score, 66.7)
   assert.equal(rep.ok, false)
-  assert.deepEqual(rep.counts, { killed: 2, timeout: 0, infra: 0, survived: 1, 'no-coverage': 0, 'no-operator': 0 })
+  assert.deepEqual(rep.counts, { killed: 2, hung: 0, timeout: 0, infra: 0, survived: 1, 'no-coverage': 0, 'no-operator': 0 })
   const m = must(rep.mutants[0], 'the boundary mutant')
   assert.deepEqual([m.file, m.line, m.operator, m.original.trim(), m.mutated.trim(), m.status], ['src/pay.ts', 10, 'gt-to-ge', 'if (amount > 0) {', 'if (amount >= 0) {', 'survived'])
   assert.deepEqual(m.tests, ['test/fee.test.ts', 'test/pay.test.ts'], 'the affected tests are the ones that import src/pay.ts')
@@ -244,7 +244,7 @@ test('diff-mutants: --diff-file measures the working tree; a stale diff, a path 
   assert.deepEqual([stillThere(trees), trees.size >= 3], [[], true])
 })
 
-test('diff-mutants: no-coverage and timeout do not count as killed and a looping mutant leaves no process', async (t) => {
+test('diff-mutants: no-coverage does not count as killed, a mutant that loops for ever does and leaves no process', async (t) => {
   const repo = makeTmp(t, 'mutants-loop')
   const pids = join(makeTmp(t, 'mutants-pids'), 'pids')
   git(repo, 'init', '-q', '.')
@@ -280,11 +280,11 @@ test('diff-mutants: no-coverage and timeout do not count as killed and a looping
     'src/sum.ts:2 delete-line': 'killed',
     'src/sum.ts:3 delete-line': 'killed',
     'src/sum.ts:4 lt-to-le': 'killed',
-    'src/sum.ts:5 plus-to-minus': 'timeout',
+    'src/sum.ts:5 plus-to-minus': 'hung',
     'src/sum.ts:6 plus-to-minus': 'killed',
     'src/sum.ts:8 delete-line': 'killed',
   })
-  assert.equal(rep.score, 71.4, '5 of 7: timeout and uncovered lines do not count as killed')
+  assert.equal(rep.score, 85.7, '6 of 7: the loop hung twice while the same tests finished without it; the uncovered line is a miss')
   // the looping test process is gone
   const seen = readFileSync(pids, 'utf8').trim().split('\n').map(Number)
   assert.ok(seen.length >= 1, 'the looping test process started')
@@ -375,7 +375,9 @@ test('V03: list, guard and argument operators; a mutant that does not parse is n
   assert.deepEqual([plan.suppressed['declaration-head'], plan.suppressed['punctuation-only'], plan.noOperator], [1, 1, 0])
   const multi = ['export const x = call(', '  1,', ')'].join('\n')
   const mp = planMutants([{ file: 'src/c.ts', line: 1, text: 'export const x = call(' }], () => multi)
-  assert.deepEqual(mp.mutants.map((m) => m.operator), ['none'], 'deleting an open call does not parse: a no-operator survivor')
+  assert.deepEqual(mp.mutants.map((m) => [m.operator, m.mutated]), [['void-value', 'export const x = undefined && call(']], 'an open call cannot be deleted')
+  const bare = planMutants([{ file: 'src/c.ts', line: 2, text: '`only text`]' }], () => 'const s = [\n`only text`]')
+  assert.deepEqual([bare.mutants.map((m) => m.operator), bare.noOperator], [['none'], 1], 'nothing breaks it and it cannot be deleted: a miss')
   assert.equal(parses(multi), true)
   assert.equal(parses('export const x = call(\n)\n)'), false)
   const files = ['bin/cli.ts', 'src/lib.ts', 'test/cli.test.ts']

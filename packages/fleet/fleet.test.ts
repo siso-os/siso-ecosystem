@@ -22,6 +22,24 @@ test('leaf scope rejects two patterns that both own fleet.test.ts', () => {
   assert.deepEqual(validateNewLeafScope(candidate, [active]).map((v) => v.code), ['OVERLAPPING_SCOPE']);
 });
 
+test('SCAR-002 leaf scope: mega-scopes, high effort for mechanical work, scratch folders and paths outside the repo are refused by name', () => {
+  const good = { lane: 'lane', branch: 'b', worktree: 'w', deliverables: 1, maxFiles: 12, effort: 'medium', oneWayDoor: false,
+    ownedGlobs: ['packages/b/**'] } as const;
+  const refused = (more: Partial<Omit<LeafScope, 'schema' | 'createdAt'>>, active: readonly LeafScope[] = []): readonly string[] =>
+    validateNewLeafScope({ ...good, ...more }, active).map((v) => v.code);
+  assert.deepEqual(refused({}), []);
+  assert.deepEqual(refused({ deliverables: 3 }), ['MEGA_SCOPE_DELIVERABLES']);
+  assert.deepEqual(refused({ maxFiles: 13 }), ['MEGA_SCOPE_FILES']);
+  assert.deepEqual(refused({ effort: 'high' }), ['HIGH_EFFORT_MECHANICAL']);
+  assert.deepEqual(refused({ effort: 'high', oneWayDoor: true }), []);
+  assert.deepEqual(refused({ ownedGlobs: [] }), ['EMPTY_SCOPE']);
+  for (const glob of ['_data/scratch/foo/**', '/etc/**', 'packages/../../x']) {
+    assert.deepEqual(refused({ ownedGlobs: [glob] }), ['INVALID_OR_SCRATCH_GLOB'], glob);
+  }
+  const active: LeafScope = { ...good, schema: 'siso.leaf-scope/1', createdAt: '2026-01-01T00:00:00Z' };
+  assert.deepEqual(refused({ ownedGlobs: ['packages/c/**'] }, [active]), ['DUPLICATE_LANE']);
+});
+
 test('globsOverlap finds crossing wildcards and keeps existing conservative reservations in either order', () => {
   for (const [a, b] of [
     ['./src\\a*.spec.ts', 'src/abc*.ts'],

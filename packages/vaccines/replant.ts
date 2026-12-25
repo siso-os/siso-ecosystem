@@ -11,8 +11,10 @@ import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { makeGraph } from '../testloop/index.ts';
-import { MIN_RETIRE_WHY, ON_ASSERTION } from '../truth/index.ts';
-import { containedGuard, SCAR_GUARD_ENV } from './repo-vaccines.ts';
+import { MIN_RETIRE_WHY, ON_ASSERTION, treeSha } from '../truth/index.ts';
+import { runMark, verdictFile } from './bin/scar-guard-harness.ts';
+import { containedGuard, guardArgs, guardEnv, readVerdict, SCAR_GUARD_ENV } from './repo-vaccines.ts';
+import type { GuardCounts } from './repo-vaccines.ts';
 
 export interface Plant { readonly file: string; readonly search: string; readonly replace: string }
 export interface PlantedScar {
@@ -22,6 +24,8 @@ export interface ReplantRow { readonly scar: string; readonly guard: string; rea
 export interface ReplantReport {
   readonly schema: 'siso.scar-replant/1'; readonly scars: number; readonly planted: number; readonly ran: number; readonly caught: number;
   readonly unplanted: readonly string[]; readonly ok: boolean; readonly rows: readonly ReplantRow[];
+  /** What each guard that was run counted without a bug in it. */
+  readonly clean: Readonly<Record<string, GuardCounts>>;
 }
 
 const RUNNER = fileURLToPath(new URL('../truth/bin/siso-ach-mutate.ts', import.meta.url));
@@ -80,8 +84,8 @@ const git = (repo: string, args: readonly string[]): string | null => {
   return r.status === 0 ? r.stdout : null;
 };
 /** Runs siso-ach-mutate in the repo and gives what it said on its error output; the verdicts are in the file it was told to write. */
-const judge = (repo: string, args: readonly string[]): string => spawnSync(process.execPath, [RUNNER, ...args],
-  { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1' } }).stderr;
+const judge = (repo: string, args: readonly string[], verdicts: string): string => spawnSync(process.execPath, [RUNNER, ...args], { cwd: repo, encoding: 'utf8',
+  maxBuffer: 64 * 1024 * 1024, env: guardEnv(process.env, verdicts) }).stderr;
 /** The two programs this starts. A test may answer for them instead. */
 export interface Programs { readonly git: typeof git; readonly judge: typeof judge }
 const REAL: Programs = { git, judge };
@@ -177,16 +181,24 @@ export function replantScars(repoRoot: string, asked: readonly PlantedScar[], to
   const scars = asked.map((s) => ({ ...s, problem: unfit(repo, s) }));
   const planted = scars.filter((s) => s.plant !== null && s.problem === null);
   const dir = mkdtempSync(join(tmpdir(), 'siso-replant-'));
+  const clean: Record<string, GuardCounts> = {};
   let verdicts: ReadonlyMap<string, Verdict> = new Map(), why = 'the runner gave no verdict';
   try {
     if (planted.length > 0) {
-      const inv = join(dir, 'invariants.json'), mut = join(dir, 'mutants.json'), out = join(dir, 'out.json');
+      const tree = treeSha(repo), inv = join(dir, 'invariants.json'), mut = join(dir, 'mutants.json'), out = join(dir, 'out.json');
       writeFileSync(inv, JSON.stringify({ invariants: planted.map((s) => ({ id: s.key, statement: s.title })) }));
-      writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key, ...s.plant, test: `node --test ${s.guard}` })) }));
+      writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key,
+        ...s.plant, test: `node ${guardArgs().join(' ')} ${s.guard}` })) }));
       const said = (opts.by ?? REAL).judge(repo, ['--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
         '--no-cache', '--with-parent', String(process.pid), '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
-        ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])]);
+        ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])], dir);
       verdicts = verdictsOf(out);
+      const ran = runMark(guardArgs(), guardEnv(process.env, dir));
+      // One of a repo that changed under it answers for nothing: whoever asks for the guards runs them.
+      for (const { guard } of treeSha(repo) === tree ? planted : []) {
+        const counts = readVerdict(verdictFile(dir, guard), ran);
+        if (counts !== null) clean[guard] = counts;
+      }
       if (said.trim() !== '') why = said.trim().slice(-400);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -199,5 +211,5 @@ export function replantScars(repoRoot: string, asked: readonly PlantedScar[], to
   });
   const caught = rows.filter((r) => r.status === 'caught').length;
   return { schema: 'siso.scar-replant/1', scars: total.length, planted: total.filter((s) => s.plant !== null).length, ran: rows.length, caught,
-    unplanted: total.filter((s) => s.plant === null && s.problem === null).map((s) => s.key), ok: caught === rows.length, rows };
+    unplanted: total.filter((s) => s.plant === null && s.problem === null).map((s) => s.key), ok: caught === rows.length, rows, clean };
 }

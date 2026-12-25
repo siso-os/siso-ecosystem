@@ -10,7 +10,7 @@ import type { GuardCounts, ScarGuardReport } from './repo-vaccines.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CLI = join(REPO_ROOT, 'packages/vaccines/bin/siso-scar-guards.ts');
-const HARNESS = join(REPO_ROOT, 'packages/vaccines/bin/scar-guard-harness.ts');
+const SILENT = 'registered no test, or ended itself before they were done: a guard that says nothing proves nothing';
 const PASS_GUARD = "import test from 'node:test';\ntest('holds', () => {});\n";
 const GUARDS: Readonly<Record<string, string>> = {
   'guards/pass.test.ts': PASS_GUARD,
@@ -53,6 +53,7 @@ const counts = (o: Partial<GuardCounts>): GuardCounts => ({ tests: 1, pass: 1, f
 test('judgeGuardRun passes only an all-green verdict with >= 1 real test and harness exit 0', () => {
   assert.deepEqual(judgeGuardRun(0, counts({ tests: 2, pass: 2 })), { ok: true, detail: 'pass 2 of 2' });
   assert.deepEqual(judgeGuardRun(1, null), { ok: false, detail: 'no verdict (harness exit 1): the guard never ran to the end' });
+  assert.deepEqual(judgeGuardRun(0, null), { ok: false, detail: SILENT });
   assert.deepEqual(judgeGuardRun(0, counts({ tests: 0, pass: 0, fileFailed: true })),
     { ok: false, detail: 'the guard file failed outside any test (0 registered)' });
   assert.deepEqual(judgeGuardRun(0, counts({ tests: 0, pass: 0 })), { ok: false, detail: 'registered 0 tests: an empty guard proves nothing' });
@@ -76,9 +77,9 @@ test('planted defects: failing, skipped, todo, empty, crashing, fabricated-TAP a
   assert.deepEqual([row(r, 'guards/fail.test.ts').ok, row(r, 'guards/fail.test.ts').detail], [false, 'fail 1 of 1']);
   assert.deepEqual([row(r, 'guards/skipped.test.ts').ok, row(r, 'guards/skipped.test.ts').detail], [false, 'skipped 1 of 2']);
   assert.deepEqual([row(r, 'guards/todo.test.ts').ok, row(r, 'guards/todo.test.ts').detail], [false, 'todo 1 of 1']);
-  assert.deepEqual([row(r, 'guards/empty.test.ts').ok, row(r, 'guards/empty.test.ts').detail], [false, 'registered 0 tests: an empty guard proves nothing']);
+  assert.deepEqual([row(r, 'guards/empty.test.ts').ok, row(r, 'guards/empty.test.ts').detail], [false, SILENT]);
   const crash = row(r, 'guards/crash.test.ts'), missing = row(r, 'guards/missing.test.ts');
-  assert.deepEqual([crash.ok, crash.detail], [false, 'the guard file failed outside any test (0 registered)']);
+  assert.deepEqual([crash.ok, crash.detail], [false, 'no verdict (harness exit 1): the guard never ran to the end']);
   assert.deepEqual([missing.ok, missing.detail], [false, 'missing guard file, or it resolves outside the repo']);
   assert.deepEqual([row(r, 'guards/pass.test.ts').ok, row(r, 'guards/pass.test.ts').detail], [true, 'pass 1 of 1']);
   assert.equal(r.executed, 4, 'pass, fail, skipped and todo registered real tests; empty, crash, fabricated and missing did not');
@@ -88,9 +89,7 @@ test('fabricated TAP on stdout registers 0 tests and fails closed', withRepos(as
   const r = await runScarGuardTests(fixtureRepo(root, { 'SCAR-A': 'guards/fabricated.test.ts' }));
   assert.deepEqual([r.ok, r.executed], [false, 0]);
   assert.deepEqual(row(r, 'guards/fabricated.test.ts'), {
-    guard: 'guards/fabricated.test.ts', scars: ['SCAR-A'], ok: false,
-    counts: { tests: 0, pass: 0, fail: 0, skipped: 0, todo: 0, cancelled: 0, fileFailed: false },
-    detail: 'registered 0 tests: an empty guard proves nothing',
+    guard: 'guards/fabricated.test.ts', scars: ['SCAR-A'], ok: false, counts: null, detail: SILENT,
   });
 }));
 
@@ -202,8 +201,8 @@ test('a guard that outlives its budget fails closed', withRepos(async (root) => 
 }));
 
 test('siso-scar-guards CLI: exit 0 on the live repo, 1 on a planted failure, 2 on usage', withRepos((root) => {
-  const run = (args: readonly string[], cli = CLI): { status: number | null; stdout: string; stderr: string } =>
-    spawnSync(process.execPath, [cli, ...args], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout: 120_000 });
+  const run = (args: readonly string[]): { status: number | null; stdout: string; stderr: string } =>
+    spawnSync(process.execPath, [CLI, ...args], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout: 120_000 });
   const live = run(['--repo', REPO_ROOT, '--json']);
   assert.equal(live.status, 0, live.stdout);
   const report: unknown = JSON.parse(live.stdout);
@@ -215,8 +214,6 @@ test('siso-scar-guards CLI: exit 0 on the live repo, 1 on a planted failure, 2 o
   assert.match(bad.stdout, /^FAIL scar guards: 2\/2 executed$/m);
   const usage = run(['--bogus']);
   assert.deepEqual([usage.status, /^siso-scar-guards: .*--bogus.*\nusage: siso-scar-guards\.ts/.test(usage.stderr)], [2, true], usage.stderr);
-  const harness = run([], HARNESS);
-  assert.deepEqual([harness.status, harness.stderr], [2, 'usage: scar-guard-harness.ts <verdict.json> <guard file> <timeout ms>\n']);
 }));
 
 test('a passing test cannot hide suite hook failures, skipped or todo suites, or a runner error', withRepos(async (root) => {

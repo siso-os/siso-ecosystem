@@ -44,7 +44,7 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
     await new Promise<void>((done) => { setTimeout(done, 1); }); // a proof takes time, and others go on beside it
     const say = (out: string, status: number) => ({ status, signal: null, timedOut: false, error: null, out, durationMs: 1 });
     const tests = (c: string): Told[] => testsIn(c).map((p) => ({ name: /test\('([^']+)'/.exec(read(p))?.[1] ?? p, how: passes(p, read) ? 'pass' : 'fail' }));
-    const only = /siso-ach-mutate\.ts" --repo \. .* --only (\S+) --out - --json$/.exec(cmd)?.[1];
+    const only = /siso-ach-mutate\.ts" --repo \. .* --only (\S+) --out - --json(?: --also-clean '[^']+')*$/.exec(cmd)?.[1];
     if (only === undefined) {
       assert.match(cmd, /^node --test --test-reporter=tap /);
       const green = tests(cmd).every((x) => x.how === 'pass');
@@ -58,7 +58,8 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
       return { id, status: caught ? 'KILLED' : 'SURVIVED', reason: 'told', durationMs: 3, tail: 'the last lines of its run' };
     });
     const K = mutants.filter((m) => m.status === 'KILLED').map((m) => m.id);
-    const runs = [...new Set(only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')))].map((c) => {
+    const also = [...cmd.matchAll(/ --also-clean '([^']+)'/g)].map((x) => pinTap(x[1] ?? ''));
+    const runs = [...new Set([...only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')), ...also])].map((c) => {
       const green = tests(c).every((x) => x.how === 'pass');
       return { test: c, exit: green ? 0 : 1, harnessOk: green, tests: testsIn(c).length, durationMs: 1 };
     });
@@ -100,13 +101,15 @@ describe('siso-prove: the one prover', () => {
     assert.equal((await prove(d, '--check')).status, 1, 'a verifier-only edit invalidates the receipt');
   });
   test('the whole command, nothing told: unproven is exit 1, a real proof is exit 0, and its receipt holds', async (t) => {
-    const d = makeTmp(t); fixture(d);
+    // No mistake names this command, so its second run is one the prover asks the mutation run for; nothing runs again.
+    const d = makeTmp(t); fixture(d, `${VERIFIER} packages/a/b.test.ts`);
+    put(d, { 'packages/a/b.test.ts': "import { test } from 'node:test';\ntest('b', () => {});\n" });
     assert.equal(real(d, '--check').status, 1);
     const r = real(d);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(r.stdout, 'PROVEN   a.one: green twice, planted red killed, inputs hash current\n');
     const { runs, planted } = receiptOf(d);
-    assert.deepEqual([runs, planted], [[1, 2].map(() => ({ exit: 0, harnessOk: true, tests: 1 })), { mutants: ['M-1'], killed: ['M-1'] }]);
+    assert.deepEqual([runs, planted], [[1, 2].map(() => ({ exit: 0, harnessOk: true, tests: 2 })), { mutants: ['M-1'], killed: ['M-1'] }]);
     assert.equal((await prove(d, '--check')).status, 0);
   });
   const verifierRuns = (cmds: readonly string[]): number => cmds.filter((c) => c.startsWith('node --test')).length;
@@ -123,8 +126,21 @@ describe('siso-prove: the one prover', () => {
     for (const [clean, why] of cases) {
       const r = await prove(d, { clean });
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
-      assert.ok(r.stdout.startsWith(`1 of 1 verifiers ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
+      assert.ok(r.stdout.startsWith(`1 of 1 commands ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
     }
+  });
+  test('the longest verifier starts first, and the mutation run makes each one\'s second run, also when no mistake names its command', async (t) => {
+    const d = makeTmp(t); fixture(d, 'node --test packages/a/a.test.ts packages/a/b.test.ts');
+    const map = JSON.parse(readFileSync(join(d, 'feature-map.json'), 'utf8')) as { features: { id: string }[] };
+    const long = 'node --test packages/a/long.test.ts';
+    put(d, { 'feature-map.json': { ...map, features: [...map.features, { ...map.features[0], id: 'a.two', verifier: long, planted: ['M-2'] }] },
+      'mutants.json': { mutants: [...(JSON.parse(readFileSync(join(d, 'mutants.json'), 'utf8')) as { mutants: { id: string }[] }).mutants,
+        { id: 'M-2', invariant: 'a.inv', file: 'packages/a/a.ts', search: 'return x + 1;', replace: 'return x + 2;', test: long, tier: 'unit' }] },
+      'packages/a/b.test.ts': "test('b', () => {});\n", 'packages/a/long.test.ts': "test('long', () => {});\n",
+      'packages/testloop/test-costs.json': { 'packages/a/long.test.ts': 9000, 'packages/a/a.test.ts': 10, 'packages/a/b.test.ts': 10 } });
+    const r = await prove(d);
+    assert.deepEqual([r.cmds.length, r.cmds[0], receiptOf(d).runs.length], [4, pinTap(long), 2], 'three test files and one mutation run');
+    assert.match(r.stdout, /PROVEN {3}a\.one/);
   });
   test('a named test that no longer catches its mistake is said, with the command that writes the new name, and nothing goes red', async (t) => {
     const d = makeTmp(t); fixture(d);
@@ -193,7 +209,7 @@ describe('siso-prove: the one prover', () => {
   });
   test('RED: a mutation run without a ledger, and a list of mistakes without any, prove nothing', async (t) => {
     const d = makeTmp(t); fixture(d);
-    const none = "1 of 1 verifiers ran again, the mutation run's clean run does not count: there is none\n";
+    const none = "1 of 1 commands ran again, the mutation run's clean run does not count: there is none\n";
     for (const ledger of ['it crashed', '{}', '{ "K": 1, "mutants": 2 }', '{ not JSON }']) {
       const r = await prove(d, { ledger });
       assert.equal(r.status, 1, ledger);
@@ -214,7 +230,9 @@ describe('siso-prove: the one prover', () => {
     assert.deepEqual(receiptOf(d).planted, { mutants: ['M-1'], killed: ['M-1'] });
     const other = makeTmp(t); fixture(other, 'node --test packages/a/b.test.ts');
     writeFileSync(join(other, 'packages/a/b.test.ts'), b);
-    assert.match((await prove(other)).stdout, /planted mutants not killed: M-1/, 'a killing test the verifier never runs proves nothing');
+    const never = await prove(other);
+    assert.match(never.stdout, /planted mutants not killed: M-1/, 'a killing test the verifier never runs proves nothing');
+    assert.match(never.stdout, /^ {4}M-1 was not planted: this verifier does not run its test, node --test packages\/a\/a\.test\.ts$/m);
   });
   // Two features: b.two plants M-2, which its verifier kills; `after` runs once that verifier passes (an edit to a.one's
   // input, say).
@@ -292,6 +310,42 @@ describe('siso-prove: the one prover', () => {
     assert.match(r.stdout, /UNPROVEN a\.one: .*re-checked after every run/);
     const plain = await prove(d, () => { appendFileSync(join(d, 'packages/a/a.ts'), '// again\n'); return 0; });
     assert.equal(plain.status, 0, 'only --verify-live looks again');
+  });
+  type Greens = { ground: { tree: string }; runs: { command: string; exit: number }[] };
+  const greensOf = (file: string) => JSON.parse(readFileSync(file, 'utf8')) as Greens;
+  test('--clean-elsewhere leaves out the run the tests job makes, says so, and leaves no receipt that looks whole', async (t) => {
+    const d = makeTmp(t), file = join(d, '.out/greens/one.json'); fixture(d);
+    put(d, { 'packages/a/a.test.ts': `// @isolated\n${readFileSync(join(d, 'packages/a/a.test.ts'), 'utf8')}` });
+    const r = await prove(d, '--verify-live', '--clean-elsewhere', '--greens', file);
+    assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 0], r.stdout);
+    assert.equal(r.stdout, 'ONE GREEN a.one: planted red killed, inputs hash current; siso-greens counts the other green\n');
+    assert.deepEqual(greensOf(file).runs.map((x) => [x.command, x.exit]), [[VERIFIER, 0]]);
+    assert.equal(greensOf(file).ground.tree, treeSha(d));
+    assert.equal(receiptOf(d).runs.length, 1);
+    assert.equal((await prove(d, '--check')).status, 1, 'one green is no proof to whoever reads the receipt alone');
+    const again = await prove(d, '--clean-elsewhere', '--greens', file, { clean: { tree: 'another' } });
+    assert.deepEqual([again.status, verifierRuns(again.cmds), greensOf(file).runs.length], [0, 1, 1], 'the run it did count is made again');
+    writeFileSync(join(d, 'packages/a/a.ts'), 'export const a = (x: number): number => {\n  return x + 5;\n};\n');
+    assert.equal((await prove(d, '--clean-elsewhere', '--greens', file)).status, 1, 'its own run is still judged here');
+    assert.equal((await prove(d, '--clean-elsewhere')).status, 2, 'nobody would count the greens');
+  });
+  test('without --clean-elsewhere, as in a certification, every receipt is whole by itself; so is one of a file the tests job runs in company', async (t) => {
+    const d = makeTmp(t), file = join(d, '.out/greens/one.json'); fixture(d);
+    for (const flags of [[], ['--clean-elsewhere']]) {
+      const r = await prove(d, '--verify-live', ...flags, '--greens', file);
+      assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 1], r.stdout);
+      assert.match(r.stdout, /^PROVEN {3}a\.one/);
+      assert.equal(receiptOf(d).runs.length, 2);
+      assert.deepEqual(greensOf(file).runs.map((x) => x.command), [VERIFIER, VERIFIER]);
+      assert.equal((await prove(d, '--check')).status, 0);
+    }
+  });
+  test('a verifier of two files is two commands, and each has its second run beside the mistakes', async (t) => {
+    const d = makeTmp(t); fixture(d, 'node --test packages/a/a.test.ts packages/a/b.test.ts');
+    put(d, { 'packages/a/b.test.ts': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('b', () => { assert.ok(true); });\n" });
+    const r = await prove(d), ran = (p: string): number => r.cmds.filter((c) => c === pinTap(`node --test ${p}`)).length;
+    assert.deepEqual([r.status, ran('packages/a/a.test.ts'), ran('packages/a/b.test.ts')], [0, 1, 1], r.stdout);
+    assert.deepEqual(receiptOf(d).runs.map((x) => x.tests), [2, 2]);
   });
   test('usage: an unknown flag, an unknown --only and a missing feature map exit 2', async (t) => {
     const d = makeTmp(t); fixture(d);

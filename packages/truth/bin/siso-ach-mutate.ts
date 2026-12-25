@@ -10,7 +10,7 @@
 //   - Runs in a temp copy of --repo (no .git; node_modules and the kit are links to the live ones, so a test that runs a
 //     pinned dev tool sees it, and a mutant may not aim at them); the live tree is hashed before and after and must not
 //     change. The copy is removed in finally, even on a crash.
-//   - Baselines and mutants run --jobs at a time (default: SISO_INNER_JOBS, else the core count) in a pool of at most
+//   - Baselines and mutants run --jobs at a time (default: SISO_INNER_JOBS, else the cores that are free) in a pool of at most
 //     --jobs persistent hardlink clones of that copy: a mutant writes its target file (unlink first, so the hardlink
 //     never reaches the copy), runs with a fresh TMPDIR, and restores the original in finally; the clone's .out is
 //     dropped between runs, and a clone whose files a run added, removed or rewrote (a snapshot check) is discarded.
@@ -43,16 +43,15 @@
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { availableParallelism, loadavg, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
-import { testCosts } from '../../testloop/index.ts';
 import { fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
-import { startQueue } from '../lib/queue.ts';
-import { failTail, markOwner, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
+import { commandCosts, jobsAtOnce, startQueue } from '../lib/queue.ts';
+import { failTail, ownFolder, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
@@ -67,7 +66,7 @@ import type { Status } from '../lib/ledger-shares.ts';
 
 const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | --shard i/n | --merge F,..] [--out FILE|-] '
   + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] '
-  + '[--name-killers] [--check-names all|COMMIT] [--json]';
+  + '[--name-killers] [--check-names all|COMMIT] [--also-clean COMMAND ..] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
   process.exit(2);
@@ -80,7 +79,7 @@ type Mutant = {
 };
 type Result = { m: Mutant; status: Status; reason: string; exit?: string | number | null; durationMs?: number; tail?: string };
 
-let opt: Record<string, string | boolean | undefined>;
+let opt: Record<string, string | boolean | string[] | undefined>;
 try {
   opt = parseArgs({
     options: {
@@ -88,7 +87,7 @@ try {
       only: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
       'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
-      'name-killers': { type: 'boolean', default: false }, 'check-names': { type: 'string' },
+      'name-killers': { type: 'boolean', default: false }, 'check-names': { type: 'string' }, 'also-clean': { type: 'string', multiple: true },
     },
   }).values;
 } catch (e) { usage(e instanceof Error ? e.message : String(e)); }
@@ -99,8 +98,7 @@ const invFile = resolve(need('invariants'));
 const mutFile = resolve(need('mutants'));
 if (!existsSync(repo) || !statSync(repo).isDirectory()) usage(`--repo ${repo} is not a directory`);
 const timeoutSec = Number(str('timeout'));
-const innerJobs = /^[1-9]\d*$/.test(process.env['SISO_INNER_JOBS'] ?? '') ? process.env['SISO_INNER_JOBS'] : undefined;
-const jobs = Math.max(1, Math.floor(Number(str('jobs') ?? innerJobs ?? availableParallelism())) || 1);
+const jobs = jobsAtOnce(str('jobs'), process.env, availableParallelism(), loadavg());
 const cacheDir = opt['no-cache'] === true || opt['merge'] !== undefined ? null : resolve(str('cache-dir') ?? join(repo, '.out', 'ach-cache'));
 if (!(timeoutSec > 0)) usage('--timeout must be a positive number of seconds');
 const rawMode = str('mode') ?? 'auto';
@@ -137,10 +135,12 @@ for (const id of only ?? []) if (!mutIds.has(id)) usage(`--only ${id}: no such m
 const shard = str('shard'), share = shard === undefined ? null : parseShard(shard), merge = str('merge')?.split(',').filter(Boolean);
 if (shard !== undefined && share === null) usage(`--shard ${shard}: i/n with 1 <= i <= n <= 64`);
 if ([only, share, merge].filter(Boolean).length > 1) usage('--only, --shard and --merge do not combine');
+/** Commands to run with nothing planted beside those the mistakes need, for a prover that counts them (`clean` in the ledger). */
+const alsoClean = Array.isArray(opt['also-clean']) ? opt['also-clean'].map(pinTap) : [];
+if (alsoClean.length > 0 && only === null) usage('--also-clean needs --only: no other run says what its clean runs answered');
 if (merge && str('tree') === undefined) usage('--merge needs --tree');
 /** What a test command costs a runner: its clean baseline, then a kill or two that stop early. */
-const costOf = testCosts(repo);
-const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?/g) ?? []).reduce((ms, f) => ms + costOf(f), 0);
+const commandCost = commandCosts(repo);
 const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => String(m.test)))].toSorted(), share, commandCost));
 const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
 
@@ -279,11 +279,15 @@ const pending: [string, string][] = []; // cache writes, made only after the liv
 let cacheAllSha: string | null = null;
 /** Every test command's run with nothing planted, for a prover that counts it instead of running it again. */
 const cleanRuns: { test: string; exit: number | null; harnessOk: boolean; tests: number | null; durationMs: number; tail?: string }[] = [];
-const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
-markOwner(work);
-reapDeadRuns(tmpdir(), removeCopy); // runs killed outright before this one
+// The real path: it is what node tells a test of itself, and so what the command line of whatever a test starts names.
+const runsRoot = realpathSync(tmpdir());
+reapDeadRuns(runsRoot, removeCopy); // runs killed outright before this one
+const work = ownFolder(runsRoot);
+let inFolder = true;
+/** The folder goes last: from then on its name may be another run's. */
+const leave = (): void => { if (inFolder) { reapNaming(work); inFolder = false; removeCopy(work); } };
 /** Stopped from outside: the tests it started, what they started and the copies all go with it. */
-const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); removeCopy(work); process.exit(code); };
+const stop = (code: number): never => { stopRunning(); leave(); process.exit(code); };
 process.once('SIGINT', () => stop(130));
 process.once('SIGTERM', () => stop(143));
 const parent = str('with-parent');
@@ -303,6 +307,8 @@ try {
     if (!copyReady) copyReady = fastClone(repo, copy, { skip: SKIP_COPY }).then(() => copy);
     return copyReady;
   };
+  /** A folder is named by what runs in it, not by its turn: the same run finds itself at the same path again. */
+  const nameOf = (s: string): string => sha256(s).slice(0, 16);
   let clones = 0;
   const idle: string[] = [];
   /** Each pooled clone's entries (path -> inode, size, mtime; 'd' for a directory), taken when it was made. */
@@ -368,8 +374,8 @@ try {
     return canUseSchemata(repo, rel, v.test);
   };
   const schemataMask = vetted.map(({ m, v }) => usesSchemata(m, v));
-  // A command needs its baseline only while one of its scored mutants has no replayable verdict.
-  const commands = [...new Set(vetted.flatMap(({ m, v }, i) => ('status' in v || m.equivalent === true || hits[i] ? [] : [v.test])))];
+  // A command needs its baseline only while one of its scored mutants has no replayable verdict, or when it was asked for.
+  const commands = [...new Set([...vetted.flatMap(({ m, v }, i) => ('status' in v || m.equivalent === true || hits[i] ? [] : [v.test])), ...alsoClean])];
   const pureCmd = (cmd: string): boolean => vetted.some(({ v }, i) => !('status' in v) && v.test === cmd && schemataMask[i] === true)
     && vetted.every(({ v }, i) => 'status' in v || v.test !== cmd || schemataMask[i] === true);
   const firstOf = (cmd: string): Mutant | undefined => vetted.find(({ v }) => !('status' in v) && v.test === cmd)?.m;
@@ -384,7 +390,7 @@ try {
   const patternGreen = (cmd: string, ms: number): Promise<boolean> => {
     let p = greens.get(cmd);
     if (p === undefined) {
-      const gtmp = join(work, `g${greens.size}`);
+      const gtmp = join(work, `g-${nameOf(cmd)}`);
       mkdirSync(gtmp, { recursive: true });
       p = inClone((dir) => runCmd(cmd, { cwd: dir, env: { ...env, TMPDIR: gtmp }, timeoutMs: ms }))
         .then((r) => r.status === 0 && !r.timedOut && !r.error && harnessVerdict(cmd, r.out).ok);
@@ -395,9 +401,9 @@ try {
   await mapBounded(queue, jobs, async (job) => {
     if (job.kind === 'baseline') {
       const m = firstOf(job.cmd);
-      const ms = m ? timeoutMs(m) : timeoutSec * 1000;
+      const ms = m ? timeoutMs(m) : 300_000; // as long as the prover gives it
       // Baselines get a private TMPDIR under work too, so a child cache (e.g. gates v2-cache) never leaks into the caller TMPDIR.
-      const btmp = join(work, `b${commands.indexOf(job.cmd)}`);
+      const btmp = join(work, `b-${nameOf(job.cmd)}`);
       mkdirSync(btmp, { recursive: true });
       const benv = { ...env, TMPDIR: btmp };
       const r = pureCmd(job.cmd)
@@ -413,7 +419,7 @@ try {
     const hit = hits[job.i];
     if (hit) { ran.set(job.i, { m, status: hit.status, reason: hit.reason, durationMs: 0 }); return; }
     const rel = relative(repo, v.abs);
-    const mtmp = join(work, `t${job.i}`);
+    const mtmp = join(work, `t-${nameOf(m.id)}`);
     mkdirSync(mtmp, { recursive: true });
     const mutEnv = { ...env, SISO_ACH_MUTANT_ID: m.id, TMPDIR: mtmp };
     const runClone = (cmd: string, fastKill: boolean): Promise<RunResult> => inMutatedClone(rel, v, (dir) => runCmd(cmd, {
@@ -487,8 +493,7 @@ try {
       durationMs: Math.round(b.r.durationMs), ...(b.green ? {} : { tail: failTail(b.r.out) }) });
   }
 } finally {
-  reapNaming(basename(work));
-  removeCopy(work);
+  leave();
 }
 
 for (const [f, h] of liveBefore) {

@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
 import { race, render } from './index.ts';
 import type { Race } from './index.ts';
 
@@ -173,6 +172,5 @@ test('a server is gone before the next one starts and when the race is over, wit
   const pids = readFileSync(join(dir, 'pids'), 'utf8').trim().split(/\s+/).map(Number);
   assert.ok(pids.length === 4, 'one for the answers, one to be timed');
   assert.equal(existsSync(join(dir, 'crowd')), false, 'they never meet');
-  for (let i = 0; i < 100 && pids.some(alive); i++) await wait(20);
   assert.deepEqual(pids.filter(alive), []);
 });
