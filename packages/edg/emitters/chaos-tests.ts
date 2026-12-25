@@ -44,7 +44,7 @@ const named = (spec: Spec, names: readonly string[]): readonly FieldSpec[] => sp
 const filled = (spec: Spec, g: ActionGrant): readonly FieldSpec[] => named(spec, [...g.fields, ...createAutofill(spec, g).map((a) => a.field)]);
 
 function probes(spec: Spec, { role, tier, grants, read }: TierPlan): readonly Probe[] {
-  const probe = (act: string, text: string, refused: Probe["refused"], open: boolean): Probe => ({ act, role, sql: text, refused, open });
+  const probe = (act: string, text: string, refused: Probe["refused"], open: boolean): Probe => ({ act, tier: tier.name, role, sql: text, refused, open });
   /** An act the tier may do to rows it is given: none of another tenant's is. Any other is refused outright, whoever asks. */
   const onRows = (act: string, granted: boolean, text: string): Probe => probe(act, text, granted ? "0" : "42501", granted);
   const reads = read.length > 0, { create, update } = grants;

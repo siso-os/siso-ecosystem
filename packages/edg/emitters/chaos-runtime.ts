@@ -10,7 +10,8 @@ export interface Conn {
 }
 export type Connect = () => Promise<Conn>;
 export interface Probe {
-  readonly act: string; readonly role: string; readonly sql: string;
+  /** The tier that tries it, and the database role it runs as. */
+  readonly act: string; readonly tier: string; readonly role: string; readonly sql: string;
   /** What another tenant gets: SQLSTATE 42501, or 0 rows where the tier may do this to rows of its own. */
   readonly refused: "42501" | "0";
   /** The victim's own tenant gets through, so the refusal above is about the tenant and the probe is not simply broken. */

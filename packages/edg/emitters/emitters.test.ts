@@ -233,8 +233,8 @@ describe("chaos.test.ts: the statements", () => {
   const plan = chaosPlan(compile(LAB)), victim = "b0000000-0000-4000-8000-000000000000", id = "c0000000-0000-4000-8000-000000000000";
   /** A statement with the victim's tenant as B and the one key of every row as K. */
   const short = (sql: string): string => sql.replaceAll(`'${victim}'`, "B").replaceAll(`'${id}'`, "K");
-  const probesOf = (table: number, role: string): (readonly unknown[])[] =>
-    (plan.tables[table]?.probes ?? []).filter((p) => p.role === `edg_lab_kit_${role}`).map((p) => [p.act, short(p.sql), p.refused, p.open]);
+  const probesOf = (table: number, tier: string): (readonly unknown[])[] =>
+    (plan.tables[table]?.probes ?? []).filter((p) => p.tier === tier).map((p) => [p.act, short(p.sql), p.refused, p.open]);
 
   it("what a tier may do finds none of another tenant's rows; what it may not is refused to everybody", () => {
     assert.deepEqual(plan.tables.map((t) => t.table), ["lab.benches", "lab.samples"]);
