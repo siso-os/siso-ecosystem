@@ -117,8 +117,11 @@ export function watch(root: number, ceiling: Ceiling | null, end: () => void): {
 export const refused = (r: { readonly code: number | null; readonly tail: string }): boolean =>
   r.code !== 0 && /\bEAGAIN\b|fork: .*Resource temporarily unavailable/.test(r.tail)
 
-/** What one process may write to in memory, on Linux and behind the wall (`prlimit --data`). For what grows from nothing to this between two looks.
- *  It counts what is reserved, used or not: knip's parser reserves 8 GB and uses 0.1, and with 4 GB here it reads files another way. */
+/** What one process may write to in memory, on Linux and behind the wall (`prlimit --data`), for what grows from nothing to this between two
+ *  looks. Do not make it tighter: it counts what is reserved, used or not. With 4 GB two test files were red three times out of three on
+ *  25 Dec 2026, and green with 10 GB and with no limit (run 51710095936): packages/lint/kept-knip.test.ts, for siso-knip.ts reserves 8.0 GB
+ *  and uses 89 MB, and packages/ui-verify/ui-gate.test.ts, where Chrome never answers. What a run really uses is held by the ceiling's
+ *  own 3 GB, or four times its baseline. */
 export const DATA_BYTES = 10_000_000_000
 const OUT_OF_MEMORY = /Failed to allocate memory|Array buffer allocation failed|heap out of memory|\bENOMEM\b|Cannot allocate memory|\bMemoryError\b/
 /** Memory ran out, in the words of Node, V8, Python and the C library: a red run that says so is `bloated`, not an ordinary kill. */
