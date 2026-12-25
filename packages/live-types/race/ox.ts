@@ -497,6 +497,8 @@ const CASES: Readonly<Record<string, Case>> = {
   'a folder that is left out and comes later': { steps: [
     { [A]: takes('x', '../../late/x') }, { '.gitignore': `${LEAVES}late/\n`, 'late/x.ts': NO_DEFAULT }, { 'late/x.ts': DEFAULT }] },
   'a default that goes, by a path from the top of the disk': far('$ROOT/packages/a/b.ts', B),
+  // The one above is found by the last part of its name too. This one lies where the walk does not come to: only its whole path tells.
+  'a default that goes from a folder that is left out, by a path from the top of the disk': far('$ROOT/gen/x.ts', 'gen/x.ts'),
   'a default that goes from a package that is linked by another name': goes('other', 'packages/bar/index.ts', BAR),
   'a default that goes from a package that is linked and not in the tree': far('other', '.out/bar/index.js', {
     '.out/bar/package.json': '{ "name": "bar", "main": "index.js" }', 'node_modules/other': '-> ../.out/bar' }),
@@ -552,9 +554,16 @@ const CASES: Readonly<Record<string, Case>> = {
   'an installed package is another': { steps: [{ [A]: takes('x', 'ext') }, { 'node_modules/ext': 'less' }, { 'node_modules/ext': 'whole' }] },
   'an installed package is another, and all of them are behind a link': {
     steps: [{ [A]: takes('x', 'ext'), node_modules: 'link' }, { 'node_modules/ext': 'less' }, { 'node_modules/ext': 'whole' }] },
+  // Its folder stays where it is, so the folder of all packages tells nothing: only its own package.json does.
+  'an installed package is written anew in its place': { steps: [
+    { [A]: takes('x', 'ext'), 'node_modules/ext/less.js': NO_DEFAULT }, { 'node_modules/ext/package.json': '{ "name": "ext", "main": "less.js" }' },
+    { 'node_modules/ext/package.json': '{ "name": "ext", "main": "i.js" }' }] },
   'a look that breaks off at a file that cannot be read': {
     steps: [{ [A]: takes('x', './b.ts'), [B]: DEFAULT, [C]: DEFAULT }, { [C]: DEFAULT }, { [B]: DEFAULT }], heard: { [B]: NO_DEFAULT, [C]: SHUT } },
   'what is left out has a fault': { steps: [{ [A]: DEFAULT, 'apps/off/o.ts': 'debugger;\n' }, { [A]: 'debugger;\n' }] },
+  // The tool skips a new one by itself. One that is there from the start shows in how many files it read.
+  'what the tool leaves out by its name has a fault': { steps: [
+    { [A]: DEFAULT, 'packages/a/x-min.js': 'debugger;\n', 'packages/a/x_min.js': 'debugger;\n' }, { [A]: 'debugger;\n' }] },
   'a tsconfig is another while the tool reads': { during: { 'tsconfig.json': paths('./apps/*', './nowhere.ts') }, steps: [
     { [A]: takes('x', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
     { [A]: `${takes('x', '~/b.ts')}debugger;\n` }] },
