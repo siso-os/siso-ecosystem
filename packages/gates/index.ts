@@ -28,5 +28,3 @@ export { applyHeld, HELD_FILE, heldMain, movedInProblem, tsconfigProblems, valid
 export type { MovedIn } from './held.ts';
 export { laidAtInit, laidBy, laidPinProblem, provenLaid, readLaid, validLaidPin } from './laid.ts';
 export type { Laid, LaidPin } from './laid.ts';
-export { checkDiffSize, parseNumstat } from './diff-size.ts';
-export type { DiffSizeOptions, DiffSizeReport, DiffStatRow } from './diff-size.ts';

@@ -232,11 +232,6 @@
      "says": "Ship the unfinished parts switched off.",
      "sure": "said",
      "from": "https://dora.dev/capabilities/working-in-small-batches/"
-    },
-    {
-     "says": "Our diff-size check parses `git diff --numstat`, ignores lockfiles and generated outputs, warns past 400 changed lines and fails past 1,000; the best batch size for agent-checked changes is not yet measured.",
-     "sure": "held",
-     "from": "packages/gates/diff-size.ts"
     }
    ],
    "gap": "These sizes come from people reading for people. Nobody has shown the best size when agents write and agents check.",
