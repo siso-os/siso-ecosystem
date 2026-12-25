@@ -98,6 +98,7 @@
 "packages/testloop/attribute.test.ts": ["packages/testloop/**"],
 "packages/testloop/compact-out.test.ts": [".agents/hooks/**","bin/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/host/*","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/teeth/*","packages/testloop/**","packages/truth/lib/**"],
 "packages/testloop/manifest-v2.test.ts": ["packages/testloop/**"],
+"packages/testloop/old-tools.test.ts": ["packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
 "packages/testloop/proof-store.test.ts": ["packages/testloop/**"],
 "packages/testloop/settle.test.ts": ["packages/testloop/**","packages/truth/lib/**"],
 "packages/testloop/shard.test.ts": ["**"],
