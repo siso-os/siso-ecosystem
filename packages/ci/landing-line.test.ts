@@ -52,7 +52,7 @@ interface World {
   beside: boolean;
 }
 type Bad = (commits: readonly string[]) => 'red' | 'cannot' | null;
-const files = (commits: readonly string[]): string => [...commits].sort().join('+'), parts = (tree: string): string[] => tree.split('+');
+const files = (commits: readonly string[]): string => commits.toSorted().join('+'), parts = (tree: string): string[] => tree.split('+');
 const PLACES = 2, LOOK = 'look';
 const running = (w: World): number => w.checks.filter((c) => c.state === 'running').length;
 
@@ -120,12 +120,11 @@ function merge(w: World): Partial<World> {
 /** Everything that can happen next. */
 function events(w: World, bad: Bad): World[] {
   const out: World[] = [], add = (more: Partial<World>): void => { out.push({ ...w, ...more }); };
-  w.checks.forEach((c, i) => {
-    if (c.state !== 'running') return;
-    const ends = (state: LineCheck['state']): void => { add({ checks: w.checks.map((x, k) => k === i ? { ...x, state } : x) }); };
+  for (const c of w.checks.filter((x) => x.state === 'running')) {
+    const ends = (state: LineCheck['state']): void => { add({ checks: w.checks.map((x) => x === c ? { ...x, state } : x) }); };
     ends(bad(parts(c.makes)) === null ? 'green' : 'red');
     ends('died');
-  });
+  }
   for (const l of w.line) {
     if (!l.commit.endsWith("'")) add({ line: w.line.map((x) => x === l ? { ...x, commit: `${x.commit}'` } : x) });
     add({ line: w.line.filter((x) => x !== l) });
@@ -164,7 +163,7 @@ function everyOrder(start: World, bad: Bad, deep: number): number {
     for (const from of edge) {
       const w = { ...from };
       act(w, bad);
-      const key = JSON.stringify([w.main, w.red, w.line, w.checks.map((c) => JSON.stringify(c)).sort(), w.others, w.open, w.promised, w.beside]);
+      const key = JSON.stringify([w.main, w.red, w.line, w.checks.map((c) => JSON.stringify(c)).toSorted(), w.others, w.open, w.promised, w.beside]);
       if (seen.has(key)) continue;
       seen.add(key);
       calm(w, bad);

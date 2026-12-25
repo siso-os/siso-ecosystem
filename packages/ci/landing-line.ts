@@ -60,7 +60,10 @@ export interface LineAnswer {
 
 interface Core { readonly memory: { readonly buffer: ArrayBuffer }; room(n: number): number; ask(at: number, n: number): bigint }
 /** What we use of the global `WebAssembly`: Node's types leave it out. */
-interface Wasm { readonly Module: new (bytes: Uint8Array) => object; readonly Instance: new (module: object, imports: object) => { readonly exports: unknown } }
+interface Wasm {
+  readonly Module: new (bytes: Uint8Array) => unknown;
+  readonly Instance: new (module: unknown, imports: Readonly<Record<string, never>>) => { readonly exports: unknown };
+}
 const isWasm = (x: unknown): x is Wasm => typeof x === 'object' && x !== null && 'Module' in x && 'Instance' in x;
 const isCore = (x: unknown): x is Core => isRecord(x) && typeof x['room'] === 'function' && typeof x['ask'] === 'function' && isRecord(x['memory']);
 let core: Core | undefined;
