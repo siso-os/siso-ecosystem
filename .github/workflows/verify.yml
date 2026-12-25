@@ -187,16 +187,17 @@ jobs:
           exit "$fail"
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
-  # Would the tests notice a mistake on each line this change touched? One planted mistake per line, a third to each runner.
-  # A small pull request takes one runner: 31 of up to 150 added lines had 25 s of work in all three together, 285 s at most.
+  # Would the tests notice a mistake on each line this change touched? One planted mistake per line, on one, three or eight
+  # runners by the lines the request adds. Waiting for `plan` to count them would have ended 66 of 181 green runs later, one in ten of all by
+  # 74 s or more (25 Dec 2026). A list that loses a share is red in `certified`, for every share says how many there are.
   mutants:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
+        shard: ${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || github.event.pull_request.additions <= 400 && '["1/3", "2/3", "3/3"]' || '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]') }}
     env:
       DIFF_BASE: HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
       TZ: UTC
@@ -233,7 +234,7 @@ jobs:
           git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
           opts=()
           # The contract is under everything: its tests run in groups, the changed modules' own first. A mistake that hangs gets
-          # 5 minutes (the slowest took 3), well inside this job's 20: it is named in the report and does not take the job with it.
+          # 5 minutes (the slowest took 3), well inside this job's 30: it is named in the report and does not take the job with it.
           if grep -q '^packages/contract/' .pr-files; then
             export SISO_TIME_SCALE=4
             opts+=(--jobs 4 --timeout-ms 300000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
@@ -279,16 +280,17 @@ jobs:
       - *install-nm
       - run: node packages/testloop/bin/siso-tree-tests.ts --base HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
   # The same in the merge queue, on every line that main does not have yet, for all of it lands when this run is green: `plan` names
-  # the commit to measure from, once for the three shares, because main can move while they wait for a machine.
+  # the commit to measure from, once for all the shares, because main can move while they wait for a machine. Not when `plan` found the
+  # pull request's own green run on exactly this content, for each change of the run: landed-mutants.yml then measures it on main.
   queue-mutants:
     needs: [plan]
-    if: github.event_name == 'merge_group'
+    if: github.event_name == 'merge_group' && needs.plan.outputs.measured == ''
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
+        shard: ${{ fromJSON(needs.plan.outputs.shares) }}
     env:
       DIFF_BASE: ${{ needs.plan.outputs.base }}
       TZ: UTC
@@ -480,8 +482,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read # the runs that built a pinned program
+      actions: read # the runs that built a pinned program, or measured a change already
       contents: read
+      pull-requests: read # the commit a pull request stands at
     outputs:
       certify: ${{ steps.decide.outputs.certify }}
       blocked: ${{ steps.decide.outputs.blocked }}
@@ -491,6 +494,8 @@ jobs:
       base: ${{ steps.decide.outputs.base }}
       releases_ahead: ${{ steps.decide.outputs.releases_ahead }}
       rule: ${{ steps.decide.outputs.rule }}
+      shares: ${{ steps.shares.outputs.shares }}
+      measured: ${{ steps.standing.outputs.measured }}
     env:
       TZ: UTC
       DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
@@ -518,6 +523,20 @@ jobs:
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
+      # How many runners the mutants of this group get in the queue: one for up to 15, else three, or one for each 50, eight at most. Of a
+      # change with more than those 400 they are drawn from every file, and it is green by what the draw proves of the whole. More files
+      # than that is red here already.
+      - id: shares
+        run: node bin/siso-diff-mutants.ts --shares --base "$MEASURED_FROM" --merge-base >> "$GITHUB_OUTPUT"
+        env:
+          MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}
+      # The pull requests' own runs that stand for the queue's measuring, or nothing: a draft's run measured nothing, and does not. On a pull
+      # request no commit names one, so there it is always nothing.
+      - id: standing
+        run: node bin/siso-diff-mutants.ts --standing --base "$MEASURED_FROM" >> "$GITHUB_OUTPUT"
+        env:
+          MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}
+          GH_TOKEN: ${{ github.token }}
       # A pinned program lands only when a run of its own workflow built exactly it and was green in every job. That run starts by the paths
       # of a pull request and is no required check, so the queue asks for it here; without this answer `certified` is red.
       - if: github.event_name == 'merge_group'
@@ -536,7 +555,7 @@ jobs:
           list=""
           while read -r core crate twin; do
             if [ -n "$base" ] && git diff --quiet "$base" HEAD -- "packages/formal/$core-core" "packages/formal/$core-proof.test.ts" "$twin" \
-              packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
+              packages/formal/prove-core.sh packages/formal/wasm-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
               echo "$core: nothing of it changed since main at $base, which was proved"
             else
               echo "$core: to be proved"
@@ -548,6 +567,7 @@ jobs:
           shard share packages/contract
           backoff backoff packages/contract
           approvals approvals packages/approvals
+          landing landing packages/ci/landing-line.ts
           CORES
           echo "cores=[$list]" >> "$GITHUB_OUTPUT"
   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on
@@ -911,6 +931,7 @@ jobs:
           SHARES_RESULT: ${{ needs.mutants.result }}
           TREE_TESTS_RESULT: ${{ needs.tree-tests.result }}
           QUEUE_MUTANTS_RESULT: ${{ needs.queue-mutants.result }}
+          MEASURED: ${{ needs.plan.outputs.measured }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
           VERIFY_RESULT: ${{ needs.certify-verify.result }}
           MUTANTS_RESULT: ${{ needs.certify-mutants.result }}
@@ -956,9 +977,15 @@ jobs:
             echo "certified: this change may stand in the merge queue, no more than that. Only the tests that read a folder it changed ran here, and no proof; the queue runs them all."
             exit 0
           fi
-          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
+          case "$MEASURED" in
+            '') want=success ;;
+            '#'*' by run '*) want=skipped; echo "certified: the mutants were not planted again. Measured already: $MEASURED" ;;
+            *) echo "FAIL certified: the plan did not say which runs measured the mutants ('$MEASURED')"; exit 1 ;;
+          esac
+          [ "queue-mutants:$QUEUE_MUTANTS_RESULT" = "queue-mutants:$want" ] || { echo "FAIL certified: queue-mutants is '$QUEUE_MUTANTS_RESULT', not $want"; exit 1; }
           case "$CORES_TOUCHED" in
             '[]') want=skipped ;;
             '[{"core":"'*'"}]') want=success ;;
@@ -1007,7 +1034,7 @@ jobs:
           pattern: mutants-*-${{ github.run_id }}
           merge-multiple: true
           path: .siso/mutants
-      - if: github.event.pull_request.draft != true
+      - if: github.event.pull_request.draft != true && (github.event_name == 'pull_request' || needs.plan.outputs.measured == '')
         run: |
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80

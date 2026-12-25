@@ -1071,6 +1071,66 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-DRAW-SCORE-ONLY",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "(bound === null || bound >= about.threshold)",
+      "replace": "(score === null || score >= about.threshold)",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-DRAW-MISSED-FILE",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "(missed === 0 && (bound",
+      "replace": "((bound",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-DRAW-BY-COMMIT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "seed: changeSum(diff) })",
+      "replace": "seed: head })",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-DRAW-BY-LINE-NUMBER",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "place: ++f.toBreak,",
+      "replace": "place: l.line,",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-DRAW-BLIND-TO-TEXT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "[header, raw]",
+      "replace": "[header]",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-DRAW-FIRST-LINES",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-draw.ts",
+      "search": "new Set([...first, ...rest].slice(0, most))",
+      "replace": "new Set(lines.slice(0, most))",
+      "test": "node --test packages/teeth/mutant-draw.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-WALL-SKIPPED",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",
@@ -2841,6 +2901,96 @@
       "test": "node --test packages/race/count.test.ts",
       "tier": "unit",
       "author": "race planter"
+    },
+    {
+      "id": "M-ONCE-DRAFT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/measured-once.ts",
+      "search": "?.['conclusion'] === 'skipped') return null",
+      "replace": "?.['conclusion'] === 'skipped') return true",
+      "test": "node --test packages/teeth/measured-once.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONCE-MISSING-SHARE",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/measured-once.ts",
+      "search": "new Set(shares.map((s) => Number(s[1]))).size === count",
+      "replace": "new Set(shares.map((s) => Number(s[1]))).size > 0",
+      "test": "node --test packages/teeth/measured-once.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONCE-CONTENT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/measured-once.ts",
+      "search": "  if (!lands) return `",
+      "replace": "  if (number < 0) return `",
+      "test": "node --test packages/teeth/measured-once.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONCE-TWO-RUNS",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/measured-once.ts",
+      "search": "if (at === -1 || said.includes(false))",
+      "replace": "if (at === -1)",
+      "test": "node --test packages/teeth/measured-once.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONCE-SECOND",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/measured-once.ts",
+      "search": "return said.find((s) => typeof s === 'string') ??",
+      "replace": "return",
+      "test": "node --test packages/teeth/measured-once.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-LANDED-NO-ISSUE",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/landed-mutants.ts",
+      "search": "body: r.ok ? '' : body",
+      "replace": "body: r.ok || caught > 0 ? '' : body",
+      "test": "node --test packages/teeth/landed-mutants.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-LANDED-LATE-IS-DONE",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/landed-mutants.ts",
+      "search": "all.filter((l) => existsSync(join(dir, 'main', l.sha)))",
+      "replace": "all",
+      "test": "node --test packages/teeth/landed-mutants.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-LANDED-FORGOTTEN",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/landed-mutants.ts",
+      "search": "conclusion'] === 'skipped')) { done",
+      "replace": "conclusion'] === 'success')) { done",
+      "test": "node --test packages/teeth/landed-mutants.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-MACHINES-ANY",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/required-names.ts",
+      "search": "max-parallel: [12](?:",
+      "replace": "max-parallel: \\d+(?:",
+      "test": "node --test test/required-names.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
     }
   ]
 }

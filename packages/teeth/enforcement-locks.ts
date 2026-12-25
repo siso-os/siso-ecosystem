@@ -10,10 +10,10 @@ import { ENFORCEMENT_PLANE, GUARDS, PLANE } from '../../.agents/hooks/index.ts';
 import { isRecord, parseJson, readJsonOrNull, sha256 } from '../contract/contract.api.ts';
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
-import { checkRequiredNames } from './required-names.ts';
+import { checkMachines, checkRequiredNames } from './required-names.ts';
 import { checkToolList, TOOL_LIST } from './tool-list.ts';
 import { checkWorkflowPins, WORKFLOW_PINS } from './workflow-pins.ts';
-import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
+import { STRICT_RUNNER, TEST_FILTER, checkNeeds, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
   from './workflow-and-lint-lock.ts';
 
 const SEE = 'packages/teeth/enforcement-locks.ts';
@@ -178,6 +178,7 @@ function scriptFindings(repo: string): Finding[] {
 const PROMISE_PINS: Readonly<Record<string, string>> = {
   'approvals-core': '7a7f259a72c5f45a',
   'backoff-core': '1a5a99ac50acaea6',
+  'landing-core': 'a92e2dab4921ea40',
   'ledger-core': 'c12e435c97678b05',
   'release-core': 'aae8d9960be269c2',
   'shard-core': '67fdbfdc2262c973',
@@ -288,6 +289,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
   out.push(...checkDaemonParity(repo, opts.ciMode));
   const wf = opts.workflow ?? '.github/workflows/verify.yml';
   const wfText = read(repo, wf);
+  if (wfText !== null) for (const [f, text] of workflows(repo)) out.push(...checkNeeds(f, text));
   const pkg = readJsonOrNull(join(repo, 'package.json'));
   const testScript = isRecord(pkg) && isRecord(pkg['scripts']) && typeof pkg['scripts']['test'] === 'string' ? pkg['scripts']['test'] : null;
   if (wfText === null) out.push(finding('workflow/missing', wf, 1, 'no CI workflow: nothing runs on a pull request.', 'add .github/workflows/verify.yml from packages/teeth/templates/verify.yml.'));
@@ -296,7 +298,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     if (isRecord(pkg)) out.push(...checkWorkflowScripts(wf, wfText, new Set(isRecord(pkg['scripts']) ? Object.keys(pkg['scripts']) : [])));
     out.push(...floorFindings(wf, wfText, false));
     if (check !== null) {
-      out.push(...coreFindings(repo, wf, wfText), ...checkRequiredNames(workflows(repo), wf));
+      out.push(...coreFindings(repo, wf, wfText), ...checkRequiredNames(workflows(repo), wf), ...checkMachines(workflows(repo), wf));
       const pins = readJsonOrNull(join(repo, WORKFLOW_PINS)), tools = read(repo, TOOL_LIST);
       out.push(...checkWorkflowPins(wf, wfText, pins), ...checkToolList(wfText, tools, pins));
       out.push(...checkPlaneWorkflow(wf, wfText, {

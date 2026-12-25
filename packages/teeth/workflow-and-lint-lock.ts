@@ -117,6 +117,14 @@ export function checkWorkflow(file: string, text: string, testScript: string | n
   return out;
 }
 
+/** GitHub refuses a whole file in which a job waits for one that is not there: no job starts, and nothing says so but a run without jobs. */
+export function checkNeeds(file: string, text: string): Finding[] {
+  const jobs = workflowJobs(text), names = new Set(jobs.map((j) => j.name));
+  const missing = (needs: string): string[] => needs.split(/[[\],\s'"]+/).filter((n) => /\w/.test(n) && !names.has(n));
+  return jobs.flatMap((j) => missing(fieldValue(j.fields, 'needs') ?? '').map((n) => finding('workflow-lock', 'workflow/missing-job', file, j.line,
+    `job ${j.name} waits for ${n}, and there is no such job: GitHub starts none of them.`, `take ${n} out of its needs, or bring the job back.`)));
+}
+
 /** A job step that runs ast-grep: verify, the sg script, the check runner, or ast-grep itself. */
 const RUNS_AST_GREP = /\bnpm\s+run\s+(?:verify|sg|check:fast)\b|\bsiso-check\.ts\b|(?<![\w@/-])ast-grep\s+(?:scan|test)\b/;
 const NPM_CI = /(?<![\w-])npm\s+ci\b[^\n;&|]*/g;
@@ -472,18 +480,34 @@ export function pinnedDownloads(file: string, runs: readonly RunCommand[]): Find
 
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
-/** The mutants alone may take one share or all three, by the size of the pull request: these two whole lists and no others. */
-const SHARES_BY_SIZE = `shard: \${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
+/** The mutants alone take as many shares as the plan counted, by siso-diff-mutants.ts and from the commit they are measured from. Every share
+ *  says how many there are, so `--merge` refuses a list that lost one, whatever stands here. */
+const SHARES_BY_COUNT = 'shard: ${{ fromJSON(needs.plan.outputs.shares) }}';
+/** The pull request's job waits for nobody: its additions choose one of these three whole lists. */
+const SHARES_BY_SIZE = `shard: \${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || github.event.pull_request.additions <= 400 && `
+  + `'["1/3", "2/3", "3/3"]' || '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]') }}`;
+/** A step of `plan` in one piece, with the output it fills: the two ask from the same commit, so a line of one would stand in for the other's. */
+const planStep = (output: string, id: string, args: string): readonly string[] => [`\n      ${output}: \${{ steps.${id}.outputs.${output} }}\n`, `
+      - id: ${id}
+        run: node bin/siso-diff-mutants.ts ${args} >> "$GITHUB_OUTPUT"
+        env:
+          MEASURED_FROM: \${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}\n`];
+const COUNTS_SHARES = planStep('shares', 'shares', '--shares --base "$MEASURED_FROM" --merge-base');
+const LOOKS_UP = planStep('measured', 'standing', '--standing --base "$MEASURED_FROM"');
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
-  const out: Finding[] = [];
+  const out: Finding[] = [], has = (body: string, line: string): boolean => body.split('\n').some((l) => l.trim() === line);
+  const plan = jobs.find((j) => j.name === 'plan')?.body ?? '', counted = COUNTS_SHARES.every((l) => plan.includes(l));
+  // The queue's job runs the measuring step of `mutants` by its YAML name: its own list of shares is read all the same.
+  const lent = jobs.filter((j) => j.name === 'mutants').flatMap((j) => j.runs).filter((r) => r.text.includes('siso-diff-mutants.ts --base'));
   for (const j of jobs) {
-    for (const r of j.runs) {
+    for (const r of has(j.body, '- *measure-share') ? [...j.runs, ...lent.map((x) => ({ ...x, line: j.line }))] : j.runs) {
       const m = SHARD.exec(uncommented(r.text));
       if (m === null) continue;
       const key = m[1], none = !/^\s+(?:include|exclude):/m.test(j.body);
       const list = key === undefined ? undefined : new RegExp(`^\\s+${key}:\\s*\\[([^\\]]*)\\]\\s*$`, 'm').exec(j.body)?.[1];
-      if (j.name === 'mutants' && key === 'shard' && none && j.body.split('\n').some((l) => l.trim() === SHARES_BY_SIZE)) continue;
+      const lists = j.name === 'mutants' ? SHARES_BY_SIZE : j.name === 'queue-mutants' && counted ? SHARES_BY_COUNT : null;
+      if (key === 'shard' && none && lists !== null && has(j.body, lists)) continue;
       const got = list?.split(',').map((x) => x.trim().replace(/^(['"])(.*)\1$/, '$2')) ?? [];
       const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && none;
       if (!whole) {
@@ -558,7 +582,8 @@ function unreadVerdicts(body: string, verdict: string): string[] {
     return name === undefined || !(verdict.includes(`"$${name}" != success`) || verdict.includes(`"${job}:$${name}"`));
   });
   const decisions = [['plan.outputs.blocked', '"$PLAN_BLOCKED:$'], ['plan.outputs.certify', ':$PLAN_CERTIFY" in'],
-    ['certify-assemble.outputs.state', 'case "$ROUTER_STATE" in'], ['plan.outputs.cores', 'case "$CORES_TOUCHED" in']] as const;
+    ['certify-assemble.outputs.state', 'case "$ROUTER_STATE" in'], ['plan.outputs.cores', 'case "$CORES_TOUCHED" in'],
+    ['plan.outputs.measured', 'case "$MEASURED" in']] as const;
   return [...jobs, ...decisions.filter(([ref, use]) => variable(ref) === undefined || !verdict.includes(use)).map(([ref]) => ref)];
 }
 
@@ -567,11 +592,13 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   const out: Finding[] = [];
   const certifying = "((github.event_name == 'workflow_dispatch' && inputs.certify)"
     + " || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true'))";
+  /** Only a plan that looks the pull requests' own runs up may leave the queue's measuring out. */
+  const planned = jobs.find((j) => j.name === 'plan')?.body ?? '', looksUp = LOOKS_UP.every((l) => planned.includes(l));
   /** What each job outside the two event gates may ask, by name; the plan itself asks nothing. */
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true') }}";
-    if (name === 'queue-mutants') return "github.event_name == 'merge_group'";
+    if (name === 'queue-mutants') return `github.event_name == 'merge_group'${looksUp ? " && needs.plan.outputs.measured == ''" : ''}`;
     if (name === 'judge-seeds' || name === 'tree-list') return "github.event_name == 'schedule'";
     if (name === 'weekly-red') return "always() && github.event_name == 'schedule'";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
@@ -614,7 +641,9 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
     const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
     const last = (run: string): boolean => SCORES_ALL.test(run) || ASKS_RELEASES.test(run);
-    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => last(uncommented(r.text)));
+    const scores = step.runs.some((r) => SCORES_ALL.test(uncommented(r.text))), ready = 'github.event.pull_request.draft != true';
+    const want = scores && looksUp ? `${ready} && (github.event_name == 'pull_request' || needs.plan.outputs.measured == '')` : ready;
+    const scoring = drafts && cond === want && step.runs.some((r) => last(uncommented(r.text)));
     const joining = queued && cond === IN_QUEUE && step.runs.some((r) => JOINS_GREENS.test(uncommented(r.text)));
     if (cond !== null && cond !== '${{ !cancelled() }}' && !planning && !scoring && !joining) {
       off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');

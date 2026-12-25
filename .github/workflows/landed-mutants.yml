@@ -1,0 +1,122 @@
+# What the queue did not measure, because its pull request had (`plan` in verify.yml), is measured here on main, commit by commit. Nobody waits
+# for it. One machine at a time: while one works the next push waits, a later push takes its place, and it measures all that is still due.
+name: landed-mutants
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: landed-mutants
+  cancel-in-progress: false
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      actions: read # which runs left the measuring out, and what the pull requests' own runs reported
+      contents: read
+      pull-requests: read
+    outputs:
+      issues: ${{ steps.tell.outputs.issues }}
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: ${{ github.workspace }}/../.siso-node-compile-cache
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - id: list
+        name: What landed without being measured in the queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          work=$RUNNER_TEMP/landed
+          mkdir -p "$work"
+          # The last green run of this workflow says which commits are done. Without its word all that is due is measured, some of it twice.
+          last=$(gh run list --workflow landed-mutants.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -z "$last" ] || gh run download "$last" --name landed-mutants --dir "$work" || echo "run $last left no word"
+          rm -f "$work/told.json"
+          node bin/siso-diff-mutants.ts --landed list "$work" > "$work/landed.json"
+          jq -r '.[] | "due: #\(.number) \(.sha)"' "$work/landed.json"
+          for run in $(jq -r '.[].run | select(. > 0)' "$work/landed.json"); do
+            gh run download "$run" --pattern 'mutants-*' --dir "$work/request/$run" || echo "run $run has no report left"
+          done
+          echo "due=$(jq length "$work/landed.json")" >> "$GITHUB_OUTPUT"
+      - if: steps.list.outputs.due != '0'
+        name: The tools of verify.yml
+        run: |
+          set -eu
+          node bin/siso-diff-mutants.ts --landed setup baseline-tools integration-tools > "$RUNNER_TEMP/tools.sh"
+          bash -e "$RUNNER_TEMP/tools.sh"
+      # No token here: the tests of what landed run in this step. The first landing starts at once, none after four hours, and what is left
+      # is due in the next run.
+      - if: steps.list.outputs.due != '0'
+        name: Measure each landing on its own
+        run: |
+          set -eu
+          work=$RUNNER_TEMP/landed packages=
+          while read -r sha; do
+            [ "$SECONDS" -lt 14400 ] || break
+            git checkout -q --force --detach "$sha"
+            if [ "$packages" != "$(sha256sum < package-lock.json)" ]; then
+              npm ci --ignore-scripts --no-audit --no-fund && npm rebuild @ast-grep/cli
+              packages=$(sha256sum < package-lock.json)
+            fi
+            opts=()
+            # As the queue does it: the contract is under everything, and its tests run in groups.
+            if ! git diff --quiet "$sha^1" "$sha" -- 'packages/contract/*.ts'; then
+              opts=(--jobs 4 --timeout-ms 300000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
+            fi
+            mkdir -p "$work/main/$sha"
+            SISO_TIME_SCALE=$([ "${#opts[@]}" = 0 ] && echo 1 || echo 4) node bin/siso-diff-mutants.ts --base "$sha^1" --direct --json --shard 1/1 \
+              "${opts[@]}" > "$RUNNER_TEMP/one.json" < /dev/null && mv "$RUNNER_TEMP/one.json" "$work/main/$sha/0.json" || echo "$sha could not be measured"
+          done < <(jq -r '.[].sha' "$work/landed.json")
+          git checkout -q --force --detach "$GITHUB_SHA"
+      - id: tell
+        name: What main says beside what the pull requests saw
+        run: |
+          set -eu
+          node bin/siso-diff-mutants.ts --landed tell "$RUNNER_TEMP/landed" > "$RUNNER_TEMP/told.json" 2> "$RUNNER_TEMP/told.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/told.md"
+          mv "$RUNNER_TEMP/told.json" "$RUNNER_TEMP/landed/told.json"
+          echo "issues=$(jq '[.[] | select(.body != "")] | length' "$RUNNER_TEMP/landed/told.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: landed-mutants
+          path: |
+            ${{ runner.temp }}/landed/told.json
+            ${{ runner.temp }}/landed/done.json
+          if-no-files-found: error
+          retention-days: 30
+  # This job holds a token that writes, so it checks nothing out and runs no code of ours; what the reports say reaches GitHub in a file.
+  tell:
+    needs: [measure]
+    if: needs.measure.outputs.issues != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: landed-mutants
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=repos/$GITHUB_REPOSITORY LINK=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          export LINK
+          gh api "$repo/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" > open.json # a run that starts again opens none twice
+          jq -c '.[] | select(.body != "") | {title, body: (env.LINK + "\n\n" + .body)[:60000]}' told.json | while read -r one; do
+            printf '%s' "$one" > issue.json
+            jq -e --slurpfile i issue.json 'any(.[]; .title == $i[0].title)' open.json > /dev/null || gh api "$repo/issues" --input issue.json --silent
+          done

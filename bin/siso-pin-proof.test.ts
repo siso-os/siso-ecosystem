@@ -7,7 +7,8 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeTmp } from '../test-support/support.ts';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
-import { type Ask, pinProblems } from './siso-pin-proof.ts';
+import type { Ask } from '../packages/host/index.ts';
+import { pinProblems } from './siso-pin-proof.ts';
 
 const CLI = new URL('siso-pin-proof.ts', import.meta.url).pathname;
 const PIN = 'packages/tool/pin.json', FLOW = '.github/workflows/tool.yml';

@@ -11,9 +11,8 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isRecord, mapBounded, parseJson } from '../packages/contract/contract.api.ts';
+import { askGitHub, type Ask } from '../packages/host/index.ts';
 
-/** The text GitHub answers to a path of this repository, or to a GraphQL query; null when it does not answer. */
-export type Ask = (path: string, query?: string) => Promise<string | null>;
 interface Pin { readonly source: string; readonly sums: Readonly<Record<string, string>> }
 interface Run { readonly id: string; readonly sha: string; readonly state: string }
 const FLOWS = '.github/workflows', PINS = 'packages/**/pin.json';
@@ -107,22 +106,6 @@ export async function pinProblems(repo: string, base: string, ask: Ask): Promise
   });
   return out.toSorted();
 }
-
-const askGitHub: Ask = async (path, query) => {
-  const repo = process.env['GITHUB_REPOSITORY'] ?? '', [owner, name] = repo.split('/'), token = process.env['GH_TOKEN'] ?? '';
-  const url = `${process.env['GITHUB_API_URL'] ?? 'https://api.github.com'}/${query === undefined ? `repos/${repo}/${path}` : path}`;
-  const headers = { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` };
-  const body = query === undefined ? {} : { method: 'POST', body: JSON.stringify({ query, variables: { owner, name } }) };
-  const once = async (): Promise<string | null> => {
-    try {
-      const r = await fetch(url, { headers, ...body, signal: AbortSignal.timeout(20_000) });
-      if (r.ok) return await r.text();
-      process.stderr.write(`GitHub answers ${String(r.status)} to ${path}\n`);
-    } catch (e) { process.stderr.write(`GitHub does not answer ${path}: ${String(e)}\n`); }
-    return null;
-  };
-  return await once() ?? once(); // a second time, for a connection that broke
-};
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const { base } = parseArgs({ options: { base: { type: 'string' } } }).values;

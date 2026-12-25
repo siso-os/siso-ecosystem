@@ -1,0 +1,108 @@
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use get_or
+from RattleGenerated.Prelude use List, [], length, ℕ, Bool, true, false, ◌<◌, ◌≤◌, ◌+◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+
+-- There is a check of this commit, with this mark, that stands so and gives main these files.
+abbrev pub a_check : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+a_check cc on st mk commit mark state makes = (k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ commit) × (get_or on k 0 ≡ mark)
+  × (get_or st k 0 ≡ state) × (get_or mk k 0 ≡ makes)
+
+-- None of the first n checks of this commit with this mark stands better.
+abbrev pub none_better : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+none_better cc on st commit mark n state = (k : ℕ) → k < n → get_or cc k 0 ≡ commit → get_or on k 0 ≡ mark → get_or st k 0 ≤ state
+
+-- What lands has a green check of this very commit on main's files as they are now, and main then has the files that were checked; its first
+-- check is green; main is not red, or this repairs it; who asked holds the lock; and no other change has a merge that is still open.
+abbrev pub lands_only_checked : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Bool → Bool → Bool → List ℕ → List ℕ → Type 0
+lands_only_checked commits fix cc full on mk st main red held asked words files = (i : ℕ) → i < length words → get_or words i 0 ≡ 1
+  → a_check cc on st mk (get_or commits i 0) main 4 (get_or files i 0)
+  × ((k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits i 0) × (get_or full k 0 ≡ 1) × (get_or st k 0 ≡ 4))
+  × (red ≡ true → get_or fix i 0 ≡ 1) × (held ≡ true) × (asked ≡ true → i ≡ 0)
+
+abbrev pub one_lands : List ℕ → Type 0
+one_lands words = (i j : ℕ) → i < length words → j < length words → get_or words i 0 ≡ 1 → get_or words j 0 ≡ 1 → i ≡ j
+
+-- A change is told that it is red only by a red check of its own: its first, or one on main's files as they are now.
+abbrev pub red_stays_its_own : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → List ℕ → Type 0
+red_stays_its_own commits cc full on st main words = (i : ℕ) → i < length words → get_or words i 0 ≡ 11
+  → (k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits i 0) × (get_or st k 0 ≡ 2) × ((get_or full k 0 ≡ 1) ⊎ (get_or on k 0 ≡ main))
+
+-- Who waits for others stands behind one that lands, is checked on main, or has to be: the first of the line never waits for nothing.
+abbrev pub waits_for_one_that_moves : List ℕ → Type 0
+waits_for_one_that_moves words = (i : ℕ) → i < length words → get_or words i 0 ≡ 8 → (j : ℕ) × (j < i) × (1 ≤ get_or words j 0) × (get_or words j 0 ≤ 4)
+
+-- Nobody lands before one whose check on main runs, nor before one that was overtaken twice already.
+abbrev pub overtaken_twice_closes : List ℕ → List ℕ → Type 0
+overtaken_twice_closes late words = (i j : ℕ) → i < j → j < length words → get_or words j 0 ≤ 2
+  → (4 ≤ get_or words i 0) × ((get_or words i 0 ≡ 4) ⊎ (get_or words i 0 ≡ 8) → get_or late i 0 < 2)
+
+abbrev pub one_front : List ℕ → Type 0
+one_front words = (i j : ℕ) → i < j → j < length words → get_or words j 0 ≡ 4 → get_or words i 0 ≢ 4
+
+abbrev pub only_a_red_main_holds_all : Bool → List ℕ → Type 0
+only_a_red_main_holds_all red words = (i : ℕ) → i < length words → get_or words i 0 ≡ 9 → red ≡ true
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (g ∷ gs) = g + total gs
+
+abbrev pub only_what_is_wanted : List ℕ → List ℕ → Type 0
+only_what_is_wanted words given = (i : ℕ) → i < length words → 1 ≤ get_or given i 0 → (4 ≤ get_or words i 0) × (get_or words i 0 ≤ 7)
+
+-- When one starts, all that go before its kind start too: main's (4), first checks (5), guesses (6), beside a first check (7).
+abbrev pub in_order : List ℕ → List ℕ → Type 0
+in_order words given = (i j : ℕ) → i < length words → j < length words → 1 ≤ get_or given i 0
+  → 4 ≤ get_or words j 0 → get_or words j 0 < get_or words i 0 → get_or given j 0 ≡ 1
+
+abbrev pub no_guess : List ℕ → List ℕ → Type 0
+no_guess words given = (i : ℕ) → i < length words → 6 ≤ get_or words i 0 → get_or given i 0 ≡ 0
+
+abbrev pub front_starts : List ℕ → List ℕ → Type 0
+front_starts words given = (i : ℕ) → i < length words → get_or words i 0 ≡ 4 → ((j : ℕ) → j < i → get_or words j 0 ≢ 4) → get_or given i 0 ≡ 1
+
+abbrev pub is_among : List ℕ → ℕ → Type 0
+is_among them who = (k : ℕ) × (k < length them) × (get_or them k 0 ≡ who)
+
+abbrev pub none_of_them : List ℕ → ℕ → Type 0
+none_of_them them who = (k : ℕ) → k < length them → get_or them k 0 ≢ who
+
+abbrev pub made_by_none : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ → Type 0
+made_by_none commits cc mk st files n = (k : ℕ) → k < n → get_or mk k 0 ≡ files → 3 ≤ get_or st k 0 → none_of_them commits (get_or cc k 0)
+
+abbrev pub made_by_one : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Type 0
+made_by_one commits cc mk st files = (k : ℕ) × (k < length cc) × (get_or mk k 0 ≡ files) × (3 ≤ get_or st k 0) × is_among commits (get_or cc k 0)
+
+abbrev pub never_checked : List ℕ → List ℕ → ℕ → ℕ → Type 0
+never_checked mk st files n = (k : ℕ) → k < n → get_or mk k 0 ≡ files → get_or st k 0 ≤ 1
+
+-- What `plan` knows after n changes: for each of them its own word is right given the words before it, and `free`, `known` and `deep` say
+-- what a later one may count on.
+abbrev pub Upto : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Bool → Bool → Bool → List ℕ → List ℕ → Bool → Bool → ℕ → ℕ → Type 0
+Upto commits fix late cc full on mk st main red held asked words files free known deep n =
+    ((i : ℕ) → i < n → 1 ≤ get_or words i 0)
+  × ((i : ℕ) → i < n → get_or words i 0 ≡ 1
+      → a_check cc on st mk (get_or commits i 0) main 4 (get_or files i 0)
+      × ((k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits i 0) × (get_or full k 0 ≡ 1) × (get_or st k 0 ≡ 4))
+      × (red ≡ true → get_or fix i 0 ≡ 1) × (held ≡ true) × (asked ≡ true → i ≡ 0))
+  × ((i : ℕ) → i < n → get_or words i 0 ≡ 11
+      → (k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits i 0) × (get_or st k 0 ≡ 2) × ((get_or full k 0 ≡ 1) ⊎ (get_or on k 0 ≡ main)))
+  × ((i : ℕ) → i < n → get_or words i 0 ≡ 8 → (j : ℕ) × (j < i) × (1 ≤ get_or words j 0) × (get_or words j 0 ≤ 4))
+  × ((i j : ℕ) → i < j → j < n → get_or words j 0 ≤ 2
+      → (4 ≤ get_or words i 0) × ((get_or words i 0 ≡ 4) ⊎ (get_or words i 0 ≡ 8) → get_or late i 0 < 2))
+  × ((i j : ℕ) → i < j → j < n → get_or words j 0 ≡ 4 → get_or words i 0 ≢ 4)
+  × ((i : ℕ) → i < n → get_or words i 0 ≡ 9 → red ≡ true)
+  × (free ≡ true → (i : ℕ) → i < n → (4 ≤ get_or words i 0) × ((get_or words i 0 ≡ 4) ⊎ (get_or words i 0 ≡ 8) → get_or late i 0 < 2))
+  × (known ≡ true → deep ≡ 0 → (i : ℕ) → i < n → get_or words i 0 ≢ 4)
+  × ((known ≡ false) ⊎ (1 ≤ deep) → (j : ℕ) × (j < n) × (1 ≤ get_or words j 0) × (get_or words j 0 ≤ 4))
+
+-- What `starts` knows when every kind before `class`, and of `class` the first n, had its turn.
+abbrev pub Given : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Given words given room left class n =
+    (total given + left ≡ room)
+  × ((i : ℕ) → i < length words → 1 ≤ get_or given i 0 → (4 ≤ get_or words i 0) × (get_or words i 0 ≤ class) × (get_or words i 0 ≡ class → i < n))
+  × ((i j : ℕ) → i < length words → j < length words → 1 ≤ get_or given i 0
+      → 4 ≤ get_or words j 0 → get_or words j 0 < get_or words i 0 → get_or given j 0 ≡ 1)
+  × (1 ≤ left → (i : ℕ) → i < length words → 4 ≤ get_or words i 0 → (get_or words i 0 < class) ⊎ ((get_or words i 0 ≡ class) × (i < n)) → get_or given i 0 ≡ 1)
+  × (1 ≤ room → (i : ℕ) → i < length words → get_or words i 0 ≡ 4 → (5 ≤ class) ⊎ (i < n)
+      → ((j : ℕ) → j < i → get_or words j 0 ≢ 4) → get_or given i 0 ≡ 1)
+  × (class ≡ 4 → left < room → (j : ℕ) × (j < n) × (get_or words j 0 ≡ 4))

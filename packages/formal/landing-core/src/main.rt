@@ -1,0 +1,385 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// What the changes before this one leave behind. `free`: one more may still land now. `base`: main's files once everyone before it is in,
+/// when that is `known`. `deep`: how many checks those files stand on.
+#[derive(Clone, Copy)]
+pub struct Line {
+    pub free: bool,
+    pub known: bool,
+    pub base: u64,
+    pub deep: u64,
+}
+
+/// What is known of one change. `first`, `here` and `there`: its first check, its best check on main's files now, and its best check on
+/// `base`: 0 or 1 none (a check that died is none), 2 red, 3 it runs, 4 green. `makes` and `then`: the files that main has with it, after `here`
+/// and after `there`. `may`: main is not red, or this change repairs it. `held`: who asks holds the one lock of all doors. `mine`: no merge is
+/// open that was asked for, or it is this change's own. `late`: how often others landed before it while it stood in the line.
+#[derive(Clone, Copy)]
+pub struct Of {
+    pub first: u64,
+    pub may: bool,
+    pub held: bool,
+    pub mine: bool,
+    pub late: u64,
+    pub here: u64,
+    pub makes: u64,
+    pub there: u64,
+    pub then: u64,
+}
+
+/// `word`: 1 land, 2 it could land: take the lock, see how the merge ended that is still open, and ask again, 3 its check on main runs, 4 to be checked on main, 5 its first check has to
+/// start, 6 to be checked on the files of those before it, 7 to be checked on main beside its own first check, 8 waits for one before it,
+/// 9 waits until main is green, 10 its first check runs, 11 red.
+#[derive(Clone, Copy)]
+pub struct Went {
+    pub word: u64,
+    pub line: Line,
+}
+
+/// The best check of a commit, and the files that main has with it.
+#[derive(Clone, Copy)]
+pub struct Seen {
+    pub state: u64,
+    pub makes: u64,
+}
+
+/// One change, after those before it.
+#[total]
+pub fn step(l: Line, o: Of) -> Went
+    ensures a_word { (1 ≤ result.word) × (result.word ≤ 11) }
+    ensures lands_when_green_here { result.word ≤ 2 → (o.first ≡ 4) × (o.here ≡ 4) × (o.may ≡ true) × (l.free ≡ true) }
+    ensures lands_with_the_lock { result.word ≡ 1 → (o.held ≡ true) × (o.mine ≡ true) }
+    ensures red_by_its_own_check { result.word ≡ 11 → (o.first ≡ 2) ⊎ (o.here ≡ 2) }
+    ensures only_behind_one { result.word ≡ 8 → (l.known ≡ false) ⊎ (1 ≤ l.deep) }
+    ensures someone_moves { (result.line.known ≡ false) ⊎ (1 ≤ result.line.deep) → (l.known ≡ false) ⊎ (1 ≤ l.deep) ⊎ (result.word ≤ 4) }
+    ensures free_after { result.line.free ≡ true → (l.free ≡ true) × (4 ≤ result.word) × ((result.word ≡ 4) ⊎ (result.word ≡ 8) → o.late < 2) }
+    ensures front_when_none_is { result.word ≡ 4 → (l.known ≡ true) × (l.deep ≡ 0) × (result.line.known ≡ false) }
+    ensures known_stays_lost { result.line.known ≡ true → result.line.deep ≡ 0 → (l.known ≡ true) × (l.deep ≡ 0) × (result.word ≢ 4) }
+    ensures chain_of_three { result.word ≡ 6 → (l.known ≡ true) × (1 ≤ l.deep) × (l.deep ≤ 2) }
+    ensures beside_a_running_first { result.word ≡ 7 → (o.first ≡ 3) × (o.here ≤ 1) }
+    ensures a_red_main_only { result.word ≡ 9 → o.may ≡ false }
+    ensures stays_out_of_the_way { (o.first ≢ 4) ⊎ (o.may ≡ false) → result.line ≡ l }
+{
+    if o.first == 2 {
+        return Went { word: 11, line: l };
+    }
+    if o.first == 3 {
+        return Went { word: if o.may && o.here < 2 { 7 } else { 10 }, line: l };
+    }
+    if o.first != 4 {
+        return Went { word: 5, line: l };
+    }
+    if !o.may {
+        return Went { word: 9, line: l };
+    }
+    if o.here == 2 {
+        return Went { word: 11, line: l };
+    }
+    if o.here == 4 && l.free {
+        return Went { word: if o.held && o.mine { 1 } else { 2 }, line: Line { free: false, known: true, base: o.makes, deep: 1 } };
+    }
+    let free = l.free && o.late < 2;
+    if !l.known {
+        return Went { word: 8, line: Line { free: free, ..l } };
+    }
+    if l.deep == 0 {
+        if o.here == 3 {
+            return Went { word: 3, line: Line { free: false, known: true, base: o.makes, deep: 1 } };
+        }
+        return Went { word: 4, line: Line { free: free, known: false, ..l } };
+    }
+    if o.there == 2 {
+        return Went { word: 8, line: Line { free: free, ..l } };
+    }
+    if o.there >= 3 && l.deep < 9 {
+        return Went { word: 8, line: Line { free: free, known: true, base: o.then, deep: l.deep + 1 } };
+    }
+    Went { word: if l.deep < 3 { 6 } else { 8 }, line: Line { free: free, known: false, ..l } }
+}
+
+/// The best check of `commit` among those that have `mark` in `on`: green before running before red before one that died.
+#[total]
+pub fn seen(cc: &[u64], on: &[u64], st: &[u64], mk: &[u64], commit: u64, mark: u64) -> Seen
+    requires { (length on.now ≡ length cc.now) × (length st.now ≡ length cc.now) × (length mk.now ≡ length cc.now) }
+    ensures there_is_one { 1 ≤ result.state → specs.a_check cc.now on.now st.now mk.now commit mark result.state result.makes }
+    ensures none_is_better { specs.none_better cc.now on.now st.now commit mark (length cc.now) result.state }
+{
+    let mut best = Seen { state: 0, makes: 0 };
+    let mut i: usize = 0;
+    while i < cc.len() {
+        let (whose, stands, state, makes) = (cc[i], on[i], st[i], mk[i]);
+        if whose == commit && stands == mark && state > best.state {
+            best = Seen { state: state, makes: makes };
+        }
+        i += 1;
+    }
+    best
+}
+
+/// A word for each change of the line, and the files that belong to it: after a landing main has these, a check starts on these.
+#[derive(Drop)]
+pub struct Plan {
+    pub words: Vec<u64>,
+    pub files: Vec<u64>,
+}
+
+/// What each change may do now. The line: `commits` in their order, whether each is a `fix` of a red main, how `late` it is. The checks: of which
+/// commit (`cc`), whether it is a commit's first (`full`), `on` which files, what main then has (`mk`), how it stands (`st`).
+/// `asked`: somebody asked for the merge of the line's first change, and nobody knows yet how that ended. It may still come, also when who asked is
+/// gone; so until then nobody else lands.
+#[total]
+pub fn plan(commits: &[u64], fix: &[u64], late: &[u64], cc: &[u64], full: &[u64], on: &[u64], mk: &[u64], st: &[u64], main: u64, red: bool, held: bool, asked: bool) -> Plan
+    requires { (length fix.now ≡ length commits.now) × (length late.now ≡ length commits.now) }
+    requires { (length full.now ≡ length cc.now) × (length on.now ≡ length cc.now) × (length mk.now ≡ length cc.now) × (length st.now ≡ length cc.now) }
+    ensures a_word_each { (length result.words ≡ length commits.now) × (length result.files ≡ length commits.now) }
+    ensures lands_only_checked { specs.lands_only_checked commits.now fix.now cc.now full.now on.now mk.now st.now main red held asked result.words result.files }
+    ensures one_lands { specs.one_lands result.words }
+    ensures red_stays_its_own { specs.red_stays_its_own commits.now cc.now full.now on.now st.now main result.words }
+    ensures waits_for_one_that_moves { specs.waits_for_one_that_moves result.words }
+    ensures overtaken_twice_closes { specs.overtaken_twice_closes late.now result.words }
+    ensures one_front { specs.one_front result.words }
+    ensures only_a_red_main_holds_all { specs.only_a_red_main_holds_all red result.words }
+{
+    let mut words: Vec<u64> = vec![0; commits.len()];
+    let mut files: Vec<u64> = vec![0; commits.len()];
+    let mut line = Line { free: true, known: true, base: main, deep: 0 };
+    let mut i: usize = 0;
+    while i < commits.len() {
+        let first = seen(cc, full, st, mk, commits[i], 1);
+        let here = seen(cc, on, st, mk, commits[i], main);
+        let there = seen(cc, on, st, mk, commits[i], line.base);
+        let (fixes, overtaken) = (fix[i], late[i]);
+        let mine = !asked || i == 0;
+        let went = step(line, Of { first: first.state, may: !red || fixes == 1, held: held, mine: mine, late: overtaken, here: here.state, makes: here.makes, there: there.state, then: there.makes });
+        words[i] = went.word;
+        files[i] = if went.word <= 2 { here.makes } else if went.word == 6 { line.base } else { main };
+        line = went.line;
+        i += 1;
+    }
+    Plan { words: words, files: files }
+}
+
+/// Which of the checks that are wanted (words 4 to 7) start now: 1 or 0 for each change. First main's, then first checks, then the guesses, then
+/// those beside a first check; the last two only when nobody else's first check waits.
+#[total]
+pub fn starts(words: &[u64], room: u64, waiting: bool) -> Vec<u64>
+    ensures one_each { length result ≡ length words.now }
+    ensures never_more_than_room { specs.total result ≤ room }
+    ensures only_what_is_wanted { specs.only_what_is_wanted words.now result }
+    ensures first_checks_before_guesses { specs.in_order words.now result }
+    ensures no_guess_while_one_waits { waiting ≡ true → specs.no_guess words.now result }
+    ensures the_front_starts { 1 ≤ room → specs.front_starts words.now result }
+{
+    let mut given: Vec<u64> = vec![0; words.len()];
+    let mut left: u64 = room;
+    let end: u64 = if waiting { 6 } else { 8 };
+    let mut class: u64 = 4;
+    while class < end {
+        let mut i: usize = 0;
+        while i < words.len() {
+            if words[i] == class && left > 0 {
+                given[i] = 1;
+                left -= 1;
+            }
+            i += 1;
+        }
+        class += 1;
+    }
+    given
+}
+
+/// `who` is one of them.
+#[total]
+pub fn among(them: &[u64], who: u64) -> bool
+    ensures it_is { result ≡ true → specs.is_among them.now who }
+    ensures it_is_not { result ≡ false → specs.none_of_them them.now who }
+{
+    let mut i: usize = 0;
+    while i < them.len() {
+        if them[i] == who {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// A check that runs or is green, of a commit that still stands in the line, makes these files.
+#[total]
+pub fn made(commits: &[u64], cc: &[u64], mk: &[u64], st: &[u64], files: u64) -> bool
+    requires { (length mk.now ≡ length cc.now) × (length st.now ≡ length cc.now) }
+    ensures by_none { result ≡ false → specs.made_by_none commits.now cc.now mk.now st.now files (length cc.now) }
+    ensures by_one { result ≡ true → specs.made_by_one commits.now cc.now mk.now st.now files }
+{
+    let mut i: usize = 0;
+    while i < cc.len() {
+        let (makes, state, whose) = (mk[i], st[i], cc[i]);
+        if makes == files && state >= 3 && among(commits, whose) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// A running check ends now. `gone`: its commit is not in the line any more. `first`: how the first check of its commit stands. `full`: it is that
+/// first check. `stands`: it stands on main's files, `made`: on what one before it makes. `waiting`: a first check waits for its place.
+/// `of_main`: it looks at the files that main has now, which nobody had checked.
+#[total]
+pub fn ends(gone: bool, first: u64, full: bool, stands: bool, made: bool, waiting: bool, of_main: bool) -> bool
+    ensures a_look_at_main_stays { of_main ≡ true → result ≡ false }
+    ensures a_landing_check_stays { gone ≡ false → first ≡ 4 → stands ≡ true → result ≡ false }
+    ensures a_first_check_stays { gone ≡ false → full ≡ true → first ≢ 2 → result ≡ false }
+    ensures a_gone_change_ends { of_main ≡ false → gone ≡ true → result ≡ true }
+    ensures a_red_first_ends_it { of_main ≡ false → first ≡ 2 → result ≡ true }
+    ensures what_it_stood_on_is_gone { of_main ≡ false → full ≡ false → stands ≡ false → made ≡ false → result ≡ true }
+    ensures only_the_newest_main { of_main ≡ false → full ≡ false → stands ≡ false → first ≡ 3 → result ≡ true }
+    ensures a_guess_makes_room { of_main ≡ false → full ≡ false → waiting ≡ true → (stands ≡ false) ⊎ (first ≡ 3) → result ≡ true }
+{
+    if of_main {
+        false
+    } else if gone || first == 2 {
+        true
+    } else if full {
+        false
+    } else if first == 3 {
+        !stands || waiting
+    } else {
+        !stands && (!made || waiting)
+    }
+}
+
+/// Main has other files (`main`) than our last landing promised (`told`), by whatever door, and no check that ended or still runs makes them: they
+/// are checked now.
+#[total]
+pub fn unlooked(told: u64, main: u64, mk: &[u64], st: &[u64]) -> bool
+    requires { length st.now ≡ length mk.now }
+    ensures as_told_is_fine { told ≡ main → result ≡ false }
+    ensures a_surprise_is_checked { told ≢ main → specs.never_checked mk.now st.now main (length mk.now) → result ≡ true }
+    ensures once { result ≡ true → specs.never_checked mk.now st.now main (length mk.now) }
+{
+    let mut i: usize = 0;
+    while i < mk.len() {
+        let (makes, state) = (mk[i], st[i]);
+        if makes == main && state >= 2 {
+            return false;
+        }
+        i += 1;
+    }
+    told != main
+}
+
+/// Number i of a list; 0 where there is none.
+#[total]
+fn nth(l: &[u64], i: usize) -> u64 {
+    if i < l.len() { l[i] } else { 0 }
+}
+
+/// Byte i; 0 where there is none.
+#[total]
+fn byte(bytes: &[u8], i: usize) -> u64
+    ensures small { result < 256 }
+{
+    if i < bytes.len() { bytes[i] as u64 } else { 0 }
+}
+
+/// The number in the two bytes at `at`, the low one first. One past the end is 0.
+#[total]
+fn two(bytes: &[u8], at: usize) -> u64
+    ensures small { result < 65536 }
+{
+    if at < bytes.len() { byte(bytes, at) + 256 * byte(bytes, at + 1) } else { 0 }
+}
+
+/// Questions, one after another; a number of two bytes has the low one first, and files and commits are numbers that the asker gives them.
+///   12 bytes: main's files (2), main is red, 1 when the lock is held and 2 more when a merge is still open, free places, first checks of others
+///     that wait, what our last landing promised (2), how many changes (2), how many checks (2)
+///   4 for each change, in the order of the line: its commit (2), it repairs main, how often it was overtaken
+///   8 for each check: its commit (2), it is that commit's first, on which files (2), what main then has (2), how it stands: 1 died, 2 red or it
+///     cannot be put on those files, 3 it runs, 4 green
+/// The answer: 1 when main has to be checked, 2 when there is no place for that, else 0; four bytes for each change: its word, whether its
+/// check starts now, its files (2); one byte for each check: 1 when it ends now.
+pub fn answer(bytes: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut q = bytes;
+    while q.len() >= 12 {
+        let main = two(q, 0);
+        let red = byte(q, 2) != 0;
+        let held = byte(q, 3) % 2 == 1;
+        let asked = byte(q, 3) >= 2;
+        let mut room = byte(q, 4);
+        let others = byte(q, 5) != 0;
+        let told = two(q, 6);
+        let n = two(q, 8) as usize;
+        let m = two(q, 10) as usize;
+        let size = 12 + 4 * n + 8 * m;
+        if q.len() < size {
+            return Vec::new();
+        }
+        let mut commits: Vec<u64> = Vec::new();
+        let mut fix: Vec<u64> = Vec::new();
+        let mut late: Vec<u64> = Vec::new();
+        for c in q[12..12 + 4 * n].chunks(4) {
+            commits.push(two(c, 0));
+            fix.push(byte(c, 2));
+            late.push(byte(c, 3));
+        }
+        let mut cc: Vec<u64> = Vec::new();
+        let mut full: Vec<u64> = Vec::new();
+        let mut on: Vec<u64> = Vec::new();
+        let mut mk: Vec<u64> = Vec::new();
+        let mut st: Vec<u64> = Vec::new();
+        for c in q[12 + 4 * n..size].chunks(8) {
+            cc.push(two(c, 0));
+            full.push(byte(c, 2));
+            on.push(two(c, 3));
+            mk.push(two(c, 5));
+            st.push(byte(c, 7));
+        }
+        q = &q[size..];
+        if fix.len() != commits.len() || late.len() != commits.len() || full.len() != cc.len() || on.len() != cc.len() || mk.len() != cc.len() || st.len() != cc.len() {
+            return Vec::new();
+        }
+        if unlooked(told, main, &mk, &st) {
+            out.push(if room > 0 { 1 } else { 2 });
+            room = if room > 0 { room - 1 } else { 0 };
+        } else {
+            out.push(0);
+        }
+        let said = plan(&commits, &fix, &late, &cc, &full, &on, &mk, &st, main, red, held, asked);
+        let given = starts(&said.words, room, others);
+        let mut waiting = others;
+        for i in 0..commits.len() {
+            let word = nth(&said.words, i);
+            let files = nth(&said.files, i);
+            if word == 5 && nth(&given, i) == 0 {
+                waiting = true;
+            }
+            out.push((word % 256) as u8);
+            out.push((nth(&given, i) % 256) as u8);
+            out.push((files % 256) as u8);
+            out.push((files / 256 % 256) as u8);
+        }
+        for i in 0..cc.len() {
+            let first = seen(&cc, &full, &st, &mk, nth(&cc, i), 1);
+            let from = nth(&on, i);
+            let end = nth(&st, i) == 3 && ends(!among(&commits, nth(&cc, i)), first.state, nth(&full, i) == 1, from == main, made(&commits, &cc, &mk, &st, from), waiting, nth(&mk, i) == main);
+            out.push(if end { 1 } else { 0 });
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}
