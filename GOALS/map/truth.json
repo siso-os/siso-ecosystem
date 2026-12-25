@@ -408,6 +408,11 @@
      "says": "Give a judge one piece at a time. One that got 24 pictures at once had 8 of the first 9 right and 1 of the last 15, and still called itself 89% sure.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-061"
+    },
+    {
+     "says": "Our judge check refuses same-family judges, single-order pairwise runs, batched judging, fewer than 20 human labels, agreement below 0.80 and missing negative controls; whether a judge knows facts outside its training is not checked.",
+     "sure": "held",
+     "from": "packages/truth/judge-check.ts"
     }
    ],
    "gap": "A judge cannot mark what it does not know, and it does not tell you so.",

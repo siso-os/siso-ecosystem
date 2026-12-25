@@ -158,6 +158,11 @@
      "says": "Use your own real tasks, not a public ranking.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=nKjPBAw_N_0&t=405s"
+    },
+    {
+     "says": "Our fair-test check refuses missing A/A null checks, post-hoc primary metrics, unpaired task sets, fewer than 10 paired tasks, unpinned seeds and early stopping; choosing tasks that match real work remains a human job.",
+     "sure": "held",
+     "from": "packages/truth/fair-test.ts"
     }
    ],
    "gap": "The same agent does the same task differently each time, and we seldom pay for enough runs to see past that.",

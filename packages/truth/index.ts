@@ -51,3 +51,9 @@ export { ledgerOf, LEDGER_STATUSES, MIN_RETIRE_WHY, probeKey } from './feature-p
 export type { Inventory, LedgerEntry, LedgerKind, LedgerReport, LedgerStatus, ProbeResult, RetiredWhy } from './feature-parity.ts';
 export { evaluateMutantRun, judgeAnswer, negatedRefusal, probeAgrees } from './truth-rules.ts';
 export type { MutantGateReport, MutantOutcome, TruthAnswerKind } from './truth-rules.ts';
+export { checkJudgeRun } from './judge-check.ts';
+export type { JudgeCheckOptions, JudgeFinding, JudgeRun } from './judge-check.ts';
+export { checkFairTest } from './fair-test.ts';
+export type { FairTestFinding, FairTestOptions, FairTestPlan } from './fair-test.ts';
+export { checkRunBudget } from './run-budget.ts';
+export type { RunBudget, RunBudgetFinding } from './run-budget.ts';

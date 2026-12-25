@@ -437,6 +437,11 @@
      "from": "corpus/strata/19-agents-at-work.json#S19-029"
     },
     {
+     "says": "Our run-budget check refuses missing or non-integer time, step and minor-unit cost caps, soft caps, missing checkpoint paths and polling loops without reactive wake-up, alongside `siso-cap-box` sandboxing.",
+     "sure": "held",
+     "from": "packages/truth/run-budget.ts"
+    },
+    {
      "says": "The length of job that models finish half of the time has doubled about every 7 months, so test the limit again and again.",
      "sure": "shown",
      "from": "https://metr.org/blog/2025-03-19-measuring-ai-ability-to-complete-long-tasks/"
