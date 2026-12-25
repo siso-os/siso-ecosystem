@@ -46,6 +46,7 @@
     "packages/host": "engine",
     "packages/lint": "engine",
     "packages/llm-fence": "engine",
+    "packages/screen-map": "engine",
     "packages/teeth": "engine",
     "packages/ui-recipes": "engine",
     "packages/ui-verify": "engine",

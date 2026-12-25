@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { field, parseJson } from '../contract/contract.api.ts';
 import { ON_ASSERTION } from '../truth/index.ts';
@@ -40,7 +40,8 @@ const programs = (
   verdicts: Readonly<Record<string, Verdict>>, before = '', changed: readonly string[] = [], clean: Readonly<Record<string, GuardCounts>> = {},
   ranWith = guardArgs(), meanwhile: (repo: string) => void = () => undefined,
 ) => {
-  const asked: string[][] = [], told: string[][] = [], after = (args: readonly string[], flag: string): string => args[args.indexOf(flag) + 1] ?? '';
+  const asked: string[][] = [], told: string[][] = [], rawArgs: (readonly string[])[] = [];
+  const after = (args: readonly string[], flag: string): string => args[args.indexOf(flag) + 1] ?? '';
   const by: Programs = {
     git: (_repo, [verb = '', ...rest]) => {
       if (verb === 'rev-parse') return rest.includes('base^{commit}') ? 'abc' : null;
@@ -53,6 +54,7 @@ const programs = (
         writeFileSync(verdictFile(dir, guard), JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ran, ...counts }));
       }
       meanwhile(repo);
+      rawArgs.push(args);
       told.push(args.filter((_, i) => ['--jobs', '--timeout'].some((f) => f === args[i] || f === args[i - 1])));
       const list = field(parseJson(readFileSync(after(args, '--mutants'), 'utf8')), 'mutants');
       assert.ok(Array.isArray(list));
@@ -62,7 +64,7 @@ const programs = (
       return '';
     },
   };
-  return { by, asked, told };
+  return { by, asked, told, rawArgs };
 };
 const CAUGHT: Verdict = ['KILLED', ON_ASSERTION], MISSED: Verdict = ['SURVIVED', 'green'];
 
@@ -162,11 +164,19 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
 });
 
 test('the runner gets the time and the number side by side that were asked for, and its own number when none was', async () => {
-  const { by, told } = programs({ REAL: CAUGHT }), repo = repoWith([row('REAL', undefined, BUG)]);
-  for (const args of [[], ['--jobs', '3', '--timeout', '7']]) {
+  const { by, told, rawArgs } = programs({ REAL: CAUGHT }), repo = repoWith([row('REAL', undefined, BUG)]);
+  for (const args of [[], ['--jobs', '3', '--timeout', '7'], ['--mode', 'auto', '--cache-dir', 'cache-sub']]) {
     assert.equal((await here((argv) => scarGuardsMain(argv, by), '--replant', '--repo', repo, ...args)).status, 0);
   }
-  assert.deepEqual(told, [['--timeout', '180'], ['--timeout', '7', '--jobs', '3']]);
+  assert.deepEqual(told.slice(0, 2), [['--timeout', '180'], ['--timeout', '7', '--jobs', '3']]);
+  assert.ok(rawArgs[0]?.includes('--no-cache') && rawArgs[0]?.[rawArgs[0].indexOf('--mode') + 1] === 'clone');
+  assert.ok(!rawArgs[2]?.includes('--no-cache'));
+  assert.equal(rawArgs[2]?.[rawArgs[2].indexOf('--mode') + 1], 'auto');
+  assert.equal(rawArgs[2]?.[rawArgs[2].indexOf('--cache-dir') + 1], resolve('cache-sub'));
+  for (const bad of [['--mode', 'schemata'], ['--mode', 'bogus'], ['--cache-dir', '  ']]) {
+    assert.equal((await here((argv) => scarGuardsMain(argv, by), '--replant', '--repo', repo, ...bad)).status, 2, bad.join(' '));
+  }
+  assert.throws(() => replantScars(repo, readLedgers(repo, LIST), undefined, { by, cacheDir: ' ' }), /--cache-dir/);
   assert.deepEqual(guardArgs(5).slice(0, 2), ['--test-timeout=5', '--test-reporter=tap'], 'a guard that hangs ends by itself');
 });
 

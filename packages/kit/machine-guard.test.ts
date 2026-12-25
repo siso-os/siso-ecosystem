@@ -11,6 +11,7 @@ import { KIT_ROOT } from './kit.ts';
 import { installMachineGuard, machineGuardDir } from './machine-guard.ts';
 
 const INSTALLER = pathToFileURL(join(import.meta.dirname, 'machine-guard.ts')).href;
+const CONTRACT = pathToFileURL(join(import.meta.dirname, '../contract/contract.api.ts')).href;
 const HOOKS = join(KIT_ROOT, '.agents/hooks'), NAMES = ['guard.sh', 'command-guard.ts', 'shell-normalize.ts', 'bash-guard.sh', 'stop-verify.sh'];
 /** A guard that says which copy ran, and stops `cat .env` so that it passes the installer's trial. Like the real one, it finds
  *  `~` through HOME and cannot judge a call without it. */
@@ -137,8 +138,8 @@ for (const [first, second] of [['3.20.0', '3.21.0'], ['3.21.0', '3.20.0']] as co
   test(`a delivery of ${second} that starts while ${first} is being tried leaves the newer one installed, whole`, async (t) => {
     const home = tmp(t, 'machine-home'), old = checkout(t, '1.0.0'), kit = kitWith(t, first), done = join(home, 'second');
     assert.ok(installMachineGuard(kitWith(t, '3.19.0'), home).ok);
-    const other = `import { writeFileSync } from 'node:fs'; import { installMachineGuard as go } from ${JSON.stringify(INSTALLER)};
-      const got = go(${JSON.stringify(kitWith(t, second))}, ${JSON.stringify(home)}); writeFileSync(${JSON.stringify(done)}, got.reason);`;
+    const other = `import { writeFileWhole } from ${JSON.stringify(CONTRACT)}; import { installMachineGuard as go } from ${JSON.stringify(INSTALLER)};
+      const got = go(${JSON.stringify(kitWith(t, second))}, ${JSON.stringify(home)}); writeFileWhole(${JSON.stringify(done)}, got.reason);`;
     // The guard under trial starts the other delivery at its last question, and gives it three seconds to do harm.
     put(kit, '.agents/hooks/command-guard.ts', `import { spawn } from 'node:child_process';\nimport { existsSync } from 'node:fs';\n${says(`release-${first}`)}
       if (bad) {

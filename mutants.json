@@ -2953,6 +2953,76 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-MAP-UNSEEN",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/map.core.ts",
+      "search": "surfaces.filter((s) => !claimed.has(s.key))",
+      "replace": "surfaces.filter((s) => claimed.get(s.key)?.length === 0)",
+      "test": "node --test packages/screen-map/map.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-MAP-GONE",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/map.core.ts",
+      "search": "there.has(key) ? []",
+      "replace": "there.size > 0 ? []",
+      "test": "node --test packages/screen-map/map.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-LOOK-PILE",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/look.core.ts",
+      "search": "wide > 0.2 && tall > 0.5",
+      "replace": "wide > 2 && tall > 0.5",
+      "test": "node --test packages/screen-map/look.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-WALK-WRITES",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/walk.ts",
+      "search": "r.method === 'GET' || r.method === 'HEAD'",
+      "replace": "r.method !== ''",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-WALK-HIDES",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/walk.ts",
+      "search": "unsteady: seen.length > 0 && alone.length === 0",
+      "replace": "unsteady: false",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-PLANT-REASON",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/plants.ts",
+      "search": "if (seen.some((f) => f.kind === plant.fault))",
+      "replace": "if (seen.length > 0)",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-PLANT-NONE",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/plants.ts",
+      "search": "unplanted.length === 0 && ",
+      "replace": "",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
       "id": "M-FENCE-FORGE",
       "invariant": "llm-fence.strangers",
       "file": "packages/llm-fence/fence.core.ts",

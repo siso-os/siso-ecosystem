@@ -292,6 +292,11 @@ describe('schemata gate: spawn vs fs closures', () => {
     assert.deepEqual(testClosure(repo, 'node --test src/fs.test.ts'), { files: ['src/fs.test.ts', 'src/m.ts'], kind: 'fs' });
     assert.equal(testClosure(repo, 'node --test src/spawn.test.ts'), null);
     assert.equal(testClosure(repo, 'npm test'), null, 'not a plain node --test command');
+    const direct = 'node --test-timeout=120000 --test-reporter=tap --test-reporter-destination=stdout src/pure.test.ts';
+    assert.deepEqual(testClosure(repo, direct), { files: ['src/m.ts', 'src/pure.test.ts'], kind: 'pure' });
+    assert.equal(canUseSchemata(repo, 'src/m.ts', direct), true);
+    assert.equal(testClosure(repo, 'node --test-reporter=tap --import=./src/m.ts src/pure.test.ts'), null, 'non-test flag rejected');
+    assert.equal(testClosure(repo, 'node --test-reporter=tap -e 1 src/pure.test.ts'), null, 'eval flag rejected');
   });
 
   it('deduplicates clean baselines in-batch & same-tree, invalidates on env/edit, and fails fast on planted red baseline', async (t) => {
