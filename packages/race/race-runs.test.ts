@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import { describe, test, type TestContext } from 'node:test';
 import { race, render } from './index.ts';
 import type { Race } from './index.ts';
 
-const folder = (files: Readonly<Record<string, string>>): string => {
+const folder = (t: TestContext, files: Readonly<Record<string, string>>): string => {
   const dir = mkdtempSync(join(tmpdir(), 'race-test-'));
-  test.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
   for (const [name, body] of Object.entries(files)) { mkdirSync(join(dir, name, '..'), { recursive: true }); writeFileSync(join(dir, name), body); }
   return dir;
 };
@@ -30,8 +30,9 @@ const stretches: Pick<Race, 'cases' | 'make' | 'made' | 'hidden' | 'edits'> = {
   cases: [[0], [7], [13], [-1]], make: (r) => [r.int(-3, 400)], made: 20, hidden: 60, edits: 8,
 };
 
-test('the rival that is right and cheaper wins, and one that learned the open cases by heart is caught by the hidden ones', async () => {
-  const dir = folder({
+describe('race-runs', { concurrency: 4 }, () => {
+test('the rival that is right and cheaper wins, and one that learned the open cases by heart is caught by the hidden ones', async (t) => {
+  const dir = folder(t, {
     'today.ts': SLOW, 'formula.src': answers('console.error("a warning"); for (const [n] of lines) say(n < 0 ? no : Math.floor(n / 7) + 1);'),
     // Knows every case that anybody could have shown it, and guesses the rest.
     'learned.mjs': answers('const known = { 0: 1, 7: 2, 13: 2, [-1]: no }; for (const [n] of lines) say(known[n] ?? 5);'),
@@ -51,8 +52,8 @@ test('the rival that is right and cheaper wins, and one that learned the open ca
   assert.match(render(r), /learned cannot win: wrong \d+ of \d+ times\nwinner: formula/);
 });
 
-test('cases that do not notice planted mistakes name no winner, and an excuse that a case disproves is an error', async () => {
-  const dir = folder({ 'today.ts': SLOW, 'formula.mjs': answers('for (const [n] of lines) say(Math.floor(n / 7) + 1);') });
+test('cases that do not notice planted mistakes name no winner, and an excuse that a case disproves is an error', async (t) => {
+  const dir = folder(t, { 'today.ts': SLOW, 'formula.mjs': answers('for (const [n] of lines) say(Math.floor(n / 7) + 1);') });
   const rivals = { formula: { run: ['node', 'formula.mjs'] } };
   const spec: Race = { name: 'weak', today: { file: 'today.ts', fn: 'sundays' }, rivals, cases: [[3]], edits: 8 };
   const says = 'throw new RangeError(\'no such stretch\');', excuse = { [`if (days < 0) ${says} -> if (days <= 0) ${says}`]: 'nobody asks for none' };
@@ -63,21 +64,21 @@ test('cases that do not notice planted mistakes name no winner, and an excuse th
   assert.match(excused.status === 'rejected' ? String(excused.reason) : 'nothing', /is excused \("nobody asks for none"\), and \[0\] does see it/);
 });
 
-test('a function that reaches outside itself is not raced as a function', async () => {
+test('a function that reaches outside itself is not raced as a function', async (t) => {
   const keep = 'export function keep(n: number): number {\n  writeFileSync(\'kept\', String(n));\n  return n;\n}\n';
-  const dir = folder({ 'today.ts': `import { writeFileSync } from 'node:fs';\n${keep}` });
+  const dir = folder(t, { 'today.ts': `import { writeFileSync } from 'node:fs';\n${keep}` });
   const spec: Race = { name: 'reach', today: { file: 'today.ts', fn: 'keep' }, rivals: {}, cases: [[1]] };
   await assert.rejects(race(spec, { folder: dir, seed: 1 }), /keep reaches outside itself \(FileSystemWrite\)/);
   assert.equal(existsSync(join(dir, 'kept')), false);
 });
 
-test('a faster node is thrown out when it runs yesterday\'s code, leaves a file out, or says the same random number twice', async () => {
+test('a faster node is thrown out when it runs yesterday\'s code, leaves a file out, or says the same random number twice', async (t) => {
   const main = `import { appendFileSync } from 'node:fs';
 import { size } from './size.ts';
 const [, , n] = process.argv;
 console.log(size(Number(n))); console.log(Math.random()); appendFileSync('seen.txt', size(Number(n)));
 `;
-  const dir = folder({
+  const dir = folder(t, {
     'tree/size.ts': 'export function size(n: number): string {\n  return n > 10 ? \'big\' : \'small\';\n}\n', 'tree/main.ts': main,
     // Takes its copy of the code when it warms up, and never looks again.
     'warm.mjs': `import { cpSync } from 'node:fs';
@@ -104,10 +105,10 @@ cpSync('.', process.argv[2], { recursive: true }); console.log('ready'); setInte
   assert.equal(existsSync(join(dir, 'tree/seen.txt')), false, 'the race works on copies');
 });
 
-test('programs are compared by exit code, output, errors and every file, on the same input and from the same start', async () => {
+test('programs are compared by exit code, output, errors and every file, on the same input and from the same start', async (t) => {
   // `mkdir` without -p: whoever comes second fails, unless the first one's folder was taken away again.
   const today = 'mkdir out && cat > out/got && cat out/got; echo "in $PWD"; echo "bad day" >&2; exit 3\n';
-  const dir = folder({
+  const dir = folder(t, {
     'tree/today.sh': today, 'tree/same.sh': today, 'tree/worded.sh': today.replace('bad day', 'schlechter Tag'),
     'tree/quiet.sh': today.replace('echo "bad day" >&2; ', ''),
     'tree/litter.sh': `touch scrap\n${today}`, 'tree/calm.sh': today.replace('exit 3', 'exit 0'), 'tree/moved.sh': today.replace('$PWD', '$PWD/x'),
@@ -132,8 +133,8 @@ test('programs are compared by exit code, output, errors and every file, on the 
   assert.match(render(free), /the wording of errors is not compared: another language/);
 });
 
-test('one that crashes is wrong and says why, and a report stays readable', async () => {
-  const dir = folder({ 'today.ts': 'export const size = (s: string): number => s.length;\n', 'crash.mjs': 'throw new Error(\'boom\');\n' });
+test('one that crashes is wrong and says why, and a report stays readable', async (t) => {
+  const dir = folder(t, { 'today.ts': 'export const size = (s: string): number => s.length;\n', 'crash.mjs': 'throw new Error(\'boom\');\n' });
   const rivals = { crash: { run: ['node', 'crash.mjs'] } }, cases = [['x'.repeat(900)]];
   const spec: Race = { name: 'crash', today: { file: 'today.ts', fn: 'size' }, rivals, cases };
   const { rivals: [crash] } = await race(spec, { folder: dir, seed: 1, rounds: 1 });
@@ -141,8 +142,8 @@ test('one that crashes is wrong and says why, and a report stays readable', asyn
   assert.match(crash?.wrong[0]?.said ?? '', /^exit 1: [^]*boom/);
 });
 
-test('a race that cannot be fair is an error, not a verdict', async () => {
-  const dir = folder({ 'today.ts': 'export const same = (n: number): number => n;\nexport const luck = (): number => Math.random();\n' });
+test('a race that cannot be fair is an error, not a verdict', async (t) => {
+  const dir = folder(t, { 'today.ts': 'export const same = (n: number): number => n;\nexport const luck = (): number => Math.random();\n' });
   const spec: Race = { name: 'odd', today: { file: 'today.ts', fn: 'same' }, rivals: {}, cases: [[1]] }, set = { folder: dir, seed: 1 };
   const serves = (sh: string): Race['rivals'] => ({ s: { run: ['true'], server: { run: ['sh', '-c', sh], ready: 'ready' } } });
   await Promise.all([
@@ -158,9 +159,9 @@ test('a race that cannot be fair is an error, not a verdict', async () => {
   ]);
 });
 
-test('a server is gone before the next one starts and when the race is over, with all it started, even one that will not stop', async () => {
+test('a server is gone before the next one starts and when the race is over, with all it started, even one that will not stop', async (t) => {
   const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
-  const dir = folder({
+  const dir = folder(t, {
     'today.ts': 'export const same = (n: number): number => n;\n',
     // Deaf to the polite signal, and so is its helper. It writes down whether an earlier one still runs.
     'server.sh': 'trap "" TERM\nfor p in $(cat pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> crowd; done\n'
@@ -173,4 +174,5 @@ test('a server is gone before the next one starts and when the race is over, wit
   assert.ok(pids.length === 4, 'one for the answers, one to be timed');
   assert.equal(existsSync(join(dir, 'crowd')), false, 'they never meet');
   assert.deepEqual(pids.filter(alive), []);
+});
 });

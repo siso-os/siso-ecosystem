@@ -91,8 +91,9 @@ const MISTAKES: Record<string, Record<string, unknown>> = {
 /** Every site drilled once, by the first test that asks: both tests below read the same reports. */
 let drilled: Promise<ReadonlyMap<string, DrillReport>> | undefined;
 const reports = (): Promise<ReadonlyMap<string, DrillReport>> => (drilled ??=
-  mapBounded(Object.keys(MISTAKES), 6, async (fault) => [fault, await drill(sample(fault))] as const).then((all) => new Map(all)));
+  mapBounded(Object.keys(MISTAKES), 8, async (fault) => [fault, await drill(sample(fault))] as const).then((all) => new Map(all)));
 
+describe('sign-in-drill', { concurrency: 6 }, () => {
 test('a site that does it right passes, and each mistake is found by the case made for it', async () => {
   assert.deepEqual(Object.fromEntries([...await reports()].map(([fault, r]) => [fault, wrong(r)])), MISTAKES);
 });
@@ -188,7 +189,7 @@ test('what is wrong is mended the way of whoever found it, when they know better
 
 const refuse: Answer = { status: 500, ok: false, body: 'broken' }, REFUSE = (): Promise<Answer> => Promise.resolve(refuse);
 test('a site where nobody gets in is not called safe', async () => {
-  const dead = await drill({ ...sample(''), signUp: REFUSE });
+  const [dead, once] = await Promise.all([drill({ ...sample(''), signUp: REFUSE }), drill({ ...sample(''), signIn: REFUSE })]);
   const name = 'getting in', me = 'GET /me answers 401 {"error":"Nobody is signed in."}';
   const asked = 'POST /login {"email":"ann1@example.com","password":"Lemon-tart 4 breakfast!"} answers 401 {"error":"That does not fit."}';
   assert.deepEqual(wrong(dead), { [name]: 'they are not signed in' });
@@ -196,7 +197,6 @@ test('a site where nobody gets in is not called safe', async () => {
   assert.match(dead.results[0]?.mend ?? '', /^Mend the program where it is wrong\. .* said in the site file: export default \{ signUp: /);
   assert.equal(dead.results.length, 1, 'every other case would only say it again');
   assert.match(dead.notTried?.join() ?? '', /^everything else: nobody gets in yet/);
-  const once = await drill({ ...sample(''), signIn: REFUSE });
   assert.deepEqual(wrong(once), { [name]: 'they cannot sign in elsewhere' });
 });
 
@@ -209,12 +209,16 @@ test('a sign-out that is refused is told with the reason the site gave', async (
 test('a change, a link and a mail that do nothing are wrong, and not safe', async () => {
   const s = sample(''), { forgot } = s;
   assert.ok(forgot !== undefined);
-  assert.deepEqual(wrong(await drill({ ...s, change: REFUSE, forgot: { ...forgot, use: REFUSE } })), {
+  const [broken, muteReport] = await Promise.all([
+    drill({ ...s, change: REFUSE, forgot: { ...forgot, use: REFUSE } }),
+    signInDrill({ ...sample(''), forgot: { ...forgot, ask: REFUSE, mails: () => [] } }, 1),
+  ]);
+  assert.deepEqual(wrong(broken), {
     'a change throws out': 'the new password does not get in',
     forgotten: 'the password set with the link does not get in', 'a reset throws out': 'the password set with the link does not get in',
     'the link twice': 'the password set with the link does not get in', 'your own address': 'the password set with the link does not get in',
   });
-  const mute = wrong(await signInDrill({ ...sample(''), forgot: { ...forgot, ask: REFUSE, mails: () => [] } }, 1));
+  const mute = wrong(muteReport);
   assert.equal(mute['the link leads home'], 'no mail to them with a link came, and 0 others');
 });
 
@@ -226,12 +230,16 @@ test('a page that shows a new customer something is not their own list', async (
 });
 
 test('a page of words says who is signed in as well as JSON does, and a page that is refused does not', async () => {
-  const s = sample(''), page = (open: boolean): Site => ({ ...s, whoAmI: async (ask) => {
-    const { status, ok, body } = await s.whoAmI(ask);
-    return { status, ok: open && ok, body: `<b>${JSON.stringify(body)}</b>` };
-  } });
-  assert.deepEqual(wrong(await drill(page(true))), {});
-  assert.deepEqual(Object.keys(wrong(await drill(page(false)))), ['getting in']);
+  const page = (open: boolean): Site => {
+    const s = sample('');
+    return { ...s, whoAmI: async (ask) => {
+      const { status, ok, body } = await s.whoAmI(ask);
+      return { status, ok: open && ok, body: `<b>${JSON.stringify(body)}</b>` };
+    } };
+  };
+  const [good, bad] = await Promise.all([drill(page(true)), drill(page(false))]);
+  assert.deepEqual(wrong(good), {});
+  assert.deepEqual(Object.keys(wrong(bad)), ['getting in']);
 });
 
 test('how long somebody stays is read from the cookie that signs them in', () => {
@@ -263,14 +271,16 @@ test('a site that never answers is waited for only so long', async () => {
 });
 
 test('something that was not left there, or a page that is no list, is not called safe', async () => {
-  const s = sample(''), { kept } = s;
-  assert.ok(kept !== undefined);
-  const none = await drill({ ...s, kept: { ...kept, make: (ask) => ask('POST', '/nowhere', {}) }, file: 'drills/a.mjs' });
+  const s = sample(''), { kept } = s, s2 = sample(''), kept2 = s2.kept;
+  assert.ok(kept !== undefined && kept2 !== undefined);
+  const [none, oddReport] = await Promise.all([
+    drill({ ...s, kept: { ...kept, make: (ask) => ask('POST', '/nowhere', {}) }, file: 'drills/a.mjs' }),
+    drill({ ...s2, kept: { ...kept2, list: (ask) => ask('GET', '/me') } }),
+  ]);
   assert.deepEqual(wrong(none), { "somebody else's address": 'nothing was left there. Complete what `kept.make` sends' });
   assert.deepEqual(none.results.at(-1)?.asked, ['POST /nowhere {} answers 404 {"error":"Not found"}']);
   assert.match(String(none.results.at(-1)?.expected), /^said in drills\/a\.mjs: kept: \{ make: /);
-  const odd = wrong(await drill({ ...sample(''), kept: { ...kept, list: (ask) => ask('GET', '/me') } }));
-  assert.equal(odd["somebody else's address"], 'what they are shown is no list');
+  assert.equal(wrong(oddReport)["somebody else's address"], 'what they are shown is no list');
 });
 
 test('every case makes its own people', async () => {
@@ -314,4 +324,5 @@ describe('the command', { concurrency: true }, () => {
     assert.ok(statSync(/To write one, copy (\S+)/.exec(none.err)?.[1] ?? '').isFile(), 'the example is there');
     assert.match(wrongFile.err, /must export home and start: 'what you type to start it', and the functions signUp, signIn, signOut and whoAmI/);
   });
+});
 });
