@@ -31,7 +31,8 @@ const CASES: readonly Case[] = [
     edits: [{ 'g.d.ts': 'declare const colours: number;\n' }, { 'g.d.ts': 'declare const w: number;\n' }] },
   { name: 'a like property appears', files: { 'a.ts': "import { o } from './o';\no.colour;\n", 'o.ts': 'export const o = { w: 1 };\n' },
     edits: [{ 'o.ts': 'export const o = { colours: 1 };\n' }, { 'o.ts': 'export const o = { w: 1 };\n' }] },
-  { name: 'a file goes and comes back', files: { 'a.ts': "import { v } from './o';\nv;\n", 'o.ts': NONE }, edits: [{ 'o.ts': null }, { 'o.ts': 'export default 3;\n' }] },
+  { name: 'a file goes and comes back', files: { 'a.ts': "import { v } from './o';\nv;\n", 'o.ts': NONE },
+    edits: [{ 'o.ts': null }, { 'o.ts': 'export default 3;\n' }] },
 ];
 
 async function differences({ name, options, files, edits }: Case): Promise<number> {
