@@ -542,7 +542,8 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
   const queueOnly = "    if: github.event_name != 'push' && github.event_name != 'pull_request'\n", proofs = `  proofs:\n${queueOnly}`;
   const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
-  const mutants = "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft\n";
+  const notDraft = "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft\n";
+  const mutants = `  mutants:\n${notDraft}`;
   const queueMutants = "  queue-mutants:\n    needs: [plan]\n    if: github.event_name == 'merge_group'\n";
   const ahead = '      - if: github.event.pull_request.draft != true\n        env:\n          GH_TOKEN';
   const score = '      - if: github.event.pull_request.draft != true\n        run: |\n          shares=';
@@ -556,7 +557,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
       [`leave ${job} until after landing`, `  ${job}:\n${queueOnly}`, `  ${job}:\n${queueOnly.replace("'push'", "'merge_group'")}`, 'workflow/job-disabled'],
       [`land a red ${job}`, `"${job}:$${job.toUpperCase()}_RESULT"`, '', 'workflow/certify-gate'],
     ]),
-    ['skip the walls on a draft', `  fast:\n    if: ${either}\n`, `  fast:\n${mutants}`, 'workflow/job-disabled'],
+    ['skip the walls on a draft', `  fast:\n    if: ${either}\n`, `  fast:\n${notDraft}`, 'workflow/job-disabled'],
     ['never look again when a draft is ready', ', ready_for_review]', ']',
       'workflow/job-disabled workflow/job-disabled workflow/job-disabled workflow/job-disabled'],
     ['leave the mutants out of the queue', queueMutants, queueMutants.replace("== 'merge_group'", "== 'push'"), 'workflow/job-disabled'],
@@ -589,12 +590,12 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['switch a pass-k run off', '      - name: Run pass-k shard\n', '      - name: Run pass-k shard\n        if: false\n', 'workflow/job-disabled'],
     ['switch the verdict off', '      - name: Enforce certification result\n', '      - name: Enforce certification result\n        if: false\n', 'workflow/job-disabled'],
     ['leave before the verdict', '          case "$EVENT_NAME" in\n', '          exit 0\n          case "$EVENT_NAME" in\n', 'workflow/swallowed-failure'],
-    ['switch the mutants off', mutants, '    if: false\n', 'workflow/job-disabled'],
+    ['switch the mutants off', mutants, '  mutants:\n    if: false\n', 'workflow/job-disabled'],
     ['measure one share of the mutants', '--direct --json --shard ${{ matrix.shard }}', '--direct --json --shard 1/3', 'workflow/fast-job workflow/proof-shard'],
     ['score no share', score, score.replace('!= true', '== 1'), 'workflow/job-disabled'],
     ['let a poor score pass', score,
       score.replace('        run', '        continue-on-error: true\n        run'), 'workflow/job-disabled workflow/swallowed-failure'],
-    ['switch the tests of a folder off', `  tree-tests:\n${mutants}`, '  tree-tests:\n    if: false\n', 'workflow/job-disabled'],
+    ['switch the tests of a folder off', `  tree-tests:\n${notDraft}`, '  tree-tests:\n    if: false\n', 'workflow/job-disabled'],
     ['never wait for the tests of a folder', 'if [ "$TREE_TESTS_RESULT" != success ]', 'if [ "$TREE_TESTS_RESULT" = cancelled ]', 'workflow/certify-gate'],
     ['score lower', '" --threshold 80\n', '" --threshold 60\n', 'workflow/mutant-threshold'],
     ['score nothing', /^ *node bin\/siso-diff-mutants\.ts --merge .*\n/m.exec(base)?.[0] ?? '?', '', 'workflow/fast-job'],
@@ -671,7 +672,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     { PLAN_RESULT: 'failure' }, { PLAN_BLOCKED: 'true' }]) {
     assert.equal(run({ ...draft, ...not }).status, 1, `${JSON.stringify(not)} is not a draft whose walls hold`);
   }
-  assert.match(run(pr).stdout, /may stand in the merge queue, no more than that\. No test suite and no proof ran here/);
+  assert.match(run(pr).stdout, /may stand in the merge queue, no more than that\. Only the tests that read a folder it changed ran here, and no proof/);
   assert.equal(run({ ...plain, ...Object.fromEntries(queue.map((k) => [k, 'skipped'])) }).status, 1, 'what a pull request runs is not enough to land');
   assert.equal(run(baseEnv).status, 0);
   const blocked = run({
