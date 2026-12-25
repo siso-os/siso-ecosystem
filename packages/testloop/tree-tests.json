@@ -104,6 +104,8 @@
 "packages/rewrite-gates/bedrock-feedback.test.ts": ["packages/rewrite-gates/**"],
 "packages/rewrite-gates/v22/kit/oss-leak-check.test.ts": ["packages/lint/ast-grep/**","packages/lint/oxlint-v22/**","packages/rewrite-gates/v22/**"],
 "packages/scan/scan.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**"],
+"packages/screen-map/bin/siso-screen-map.test.ts": ["packages/screen-map/example/app/**"],
+"packages/screen-map/map.test.ts": ["packages/screen-map/example/app/**"],
 "packages/spells/spells.test.ts": ["spells/*","spells/spell-evolve/**"],
 "packages/teeth/landed-mutants.test.ts": [".github/workflows/**"],
 "packages/teeth/workflow-credentials.test.ts": [".github/workflows/**"],

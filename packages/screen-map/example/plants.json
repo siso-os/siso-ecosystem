@@ -1,0 +1,9 @@
+[
+  { "id": "price-over-note", "screen": "home", "file": "app/index.html", "search": "<p class=\"note\">", "replace": "<p class=\"note\" style=\"margin-top:-36px\">", "fault": "words-on-words" },
+  { "id": "price-off-the-side", "screen": "home", "file": "app/index.html", "search": "<p class=\"price\">", "replace": "<p class=\"price\" style=\"margin-left:300px;white-space:nowrap\">", "fault": "cut-off" },
+  { "id": "home-white", "screen": "home", "file": "app/style.css", "search": "padding: 24px; }\nh1", "replace": "display: none; }\nh1", "fault": "blank" },
+  { "id": "basket-never-loads", "screen": "basket", "file": "app/basket.html", "search": "'One pair of walking boots'", "replace": "'One moment'", "fault": "never-came" },
+  { "id": "empty-shown-as-full", "screen": "basket-empty", "file": "app/basket.html", "search": "=== 'empty'", "replace": "=== 'none'", "fault": "never-came" },
+  { "id": "popup-in-the-corner", "screen": "basket-remove", "file": "app/style.css", "search": "margin: auto;", "replace": "margin: 40px 0 0 20px;", "fault": "off-centre" },
+  { "id": "popup-hollow", "screen": "basket-remove", "file": "app/style.css", "search": "height: fit-content;", "replace": "height: 600px;", "fault": "mostly-empty" }
+]

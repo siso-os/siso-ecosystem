@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Basket</title><link rel="stylesheet" href="style.css">
+<h1>Your basket</h1>
+<p id="rows">One moment</p>
+<p role="status" id="said"></p>
+<script>
+  const empty = new URLSearchParams(location.search).get('state') === 'empty';
+  document.getElementById('rows').textContent = empty ? 'There is nothing in it' : 'One pair of walking boots';
+  document.getElementById('said').textContent = empty ? 'Your last visit left nothing here' : 'Saved just now';
+</script>
+</html>

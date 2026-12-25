@@ -2956,6 +2956,72 @@
      "to": "c.cpuMs > 0 || "
     }
    ]
+  },
+  {
+   "id": "screen-map.looked-at",
+   "paths": [
+    "packages/screen-map/map.core.ts",
+    "packages/screen-map/look.core.ts",
+    "packages/screen-map/walk.ts",
+    "packages/screen-map/plants.ts",
+    "packages/screen-map/map.test.ts",
+    "packages/screen-map/look.test.ts",
+    "packages/screen-map/walk.test.ts",
+    "packages/screen-map/bin/siso-screen-map.ts",
+    "packages/screen-map/bin/siso-screen-map.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/screen-map/map.test.ts",
+    "packages/screen-map/look.test.ts",
+    "packages/screen-map/walk.test.ts",
+    "packages/screen-map/bin/siso-screen-map.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-MAP-UNSEEN",
+     "file": "packages/screen-map/map.core.ts",
+     "from": "surfaces.filter((s) => !claimed.has(s.key))",
+     "to": "surfaces.filter((s) => claimed.get(s.key)?.length === 0)"
+    },
+    {
+     "id": "M-MAP-GONE",
+     "file": "packages/screen-map/map.core.ts",
+     "from": "there.has(key) ? []",
+     "to": "there.size > 0 ? []"
+    },
+    {
+     "id": "M-LOOK-PILE",
+     "file": "packages/screen-map/look.core.ts",
+     "from": "wide > 0.2 && tall > 0.5",
+     "to": "wide > 2 && tall > 0.5"
+    },
+    {
+     "id": "M-WALK-WRITES",
+     "file": "packages/screen-map/walk.ts",
+     "from": "r.method === 'GET' || r.method === 'HEAD'",
+     "to": "r.method !== ''"
+    },
+    {
+     "id": "M-WALK-HIDES",
+     "file": "packages/screen-map/walk.ts",
+     "from": "unsteady: seen.length > 0 && alone.length === 0",
+     "to": "unsteady: false"
+    },
+    {
+     "id": "M-PLANT-REASON",
+     "file": "packages/screen-map/plants.ts",
+     "from": "if (seen.some((f) => f.kind === plant.fault))",
+     "to": "if (seen.length > 0)"
+    },
+    {
+     "id": "M-PLANT-NONE",
+     "file": "packages/screen-map/plants.ts",
+     "from": "unplanted.length === 0 && ",
+     "to": ""
+    }
+   ]
   }
  ]
 }
