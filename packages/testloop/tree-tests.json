@@ -140,6 +140,7 @@
 "test/lint-and-diff.test.ts": ["packages/lint/ast-grep/opt-in/rule-tests/*","packages/lint/ast-grep/opt-in/rules/**","packages/lint/ast-grep/rule-tests/*","packages/lint/ast-grep/rules/**"],
 "test/locks.test.ts": ["**"],
 "test/repo.test.ts": ["**"],
+"test/scar-to-rule.test.ts": ["packages/lint/ast-grep/rules/**"],
 "test/siso-cache-lint-cli.test.ts": ["**"],
 "test/siso-doc-gc.repo.test.ts": ["**"],
 "test/siso-kb-cli.test.ts": ["**"],

@@ -486,6 +486,11 @@ test('siso-scar-to-rule schema, language normalization, YAML rendering, and JSON
       json: 'boolean',
       schema: 'boolean',
       'self-test': 'boolean',
+      audit: 'boolean',
+      repo: 'string',
+      scars: 'string',
+      'rules-dir': 'string',
+      'mistakes-file': 'string',
     },
     exitCodes: {
       0: 'rule generated and verified',

@@ -75,6 +75,8 @@ function whichIn(pathVar: string, tool: string): string | null {
 
 export const onPathIn = (pathVar: string): ((tool: string) => boolean) => (tool) => whichIn(pathVar, tool) !== null;
 
+const RACY_NS = 2_000_000_000n; // a file touched this recently can change again without its times moving, so skip cache
+
 function cachedGitVersion(cacheFile: string, key: string): string | null {
   if (!existsSync(cacheFile)) return null;
   try {
@@ -86,20 +88,30 @@ function cachedGitVersion(cacheFile: string, key: string): string | null {
   }
 }
 
-export function gitVersionCached(gitPath: string | null, cacheFile: string, spawn: () => string | null): string | null {
+export function gitVersionCached(
+  gitPath: string | null,
+  cacheFile: string,
+  spawn: () => string | null,
+  clock: () => number = Date.now,
+): string | null {
   if (gitPath === null) return null;
-  let key: string;
+  let key: string, settled: boolean;
   try {
-    const real = realpathSync(gitPath), st = statSync(real);
-    key = `${real}\0${st.size}\0${st.mtimeMs}`;
+    const real = realpathSync(gitPath), st = statSync(real, { bigint: true });
+    key = `${real}\0${st.dev}\0${st.ino}\0${st.size}\0${st.mtimeNs}\0${st.ctimeNs}`;
+    settled = BigInt(clock()) * 1_000_000n - st.ctimeNs > RACY_NS;
   } catch {
     return spawn();
   }
-  const hit = cachedGitVersion(cacheFile, key);
-  if (hit !== null) return hit;
+  if (settled) {
+    const hit = cachedGitVersion(cacheFile, key);
+    if (hit !== null) return hit;
+  }
   const v = spawn();
   if (v === null) return null;
-  try { writeFileSync(cacheFile, JSON.stringify({ key, version: v })); } catch { return v; }
+  if (settled) {
+    try { writeFileSync(cacheFile, JSON.stringify({ key, version: v })); } catch { return v; }
+  }
   return v;
 }
 

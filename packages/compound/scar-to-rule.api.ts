@@ -1,9 +1,9 @@
 // siso-scar-to-rule (META-05): compile a structured bug scar into a tested ast-grep YAML rule and test suite.
 // Strict siso.cast-abi/1 contract: exit 0 verified, 1 rule test failed, 2 invalid input/args, 75 deopt (ast-grep unavailable).
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
@@ -73,6 +73,53 @@ export interface ScarSelfTestReport {
   readonly costUsd: 0;
 }
 
+export type ScarCoverageKind = 'ast-grep' | 'mistakes' | 'ast-grep+mistakes' | 'repo-local';
+export type ScarLocalKind = 'gates-v2' | 'vaccine' | 'repo-test';
+
+export interface ScarAuditOptions {
+  readonly scarsPath?: string;
+  readonly repo?: string;
+  readonly rulesDir?: string;
+  readonly mistakesFile?: string;
+}
+
+export interface ScarAuditEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly machineGuard: string;
+  readonly plantFile: string | null;
+  readonly covered: boolean;
+  readonly coverage: ScarCoverageKind;
+  readonly astGrepRules: readonly string[];
+  readonly mistakeRules: readonly string[];
+  readonly missingDeclaredRules: readonly string[];
+  readonly localKind: ScarLocalKind;
+}
+
+export interface ScarAuditReport {
+  readonly schema: typeof CAST_ABI_SCHEMA;
+  readonly tool: typeof SCAR_TOOL;
+  readonly metaId: typeof SCAR_META_ID;
+  readonly audit: true;
+  readonly ok: true;
+  readonly exitCode: 0;
+  readonly scarsPath: string;
+  readonly rulesDir: string;
+  readonly mistakesFile: string;
+  readonly astGrepRuleCount: number;
+  readonly mistakeRuleCount: number;
+  readonly total: number;
+  readonly covered: number;
+  readonly astGrep: number;
+  readonly mistakes: number;
+  readonly uncovered: number;
+  readonly uncoveredIds: readonly string[];
+  readonly scars: readonly ScarAuditEntry[];
+  readonly wallMs: number;
+  readonly tokens: 0;
+  readonly costUsd: 0;
+}
+
 export class ScarUsageError extends Error {}
 
 const RULE_ID_RE = /^[a-z][a-z0-9-]{1,63}$/;
@@ -88,7 +135,8 @@ export function getScarSchema(): Record<string, unknown> {
     description: 'Compiles a structured bug scar into an ast-grep YAML rule and rule-test, verifying bad-code triggers and good-code passes.',
     flags: { id: 'string', language: ['ts', 'js', 'py'], pattern: 'string', message: 'string', severity: ['error', 'warning'],
       'bad-code': 'string[]', 'good-code': 'string[]', 'out-dir': 'string', stdin: 'boolean', 'allow-unverified': 'boolean', json: 'boolean',
-      schema: 'boolean', 'self-test': 'boolean' },
+      schema: 'boolean', 'self-test': 'boolean', audit: 'boolean', repo: 'string', scars: 'string', 'rules-dir': 'string',
+      'mistakes-file': 'string' },
     exitCodes: { 0: 'rule generated and verified', 1: 'rule verification failed', 2: 'invalid scar input or arguments',
       75: 'deopt: ast-grep binary unavailable' },
     outputFields: ['schema', 'tool', 'metaId', 'ok', 'exitCode', 'deopt', 'deoptReason', 'id', 'language', 'rulePath', 'testPath', 'verified',
@@ -223,6 +271,138 @@ export function runScarSelfTest(envPath = process.env['PATH'] ?? ''): ScarSelfTe
   return { schema: CAST_ABI_SCHEMA, tool: SCAR_TOOL, metaId: SCAR_META_ID, selfTest: true, ok, exitCode, checks, wallMs, tokens: 0, costUsd: 0 };
 }
 
+const KIT_ROOT = join(import.meta.dirname, '../..');
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const mentionsId = (text: string, id: string): boolean => new RegExp(`(?<![A-Za-z0-9-])${escapeRe(id)}(?![A-Za-z0-9-])`).test(text);
+
+function readDeclaredRules(scar: Record<string, unknown>): readonly string[] {
+  const out: string[] = [];
+  for (const key of ['astGrepRule', 'rule', 'crossRepoRule', 'mistakeRule']) {
+    const val = scar[key];
+    if (typeof val === 'string' && val.trim().length > 0) out.push(val.trim());
+    else if (Array.isArray(val)) {
+      for (const item of val) if (typeof item === 'string' && item.trim().length > 0) out.push(item.trim());
+    }
+  }
+  return out;
+}
+
+function loadAstGrepRules(rulesDir: string): readonly { readonly id: string; readonly file: string; readonly text: string }[] {
+  if (!existsSync(rulesDir)) throw new ScarUsageError(`ast-grep rules directory not found: ${rulesDir}`);
+  return readdirSync(rulesDir)
+    .filter((f) => /\.ya?ml$/.test(f))
+    .toSorted()
+    .map((file) => {
+      const text = readFileSync(join(rulesDir, file), 'utf8');
+      const id = /^id:\s*['"]?([a-z0-9-]+)['"]?\s*$/m.exec(text)?.[1] ?? basename(file).replace(/\.ya?ml$/, '');
+      return { id, file, text };
+    });
+}
+
+function loadMistakeRules(mistakesFile: string): { readonly ids: readonly string[]; readonly text: string } {
+  if (!existsSync(mistakesFile)) throw new ScarUsageError(`mistakes.ts file not found: ${mistakesFile}`);
+  const text = readFileSync(mistakesFile, 'utf8');
+  const union = /readonly\s+rule:\s*([^;]+);/.exec(text)?.[1] ?? '';
+  const ids = [...new Set([...union.matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1] ?? '').filter(Boolean))].toSorted();
+  return { ids, text };
+}
+
+function resolveAuditPaths(opts: ScarAuditOptions): { scarsPath: string; rulesDir: string; mistakesFile: string } {
+  const repoDir = opts.repo !== undefined ? resolve(opts.repo) : null;
+  const scarsPath = opts.scarsPath !== undefined
+    ? resolve(opts.scarsPath)
+    : repoDir !== null
+      ? join(repoDir, 'SCARS.json')
+      : (existsSync(resolve('SCARS.json')) ? resolve('SCARS.json') : join(KIT_ROOT, 'SCARS.json'));
+  const repoRules = repoDir !== null ? join(repoDir, 'packages/lint/ast-grep/rules') : null;
+  const rulesDir = opts.rulesDir !== undefined
+    ? resolve(opts.rulesDir)
+    : (repoRules !== null && existsSync(repoRules) ? repoRules : join(KIT_ROOT, 'packages/lint/ast-grep/rules'));
+  const repoMistakes = repoDir !== null ? join(repoDir, 'packages/gates/mistakes.ts') : null;
+  const mistakesFile = opts.mistakesFile !== undefined
+    ? resolve(opts.mistakesFile)
+    : (repoMistakes !== null && existsSync(repoMistakes) ? repoMistakes : join(KIT_ROOT, 'packages/gates/mistakes.ts'));
+  return { scarsPath, rulesDir, mistakesFile };
+}
+
+/** Audits SCARS.json entries against cross-repo ast-grep rules and mistakes.ts rules. */
+export function auditScars(opts: ScarAuditOptions = {}): ScarAuditReport {
+  const started = performance.now();
+  const { scarsPath, rulesDir, mistakesFile } = resolveAuditPaths(opts);
+  if (!existsSync(scarsPath)) throw new ScarUsageError(`SCARS.json not found: ${scarsPath}`);
+  let raw: unknown;
+  try { raw = parseJson(readFileSync(scarsPath, 'utf8')); } catch (e: unknown) {
+    throw new ScarUsageError(`Invalid JSON in ${scarsPath}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!isRecord(raw) || !Array.isArray(raw['scars'])) throw new ScarUsageError(`${scarsPath} must be an object with a "scars" array`);
+  const astRules = loadAstGrepRules(rulesDir), mistakesData = loadMistakeRules(mistakesFile);
+  const astIds = new Set(astRules.map((r) => r.id)), mistakeIds = new Set(mistakesData.ids);
+  const astByFile = new Map(astRules.map((r) => [r.file, r.id]));
+
+  const entries: ScarAuditEntry[] = raw['scars'].map((item, idx) => {
+    if (!isRecord(item) || typeof item['id'] !== 'string' || item['id'].trim().length === 0) {
+      throw new ScarUsageError(`${scarsPath}: scars[${idx}] must be an object with a non-empty string "id"`);
+    }
+    const id = item['id'].trim();
+    const title = typeof item['title'] === 'string' ? item['title'] : '';
+    const machineGuard = typeof item['machineGuard'] === 'string' ? item['machineGuard'] : '';
+    const plant = isRecord(item['plant']) ? item['plant'] : null;
+    const plantFile = plant !== null && typeof plant['file'] === 'string' ? plant['file'] : null;
+    const matchedAst = new Set<string>(), matchedMistakes = new Set<string>(), missingDeclared = new Set<string>();
+
+    for (const declared of readDeclaredRules(item)) {
+      if (astIds.has(declared)) matchedAst.add(declared);
+      else if (mistakeIds.has(declared)) matchedMistakes.add(declared);
+      else missingDeclared.add(declared);
+    }
+    if (machineGuard.startsWith('packages/lint/ast-grep/rules/')) {
+      const ruleId = astByFile.get(basename(machineGuard));
+      if (ruleId !== undefined) matchedAst.add(ruleId);
+    }
+    if (machineGuard === 'packages/gates/mistakes.ts' || machineGuard === 'packages/gates/mistakes.test.ts') matchedMistakes.add('mistakes.ts');
+    for (const rule of astRules) if (mentionsId(rule.text, id)) matchedAst.add(rule.id);
+    if (mentionsId(mistakesData.text, id)) matchedMistakes.add('mistakes.ts');
+
+    const astGrepRules = [...matchedAst].toSorted(), mistakeRules = [...matchedMistakes].toSorted();
+    const missingDeclaredRules = [...missingDeclared].toSorted();
+    const hasAst = astGrepRules.length > 0, hasMistake = mistakeRules.length > 0;
+    const coverage: ScarCoverageKind = hasAst && hasMistake ? 'ast-grep+mistakes' : hasAst ? 'ast-grep' : hasMistake ? 'mistakes' : 'repo-local';
+    const localKind: ScarLocalKind = (plantFile?.startsWith('packages/gates/v2/') || machineGuard.startsWith('packages/gates/v2/'))
+      ? 'gates-v2'
+      : machineGuard.startsWith('packages/vaccines/') ? 'vaccine' : 'repo-test';
+    return { id, title, machineGuard, plantFile, covered: hasAst || hasMistake, coverage, astGrepRules, mistakeRules, missingDeclaredRules, localKind };
+  });
+
+  const covered = entries.filter((e) => e.covered).length;
+  const astGrep = entries.filter((e) => e.astGrepRules.length > 0).length;
+  const mistakes = entries.filter((e) => e.mistakeRules.length > 0).length;
+  const uncoveredIds = entries.filter((e) => !e.covered).map((e) => e.id);
+  return {
+    schema: CAST_ABI_SCHEMA, tool: SCAR_TOOL, metaId: SCAR_META_ID, audit: true, ok: true, exitCode: EXIT_OK,
+    scarsPath, rulesDir, mistakesFile, astGrepRuleCount: astRules.length, mistakeRuleCount: mistakesData.ids.length,
+    total: entries.length, covered, astGrep, mistakes, uncovered: uncoveredIds.length, uncoveredIds,
+    scars: entries, wallMs: elapsedMs(started), tokens: 0, costUsd: 0,
+  };
+}
+
+/** Formats a ScarAuditReport into a readable cross-repo coverage summary. */
+export function formatScarAudit(report: ScarAuditReport): string {
+  const lines = [
+    `scar-to-rule audit (${report.scarsPath})`,
+    `rules: ${report.astGrepRuleCount} ast-grep, ${report.mistakeRuleCount} mistakes.ts`,
+    `scars: ${report.total} total | ${report.covered} cross-repo (${report.astGrep} ast-grep, ${report.mistakes} mistakes.ts)`
+      + ` | ${report.uncovered} repo-local`,
+    `uncovered (${report.uncovered}): ${report.uncoveredIds.length > 0 ? report.uncoveredIds.join(', ') : 'none'}`,
+  ];
+  for (const s of report.scars) {
+    const matched = [...s.astGrepRules, ...s.mistakeRules];
+    const tag = s.covered ? `${s.coverage}: ${matched.join(', ')}` : `repo-local/${s.localKind}`;
+    const missing = s.missingDeclaredRules.length > 0 ? ` [missing: ${s.missingDeclaredRules.join(', ')}]` : '';
+    lines.push(`- ${s.id} [${tag}]${missing} ${s.machineGuard} — ${s.title}`);
+  }
+  return lines.join('\n');
+}
+
 /** CLI entry point for bin/siso-scar-to-rule.ts. */
 export function main(argv: readonly string[], stdinText?: string): ScarExitCode {
   try {
@@ -232,10 +412,21 @@ export function main(argv: readonly string[], stdinText?: string): ScarExitCode 
         severity: { type: 'string', default: 'error' }, 'bad-code': { type: 'string', multiple: true }, 'good-code': { type: 'string', multiple: true },
         'out-dir': { type: 'string' }, stdin: { type: 'boolean', default: false }, 'allow-unverified': { type: 'boolean', default: false },
         json: { type: 'boolean', default: false }, schema: { type: 'boolean', default: false },
-        'self-test': { type: 'boolean', default: false } },
+        'self-test': { type: 'boolean', default: false }, audit: { type: 'boolean', default: false },
+        repo: { type: 'string' }, scars: { type: 'string' }, 'rules-dir': { type: 'string' }, 'mistakes-file': { type: 'string' } },
     });
     if (parsed.values.schema) { process.stdout.write(`${JSON.stringify(getScarSchema(), null, 2)}\n`); return EXIT_OK; }
     if (parsed.values['self-test']) { const r = runScarSelfTest(); process.stdout.write(`${JSON.stringify(r, null, 2)}\n`); return r.exitCode; }
+    if (parsed.values.audit) {
+      const r = auditScars({
+        ...(parsed.values.scars !== undefined ? { scarsPath: parsed.values.scars } : {}),
+        ...(parsed.values.repo !== undefined ? { repo: parsed.values.repo } : {}),
+        ...(parsed.values['rules-dir'] !== undefined ? { rulesDir: parsed.values['rules-dir'] } : {}),
+        ...(parsed.values['mistakes-file'] !== undefined ? { mistakesFile: parsed.values['mistakes-file'] } : {}),
+      });
+      process.stdout.write(`${parsed.values.json ? JSON.stringify(r, null, 2) : formatScarAudit(r)}\n`);
+      return EXIT_OK;
+    }
     const useStdin = parsed.values.stdin || (parsed.values.id === undefined && (stdinText !== undefined || !process.stdin.isTTY));
     const input: ScarInput = useStdin
       ? parseScarJson(stdinText ?? readFileSync(0, 'utf8'))
