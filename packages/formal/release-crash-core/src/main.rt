@@ -137,7 +137,7 @@ pub fn decide(s0: DiskState, cmd: u64, want: u64, person_walk: bool, on_air: boo
     }
     if cmd == 4 && s.is_live && s.owed_walk == s.link && s.link >= 1 {
         let back = rollback_target(s);
-        if back >= 1 { return StepOut { action: 1, act_sha: back, s: DiskState { intent_phase: 2, intent_from: 0, intent_to: back, owed_back: true, ..s } }; }
+        if back >= 1 { return StepOut { action: 1, act_sha: back, s: DiskState { intent_phase: 2, intent_from: s.link, intent_to: back, owed_back: true, ..s } }; }
     }
     if cmd == 3 && s.is_live && s.owed_walk == s.link && s.link >= 1 { return StepOut { action: 8, act_sha: s.link, s: DiskState { owed_walk: 0, journal_tag: 3, ..s } }; }
     if cmd == 2 {

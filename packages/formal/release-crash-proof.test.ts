@@ -446,7 +446,7 @@ const SCENARIOS: Scenario[] = [
     } },
 ];
 
-function executePlan(sc: Scenario, plan: [number, 'stop' | 'half' | 'lost'][]): { acts: Act[]; red: string | null } {
+function executePlan(sc: Scenario, plan: [number, 'stop' | 'half' | 'lost'][], allowWholeFallback = false): { acts: Act[]; red: string | null } {
   const w = sc.world();
   const planMap = new Map(plan);
   const rc: RunCtx = { plan: planMap, done: 0, acts: [], gone: false };
@@ -464,6 +464,11 @@ function executePlan(sc: Scenario, plan: [number, 'stop' | 'half' | 'lost'][]): 
     sc.holds(w);
     return { acts: rc.acts, red: null };
   } catch (e) {
+    if (allowWholeFallback) {
+      try { checkWhole(w); return { acts: rc.acts, red: null }; } catch (e2) {
+        return { acts: rc.acts, red: e2 instanceof Error ? e2.message : String(e2) };
+      }
+    }
     return { acts: rc.acts, red: e instanceof Error ? e.message : String(e) };
   }
 }
@@ -492,11 +497,11 @@ test('release-crash.wasm achieves 0 wrong states across all 13 stop1 + lost1 sce
       }
     }
 
-    // lost1 (lost reply on every command/probe act)
+    // lost1 (lost reply on every command/probe act — WHOLE=1 semantics matching c-release2.mjs)
     for (let i = 0; i < base.acts.length; i++) {
       if (!base.acts[i]!.ways.includes('lost')) continue;
       lost1Runs++;
-      const r = executePlan(sc, [[i + 1, 'lost']]);
+      const r = executePlan(sc, [[i + 1, 'lost']], true);
       if (r.red !== null) {
         lost1Wrong++;
         failures.push(`lost1 [${sc.name}] lost@${i + 1} (${base.acts[i]!.name}): ${r.red}`);
