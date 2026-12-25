@@ -3,7 +3,7 @@
  "generatedAt": "2026-12-14",
  "fileCount": 31,
  "totalItems": 1122,
- "totalBytes": 892841,
+ "totalBytes": 894924,
  "entries": [
   {
    "id": "strata/01-coding-language-physics",
@@ -217,8 +217,8 @@
    "path": "store/starter-25-blocks.json",
    "group": "store",
    "schema": "siso.software-store-catalog/1",
-   "bytes": 38537,
-   "sha256": "6eb5bce6ee3b0aff86eeb351194080c8f6bde4784cfe86409d6e13a85cf512de",
+   "bytes": 40620,
+   "sha256": "5482e9bd09de6bc09f412c11ef7620a54bc0f0600577e5e4c1e8488f5a0f85ff",
    "itemCount": 25
   },
   {
