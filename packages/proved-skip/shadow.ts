@@ -1,7 +1,7 @@
 // The proved skip in shadow. A command always runs, under the recorder. Before that it is said whether the kept pass would have stood in
 // for it; a run that then goes red was a wrong skip, and that is the only thing this is here to find. Nothing is ever skipped.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,11 +94,14 @@ export function notACage(): string[] {
   const text = (p: string): string => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
   const own = ['/tmp', '/run', '/dev/shm'], mounts = text('/proc/self/mountinfo').split('\n').map((l) => l.split(' ')).filter((w) => w.length > 6);
   const cards = text('/proc/net/dev').split('\n').flatMap((l) => /^\s*([^\s:]+):/.exec(l)?.[1] ?? []);
+  // What stood at such a path before is still in the list, under the one that is seen there: told apart by the device a look at the path finds.
+  const device = (d: string): string => { const { dev } = statSync(d); return `${String(dev >> 8 & 0xfff)}:${String(dev & 0xff | dev >> 12 & 0xfff00)}`; };
+  const seen = new Map(own.flatMap((d) => mounts.filter((w) => w[4] === d && w[2] === device(d) && w[w.indexOf('-') + 1] === 'tmpfs').map((w) => [d, w[0]] as const)));
   return [
     ...(text('/proc/1/comm').trim() === 'bwrap' ? [] : ['the first process is not bwrap']),
     ...(cards.join() === 'lo' ? [] : [`network: ${cards.join()}`]),
-    ...own.filter((d) => !mounts.some((w) => w[4] === d && w[w.indexOf('-') + 1] === 'tmpfs')).map((d) => `${d} is not its own`),
-    ...mounts.map((w) => w[4] ?? '').filter((at) => own.some((d) => at.startsWith(`${d}/`))).map((at) => `${at} comes from outside`),
+    ...own.filter((d) => !seen.has(d)).map((d) => `${d} is not its own`),
+    ...mounts.filter((w) => [...seen.values()].includes(w[1])).map((w) => `${w[4] ?? ''} comes from outside`),
     ...own.flatMap((d) => { try { return readdirSync(d).filter((f) => f !== 'node-cache').map((f) => `${d}/${f} was there before`); } catch { return [`${d} cannot be read`]; } })];
 }
 

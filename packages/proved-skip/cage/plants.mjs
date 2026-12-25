@@ -72,7 +72,9 @@ const GAP = { 'gap: elapsed time in a program other than node': () => ({ cmd: ['
 const outside = (cmd, env) => new Promise((ok) => { const p = spawn(cmd[0], cmd.slice(1), { env: { ...ENV0, ...env }, stdio: 'ignore' }); p.on('close', (status) => ok(status)); });
 async function put(c) {
   const at = (row, env) => caged(row, { tree: W, keep: `${dir}/keep`, command: c.cmd, env });
-  c.prep?.(); const [a] = await Promise.all([at('A', c.first), c.during?.()]), kept = a.exit === 0 && a.lost.length === 0;
+  c.prep?.(); const [a] = await Promise.all([at('A', c.first), c.during?.()]);
+  if (a.lost.some((w) => w.startsWith('the cage itself'))) throw new Error(a.lost.join().slice(-600)); // or every case would look safe
+  const kept = a.exit === 0 && a.lost.length === 0;
   const others = {}; if (kept) for (const row of ['B', 'C', 'D']) others[row] = await at(row, c.first);
   const no = Object.entries(others).filter(([, r]) => r.exit !== 0 || r.lost.length > 0).map(([row]) => row);
   if (c.keepsState) { c.prep?.(); await outside(c.cmd, {}); } await c.change?.();
@@ -94,3 +96,4 @@ for (const [group, cases] of Object.entries({ old: CASES, own: OWN, gap: GAP, st
 const n = (g, re) => rows.filter((r) => r.group === g && re.test(r.says)).length, all = (g) => rows.filter((r) => r.group === g).length;
 const sum = Object.fromEntries(['old', 'own', 'gap'].map((g) => [g, { cases: all(g), falseSkips: n(g, /^FALSE/), blind: n(g, /^BLIND/), fixedInThisWorld: n(g, /^fixed/), runs: n(g, /^runs/), broken: n(g, /^(BROKEN|NOT RED)/) }]));
 console.log(`PLANTS ${JSON.stringify({ ...sum, stillSkips: `${n('still', /^skips$/)} of ${all('still')}` })}`); writeFileSync(`${dir}/plants.json`, JSON.stringify({ sum, rows, worlds: ROWS }, null, 1));
+if (rows.some((r) => /^(BROKEN|FALSE|RED$)/.test(r.says))) process.exitCode = 1;

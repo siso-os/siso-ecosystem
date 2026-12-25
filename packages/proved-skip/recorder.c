@@ -233,7 +233,7 @@ static void interpreter(const char *path, int depth) {
 // What we know of each running program. A node reads the wall clock and random bytes to start itself; what it does after ready.mjs has
 // said so (a look at READY) is the test's. A program we did not see start counts as if it had started long ago.
 #define READY "/.proved-skip/"
-struct prog { pid_t pid; char node, git, sh, ready, bash, ours; uint64_t kind, seed, drawn, looks; };
+struct prog { pid_t pid; char node, git, sh, ready, bash; uint64_t kind, seed, drawn, looks; };
 static struct prog *progs; static size_t nprogs, capprogs;
 static struct prog *prog_at(pid_t pid) { for (size_t i = nprogs; i--;) if (progs[i].pid == pid) return &progs[i]; return NULL; }
 static pid_t group_of(pid_t tid) {

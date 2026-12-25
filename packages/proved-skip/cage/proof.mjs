@@ -48,6 +48,7 @@ async function main() {
     }
     if (part === 'A') { r.plain = plain(); clean(); }
     if (r.plain) console.log(`${id} plain: exit ${r.plain.exit} ${r.plain.wall} ms, ${JSON.stringify(r.plain.tap)}${r.plain.red.length ? ` red ${JSON.stringify(r.plain.red)}` : ''}`);
+    if (['A1', 'A2', 'B', 'C', 'D'].some((k) => r[k]?.lost.some((w) => w.startsWith('the cage itself')))) process.exitCode = 1;
     results.push(r); writeFileSync(`${dir}/features-${which.replaceAll(',', '_')}-${part}.json`, JSON.stringify(results));
   }
 }
