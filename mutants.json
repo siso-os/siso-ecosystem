@@ -1111,6 +1111,56 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-CEILING-NO-END",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-ceiling.ts",
+      "search": "send(p.pid, 'SIGKILL')",
+      "replace": "send(p.pid, 'SIGSTOP')",
+      "test": "node --test packages/teeth/mutant-ceiling.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-CEILING-NEVER-LOOKED",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-ceiling.ts",
+      "search": "now.processes > ceiling.processes",
+      "replace": "now.processes > ceiling.tasks * 9",
+      "test": "node --test packages/teeth/mutant-ceiling.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-CEILING-REFUSED-IS-CAUGHT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-ceiling.ts",
+      "search": "r.code !== 0 && /\\bEAGAIN",
+      "replace": "r.code === 9 && /\\bEAGAIN",
+      "test": "node --test packages/teeth/mutant-ceiling.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-MEMORY-NEVER-LOOKED",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-ceiling.ts",
+      "search": "now.bytes > ceiling.bytes",
+      "replace": "now.bytes > ceiling.bytes * 99",
+      "test": "node --test packages/teeth/mutant-ceiling.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-MEMORY-ORDINARY-KILL",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "code !== 0 && noMemory ? 'bloated' : null",
+      "replace": "code !== 0 && noMemory ? null : null",
+      "test": "node --test packages/teeth/mutant-ceiling.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-BLIND-COUNT",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",
@@ -1124,8 +1174,8 @@
       "id": "M-HANG-ALONE",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",
-      "search": "beside.code === 0 && !beside.timedOut ? 'hung'",
-      "replace": "true ? 'hung'",
+      "search": "fair = beside.code === 0 && !beside.timedOut",
+      "replace": "fair = beside.code !== 99",
       "test": "node --test packages/teeth/mutant-lines.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
