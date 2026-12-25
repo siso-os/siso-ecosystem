@@ -17,7 +17,8 @@ jobs:
       max-parallel: 2
       matrix:
         part:
-        - zz-own.sh
+        - zz-all.sh
+        - zz-all2.sh
     env:
       TZ: UTC
       PG_BIN: "/usr/lib/postgresql/16/bin"
@@ -32,7 +33,7 @@ jobs:
       with:
         persist-credentials: false
         fetch-depth: 0
-        ref: d679241b4e13decd89d6c6fc22a0ca9d71abb1d9
+        ref: 95253779d2925ba1b21ce8ee24b5aea91303f942
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: 24.22.3
