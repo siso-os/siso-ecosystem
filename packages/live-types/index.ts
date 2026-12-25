@@ -112,7 +112,8 @@ export async function askLive(args: readonly string[], cwd: string, ways: Ways =
 export async function askLint(args: readonly string[], cwd: string, ways: Ways = {}, env: NodeJS.ProcessEnv = process.env): Promise<Linted> {
   const said = await ask(['lint', ...args], cwd, ways, env, 'pipe');
   if ('why' in said) return said;
-  const lines = said.out.split('\n').filter(Boolean);
-  if (said.status === 0) return { files: [], line: lines.join(' ') };
+  const lines = said.out.split('\n').filter(Boolean), [line = ''] = lines;
+  if (said.status === 0 && lines.length === 1 && /^\d+ files, state [0-9a-f]{32}$/.test(line)) return { files: [], line };
+  if (said.status === 0) return { why: 'it did not say what it read' };
   return lines.length > 0 ? { files: lines, line: '' } : { why: 'it named no file' };
 }

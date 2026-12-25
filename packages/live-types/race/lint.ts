@@ -1,24 +1,11 @@
 // lint.rs against ast-grep run cold on the same bytes, the way a check runs it today: the files by name, and the folders.
-//   node lint.ts cases <program> <ast-grep>                              what must never be called clean, one case each, in small trees
+//   node lint.ts cases <program> <ast-grep> [<saves>]                  what must never be called clean, one case each, in small trees
 //   node lint.ts random <program> <ast-grep> <tree>,<tree> <seed> <edits>  random edits of real worktrees; a row each, exit 1 when an answer differed
 //   node lint.ts door <siso types' program> <ast-grep>                 the whole program: its command, types beside it, two worktrees, a kill
-//   node lint.ts plants <build folder> <ast-grep> <share, as 0/4>         each mistake planted in lint.rs has to fail `cases`
+//   node lint.ts plants <build folder> <ast-grep> <share, as 0/4> [<saves>]  each mistake planted in lint.rs has to fail `cases`
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +15,7 @@ import type { Run } from './race.api.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)),
   ROOTS = 'packages,bin,test',
+  SAVES = 150,
   CODE = /\.(?:(?:m|c)?[jt]sx?|x?html?)$/;
 const [verb = '', program = '', grep = '', ...rest] = process.argv.slice(2);
 const BAD = 'export function f() { try { g(); } catch {} }\n',
@@ -87,18 +75,9 @@ function live(tool: string, trees: readonly string[], bin = program): Live {
     },
     // Linux: its own ticks and those of the tools it ran, a hundredth of a second each.
     cpu: () => {
-      try {
-        return (
-          (readFileSync(`/proc/${String(p.pid)}/stat`, 'utf8')
-            .split(') ')
-            .at(-1)
-            ?.split(' ')
-            .slice(11, 15)
-            .reduce((a, b) => a + Number(b), 0) ?? Number.NaN) / 100
-        );
-      } catch {
-        return Number.NaN;
-      }
+      const stat = `/proc/${String(p.pid)}/stat`, text = existsSync(stat) ? readFileSync(stat, 'utf8') : '';
+      const spent = text.split(') ').at(1)?.split(' ').slice(11, 15);
+      return (spent?.reduce((a, b) => a + Number(b), 0) ?? Number.NaN) / 100;
     },
     quit: () => {
       p.stdin.end();
@@ -188,7 +167,7 @@ function box(name = 'tree'): Box {
   };
 }
 
-type Check = (l: Live, b: Box, is: (word: string, what: string) => Promise<void>, go: () => boolean) => Promise<void>;
+type Check = (l: Live, b: Box, is: (word: string, what: string) => Promise<void>, go: (i: number) => boolean) => Promise<void>;
 /** Each starts from a clean tree that was asked once. `is` asks, wants that word, and compares with a cold run where the old way has an answer. */
 const CASES: Readonly<Record<string, Check>> = {
   'an edit, and back': async (_l, b, is) => {
@@ -385,13 +364,13 @@ const CASES: Readonly<Record<string, Check>> = {
       { stdio: 'ignore' },
     );
     const seen: string[] = [];
-    for (let i = 0; i < 60 && go(); i++) seen.push((await l.ask(0)).word);
+    for (let i = 0; go(i); i++) seen.push((await l.ask(0)).word);
     const ended = new Promise((ok) => {
       mover.on('exit', ok);
     });
     mover.kill('SIGKILL');
     await ended;
-    if (seen.includes('clean')) throw new Error(`clean ${String(seen.filter((w) => w === 'clean').length)} of 60 times`);
+    if (seen.includes('clean')) throw new Error(`clean ${String(seen.filter((w) => w === 'clean').length)} of ${String(seen.length)} times`);
   },
   'a lane that is dropped ends its tool': async (l, b) => {
     writeFileSync(b.tool, `#!/bin/sh\necho $$ > "${b.root}/pid"\nexec sleep 30\n`);
@@ -404,6 +383,7 @@ const CASES: Readonly<Record<string, Check>> = {
     await new Promise((ok) => {
       setTimeout(ok, 50);
     });
+    if (!existsSync(at)) throw new Error(`it said ${(await said).word}, and there was no tool`);
     l.tell('drop', 0);
     const word = await Promise.race([
         said.then((r) => r.word),
@@ -429,7 +409,7 @@ const CASES: Readonly<Record<string, Check>> = {
     await l.ask(0);
     writeFileSync(f, BAD);
     await l.ask(0);
-    for (let i = 0; i < 150 && go(); i++) {
+    for (let i = 0; go(i); i++) {
       writeFileSync(f, fine);
       const early = l.ask(0);
       await new Promise((ok) => {
@@ -440,17 +420,19 @@ const CASES: Readonly<Record<string, Check>> = {
       await early;
       if ((await late).word !== 'found') missed++;
     }
-    if (missed > 0) throw new Error(`missed ${String(missed)} of 150`);
+    if (missed > 0) throw new Error(`missed ${String(missed)} times`);
   },
 };
 
-/** `quiet`: a mistake is planted, and one case that fails is enough. */
-async function cases(bin: string, quiet = false): Promise<string[]> {
+/** `quiet`: a mistake is planted, and one case that fails is enough. `saves`: how often the two cases that wait for a bad moment try. */
+async function cases(bin: string, saves: number, quiet = false): Promise<string[]> {
   const failed: string[] = [],
     go = (): boolean => !quiet || failed.length === 0;
   await mapBounded(Object.entries(CASES), 32, async ([name, check]) => {
+    if (!go()) return;
     const b = box(),
-      l = live(b.tool, [b.root], bin);
+      l = live(b.tool, [b.root], bin),
+      steps: string[] = [];
     try {
       const is = async (word: string, what: string): Promise<void> => {
         if (!go()) return;
@@ -459,10 +441,11 @@ async function cases(bin: string, quiet = false): Promise<string[]> {
         if (r.word !== word.replace('*', '')) throw new Error(`${what}: ${r.word} ${r.text}, not ${word}`);
         if (word !== 'cannot' && !only && !right(r, cold(b.root)))
           throw new Error(`${what}: a cold run says ${cold(b.root).join(' ')}, it said ${r.word} ${r.files.join(' ')}`);
+        steps.push(what);
       };
       await is('clean', 'at first');
-      await check(l, b, is, go);
-      if (!quiet) say(`ok    ${name}`);
+      await check(l, b, is, (i) => i < saves && go());
+      if (!quiet) say(`ok    ${name} | ${steps.join(' | ')}`);
     } catch (e) {
       failed.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
       if (!quiet) say(`WRONG ${failed.at(-1) ?? ''}`);
@@ -650,7 +633,7 @@ const PLANTS: readonly (readonly string[])[] = [
 
 const FINE_AS_IT_IS = 'nothing planted',
   COARSE_ONLY = 'a coarse clock alone, which has to pass';
-async function plants(work: string, share: string): Promise<number> {
+async function plants(work: string, share: string, saves: number): Promise<number> {
   const [mine = 0, of = 1] = share.split('/').map(Number);
   const crate = join(work, 'race/lint'),
     source = join(work, 'crate/src/lint.rs'),
@@ -658,7 +641,7 @@ async function plants(work: string, share: string): Promise<number> {
   mkdirSync(dirname(source), { recursive: true });
   cpSync(join(HERE, 'lint'), crate, { recursive: true });
   let lived = 0;
-  for (const [name = '', ...swaps] of ([[FINE_AS_IT_IS], [COARSE_ONLY, ...COARSE], ...PLANTS] as const).filter((_, i) => i % of === mine)) {
+  const texts = [[FINE_AS_IT_IS], [COARSE_ONLY, ...COARSE], ...PLANTS].map(([name = '', ...swaps]) => {
     let text = was;
     for (let i = 0; i < swaps.length; i += 2) {
       const from = swaps[i] ?? '',
@@ -667,13 +650,16 @@ async function plants(work: string, share: string): Promise<number> {
       if (n !== 1) throw new Error(`cannot plant "${name}": its words are there ${String(n)} times`);
       text = text.replace(from, () => to);
     }
+    return { name, text };
+  });
+  for (const { name, text } of texts.filter((_, i) => i % of === mine)) {
     writeFileSync(source, text);
     const b = spawnSync('cargo', ['build', '--release', '--locked', '--quiet'], { cwd: crate, encoding: 'utf8' });
     if (b.status !== 0) throw new Error(`"${name}" does not build:\n${b.stderr}`);
-    const failed = await cases(join(crate, 'target/release/lint-race'), true),
+    const failed = await cases(join(crate, 'target/release/lint-race'), saves, true),
       good = failed.length > 0 === (name !== FINE_AS_IT_IS && name !== COARSE_ONLY);
     if (!good) lived++;
-    say(`${good ? 'ok   ' : 'LIVED'} ${name}: ${failed.length === 0 ? 'every case passes' : (failed[0] ?? ''.slice(0, 200))}`);
+    say(`${good ? 'ok   ' : 'LIVED'} ${name}: ${failed.length === 0 ? 'every case passes' : (failed[0] ?? '').slice(0, 200)}`);
   }
   return lived;
 }
@@ -764,7 +750,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
       },
       'a rule': () => {
         const d = join(root, 'packages/lint/ast-grep/rules'),
-          names = readdirSync(d).filter((x) => x.endsWith('.yml')),
+          names = readdirSync(d).filter((x) => x.endsWith('.yml')).toSorted(),
           y = join(d, nth(names, pick(names.length)));
         if (pick(2) === 0) unlinkSync(y);
         else writeFileSync(y, readFileSync(y, 'utf8').replace(/^ignores:.*(?:\n[ \t]+-.*)*\n/m, ''));
@@ -826,13 +812,13 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
 }
 
 if (verb === 'cases') {
-  const f = await cases(program);
+  const f = await cases(program, Number(rest[0] ?? SAVES));
   say(`${String(Object.keys(CASES).length + 1)} cases, ${String(f.length)} wrong`);
   process.exitCode = f.length > 0 ? 1 : 0;
 } else if (verb === 'random') process.exitCode = (await random((rest[0] ?? '').split(','), Number(rest[1] ?? 1), Number(rest[2] ?? 50))) > 0 ? 1 : 0;
 else if (verb === 'door') process.exitCode = (await door()) > 0 ? 1 : 0;
 else if (verb === 'plants') {
-  const n = await plants(program, rest[0] ?? '0/1');
+  const n = await plants(program, rest[0] ?? '0/1', Number(rest[1] ?? SAVES));
   say(`share ${rest[0] ?? 'all'} of ${String(PLANTS.length)} mistakes planted, ${String(n)} not caught`);
   process.exitCode = n > 0 ? 1 : 0;
 } else {

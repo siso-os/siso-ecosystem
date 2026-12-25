@@ -11,9 +11,9 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url)), MACHINE = `${process
 const PROGRAM = `#!/bin/sh
 case "$*" in "lint "*) ;; *) echo "asked: $*";; esac
 case "$*" in
-  "lint "*clean.yml*) echo "3 files, state 0f"; exit 0;;
-  "lint "*wrong.yml*) echo src/b.ts; exit 2;;
-  "lint "*late.yml*) echo src/a.ts; exit 2;;
+  "lint --program "*" --config clean.yml --ignore fixtures src") echo "3 files, state 0123456789abcdef0123456789abcdef"; exit 0;;
+  "lint --program "*" --config wrong.yml --ignore fixtures src") echo src/b.ts; exit 2;;
+  "lint --program "*" --config late.yml --ignore fixtures src") echo src/a.ts; exit 2;;
   *busy*|stop) echo "live-types: in use for another project" >&2; exit 75;;
   *broken*) exit 2;;
 esac
@@ -83,7 +83,7 @@ test('types lint: green comes from memory, and for anything else ast-grep says i
   put(join(root, '../project'), { 'rules/r.yml': rule, 'clean.yml': config, 'wrong.yml': config, 'late.yml': config, 'busy.yml': config,
     'src/a.ts': 'export {};\n', 'src/b.ts': wrong, 'src/c.ts': wrong, 'src/fixtures/d.ts': wrong });
   const lint = (name: string): Said => ask('lint', '--config', name, '--ignore', 'fixtures', 'src');
-  assert.deepEqual(lint('clean.yml'), { status: 0, out: 'ast-grep: nothing in 3 files, state 0f\n', err: '' });
+  assert.deepEqual(lint('clean.yml'), { status: 0, out: 'ast-grep: nothing in 3 files, state 0123456789abcdef0123456789abcdef\n', err: '' });
   const files = (s: Said): string[] => [...new Set(s.out.match(/src\/[\w/]+\.ts/g))].toSorted();
   const named = lint('wrong.yml'), late = lint('late.yml'), busy = lint('busy.yml');
   assert.deepEqual([named.status, files(named)], [1, ['src/b.ts']], 'the file that it names');
