@@ -1,0 +1,62 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "commerce",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "medusajs/medusa",
+  "defaultCurrency": "USD",
+  "products": [
+    {
+      "id": "prod-synthetic-01",
+      "sku": "SKU-SYN-100",
+      "title": "Synthetic Canvas Tote",
+      "description": "Unbleached cotton tote for offline twin verification.",
+      "unitPrice": { "amount": "2400", "currency": "USD" },
+      "stockOnHand": 12,
+      "lowStockThreshold": 5,
+      "active": true
+    },
+    {
+      "id": "prod-synthetic-02",
+      "sku": "SKU-SYN-200",
+      "title": "Synthetic Ceramic Mug",
+      "description": "Matte stoneware mug for low-stock and oversell verification.",
+      "unitPrice": { "amount": "1550", "currency": "USD" },
+      "stockOnHand": 3,
+      "lowStockThreshold": 3,
+      "active": true
+    },
+    {
+      "id": "prod-synthetic-03",
+      "sku": "SKU-SYN-300",
+      "title": "Synthetic Digital Voucher (EUR)",
+      "description": "EUR voucher for currency-mismatch verification.",
+      "unitPrice": { "amount": "5000", "currency": "EUR" },
+      "stockOnHand": 25,
+      "lowStockThreshold": 2,
+      "active": true
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord-synthetic-1001",
+      "customerRef": "customer-synthetic-01",
+      "currency": "USD",
+      "lines": [
+        {
+          "productId": "prod-synthetic-01",
+          "quantity": 1,
+          "unitPrice": { "amount": "2400", "currency": "USD" },
+          "lineTotal": { "amount": "2400", "currency": "USD" }
+        }
+      ],
+      "total": { "amount": "2400", "currency": "USD" },
+      "refundedTotal": { "amount": "0", "currency": "USD" },
+      "status": "pending",
+      "idempotencyKey": "seed-order-1001",
+      "paymentRef": null,
+      "createdAt": "2026-12-10T08:00:00Z",
+      "paidAt": null
+    }
+  ]
+}

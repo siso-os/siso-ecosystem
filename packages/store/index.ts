@@ -1,3 +1,13 @@
+export {
+  CommerceAdapterError, DEFAULT_COMMERCE_FIXTURE_PATH, createCommerceAdapter, createCommerceTwin,
+  loadCommerceTwinFixture, parseMinorMoney,
+} from './commerce-adapter.ts';
+export type {
+  CommerceCapability, CommerceConfig, CommerceErrorCode, CommerceOrder, CommerceOrderLine,
+  CommerceOrderStatus, CommerceOutboxEvent, CommercePort, CommerceProduct, CommerceRefund,
+  CommerceStockLevel, CommerceTwinFixture, CreateOrderInput, CreateOrderLineInput, MinorMoney,
+  RefundOrderInput,
+} from './commerce-adapter.ts';
 export { hireBlock, loadCatalog, resolveCatalogPath, searchBlocks, validateBlock, validateCatalog, validateRawCatalog } from './store.ts';
 export type { BlockTier, HiredModulePin, StoreBlock, StoreCatalog, StoreFinding } from './store.ts';
 export { loadStorefrontDoc, renderStorefrontHtml } from './storefront.ts';
