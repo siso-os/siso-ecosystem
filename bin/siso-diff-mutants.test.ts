@@ -14,7 +14,7 @@ import { toyGroup } from '../test-support/toy-group.ts'
 
 /** bin/siso-diff-mutants.ts as a child (the same env, cwd, timeout and buffer as harness runTs), without blocking the loop. */
 const typed = (args: readonly string[], env: NodeJS.ProcessEnv): Promise<Ran> => new Promise<Ran>((done) => {
-  const e: NodeJS.ProcessEnv = { ...process.env, ...env }
+  const e: NodeJS.ProcessEnv = { ...process.env, ...env, RUN_LOG: '/dev/null' } // behind the wall, so no test can write to a log out here
   delete e['NODE_TEST_CONTEXT']
   execFile(process.execPath, [join(ROOT, 'bin/siso-diff-mutants.ts'), ...args], { encoding: 'utf8', cwd: ROOT, env: e, timeout: 120_000, maxBuffer: 64 << 20 },
     (error, stdout, stderr) => done({ status: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stdout, stderr }))
