@@ -303,7 +303,7 @@ test('the real tsc-rs is red on a planted type error', (t) => {
   assert.match(red.stdout + red.stderr, /TS2322/);
 });
 
-test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without the parent test context', async (t) => {
+test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, and without the parent test context', async (t) => {
   assert.equal(stepEnv({ TZ: 'Asia/Ho_Chi_Minh', NODE_TEST_CONTEXT: 'child' })['TZ'], 'UTC');
   assert.equal(stepEnv({ NODE_TEST_CONTEXT: 'child' })['NODE_TEST_CONTEXT'], undefined);
   assert.equal(stepEnv({ NODE_TEST_CONTEXT: 'child' })['SISO_LIVE_OFF'], '1', 'a step of a test is not answered from memory');
@@ -311,8 +311,8 @@ test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without t
   assert.ok((stepEnv({})['NODE_COMPILE_CACHE'] ?? '').length > 0, 'sets NODE_COMPILE_CACHE by default');
   assert.equal(stepEnv({ NODE_OPTIONS: '--own' }, '--fast')['NODE_OPTIONS'], '--own --fast');
   const knip = allSteps(KIT_ROOT).find((s) => s.name === 'knip');
-  assert.ok(knip?.cmd.includes('--no-progress') && knip?.cmd.includes('--cache'), 'knip keeps --no-progress and --cache');
-  assert.equal(knip?.cmd.at(-1), '.out/knip-cache/full', 'knip cache location stays pinned');
+  const own = join(KIT_ROOT, 'node_modules/.bin/knip');
+  assert.deepEqual(knip?.cmd.slice(1), ['packages/lint/bin/siso-knip.ts', own, '--no-progress'], "never knip's own --cache");
   const repo = makeTmp(t, 'tz');
   put(repo, { 'a.ts': 'export {};\n' });
   const { results } = await runOnce(repo, [

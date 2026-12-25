@@ -107,7 +107,7 @@ export async function runTraced(cmd: readonly string[], opts: TracedCacheOptions
   const env = opts.env ?? {}
   const salt = saltOf(cmd, env)
   const ftrace = buildFtrace(opts.ftraceDir ?? join(opts.store, 'ftrace'))
-  const traceDir = mkdtempSync(join(process.env['XDG_RUNTIME_DIR'] ?? tmpdir(), 'siso-trace-'))
+  const traceDir = mkdtempSync(join(tmpdir(), 'siso-trace-'))
   try {
     const traceFile = join(traceDir, 'trace.txt')
     const r = await runInSandbox({ scratch: opts.root, cmd: [ftrace, traceFile, ...cmd], roBinds: [dirname(ftrace)], rwBinds: [traceDir], env, timeoutMs: opts.timeoutMs ?? 60_000, allowTrace: true })

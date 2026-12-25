@@ -1,3 +1,5 @@
 // The diff-mutants door: bin/siso-diff-mutants.ts and the tests reach the engine here.
 export * from './diff-mutants.ts'
 export * from './mutant-shares.ts'
+export * from './mutant-wall.ts'
+export * from './wall-tests.ts'

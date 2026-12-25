@@ -151,19 +151,22 @@ test('a part the site file leaves out is wrong, or not tried when it gives the r
 
 test('mails that are still on their way are counted, and the one that welcomes them is not', async () => {
   const late = async (extra: number): Promise<unknown> => {
-    const s = sample(''), { forgot } = s, more: string[] = [], asks = new Map<string, number>();
+    const s = sample(''), { forgot } = s, came: string[] = [], asks = new Map<string, number>();
     assert.ok(forgot !== undefined);
+    // One list, in the order they came, as a mailbox has it: the drill looks for a link among the mails after those it has seen.
+    let own = 0;
+    const mails = (): string[] => { const all = forgot.mails(); came.push(...all.slice(own)); own = all.length; return came; };
     const ask: typeof forgot.ask = (a, email) => {
       const n = (asks.get(email) ?? 0) + 1;
       asks.set(email, n);
       // The site itself sends five and stops. These come after its answers, one by one.
-      if (n > 5 && n <= 5 + extra) setTimeout(() => { more.push(`To: ${email}\nAnd another one.`); }, (n - 5) * 40);
+      if (n > 5 && n <= 5 + extra) setTimeout(() => { mails().push(`To: ${email}\nAnd another one.`); }, (n - 5) * 40);
       return forgot.ask(a, email);
     };
-    const signUp: Site['signUp'] = (a, who) => { more.push(`To: ${who.email}\nWelcome.`); return s.signUp(a, who); };
-    return wrong(await drill({ ...s, signUp, forgot: { ...forgot, ask, mails: () => [...forgot.mails(), ...more] } }))['a flood of mails'];
+    const signUp: Site['signUp'] = (a, who) => { mails().push(`To: ${who.email}\nWelcome.`); return s.signUp(a, who); };
+    return wrong(await drill({ ...s, signUp, forgot: { ...forgot, ask, mails } }));
   };
-  assert.deepEqual(await mapBounded([5, 6], 2, late), [undefined, 'they get 11 mails']);
+  assert.deepEqual(await mapBounded([5, 6], 2, late), [{}, { 'a flood of mails': 'they get 11 mails' }], 'and nothing else is wrong');
 });
 
 test('the passwords it tries first are forty different ones, and long enough that only a list or a longer minimum refuses them', async () => {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
@@ -163,6 +163,9 @@ test('fetch leaves the binary in the kit: whoever has the kit needs no network a
   assert.ok('why' in await there('one-pass-empty-too'), 'its bytes are checked there too');
   const again = await fetchOnePass(s.repo, s.ways);
   assert.deepEqual([again, readFileSync(got.bin, 'utf8')], [got, Buffer.from(s.bytes.now).toString()], 'and fetch puts it right');
+  rmSync(join(s.repo, 'node_modules'), { recursive: true }); writeFileSync(join(s.repo, 'node_modules'), ''); // nothing can be written in there
+  const kept = await fetchOnePass(s.repo, s.ways);
+  assert.ok('bin' in kept && kept.bin.startsWith(s.ways.cache ?? '?'), `packages that cannot be written to: the cache's own is used: ${JSON.stringify(kept)}`);
 });
 
 test('a pinned binary that does not start here is not used', async (t) => {
