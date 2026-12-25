@@ -29,6 +29,7 @@
  */
 import type { RawHit } from "./craft.core.ts";
 import { craftHits } from "./craft.core.ts";
+import { parseAttrs, scanTags } from "./tag-scan.core.ts";
 import { GAP_ID, readModuleSeal } from "../shared/core/shared.api.ts";
 import type { GapInput } from "../shared/index.ts";
 
@@ -120,23 +121,26 @@ export function maskComments(source: string): string {
   return out;
 }
 
-const MONEY = /\$|price|amount|payout|total|balance|cost|fee|revenue|salary|wage|£|€/i;
+const MONEY = /\$(?!\{)|price|amount|payout|total|balance|cost|fee|revenue|salary|wage|£|€/i;
 const HEX = /(^|[\s:"'`([,=])#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/;
 const FUNC_COLOR = /\b(rgba?|hsla?)\(\s*\d/;
 /** Only inside a comment opener: a string that happens to contain the phrase is not a hatch. */
 const EXCEPTION = /(?:\/\/|\/\*|<!--)\s*ui-bank-exception:?(.*)$/;
 const RAW_HTML_SINK = /\bdangerouslySetInnerHTML\b|\.(?:inner|outer)HTML\s*=|\bdocument\.write\s*\(/;
-const ANCHOR_TAG = /<a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
-const BLANK_TARGET = /\btarget\s*=\s*(?:["']_blank["']|\{["']_blank["']\})/i;
-const NOOPENER_REL = /\brel\s*=\s*(?:["'][^"']*\bnoopener\b[^"']*["']|\{["'][^"']*\bnoopener\b[^"']*["']\})/i;
 const SCAFFOLD_COPY = /\bconcept section\b|\bfinal copy comes from\b|\breplace with real\b|\bplaceholder copy\b|\[(?:company|client|brand) name\]/i;
 const BARE_ERROR_CODE = /<(?:p|span|div|strong|em)\b[^>]*>\s*(?:ERR_[A-Z0-9_]{3,}|(?:Error|HTTP)\s+[45]\d{2})\s*<\//i;
 const PARA_COPY = /<p\b[^>]*>([^<]+)<\/p>/gi;
-const INPUT_TAG = /<input\b((?:[^<>"']|"[^"]*"|'[^']*')*)\/?>/g;
-const LABEL_FOR = /\b(?:for|htmlFor)\s*=\s*(?:["']([^"']+)["']|\{["']([^"']+)["']\})/gi;
-const AUTOFILL_TYPE = /\btype\s*=\s*["']?(?:email|tel|password|url)["']?/i;
-const AUTOFILL_NAME = /\bname\s*=\s*["']?(?:email|phone|tel|fullName|firstName|lastName|postalCode|zip)["']?/i;
-const NON_TEXT_INPUT = /\btype\s*=\s*["']?(?:hidden|submit|button|reset|image)["']?/i;
+const AUTOFILL_TYPES = new Set(["email", "tel", "password", "url"]);
+const AUTOFILL_NAMES = new Set(["email", "phone", "tel", "fullname", "firstname", "lastname", "postalcode", "zip"]);
+const NON_TEXT_TYPES = new Set(["hidden", "submit", "button", "reset", "image"]);
+
+function isPropSuppliedId(source: string, idExpr: string, isDynamic: boolean): boolean {
+  if (!isDynamic || idExpr === "") return false;
+  if (/^props\.[A-Za-z_$][\w$]*$/.test(idExpr)) return true;
+  if (!/^[A-Za-z_$][\w$]*$/.test(idExpr)) return false;
+  if (new RegExp(`\\b${idExpr}\\s*=\\s*(?:React\\.)?useId\\s*\\(`).test(source)) return false;
+  return new RegExp(`\\(\\s*\\{[^}]*\\b${idExpr}\\b`).test(source);
+}
 
 function detect(file: string, lines: readonly string[], sealedOrgan: boolean): RawHit[] {
   const hits: RawHit[] = [];
@@ -164,7 +168,7 @@ function detect(file: string, lines: readonly string[], sealedOrgan: boolean): R
         message: overlay ? "hand-rolled fixed overlay modal/drawer" : "hand-rolled role=dialog" });
     }
     if ((ui || style) && !isDnaPath(file)) {
-      const outside = line.replace(/--(?:ui|dna)-[\w-]+\s*:[^;{}]+;?/g, "");
+      const outside = line.replace(/--(?:ui|dna)-[\w-]+\s*:[^;{}]+;?|(?:-webkit-)?mask-image\s*:[^;{}]+;?/gi, "");
       const hex = HEX.exec(outside);
       const isAnchor = hex !== null && /(href|to|id)\s*=\s*["'{`]*$/.test(outside.slice(0, hex.index + (hex[1]?.length ?? 0)));
       if ((hex && !isAnchor) || FUNC_COLOR.test(outside)) hits.push({ rule: "UIB-05", line: n, message: "hard-coded colour literal" });
@@ -179,14 +183,24 @@ function detect(file: string, lines: readonly string[], sealedOrgan: boolean): R
 
   const joined = lines.join("\n");
   if (ui) {
-    for (const m of joined.matchAll(ANCHOR_TAG)) {
-      const attrs = m[1] ?? "";
-      if (BLANK_TARGET.test(attrs) && !NOOPENER_REL.test(attrs)) {
-        const lineNo = joined.slice(0, m.index).split("\n").length;
-        hits.push({ rule: "UIB-30", line: lineNo, message: 'target="_blank" link missing rel="noopener"' });
+    const lineAtIdx = (idx: number): number => joined.slice(0, idx).split("\n").length;
+    const tags = scanTags(joined);
+    const labelledIds = new Set<string>();
+    for (const tag of tags) {
+      if (tag.closing) continue;
+      const lower = tag.name.toLowerCase();
+      if (lower === "a") {
+        const parsed = parseAttrs(tag.attrs);
+        const rel = parsed.values.get("rel") ?? "";
+        if ((parsed.values.get("target") ?? "").toLowerCase() === "_blank" && !/\bnoopener\b/i.test(rel)) {
+          hits.push({ rule: "UIB-30", line: lineAtIdx(tag.start), message: 'target="_blank" link missing rel="noopener"' });
+        }
+      } else if (lower === "label") {
+        const parsed = parseAttrs(tag.attrs);
+        const forVal = parsed.values.get("htmlfor") ?? parsed.values.get("for") ?? "";
+        if (forVal !== "") labelledIds.add(forVal);
       }
     }
-    const lineAtIdx = (idx: number): number => joined.slice(0, idx).split("\n").length;
     if (BARE_ERROR_CODE.test(joined)) {
       for (const m of joined.matchAll(new RegExp(BARE_ERROR_CODE.source, "gi"))) {
         hits.push({ rule: "UIB-32", line: lineAtIdx(m.index), message: "bare error code with no explanation or next step" });
@@ -202,20 +216,29 @@ function detect(file: string, lines: readonly string[], sealedOrgan: boolean): R
         }
       }
     }
-    const labelledIds = new Set([...joined.matchAll(LABEL_FOR)].map((m) => m[1] ?? m[2] ?? "").filter(Boolean));
-    for (const m of joined.matchAll(INPUT_TAG)) {
-      const attrs = m[1] ?? "";
-      if (NON_TEXT_INPUT.test(attrs) || /\{\s*\.\.\./.test(attrs)) continue;
-      const before = joined.slice(0, m.index);
-      const openLabel = before.lastIndexOf("<label");
-      const closeLabel = before.lastIndexOf("</label>");
-      const insideLabel = openLabel >= 0 && openLabel > closeLabel;
-      const id = /\bid\s*=\s*(?:["']([^"']+)["']|\{["']([^"']+)["']\})/i.exec(attrs);
-      const idVal = id?.[1] ?? id?.[2] ?? "";
-      const hasLabel = insideLabel || /\b(?:aria-label|aria-labelledby|title)\s*=/i.test(attrs) || (idVal !== "" && labelledIds.has(idVal));
-      if (!hasLabel) hits.push({ rule: "UIB-33", line: lineAtIdx(m.index), message: "form input lacks associated label or aria-label" });
-      if ((AUTOFILL_TYPE.test(attrs) || AUTOFILL_NAME.test(attrs)) && !/\bauto-?complete\s*=/i.test(attrs)) {
-        hits.push({ rule: "UIB-33", line: lineAtIdx(m.index), message: "identity/contact input missing autocomplete attribute" });
+    let labelDepth = 0;
+    for (const tag of tags) {
+      const lower = tag.name.toLowerCase();
+      if (lower === "label") {
+        if (tag.closing) labelDepth = Math.max(0, labelDepth - 1);
+        else if (!tag.selfClosing) labelDepth += 1;
+        continue;
+      }
+      if (tag.closing || tag.name !== "input") continue;
+      const parsed = parseAttrs(tag.attrs);
+      const typeVal = (parsed.values.get("type") ?? "").toLowerCase();
+      const hiddenAttr = parsed.values.get("hidden");
+      const ariaHidden = (parsed.values.get("aria-hidden") ?? "").toLowerCase();
+      const unreachable = NON_TEXT_TYPES.has(typeVal) || (hiddenAttr !== undefined && hiddenAttr !== "false") ||
+        (parsed.values.has("aria-hidden") && (ariaHidden === "" || ariaHidden === "true"));
+      if (unreachable || parsed.hasSpread) continue;
+      const idVal = parsed.values.get("id") ?? "";
+      const hasLabel = labelDepth > 0 || parsed.values.has("aria-label") || parsed.values.has("aria-labelledby") ||
+        parsed.values.has("title") || (idVal !== "" && (labelledIds.has(idVal) || isPropSuppliedId(joined, idVal, parsed.dynamic.has("id"))));
+      if (!hasLabel) hits.push({ rule: "UIB-33", line: lineAtIdx(tag.start), message: "form input lacks associated label or aria-label" });
+      const nameVal = (parsed.values.get("name") ?? "").toLowerCase();
+      if ((AUTOFILL_TYPES.has(typeVal) || AUTOFILL_NAMES.has(nameVal)) && !parsed.values.has("autocomplete") && !parsed.values.has("auto-complete")) {
+        hits.push({ rule: "UIB-33", line: lineAtIdx(tag.start), message: "identity/contact input missing autocomplete attribute" });
       }
     }
   }

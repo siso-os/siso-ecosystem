@@ -198,6 +198,8 @@ test('X2: noah@ is a real mailbox; only noreply@ and no-reply@ are allowed local
   assert.equal(oss.allowedEmail('no', 'privatecorp.com'), false)
   assert.equal(oss.allowedEmail('noreply', 'privatecorp.com'), true)
   assert.equal(oss.allowedEmail('No-Reply', 'privatecorp.com'), true)
+  assert.equal(oss.allowedEmail('447700900301', 's.whatsapp.net'), true)
+  assert.equal(oss.allowedEmail('447911123456', 's.whatsapp.net'), false)
   const r = run(folder(t, 'noah', { 'docs/team.md': `Owner: ${at('noah', 'privatecorp.com')}\n` }))
   assert.equal(r.status, 1)
   assert.deepEqual(r.report.findings.map((f) => `${f.rule} ${f.where}:${f.line} ${f.hint}`), ['email docs/team.md:1 n***@p***.com'])

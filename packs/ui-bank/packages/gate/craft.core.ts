@@ -1,5 +1,6 @@
 // Lexical checks over comment-masked source. Match whole declarations and tags across line breaks.
 import { apcaRgb, concentricRadius } from "../dna/core/dna.api.ts";
+import { extractBalanced, isTokenizedGradient, parseAttrs, scanTags } from "./tag-scan.core.ts";
 import type { RuleId } from "./ui-bank-gate.core.ts";
 
 export type RawHit = { rule: RuleId; line: number; message: string };
@@ -63,6 +64,23 @@ function hasSlopGradientStops(args: string): boolean {
   return false;
 }
 
+function linearGradientHits(source: string, sealed: boolean, add: (rule: RuleId, offset: number, message: string) => void): void {
+  for (const m of source.matchAll(/\blinear-gradient\s*\(/gi)) {
+    const start = m.index + m[0].length;
+    const close = extractBalanced(source, start);
+    const args = close >= 0 ? source.slice(start, close) : "";
+    if (!sealed) {
+      const before = source.slice(Math.max(0, m.index - 80), m.index);
+      if (!/(?:-webkit-)?mask-image\s*:[^;{}]*$/i.test(before) && !(close >= 0 && isTokenizedGradient(args))) {
+        add("UIB-13", m.index, "unsealed decorative gradient");
+      }
+    }
+    if (close >= 0 && hasSlopGradientStops(args)) {
+      add("UIB-20", m.index, "AI-slop purple/indigo-to-pink linear-gradient");
+    }
+  }
+}
+
 export function craftHits(source: string, dna: boolean, sealed: boolean, legacyLines: ReadonlySet<number>, bank = sealed): RawHit[] {
   const hits: RawHit[] = [];
   const starts = [0];
@@ -85,8 +103,10 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
   if (!dna) {
     // UIB-05 retains ownership of utility literals and legacy --siso-* stylesheets.
     const legacy = /var\(--siso-/.test(source);
-    const styles = source.replace(/--(?:ui|dna)-[\w-]+\s*:[^;{}]+[;]?|\b(?:href|to|id)\s*=\s*\{?["']#[\w-]+["']/gi,
-      (s) => s.replace(/[^\n]/g, " "));
+    const styles = source.replace(
+      /--(?:ui|dna)-[\w-]+\s*:[^;{}]+[;]?|(?:-webkit-)?mask-image\s*:[^;{}]+[;]?|\b(?:href|to|id)\s*=\s*\{?["']#[\w-]+["']/gi,
+      (s) => s.replace(/[^\n]/g, " "),
+    );
     for (const m of styles.matchAll(/(?<![\w.])#(?:[a-f\d]{8}|[a-f\d]{6}|[a-f\d]{3,4})(?![\w-])|\b(?:rgb|hsl)a?\(\s*[-+.\d]/gi)) {
       if (legacyLines.has(lineAt(m.index)) && (legacy || styles[m.index - 1] === "[")) continue;
       add("UIB-08", m.index, "raw colour outside a DNA declaration");
@@ -95,12 +115,14 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
       const value = (m[1] ?? "").split(/,\s*[\w-]+\s*:/)[0] ?? "";
       if (!/var\(--(?:ui|dna)-/.test(value) && value.split(",").length > 2) add("UIB-11", m.index, "unbound font stack");
     }
-    if (!sealed) find("UIB-13", /\bfrom-(?:indigo|purple)-|\blinear-gradient\s*\(/gi, "unsealed decorative gradient");
+    if (!sealed) find("UIB-13", /\bfrom-(?:indigo|purple)-/gi, "unsealed decorative gradient");
+    linearGradientHits(source, sealed, add);
 
     // UIB-17: raw linear or bare ease timing on UI state transitions outside DNA easing tokens.
-    for (const m of source.matchAll(/\btransition(?:-?timing-?function)?\s*:\s*([^;}\n]+)/gi)) {
+    const motionSource = withoutReducedMotion(source);
+    for (const m of motionSource.matchAll(/\btransition(?:-?timing-?function)?\s*:\s*([^;}\n]+)/gi)) {
       const value = (m[1] ?? "").split(/,\s*[\w-]+\s*:/)[0] ?? "";
-      if (/(?<![-\w])(?:linear|ease)(?![-\w])/i.test(value) && !/var\(--(?:ui|dna|ease)-/i.test(value) && !EXEMPT_MOTION.test(motionContext(source,
+      if (/(?<![-\w])(?:linear|ease)(?![-\w])/i.test(value) && !/var\(--(?:ui|dna|ease)-/i.test(value) && !EXEMPT_MOTION.test(motionContext(motionSource,
         m.index))) {
         add("UIB-17", m.index, "raw linear/ease transition timing outside DNA tokens");
       }
@@ -127,17 +149,6 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
     find("UIB-20",
       /\bto-(?:pink|purple|fuchsia|violet|rose)-\d{2,3}\b[^\x22\x27\x60\n]{0,120}?\bfrom-(?:purple|indigo|violet|fuchsia)-\d{2,3}\b/gi,
       "AI-slop purple/indigo-to-pink gradient");
-    for (const m of source.matchAll(/\blinear-gradient\s*\(/gi)) {
-      const start = m.index + m[0].length;
-      let depth = 1, i = start;
-      for (; i !== source.length && depth > 0; i++) {
-        if (source.charAt(i) === "(") depth += 1;
-        else if (source.charAt(i) === ")") depth -= 1;
-      }
-      if (depth === 0 && hasSlopGradientStops(source.slice(start, i - 1))) {
-        add("UIB-20", m.index, "AI-slop purple/indigo-to-pink linear-gradient");
-      }
-    }
 
     // UIB-24: AI-slop placeholder Latin, cliché SaaS copy, or decorative emoji spam in UI markup.
     find("UIB-24", /\blorem\s+ipsum\b|\bdolor\s+sit\s+amet\b|\bconsectetur\s+adipiscing\b/gi, "placeholder Latin copy in UI source");
@@ -176,7 +187,7 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
     "hover changes font weight");
   find("UIB-12", /\bon(?:paste|copy)\s*=\s*[^;]{0,240}?\.preventDefault\s*\(/gi, "blocked clipboard operation");
   find("UIB-12",
-    /(?:[.#[][\w-]*(?:data|record|value|amount|identifier|[-_]id\b)|[.#]id\b)[^{};]*\{[^{}]*?user-?select\s*:\s*["']?none\b/gi,
+    /(?:[.#][\w-]*(?:data|record|value|amount|identifier|[-_]id\b)|[.#]id\b)[^{};]*\{[^{}]*?user-?select\s*:\s*["']?none\b/gi,
     "blocked data selection");
   find("UIB-12", /\b(?:td|dd|code|pre)\b[^{};]*\{[^{}]*?user-?select\s*:\s*["']?none\b/gi, "blocked data selection");
 
@@ -235,49 +246,54 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
       m.index);
   }
   const tags: { name: string; radius?: number; padding?: number }[] = [];
-  for (const m of source.matchAll(/<(\/?)([A-Za-z][\w.-]*)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g)) {
-    const name = m[2] ?? "", attrs = m[3] ?? "";
-    if (m[1]) {
+  for (const tag of scanTags(source)) {
+    const name = tag.name, attrs = tag.attrs;
+    if (tag.closing) {
       const index = tags.findLastIndex((t) => t.name === name);
       if (index >= 0) tags.length = index;
       continue;
     }
+    const parsed = parseAttrs(attrs);
     if ((/^(td|dd|code|pre)$/i.test(name) || /\b(?:data-[\w-]+|id|value|amount|identifier|record|[\w-]+-id)\b/i.test(attrs)) &&
       /user-?select\s*:\s*["']?none\b|\bselect-none\b/i.test(attrs)) {
-      add("UIB-12", m.index, "blocked data selection");
+      add("UIB-12", tag.start, "blocked data selection");
     }
     // UIB-28: Missing <img> alt text or unlabelled icon-only <button> (deterministic a11y).
-    if (/^img$/i.test(name) && !/\balt\s*=|\{\s*\.\.\.|aria-hidden\s*=\s*["']?true["']?|role\s*=\s*["']?(?:presentation|none)["']?/i.test(attrs)) {
-      add("UIB-28", m.index, "image missing alt attribute");
+    const imgSemantics = (parsed.values.get("role") ?? "").toLowerCase();
+    const ariaHidden = (parsed.values.get("aria-hidden") ?? "").toLowerCase();
+    if (/^img$/i.test(name) && !parsed.values.has("alt") && !parsed.hasSpread &&
+      ariaHidden !== "true" && imgSemantics !== "presentation" && imgSemantics !== "none") {
+      add("UIB-28", tag.start, "image missing alt attribute");
     }
-    if (/^button$/i.test(name) && !attrs.endsWith("/") && !/\b(?:aria-label|aria-labelledby|title)\s*=|\{\s*\.\.\./i.test(attrs)) {
-      const closeIdx = source.indexOf("</" + name + ">", m.index + m[0].length);
-      if (closeIdx > m.index) {
-        const inner = source.slice(m.index + m[0].length, closeIdx);
+    if (/^button$/i.test(name) && !tag.selfClosing && !parsed.hasSpread &&
+      !parsed.values.has("aria-label") && !parsed.values.has("aria-labelledby") && !parsed.values.has("title")) {
+      const closeIdx = source.indexOf("</" + name + ">", tag.end);
+      if (closeIdx > tag.start) {
+        const inner = source.slice(tag.end, closeIdx);
         if (/<svg\b/i.test(inner)) {
           const textOnly = inner.replace(/<svg\b[\s\S]*?<\/svg>/gi, "").replace(/<[^>]+>/g, "").replace(/\{[^}]*\}/g, "X").trim();
-          if (textOnly === "") add("UIB-28", m.index, "icon-only <button> lacks aria-label or visible text");
+          if (textOnly === "") add("UIB-28", tag.start, "icon-only <button> lacks aria-label or visible text");
         }
       }
     }
-    if (!sealed && (/(?:Escape|Custom)Slot$/.test(name) || /\bdata-(?:escape-)?slot\b/.test(attrs))) {
-      const end = attrs.endsWith("/") ? -1 : source.indexOf("</" + name + ">", m.index + m[0].length);
-      const slot = end < 0 ? attrs : source.slice(m.index, end);
-      checkStates(slot, m.index);
+    if (!sealed && (/(?:Escape|Custom)Slot$/.test(name) || /\bdata-escape-slot\b/.test(attrs))) {
+      const end = tag.selfClosing ? -1 : source.indexOf("</" + name + ">", tag.end);
+      const slot = end < 0 ? attrs : source.slice(tag.start, end);
+      checkStates(slot, tag.start);
     }
     const cls = /\b(?:class|className)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{([^}]*)\})/.exec(attrs);
     const classValue = cls?.[1] ?? cls?.[2] ?? [...(cls?.[3] ?? "").matchAll(/["'`]([^"'`]*)["'`]/g)].map((x) => x[1]).join(" ");
     if (!dna && /(?<![\w-])ease-linear(?![\w-])/.test(classValue) && !EXEMPT_MOTION.test(attrs)) {
-      add("UIB-17", m.index, "raw ease-linear utility on UI transition");
+      add("UIB-17", tag.start, "raw ease-linear utility on UI transition");
     }
     if (/(?<![\w:-])opacity-0(?![\w-])/.test(classValue) &&
         /(?:^|\s)(?:group-|peer-)?hover(?:\/[\w-]+)?:opacity-(?:100|[1-9]\d|\[(?:0?\.[5-9]\d*|1)\])(?=\s|$)/.test(classValue) &&
         !/(?:^|\s)(?:group-|peer-)?focus(?:-visible|-within)?(?:\/[\w-]+)?:opacity-(?:100|[1-9]\d|\[(?:0?\.[5-9]\d*|1)\])(?=\s|$)/.test(classValue)) {
-      add("UIB-18", m.index, "hover-only opacity reveal lacks keyboard focus companion");
+      add("UIB-18", tag.start, "hover-only opacity reveal lacks keyboard focus companion");
     }
-    if (!bank) {
+    if (!bank && !/^(?:Money|Amount|Price|Currency)$/i.test(name)) {
       if (classValue.split(/\s+/).some((t) => FIGURE.test(t) && !/input|field|label|form|picker|select|btn|button/i.test(t)) &&
-        !NUMERIC.test(attrs)) add("UIB-16", m.index, "money or KPI figure lacks tabular-nums");
+        !NUMERIC.test(attrs)) add("UIB-16", tag.start, "money or KPI figure lacks tabular-nums");
     }
     const px = (key: string): number | undefined => {
       const value = new RegExp("\\b" + key + "\\s*:\\s*['\"]?(\\d+(?:\\.\\d+)?)(?:px)?(?=['\";,}\\s]|$)", "i").exec(attrs)?.[1];
@@ -286,9 +302,9 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
     const radius = px("border-?radius"), padding = px("padding"), parent = tags.at(-1);
     if (radius !== undefined && parent?.radius !== undefined && parent.padding !== undefined) {
       const inner = concentricRadius(parent.radius, parent.padding);
-      if (Math.abs(inner - radius) > 2) add("UIB-15", m.index, "expected nested radius " + inner + "px");
+      if (Math.abs(inner - radius) > 2) add("UIB-15", tag.start, "expected nested radius " + inner + "px");
     }
-    if (!attrs.endsWith("/") && !/^(?:img|input|br|hr|meta|link|source)$/.test(name)) {
+    if (!tag.selfClosing && !/^(?:img|input|br|hr|meta|link|source)$/.test(name)) {
       tags.push({ name, ...(radius === undefined ? {} : { radius }), ...(padding === undefined ? {} : { padding }) });
     }
   }
@@ -453,13 +469,16 @@ function darkPatternHits(source: string): Spot[] {
   };
   type Unit = { offset: number; text: string; classes: string[]; d: Map<string, string> };
   const units: Unit[] = [];
-  for (const m of calm.matchAll(/<(button|a)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/\1>/gi)) {
-    const attrs = m[2] ?? "";
+  for (const tag of scanTags(calm)) {
+    if (tag.closing || tag.selfClosing || !/^(?:button|a)$/i.test(tag.name)) continue;
+    const closeIdx = calm.toLowerCase().indexOf(`</${tag.name.toLowerCase()}>`, tag.end);
+    if (closeIdx < 0) continue;
+    const attrs = tag.attrs;
     const cls = /\b(?:class|className)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{[`"']([^`"']*)[`"']\})/.exec(attrs);
     const inline = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\{([^}]*)\}\})/.exec(attrs);
     const classes = (cls?.[1] ?? cls?.[2] ?? cls?.[3] ?? "").split(/\s+/).filter(Boolean);
-    units.push({ offset: m.index, text: (m[3] ?? "").replace(/<[^>]*>|\{[^}]*\}/g, " ").replace(/\s+/g, " ").trim(), classes, d: style(classes,
-      inline?.[1] ?? inline?.[2] ?? inline?.[3] ?? "") });
+    units.push({ offset: tag.start, text: calm.slice(tag.end, closeIdx).replace(/<[^>]*>|\{[^}]*\}/g, " ").replace(/\s+/g, " ").trim(), classes,
+      d: style(classes, inline?.[1] ?? inline?.[2] ?? inline?.[3] ?? "") });
   }
   const confirmed = units.some((u) => (CONFIRM_TEXT.test(u.text) || u.classes.some((c) => CONFIRM_CLASS.test(c))) && faint(u.d) === null);
   if (!confirmed) return [];

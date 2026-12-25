@@ -360,3 +360,105 @@ test("UIB-20 walks nested linear-gradient brackets in linear time without losing
   const unclosed = `.bad { background: linear-gradient(90deg, ${long} calc(var(--x)), indigo, pink`;
   assert.deepEqual(scanSource("views/unclosed.css", unclosed).findings.filter((f) => f.rule === "UIB-20"), []);
 });
+
+test("shared JSX tag walk keeps attributes after arrows and templates across UIB-28, UIB-30 and UIB-33", () => {
+  // UIB-33: aria-label and autoComplete after arrow callbacks, escaped quotes, and template literals containing `>`.
+  assert.deepEqual(
+    scanSource("views/a.tsx", '<input value={v} onChange={(e) => setV(e.target.value + "a\\"b")} aria-label={\'Search\'} autoComplete="off" />').findings,
+    [],
+  );
+  assert.deepEqual(
+    scanSource("views/b.tsx", '<input onChange={(e) => set(e.target.value)} aria-label={`${a > b ? "Min" : "Max"}`} />').findings,
+    [],
+  );
+  assert.ok(
+    scanSource("views/c.tsx", '<input value={v} onChange={(e) => setV(e.target.value)} placeholder="Search" />').findings.some((f) =>
+      f.rule === "UIB-33"),
+  );
+  assert.ok(
+    scanSource("views/nested.tsx", '<Modal body={<input type="text" />} />').findings.some((f) => f.rule === "UIB-33"),
+  );
+
+  // UIB-30 and UIB-28 after arrow callbacks.
+  assert.deepEqual(
+    scanSource("views/d.tsx", '<a onClick={() => track()} target="_blank" rel="noopener noreferrer">Docs</a>').findings,
+    [],
+  );
+  assert.ok(
+    scanSource("views/e.tsx", '<a onClick={() => track()} target="_blank">Docs</a>').findings.some((f) => f.rule === "UIB-30"),
+  );
+  assert.deepEqual(
+    scanSource("views/f.tsx", '<button onClick={() => close()} aria-label="Close"><svg><path d="M0 0" /></svg></button>').findings,
+    [],
+  );
+  assert.deepEqual(
+    scanSource("views/g.tsx", '<img onError={() => fallback()} alt="Logo" src="/a.png" />').findings,
+    [],
+  );
+  assert.ok(
+    scanSource("views/h.tsx", '<button onClick={() => close()}><svg><path d="M0 0" /></svg></button>').findings.some((f) => f.rule === "UIB-28"),
+  );
+});
+
+test("UIB-33 handles dynamic htmlFor, unreachable inputs, prop-supplied ids, and autocomplete=off", () => {
+  // Dynamic htmlFor expressions matching input id expressions.
+  assert.deepEqual(scanSource("views/a.tsx", '<label htmlFor={id}>Name</label><input id={id} type="text" />').findings, []);
+  assert.deepEqual(scanSource("views/b.tsx", '<label htmlFor={`${id}n`}>Name</label><input id={`${id}n`} type="text" />').findings, []);
+  assert.ok(
+    scanSource("views/c.tsx", '<label htmlFor={`${id}a`}>Name</label><input id={`${id}b`} type="text" />').findings.some((f) =>
+      f.rule === "UIB-33"),
+  );
+
+  // Unreachable inputs (hidden, aria-hidden="true", type="hidden") need no label; explicit false still checked.
+  const unreachableHtml = '<input type=hidden /><input type="file" hidden />' +
+    '<input type="email" value={v} readOnly hidden={true} /><input aria-hidden="true" tabIndex={-1} />';
+  assert.deepEqual(scanSource("views/d.tsx", unreachableHtml).findings, []);
+  assert.ok(scanSource("views/e.tsx", '<input type="text" hidden={false} />').findings.some((f) => f.rule === "UIB-33"));
+  assert.ok(scanSource("views/f.tsx", '<input type="text" aria-hidden="false" />').findings.some((f) => f.rule === "UIB-33"));
+
+  // Prop-supplied id is owned by the caller; local useId() or static id without a matching label still fires.
+  assert.deepEqual(scanSource("views/g.tsx", 'export function Field({ id }: { id?: string }) { return <input id={id} type="text" />; }').findings,
+    []);
+  assert.deepEqual(scanSource("views/h.tsx", 'export function Field(props: { id?: string }) { return <input id={props.id} type="text" />; }')
+    .findings, []);
+  assert.ok(
+    scanSource("views/i.tsx", 'export function Bad() { const id = useId(); return <input id={id} type="text" />; }').findings.some((f) =>
+      f.rule === "UIB-33"),
+  );
+  assert.ok(scanSource("views/j.tsx", '<input id="email" type="email" autoComplete="off" />').findings.some((f) => f.rule === "UIB-33"));
+
+  // autoComplete="off" satisfies UIB-33 for entering someone else's contact details.
+  assert.deepEqual(scanSource("views/k.tsx", '<input type="email" aria-label="Colleague email" autoComplete="off" />').findings, []);
+  assert.ok(scanSource("views/l.tsx", '<input type="email" aria-label="Colleague email" />').findings.some((f) => f.rule === "UIB-33"));
+});
+
+test("mask-image, tokenized gradients, data-* attribute selectors, reduced-motion and data-slot avoid false positives", () => {
+  // Alpha fade masks are neither hard-coded colours (UIB-05/08) nor decorative gradients (UIB-13).
+  const maskCss = ".row { -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--s), transparent); " +
+    "mask-image: linear-gradient(to right, transparent, #000 calc(100% - var(--e)), transparent); }";
+  assert.deepEqual(scanSource("views/row.css", maskCss).findings, []);
+
+  // Gradients built strictly from var(--...) tokens pass UIB-13; raw or mixed colours still fail.
+  const tokenGrad = ".bg { background: linear-gradient(105deg, transparent calc(50% - 0.5px), color-mix(in oklab, var(--sys-action) 10%, var(--bg))); }";
+  assert.deepEqual(scanSource("views/bg.css", tokenGrad).findings, []);
+  assert.ok(scanSource("views/raw.css", ".bg { background: linear-gradient(90deg, var(--sys-action), red); }").findings.some((f) =>
+    f.rule === "UIB-13"));
+  assert.ok(scanSource("views/hex.css", ".bg { background: linear-gradient(90deg, var(--sys-action), #ff0000); }").findings.some((f) =>
+    f.rule === "UIB-13"));
+
+  // [data-*] HTML attribute selectors do not trip UIB-12; .data-cell still does.
+  assert.deepEqual(scanSource("views/grid.css", ".grid[data-drag] { user-select: none; } .label[data-scrub] { user-select: none; }").findings, []);
+  assert.ok(scanSource("views/cell.css", ".data-cell { user-select: none; }").findings.some((f) => f.rule === "UIB-12"));
+
+  // UIB-17 ignores reduced-motion overrides and UIB-14 only targets data-escape-slot, not data-slot.
+  assert.deepEqual(
+    scanSource("views/motion.css", "@media (prefers-reduced-motion: reduce) { .step { transition: opacity 120ms linear; } }").findings,
+    [],
+  );
+  assert.deepEqual(scanSource("views/dialog.tsx", '<div data-slot="dialog-overlay" />').findings, []);
+  assert.ok(scanSource("views/escape.tsx", '<div data-escape-slot="orders">empty</div>').findings.some((f) => f.rule === "UIB-14"));
+
+  // UIB-03 ignores template `${...}` interpolation on non-money coordinates while still catching `$${x.toFixed(2)}`.
+  assert.deepEqual(scanSource("views/dial.tsx", "const p = `M 60 ${(60 - 0.01).toFixed(2)}`;").findings, []);
+  assert.ok(scanSource("views/tag.tsx", "const p = `$${x.toFixed(2)}`;").findings.some((f) => f.rule === "UIB-03"));
+});

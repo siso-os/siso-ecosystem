@@ -37,7 +37,8 @@ const FILE_EXT = /\.(?:png|jpe?g|gif|svg|webp|ico|avif|ts|tsx|js|mjs|cjs|jsx|jso
 
 export function allowedEmail(local: string, domain: string): boolean {
   const d = domain.toLowerCase(), l = local.toLowerCase()
-  return RESERVED.test(d) || l === 'noreply' || l === 'no-reply' || l === 'git' || d === 'users.noreply.github.com' || FILE_EXT.test(`.${d.split('.').at(-1) ?? ''}`)
+  return RESERVED.test(d) || l === 'noreply' || l === 'no-reply' || l === 'git' || d === 'users.noreply.github.com' ||
+    FILE_EXT.test(`.${d.split('.').at(-1) ?? ''}`) || (d === 's.whatsapp.net' && /^\d+$/.test(l) && allowedPhone(l))
 }
 const redactEmail = (local: string, domain: string): string => `${local.slice(0, 1)}***@${domain.slice(0, 1)}***.${domain.split('.').at(-1) ?? ''}`
 
