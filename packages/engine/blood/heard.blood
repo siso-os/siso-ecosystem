@@ -152,11 +152,7 @@ fn listen(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, tally: std.sync
         for h in ears { if h.dirty { let left = if h.due > now { h.due - now } else { 0 }; if left < next { next = left } } }
         batch.clear()
         over.clear()
-        // a wait in the kernel, so the threads that check files get this one's turn
-        let turn = std.rt.enter_blocking(std.rt.BlockKind.Syscall)
-        let got = try w.next_batch(mut batch, (next + 999999) / 1000000)
-        std.rt.exit_blocking(turn)
-        let n = match move got { .Ok(n) => n, .Err(e) => { fail e } }
+        let n = w.next_batch(mut batch, (next + 999999) / 1000000)?
         let lost = w.take_overflow(mut over)
         if n > 0 || lost > 0 {
             let then = std.perf.now_ns()
