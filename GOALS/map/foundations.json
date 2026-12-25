@@ -660,7 +660,7 @@
    "today": [
     {
      "says": "Look at the bytes to see what a file is. Never believe its name, or what the sender calls it.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/store/whatsapp-inbox-adapter.ts"
     },
     {

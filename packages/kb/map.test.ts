@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import { formatNear, formatNext, formatProblem, loadAsked, loadMap, nextUp, place, type Asked, type Problem, type Sure } from './map.ts';
 import { objs, readJson, str, type Json } from './parse.ts';
@@ -60,6 +60,93 @@ describe('the map of problems', () => {
       const ids = [...readFileSync(join(dir, file), 'utf8').matchAll(/^ *"id": "([^"]+)"/gm)].map(([, id]) => id);
       assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], `${file}: give the newer one the next free number, in the links to it too`);
     }
+  });
+
+  it('only marks a program file held when something outside its tests and its package index imports or runs it', () => {
+    const program = /\.(?:[cm]?[jt]s|tsx|sh|py|sql)$/;
+    const isTest = (f: string): boolean =>
+      /\.(?:test|spec)\.[cm]?[jt]s$/.test(f) || f.endsWith('_test.py') || f.includes('/fixtures/') || f.includes('/test/');
+    const skip = new Set(['node_modules', '.git', '.out', 'scratch', 'dist']);
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (skip.has(ent.name)) continue;
+        const full = join(dir, ent.name);
+        if (ent.isDirectory()) walk(full, out);
+        else out.push(relative(ROOT, full).replaceAll('\\', '/'));
+      }
+      return out;
+    };
+    const isCode = (f: string): boolean => /\.(?:[cm]?[jt]s|tsx|sh|py)$/.test(f) || /^\.github\/workflows\/.*\.ya?ml$/.test(f);
+    const callers = walk(ROOT).filter((f) => !isTest(f) && isCode(f));
+    const texts = new Map(callers.map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
+    const norm = (fromFile: string, spec: string): string => relative(ROOT, resolve(ROOT, dirname(fromFile), spec)).replaceAll('\\', '/');
+    const barrelsOf = (target: string): Array<{ file: string; names: string[] }> => {
+      const out: Array<{ file: string; names: string[] }> = [];
+      for (let dir = dirname(target); dir && dir !== '.'; dir = dirname(dir)) {
+        const file = `${dir}/index.ts`;
+        const text = texts.get(file);
+        if (text === undefined) { if (dirname(dir) === dir) break; continue; }
+        const names: string[] = [];
+        for (const m of text.matchAll(/export\s+(?:type\s+)?\{([^}]+)\}\s+from\s+['"](\.[^'"]+)['"]/g)) {
+          if (m[0].startsWith('export type') || norm(file, m[2] ?? '') !== target) continue;
+          for (const part of (m[1] ?? '').split(',')) {
+            const clean = part.trim();
+            if (!clean || clean.startsWith('type ')) continue;
+            const [orig = '', alias] = clean.split(/\s+as\s+/);
+            names.push((alias ?? orig).trim());
+          }
+        }
+        for (const m of text.matchAll(/export\s+\*\s+from\s+['"](\.[^'"]+)['"]/g)) {
+          if (norm(file, m[1] ?? '') === target) names.push('*');
+        }
+        if (names.length > 0) out.push({ file, names });
+        if (dirname(dir) === dir) break;
+      }
+      return out;
+    };
+    const hasCaller = (target: string): boolean => {
+      const barrels = barrelsOf(target);
+      const exclude = new Set([target, `${dirname(target)}/index.ts`, ...barrels.map((b) => b.file)]);
+      const base = target.split('/').pop() ?? '';
+      const dirTail = dirname(target).split('/').pop() ?? '';
+      for (const [f, text] of texts) {
+        if (exclude.has(f)) continue;
+        if (text.includes(target)) return true;
+        for (const m of text.matchAll(/(?:from|import|require)\s*\(?\s*['"](\.[^'"]+)['"]/g)) {
+          if (norm(f, m[1] ?? '') === target) return true;
+        }
+        for (const m of text.matchAll(/new\s+URL\s*\(\s*['"](\.[^'"]+)['"]\s*,\s*import\.meta\.url/g)) {
+          if (norm(f, m[1] ?? '') === target) return true;
+        }
+        if (/\.(?:sh|py)$/.test(target) && base && text.includes(base)
+          && (text.includes(`${dirTail}/${base}`) || dirname(f) === dirname(target))) return true;
+      }
+      for (const b of barrels) {
+        const names = new Set(b.names);
+        for (const [f, text] of texts) {
+          if (exclude.has(f)) continue;
+          for (const m of text.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+['"](\.[^'"]+)['"]/g)) {
+            if (m[0].startsWith('import type') || norm(f, m[2] ?? '') !== b.file) continue;
+            for (const part of (m[1] ?? '').split(',')) {
+              const clean = part.trim();
+              if (!clean || clean.startsWith('type ')) continue;
+              const orig = (clean.split(/\s+as\s+/)[0] ?? '').trim();
+              if (names.has('*') || names.has(orig)) return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+    const uncalled: string[] = [];
+    for (const p of MAP) {
+      for (const { sure, from } of p.today) {
+        const target = from.split('#')[0] ?? '';
+        if (sure !== 'held' || from.startsWith('https://') || !program.test(target) || /\.test\.[cm]?[jt]s$/.test(target)) continue;
+        if (!hasCaller(target)) uncalled.push(`${p.id}: ${target}`);
+      }
+    }
+    assert.deepEqual(uncalled, [], 'held program files must be imported or run outside their tests and package index.ts');
   });
 
   it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {

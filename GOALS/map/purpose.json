@@ -328,7 +328,7 @@
    "today": [
     {
      "says": "Give every message its own key, so that a second try cannot reach the person twice. When nobody knows whether it went out, stop and say so.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/store/whatsapp-inbox-adapter.ts"
     },
     {

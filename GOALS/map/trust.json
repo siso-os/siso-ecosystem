@@ -179,7 +179,7 @@
     },
     {
      "says": "A yes belongs to one exact request. When the amount changes, everybody says yes again.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/approvals/approvals.ts"
     },
     {

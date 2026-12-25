@@ -68,7 +68,7 @@
 "packages/kb/cold.test.ts": ["corpus/**"],
 "packages/kb/feeds.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**","packages/contract/**","packages/kb/*"],
 "packages/kb/lessons.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**","packages/contract/**","packages/kb/*"],
-"packages/kb/map.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**","packages/contract/**","packages/kb/*","packages/knowledge/**"],
+"packages/kb/map.test.ts": ["**"],
 "packages/kb/open.test.ts": ["GOALS/map/**","GOD-QUESTIONS/registry/**","corpus/**","docs/adr/**","packages/contract/**","packages/kb/*","packages/knowledge/**"],
 "packages/kit/auto-update.test.ts": [".agents/hooks/**"],
 "packages/kit/crater.test.ts": [".agents/hooks/**","packages/contract/**","packages/edg/*","packages/gates/**","packages/kit/*","packages/lint/ast-grep/rules/**","packages/packs/*","packages/scan/**","packages/store/**","packages/think/*","packages/ui-recipes/*"],
