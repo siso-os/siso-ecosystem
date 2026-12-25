@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>World</title>
+</head><body>
+<div class="topbar"><header>
+  <div class="brand-wrap"><span class="logo" aria-hidden="true"></span><span class="brand" id="brand">World</span></div>
+  <nav class="top-nav" id="nav" aria-label="Views"></nav>
+  <div class="top-utils">
+    <button class="icon-btn" id="cmdBtn" type="button">Search <span class="kbd">⌘K</span></button>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle theme">☀ Light</button>
+    <small id="stamp"></small>
+  </div>
+</header></div>
+<main>
+  
+  <div id="view-walkthrough">
+    <section class="exec-banner">
+      <div>
+        <div class="eyebrow" id="eyebrow"></div>
+        <h1 id="headline"></h1>
+        <p id="lead"></p>
+        <div class="flex" id="actions"></div>
+      </div>
+      <div class="kpi-grid" id="kpis"></div>
+    </section>
+    <nav class="step-rail hidden" id="stepRail" aria-label="Walkthrough steps"></nav>
+    <div class="wt-list" id="wtList"></div>
+  </div>
+  
+  <div id="view-work" class="hidden">
+    <div class="deliv-bar">
+      <div class="deliv-row1">
+        <input id="q" type="search" placeholder="Search #01–#63, deliverable, integration, software replaced, spec...">
+        <select id="area" aria-label="Department or area"></select>
+        <div class="seg" role="group" aria-label="Layout mode">
+          <button id="modeSpec" type="button" aria-pressed="true">Spec List</button>
+          <button id="modeTable" type="button" aria-pressed="false">Compact Table</button>
+        </div>
+        <button class="icon-btn" id="reset" type="button">Reset</button>
+      </div>
+      <div class="deliv-row2" id="tierPills"></div>
+    </div>
+    <p id="notice" class="muted" style="margin-bottom:10px"></p>
+    <div class="bar" style="margin-bottom:10px">
+      <strong id="workTitle">Deliverables Spec Register</strong>
+      <div class="flex">
+        <span class="muted" id="total"></span>
+        <button class="btn btn-soft btn-sm hidden" id="copyMdBtn" type="button">Copy Markdown</button>
+      </div>
+    </div>
+    <div id="masterDetailWrap" class="master-detail">
+      <div class="master-pane" id="masterList"></div>
+      <aside class="inspector" id="inspector" aria-label="Deliverable details"></aside>
+    </div>
+    <div id="tableWrap" class="table-wrap hidden"></div>
+    <div id="blockersWrap" class="table-wrap hidden"></div>
+    <p id="empty" class="muted" style="padding:24px 0" hidden>No matching deliverables. Try clearing filters or searching another term.</p>
+  </div>
+  
+  <div id="view-proofs" class="hidden">
+    <div class="bar">
+      <div><div class="eyebrow">Verified Machine Receipts &amp; Empire Scale</div><h2 id="proofTitle">Proof Ledger</h2><p class="muted" id="proofSub"></p></div>
+      <div class="flex" id="proofCats"></div>
+    </div>
+    <div class="proof-kpis" id="proofKpis"></div>
+    <div class="thesis-grid" id="proofThesis"></div>
+    <div class="bar"><strong id="proofRecHead">Machine-Verified Proof Receipts</strong><span class="muted" id="proofRecCount"></span></div>
+    <div class="receipts-grid" id="proofReceipts"></div>
+  </div>
+  
+  <div id="view-twins" class="hidden">
+    <div class="bar">
+      <div><div class="eyebrow">Interactive Verification</div><h2>End-to-End Show Flow &amp; Live Safety Walls</h2></div>
+      <span class="muted">Zero-backend proof twins · all 6 show steps visible at once</span>
+    </div>
+    <div id="replayBox" class="twins-card hidden"></div>
+    <div id="chaosBox" class="twins-card hidden"></div>
+  </div>
+  
+  <div id="view-map" class="hidden">
+    <div class="bar">
+      <div><div class="eyebrow">Global Coverage</div><h2 id="mapTitle">Global Platform Map</h2><p class="muted" id="mapSub"></p></div>
+      <div class="flex">
+        <div class="seg hidden" id="mapScopeSeg" role="group" aria-label="Country scope">
+          <button id="mapScopeHq" type="button" aria-pressed="true">Headquartered in</button>
+          <button id="mapScopeAvail" type="button" aria-pressed="false">Available in</button>
+        </div>
+        <div class="seg hidden" id="mapFocusSeg" role="group" aria-label="Platform type filter">
+          <button id="mapFocusBtn" type="button" aria-pressed="true">Focused</button>
+          <button id="mapAllBtn" type="button" aria-pressed="false">All Entries</button>
+        </div>
+        <button class="btn btn-soft btn-sm" id="mapResetBtn" type="button">Reset filters</button>
+      </div>
+    </div>
+    <div class="pack-kpis hidden" id="mapKpis"></div>
+    <div class="map-card" id="mapCard"></div>
+    <div id="mapTimelineWrap"></div>
+    <div class="facet-bar" id="mapFacets">
+      <input id="mapQ" type="search" placeholder="Search platforms by name, parent, country code (US, GB, CY), verdict, or domain...">
+      <select id="mapSort" aria-label="Sort platforms" class="hidden"></select>
+      <div class="flex" id="mapFacetSelects"></div>
+    </div>
+    <div class="bar" style="margin-top:10px"><strong id="mapTableTitle">Mapped platforms</strong><span class="muted" id="mapTableCount"></span></div>
+    <div id="mapRichWrap" class="rich-split hidden">
+      <div>
+        <div class="table-wrap" id="mapTableWrap"></div>
+        <div style="margin-top:12px"><button class="btn btn-soft" id="mapMore" type="button" hidden>Show 50 more</button></div>
+      </div>
+      <aside class="dossier" id="mapDossier" aria-label="Platform intelligence dossier"></aside>
+    </div>
+    <div class="lib-grid" id="mapGrid"></div>
+  </div>
+  
+  <div id="view-library" class="hidden">
+    <div class="deliv-bar">
+      <div class="deliv-row1">
+        <input id="libQ" type="search" placeholder="Search platforms, companies, AI use cases, legal rules, presets, shows...">
+        <select id="libSelect" aria-label="Collection"></select>
+      </div>
+      <div class="deliv-row2" id="libTabs"></div>
+      <div class="facet-bar hidden" id="libFacets"></div>
+    </div>
+    <div class="bar">
+      <div><strong id="libTitle">Research &amp; Data Packs</strong><p id="libDesc" class="muted"></p></div>
+      <span class="muted" id="libCount"></span>
+    </div>
+    <div class="pack-kpis hidden" id="libKpis"></div>
+    <p id="libNotice" class="muted"></p>
+    <div id="libRichWrap" class="rich-split hidden">
+      <div>
+        <div class="table-wrap" id="libTableWrap"></div>
+        <div style="margin-top:12px"><button class="btn btn-soft" id="libMoreRich" type="button" hidden>Show 50 more</button></div>
+      </div>
+      <aside class="dossier" id="libDossier" aria-label="Row details"></aside>
+    </div>
+    <div class="lib-grid" id="libGrid"></div>
+    <div style="margin-top:16px"><button class="btn btn-soft" id="libMore" type="button" hidden>Show more rows</button></div>
+  </div>
+  <footer><small id="source"></small><small class="muted">Zero-dependency Knowledge OS · Every claim traced to source bytes</small></footer>
+</main>
+<dialog id="tourDlg" aria-labelledby="tourTitle">
+  <div class="dlg-head"><div class="flex" id="tourTag"></div><button class="close" id="tourClose" type="button" aria-label="Close">×</button></div>
+  <div class="dlg-body" id="tourBody"></div>
+  <div class="dlg-foot"><div class="flex" id="tourControls"></div><small class="muted">← / → step · Space pause · Esc close</small></div>
+</dialog>
+<dialog id="lightbox" aria-label="Full-screen visual">
+  <div class="dlg-head"><strong id="lbTitle">Preview</strong><button class="close" id="lbClose" type="button" aria-label="Close">×</button></div>
+  <div class="dlg-body"><img id="lbImg" alt=""><p class="muted" id="lbCap" style="text-align:center"></p></div>
+</dialog>
+</body></html>

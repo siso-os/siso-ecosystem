@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "bedrock.storefront",
+      "title": "SISO Software Store search, theme toggle, and category filters",
+      "screen": "storefront",
+      "controls": [
+        {
+          "scope": "",
+          "role": "searchbox",
+          "name": "Search blocks",
+          "field": "q"
+        },
+        {
+          "scope": "",
+          "role": "button",
+          "name": "Toggle Light / Dark"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "all"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "analytics"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "approvals"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "audit"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "auth"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "automation"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "bi"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "billing"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "booking"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "commerce"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "crm"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "deploy"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "esign"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "events"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "forms"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "invoicing"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "ledger"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "marketing"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "platform"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "rbac"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "streaming"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "support"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "timesheets"
+        },
+        {
+          "scope": "main > section",
+          "role": "button",
+          "name": "ui"
+        }
+      ]
+    },
+    {
+      "id": "knowledge.reader",
+      "title": "SISO Knowledge Reader search, layout mode, filters, and dialogs",
+      "screen": "knowledge-reader",
+      "controls": [
+        {
+          "scope": "",
+          "role": "button",
+          "name": "Search ⌘K"
+        },
+        {
+          "scope": "",
+          "role": "button",
+          "name": "Toggle theme"
+        },
+        {
+          "scope": "main",
+          "role": "searchbox",
+          "name": "Search #01–#63, deliverable, integration, software replaced, spec...",
+          "field": "q"
+        },
+        {
+          "scope": "main",
+          "role": "combobox",
+          "name": "Department or area",
+          "field": "area"
+        },
+        {
+          "scope": "main",
+          "role": "group",
+          "name": "Layout mode"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Spec List"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Compact Table"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Reset"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Copy Markdown"
+        },
+        {
+          "scope": "main",
+          "role": "group",
+          "name": "Country scope"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Headquartered in"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Available in"
+        },
+        {
+          "scope": "main",
+          "role": "group",
+          "name": "Platform type filter"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Focused"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "All Entries"
+        },
+        {
+          "scope": "main",
+          "role": "button",
+          "name": "Reset filters"
+        },
+        {
+          "scope": "main",
+          "role": "searchbox",
+          "name": "Search platforms by name, parent, country code (US, GB, CY), verdict, or domain...",
+          "field": "mapQ"
+        },
+        {
+          "scope": "main",
+          "role": "combobox",
+          "name": "Sort platforms",
+          "field": "mapSort"
+        },
+        {
+          "scope": "main",
+          "role": "searchbox",
+          "name": "Search platforms, companies, AI use cases, legal rules, presets, shows...",
+          "field": "libQ"
+        },
+        {
+          "scope": "main",
+          "role": "combobox",
+          "name": "Collection",
+          "field": "libSelect"
+        },
+        {
+          "scope": "dialog",
+          "role": "button",
+          "name": "Close"
+        },
+        {
+          "scope": "dialog \"Full-screen visual\"",
+          "role": "button",
+          "name": "Close"
+        }
+      ]
+    }
+  ]
+}
