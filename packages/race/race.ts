@@ -12,7 +12,7 @@ import { field, mapBounded, parseJson } from '../contract/contract.api.ts';
 import { fastCloneSync, writeMutatedFile } from '../truth/index.ts';
 import { endGroup, groupLives, run, sawAll, work } from './count.ts';
 import { leftBehind, look } from './left.ts';
-import { decide, differs, gain, leftDiffers, linesOf, maskOf, median, NO_MASK, plant, repeats } from './race.core.ts';
+import { decide, differs, ENOUGH, gain, leftDiffers, linesOf, maskOf, median, NO_MASK, plant, repeats } from './race.core.ts';
 import type { Ran } from './count.ts';
 import type { Answer, Edit, Judge, Left, Mask, Planted, Result, Verdict, Wrong } from './race.core.ts';
 
@@ -85,8 +85,10 @@ interface Entrant {
 }
 interface Said { readonly answers: readonly Answer[]; readonly runs: readonly Ran[]; readonly left: Left }
 interface Timed {
-  readonly name: string; readonly begin: readonly Ran[]; readonly full: readonly Ran[]; readonly rounds: readonly number[]; readonly readyMs: number | null;
+  readonly name: string; readonly begin: readonly Ran[]; readonly full: readonly Ran[]; readonly readyMs: number | null;
 }
+/** One turn of one entrant, in ms: by the clock, of processor time, and of that what it takes to start with nothing to do. */
+interface Turn { readonly wall: number; readonly cpu: number; readonly idle: number }
 
 /** Every case put to one entrant. A race of functions asks them all in one run; a race of programs runs it once a case, and
  *  looks at the files it left when all have run. */
@@ -117,9 +119,9 @@ export async function race(spec: Race, set: Settings): Promise<Report> {
 }
 
 async function hold(spec: Race, set: Settings, folder: string, here: string, stops: Map<string, () => Promise<void>>): Promise<Report> {
-  const say = set.say ?? (() => undefined), lines = isFunction(spec.today), rng = new SeededRng(set.seed), rounds = set.rounds ?? 3;
+  const say = set.say ?? (() => undefined), lines = isFunction(spec.today), rng = new SeededRng(set.seed);
   // Without a round nobody is held against the clock, and one who is slower could win.
-  if (!Number.isInteger(rounds) || rounds < 1) throw new Error('race: rounds is a whole number, 1 or more');
+  if (set.rounds !== undefined && (!Number.isInteger(set.rounds) || set.rounds < 1)) throw new Error('race: rounds is a whole number, 1 or more');
   const clone = (name: string): string => {
     const dir = join(here, name);
     mkdirSync(dir); (set.copy ?? fastCloneSync)(resolve(folder, spec.tree ?? '.'), dir);
@@ -201,18 +203,20 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
   await mapBounded(plan, plan.every((m) => m.file === target?.file) ? SIDE : 1, judged);
   say(`${seen} of ${plan.length} planted mistakes noticed, ${excused} excused`);
 
-  // Work: one counted run each, nothing else of ours running. The clock: today and the rival take turns, and turns at going first.
+  // Work: one counted run each, nothing else of ours running. Time: today and the rival take turns, and turns at going first. Where work
+  // is not counted it is processor time, and then it comes from the turns too: on 25 Dec 2026 one run each on a busy machine named the very
+  // same program winner, 53 ms against 65.
   const bulk = lines ? Array.from({ length: Math.ceil(20_000 / cases.length) }, () => cases).flat() : cases.slice(0, 40);
-  const clock = async (e: Entrant): Promise<number> => (await ask(e, bulk, pristine)).runs.reduce((n, r) => n + r.cost.wallMs, 0);
+  const turn = async (e: Entrant): Promise<Turn> => {
+    const idle = lines ? (await ask(e, [], pristine)).runs : [], full = (await ask(e, bulk, pristine)).runs;
+    const sum = (runs: readonly Ran[], of: 'wallMs' | 'cpuMs'): number => runs.reduce((n, r) => n + r.cost[of], 0);
+    return { wall: sum(full, 'wallMs'), cpu: sum(full, 'cpuMs'), idle: sum(idle, 'cpuMs') };
+  };
   const measure = async (e: Entrant): Promise<Timed> => {
     // A server that fell back after the edits gets its warm-up again, and that is what an edit costs it.
     const t0 = performance.now(); await e.serve?.(); const readyMs = e.serve ? performance.now() - t0 : null;
-    const begin = lines ? (await ask(e, [], pristine)).runs : [], full = (await ask(e, bulk, pristine)).runs, turns: number[] = [];
-    if (e !== today) for (let i = 0; i < rounds; i++) {
-      const [a, b] = i % 2 ? [e, today] : [today, e], [x, y] = [await clock(a), await clock(b)];
-      turns.push(i % 2 ? y / x : x / y);
-    }
-    return { name: e.name, begin, full, rounds: turns, readyMs };
+    const begin = lines ? (await ask(e, [], pristine)).runs : [], full = (await ask(e, bulk, pristine)).runs;
+    return { name: e.name, begin, full, readyMs };
   };
   const judge: Judge = {
     planted: plan.length, seen, missed, excused, cases: cases.length, hidden: hidden.length, seed: set.seed, laws: Object.keys(spec.laws ?? {}).length,
@@ -221,12 +225,29 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
   for (const r of rivals) timed.push(await measure(r));
   // One contender whose work the counter cannot see, and everybody is judged on processor time.
   const counted = timed.every((t) => [...t.begin, ...t.full].every((r) => sawAll(r.cost)));
+  const pairs = new Map<string, readonly (readonly [Turn, Turn])[]>();
+  for (const r of rivals) {
+    const list: (readonly [Turn, Turn])[] = [], lost = (wrong.get(r.name) ?? []).length > 0;
+    // One that was wrong cannot win: a single round says about how fast it is.
+    const rounds = set.rounds ?? (lost ? 1 : counted && !r.serve ? 3 : ENOUGH);
+    for (let i = 0; i < rounds; i++) {
+      const [x, y] = i % 2 ? [await turn(r), await turn(today)] : [await turn(today), await turn(r)];
+      list.push(i % 2 ? [y, x] : [x, y]);
+    }
+    pairs.set(r.name, list);
+  }
   const [mine, ...theirs] = timed.map((t): Result => {
-    const sum = (runs: Said['runs']): number => runs.reduce((n, r) => n + work(r.cost, counted), 0), idle = sum(t.begin);
+    const sum = (runs: Said['runs']): number => runs.reduce((n, r) => n + work(r.cost, counted), 0), own = pairs.get(t.name);
+    const turns = own?.map(([, r]) => r) ?? [...pairs.values()].flatMap((l) => l.map(([now]) => now)), byTurns = !counted && turns.length > 0;
+    const idleOf = (l: readonly Turn[]): number => median(l.map((x) => x.idle)), idle = byTurns ? idleOf(turns) : sum(t.begin);
+    // The start is taken off with its middle: one slow start would else be a round's whole gain. The stopwatch cannot tell less than 1 ms.
+    const before = idleOf(own?.map(([now]) => now) ?? []), net = (cpu: number, off: number): number => Math.max(1, cpu - off);
     const bad = wrong.get(t.name) ?? [], n = asked.get(t.name) ?? cases.length, peaks = t.full.map((r) => r.cost.peakMb).filter((mb) => mb !== null);
     return {
-      name: t.name, right: Math.max(0, n - bad.length), asked: n, wrong: bad.slice(0, 20), clock: t.rounds,
-      each: Math.max(0, sum(t.full) - idle) / bulk.length, start: idle, readyMs: t.readyMs, peakMb: peaks.length ? Math.max(...peaks) : null,
+      name: t.name, right: Math.max(0, n - bad.length), asked: n, wrong: bad.slice(0, 20), clock: own?.map(([now, r]) => now.wall / r.wall) ?? [],
+      spent: counted ? null : own?.map(([now, r]) => net(now.cpu, before) / net(r.cpu, idle)) ?? [],
+      each: Math.max(0, (byTurns ? median(turns.map((x) => x.cpu)) : sum(t.full)) - idle) / bulk.length,
+      start: idle, readyMs: t.readyMs, peakMb: peaks.length ? Math.max(...peaks) : null,
     };
   });
   if (!mine) throw new Error('race: nobody was timed');
