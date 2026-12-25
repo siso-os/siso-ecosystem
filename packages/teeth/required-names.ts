@@ -97,3 +97,33 @@ export function checkMachines(files: ReadonlyMap<string, string>, owner: string)
       'add `max-parallel: 2` to its strategy.'), rule: 'workflow/takes-the-machines' }];
   }));
 }
+
+const WRITES_CACHE = /^(['"]?)actions\/cache(?!\/restore@)/i;
+/** Only a landing, for the owner's push trigger is main's alone, and nothing after it that could let another event in. */
+const ON_LANDING = /^github\.event_name == 'push'(?: && [^|]*)?$/;
+const MAIN_ONLY = /^ {2}push:\n {4}branches: \[main\]$/m;
+/** What a job may hand on that no other job runs: notes in the checkout, and Node's compiled code. */
+const NOTES = /^(?:\.out|\/tmp)\/(?!.*\.\.)[\w./-]+$/;
+
+/** The paths a cache step names, or none when they are written in a way this cannot read. */
+function cachePaths(body: readonly string[]): string[] {
+  const lines = body.filter(said), at = lines.findIndex((l) => /^\s*path:/.test(l)), column = indentOf(lines[at] ?? '');
+  const value = (lines[at] ?? '').trim().slice('path:'.length).trim();
+  if (value !== '|') return value === '' ? [] : [value];
+  const rest = lines.slice(at + 1), end = rest.findIndex((l) => indentOf(l) <= column);
+  return (end < 0 ? rest : rest.slice(0, end)).map((l) => l.trim());
+}
+
+/** The packages and the tools a job finds in a cache are programs it runs, so only a landing may write them: a job that runs a change's own
+ *  tests could leave another program there. And only what main saved can be read by the next run, whichever it is. */
+export function checkCacheWriters(files: ReadonlyMap<string, string>, owner: string): Finding[] {
+  return [...files].flatMap(([file, text]) => workflowJobs(text).flatMap((job) => job.steps.flatMap((step) => {
+    const field = (key: string) => step.fields.find((f) => f.key === key);
+    if (!WRITES_CACHE.test(field('uses')?.head ?? '')) return [];
+    if (file === owner && MAIN_ONLY.test(text) && ON_LANDING.test(field('if')?.head ?? '')) return [];
+    const paths = cachePaths(field('with')?.body ?? []);
+    if (paths.length > 0 && paths.every((p) => NOTES.test(p))) return [];
+    return [{ ...finding(file, step.line, `job ${job.name} writes a cache that other jobs run programs from.`,
+      `use actions/cache/restore: only \`plan\` in ${owner} saves programs, with \`if: github.event_name == 'push'\`.`), rule: 'workflow/cache-writer' }];
+  })));
+}

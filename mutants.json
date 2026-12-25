@@ -2983,6 +2983,16 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-CACHE-ANY-EVENT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/required-names.ts",
+      "search": "(?: && [^|]*)?$/",
+      "replace": "(?: .*)?$/",
+      "test": "node --test test/required-names.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-MACHINES-ANY",
       "invariant": "teeth.locks",
       "file": "packages/teeth/required-names.ts",
