@@ -588,6 +588,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (name === 'tests') return "${{ github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true') }}";
     if (name === 'queue-mutants') return "github.event_name == 'merge_group'";
     if (name === 'judge-seeds') return "github.event_name == 'schedule'";
+    if (name === 'weekly-red') return "always() && github.event_name == 'schedule'";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
