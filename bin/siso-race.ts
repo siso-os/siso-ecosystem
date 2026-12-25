@@ -36,8 +36,10 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const spec = field(await import(pathToFileURL(file).href), 'race');
   if (!isRace(spec)) { process.stderr.write(`siso race: ${file} exports no \`race\` with a name, today and rivals\n`); return 2; }
-  const seed = values.seed === undefined ? randomInt(2 ** 31) : Number(values.seed), rounds = Number(values.rounds ?? 3);
-  const report = await race(spec, { folder: resolve(folder), seed, rounds, say: (line) => { process.stderr.write(`${line}\n`); } });
+  const seed = values.seed === undefined ? randomInt(2 ** 31) : Number(values.seed);
+  const rounds = values.rounds === undefined ? {} : { rounds: Number(values.rounds) };
+  const say = (line: string): void => { process.stderr.write(`${line}\n`); };
+  const report = await race(spec, { folder: resolve(folder), seed, ...rounds, say });
   process.stdout.write(`${values.json ? JSON.stringify(report, null, 2) : render(report)}\n`);
   return report.verdict.winner ? 0 : 1;
 }
