@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Catches: a promise that the prover named and prove-core.sh did not read, so that a refused mistake was said to be not refused; a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and one that has to be there for a proof.
+// Catches: a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and one that has to be there for a proof.
+// Also a promise that the prover named and prove-core.sh did not read, so that a refused mistake was said to be not refused.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, readFileSync } from 'node:fs'
