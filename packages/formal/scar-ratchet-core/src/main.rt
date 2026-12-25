@@ -1,0 +1,121 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// What a change does to the scars: mistakes that were made once and must not come back.
+/// `before` and `after`: how many old findings are held without the change and with it. `skipped`: how many required checks did not run.
+/// `waived`: how many scars have a guard that no longer catches the mistake planted for it; `budget`: how many may be so, up to the day `until`.
+#[derive(Clone, Copy)]
+pub struct Change {
+    pub before: u64,
+    pub after: u64,
+    pub skipped: u64,
+    pub waived: u64,
+    pub budget: u64,
+    pub today: u64,
+    pub until: u64,
+}
+
+/// 0 rejected, 1 it lands, 2 it lands on a waiver.
+#[total]
+pub fn verdict(c: Change) -> u64
+    ensures held_never_grows { c.before < c.after → result ≡ 0 }
+    ensures nothing_required_is_skipped { 0 < c.skipped → result ≡ 0 }
+    ensures no_waiver_over_the_budget { c.budget < c.waived → result ≡ 0 }
+    ensures no_waiver_after_its_day { 0 < c.waived → c.until < c.today → result ≡ 0 }
+    ensures a_waiver_is_named { 0 < c.waived → result ≢ 1 }
+    ensures nothing_else_is_named_so { c.waived ≡ 0 → result ≢ 2 }
+    ensures a_word { result ≤ 2 }
+    ensures what_is_sound_lands { c.after ≤ c.before → c.skipped ≡ 0 → c.waived ≡ 0 → result ≡ 1 }
+    ensures a_waiver_in_time_lands { c.after ≤ c.before → c.skipped ≡ 0 → 0 < c.waived → c.waived ≤ c.budget → c.today ≤ c.until → result ≡ 2 }
+{
+    if c.after > c.before || c.skipped > 0 {
+        0
+    } else if c.waived == 0 {
+        1
+    } else if c.waived <= c.budget && c.today <= c.until {
+        2
+    } else {
+        0
+    }
+}
+
+/// How many findings are held after a change: with it when it lands, else as before.
+#[total]
+pub fn held(c: Change) -> u64
+    ensures never_more { result ≤ c.before }
+    ensures one_of_both { (result ≡ c.before) ⊎ (result ≡ c.after) }
+{
+    if verdict(c) == 0 { c.before } else { c.after }
+}
+
+/// How many are held after a whole line of changes, each measured from what the one before it left. Whatever the changes are, never more than
+/// at the start.
+#[total]
+pub fn ratchet(start: u64, changes: &[Change]) -> u64
+    ensures only_downwards { result ≤ start }
+{
+    let mut left: u64 = start;
+    let mut i: usize = 0;
+    while i < changes.len() {
+        let c = changes[i];
+        left = held(Change { before: left, ..c });
+        i += 1;
+    }
+    left
+}
+
+/// The number in the seven bytes at `at`, the low one first.
+fn seven(q: &[u8], at: usize) -> u64 {
+    let low = q[at] as u64 + 256 * q[at + 1] as u64 + 65536 * q[at + 2] as u64 + 16777216 * q[at + 3] as u64;
+    low + 4294967296 * (q[at + 4] as u64 + 256 * q[at + 5] as u64 + 65536 * q[at + 6] as u64)
+}
+
+/// One line of changes, in numbers of seven bytes: how many findings are held at its start, then for each change the six of `Change` after
+/// `before`. The answer: one byte for each change, its verdict, and then in seven bytes how many are held at the end.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    if q.len() < 7 {
+        return out;
+    }
+    let start = seven(q, 0);
+    let mut changes: Vec<Change> = Vec::new();
+    let mut left = start;
+    let mut at: usize = 7;
+    while at + 42 <= q.len() {
+        let c = Change {
+            before: 0,
+            after: seven(q, at),
+            skipped: seven(q, at + 7),
+            waived: seven(q, at + 14),
+            budget: seven(q, at + 21),
+            today: seven(q, at + 28),
+            until: seven(q, at + 35),
+        };
+        let seen = Change { before: left, ..c };
+        out.push(verdict(seen) as u8);
+        left = held(seen);
+        changes.push(c);
+        at += 42;
+    }
+    let mut end = ratchet(start, &changes);
+    let mut k: usize = 0;
+    while k < 7 {
+        out.push((end % 256) as u8);
+        end = end / 256;
+        k += 1;
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}

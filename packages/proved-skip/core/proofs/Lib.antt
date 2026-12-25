@@ -46,7 +46,7 @@ holds-loop-left-preserved known =
   let row = one_row known.loop-left.left known.loop-left.at known.args.kept.now more in
   let state : known.index.result.now ≡ take 32 (drop (known.loop-left.at + 32) known.args.kept.now) = known.index.ensures.value ∙ window known.args.kept.now known.loop-left.at in
   let good : some_nonzero (take 32 (drop (known.loop-left.at + 32) known.args.kept.now)) ≡ true
-      = ap some_nonzero (sym state) ∙ sym known.known.ensures.value ∙ known.if-not-known.is in
+      = ap some_nonzero (sym state) ∙ sym known.known.ensures.a_byte_is_not_zero ∙ known.if-not-known.is in
   let where_ : known.at.result ≡ known.loop-left.at + 64 = known.at.is in
   let count : known.left-2.result ≡ known.loop-left.left - 1 = known.left-2.is in
   ( omega (inv.0, more, where_, count)
@@ -60,7 +60,7 @@ holds-returns-then-not-known-clause-useful known plain =
   let row = one_row known.loop-left.left known.loop-left.at known.args.kept.now more in
   let state : known.index.result.now ≡ take 32 (drop (known.loop-left.at + 32) known.args.kept.now) = known.index.ensures.value ∙ window known.args.kept.now known.loop-left.at in
   let bad : some_nonzero (take 32 (drop (known.loop-left.at + 32) known.args.kept.now)) ≡ false
-      = ap some_nonzero (sym state) ∙ sym known.known.ensures.value ∙ known.if-not-known.is in
+      = ap some_nonzero (sym state) ∙ sym known.known.ensures.a_byte_is_not_zero ∙ known.if-not-known.is in
   let size : known.len-n.result ≡ length known.args.kept.now = known.len-n.ensures.value in
   let count : plain.1 + 1 ≡ (known.len-n.result - 1) / 64 = omega (size, plain.2) in
   let whole : all_known ((known.len-n.result - 1) / 64) (drop 1 known.args.kept.now) ≡ true
