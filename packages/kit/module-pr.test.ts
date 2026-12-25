@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { addGraftModule } from './adopt.ts';
 import { upgradeModulesByPr } from './module-pr.ts';
+import { fastInitGitRepo } from '../testloop/fast-git-template.api.ts';
 
 const git = (cwd: string, ...args: string[]): string => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
 
@@ -18,9 +19,7 @@ const writeLock = (dir: string, bedrockRef: string): void => {
 function repo(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'siso-autoupdate-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', '');
-  git(dir, 'config', 'user.name', 'kit');
+  fastInitGitRepo(dir, { config: { 'user.email': '', 'user.name': 'kit' } });
   writeFileSync(join(dir, 'kit-file.txt'), 'v1\n');
   writeLock(dir, 'a'.repeat(40));
   git(dir, 'add', '-A');
@@ -33,11 +32,8 @@ function kitRepo(t: TestContext): { dir: string; head: () => string; push: () =>
   const root = mkdtempSync(join(tmpdir(), 'siso-edge-kit-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = join(root, 'remote.git'), dir = join(root, 'kit');
-  spawnSync('git', ['init', '-q', '--bare', remote]);
-  mkdirSync(dir);
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', '');
-  git(dir, 'config', 'user.name', 'kit');
+  fastInitGitRepo(remote, { bare: true });
+  fastInitGitRepo(dir, { config: { 'user.email': '', 'user.name': 'kit' } });
   git(dir, 'remote', 'add', 'origin', remote);
   writeFileSync(join(dir, 'k.txt'), 'kit\n');
   git(dir, 'add', '-A');
@@ -66,7 +62,7 @@ function clientOfModules(t: TestContext) {
     writeFileSync(mine, code);
     git(client, 'add', '-A'); git(client, 'commit', '-qm', 'client'); git(client, 'push', '-q', 'origin', 'main');
   };
-  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  fastInitGitRepo(bare, { bare: true });
   git(client, 'remote', 'add', 'origin', bare);
   save(readFileSync(mine, 'utf8'));
   const gh = join(bare, 'gh'), asked = join(bare, 'asked');

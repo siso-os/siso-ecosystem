@@ -4,6 +4,7 @@ Says whether a command that passed before would pass again, because everything i
 command always runs. Off unless you call it. Linux with gcc.
 
     node packages/proved-skip/bin/siso-proved-skip.ts <store> [--world=<second>-<seed>] -- <command...>
+    node packages/proved-skip/bin/siso-proved-worlds.ts <store> -- <command...>   # in a cage, in all four worlds
 
 - `recorder.c` writes down every file, folder, program, port and host fact that the command and all it starts look at. `ready.ts`, loaded
   into every node, adds what no system call shows.
@@ -20,8 +21,12 @@ command always runs. Off unless you call it. Linux with gcc.
   process numbers, `/tmp`, `/run`, `/dev/shm`, home and loopback, a fixed environment, and a layer over the tree that takes its writes and is thrown
   away. `--cage` refuses to run where that is not so. There the process number, elapsed time in node, free disk space and memory are fixed too. What
   node says a thing used (`cpuUsage`, `memoryUsage`) or when a process started is still never kept.
-- A pass in a cage is only worth keeping when the same command is green in four: two dates, seeds and first process numbers, one where ten seconds
-  of elapsed time go by at each look, and one where ten seconds of the date do. The last two find a verdict that rests on how long something took.
+- A pass in a fixed world says skip only once the same command was green in four worlds, each in a cage: two dates, seeds and first process numbers,
+  one where ten seconds of elapsed time go by at each look, and one where ten seconds of the date do. The last two find a verdict that rests on how
+  long something took, by the clock of any program: "done in under 50 ms" is red there, so it is never kept. `siso-proved-worlds` runs the four and
+  writes the admission beside the pass: 0 is admitted, 1 is not, 2 is no cage here. It holds for that very pass and those inputs, what only the
+  other worlds read among them. One wrong skip takes it back. Without `--world` nothing is admitted and nothing needs to be: a run that read a
+  clock is not kept.
 - A cage does not make process numbers the same each time: threads take them too. `numbers` in `said.jsonl` has the ones a run asked for: compare them.
 - `core/` is the decision in Rattle, with a proof: if it says skip, the kept run ended with 0 and the same check would end with 0 now. The
   proof takes for granted that the recorder names every input or says it lost one, that the command does the same on the same inputs, and
@@ -29,7 +34,9 @@ command always runs. Off unless you call it. Linux with gcc.
   where it does not run (anything but Linux on x64) every command runs. `proved-skip-core.yml` proves it again when it changes and compares
   the bytes. `holds.core.ts` is the same decision in plain code, asked beside it: where the two differ the command is red.
 - Taken not to matter: the process number in the names git gives its temporary files, and the random end of a temporary folder's name.
-- Not seen: a timeout on a slow machine, elapsed time in a program other than node, the order of threads, and what stands behind /proc of the run itself.
+- What a command takes over from whoever starts it (umask, user, groups, limits) is part of the name its pass is kept under.
+- Not seen: a timeout on a slow machine, processor time that a program other than node asks for with `getrusage` or `times`, a clock read without
+  the kernel (`rdtsc`), the order of threads, and what stands behind /proc of the run itself.
 - What a skipped command would have written is not written. That is not looked at here.
 
 `said.jsonl` in the store has a line for each run. `"wrong":true` is a run that would have been skipped and went red: one is enough to not use this.
