@@ -1154,8 +1154,8 @@
       "id": "M-MEMORY-ORDINARY-KILL",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",
-      "search": "outOfMemory({ code, tail, ...red }) ? 'bloated' : null",
-      "replace": "outOfMemory({ code, tail, ...red }) ? null : null",
+      "search": "code !== 0 && noMemory ? 'bloated' : null",
+      "replace": "code !== 0 && noMemory ? null : null",
       "test": "node --test packages/teeth/mutant-ceiling.test.ts",
       "tier": "unit",
       "author": "live-engine-3"

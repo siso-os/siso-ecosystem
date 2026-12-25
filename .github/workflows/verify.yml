@@ -1179,3 +1179,63 @@ jobs:
           PLANNED_RULE: ${{ needs.plan.outputs.rule }}
           GROUP_REF: ${{ github.event.merge_group.base_ref }}
         run: node bin/siso-flywheel-fresh.ts releases-ahead --shas "$RELEASES_AHEAD" --rule "$PLANNED_RULE" --group-ref "$GROUP_REF"
+  # Nobody looks at a run nobody started: a red weekly run opens one issue, the next red writes into it and a green one closes it. This job
+  # holds a token that writes issues, so it checks nothing out and runs no code of ours; what the logs say reaches GitHub in a file.
+  weekly-red:
+    needs: [heavy, proofs, formal, cores, tag, judge-seeds, plan, tests]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: { group: weekly-red }
+    permissions:
+      actions: read # the jobs of this run and what they printed
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          TITLE: The weekly run is red
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          repo=repos/$GITHUB_REPOSITORY link=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          look() { gh api "$repo/$1" "${@:3}" > "$2" || { sleep 5; gh api "$repo/$1" "${@:3}" > "$2"; }; } # an error page is written there too, so it starts afresh
+          # Only an issue this job opened: anybody can open one of the same name.
+          look 'issues?state=open&creator=github-actions%5Bbot%5D&per_page=100' open.json
+          issue=$(jq -r '[.[] | select(.title == env.TITLE and .pull_request == null) | .number] | min // empty' open.json)
+          # `cores` is skipped when no core changed; any other job that did not end green counts as red, a skipped one too.
+          red=$(jq -rn 'env.NEEDS | fromjson | to_entries | map(select(.value.result != "success" and [.key, .value.result] != ["cores", "skipped"]))
+            | map("\(.key) (\(.value.result))") | join(", ")')
+          if [ -z "$red$issue" ]; then
+            echo 'green, and no issue is open'
+          elif [ -z "$red" ]; then
+            jq -n --arg link "$link" '{body: "The weekly run is green again: \($link)"}' > text.json
+            gh api "$repo/issues/$issue/comments" --input text.json --silent
+            gh api -X PATCH "$repo/issues/$issue" -f state=closed --silent
+            echo "green: closed issue $issue"
+          else
+            printf '%s\n\nNot green: %s\n' "$link" "$red" > text.md
+            if ! look "actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" jobs.json; then
+              echo '{"jobs":[]}' > jobs.json
+              printf '\nGitHub did not say which.\n' >> text.md
+            fi
+            jq -r '.jobs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.conclusion) \(.html_url) \(.name)"' jobs.json > red.txt
+            while read -r id end url name; do
+              printf '\n### %s: %s\n%s\n\n' "$name" "$end" "$url" >> text.md
+              if ! look "actions/jobs/$id/logs" log.txt --allow-escape-sequences < /dev/null; then echo 'its log could not be read' > log.txt; fi
+              # What stood before the red step ended: all of it from a line that starts with RED, else the last 60 lines. Behind four
+              # spaces it is a block that no line of a log can end.
+              jq -Rrs 'rtrimstr("\n") | split("\n") | map(sub("^\uFEFF?[0-9T:.-]+Z "; "")) | .[:(map(startswith("##[error]Process completed")) | index(true)) // length]
+                | (map(startswith("RED ")) | index(true)) as $from | if $from then .[$from:$from + 200] else .[-60:] end
+                | .[] | "    " + (gsub("\u001b\\[[0-9;]*m|\r"; "") | .[:300])' log.txt >> text.md
+            done < red.txt
+            jq -n --rawfile text text.md '{body: $text[:60000]}' > text.json
+            if [ -n "$issue" ]; then
+              gh api "$repo/issues/$issue/comments" --input text.json --silent
+              echo "red: written into issue $issue"
+            else
+              jq '.title = env.TITLE' text.json > issue.json
+              gh api "$repo/issues" --input issue.json --silent
+              echo 'red: opened an issue'
+            fi
+          fi

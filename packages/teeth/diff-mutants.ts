@@ -248,6 +248,8 @@ export function errorBlock(tap: string): string {
   return lines.slice(at, end < 0 ? undefined : end).slice(0, 15).map((l) => l.slice(0, 300)).join('\n')
 }
 
+/** A red test may still write why it is red, for this long, before the run is ended: that memory ran out is said in the lines after `not ok`. */
+const LAST_WORDS_MS = 100
 const FAST_KILL_RE = /AssertionError|ERR_ASSERTION|^\s*not ok \d+ - /m
 
 /** Run argv as its own process group; the whole group is SIGKILLed on timeout, fail-fast kill, or leader exit, and
@@ -257,7 +259,7 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
   durations?: Map<string, number>, ceiling: Ceiling | null = null): Promise<RunResult> {
   return new Promise((done) => {
     const started = performance.now(), [cmd = '', ...args] = argv
-    let tail = '', failure = '', from = '', timedOut = false, killedEarly = false, settled = false, partial = ''
+    let tail = '', failure = '', from = '', timedOut = false, killedEarly = false, settled = false, noMemory = false, partial = ''
     let block: { ms: number; loc: string } | null = null
     const scan = (b: Buffer): void => {
       if (durations === undefined) return
@@ -290,7 +292,7 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
       const { most, over: ended } = crowd?.stop() ?? { most: { processes: 0, tasks: 0, bytes: 0 }, over: null }
       killGroup()
       const red = failure ? { failure, why: errorBlock(from) } : {}
-      const over = ended ?? (outOfMemory({ code, tail, ...red }) ? 'bloated' : null)
+      const over = ended ?? (code !== 0 && noMemory ? 'bloated' : null)
       done({
         code: over !== null ? null : killedEarly ? 1 : code, most, over, timedOut: timedOut && over === null, ms: Math.round(performance.now() - started),
         tail, ...red,
@@ -300,8 +302,11 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
       const text = `${tail}${b.toString('utf8')}`
       const red = failure ? null : /^\s*not ok \d+ - (.+)$/m.exec(text)
       if (red !== null) { failure = red[1] ?? ''; from = text.slice(red.index) } else if (failure && from.length < 20_000) from += b.toString('utf8')
+      noMemory ||= outOfMemory(text) // in all of it: the trace after the sentence can be longer than what is kept
       tail = text.slice(-4000)
-      if (stopOnFail && !killedEarly && (failure || FAST_KILL_RE.test(tail))) { killedEarly = true; killGroup() }
+      if (!stopOnFail || killedEarly || !(failure || FAST_KILL_RE.test(tail))) return
+      killedEarly = true
+      setTimeout(() => { if (!settled) killGroup() }, LAST_WORDS_MS)
     }
     child.stdout.on('data', (b: Buffer) => { scan(b); keep(b) }); child.stderr.on('data', keep)
     const timer = setTimeout(() => { timedOut = true; killGroup() }, timeoutMs)

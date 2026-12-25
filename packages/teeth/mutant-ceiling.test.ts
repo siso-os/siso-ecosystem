@@ -82,8 +82,7 @@ test('over the ceiling is no verdict when the clean code goes over too, or is re
   const memory = ['RangeError: Failed to allocate memory', 'RangeError: Array buffer allocation failed',
      'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory',
     'spawn ENOMEM', 'OSError: Cannot allocate memory', 'MemoryError', 'AssertionError: out of stock']
-  assert.deepEqual(memory.map((tail) => outOfMemory({ code: 1, tail })), [true, true, true, true, true, true, false])
-  assert.deepEqual([outOfMemory({ code: 0, tail: 'MemoryError' }), outOfMemory({ code: 1, tail: '', why: 'spawn ENOMEM' })], [false, true])
+  assert.deepEqual(memory.map(outOfMemory), [true, true, true, true, true, true, false])
 })
 
 test('the end of a run: all of it is stopped until a look finds nobody new, and only then killed; what is no part of it is left alone', async () => {
@@ -106,9 +105,15 @@ test('memory without end: ended by the clock as `bloated`, and what V8 or the ke
   assert.deepEqual([over.over, over.code, existsSync(end)], ['bloated', null, false])
   const free = await run(null)
   assert.deepEqual([free.over, free.code, existsSync(end)], [null, 0, true]); assert.ok((free.most?.bytes ?? 0) > 6e8, `${free.most?.bytes}`)
+  // The sentence comes after the first red line, and a trace longer than what is kept comes after the sentence.
+  const said = (code: number): Promise<RunResult> => runGroup(['sh', '-c', `echo 'not ok 1 - x'; sleep 0.02; echo '  error: heap out of memory'
+    i=0; while [ $i -lt 200 ]; do i=$((i+1)); echo '    at a line of the trace, and another one of them'; done; exit ${code}`], dir, process.env, 60_000, true)
+  assert.deepEqual([(await said(1)).over, (await said(0)).over], ['bloated', null])
+  const slow = await runGroup(['sh', '-c', "echo 'not ok 1 - x'; exec sleep 30"], dir, process.env, 60_000, true)
+  assert.deepEqual([slow.code, slow.over], [1, null]); assert.ok(slow.ms < 10_000, `${slow.ms}`)
   const argv = behind('bubblewrap', ['node'], dir, {}, dir, [dir], [], 9).argv.join(' ')
-  assert.match(argv, / -- prlimit --data=4000000000 --nproc=9 node$/)
-  assert.match(behind('bubblewrap', ['node'], dir, {}, dir, [dir], []).argv.join(' '), / -- prlimit --data=4000000000 node$/, 'the unchanged code too')
+  assert.match(argv, / -- prlimit --data=10000000000 --nproc=9 node$/)
+  assert.match(behind('bubblewrap', ['node'], dir, {}, dir, [dir], []).argv.join(' '), / -- prlimit --data=10000000000 node$/, 'the unchanged code too')
 })
 
 test('what belongs to a run: its children, their groups, one that left the group and lost its parent, never a later process with that number', async () => {
