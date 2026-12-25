@@ -23,6 +23,8 @@ const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOTS = 'packages,app
 const FILES = ['packages/a/f0.ts', 'packages/a/f0.js', 'packages/a/f1.ts', 'packages/a/F2.tsx', 'packages/a/sub/index.ts', 'packages/a/sub.ts',
   'packages/a/left/l0.ts', 'packages/b/index.ts', 'packages/b/b1.api.ts', 'apps/c0.mjs', 'apps/c1.ts', 'apps/off/o.ts', 'apps/s.min.js',
   'tools/t0.ts', 'tools/t1.js'];
+/** In two parts: whole, it would stand in this file as a comment that may hide a ring, and each new import in this repo would have all files judged. */
+const OFF = ['oxlint', 'disable-next-line'].join('-');
 const say = (line: string): void => { process.stdout.write(`${line}\n`); };
 /** `odd`: how often an import leads back in the list; a comment that turns rules off comes a quarter as often. */
 interface Dice { readonly rnd: () => number; readonly pick: <T>(all: readonly T[]) => T; odd: number }
@@ -54,7 +56,7 @@ function spec({ rnd, pick }: Dice, from: string, to: string): string {
 /** One statement and what it lets the file use. */
 function statement(d: Dice, from: string, i: number): string {
   const s = spec(d, from, target(d, from)), a = `a${String(i)}`;
-  const off = d.rnd() < d.odd / 4 ? `// oxlint-disable-next-line ${d.pick(['import/no-cycle', 'no-debugger', ''])}\n` : '';
+  const off = d.rnd() < d.odd / 4 ? `// ${OFF} ${d.pick(['import/no-cycle', 'no-debugger', ''])}\n` : '';
   return off + d.pick([
     `import { v as ${a} } from '${s}';\nuse(${a});`, `import { v as ${a} } from "${s}";\nuse(${a});`,
     `import ${a} from '${s}';\nuse(${a}, ${a}.v);`,
@@ -355,7 +357,7 @@ const CASES: Readonly<Record<string, Case>> = {
     { [C]: takes('{ v as x }', './a.ts') + NO_DEFAULT }, { [C]: NO_DEFAULT }] },
   'a ring that its own file does not tell of': { steps: [
     { [A]: NO_DEFAULT, [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT },
-    { [A]: `// oxlint-disable-next-line import/no-cycle\n${takes('{ v as x }', './b.ts')}${NO_DEFAULT}` }, { [A]: NO_DEFAULT }] },
+    { [A]: `// ${OFF} import/no-cycle\n${takes('{ v as x }', './b.ts')}${NO_DEFAULT}` }, { [A]: NO_DEFAULT }] },
   'a ring through a script that no project has': { steps: [
     { [A]: takes('{ v as x }', '../../tools/t.mjs') + NO_DEFAULT, [T]: NO_DEFAULT },
     { [T]: takes('{ v as x }', '../packages/a/a.ts') + NO_DEFAULT }, { [T]: NO_DEFAULT }] },
