@@ -239,9 +239,9 @@ export class Comparison {
 
   private choice(node: Ast, step: Unit, region: number): void {
     const [test, made, other] = [kid(node, 'test'), kid(step.node, 'test'), kid(node, 'alternate')];
-    if (step.then === null || test === null || made === null) return refuse('the output drops an if');
+    if (step.taken === null || test === null || made === null) return refuse('the output drops an if');
     this.in(step, () => this.same(test, made));
-    this.block(blockOf(kid(node, 'consequent')), step.then);
+    this.block(blockOf(kid(node, 'consequent')), step.taken);
     if (step.otherwise !== null) this.block(blockOf(other), step.otherwise);
     else if (blockOf(other).length > 0) refuse('the output drops an else');
     this.region = region;
@@ -330,7 +330,7 @@ export class Comparison {
   /** `const { a = 1 } = props`: the output reads `a`, then `if (a === undefined) a = 1`. */
   private spare(name: string, value: Ast, step: Unit): void {
     const test = kid(step.node, 'test');
-    const [set, ...rest] = step.then?.steps ?? [];
+    const [set, ...rest] = step.taken?.steps ?? [];
     const inner = set === undefined ? null : kid(set.node, 'expression');
     const right = inner === null ? null : kid(inner, 'right');
     if (test === null || set === undefined || inner === null || right === null || rest.length > 0 || step.otherwise !== null) return refuse('a default the proof cannot unfold');

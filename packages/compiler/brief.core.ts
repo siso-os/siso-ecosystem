@@ -83,7 +83,7 @@ class Brief {
   /** `=> ( <li /> )` as `=> <li />`: brc loses the closing bracket when it copies such a function. */
   private unwrapBody(arrow: Ast): void {
     const body = kid(arrow, 'body');
-    if (body === null || !/^JSX/.test(bare(body).type)) return;
+    if (body === null || !bare(body).type.startsWith('JSX')) return;
     const inner = bare(body);
     const open = this.source.lastIndexOf('=>', startOf(inner) - 1) + 2;
     if (!this.source.slice(open, startOf(inner)).trimStart().startsWith('(')) return;

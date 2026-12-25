@@ -78,9 +78,9 @@ export class World {
   shown(name: string): unknown {
     const before = this.stubs.get(name);
     if (before !== undefined) return before;
-    const { useRef } = this.react;
+    const keep = this.react['useRef'];
     const drawn = (props: Readonly<Record<string, unknown>>): unknown => {
-      const mine: unknown = isFn(useRef) ? useRef(null) : null;
+      const mine: unknown = isFn(keep) ? keep(null) : null;
       if (isObject(mine) && mine['current'] === null) {
         const entry = { name, props };
         this.pressed.push(entry);
@@ -113,7 +113,7 @@ export class World {
       if (target !== null) await this.step(`click ${selector}`, () => target.click());
     }
     // Copied first: pressing may draw more.
-    for (const { name, props } of [...this.pressed]) {
+    for (const { name, props } of this.pressed.slice()) {
       for (const [key, handler] of Object.entries(props)) {
         if (!/^on[A-Z]/.test(key) || !isFn(handler)) continue;
         await this.step(`${name}.${key}`, () => {

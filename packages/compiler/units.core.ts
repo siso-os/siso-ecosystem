@@ -12,7 +12,7 @@ export interface Unit {
   readonly facts: Facts;
   /** `const [...t0] = b`: a list, whatever `b` was. */
   readonly list: boolean;
-  readonly then: Block | null; readonly otherwise: Block | null;
+  readonly taken: Block | null; readonly otherwise: Block | null;
 }
 export interface Block { readonly region: number; readonly steps: readonly Unit[]; readonly named: ReadonlyMap<string, Unit> }
 export interface Compiled { readonly block: Block; readonly all: readonly Unit[]; readonly slots: number }
@@ -27,7 +27,7 @@ class Flattener {
   private regions = 0;
 
   private unit(part: Pick<Unit, 'name' | 'init' | 'node' | 'guard' | 'region'>, reads: Ast, list = false): Unit {
-    const made: Unit = { ...part, index: this.all.length, facts: factsOf(reads), list, then: null, otherwise: null };
+    const made: Unit = { ...part, index: this.all.length, facts: factsOf(reads), list, taken: null, otherwise: null };
     this.all.push(made);
     return made;
   }
@@ -87,7 +87,7 @@ class Flattener {
       if (test === null) return;
       const at = this.unit({ name: '', init: null, node, guard, region }, test);
       const other = kid(node, 'alternate');
-      const whole: Unit = { ...at, then: this.block(blockOf(kid(node, 'consequent')), guard), otherwise: other === null ? null : this.block(blockOf(other), guard) };
+      const whole: Unit = { ...at, taken: this.block(blockOf(kid(node, 'consequent')), guard), otherwise: other === null ? null : this.block(blockOf(other), guard) };
       this.all[at.index] = whole;
       steps.push(whole);
     };

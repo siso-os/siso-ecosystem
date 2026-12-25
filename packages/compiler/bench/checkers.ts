@@ -1,23 +1,13 @@
 // The type checkers being compared: the native programs themselves, without the Node launcher each package puts before its own.
 import { spawn } from 'node:child_process';
-import * as fs from 'node:fs';
-import * as module from 'node:module';
-import * as path from 'node:path';
-import * as url from 'node:url';
 import type { Said } from '../cases.core.ts';
-
-const need = module.createRequire(import.meta.url);
+import { programOf, type Checker } from '../fast-typecheck.ts';
 
 async function program(name: string): Promise<string> {
-  const lib = path.join(path.dirname(need.resolve(`${name}/package.json`)), 'lib/getExePath.js');
-  const loaded: unknown = await import(url.pathToFileURL(lib).href);
-  const find: unknown = typeof loaded === 'object' && loaded !== null && 'default' in loaded ? loaded.default : null;
-  const found: unknown = typeof find === 'function' ? find({ fs, module, path, url }) : null;
-  if (typeof found !== 'string') throw new Error(`${name} has no program for this machine`);
+  const found = await programOf(name, import.meta.url);
+  if (found === null) throw new Error(`${name} has no program for this machine`);
   return found;
 }
-
-export interface Checker { readonly name: string; readonly exe: string; readonly args: readonly string[] }
 
 export const REFEREE = 'tsgo 7.1.2';
 export async function checkers(): Promise<{ readonly referee: Checker; readonly others: readonly Checker[]; readonly next: Checker }> {

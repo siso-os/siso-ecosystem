@@ -9,9 +9,10 @@ import { basename, dirname, join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ask, checkers, REFEREE, type Checker } from '../bench/checkers.ts';
+import { ask, checkers, REFEREE } from '../bench/checkers.ts';
 import { filesIn, read } from '../bench/contenders.ts';
 import { agree, argumentsFor, caseOf, codesIn, refusedOptions, type Agreement, type Said } from '../cases.core.ts';
+import type { Checker } from '../fast-typecheck.ts';
 import { plant } from '../planted.core.ts';
 import { quantile } from '../quantile.core.ts';
 

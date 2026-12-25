@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Does a compiled component still do what its author wrote? Draws the source and every compiler's output side by side and compares their stories.
 //   node packages/compiler/bin/react-differential.ts --wasm brc.wasm [--native brc] [--react <facebook/react>] [--real <dir> ...] [--out report.json]
+//   ... --record   also keeps what brc said to our own cases, which is what brc-guard.test.ts replays: the test needs no wasm
 // Exits 1 if one answer that came from brc through the guard told another story.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ import { Hung, World, type Entry, type Import, type Story } from '../bench/world
 const { values: args } = parseArgs({
   options: {
     wasm: { type: 'string' }, native: { type: 'string' }, react: { type: 'string' }, real: { type: 'string', multiple: true }, out: { type: 'string' },
-    show: { type: 'string', default: '6' },
+    show: { type: 'string', default: '6' }, record: { type: 'boolean', default: false },
   },
 });
 if (args.wasm === undefined) throw new Error('--wasm <brc.wasm> is needed');
@@ -27,7 +28,15 @@ if (args.wasm === undefined) throw new Error('--wasm <brc.wasm> is needed');
 const parse = parser();
 const brc = loadBrc(readFileSync(args.wasm));
 const [react, port] = [babel(), oxc()];
-const tools = { brc, parse, fallbacks: [port, react] };
+const heard = new Map<string, string>();
+const tools = {
+  parse, fallbacks: [port, react],
+  brc: (source: string): string => {
+    const said = brc(source);
+    if (args.record) heard.set(source, said);
+    return said;
+  },
+};
 let world = new World();
 process.on('unhandledRejection', () => undefined);
 
@@ -172,8 +181,8 @@ function valueFor(name: string, version: 1 | 2): unknown {
   if (name === 'ref') return undefined;
   return `${name}${version}`;
 }
-const pressedOne = (...args: readonly unknown[]): string => `pressed one ${args.length}`;
-const pressedTwo = (...args: readonly unknown[]): string => `pressed two ${args.length}`;
+const pressedOne = (...given: readonly unknown[]): string => `pressed one ${given.length}`;
+const pressedTwo = (...given: readonly unknown[]): string => `pressed two ${given.length}`;
 
 /** Draws with every prop at its first value, then changes them one at a time: a guard that forgets to watch one is caught by the drawing that changes it. */
 function rendersFor(fn: Ast): readonly (readonly unknown[])[] {
@@ -274,6 +283,7 @@ const nothing: Import = (name) => {
 const mine = fileURLToPath(new URL('../fixtures/react/', import.meta.url));
 const own = filesIn(mine, /\.tsx$/);
 wrong += await section('our cases', own.map((file) => ({ file, source: read(file), others: () => nothing, plan: fromEntrypoint })), lanesFor(mine, own), true);
+if (args.record) writeFileSync(join(mine, 'brc-answers.json'), `${JSON.stringify([...heard], null, 1)}\n`);
 
 if (args.react !== undefined) {
   const root = join(args.react, 'compiler/packages');
