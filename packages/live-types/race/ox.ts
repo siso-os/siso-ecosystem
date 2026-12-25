@@ -346,7 +346,7 @@ async function plants(work: string, tool: string, share: string, edits: number):
   const [mine = 0, of = 1] = share.split('/').map(Number), crate = join(work, 'race/lint'), source = join(work, 'crate/src/lint_ox.rs');
   mkdirSync(dirname(source), { recursive: true });
   cpSync(join(HERE, 'lint'), crate, { recursive: true });
-  cpSync(join(HERE, '../crate/src/lint.rs'), join(work, 'crate/src/lint.rs'));
+  cpSync(join(HERE, '../crate/src'), dirname(source), { recursive: true });
   const was = readFileSync(join(HERE, '../crate/src/lint_ox.rs'), 'utf8');
   const texts = [['nothing planted'], ...PLANTS].map(([name = '', from = '', to = '']) => {
     const n = was.split(from).length - 1;

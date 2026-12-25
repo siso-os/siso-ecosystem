@@ -634,7 +634,8 @@ async function plants(work: string, share: string, saves: number): Promise<numbe
   const crate = join(work, 'race/lint'),
     source = join(work, 'crate/src/lint.rs'),
     was = readFileSync(join(HERE, '../crate/src/lint.rs'), 'utf8');
-  mkdirSync(dirname(source), { recursive: true });
+  // All of it: the race's program is built of more than one file.
+  cpSync(join(HERE, '../crate/src'), dirname(source), { recursive: true });
   cpSync(join(HERE, 'lint'), crate, { recursive: true });
   let lived = 0;
   const texts = [[FINE_AS_IT_IS], [COARSE_ONLY, ...COARSE], ...PLANTS].map(([name = '', ...swaps]) => {
