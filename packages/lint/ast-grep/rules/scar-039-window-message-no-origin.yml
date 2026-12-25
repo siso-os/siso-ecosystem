@@ -1,0 +1,59 @@
+id: scar-039-window-message-no-origin
+language: typescript
+severity: error
+message: "This window 'message' handler reads event.data without checking who sent it: any page that can reach the window can post to it."
+note: "SCAR-039. Fix: return early unless event.origin is an expected origin (or event.source is the expected frame) before reading event.data."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  all:
+    - any:
+        - pattern: window.addEventListener('message', $HANDLER)
+        - pattern: window.addEventListener("message", $HANDLER)
+        - pattern: window.addEventListener('message', $HANDLER, $OPTIONS)
+        - pattern: window.addEventListener("message", $HANDLER, $OPTIONS)
+        - pattern: window.onmessage = $HANDLER
+constraints:
+  HANDLER:
+    all:
+      - any:
+          - kind: arrow_function
+          - kind: function_expression
+      - regex: "\\.data\\b|^(?:async\\s*)?(?:function\\s*\\w*\\s*)?\\(\\s*\\{[^}]*\\bdata\\b"
+      # .origin and .source are the two proofs of a sender.
+      - not:
+          regex: "\\b(?:origin|source)\\b"
+      # The whole event is handed on: the check can live in the callee.
+      - not:
+          all:
+            - any:
+                - has:
+                    field: parameter
+                    pattern: $EVENT
+                - has:
+                    field: parameters
+                    has:
+                      any:
+                        - kind: required_parameter
+                        - kind: optional_parameter
+                      has:
+                        field: pattern
+                        pattern: $EVENT
+            - has:
+                field: body
+                any:
+                  - kind: call_expression
+                    has:
+                      field: arguments
+                      has:
+                        pattern: $EVENT
+                  - has:
+                      stopBy: end
+                      kind: call_expression
+                      has:
+                        field: arguments
+                        has:
+                          pattern: $EVENT

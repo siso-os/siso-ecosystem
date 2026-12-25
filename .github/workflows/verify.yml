@@ -483,12 +483,23 @@ jobs:
           cp -R "$RUNNER_TEMP/cert/receipts/features" .siso/receipts/features
           node packages/truth/bin/siso-prove.ts --repo . --check
           tar -czf "$RUNNER_TEMP/feature-receipts-$v.tar.gz" -C .siso/receipts features
+          runtime_paths=()
+          for p in package.json package-lock.json tsconfig.json sgconfig.yml rules.json layers.json \
+            gates.config.json ECOSYSTEM.json LICENSE THIRD_PARTY_NOTICES.md .agents .claude bin packages skills; do
+            if [ -e "$p" ]; then runtime_paths+=("$p"); fi
+          done
+          git archive --format=tar "$RELEASE_SHA" "${runtime_paths[@]}" | gzip -n > "$RUNNER_TEMP/siso-kit-runtime-$v.tar.gz"
+          (cd "$RUNNER_TEMP" && if command -v sha256sum >/dev/null 2>&1; then sha256sum "siso-kit-runtime-$v.tar.gz"; else shasum -a 256 "siso-kit-runtime-$v.tar.gz"; fi > "siso-kit-runtime-$v.tar.gz.sha256")
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$RELEASE_SHA" --jq .ref
           assets=("$RUNNER_TEMP/cert/certify/RUN-$v.json" "$RUNNER_TEMP/cert/certify/next-work.json")
           for f in "$RUNNER_TEMP/cert/receipts/"*.json; do
             if [ -f "$f" ]; then assets+=("$f"); fi
           done
-          assets+=("$RUNNER_TEMP/feature-receipts-$v.tar.gz")
+          assets+=(
+            "$RUNNER_TEMP/feature-receipts-$v.tar.gz"
+            "$RUNNER_TEMP/siso-kit-runtime-$v.tar.gz"
+            "$RUNNER_TEMP/siso-kit-runtime-$v.tar.gz.sha256"
+          )
           gh release create "v$v" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$v" \
             --notes "Certified by merge_group run $run_id ($RELEASE_SHA)." "${assets[@]}"
   # Decides whether a merge is a release, and so needs certification: only one that sets a new version does. A version whose

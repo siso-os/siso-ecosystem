@@ -97,7 +97,7 @@ test('siso-scar-to-rule --audit CLI reports real repo SCARS.json in text and JSO
   const parsed = JSON.parse(jsonRun.stdout);
   assert.equal(parsed.audit, true);
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.total, 37);
+  assert.equal(parsed.total, 42);
   assert.equal(parsed.covered + parsed.uncovered, parsed.total);
   assert.equal(parsed.uncoveredIds.length, parsed.uncovered);
   assert.ok(parsed.astGrepRuleCount >= 36);
@@ -107,7 +107,7 @@ test('siso-scar-to-rule --audit CLI reports real repo SCARS.json in text and JSO
 
   const textRun = spawnSync(process.execPath, [BIN, '--audit', '--repo', REPO_ROOT], { encoding: 'utf8' });
   assert.equal(textRun.status, EXIT_OK, textRun.stderr);
-  assert.match(textRun.stdout, /scars: 37 total \|/);
+  assert.match(textRun.stdout, /scars: 42 total \|/);
   assert.match(textRun.stdout, /uncovered \(\d+\):/);
 
   const root = mkdtempSync(join(tmpdir(), 'siso-scar-missing-'));
@@ -129,7 +129,7 @@ test('auditScars resolves kit and repo defaults, handles explicit CLI flags, and
     process.chdir(emptyCwd);
     const fromKit = auditScars();
     assert.equal(fromKit.scarsPath, join(REPO_ROOT, 'SCARS.json'));
-    assert.equal(fromKit.total, 37);
+    assert.equal(fromKit.total, 42);
     assert.ok(fromKit.astGrepRuleCount >= 36);
     assert.ok(fromKit.mistakeRuleCount >= 14);
   } finally {
