@@ -138,8 +138,11 @@ const ROOM_MB = 64;
 export const ENOUGH = 15;
 
 /** The rounds that speak for this one, or null when its work was counted. */
-const timed = (r: Result): readonly number[] | null => (r.readyMs !== null || r.each <= 0 ? r.clock : r.spent);
+const byClock = (r: Result): boolean => r.readyMs !== null || r.each <= 0;
+const timed = (r: Result): readonly number[] | null => (byClock(r) ? r.clock : r.spent);
 export const gain = (r: Result, today: Result): number => { const rounds = timed(r); return rounds ? median(rounds) : today.each / r.each; };
+/** What the gain is a gain of: a server's work is out of sight, so nobody may call its speed less work. */
+const unit = (r: Result): string => (byClock(r) ? 'times as fast by the clock' : 'times less work');
 
 /** Why this one cannot win, or null: it is right everywhere, a fifth cheaper at least, faster by the clock, and not hungry. */
 function against(r: Result, today: Result): string | null {
@@ -147,7 +150,7 @@ function against(r: Result, today: Result): string | null {
   if (r.right < r.asked) return `wrong ${r.asked - r.right} of ${r.asked} times`;
   const rounds = timed(r)?.length ?? ENOUGH;
   if (rounds < ENOUGH) return `too few rounds to tell: it is judged by time, and that takes ${ENOUGH} rounds, not ${rounds}`;
-  if (gain(r, today) < WORTH) return `${gain(r, today).toFixed(2)} times less work, and it takes ${WORTH}`;
+  if (gain(r, today) < WORTH) return `${gain(r, today).toFixed(2)} ${unit(r)}, and it takes ${WORTH}`;
   // The middle round, so that one round lost to a busy machine decides nothing.
   if (r.clock.length && median(r.clock) <= 1) return `no faster by the clock (${median(r.clock).toFixed(2)}x)`;
   const [mine, now] = [r.peakMb ?? 0, today.peakMb ?? Number.POSITIVE_INFINITY];
@@ -168,5 +171,5 @@ export function decide(judge: Judge, today: Result, rivals: readonly Result[]): 
   if (!strong) return { ...told, winner: null, why: weak };
   const best = rivals.filter((r) => !out.has(r.name)).toSorted((a, b) => gain(b, today) - gain(a, today))[0];
   if (!best) return { ...told, winner: null, why: 'nobody was right and clearly cheaper' };
-  return { ...told, winner: best.name, why: `right all ${best.asked} times, ${gain(best, today).toFixed(1)} times less work` };
+  return { ...told, winner: best.name, why: `right all ${best.asked} times, ${gain(best, today).toFixed(1)} ${unit(best)}` };
 }

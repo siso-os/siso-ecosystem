@@ -20,7 +20,7 @@ test('a winner is right everywhere, clearly cheaper, faster by the clock and not
   assert.equal(why({ clock: [3, 0.4, 2] }), undefined, 'one round lost to a busy machine');
   assert.match(why({ peakMb: 165 }) ?? '', /165 MB where today needs 50/);
   // A server's work is out of the counter's sight: its cheap client says nothing, the clock decides.
-  assert.match(why({ each: 1, readyMs: 9, clock: rounds(1.1) }) ?? '', /1\.10 times less work/);
+  assert.match(why({ each: 1, readyMs: 9, clock: rounds(1.1) }) ?? '', /1\.10 times as fast by the clock/);
   assert.equal(decide(judge, today, [run('good', { each: 50, clock: [2] }), run('best', { each: 20, clock: [2] })]).winner, 'best');
   // The lines themselves: a fifth cheaper is enough, as fast is not faster, and twice today's memory and 64 MB is still allowed.
   assert.equal(decide(judge, run('today', { each: 120 }), [run('x', { each: 100, clock: [2] })]).winner, 'x');
@@ -41,7 +41,8 @@ test('where work is not counted the rounds decide, and too few of them name nobo
   assert.match(said({ spent: rounds(1.5).slice(1), clock: rounds(1.7) }).against['same'] ?? '', /takes 15 rounds, not 14/);
   // A server is judged by the clock, whether the others were counted or not.
   assert.match(said({ readyMs: 9, spent: null, clock: [3, 3, 3] }).against['same'] ?? '', /takes 15 rounds, not 3/);
-  assert.equal(said({ readyMs: 9, spent: null, clock: rounds(3) }).winner, 'same');
+  assert.equal(said({ readyMs: 9, spent: null, clock: rounds(3) }).why, 'right all 6 times, 3.0 times as fast by the clock');
+  assert.equal(said({ spent: rounds(2), clock: rounds(3) }).why, 'right all 6 times, 2.0 times less work');
   // Two in the middle: halfway, so the better one does not speak for both.
   assert.match(said({ spent: [...more(8, 1), ...more(8, 1.3)], clock: rounds(2) }).against['same'] ?? '', /1\.15 times less work/);
 });
