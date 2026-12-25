@@ -7,7 +7,16 @@ here=$(cd "$(dirname "$0")" && pwd); core="$here/$1-core"; rust=1.92.0; at=$(mkt
 command -v rustup > /dev/null || { curl --retry 4 -fsSL https://sh.rustup.rs | CARGO_HOME="$at/cargo" RUSTUP_HOME="$at/rustup" sh -s -- -y --profile minimal --default-toolchain none --no-modify-path > /dev/null 2>&1
   export CARGO_HOME="$at/cargo" RUSTUP_HOME="$at/rustup" PATH="$at/cargo/bin:$PATH"; }
 rustup toolchain install "$rust" --profile minimal --target wasm32-unknown-unknown > /dev/null 2>&1
-sed -E '/^ *(requires|ensures)( |$)/d; /^ *#!?\[(total|unconfined|targets.*|derive\(Drop\))\]$/d; /^use std::io::Read;$/d; /^fn main\(\)/,/^}/d' "$core/src/main.rt" > "$at/core.rs"
+# A core without `answer` has its questions in `main` alone. The same lines then take them from the caller, not from stdin, and give the answers back.
+node -e 'const fs = require("fs"), [from, to] = process.argv.slice(1); let s = fs.readFileSync(from, "utf8");
+const once = (a, b) => { if (s.split(a).length !== 2) throw new Error(`main.rt does not have this once:\n${a}`); s = s.replace(a, () => b); };
+const orExit = (io) => `    if std::io::${io}.is_err() {\n        std::process::exit(2);\n    }\n`;
+if (!s.includes("\npub fn answer(")) {
+  once(`\nfn main() {\n    let mut bytes = Vec::new();\n${orExit("stdin().read_to_end(&mut bytes)")}`, "\npub fn answer(bytes: &[u8]) -> Vec<u8> {\n");
+  once(`    use std::io::Write;\n${orExit("stdout().write_all(&out)")}}\n`, "    out\n}\n");
+}
+fs.writeFileSync(to, s);' "$core/src/main.rt" "$at/main.rt"
+sed -E '/^ *(requires|ensures)( |$)/d; /^ *#!?\[(total|unconfined|targets.*|derive\(Drop\))\]$/d; /^use std::io::Read;$/d; /^fn main\(\)/,/^}/d' "$at/main.rt" > "$at/core.rs"
 cat >> "$at/core.rs" <<'R'
 #[no_mangle]
 pub extern "C" fn room(n: usize) -> *mut u8 {
