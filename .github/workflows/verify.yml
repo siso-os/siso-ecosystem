@@ -708,6 +708,24 @@ jobs:
       # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
       - if: github.event_name == 'schedule'
         run: node packages/dst/release-ledger-dst.ts --samples 100000
+  # Every week the judge of the engine looks for the next shape that the engine and ast-grep read differently, with fresh draws. Here and not
+  # in a landing, where a red would be somebody else's: it runs beside `heavy`, no longer than that takes, and `certified` does not ask it.
+  judge-seeds:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - run: node bin/siso-one-pass.ts fetch
+      - run: bash .github/judge-seeds.sh 420 "$GITHUB_RUN_ID"
   # Decides whether a merge is a release, and so needs certification: only one that sets a new version does. A version whose
   # tag is already out is red here, on the pull request, before the queue would refuse it.
   plan:
