@@ -737,8 +737,8 @@ jobs:
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-      # How many runners the mutants of this change get: one for each 50, eight at most. A change that eight cannot measure whole is red
-      # here, before they start (a draft hears it too), and a score with a line left out is red in `certified`.
+      # How many runners the mutants of this change get: one for each 50, eight at most. Of a change with more than those 400
+      # they are drawn from every file, and it is green by what the draw proves of the whole. More files than that is red here already.
       - id: shares
         run: node bin/siso-diff-mutants.ts --shares --base "$MEASURED_FROM" --merge-base >> "$GITHUB_OUTPUT"
         env:

@@ -11,6 +11,7 @@
 import { DEFAULT_GLOBS, discover, loadMemory } from '../testloop/index.ts'
 import { inShard, mapBounded, parseShard, type Shard } from '../contract/contract.api.ts'
 import { buildSchemataPatch, canUseSchemata, fastClone, schemataEnv, writeMutatedFile } from '../truth/index.ts'
+import { atLeast, draw } from './mutant-draw.ts'
 import { stickyKiller } from './sticky-killer.ts'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -130,7 +131,9 @@ export interface Plan {
   /** Lines that only open or close something (mutant-lines.ts): not scored, listed in the report. */
   readonly structure: readonly DiffLine[]
   readonly changedTsLines: number; readonly testLines: number; readonly otherLines: number
-  readonly noOperator: number; readonly deleted: number; readonly capped: number
+  readonly noOperator: number; readonly deleted: number
+  /** Lines to break that were not drawn (mutant-draw.ts), in how many files there are any to break, and how many files had none drawn. */
+  readonly capped: number; readonly files: number; readonly missed: number
   readonly stale: readonly DiffLine[]; readonly unsafe: readonly string[]
 }
 
@@ -150,17 +153,17 @@ function furtherChange(code: string, text: string, runs: (line: string) => boole
   return null
 }
 
-/** As many mutants as a run measures: what the job's time holds, by mutant-shares.ts. A line past it is `capped`, and that is never green. */
-export const LARGEST = 800
+/** As many mutants as a run measures, by mutant-shares.ts: about five minutes on the machines it gets. Of a larger change this many are drawn. */
+export const LARGEST = 400
 
 /** One mutant per non-arid changed line of a non-test .ts file, read from `read` (the tree being measured). */
 export function planMutants(lines: readonly DiffLine[], read: (file: string) => string | null,
-  opts: { readonly maxMutants?: number; readonly rules?: readonly AridRule[] } = {}): Plan {
-  const rules = opts.rules ?? ARID_RULES, max = opts.maxMutants ?? LARGEST, suppressed: Record<string, number> = {}, mutants: PlannedMutant[] = []
+  opts: { readonly maxMutants?: number; readonly seed?: string; readonly rules?: readonly AridRule[] } = {}): Plan {
+  const rules = opts.rules ?? ARID_RULES, suppressed: Record<string, number> = {}, mutants: PlannedMutant[] = []
   const stale: DiffLine[] = [], unsafe = new Set<string>()
   const files = new Map<string, { lines: string[]; code: string[]; runtime: string | null; open: () => string[] } | null>()
   const structure: DiffLine[] = []
-  let changedTsLines = 0, testLines = 0, otherLines = 0, noOperator = 0, deleted = 0, capped = 0
+  let changedTsLines = 0, testLines = 0, otherLines = 0
   for (const l of lines) {
     if (!safeRepoPath(l.file)) { unsafe.add(l.file); continue }
     if (!isSourceTs(l.file)) { otherLines++; continue }
@@ -193,17 +196,18 @@ export function planMutants(lines: readonly DiffLine[], read: (file: string) => 
       const mutated = `${l.text.slice(0, m.index)}${op.to}${l.text.slice(m.index + m[0].length)}`
       if (!judged || runs(mutated)) { hit = { op: op.id, mutated }; break }
     }
-    if (hit === null && judged && runs('')) { hit = { op: DELETE_LINE, mutated: '' }; deleted++ }
+    if (hit === null && judged && runs('')) { hit = { op: DELETE_LINE, mutated: '' } }
     if (hit === null && erased) { suppressed['type-only'] = (suppressed['type-only'] ?? 0) + 1; continue }
     if (hit === null && DECLARATION_HEAD.test(code)) { suppressed['declaration-head'] = (suppressed['declaration-head'] ?? 0) + 1; continue }
     if (hit === null && before !== null && isStructure(before.split('\n')[l.line - 1] ?? '')) { structure.push(l); continue }
     if (hit === null && judged) hit = furtherChange(f.open()[l.line - 1] ?? '', l.text, runs)
-    if (mutants.length >= max) { capped++; continue }
-    if (hit === null) noOperator++
     const op = hit?.op ?? 'none'
     mutants.push({ id: `M-${sha8(`${l.file}:${l.line}:${op}`)}`, file: l.file, line: l.line, operator: op, original: l.text, mutated: hit?.mutated ?? l.text })
   }
-  return { mutants, suppressed, structure, changedTsLines, testLines, otherLines, noOperator, deleted, capped, stale, unsafe: [...unsafe] }
+  const { drawn, files: many, missed } = draw(mutants, opts.maxMutants ?? LARGEST, opts.seed ?? '')
+  const by = (op: string): number => drawn.filter((m) => m.operator === op).length
+  return { mutants: drawn, suppressed, structure, changedTsLines, testLines, otherLines, noOperator: by('none'), deleted: by(DELETE_LINE),
+    capped: mutants.length - drawn.length, files: many, missed, stale, unsafe: [...unsafe] }
 }
 
 // --- workspace
@@ -323,21 +327,25 @@ export interface Report {
   readonly schema: 'siso.diff-mutants/1'; readonly mode: 'base' | 'diff-file'; readonly base: string | null; readonly head: string
   /** The share this report measured, of how many mutants in all; null for the whole change. */
   readonly shard: (Shard & { readonly mutants: number }) | null
-  readonly threshold: number; readonly score: number | null; readonly counts: Readonly<Record<MutantStatus, number>>
+  readonly threshold: number; readonly score: number | null
+  /** What the whole change scores at least: the score itself when every line was measured, else the bound of the draw. */
+  readonly bound: number | null; readonly counts: Readonly<Record<MutantStatus, number>>
   readonly plan: Omit<Plan, 'mutants' | 'stale'> & { readonly stale: number }
   readonly baseline: { readonly tests: readonly string[]; readonly ms: number } | null; readonly mutants: readonly MutantResult[]; readonly ok: boolean
 }
 
 export class UsageError extends Error {}
-/** The report of these results: the score is caught (killed or hung) over all, and one share alone never fails it. A change with a line
- *  that was not measured is never green, whatever the others score. */
+/** The report of these results: the score is caught (killed or hung) over all, and one share alone never fails it. The bar is for
+ *  the whole change: a draw meets it by its bound, and never when a file had no line drawn. */
 export function scored(
-  about: Omit<Report, 'score' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
+  about: Omit<Report, 'score' | 'bound' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
 ): Report {
   const counts: Record<MutantStatus, number> = { killed: 0, hung: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
   for (const m of mutants) counts[m.status]++
   const score = mutants.length === 0 ? null : Math.round(((counts.killed + counts.hung) / mutants.length) * 1000) / 10
-  return { ...about, score, counts, baseline, mutants, ok: about.shard !== null || (about.plan.capped === 0 && (score === null || score >= about.threshold)) }
+  const { capped, missed } = about.plan, caught = mutants.map((m) => ({ ...m, caught: m.status === 'killed' || m.status === 'hung' }))
+  const bound = capped === 0 || about.shard !== null ? score : Math.floor(atLeast(caught, capped, about.head) * 10) / 10
+  return { ...about, score, bound, counts, baseline, mutants, ok: about.shard !== null || (missed === 0 && (bound === null || bound >= about.threshold)) }
 }
 /** Slow is not red: the baseline gets a generous limit; a mutant gets mutantTimeout() of its own tests' baseline, as
  *  Stryker (exported as SISO_DIFF_MUTANT_TIMEOUT_MS). */
@@ -506,7 +514,7 @@ export function planChange(o: Pick<Options, 'repo' | 'base' | 'diffFile' | 'merg
   // Plan from the measured tree as it stands (git objects for --base, the working tree for --diff-file): a change with
   // nothing to mutate never copies a tree or runs git init, nor does a --base change whose every verdict is cached.
   const live = o.diffFile === null ? gitView(repo, head) : workingView(repo, true)
-  const plan = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants })
+  const plan = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants, seed: head })
   if (plan.unsafe.length > 0) throw new UsageError(`the diff names paths outside the tree: ${plan.unsafe.slice(0, 3).join(', ')}`)
   const firstStale = plan.stale[0]
   if (firstStale !== undefined) {
@@ -748,18 +756,18 @@ function initGit(ws: string, repo: string, head: string | null): void {
 }
 
 // --- CLI
-/** Why a change of `lines` lines to break is refused when a run measures `most`, and what to do. */
-export const tooLarge = (lines: number, most: number): string => `${lines - most} of ${lines} changed lines would not be measured, for a run `
-  + `takes ${most} at most: split the change into ${Math.ceil(lines / most)} or more. In the merge queue several changes count together: land them one by one`
+/** Why a change with lines to break in more files than a run measures lines is refused, and what to do. */
+export const tooWide = (files: number, missed: number): string => `${missed} of ${files} files have no line measured, for a run takes `
+  + `${files - missed}: split the change. In the merge queue several changes count together: land them one by one`
 export function formatReport(r: Report): string[] {
-  const p = r.plan
+  const p = r.plan, total = (r.shard?.mutants ?? r.mutants.length) + p.capped
   const arid = Object.entries(p.suppressed).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'
   const where = r.mode === 'base' ? `${(r.base ?? '').slice(0, 12)}..${r.head.slice(0, 12)}` : 'diff file on the working tree'
   const out = [
     `diff-mutants ${where}: ${p.changedTsLines} changed .ts line(s), ${r.mutants.length} mutant(s); arid: ${arid}; no operator: ${p.noOperator}; `
       + `structure, not scored: ${p.structure.length}; `
       + `deleted: ${p.deleted}; test-file lines: ${p.testLines}; other files: ${p.otherLines}`
-      + (p.capped > 0 ? `; CAPPED: ${p.capped} line(s) not measured` : ''),
+      + (p.capped > 0 ? `; DRAWN: ${total - p.capped} of ${total} lines to break, from ${p.files - p.missed} of ${p.files} files` : ''),
   ]
   if (r.baseline !== null) out.push(`baseline: ${r.baseline.tests.length} test file(s) green in ${r.baseline.ms} ms`)
   for (const m of r.mutants) {
@@ -776,11 +784,11 @@ export function formatReport(r: Report): string[] {
     out.push(`${share}: ${killed} of ${r.mutants.length} killed (${r.shard.mutants} in all); --merge scores the shares together`)
   } else if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, structure, or a test)')
   else {
-    const meets = r.score >= r.threshold
-    out.push(`score: ${r.score.toFixed(1)}% (${killed} of ${r.mutants.length} killed) ${meets ? 'meets' : 'is below'} the ${r.threshold}% threshold`
+    const meets = (r.bound ?? 0) >= r.threshold, whole = p.capped === 0 ? '' : `; the whole change at least ${(r.bound ?? 0).toFixed(1)}%, which`
+    out.push(`score: ${r.score.toFixed(1)}% (${killed} of ${r.mutants.length} killed)${whole} ${meets ? 'meets' : 'is below'} the ${r.threshold}% threshold`
       + (meets ? '' : ': inspect survivors, missing coverage and execution failures'))
   }
-  if (r.shard === null && p.capped > 0) out.push(`NOT GREEN: ${tooLarge(r.mutants.length + p.capped, r.mutants.length)}`)
+  if (r.shard === null && p.missed > 0) out.push(`NOT GREEN: ${tooWide(p.files, p.missed)}`)
   return out
 }
 
