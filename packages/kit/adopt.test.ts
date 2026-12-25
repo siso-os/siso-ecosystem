@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { addGraftModule, GRAFT_LOCK, GRAFTABLE_MODULES, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
 
 test('adopt --scan measures brownfield baseline counts accurately in <1s without modifying repo', (t) => {
@@ -70,6 +71,22 @@ test('the reader of the data model lands where the repos that build on it import
   const dir = mkdtempSync(join(tmpdir(), 'adopt-edg-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.deepEqual(addGraftModule('edg-spec', dir).filesWritten, ['packages/edg/spec.ts', 'packages/edg/spec.test.ts']);
+});
+
+test('a copied trace-lock works on its own: it locks and replays a run, and refuses one that holds a token', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'adopt-lock-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  addGraftModule('trace-lock', dir);
+  const { lockTrace, replaySpell } = await import(pathToFileURL(join(dir, 'ops/graft/trace-lock/trace-lock.ts')).href) as typeof import('../trace-compile/index.ts');
+  const run = (arg: string) => lockTrace([{ step: 0, tool: 'node', args: { argv: ['--check', arg] }, output: 0, sideEffect: 'reversible' }],
+    { name: 'check', inputs: { file: 'a.ts' }, inputTreeDigest: 'a'.repeat(64) });
+  const good = run('a.ts');
+  assert.ok(good.ok);
+  const seen: unknown[] = [];
+  const replayed = await replaySpell(good.spell, { inputs: { file: 'b.ts' }, runner: ({ args }) => { seen.push(args['argv']); return { exitCode: 0, output: 0 }; } });
+  assert.deepEqual([replayed.ok, seen], [true, [['--check', 'b.ts']]]);
+  const leak = run(`ghp_${'A1b2C3d4'.repeat(5)}`);
+  assert.equal(leak.ok ? 'locked' : leak.reason, 'SECRET_DETECTED');
 });
 
 test('business-core lands with the app code, not the tooling', (t) => {

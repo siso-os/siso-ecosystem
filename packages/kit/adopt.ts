@@ -57,6 +57,9 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
     'packages/hear-users'),
   graftSpec('edg-spec', 'packages/edg/spec.ts', 'packages/edg/spec.test.ts',
     'The reader of the EDG v2 data model, for a repo that builds something else from the same graph', 'packages/edg'),
+  graftSpec('trace-lock', ['trace-compile/trace-lock.ts', 'trace-compile/compiler.ts', 'trace-compile/def-use.ts', 'contract/secret-patterns.ts']
+    .map((f) => `packages/${f}`), 'packages/trace-compile/trace-compile.test.ts',
+    'Locks a repeated green run of commands into a sealed spell that costs no tokens, and refuses one that holds a secret'),
 ];
 
 export interface ScanCounts {
@@ -198,6 +201,14 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 `;
 
+/** What the shim adds for a graft that brings the secret table along. */
+const SECRETS_SHIM = `
+import { createHash } from 'node:crypto';
+export { findSecrets, redact } from './secret-patterns.ts';
+export const parseJson = (text: string): unknown => JSON.parse(text) as unknown;
+export const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
+`;
+
 const specOf = (id: string): GraftModuleSpec => {
   const spec = GRAFTABLE_MODULES.find((m) => m.id === id);
   if (!spec) throw new Error(`Unknown graft module "${id}". Available: ${GRAFTABLE_MODULES.map((m) => m.id).join(', ')}`);
@@ -212,7 +223,8 @@ const fromDisk = (root: string): ReadSource => (src) => readFileSync(join(root, 
 /** Every file one graft writes, source first, keyed by its path in the client repo. */
 function graftFiles(spec: GraftModuleSpec, read: ReadSource): ReadonlyMap<string, string> {
   const files = new Map(sourcesOf(spec).map((src) => [targetOf(spec, src), brandNeutralBody(read(src))]));
-  if ([...files.values()].some((body) => body.includes('./contract-shim.ts'))) files.set(`${spec.targetDir}/contract-shim.ts`, CONTRACT_SHIM);
+  const secrets = files.has(`${spec.targetDir}/secret-patterns.ts`) ? SECRETS_SHIM : '';
+  if ([...files.values()].some((body) => body.includes('./contract-shim.ts'))) files.set(`${spec.targetDir}/contract-shim.ts`, CONTRACT_SHIM + secrets);
   return files;
 }
 
