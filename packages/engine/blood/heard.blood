@@ -33,7 +33,7 @@ fn tell_desk(mut x: Desk, q: Request) {
     if x.asked.len() < 32 { x.asked.push(q.clone()) }
 }
 
-fn mark(mut h: Heard, now: u64) {
+fn stir(mut h: Heard, now: u64) {
     h.dirty = true
     h.tries = 0
     h.due = if h.free > now { h.free } else { now }
@@ -48,12 +48,12 @@ fn take_in(desk: std.sync.Mutex<Desk>, tally: std.sync.Mutex<Tally>, d: str, mut
         // whoever read a page did not come to the server
         let n = asked_at(page_path(d, ears[i].q))
         if n != ears[i].pages { if n > ears[i].pages { let more = n - ears[i].pages; ears[i].asked = now; tally.with { mut t => { t.asked += more; t.last = wall() } } }; ears[i].pages = n }
-        if forget { ears[i].last = Key { a: 0, b: 0 }; mark(mut ears[i], now) }
+        if forget { ears[i].last = Key { a: 0, b: 0 }; stir(mut ears[i], now) }
     }
     for q in asked {
         let at = ears.len()
         for i in 0..ears.len() { if ears[i].q.root == q.root && opts_of(ears[i].q) == opts_of(q) { at = i } }
-        if at < ears.len() { ears[at].asked = now; mark(mut ears[at], now); continue }
+        if at < ears.len() { ears[at].asked = now; stir(mut ears[at], now); continue }
         if ears.len() >= EARS {
             let old: u64 = 0
             for i in 0..ears.len() { if ears[i].asked < ears[old].asked { old = i } }
@@ -87,7 +87,7 @@ fn make_ready(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, d: str, mut
     let name = tree_name(q.root, look, looked, h.extras, q.day)
     if name is .Some(k) { if k == h.last && std.sys.Fs.exists(at)? { return .None } }
     let opts = opts_of(q)
-    let mark_of = "${q.root}\n$opts"
+    let whose = "${q.root}\n$opts"
     let c = new_checkout("", "")
     let mine = false
     let before = m.with({ mut x => take(mut x, q, opts, LIMIT, mut c, mut mine) })
@@ -95,7 +95,7 @@ fn make_ready(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, d: str, mut
     // whoever has it is making it ready
     if !mine { return .Some(5000000) }
     let ok = false
-    defer { let back: Option<Checkout> = if ok { .Some(std.mem.replace(mut c, new_checkout("", ""))) } else { .None }; m.with { mut x => give_back(mut x, mark_of, std.mem.replace(mut back, .None)) } }
+    defer { let back: Option<Checkout> = if ok { .Some(std.mem.replace(mut c, new_checkout("", ""))) } else { .None }; m.with { mut x => give_back(mut x, whose, std.mem.replace(mut back, .None)) } }
     let _ = settle(m, mut c, q, look, looked)?
     ok = true
     desk.with { mut x => { x.ready += 1 } }
@@ -143,7 +143,7 @@ fn listen(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, tally: std.sync
     // one that cannot be listened to is made ready after a question, as git's own changes are
     for r in roots { let _ = w.attach(r) }
     // what happened before the first event could be heard
-    for i in 0..ears.len() { mark(mut ears[i], std.perf.now_ns()) }
+    for i in 0..ears.len() { stir(mut ears[i], std.perf.now_ns()) }
     let batch: Vec<watch.Event> = []
     let over: Vec<watch.Overflow> = []
     while true {
@@ -163,7 +163,7 @@ fn listen(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, tally: std.sync
             for i in 0..ears.len() {
                 let mine = lost > 0
                 for e in batch { if mine { break }; mine = inside(e.path, ears[i].q.root) }
-                if mine { mark(mut ears[i], then) }
+                if mine { stir(mut ears[i], then) }
             }
             desk.with { mut x => { x.heard += n; x.lost += lost } }
         }

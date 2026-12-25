@@ -48,7 +48,6 @@ jobs:
           blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/new"
           "$RUNNER_TEMP/out/new" version
       - name: Judges
-        if: always()
         run: ONEPASS_BIN="$RUNNER_TEMP/out/new" node --test packages/engine/judge.test.ts packages/engine/judge-live.test.ts 2>&1 | tail -150
       - name: Race
         run: |
