@@ -31,7 +31,8 @@ function long(many: number): { readonly line: ScarChange[]; readonly verdicts: S
   }
   const line: ScarChange[] = [], verdicts: ScarVerdict[] = []
   for (let k = 0; k < many; k += 1) {
-    const c = { held: held + next(4) - 2, skippedRequired: Math.max(0, next(6) - 4), waivedGuards: next(3), waiverBudget: next(3), today: next(3), waivedUntil: next(3) }
+    const waiver = { waivedGuards: next(3), waiverBudget: next(3), today: next(3), waivedUntil: next(3) }
+    const c = { held: held + next(4) - 2, skippedRequired: Math.max(0, next(6) - 4), ...waiver }
     const verdict = plain(held, c)
     line.push(c)
     verdicts.push(verdict)
