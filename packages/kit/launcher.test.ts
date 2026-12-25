@@ -2,9 +2,10 @@
 // npm ci there. Offline: the public repo is a local one, and npm is a script that writes down how it was called.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { makeTmp, put as putIn } from '../../test-support/support.ts';
 
 const GIT = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
@@ -168,4 +169,51 @@ test('the copy asks the disk to share the files, and one that fails leaves the i
   assert.match(readFileSync(join(path, 'cp.log'), 'utf8'), process.platform === 'darwin' ? /^-c -R / : /^-a --reflink=auto /);
   assert.equal(installs(m), 2);
   assert.ok(existsSync(join(two, 'node_modules/.bin')) && !existsSync(join(two, 'node_modules/half')), 'nothing of the failed copy is left');
+});
+
+function hasHardlinkedObjects(repoDir: string): boolean {
+  const objectsDir = join(repoDir, '.git', 'objects');
+  return readdirSync(objectsDir)
+    .filter((sub) => /^[0-9a-f]{2}$/.test(sub))
+    .some((sub) => readdirSync(join(objectsDir, sub)).some((f) => statSync(join(objectsDir, sub, f)).nlink >= 2));
+}
+
+test('a remote origin fetches only the pinned commit at depth 1, and falls back to full clone when arbitrary SHA fetch is disabled', (t) => {
+  const m = machine(t);
+  const source = join(m.client, '../../public');
+  git(source, 'commit', '-q', '--allow-empty', '-m', 'second');
+  const middle = git(source, 'rev-parse', 'HEAD');
+  git(source, 'commit', '-q', '--allow-empty', '-m', 'third');
+  putIn(m.client, { 'kit.lock': JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: middle }) });
+
+  git(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  const remoteUrl = pathToFileURL(source).href;
+  const shallowDir = join(dirname(m.kit), middle);
+  const shallowRun = m.run({ SISO_KIT_ORIGIN: remoteUrl });
+  assert.deepEqual([shallowRun.code, shallowRun.out], [0, 'ran the kit\n'], shallowRun.err);
+  assert.equal(git(shallowDir, 'rev-parse', 'HEAD'), middle);
+  assert.equal(git(shallowDir, 'rev-list', '--count', 'HEAD'), '1', 'remote fetch brings only one commit');
+  assert.ok(existsSync(join(shallowDir, '.git', 'shallow')));
+  assert.equal(git(shallowDir, 'status', '--porcelain'), '');
+
+  rmSync(shallowDir, { recursive: true, force: true });
+  git(source, 'config', 'uploadpack.allowAnySHA1InWant', 'false');
+  git(source, 'config', 'uploadpack.allowReachableSHA1InWant', 'false');
+  const fallbackRun = m.run({
+    SISO_KIT_ORIGIN: remoteUrl,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'protocol.version',
+    GIT_CONFIG_VALUE_0: '0',
+  });
+  assert.deepEqual([fallbackRun.code, fallbackRun.out], [0, 'ran the kit\n'], fallbackRun.err);
+  assert.equal(git(shallowDir, 'rev-parse', 'HEAD'), middle);
+  assert.equal(git(shallowDir, 'rev-list', '--count', 'HEAD'), '2', 'fallback clones full history when shallow SHA fetch is refused');
+  assert.ok(!existsSync(join(shallowDir, '.git', 'shallow')));
+  assert.equal(git(shallowDir, 'status', '--porcelain'), '');
+
+  rmSync(shallowDir, { recursive: true, force: true });
+  const localRun = m.run();
+  assert.deepEqual([localRun.code, localRun.out], [0, 'ran the kit\n'], localRun.err);
+  assert.ok(!existsSync(join(shallowDir, '.git', 'shallow')), 'local checkout uses hardlinked clone, not shallow fetch');
+  assert.ok(hasHardlinkedObjects(shallowDir), 'local checkout hardlinks git objects on the same filesystem');
 });
