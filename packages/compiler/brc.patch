@@ -1,0 +1,109 @@
+diff --git a/src/codegen.blood b/src/codegen.blood
+--- a/src/codegen.blood
++++ b/src/codegen.blood
+@@ -1390,6 +1390,8 @@
+                         emit_compiled_fn(src, ast, fi, compiled[idx].hir, mut out)
+                     }
+                     .None => {
++                        // A declaration starts at `const`, after the word `export`.
++                        if sn.kind == NodeKind.VarDecl && (sn.flags & FLAG_EXPORT) != 0u32 { out.push_str("export ") }
+                         emit_ts_stripped_slice(src, sn.start, sn.end, mut out)
+                         if sn.kind == NodeKind.VarDecl { out.push_byte(59u8) }
+                         out.push_byte(10u8)
+diff --git a/src/lexer.blood b/src/lexer.blood
+--- a/src/lexer.blood
++++ b/src/lexer.blood
+@@ -170,6 +170,34 @@
+     line: u32,
+ }
+ 
++/// Length of the regular expression that starts at `pos`, or 0 when this slash divides, or closes a tag.
++fn regex_len(bytes: [u8], toks: Vec<Token>, pos: u64) -> u64 {
++    if toks.len() > 0u64 {
++        match toks[toks.len() - 1u64].kind {
++            TokKind.Ident | TokKind.Num | TokKind.Str | TokKind.Template | TokKind.RParen | TokKind.RBracket | TokKind.RBrace
++                | TokKind.KwTrue | TokKind.KwFalse | TokKind.KwNull | TokKind.KwUndefined
++                | TokKind.PlusPlus | TokKind.MinusMinus | TokKind.Lt | TokKind.Gt | TokKind.SlashGt => { return 0u64 }
++            _ => {}
++        }
++    }
++    let n = bytes.len()
++    let i = pos + 1u64
++    let in_class = false
++    while i < n && bytes[i] != 10u8 {
++        let c = bytes[i]
++        if c == 92u8 { i = i + 1u64 }
++        else if c == 91u8 { in_class = true }
++        else if c == 93u8 { in_class = false }
++        else if c == 47u8 && !in_class {
++            i = i + 1u64
++            while i < n && is_alpha(bytes[i]) { i = i + 1u64 }
++            return i - pos
++        }
++        i = i + 1u64
++    }
++    0u64
++}
++
+ pub fn lex_all(src: str) -> Vec<Token> {
+     let bytes: [u8] = src
+     let n = bytes.len()
+@@ -342,7 +370,10 @@
+                 if next == 61u8 { kind = TokKind.StarEq; adv = 2u64 }
+                 else { kind = TokKind.Star }
+             } else if b == 47u8 {
++                // A regular expression is kept as it is written, like a string.
++                let re = regex_len(bytes, toks, pos)
+                 if next == 62u8 { kind = TokKind.SlashGt; adv = 2u64 }
++                else if re > 0u64 { kind = TokKind.Str; adv = re }
+                 else if next == 61u8 { kind = TokKind.SlashEq; adv = 2u64 }
+                 else { kind = TokKind.Slash }
+             } else if b == 38u8 {
+diff --git a/src/parser.blood b/src/parser.blood
+--- a/src/parser.blood
++++ b/src/parser.blood
+@@ -220,6 +220,13 @@
+     t
+ }
+ 
++/// Where the last token that was read ends. A bracket around an expression is read and forgotten, so its node ends too soon.
++fn p_prev_end(p: Parser) -> u32 {
++    if p.pos == 0u64 { return 0u32 }
++    let t = p.toks[p.pos - 1u64]
++    t.start + t.len
++}
++
+ fn p_match(mut p: Parser, k: TokKind) -> bool {
+     if p_kind(p) == k {
+         p_adv(mut p)
+@@ -841,10 +848,12 @@
+             if p_kind(p) == TokKind.Ident && p_peek(p, 1u64).kind == TokKind.Arrow {
+                 let id = p_parse_single_arrow(mut p)
+                 p.ast.nodes[id.to_u64()].flags = p.ast.nodes[id.to_u64()].flags + FLAG_ASYNC
++                p.ast.nodes[id.to_u64()].start = tok.start
+                 return id
+             }
+             let id = p_parse_arrow(mut p)
+             p.ast.nodes[id.to_u64()].flags = p.ast.nodes[id.to_u64()].flags + FLAG_ASYNC
++            p.ast.nodes[id.to_u64()].start = tok.start
+             return id
+         }
+     }
+@@ -913,7 +922,7 @@
+     let is_block = p_kind(p) == TokKind.LBrace
+     let body = if is_block { p_parse_block(mut p) } else { p_parse_assign(mut p) }
+     p.in_nested_fn = p.in_nested_fn - 1u32
+-    let end = p.ast.nodes[body.to_u64()].end
++    let end = p_prev_end(p)
+     let n = p_blank(NodeKind.ArrowFn, nt.start, end)
+     n.a = ps
+     n.b = 1u32
+@@ -934,7 +943,7 @@
+     let is_block = p_kind(p) == TokKind.LBrace
+     let body = if is_block { p_parse_block(mut p) } else { p_parse_assign(mut p) }
+     if !is_top { p.in_nested_fn = p.in_nested_fn - 1u32 }
+-    let end = p.ast.nodes[body.to_u64()].end
++    let end = p_prev_end(p)
+     let n = p_blank(NodeKind.ArrowFn, start, end)
+     n.a = ps
+     n.b = pl

@@ -17,7 +17,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `node bin/siso.ts ship`: refresh proofs and verify a commit. Enforcement changes certify in the merge queue.
 - `node bin/siso.ts release <patch|minor>`: bump, metadata, stale receipts.
 - `npm run check:fast -- <file>...`: typecheck, lint and ast-grep on those files, then sibling tests.
-- `node bin/siso.ts types`: type errors in ms after an edit.
+- `node bin/siso.ts types`: type errors in ms.
 - `npm test`: changed suites. `npm run test:cold` runs all. Zero failed, skipped or todo.
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests, rubric.
 - `npm run gates`: require Trust Tier T3. `npm run oss-check`: publish check with external `SISO_OSS_DENY_FILE`.
@@ -44,7 +44,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 
 - `packages/contract` typed parsers. `race`, `scan`, `gates`, `flywheel`, `truth`, `proved-skip`, `dst`, `formal` (Rattle).
 - `packages/db`, `deploy`, `archive`, `ui-verify`, `labs-gen`, `radar`, `god-questions`, `lint`, `harness`.
-- `packages/kit`, `teeth`, `testloop`, `ci`, `host`, `healer`, `shadow`, `fleet`, `edg`, `ui-recipes`, `packs`, `think`, `equiv`, `vaccines`, `evolve`, `approvals`, `hear-users`, `kb`, `docgc`, `cachelint`.
+- `packages/kit`, `teeth`, `testloop`, `ci`, `host`, `healer`, `shadow`, `fleet`, `edg`, `ui-recipes`, `packs`, `think`, `equiv`, `vaccines`, `evolve`, `approvals`, `hear-users`, `kb`, `docgc`, `cachelint`, `compiler`.
 - `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`, `engine`, `live-types`, `boundary-contract`, `scar-promote`, `blood-next`, `blood-tools`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON registries.
 

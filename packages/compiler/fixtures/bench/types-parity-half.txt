@@ -1,0 +1,14 @@
+
+== TypeScript's own cases, part 2 of 2: 6 programs, 5 with errors, 5 errors of 2 kinds
+| checker | same bytes | another order | other lines | false red | FALSE GREEN | stopped | not explained by 7.2 or by the referee changing its mind |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tsc-rs 0.9.0 | 5 | 0 | 1 | 0 | 0 | 0 | 0 (0 false green) |
+| tsc-rs 0.9.0 --fast | 5 | 0 | 1 | 0 | 0 | 0 | 0 (0 false green) |
+| tsrs 7.1.0 | 6 | 0 | 0 | 0 | 0 | 0 | 0 (0 false green) |
+| tsrs 7.1.0 --fast | 6 | 0 | 0 | 0 | 0 | 0 | 0 (0 false green) |
+  [tsc-rs 0.9.0] other lines: compiler/later.ts (TS1); exactly what TypeScript 7.2.0-dev says
+        - a.ts(1,1): error TS1: one
+        + a.ts(2,1): error TS2: two
+  [tsc-rs 0.9.0 --fast] other lines: compiler/later.ts (TS1); exactly what TypeScript 7.2.0-dev says
+        - a.ts(1,1): error TS1: one
+        + a.ts(2,1): error TS2: two
