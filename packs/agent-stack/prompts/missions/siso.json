@@ -1,0 +1,160 @@
+{
+  "schema": "siso.prompt-missions/1",
+  "version": "1.0.0",
+  "pack": "siso",
+  "missions": [
+    {
+      "id": "siso-clean-room-harvest",
+      "title": "Clean-Room V3 Harvest Against Frozen Oracles",
+      "domain": "architecture",
+      "domains": [
+        "architecture",
+        "migration",
+        "testing"
+      ],
+      "source": "siso-stack",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "high",
+      "prLabel": "V3-HARVEST",
+      "summary": "Freeze legacy schemas, state laws, UI anchors, and historical bug traces as executable oracles, then build the replacement cleanly against them.",
+      "bricks": [
+        "obj-clean-room-harvest",
+        "ev-real-tier-oracle",
+        "top-worktree-per-win",
+        "gate-planted-bug-and-repro",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Treat frozen executable oracles as read-only grading suites; never weaken an oracle to pass a broken rewrite.",
+        "Verify parity on real historical failure traces before cutting traffic over."
+      ]
+    },
+    {
+      "id": "siso-real-tier-repro-fix",
+      "title": "Repro-First Real-Tier Bug Fix & Regression Lock",
+      "domain": "bugfix",
+      "domains": [
+        "bugfix",
+        "testing",
+        "perf"
+      ],
+      "source": "poteto",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "medium",
+      "prLabel": "REPRO-FIX",
+      "summary": "Reproduce on a real runtime tier first, fix root cause without mock shortcuts, and lock with a planted-bug verified regression test.",
+      "bricks": [
+        "obj-real-tier-bugfix",
+        "ev-real-tier-oracle",
+        "gate-planted-bug-and-repro",
+        "con-auto-merge-safe-wins"
+      ],
+      "playbook": [
+        "Write the minimal failing real-tier repro command first and capture its failure output.",
+        "Confirm the new regression test fails when the fix is temporarily reverted, then passes cleanly with the fix."
+      ]
+    },
+    {
+      "id": "siso-speed-audit-ratchet",
+      "title": "Build, Check & Test Latency Ratchet",
+      "domain": "perf",
+      "domains": [
+        "perf",
+        "ci",
+        "testing"
+      ],
+      "source": "siso-stack",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "medium",
+      "prLabel": "SPEED-RATCHET",
+      "summary": "X-ray build, typecheck, and test timings, remove structural latency killers, and lock sub-second incremental checks.",
+      "bricks": [
+        "obj-tool-call-wins",
+        "obj-ci-speed-wins",
+        "ev-baseline-and-flakes",
+        "gate-no-number-no-theory",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Attack structural physics first: incremental typecheck caches, affected-graph test pruning, barrel import bloat, and cold service restarts.",
+        "Record before/after p50 and p95 timings in the PR description."
+      ]
+    },
+    {
+      "id": "siso-ui-design-bar",
+      "title": "UI Craft Ship With Multi-Viewport Proof",
+      "domain": "ui",
+      "domains": [
+        "ui",
+        "frontend"
+      ],
+      "source": "siso-stack",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "medium",
+      "prLabel": "UI-SHIP",
+      "summary": "Build or upgrade UI from existing kit tokens and verify desktop/mobile renders in dark and light modes with zero console errors.",
+      "bricks": [
+        "obj-ui-design-bar",
+        "ev-multi-viewport-render",
+        "gate-zero-slop-and-ablation",
+        "con-auto-merge-safe-wins"
+      ],
+      "playbook": [
+        "Reuse design tokens and existing layout primitives before inventing custom CSS.",
+        "Attach desktop and mobile visual checks in dark and light appearances plus zero-console-error confirmation."
+      ]
+    },
+    {
+      "id": "siso-first-principles-delete",
+      "title": "First-Principles Premise Attack & Simplification",
+      "domain": "architecture",
+      "domains": [
+        "architecture",
+        "code-quality",
+        "cost"
+      ],
+      "source": "siso-stack",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "high",
+      "prLabel": "SIMPLIFY",
+      "summary": "Attack the underlying premise before adding wrappers or flags; delete dead layers and verify surviving invariants.",
+      "bricks": [
+        "obj-first-principles-delete",
+        "ev-full-tree-no-sampling",
+        "top-hunter-defender",
+        "gate-adversarial-falsifier",
+        "con-report-only-audit"
+      ],
+      "playbook": [
+        "Trigger whenever two prior fixes failed for the same reason or before adding another retry, cache, timeout bump, or compatibility shim.",
+        "Produce a delete-first plan showing exact lines, processes, or dependencies removable with zero loss of verified behavior."
+      ]
+    },
+    {
+      "id": "siso-harness-eval-ratchet",
+      "title": "Prompt & Skill Blinded Ablation Ratchet",
+      "domain": "evals",
+      "domains": [
+        "evals",
+        "dx",
+        "code-quality"
+      ],
+      "source": "siso-how",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "medium",
+      "prLabel": "PROMPT-ABLATION",
+      "summary": "Run real tasks with and without a candidate prompt or skill; promote only variants that beat bare baseline on pass rate or cost.",
+      "bricks": [
+        "obj-history-to-evals",
+        "ev-agent-history",
+        "top-bounded-fanout",
+        "gate-zero-slop-and-ablation",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Write tasks and executable answer keys before running variants, keep keys isolated from the worker, and run multiple trials per arm.",
+        "Promote only changes with positive measured pass-rate or cost-per-pass delta; demote or trim prompt text that adds token tax without gain."
+      ]
+    }
+  ]
+}

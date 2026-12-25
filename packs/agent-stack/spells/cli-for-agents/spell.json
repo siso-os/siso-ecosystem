@@ -1,0 +1,75 @@
+{
+  "schema": "siso.spell/1",
+  "id": "cli-for-agents",
+  "title": "Agent-Reliable CLI Design & Deterministic PTY/tmux Harness",
+  "school": "transmutation",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "cli for agents",
+      "control cli",
+      "agent-friendly cli",
+      "tui harness"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 2500,
+    "targetCastMs": 3000,
+    "preferredModelClass": "frontier",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "tmux",
+      "python3",
+      "node"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "mandatory-interactive-prompt",
+      "unbounded-sleep-wait",
+      "secrets-in-scratch-session"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/cli-for-agents/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-B12-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "139a613755ee78e90a0b3ebb598d3b6133f99eb59e14d1c304f1aa6d45398568"
+}

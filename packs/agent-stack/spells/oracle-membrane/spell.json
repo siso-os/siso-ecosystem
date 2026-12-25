@@ -1,0 +1,81 @@
+{
+  "schema": "siso.spell/1",
+  "id": "oracle-membrane",
+  "title": "Oracle Membrane and Planted-Defect Controls",
+  "school": "abjuration",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "oracle membrane",
+      "freeze oracles",
+      "negative control",
+      "planted defect",
+      "erofs membrane"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 8000,
+    "promptMaxTokens": 650,
+    "targetCastMs": 15000,
+    "preferredModelClass": "cross-family"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "bwrap",
+      "git"
+    ],
+    "paths": [
+      "bin/siso-familiar.ts",
+      "src/familiar-membrane.ts",
+      "src/familiar-sandbox.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "agent-edits-own-oracle",
+      "untested-gate",
+      "host-fallback-treated-as-fenced"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/oracle-membrane/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 85,
+    "promotionPolicy": "human-or-meta-gate",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan",
+      "richard-hamming"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023",
+    "GQ-B06-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "485de79dc7bc07c843748660fb8a30e77c41d09ba860a3a371b4aed5f6ad2137"
+}

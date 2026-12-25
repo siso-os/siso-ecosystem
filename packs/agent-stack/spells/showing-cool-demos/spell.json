@@ -1,0 +1,69 @@
+{
+  "schema": "siso.spell/1",
+  "id": "showing-cool-demos",
+  "title": "Private Branded Partner Brief from Verified Changes",
+  "school": "evocation",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "partner update",
+      "before and after brief",
+      "render showcase",
+      "show the decision"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 15000,
+    "targetCastMs": 120000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [
+      "clients/<client>/brand.json",
+      "showcase/design-bar.md",
+      "examples/acme-v3-brief.json"
+    ],
+    "schemas": [
+      "siso.brief/1"
+    ],
+    "forbids": [
+      "client-data",
+      "unauthorized-publish"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node bin/siso-showcase.ts examples/acme-v3-brief.json --brand acme --out \"$(mktemp -d)\"",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "browser"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "92afe8383a55046bfdbefc7809aaad70b5d72d7095dab181a3eb77efd3737c6f"
+}

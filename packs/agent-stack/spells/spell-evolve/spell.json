@@ -1,0 +1,83 @@
+{
+  "schema": "siso.spell/1",
+  "id": "spell-evolve",
+  "title": "Aftercast Asynchronous Self-Iterating Spell Evolver",
+  "school": "meta-magic",
+  "tier": "T1-ritual",
+  "version": "1.1.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": true,
+    "disableModelInvocation": false,
+    "triggers": [
+      "aftercast observation",
+      "spell friction",
+      "spell scar",
+      "improve spell",
+      "self-iterate spell"
+    ],
+    "maxActivePeers": 3
+  },
+  "mana": {
+    "maxTokens": 12000,
+    "targetCastMs": 30000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "git"
+    ],
+    "paths": [
+      "bin/siso-spell.ts",
+      "bin/siso-familiar.ts",
+      "src/spell-observe.ts",
+      "~/Projects/siso-ecosystem/packages/evolve/deflate.ts",
+      "~/Projects/siso-ecosystem/packages/god-questions/bin/siso-skill-ablate-run.ts"
+    ],
+    "schemas": [
+      "siso.spell/1",
+      "siso.eval-receipt/1"
+    ],
+    "forbids": [
+      "recursive-self-spawn",
+      "prose-bloat-over-120-lines",
+      "untested-core-rewrite"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/spell-evolve/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": null,
+    "autoEvolve": false,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "human-or-meta-gate",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan",
+      "andrej-karpathy"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023",
+    "GQ-B06-001",
+    "GQ-B11-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "14e501581354bf832b3d81aed746f169aa88112e47b1459ef788fd52e84aa8fa"
+}

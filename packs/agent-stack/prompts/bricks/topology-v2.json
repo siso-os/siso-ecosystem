@@ -1,0 +1,61 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "2.0.0",
+  "role": "topology",
+  "bricks": [
+    {
+      "id": "top-review-council",
+      "role": "topology",
+      "title": "Independent Review Council",
+      "domains": [
+        "code-quality",
+        "security",
+        "testing"
+      ],
+      "summary": "Several reviewers each own one lens and never see each other's notes before reporting.",
+      "instruction": "Run three to five read-only reviewers in parallel, each with one lens (correctness, security, data and migrations, performance, simplicity) and the same diff. They write findings to shared state, not to each other. A final pass dedupes by file and line and keeps only findings with a concrete breaking input.",
+      "tags": [
+        "council",
+        "parallel",
+        "reviewers"
+      ],
+      "source": "siso-how"
+    },
+    {
+      "id": "top-rewind-on-circle",
+      "role": "topology",
+      "title": "Rewind When the Agent Circles",
+      "domains": [
+        "dx",
+        "evals",
+        "bugfix"
+      ],
+      "summary": "Branch back to the last good state instead of dragging failed attempts forward.",
+      "instruction": "When an agent repeats the same failed approach twice, stop that session, write a short failure note (what was tried, why it failed), and restart from the last green commit in a fresh session with the note attached. Never keep a polluted context alive to save time.",
+      "tags": [
+        "rewind",
+        "fresh-context",
+        "failure-notes"
+      ],
+      "source": "armin-ronacher"
+    },
+    {
+      "id": "top-cheap-reader-strong-judge",
+      "role": "topology",
+      "title": "Cheap Reader, Strong Judge",
+      "domains": [
+        "cost",
+        "dx",
+        "docs"
+      ],
+      "summary": "Small models do the wide reading; the strong model only judges what they bring back.",
+      "instruction": "Send wide reads (scan every file, every doc, every dependency) to small, cheap helpers, each with one exact question and an answer shape. Keep the strong model for ranking, tradeoffs and final verdicts on the condensed answers.",
+      "tags": [
+        "routing",
+        "helpers",
+        "cost"
+      ],
+      "source": "siso-how"
+    }
+  ]
+}

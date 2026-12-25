@@ -1,0 +1,95 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "2.0.0",
+  "role": "evidence",
+  "bricks": [
+    {
+      "id": "ev-attack-surface-map",
+      "role": "evidence",
+      "title": "Write & Privilege Surface Map",
+      "domains": [
+        "security",
+        "architecture"
+      ],
+      "summary": "Map every entry point that mutates state or grants rights, with the authorization check it relies on.",
+      "instruction": "Before testing, build a table from the code of every route, server action, webhook, job and admin tool that writes or grants rights. For each row record the caller identity source, the authorization check (file and line) and whether trust is decided server-side.",
+      "tags": [
+        "attack-surface",
+        "routes",
+        "authz-map"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "ev-field-and-lab-vitals",
+      "role": "evidence",
+      "title": "Field + Lab Vitals Baseline",
+      "domains": [
+        "frontend",
+        "perf",
+        "ui"
+      ],
+      "summary": "Record real-user and lab numbers per route before changing anything.",
+      "instruction": "Capture per-route LCP, INP and CLS from field data where available plus a lab run on a throttled mid-range device profile, the network waterfall, request count and compressed bytes of JS and CSS users download. Store the baseline as a file in the repo or the PR.",
+      "tags": [
+        "web-vitals",
+        "baseline",
+        "waterfall"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "ev-scar-history",
+      "role": "evidence",
+      "title": "Scar Tissue History",
+      "domains": [
+        "ops",
+        "evals",
+        "testing"
+      ],
+      "summary": "Collect the failures that already happened instead of imagining new ones.",
+      "instruction": "Pull the last 90 days of reverted commits, hotfix PRs, incident notes, flaky-test quarantines and repeated agent failures from session history. Group them by root cause and count repeats; only causes that repeated qualify for a new rule.",
+      "tags": [
+        "incidents",
+        "reverts",
+        "history"
+      ],
+      "source": "siso-how"
+    },
+    {
+      "id": "ev-execute-every-claim",
+      "role": "evidence",
+      "title": "Execute Every Claim",
+      "domains": [
+        "docs",
+        "dx",
+        "testing"
+      ],
+      "summary": "Anchor every verdict in a command that ran, not in reading the text.",
+      "instruction": "For each claim under review, run the command or open the path it names in a clean environment and keep the exact command, exit code and the first lines of output. A claim with no run is marked unverified, never assumed true.",
+      "tags": [
+        "execution",
+        "evidence",
+        "verification"
+      ],
+      "source": "armin-ronacher"
+    },
+    {
+      "id": "ev-retained-cohort-funnel",
+      "role": "evidence",
+      "title": "Retained vs Churned Cohort Funnel",
+      "domains": [
+        "growth",
+        "ui"
+      ],
+      "summary": "Compare what users who stayed did early against users who left.",
+      "instruction": "Pull step-level funnel data for recent sign-ups split into retained and churned cohorts: steps completed, time to first value, drop-off per step and support questions per step. Use aggregate counts only; no personal user data leaves the analytics store.",
+      "tags": [
+        "cohort",
+        "funnel",
+        "activation"
+      ],
+      "source": "alex-hormozi"
+    }
+  ]
+}

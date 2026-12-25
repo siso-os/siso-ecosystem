@@ -1,0 +1,79 @@
+{
+  "schema": "siso.spell/1",
+  "id": "chaos-and-cantrip",
+  "title": "Seeded Chaos Proof and Cantrip Compiler",
+  "school": "transmutation",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "chaos sweep",
+      "compile cantrip",
+      "recurring workflow",
+      "trace compile",
+      "seeded fault injection"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 8000,
+    "promptMaxTokens": 650,
+    "targetCastMs": 15000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "git"
+    ],
+    "paths": [
+      "bin/siso-familiar.ts",
+      "~/Projects/siso-ecosystem/bin/siso-trace-compile.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "unseeded-chaos",
+      "auto-compile-irreversible-step",
+      "unreceipted-token-saving"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/chaos-and-cantrip/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 85,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan",
+      "joran-dirk-greef"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023",
+    "GQ-B06-001"
+  ],
+  "compilesToCantrip": true,
+  "spellSha256": "dc5ce87f05b9bf2190ee5ebcf237bdcd4e2ae3c2d2df59d8ba9eb5ea9bacc596"
+}

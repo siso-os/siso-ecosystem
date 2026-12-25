@@ -1,0 +1,64 @@
+{
+  "schema": "siso.spell/1",
+  "id": "correct",
+  "title": "Correct a Demonstrated Error at Its Source",
+  "school": "transmutation",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "wrong result",
+      "stale claim",
+      "same fault reappeared",
+      "reviewer found an error"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 20000,
+    "targetCastMs": 90000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "rg",
+      "git"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node --test",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "006b82b7c0e817300401517365d00429699f46d2fc4f5a141a34cf7d41ab6655"
+}

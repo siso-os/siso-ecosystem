@@ -1,0 +1,7 @@
+out/
+node_modules/
+.DS_Store
+
+# Local owner tools and tests
+__pycache__/
+.siso/

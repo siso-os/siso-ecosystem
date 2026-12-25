@@ -1,0 +1,143 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "1.0.0",
+  "role": "objective",
+  "bricks": [
+    {
+      "id": "obj-history-retention",
+      "role": "objective",
+      "title": "Preserve 6+ Months Agent History",
+      "domains": [
+        "ops",
+        "infra"
+      ],
+      "summary": "Audit every coding agent config on every machine so local session history persists at least 6 months.",
+      "instruction": "Inspect configs for Claude Code, Codex, and Antigravity across all active machines. Ensure retention settings keep at least 180 days of history (for example `cleanupPeriodDays: 99999` in Claude settings) and back up every edited config before changing it.",
+      "tags": [
+        "history",
+        "retention",
+        "config",
+        "fleet"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-compute-wins",
+      "role": "objective",
+      "title": "Eliminate CPU, RAM & Compute Bottlenecks",
+      "domains": [
+        "infra",
+        "perf",
+        "ops"
+      ],
+      "summary": "Find where agent workflows were throttled by CPU, RAM, or concurrency limits and ship fixes that unlock parallel runs.",
+      "instruction": "Find every workflow, build step, test runner, or daemon that throttled CPU, RAM, or parallel agent slots. Propose and implement concrete reductions in memory footprint, process spawns, or lock contention so more agents can run safely in parallel.",
+      "tags": [
+        "compute",
+        "cpu",
+        "ram",
+        "parallelism",
+        "bottleneck"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-tool-call-wins",
+      "role": "objective",
+      "title": "Accelerate Slow Agent Tool Calls",
+      "domains": [
+        "perf",
+        "infra",
+        "dx"
+      ],
+      "summary": "Find the slowest agent tool calls in fleet history and speed them up by an order of magnitude to protect prompt-cache TTLs.",
+      "instruction": "Rank the highest wall-time tool calls and wait loops across agent history. Cut redundant scans, cold startups, and noisy stdout so frequent commands finish fast enough to keep prompt caches warm.",
+      "tags": [
+        "tooling",
+        "latency",
+        "cache-ttl",
+        "cli",
+        "speed"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-runtime-10wh",
+      "role": "objective",
+      "title": "Hunt Hidden Order-of-Magnitude Runtime Wins",
+      "domains": [
+        "perf",
+        "architecture"
+      ],
+      "summary": "Hunt startup, rendering, network, database, memory, and background work for hidden high-impact runtime wins.",
+      "instruction": "Hunt everywhere runtime latency or memory hides: startup, rendering, network round-trips, database queries, memory retention, and background work. Stress-test bad conditions: huge accounts, slow networks, old devices, and dropped connections.",
+      "tags": [
+        "runtime",
+        "latency",
+        "profiling",
+        "10wh",
+        "stress-test"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-history-to-evals",
+      "role": "objective",
+      "title": "Turn Fleet Failures into Reproducible Evals",
+      "domains": [
+        "evals",
+        "dx",
+        "infra"
+      ],
+      "summary": "Extract recurring real-world agent failures into a local eval harness and iterate prompts, skills, and tools against it.",
+      "instruction": "Cluster recurring agent failure modes from real fleet history into minimal reproducible eval fixtures containing the exact skills, tools, system prompt, and project instruction files. Iterate on prompts, skills, and tools only when the eval score rises measurably.",
+      "tags": [
+        "evals",
+        "ablation",
+        "skills",
+        "harness",
+        "failures"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-slop-audit",
+      "role": "objective",
+      "title": "Exhaustive LLM Slop Audit",
+      "domains": [
+        "code-quality",
+        "architecture"
+      ],
+      "summary": "Catalog LLM-added junk across every source and test file without sampling: dead wrappers, tautological tests, duplicate logic, and fake legacy code.",
+      "instruction": "Build a concrete slop catalog: tests that cannot fail, no-op wrappers, comments repeating code, unused legacy shims, unreachable error branches, and duplicated logic. Inspect every source and test file in full without sampling, and surface real bugs uncovered along the way.",
+      "tags": [
+        "slop",
+        "dead-code",
+        "audit",
+        "cleanup",
+        "maintainability"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-cost-and-app-perf",
+      "role": "objective",
+      "title": "Cut Infra Spend & User Wait Time",
+      "domains": [
+        "cost",
+        "perf",
+        "infra"
+      ],
+      "summary": "Eliminate repeated DB trips, over-fetching queries, missing caches, oversized payloads, noisy logs, and idle background jobs.",
+      "instruction": "Dig through code, queries, caches, payloads, logging, scheduled jobs, and provider usage to cut recurring bills and user-facing wait time. Prioritize repeated database round-trips, queries fetching unused columns, missing caches, and unnecessary background work.",
+      "tags": [
+        "cost",
+        "billing",
+        "database",
+        "caching",
+        "payloads"
+      ],
+      "source": "theo-2026-12-24"
+    }
+  ]
+}

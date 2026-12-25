@@ -1,0 +1,122 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "1.0.0",
+  "role": "gate",
+  "bricks": [
+    {
+      "id": "gate-no-number-no-theory",
+      "role": "gate",
+      "title": "No Number, No Theory",
+      "domains": [
+        "perf",
+        "cost",
+        "ci",
+        "infra"
+      ],
+      "summary": "Refuse any optimization proposal that lacks measured before/after numbers on a reproducible benchmark.",
+      "instruction": "Measure current behavior before proposing any optimization and re-measure after implementing. Reject speculative improvements with no measured before/after delta.",
+      "tags": [
+        "benchmarks",
+        "measured",
+        "anti-speculation"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "gate-adversarial-falsifier",
+      "role": "gate",
+      "title": "Pre-Build Adversarial Falsification",
+      "domains": [
+        "cost",
+        "perf",
+        "code-quality",
+        "architecture",
+        "security"
+      ],
+      "summary": "Every proposed change must survive an independent agent trying to prove it wrong or unnecessary before code is written.",
+      "instruction": "Before editing code, have an independent agent try to falsify each proposal (check dynamic callers, edge cases, cache invalidation hazards, and rollback risk). Only build ideas that survive scrutiny.",
+      "tags": [
+        "falsifier",
+        "red-team",
+        "pre-build"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "gate-planted-bug-and-repro",
+      "role": "gate",
+      "title": "Confirm Failure Reproduces Before Iterating",
+      "domains": [
+        "evals",
+        "bugfix",
+        "testing"
+      ],
+      "summary": "Prove the failure reproduces on the baseline harness or planted bug first so the gate cannot pass vacuously.",
+      "instruction": "Confirm the failure reproduces reliably on the unpatched baseline before iterating on code, prompts, or skills. Verify the grading test fails on a planted wrong implementation so green results prove real progress.",
+      "tags": [
+        "planted-bug",
+        "repro",
+        "non-vacuous",
+        "eval-integrity"
+      ],
+      "source": "poteto"
+    },
+    {
+      "id": "gate-7d-touch-and-recheck",
+      "role": "gate",
+      "title": "7-Day Maintainer Guard & Pre-Close Recheck",
+      "domains": [
+        "hygiene",
+        "ops"
+      ],
+      "summary": "Skip anything touched by a maintainer in the last 7 days, preview totals + uncertain cases before acting, and recheck live state right before closing.",
+      "instruction": "Leave any item touched by a maintainer in the last 7 days untouched. Show totals, 20 examples including the least certain cases, and 3 sample comments before bulk closure; recheck each item for fresh activity immediately prior to closing and note it can be reopened.",
+      "tags": [
+        "github-safety",
+        "recheck",
+        "rate-limit",
+        "reversible"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "gate-zero-slop-and-ablation",
+      "role": "gate",
+      "title": "With-vs-Without Ablation & Anti-Slop Gate",
+      "domains": [
+        "evals",
+        "dx",
+        "code-quality"
+      ],
+      "summary": "Prove prompt/skill edits beat bare baseline on real tasks (`siso how 13`) and keep output free of unsourced multipliers or hype.",
+      "instruction": "Score every prompt, skill, or tool change against the bare baseline on real tasks rather than style alone. Reject additions that add token tax without measurable pass-rate or cost improvement, and keep prose free of hype or unsourced multiplier claims.",
+      "tags": [
+        "ablation",
+        "siso-how",
+        "anti-slop",
+        "token-tax"
+      ],
+      "source": "siso-how"
+    },
+    {
+      "id": "gate-token-budget-awareness",
+      "role": "gate",
+      "title": "Explicit Token & Turn Budget Pacing",
+      "domains": [
+        "evals",
+        "perf",
+        "cost",
+        "dx"
+      ],
+      "summary": "Surface remaining token and turn budgets at each step (e.g. 'Tokens remaining: X') so agents switch from broad exploration to targeted edits before compaction.",
+      "instruction": "Track remaining token and tool-call budget explicitly at each step (for example 'Tokens remaining: X'). Avoid dumping large raw logs inline, switch from discovery to targeted edits before 40% budget is spent, and emit a compact checkpoint before compaction.",
+      "tags": [
+        "token-budget",
+        "context-pacing",
+        "anti-compaction",
+        "harness"
+      ],
+      "source": "harris-p10"
+    }
+  ]
+}

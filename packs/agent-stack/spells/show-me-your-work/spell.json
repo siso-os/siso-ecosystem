@@ -1,0 +1,76 @@
+{
+  "schema": "siso.spell/1",
+  "id": "show-me-your-work",
+  "title": "Append-Only TSV Decision Trail & Cross-Model Audit",
+  "school": "divination",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "show me your work",
+      "decision trail",
+      "decisions.tsv",
+      "audit trail"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 2000,
+    "targetCastMs": 2500,
+    "preferredModelClass": "cross-family",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "column",
+      "git"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "rewritten-history",
+      "self-review-only",
+      "unresolvable-evidence"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/show-me-your-work/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan"
+    ],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-B06-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "8d3ccfd52292e97ed9d5dee4f80fafbcce8f0184ca8639572cfddf875352ccf9"
+}
