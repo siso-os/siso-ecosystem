@@ -9,11 +9,19 @@ import { makeTmp, put } from '../test-support/harness.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), MACHINE = `${process.platform}-${process.arch}`;
 const PROGRAM = `#!/bin/sh
-case "$*" in "lint "*) ;; *) echo "asked: $*";; esac
+ok="3 files, state 0123456789abcdef0123456789abcdef"
+case "$*" in "lint "*|"oxlint "*) ;; *) echo "asked: $*";; esac
 case "$*" in
   "lint --program "*" --config clean.yml --ignore fixtures src") echo "3 files, state 0123456789abcdef0123456789abcdef"; exit 0;;
   "lint --program "*" --config wrong.yml --ignore fixtures src") echo src/b.ts; exit 2;;
   "lint --program "*" --config late.yml --ignore fixtures src") echo src/a.ts; exit 2;;
+  "oxlint --node "*" --script "*"/oxlint/bin/oxlint --library "*.node" --config ox-clean.json src") echo "$ok"; exit 0;;
+  "oxlint --node "*" --config ox-told.json --ignore-pattern **/left/** src lib") echo "$ok"
+    for f in src/b.ts src/ignored.ts; do
+      echo '{"message": "m","severity": "error","filename": "'$f'","labels": [{"span": {"line": 1,"column": 2}}]}'; done; exit 0;;
+  "oxlint --node "*" --config ox-warned.json src") echo "$ok"
+    echo '{"message": "m","code": "eslint(x)","severity": "warning","filename": "src/b.ts","labels":' \\
+      '[{"span": {"line": 1,"column": 2}}]}'; exit 0;;
   *busy*|stop) echo "live-types: in use for another project" >&2; exit 75;;
   *broken*) exit 2;;
 esac
@@ -90,4 +98,22 @@ test('types lint: green comes from memory, and for anything else ast-grep says i
   assert.deepEqual([late.status, files(late)], [1, ['src/b.ts', 'src/c.ts']], 'the one it named is mended: all folders');
   assert.deepEqual([busy.status, files(busy)], [1, ['src/b.ts', 'src/c.ts']]);
   assert.match(busy.err, /^live-types is not used: in use for another project\n/);
+});
+
+test('types oxlint: the whole answer comes from memory, as oxlint prints it, and for anything else oxlint runs with the same words', (t) => {
+  const { root, ask } = world(t), project = join(root, '../project');
+  const config = { rules: { 'no-debugger': 'error' } }, names = ['ox-clean.json', 'ox-told.json', 'ox-warned.json', 'ox-busy.json'];
+  put(project, { ...Object.fromEntries(names.map((n) => [n, config])), 'src/b.ts': 'debugger;\n', 'src/ignored.ts': 'debugger;\n',
+    '.gitignore': 'ignored.ts\n' });
+  spawnSync('git', ['init', '-q', '--template='], { cwd: project });
+  const lint = (name: string, ...more: string[]): Said => ask('oxlint', '-c', name, '--format', 'unix', ...more);
+  assert.deepEqual(lint('ox-clean.json', 'src'), { status: 0, out: '', err: '' });
+  assert.deepEqual(lint('ox-told.json', '--ignore-pattern', '**/left/**', 'src', 'lib'), { status: 1, out: 'src/b.ts:1:2: m [Error]\n\n1 problem\n', err: '' });
+  assert.deepEqual(lint('ox-warned.json', 'src'), { status: 0, out: 'src/b.ts:1:2: m [Warning/eslint(x)]\n\n1 problem\n', err: '' });
+  const cold = { status: 1, out: 'src/b.ts:1:1: `debugger` statement is not allowed [Error/eslint(no-debugger)]\n\n1 problem\n' };
+  assert.deepEqual(lint('ox-busy.json', 'src'), { ...cold, err: 'live-types is not used: in use for another project\n' });
+  const only = 'live-types is not used: only `-c <file> --format unix` is answered from memory\n';
+  assert.deepEqual(lint('ox-clean.json', '--quiet', 'src'), { ...cold, err: only });
+  const json = ask('oxlint', '-c', 'ox-clean.json', '--format', 'json', 'src');
+  assert.deepEqual([json.status, json.err, json.out.includes('"number_of_files": 1')], [1, only, true]);
 });

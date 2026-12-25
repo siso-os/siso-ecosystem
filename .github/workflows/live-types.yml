@@ -57,6 +57,11 @@ jobs:
           node packages/live-types/race/random.ts "$T/live-types-$MACHINE" "$T/random,$T/random2" "$GITHUB_RUN_ID" 40
       - name: ast-grep's answers from the same program
         run: node packages/live-types/race/lint.ts door "$RUNNER_TEMP/live-types-$MACHINE" "$(ls "$PWD"/node_modules/@ast-grep/cli-*/ast-grep | head -1)"
+      - name: oxlint's answers from the same program
+        run: |
+          library=$(ls "$PWD"/node_modules/@oxlint/binding-*/*.node | head -1)
+          tool=$(node -p process.execPath),$PWD/node_modules/oxlint/bin/oxlint,$library
+          node packages/live-types/race/ox.ts door "$RUNNER_TEMP/live-types-$MACHINE" "$tool" "$GITHUB_RUN_ID" 60
       - name: The pinned program is this build
         run: node bin/siso-types.ts same "$RUNNER_TEMP/live-types-$MACHINE" "$MACHINE"
   # What ast-grep says of random edits, and the mistakes planted in lint.rs: that file alone, built in seconds.
@@ -77,3 +82,21 @@ jobs:
           node-version: 24.22.3
       - run: npm ci --ignore-scripts && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - run: bash packages/live-types/race/lint/all.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 100
+  # What oxlint says of random edits, and the mistakes planted in lint_ox.rs.
+  oxlint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 30
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: bash packages/live-types/race/lint/ox.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 1200
