@@ -6,7 +6,7 @@
 //   siso-warp-test.ts --compare FILE...   both ways, declared or not: red when the two do not say the same
 // Exit 0 green, 1 red, 2 usage or no clock.
 import { parseArgs } from 'node:util';
-import { warpTest } from '../index.ts';
+import { warpTest } from '../warpclock-runner.ts';
 
 const say = (s: string): void => { process.stdout.write(`${s}\n`); };
 try {

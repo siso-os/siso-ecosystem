@@ -36,7 +36,6 @@ export { openHashes } from './state.ts';
 export { findFtraceSource, nestedTracer, parseTrace, prepareTracer } from './trace.ts';
 export { findWarpClockSource, parseWarpDebug, prepareWarpClock, warpClockEnv } from './warpclock.ts';
 export type { WarpClock, WarpEnvOptions, WarpStats } from './warpclock.ts';
-export { warpTest } from './warpclock-runner.ts';
 export { default as ndjsonReporter } from './reporter.ts';
 export { getArtifact, getSignedProof, normalizeKey, putArtifact, putSignedProof, readRemoteCacheEnv, signSigV4 } from './remote-cache.ts';
 export type { RemoteCacheConfig, SignedRequest } from './remote-cache.ts';
