@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parseJson } from '../contract/contract.api.ts';
 import {
   ProductAnalyticsAdapterError,
   assertOssAllowed,
@@ -563,8 +564,16 @@ void test('live mode calls PostHog OSS endpoints via injected fetchImpl and enfo
       });
       assert.equal(ob.event.event, 'outbox.event.delivered');
       assert.equal(calls.length, 2);
-      const obBody = JSON.parse(calls[1]?.body ?? '{}') as { properties: Record<string, unknown> };
-      assert.equal('$session_id' in obBody.properties, false);
+      assert.deepEqual(parseJson(calls[1]?.body ?? '{}'), {
+        api_key: tokenVal,
+        event: 'outbox.event.delivered',
+        distinct_id: hashDistinctId('visitor-live-1'),
+        timestamp: '2026-12-20T09:06:00Z',
+        properties: {
+          $lib: 'siso-product-analytics',
+          idempotency_key: 'live-ob-1',
+        },
+      });
 
       const funnel = await port.queryFunnel(READER, {
         steps: [{ event: '$pageview', path: '/' }, { event: '$pageview', path: '/pricing' }, { event: 'signup_completed' }],
