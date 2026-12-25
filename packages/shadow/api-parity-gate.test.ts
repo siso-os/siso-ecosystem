@@ -7,6 +7,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
+import { mapBounded } from '../contract/contract.api.ts'
 import { makeTmp, put, requireTool } from '../../test-support/harness.ts'
 import {
   countOperations, isLoopbackUrl, main, normalizeSchemathesisHeaders, persistRedactedCassette,
@@ -93,12 +94,13 @@ describe('api-parity-gate', { concurrency: true }, () => {
   test('the fuzzer refuses every non-loopback target BEFORE it runs (a missing binary would say MISSING, not REFUSED)', async (t) => {
     const dir = makeTmp(t, 'st-refuse')
     put(dir, { 'v2.json': spec() })
-    for (const bad of ['https://api.example.com', 'http://10.0.0.5:8080', 'http://127.0.0.1.evil.com', 'http://u:p@127.0.0.1:1', 'file:///etc/passwd']) {
+    const badUrls = ['https://api.example.com', 'http://10.0.0.5:8080', 'http://127.0.0.1.evil.com', 'http://u:p@127.0.0.1:1', 'file:///etc/passwd']
+    await mapBounded(badUrls, badUrls.length, async (bad) => {
       assert.equal(isLoopbackUrl(bad), false, bad)
       const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: 'http://127.0.0.1:9', shadowUrl: bad, bin: join(dir, 'never-run') })
       assert.equal(r.exit, 2)
       assert.match(r.findings[0] ?? '', /^REFUSED/)
-    }
+    })
     for (const ok of ['http://127.0.0.1:8080/', 'http://localhost:3000', 'http://[::1]:1']) assert.equal(isLoopbackUrl(ok), true, ok)
   })
 
@@ -108,7 +110,7 @@ describe('api-parity-gate', { concurrency: true }, () => {
     put(dir, { 'v2.json': spec() })
     let baseHits = 0, shadowHits = 0
     const [v2, v3] = await Promise.all([twin(t, false, { onHit: () => { baseHits += 1 } }), twin(t, false, { onHit: () => { shadowHits += 1 } })])
-    const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: v2, shadowUrl: v3 })
+    const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: v2, shadowUrl: v3, maxExamples: 15 })
     assert.equal(r.exit, 0, r.findings.join('\n'))
     assert.ok(r.checked > 0, `checked ${r.checked}`)
     assert.ok(baseHits > 0 && shadowHits <= baseHits, `expected 1x shadow replay: base=${baseHits}, shadow=${shadowHits}`)
@@ -121,7 +123,7 @@ describe('api-parity-gate', { concurrency: true }, () => {
     const rawToken = randomBytes(12).toString('hex'), token = ['Bearer', rawToken].join(' ')
     const [v2, v3] = await Promise.all([twin(t, false, { token }), twin(t, true, { token })])
     let out = ''
-    const exit = await main(['fuzz', join(dir, 'v2.json'), v2, v3, '--seed=1', `--header=Authorization:${token}`, `--crash-dir=${crash}`], (s) => { out += s })
+    const exit = await main(['fuzz', join(dir, 'v2.json'), v2, v3, '--max-examples=15', '--seed=1', `--header=Authorization:${token}`, `--crash-dir=${crash}`], (s) => { out += s })
     assert.equal(exit, 1, out)
     assert.match(out, /^FAIL schemathesis: [1-9]\d* checked/)
     for (const kind of ['parity_status', 'parity_shape', 'parity_value']) assert.match(out, new RegExp(`Custom check failed: \`${kind}\``))

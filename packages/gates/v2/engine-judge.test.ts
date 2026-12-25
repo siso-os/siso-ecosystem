@@ -2,15 +2,15 @@
 // by line, on this tree and on a thousand planted mistakes in odd places. It runs wherever every test runs, so in each certification too.
 //   JUDGE_TREE=<another checkout> node --test packages/gates/v2/engine-judge.test.ts     plants into the files of that tree
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import { isRecord, mapBounded, parseJson } from '../../contract/contract.api.ts';
 import { onePass } from '../../engine/index.ts';
 import { passFiles } from './file-pass.ts';
 import { astGrepRules, lintOwnersSplit, resolveBin } from './lint-owners.ts';
@@ -23,19 +23,32 @@ const CASES = join(kit, 'packages/lint/ast-grep/rule-tests');
 const codeOf = (repo: string): string[] => execFileSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 28 }).split('\0')
   .filter((f) => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(f) && existsSync(join(repo, f)));
 
-function astGrep(repo: string, files: readonly string[]): Set<string> {
-  const rows = new Set<string>();
-  for (let i = 0; i < files.length; i += 2000) {
-    const r = spawnSync(resolveBin(kit, 'ast-grep'), ['scan', '-c', astGrepRules.config, '--json=compact', '--', ...files.slice(i, i + 2000)],
-      { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 });
+function spawnOut(cmd: string, args: readonly string[], cwd: string): Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }> {
+  return new Promise((res, rej) => {
+    const child = spawn(cmd, [...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out: Buffer[] = [], err: Buffer[] = [];
+    child.stdout.on('data', (c: Buffer) => out.push(c));
+    child.stderr.on('data', (c: Buffer) => err.push(c));
+    child.on('error', rej);
+    child.on('close', (status) => { res({ status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }); });
+  });
+}
+
+async function astGrep(repo: string, files: readonly string[]): Promise<Set<string>> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < files.length; i += 2000) chunks.push(files.slice(i, i + 2000));
+  const perChunk = await mapBounded(chunks, 2, async (chunk) => {
+    const r = await spawnOut(resolveBin(kit, 'ast-grep'), ['scan', '-c', astGrepRules.config, '--json=compact', '--', ...chunk], repo);
     const list = parseJson(r.stdout);
     assert.ok(Array.isArray(list), r.stderr);
+    const rows: string[] = [];
     for (const m of list) {
       assert.ok(isRecord(m) && isRecord(m['range']) && isRecord(m['range']['start']));
-      rows.add(`${String(m['file'])}:${String(Number(m['range']['start']['line']) + 1)} ${String(m['ruleId'])}`);
+      rows.push(`${String(m['file'])}:${String(Number(m['range']['start']['line']) + 1)} ${String(m['ruleId'])}`);
     }
-  }
-  return rows;
+    return rows;
+  });
+  return new Set(perChunk.flat());
 }
 const execute = promisify(execFile);
 /** Every match of the engine by itself, a line each; it leaves with 1 when it has any. */
@@ -59,11 +72,16 @@ function beyond(list: readonly string[], other: readonly string[]): string[] {
 }
 /** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
 async function both(repo: string, about: (file: string) => string = String): Promise<Judged> {
-  const files = codeOf(repo), told = (await engineReport(repo)).split('\n').map((l) => /^(\S+) (.+):(\d+) (\S+) /.exec(l)).filter((m) => m !== null);
-  const asked = await passFiles({ repo, files, today: '2026-12-24', liveHosts: [], layers: null, ruleDirs: astGrepRules.dirs });
+  const files = codeOf(repo);
+  const [rawEngine, asked, plain, { v2: ox }] = await Promise.all([
+    engineReport(repo),
+    passFiles({ repo, files, today: '2026-12-24', liveHosts: [], layers: null, ruleDirs: astGrepRules.dirs }),
+    astGrep(repo, files),
+    lintOwnersSplit(repo, { astGrep: [], oxlint: files }),
+  ]);
+  const told = rawEngine.split('\n').map((l) => /^(\S+) (.+):(\d+) (\S+) /.exec(l)).filter((m) => m !== null);
   const without = (list: readonly string[]): Set<string> => { const left = new Set(list); return new Set(files.filter((f) => !left.has(f))); };
   const clean = without(asked.astGrep), oxClean = without(asked.oxlint), fileOf = (row: string): string => row.replace(/:\d+ \S+$/, '');
-  const plain = astGrep(repo, files), { v2: ox } = await lintOwnersSplit(repo, { astGrep: [], oxlint: files });
   // What the engine says in ast-grep's place is what ast-grep says, word for word and none less. It may say more only where ast-grep's
   // parser lost its way in the file: packages/edg/prover.ts with a retry loop behind it is one, and ast-grep does not see the loop.
   const rows = async (list: { readonly astGrep: readonly string[]; readonly worded: typeof asked.worded }): Promise<string[]> => {
@@ -180,6 +198,7 @@ function hostsOf(paths: readonly string[]): (key: string) => string {
 const keyOf = (seed: string, place: string, m: { rule: string; text: string }): string => [seed, place, m.rule, m.text].join('\0');
 const blank = (host: string): string => host.replaceAll(/[^\r\n]+/g, '//');
 
+describe('engine-judge', { concurrency: true }, () => {
 test('this tree: plain ast-grep and oxlint over every file say what the engine says', async (t) => {
   const { plain, unread, clean, ox, oxClean } = await both(TREE);
   t.diagnostic(`${String(plain.size)} matches, ${String(clean.size)} files left out, ${String(unread.size)} the engine could not read`);
@@ -239,13 +258,14 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   execFileSync('git', ['add', '-A'], { cwd: repo });
   // The door for any `ast-grep scan` says the same as ast-grep by itself, on all of it.
   const scan = ['scan', '-c', join(kit, 'sgconfig.yml'), '--report-style', 'short', 'planted'];
-  const big = { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 } as const;
-  const itself = spawnSync(resolveBin(kit, 'ast-grep'), scan, big);
-  const door = spawnSync(process.execPath, [join(kit, 'packages/gates/bin/siso-ast-grep.ts'), ...scan], big);
+  const [itself, door, { plain, unread, ox, alone, engine }] = await Promise.all([
+    spawnOut(resolveBin(kit, 'ast-grep'), scan, repo),
+    spawnOut(process.execPath, [join(kit, 'packages/gates/bin/siso-ast-grep.ts'), ...scan], repo),
+    both(repo, (f) => `${twins.get(f) ?? f}: ${planted.get(twins.get(f) ?? f)?.from ?? ''}`),
+  ]);
   const own = / \(found by the engine: ast-grep's parser misreads this file\)$/, lines = (s: string): string[] => s.split('\n').toSorted();
   assert.match(door.stderr, /^siso-ast-grep: \d+ of \d+ file\(s\) for ast-grep to read\n/);
   assert.deepEqual([door.status, lines(door.stdout).filter((l) => !own.test(l))], [1, lines(itself.stdout)]);
-  const { plain, unread, ox, alone, engine } = await both(repo, (f) => `${twins.get(f) ?? f}: ${planted.get(twins.get(f) ?? f)?.from ?? ''}`);
   // A file that is no TypeScript at all is not the engine's to read: it goes to ast-grep, and tsc is red for it.
   const due = [...plain].flatMap((r) => {
     const twin = r.replace(/:\d+ \S+$/, ''), f = twins.get(twin);
@@ -263,4 +283,5 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   t.diagnostic(`left to ast-grep, for the engine could not read them: ${JSON.stringify(by([...unread]))}`);
   assert.ok(found.length >= 1000, String(found.length));
   assert.deepEqual([...new Set(all.map((m) => m.rule))].filter((r) => !found.some(([, p]) => p.rule === r)), []);
+});
 });
