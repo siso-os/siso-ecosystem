@@ -186,6 +186,7 @@ fn edit(mut s: Repo, p: str) -> Option<u64> needs { std.sys.Host } fails { std.s
     } else if known { leaks_again(mut s, w) }
     if p == "packages/lint/mock-allowlist.json" { which |= 1 }
     if p == "package.json" || p == "wiring-allowlist.json" { which |= 18 }
+    if p.starts_with(".github/workflows/") { which |= 16 }
     if p.ends_with(".md") || p == "BEDROCK-STATUS.json" { which |= 20 }
     if p == "STACK-DECISIONS.json" { which |= 8 }
     whole(mut s, which)?
