@@ -15,7 +15,8 @@ export function say(value: unknown, depth = 0): string {
   if (value instanceof Map || value instanceof Set) return `${value.constructor.name}${say([...value], depth + 1)}`;
   if (value instanceof Date) return `Date(${value.getTime()})`;
   if ('nodeType' in value) return 'node';
-  return `{${Object.entries(value).map(([key, item]) => `${key}:${say(item, depth + 1)}`).join(',')}}`;
+  // React counts its own work under that name, and the count is of everything drawn before.
+  return `{${Object.entries(value).filter(([key]) => key !== 'recentlyCreatedOwnerStacks').map(([key, item]) => `${key}:${say(item, depth + 1)}`).join(',')}}`;
 }
 
 const pathOf = (value: object): string => {

@@ -40,19 +40,28 @@ const tools = {
 };
 let world = new World();
 process.on('unhandledRejection', () => undefined);
+let hung = 0;
+process.on('uncaughtException', (error) => {
+  // The React that was stopped half way still has a turn coming, and says so. Anything else is a fault of this program.
+  if (hung > 0 && error.message === 'Should not already be working.') return;
+  console.error(error);
+  process.exit(3);
+});
 
-type Verdict = 'same' | 'differs' | 'broken' | 'refused';
+/** `as React`: another story than the source's, and the very one that React's own compiler tells. Its answer is the definition of what may change. */
+type Verdict = 'same' | 'as React' | 'differs' | 'broken' | 'refused';
 interface Told { readonly entries: readonly Entry[]; readonly stories: readonly Story[] }
 type Plan = (exports: Readonly<Record<string, unknown>>, program: Ast | null) => readonly Entry[];
 interface Case { readonly file: string; readonly source: string; readonly others: () => Import; readonly plan: Plan }
 
 async function tell(code: string, one: Case, program: Ast | null): Promise<Told> {
-  const entries = one.plan(world.open(one.file, code, one.others()), program);
+  const entries = one.plan(world.open(one.file, code, one.others(), one.others === strangers), program);
   const stories: Story[] = [];
   try {
     for (const entry of entries) stories.push(await world.tell(entry));
   } catch (error) {
     if (error instanceof Hung) {
+      hung += 1;
       forgetReact();
       world = new World();
     }
@@ -84,6 +93,9 @@ const raw: Compiler = { name: 'brc.wasm', compile: (_file, source) => mend('brc.
 const show = Number(args.show);
 const report: Record<string, unknown> = {};
 
+const storyOf = (told: Told): string => JSON.stringify(told.stories.map(({ lines }) => lines));
+const drawsOf = (told: Told): number => told.stories.reduce((sum, { draws }) => sum + draws, 0);
+
 /** The first line where two stories part. */
 function parting(a: readonly Story[], b: readonly Story[]): string {
   for (const [i, story] of a.entries()) {
@@ -103,6 +115,7 @@ async function section(title: string, cases: readonly Case[], lanes: readonly Co
   const examples = new Map<string, string[]>();
   const by: Record<string, number> = {};
   const reasons = new Map<string, number>();
+  const saved = new Map<string, number>();
   let [told, drawn, components, wrong] = [0, 0, 0, 0];
   for (const one of cases) {
     const program = parse(one.file, one.source);
@@ -117,6 +130,10 @@ async function section(title: string, cases: readonly Case[], lanes: readonly Co
     drawn += truth.stories.filter((story) => !story.threw).length;
     components += truth.stories.length;
     const row: string[] = [];
+    const source = storyOf(truth);
+    let official = '';
+    const draws = new Map([['source', drawsOf(truth)]]);
+    let taken = false;
     for (const lane of lanes) {
       let verdict: Verdict = 'refused';
       let detail = '';
@@ -135,28 +152,41 @@ async function section(title: string, cases: readonly Case[], lanes: readonly Co
         } else code = lane.compile(one.file, one.source);
         verdict = 'broken';
         const made = await tell(code, one, program);
-        verdict = JSON.stringify(made.stories) === JSON.stringify(truth.stories) ? 'same' : 'differs';
+        const story = storyOf(made);
+        if (lane === react) official = story;
+        verdict = story === source ? 'same' : story === official && lane !== react ? 'as React' : 'differs';
+        draws.set(lane.name, drawsOf(made));
+        taken ||= name === 'guard, by brc';
         if (verdict === 'differs') detail = parting(truth.stories, made.stories);
       } catch (error) {
         detail = error instanceof Error ? (error.message.split('\n').find((line) => line.trim() !== '') ?? '') : 'failed';
       }
-      const counts = tally.get(name) ?? { same: 0, differs: 0, broken: 0, refused: 0 };
+      const counts = tally.get(name) ?? { same: 0, 'as React': 0, differs: 0, broken: 0, refused: 0 };
       counts[verdict] += 1;
       tally.set(name, counts);
       row.push(`${name === 'guard, by brc' ? 'guard(brc)' : name}=${verdict}`);
-      if (verdict !== 'same') examples.set(name, [...(examples.get(name) ?? []), `${basename(one.file)}: ${verdict}: ${detail.slice(0, 400)}`]);
-      if (name === 'guard, by brc' && verdict !== 'same') wrong += 1;
+      if (verdict === 'same' || verdict === 'as React') continue;
+      examples.set(name, [...(examples.get(name) ?? []), `${basename(one.file)}: ${verdict}: ${detail.slice(0, 400)}`]);
+      if (name === 'guard, by brc') wrong += 1;
+    }
+    // Only where everybody drew it to the end, or the counts are of different things.
+    if (taken && ['babel', 'oxc', 'guard'].every((name) => draws.has(name))) {
+      for (const [name, n] of draws) saved.set(name, (saved.get(name) ?? 0) + n);
     }
     if (each) console.log(`  ${basename(one.file).padEnd(34)} ${row.join('  ')}`);
   }
   console.log(`\n== ${title}: ${told} files with something to draw (of ${cases.length}), ${components} components, ${drawn} drawn without an error`);
-  for (const [name, c] of tally) console.log(`  ${name.padEnd(18)} same ${c.same}  differs ${c.differs}  broken ${c.broken}  refused ${c.refused}`);
+  for (const [name, counts] of tally) {
+    console.log(`  ${name.padEnd(18)} ${Object.entries(counts).map(([verdict, n]) => `${verdict} ${n}`).join('  ')}`);
+  }
   for (const [name, n] of lost) console.log(`  ${name} dropped the word export in ${n} files, which was put back before drawing`);
   lost.clear();
+  const often = ['source', 'babel', 'oxc', 'guard'].map((name) => `${name} ${saved.get(name) ?? 0}`).join(', ');
+  console.log(`  in the files brc answered, imported components were drawn this often: ${often}`);
   console.log(`  the guard's answers came from ${JSON.stringify(by)}`);
   for (const [why, n] of [...reasons].toSorted((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`    ${n} x ${why}`);
   for (const [name, all] of examples) for (const text of all.slice(0, name === 'guard, by brc' ? 50 : show)) console.log(`  [${name}] ${text}`);
-  report[title] = { told, components, drawn, lanes: Object.fromEntries(tally), by, reasons: Object.fromEntries(reasons) };
+  report[title] = { told, components, drawn, lanes: Object.fromEntries(tally), by, reasons: Object.fromEntries(reasons), draws: Object.fromEntries(saved) };
   return wrong;
 }
 
@@ -217,20 +247,10 @@ const strangers = (): Import => (module) => new Proxy({}, {
     if (key === '__esModule') return true;
     if (typeof key === 'symbol') return undefined;
     if (!/^[A-Z]/.test(key) && key !== 'default') return stub(key);
-    return part(key === 'default' ? basename(module) : key);
+    return world.part(key === 'default' ? basename(module) : key);
   },
   has: () => true,
 });
-/** `Dialog` and `Dialog.Content` are both components. */
-function part(name: string): unknown {
-  const shown = world.shown(name);
-  return new Proxy(Object(shown), {
-    get(target, key) {
-      const own: unknown = Reflect.get(target, key);
-      return typeof key === 'string' && /^[A-Z]/.test(key) ? part(`${name}.${key}`) : own;
-    },
-  });
-}
 
 function nativeLane(bin: string, dir: string, files: readonly string[]): Compiler {
   const out = mkdtempSync(join(tmpdir(), 'brc-native-'));
@@ -277,7 +297,7 @@ function nativeLane(bin: string, dir: string, files: readonly string[]): Compile
 
 const guard: Compiler = { name: 'guard', compile: () => '' };
 const lanesFor = (dir: string, files: readonly string[]): readonly Compiler[] =>
-  [raw, ...(args.native === undefined ? [] : [nativeLane(args.native, dir, files)]), guard, port, react];
+  [react, raw, ...(args.native === undefined ? [] : [nativeLane(args.native, dir, files)]), guard, port];
 
 let wrong = 0;
 const nothing: Import = (name) => {

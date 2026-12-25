@@ -9,7 +9,12 @@ export interface Entry {
   readonly renders: readonly (readonly unknown[])[];
   readonly clicks: readonly string[];
 }
-export interface Story { readonly lines: readonly string[]; readonly threw: boolean }
+export interface Story {
+  readonly lines: readonly string[];
+  readonly threw: boolean;
+  /** How often an imported component was drawn: what a memo guard is there to save. */
+  readonly draws: number;
+}
 type Exports = Readonly<Record<string, unknown>>;
 type Fn = (...args: readonly unknown[]) => unknown;
 const NOON = Date.UTC(2026, 0, 1, 12);
@@ -30,6 +35,7 @@ export class World {
   private readonly root = call('react-dom/client', 'createRoot');
   private readonly document: { readonly body: { append(node: unknown): void }; createElement(tag: string): Page };
   private lines: string[] = [];
+  private draws = 0;
   private readonly pressed: { readonly name: string; props: Readonly<Record<string, unknown>> }[] = [];
 
   constructor() {
@@ -50,8 +56,8 @@ export class World {
     this.document = document;
   }
 
-  /** Runs a module and gives back what it exports. `code` may hold types and JSX. */
-  open(file: string, code: string, others: Import): Exports {
+  /** Runs a module and gives back what it exports. `code` may hold types and JSX. In `strange` code, a component nobody declared is a stand-in. */
+  open(file: string, code: string, others: Import, strange = false): Exports {
     const result = this.transform(code, { loader: 'tsx', format: 'cjs', jsx: 'automatic', target: 'node22', sourcefile: file, logLevel: 'silent' });
     const js = isObject(result) ? result['code'] : '';
     const module: { exports: Exports } = { exports: {} };
@@ -68,7 +74,8 @@ export class World {
       require: (name: string) => (own.has(name) ? load(name) : others(name)), module, exports: module.exports, console, Math: still, Date: Now,
       setTimeout: never, setInterval: never, requestAnimationFrame: never, fetch: () => new Promise(never),
     };
-    const run: unknown = compileFunction(String(js), Object.keys(given));
+    const wrap = compileFunction(`with (around) { return function (${Object.keys(given).join(', ')}) {${String(js)}\n}; }`, ['around']);
+    const run: unknown = Reflect.apply(wrap, undefined, [strange ? this.anything : Object.create(null)]);
     if (isFn(run)) run(...Object.values(given));
     return module.exports;
   }
@@ -79,7 +86,7 @@ export class World {
 
   /** An imported component: it shows every prop it is given, and its handlers can be pressed. */
   private readonly stubs = new Map<string, unknown>();
-  shown(name: string): unknown {
+  part(name: string): unknown {
     const before = this.stubs.get(name);
     if (before !== undefined) return before;
     const keep = this.react['useRef'];
@@ -90,13 +97,26 @@ export class World {
         this.pressed.push(entry);
         Object.assign(mine, { current: entry });
       } else if (isObject(mine) && isObject(mine['current'])) Object.assign(mine['current'], { props });
+      this.draws += 1;
       const { children, ...rest } = props;
       const inside = isFn(children) ? children(stub('arg'), 0) : children;
       return this.create('x-stub', { name, 'data-props': say(rest) }, inside);
     };
-    this.stubs.set(name, drawn);
-    return drawn;
+    // `Dialog` and `Dialog.Content` are both components, and each is the same one every time it is asked for, or React would build it anew.
+    const made = new Proxy(drawn, {
+      get: (target, key) => {
+        const own: unknown = Reflect.get(target, key);
+        return typeof key === 'string' && /^[A-Z]/.test(key) ? this.part(`${name}.${key}`) : own;
+      },
+    });
+    this.stubs.set(name, made);
+    return made;
   }
+  /** Components a file draws and never says where from, as the files of brc's own bench do. */
+  private readonly anything = new Proxy({}, {
+    has: (_target, key) => typeof key === 'string' && /^[A-Z]/.test(key) && !(key in globalThis),
+    get: (_target, key) => (typeof key === 'string' ? this.part(key) : undefined),
+  });
 
   private async step(what: string, run: () => unknown): Promise<boolean> {
     try {
@@ -129,6 +149,7 @@ export class World {
 
   async tell({ fn, renders, clicks }: Entry): Promise<Story> {
     this.lines = [];
+    this.draws = 0;
     this.pressed.length = 0;
     const page = this.document.createElement('div');
     this.document.body.append(page);
@@ -150,7 +171,7 @@ export class World {
     }
     await this.step('unmount', () => root.unmount());
     page.remove();
-    return { lines: this.lines, threw };
+    return { lines: this.lines, threw, draws: this.draws };
   }
 }
 

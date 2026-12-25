@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Fetches what the bench needs and nothing else, each at an exact commit or hash: brc and its compiler Blood, and the code the compilers are tried on.
 #   packages/compiler/bench/fetch.sh <empty dir> <linux-x86_64|macos-arm64>     brc, built from its source, and React code
+#   packages/compiler/bench/fetch.sh <empty dir> linux-x86_64 patched           the same, and brc built again with brc.patch on it
 #   packages/compiler/bench/fetch.sh <empty dir> typescript                     TypeScript's own test cases
 set -euo pipefail
-dir="$1" platform="$2"
+dir="$1" platform="$2" ours="$PWD/packages/compiler"
 mkdir -p "$dir" && cd "$dir"
 
 at() { # at <folder> <repo> <commit> [path ...]
@@ -30,8 +31,16 @@ check "$blood" blood.tar.gz
 mkdir blood && tar xzf blood.tar.gz -C blood
 
 at brc saadel/blood-react-compiler 5f036969e005f247dda06a4f3f0b55d2837b0a77
-curl -fsSL --retry 3 -o brc.wasm "$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).brc.url" "$OLDPWD/packages/compiler/pin.json")"
+curl -fsSL --retry 3 -o brc.wasm "$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).brc.url" "$ours/pin.json")"
 (cd brc && ../blood/blood build brc.main -o ../brc-native --release && ../blood/blood test)
+
+# The same source with brc.patch on it. Its wasm needs LLVM's linker, which the Linux runners have.
+if [ "${3:-}" = patched ]; then
+  cp -R brc brc-patched && git -C brc-patched apply "$ours/brc.patch"
+  linker=$(command -v wasm-ld wasm-ld-18 wasm-ld-17 wasm-ld-16 | head -1)
+  (cd brc-patched && ../blood/blood build brc.main -o ../brc-native-patched --release && ../blood/blood test &&
+    BLOOD_WASM_LD="$linker" ../blood/blood build brc_wasm --target wasm32-unknown-unknown --emit cdylib --opt z -o ../brc-patched.wasm)
+fi
 python3 brc/bench/gen_corpus.py
 
 at react facebook/react 599f5cd016e136d27f191af4312be13d20284397 \

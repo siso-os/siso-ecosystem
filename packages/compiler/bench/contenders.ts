@@ -47,16 +47,19 @@ export function babel(): Compiler {
   };
 }
 
+/** React's own fixtures are JSX in files called `.js`, which every bundler for React allows and oxc must be told. */
+const languageOf = (file: string): Readonly<Record<string, string>> => (file.endsWith('.js') ? { lang: 'jsx' } : {});
+
 /** The same compiler ported to Rust by its maintainers, inside oxc. */
 export function oxc(): Compiler {
   const transform = call('oxc-transform-react', 'transformSync');
-  return { name: 'oxc', compile: (file, source) => codeOf('oxc', transform(file, source, { jsx: 'preserve' })) };
+  return { name: 'oxc', compile: (file, source) => codeOf('oxc', transform(file, source, { jsx: 'preserve', ...languageOf(file) })) };
 }
 
 export function parser(): (file: string, source: string) => Ast | null {
   const parse = call('oxc-parser', 'parseSync');
   return (file, source) => {
-    const result = parse(file, source, { preserveParens: false, rawTransfer: true });
+    const result = parse(file, source, { preserveParens: false, rawTransfer: true, ...languageOf(file) });
     if (!isObject(result) || !Array.isArray(result['errors'])) throw new Error('oxc-parser gave no result');
     const { program } = result;
     return result['errors'].length === 0 && isAst(program) ? program : null;
