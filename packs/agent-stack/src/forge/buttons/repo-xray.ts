@@ -16,7 +16,7 @@ const META = {
   inputs: { repo: { type: 'path', default: '.', allowAbsolute: true, description: 'Target git repository path' } },
 } as const
 
-const ACTIVE_SCRIPT_RE = /^(?:test|verify|check|build|lint|typecheck|dev|start|bench|ci|format|spells:|bullshit|familiar:)(?:[:_-].*)?$/i
+const ACTIVE_SCRIPT_RE = /^(?:test|verify|check|build|lint|typecheck|dev|start|bench|ci|format|spells|bullshit|familiar)(?:[:_-].*)?$/i
 
 function gitOut(cwd: string, args: string[], env: NodeJS.ProcessEnv): { ok: boolean; stdout: string; stderr: string } {
   try {

@@ -61,7 +61,7 @@ export function main(argv: readonly string[]): number {
     else if (a === '--min-rows') minRows = Number(flagArgs[++i] ?? 0)
     else if (a.startsWith('--min-rows=')) minRows = Number(a.slice(11))
     else if (a === '--min-bytes') minBytes = Number(flagArgs[++i] ?? 0)
-    else if (a.startsWith('--min-bytes=')) minBytes = Number(a.slice(11))
+    else if (a.startsWith('--min-bytes=')) minBytes = Number(a.slice(12))
     else if (a === '--dry-run') dryRun = true
     else if (a === '--json') continue
     else { console.error(`siso-atomic-write: unknown arg ${a}`); return EXIT_USAGE }
