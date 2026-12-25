@@ -19,7 +19,7 @@ const hub = (h: Hub, down = '') => async (path: string): Promise<string | null> 
   return JSON.stringify({ jobs: Object.entries(jobs).map(([name, conclusion]) => ({ name, conclusion })) })
 }
 /** Main with one commit, and two pull requests queued one behind the other: #7 and, on top of it, #8. */
-function queue(t: TestContext, title = 'The second (#8)'): { repo: string; earlier: string; hub: Hub } {
+function queue(t: TestContext, title = 'The second (#8)', ahead = 'The first (#7)'): { repo: string; earlier: string; hub: Hub } {
   const repo = makeTmp(t, 'once'), run = (...a: string[]): string => git(repo, ...a).trim()
   const commit = (files: Record<string, string>, what: string): string => {
     put(repo, files); run('add', '-A'); run('commit', '-qm', what)
@@ -28,7 +28,7 @@ function queue(t: TestContext, title = 'The second (#8)'): { repo: string; earli
   run('init', '-q', '-b', 'main', '.'); commit({ 'a.ts': 'a\n', 'b.ts': 'b\n' }, 'base')
   run('switch', '-qc', 'seven'); const seven = commit({ 'a.ts': 'a7\n' }, 'work')
   run('switch', '-qc', 'eight', 'main'); const earlier = commit({ 'b.ts': 'b0\n' }, 'work'), eight = commit({ 'b.ts': 'b8\n' }, 'more')
-  run('switch', '-q', 'main'); commit({ 'a.ts': 'a7\n' }, 'The first (#7)'); commit({ 'b.ts': 'b8\n' }, title)
+  run('switch', '-q', 'main'); commit({ 'a.ts': 'a7\n' }, ahead); commit({ 'b.ts': 'b8\n' }, title)
   return { repo, earlier, hub: { heads: { 7: seven, 8: eight }, runs: { [seven]: [[70, 'success', GREEN]], [eight]: [[80, 'success', GREEN]] } } }
 }
 const why = async (repo: string, h: Hub, down = ''): Promise<string> => {
@@ -68,6 +68,12 @@ test('whatever is missing, red, of another commit or not to be read is measured 
   const out: string[] = []
   assert.equal(await standingMain(repo, 'HEAD~2', { out: (s) => out.push(s), err: () => {} }, async () => 'not json'), 0)
   assert.deepEqual(out, ['measured='])
+})
+
+test('a change that stands behind a release is judged by the runs of both, and is not a release itself', async (t) => {
+  const { repo, hub: h } = queue(t, undefined, '1.2.3: The first (#7)'), seven = h.heads[7] ?? ''
+  assert.equal(await why(repo, h), '7:70 8:80')
+  assert.match(await why(repo, { ...h, runs: { ...h.runs, [seven]: [[70, 'success', DRAFT]] } }), /^#7 at \w{8} was not measured/)
 })
 
 test('a release, and a commit that names no pull request, are measured in the queue', async (t) => {
