@@ -155,7 +155,9 @@ describe('the 75-variant battery', () => {
     assert.equal(red.status, 1);
     assert.match(red.stdout, /src\/e4\/dollars\.ts:2 +error +money\/division/);
     assert.match(red.stdout, /\n    Fix: /);
-    const green = spawnSync(process.execPath, [bin, '--repo', clean, '--today', TODAY], { encoding: 'utf8' });
+    // Its own cache: with the machine's, a second run reads no file and the line below says 0.
+    const green = spawnSync(process.execPath, [bin, '--repo', clean, '--today', TODAY], { encoding: 'utf8',
+      env: { ...process.env, SISO_GATES_CACHE_DIR: join(clean, '.git', 'gates-cache') } });
     assert.equal(green.status, 0, green.stdout);
     assert.match(green.stdout, /Trust Tier T3: 0 hard, 0 soft/);
     // Who read the files is never a guess.

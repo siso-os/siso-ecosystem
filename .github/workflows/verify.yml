@@ -1,14 +1,13 @@
 # verify: two clocks. A pull request runs what is cheap and tells an author most: `plan`, `fast` (typecheck, oxlint, ast-grep, gates T3,
-# the locks and the other walls that need no scanner) and `mutants` (a planted mistake on each changed line); a draft leaves the mutants
-# for later. A merge group runs all of that again and everything else, on the commit main then gets: `tests` (the whole suite), `proofs`
-# (every feature proven live), `heavy` (the tree cold: PG16, bwrap, pinned gitleaks and actionlint; then a real deploy: Caddy,
-# kamal-proxy, PG16, restic), `formal` (the JDK-backed `quint verify` of both specs) and `cores` (the rules proved in
-# Rattle). `plan` checks whether a merge group changed the enforcement plane or version, `certify-*` fans out release
-# certification on those merge groups
-# (and on workflow_dispatch with certify=true), and `certified` always reports on pull_request and merge_group and scores the mutants at
-# 80%. On a pull request it means "may stand in the queue", never "proven": only the queue lands, and main's rules let nobody past it. Every
-# action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
-# packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
+# the locks and the other walls that need no scanner), `mutants` (a planted mistake on each changed line) and `tree-tests` (the tests that
+# read a folder it changed); a draft leaves those two for later. A merge group runs all of that but the last again and everything else, on
+# the commit main then gets: `tests` (the whole suite), `proofs` (every feature proven live), `heavy` (the tree cold: PG16, bwrap, pinned
+# gitleaks and actionlint; then a real deploy: Caddy, kamal-proxy, PG16, restic), `formal` (the JDK-backed `quint verify` of both specs)
+# and `cores` (the rules proved in Rattle). `plan` checks whether a merge group changed the enforcement plane or version, `certify-*` fans
+# out release certification on those merge groups (and on workflow_dispatch with certify=true), and `certified` always reports on
+# pull_request and merge_group and scores the mutants at 80%. On a pull request it means "may stand in the queue", never "proven": only
+# the queue lands, and main's rules let nobody past it. Every action is pinned to a commit SHA (the tag is the comment) and Node to an
+# exact release; packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
 # How main's queue judges a group (ALLGREEN: each change by its own run, HEADGREEN: all by the last one) decides what a run measures.
 # It is changed by `siso-queue-rule` and by nothing else, for that refuses while the queue holds anything: a run planned under the old
 # rule can be green and waiting there, and no step inside a run can stop it any more.
@@ -254,6 +253,35 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 1
+  # A test that walks a folder (every source keeps one writer, every rule has a judge) is reached by a change there, though it imports
+  # nothing of it. The changed tests run here as well, traced, so that one that starts to read a folder is named the same day. Of the 20
+  # queue runs that a red test ended up to 25 Dec 2026, such a test ended 17: a few changes broke one, the rest stood behind them.
+  tree-tests:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      SISO_TIME_SCALE: '4'
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - *nm-key
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *tools-save
+      - *install-nm
+      - run: node packages/testloop/bin/siso-tree-tests.ts --base HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
   # The same in the merge queue, on every line that main does not have yet, for all of it lands when this run is green: `plan` names
   # the commit to measure from, once for the three shares, because main can move while they wait for a machine.
   queue-mutants:
@@ -886,7 +914,7 @@ jobs:
   # The one check that waits for all the others. On a pull request it says "may stand in the queue": the walls hold and the mutants of
   # its lines are caught. In the queue every test and every feature ran too, on the commit main gets, and what a release needs.
   certified:
-    needs: [fast, plan, proofs, heavy, formal, cores, tests, mutants, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, heavy, formal, cores, tests, mutants, tree-tests, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 30 # a change behind a release waits for that release's own answer
@@ -911,6 +939,7 @@ jobs:
           CORES_TOUCHED: ${{ needs.plan.outputs.cores }}
           TESTS_RESULT: ${{ needs.tests.result }}
           SHARES_RESULT: ${{ needs.mutants.result }}
+          TREE_TESTS_RESULT: ${{ needs.tree-tests.result }}
           QUEUE_MUTANTS_RESULT: ${{ needs.queue-mutants.result }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
           VERIFY_RESULT: ${{ needs.certify-verify.result }}
@@ -950,7 +979,11 @@ jobs:
               echo "FAIL certified: mutants is '$SHARES_RESULT'"
               exit 1
             fi
-            echo "certified: this change may stand in the merge queue, no more than that. No test suite and no proof ran here; the queue runs them all."
+            if [ "$TREE_TESTS_RESULT" != success ]; then
+              echo "FAIL certified: tree-tests is '$TREE_TESTS_RESULT'"
+              exit 1
+            fi
+            echo "certified: this change may stand in the merge queue, no more than that. Only the tests that read a folder it changed ran here, and no proof; the queue runs them all."
             exit 0
           fi
           for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
