@@ -14,22 +14,26 @@ const { code: exit, output, by: checker } = await fastTypecheck({ cwd, project: 
 - **`fastTypecheck`** runs `tsc-rs` 0.9.0 in place of `tsgo`. It hears the answer only from the version that was measured, and only if the same
   binary sees a mistake planted beside the project. Otherwise `tsgo` answers.
 
-Every number below is from [run 51782201715](https://github.com/siso-os/siso-ecosystem/actions/runs/51782201715) of
+Every number below is from [run 51789976454](https://github.com/siso-os/siso-ecosystem/actions/runs/51789976454) of
 [`compiler-bench.yml`](../../.github/workflows/compiler-bench.yml), on GitHub's clean runners.
 
-## React: is brc's 258x real?
+## React: is brc as fast as it says?
 
-**The speed is real. The answer is not worth it: use `oxc-transform-react`, which is React's own compiler in Rust.**
+**Yes, but its answer is not worth having: use `oxc-transform-react`, which is React's own compiler in Rust.**
 
-| warm, one process, 1,600 files of shadcn/ui, n=10 | ms a file, p50 | against Babel | on the files brc answered |
-|---|---|---|---|
-| babel-plugin-react-compiler 1.x | 16.248 | 1x | 1x |
-| **oxc-transform-react** | **0.735** | **22.1x** | **22.3x** |
-| brc.wasm alone, unchecked | 0.121 | 134.8x | 138.4x |
-| native brc alone, unchecked, its own timer | 0.056 | 291x | |
-| `compileReactFast`, then oxc for the 6.7% it cannot prove | 1.038 | 15.7x | 16.8x |
+| shadcn/ui, 1,600 files, one warm process on `ubuntu-24.04`, n=10 | all of it, ms, p50 / p95 | ms a file |
+|---|---|---|
+| babel-plugin-react-compiler 1.0.0 | 23,541 / 24,046 | 14.713 |
+| **oxc-transform-react 0.164.0** | **1,061 / 1,073** | **0.663** |
+| brc.wasm alone, unchecked | 181 / 183 | 0.113 |
+| native brc alone, unchecked, by its own clock | | 0.054 |
+| `compileReactFast`, with oxc behind it | 1,498 / 1,507 | 0.936 |
 
-brc claims 258x. On its own 600 files we measured 168x as wasm and 469x native, so that is fair. Three things take the gain away:
+oxc is 22.2x as fast as Babel, brc.wasm 129.8x, native brc 271x and `compileReactFast` 15.7x. It believed brc for 93.3% of the files that have
+something to memoize, for 66.7% of brc's own bench and for 46.4% of Excalidraw. [MEASURED: compiler-bench run 51789976454]
+
+brc claims 258x [VENDOR_CLAIM]. On its own bench we saw 141x as wasm and 356x native, so that is fair [MEASURED: compiler-bench run 51789976454].
+Three things take the gain away:
 
 1. **Most of what it writes is wrong.** Everything was drawn with React 19, every prop changed and every handler pressed, and the pages compared with
    those of the uncompiled source. 2,387 files: 29 hard cases of our own, React's own fixtures, brc's bench, shadcn/ui and Excalidraw.
@@ -77,23 +81,26 @@ How the proof works is at the top of [`brc-guard.ts`](brc-guard.ts), [`memo-proo
 
 **`tsc-rs` is the fastest, and in 12,523 programs no port passed one that `tsgo` refuses.** This repo, ten times each, taking turns:
 
-| checker | wall ms, p50 / p95 | CPU ms, p50 / p95 | peak MB, p50 / p95 | wall | CPU | memory |
-|---|---|---|---|---|---|---|
-| tsgo 7.1.2, Microsoft's | 1188 / 1378 | 4460 / 4670 | 508 / 528 | 1x | 1x | 1x |
-| **tsc-rs 0.9.0** | **325 / 426** | **1140 / 1140** | 278 / 280 | **3.66x** | **3.91x** | 1.83x |
-| tsc-rs 0.9.0 `--fast` | 325 / 340 | 1130 / 1140 | 278 / 280 | 3.66x | 3.95x | 1.83x |
-| bloody-tsc 0.2.2 | 438 / 568 | 1580 / 1600 | 344 / 346 | 2.71x | 2.82x | 1.47x |
-| tsrs 7.1.0 | 449 / 459 | 1570 / 1570 | 219 / 221 | 2.65x | 2.84x | 2.31x |
-| tsrs 7.1.0 `--fast` | 431 / 465 | 1560 / 1570 | 216 / 218 | 2.75x | 2.86x | 2.35x |
+| checker | wall ms, p50 / p95 | CPU ms, p50 / p95 | peak MB, p50 / p95 |
+|---|---|---|---|
+| tsgo 7.1.2, Microsoft's | 1204 / 1410 | 4530 / 4790 | 508 / 527 |
+| **tsc-rs 0.9.0** | **336 / 362** | **1170 / 1180** | 278 / 280 |
+| tsc-rs 0.9.0 `--fast` | 335 / 346 | 1170 / 1190 | 278 / 280 |
+| tsrs 7.1.0 | 463 / 473 | 1600 / 1620 | 219 / 222 |
+| tsrs 7.1.0 `--fast` | 444 / 512 | 1610 / 1640 | 216 / 220 |
+| bloody-tsc 0.2.2 | 445 / 584 | 1630 / 1640 | 342 / 346 |
+| **`fastTypecheck`**: Node, the planted mistake and tsc-rs | **430 / 493** | **1280 / 1300** | 278 / 280 |
+
+Against `tsgo`, `tsc-rs` is 3.59x as fast on 3.87x less CPU. `fastTypecheck` is 2.80x as fast on 3.54x less [MEASURED: compiler-bench run 51789976454].
 
 Asked about TypeScript's own 12,441 test programs (7,089 of them wrong, 35,249 errors), 34 hard cases of ours, and this repo with one mistake
 planted in it, 48 times:
 
 | checker | wrong, but passed | same bytes | same lines, another order | the errors themselves differ |
 |---|---|---|---|---|
-| tsc-rs, with and without `--fast` | **0** | 12,427 | 4 | 3, each exactly what TypeScript 7.2 says |
-| tsrs, with and without `--fast` | **0** | 12,429 | 4 | 1, how it words "permission denied" |
-| bloody-tsc | **0** | 12,425 | 13 | **0** |
+| tsc-rs, with and without `--fast` | **0** | 12,429 | 5 | 3, each exactly what TypeScript 7.2 says |
+| tsrs, with and without `--fast` | **0** | 12,432 | 5 | 1, how it words "permission denied" |
+| bloody-tsc | **0** | 12,426 | 11 | **0** |
 
 The last three columns are TypeScript's own programs; all of them gave the same bytes on the other 82. What is not counted there differs only in the
 notes of `--traceResolution`, which `tsgo` itself does not write the same way twice. `tsc-rs` copies 7.2.0-dev, so it refuses two programs with a stray
@@ -103,6 +110,8 @@ invalid character that 7.1.2 lets through.
 only if the file at that path is, byte for byte, the one measured here.
 
 ## Run it again
+
+On GitHub: `gh workflow run compiler-bench.yml --ref <branch>`. By hand, on Linux:
 
 ```sh
 npm ci --prefix packages/compiler/bench
