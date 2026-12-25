@@ -9,6 +9,7 @@ const order = (work: Partial<Parameters<typeof startQueue>[0]>): string[] =>
 
 test('the heavy start first, then the rest on disk, then what runs in memory; a known verdict comes last', () => {
   assert.deepEqual(order({ mutants: [null, 'memory', 'short', 'locks'], pure: [false, true, false, false] }), ['mutant 3', 'mutant 2', 'mutant 1', 'mutant 0']);
+  assert.deepEqual(order({ mutants: ['long', 'pull-deploy'], pure: [false, false] }), ['mutant 1', 'mutant 0'], 'known to be heavy, whatever was measured');
 });
 
 test('a clean run starts before the mutants of its kind, however short it is', () => {

@@ -112,6 +112,18 @@ test('runGoldGate explicit track flags scope execution without running unrequest
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('kit CLI gold runs the track its flag names and no other', async () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-flags' }),
+    'gates.config.json': JSON.stringify({ gold: { csp: ["script-src 'unsafe-inline' *"] } }),
+  });
+  try {
+    assert.equal(await kitMain(['gold', dir, '--ui']), 1, 'the header is a finding of the ui track');
+    assert.equal(await kitMain(['gold', dir, '--license']), 0, 'the header is no matter of the license track');
+    assert.equal(await kitMain(['gold', dir, '--api']), 2, 'no api is configured: nothing ran, and the ui track is not run in its place');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('runGoldGate fails closed (exit 2) when nothing is configured or selected, and kit CLI gold verb returns 0 on clean repo', async (t) => {
   const dir = mkClientRepo({
     'package.json': JSON.stringify({ name: 'demo-empty' }),

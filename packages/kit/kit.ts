@@ -808,7 +808,7 @@ async function rawFindings(dir: string, opts: DoctorOptions, laid: Laid): Promis
   out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today),
     ...goldNotConfigured(dir, v2.allVisible.filter((f) => !laid.given(f))));
   const goldCfg = readGoldConfig(dir);
-  if (goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || (goldCfg.csp && goldCfg.csp.length > 0)) {
+  if (goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || goldCfg.csp?.length) {
     const gr = await runGoldGate(dir, { today, env });
     out.push(...gr.findings, ...gr.problems.map((p) => finding(
       'gold/tool-problem', 'gates.config.json', 1, p, 'install required Wave-1 binary or fix gold config.', 'packages/kit/gold-gate.ts',

@@ -17,6 +17,8 @@ import { ROOT } from '../test-support/harness.ts';
 const BEDROCK = ROOT;
 const TL = join(ROOT, 'packages', 'teeth');
 const WF = '.github/workflows/verify.yml';
+/** What a change can be made of: leave one kind out of the pull-request paths and such a change runs no check. */
+const PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.rt', '**/*.antt', '.agents/**', '.claude/**', '.github/**'];
 const CORE = 'packages/formal/release-core/src/main.rt';
 /** What a lock's message must say for the attacks whose rule alone does not name the cause. */
 const ATTACK_SAYS: Readonly<Record<string, RegExp>> = {
@@ -204,6 +206,9 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'push' && github.event_name != 'pull_request'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
     ['drop the rehearsal test step', (d) => edit(d, '.github/workflows/verify.yml', /^.*packages\/deploy\/rehearsal\.test\.ts\n/m, ''), 'workflow/rehearsal-step'],
     ['narrow the pull-request paths to docs', (d) => edit(d, WF, '  pull_request:\n', "  pull_request:\n    paths: ['docs/**']\n"), 'workflow/paths-narrowed'],
+    ...PATHS.map((left): [string, (d: string) => void, string] => [`leave ${left} out of the pull-request paths`,
+      (d) => edit(d, WF, '  pull_request:\n', `  pull_request:\n    paths: ['${PATHS.filter((p) => p !== left).join("', '")}']\n`),
+      'workflow/paths-narrowed']),
     ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
     ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, '      - if: false\n        run: npm run verify:ci\n'),
       'workflow/job-disabled'],
