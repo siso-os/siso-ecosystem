@@ -655,7 +655,7 @@
         "bin/siso-test.ts",
         "packages/testloop/**"
       ],
-      "verifier": "node --test test/siso-test.test.ts packages/testloop/root-ended.test.ts",
+      "verifier": "node --test test/siso-test.test.ts test/siso-test-runs.test.ts packages/testloop/root-ended.test.ts",
       "planted": [
         "M-T01",
         "M-W09",
@@ -1298,6 +1298,7 @@
       "paths": [
         "packages/testloop/*.ts",
         "test/siso-test.test.ts",
+        "test/siso-test-runs.test.ts",
         "bin/siso-test.ts"
       ],
       "verifier": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
@@ -1473,10 +1474,14 @@
         "packages/vaccines/index.ts",
         "packages/vaccines/bin/siso-scar-guards.ts",
         "packages/vaccines/bin/scar-guard-harness.ts",
+        "packages/vaccines/bin/scar-guard-harness.test.ts",
         "packages/vaccines/scar-guards.test.ts"
       ],
-      "verifier": "node --test packages/vaccines/scar-guards.test.ts",
+      "verifier": "node --test packages/vaccines/scar-guards.test.ts packages/vaccines/bin/scar-guard-harness.test.ts",
       "planted": [
+        "M-SCAR-GUARD-WITH-BUG",
+        "M-SCAR-GUARD-EXIT-CODE",
+        "M-SCAR-GUARD-CUT-OFF",
         "M-A2-SCAR-GUARD-SKIP"
       ]
     },
@@ -1493,10 +1498,13 @@
         "packages/vaccines/index.ts",
         "packages/vaccines/replant.test.ts",
         "packages/vaccines/replant-runs.test.ts",
+        "packages/vaccines/repo-vaccines.ts",
+        "packages/vaccines/bin/scar-guard-harness.ts",
         "packages/truth/lib/kill.ts"
       ],
       "verifier": "node --test packages/vaccines/replant.test.ts packages/vaccines/replant-runs.test.ts",
       "planted": [
+        "M-REPLANT-GUARDS-RED",
         "M-V340-REPLANT-MISSED",
         "M-V340-REPLANT-BROKEN",
         "M-V340-REPLANT-DEBT",
@@ -1540,9 +1548,10 @@
       "harm": 2,
       "paths": [
         "SCARS.json",
-        "packages/fleet/v140-guards.test.ts"
+        "packages/fleet/v140-guards.test.ts",
+        "packages/fleet/topology-roles.test.ts"
       ],
-      "verifier": "node --test packages/fleet/v140-guards.test.ts",
+      "verifier": "node --test packages/fleet/v140-guards.test.ts packages/fleet/topology-roles.test.ts",
       "planted": [
         "M-V140-SCARS-GUARD",
         "M-V140-BL002-TOPO"

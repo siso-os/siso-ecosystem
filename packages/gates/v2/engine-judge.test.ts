@@ -14,6 +14,7 @@ import { onePass } from '../../engine/index.ts';
 import { passFiles } from './file-pass.ts';
 import { astGrepRules, lintOwnersSplit, resolveBin } from './lint-owners.ts';
 import { ruleFolder } from './rule-folder.ts';
+import { lostIn } from './sg-door.ts';
 import type { Finding } from './types.ts';
 
 const kit = fileURLToPath(new URL('../../../', import.meta.url)), TREE = process.env['JUDGE_TREE'] ?? kit;
@@ -48,25 +49,7 @@ async function engineReport(repo: string): Promise<string> {
 }
 interface Judged {
   readonly plain: Set<string>; readonly unread: Set<string>; readonly clean: Set<string>;
-  readonly ox: readonly Finding[]; readonly oxClean: Set<string>; readonly alone: readonly string[];
-}
-/** Of these files, those whose text ast-grep's own parser cannot make sense of: a mistake in there it may not see, or name another line. */
-function lost(repo: string, files: readonly string[]): Set<string> {
-  if (files.length === 0) return new Set();
-  const dir = mkdtempSync(join(tmpdir(), 'engine-judge-lost-')), config = join(dir, 'sgconfig.yml');
-  try {
-    mkdirSync(join(dir, 'rules'));
-    const own = readFileSync(astGrepRules.config, 'utf8').replaceAll(/^(?:ruleDirs|testConfigs):\n(?: .*\n)+/gm, '');
-    writeFileSync(config, `${own}\nruleDirs: [rules]\n`);
-    for (const l of ['typescript', 'tsx']) {
-      writeFileSync(join(dir, 'rules', `${l}.yml`), `id: lost-${l}\nlanguage: ${l}\nseverity: error\nrule: { kind: ERROR }\n`);
-    }
-    const r = spawnSync(resolveBin(kit, 'ast-grep'), ['scan', '-c', config, '--json=compact', '--', ...files],
-      { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 });
-    const list = parseJson(r.stdout);
-    assert.ok(Array.isArray(list), r.stderr);
-    return new Set(list.map((m) => (isRecord(m) ? String(m['file']) : '')));
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  readonly ox: readonly Finding[]; readonly oxClean: Set<string>; readonly alone: readonly string[]; readonly engine: Set<string>;
 }
 /** The rows of one list that the other has not, each as often as it is there. */
 function beyond(list: readonly string[], other: readonly string[]): string[] {
@@ -89,8 +72,10 @@ async function both(repo: string): Promise<Judged> {
   const [byTool, byEngine] = await Promise.all([rows({ astGrep: [...clean], worded: [] }), rows({ astGrep: [], worded: asked.worded })]);
   const alone = beyond(byEngine, byTool), less = beyond(byTool, byEngine);
   const nameOf = (row: string): string => { const f = parseJson(row); return isRecord(f) ? String(f['file']) : ''; };
-  const dim = lost(repo, [...new Set([...alone, ...less].map(nameOf))]), lineless = (row: string): string => row.replace(/"line":\d+/, '');
-  const elsewhere = beyond(less.filter((r) => dim.has(nameOf(r))).map(lineless), alone.map(lineless));
+  const dim = lostIn(resolveBin(kit, 'ast-grep'), repo, [...new Set([...alone, ...less].map(nameOf))]);
+  const lineless = (row: string): string => row.replace(/"line":\d+/, '');
+  // There it can also take many lines for one match, and so miss the comment that silences it: how often it names a rule is no measure.
+  const ours = new Set(byEngine.map(lineless)), elsewhere = less.filter((r) => dim.has(nameOf(r)) && !ours.has(lineless(r)));
   assert.deepEqual([...less.filter((r) => !dim.has(nameOf(r))), ...elsewhere], [], 'ast-grep has findings that the engine did not say in its place');
   assert.deepEqual(alone.filter((r) => !dim.has(nameOf(r))), [], 'the engine has findings that ast-grep has not, in a file ast-grep reads well');
   assert.deepEqual(ox.filter((f) => oxClean.has(f.file)), [], 'oxlint was not asked about a file with a finding');
@@ -107,9 +92,10 @@ async function both(repo: string): Promise<Judged> {
     return at < 0;
   });
   // Where it lost its way it also calls a comment unused that silences the mistake it does not see.
-  const idle = (row: string): boolean => row.endsWith(' unused-suppression'), blind = lost(repo, [...new Set(missed.filter(idle).map(fileOf))]);
-  assert.deepEqual(missed.filter((r) => !(idle(r) && blind.has(fileOf(r)))), [], 'ast-grep has matches that the engine missed');
-  return { plain, unread, clean, ox, oxClean, alone }; // one the engine has alone costs ast-grep a file to read, no more
+  const idle = (row: string): boolean => row.endsWith(' unused-suppression'), named = new Set([...engine].map(kindOf));
+  const blind = lostIn(resolveBin(kit, 'ast-grep'), repo, [...new Set(missed.map(fileOf))]);
+  assert.deepEqual(missed.filter((r) => !(blind.has(fileOf(r)) && (idle(r) || named.has(kindOf(r))))), [], 'ast-grep has matches that the engine missed');
+  return { plain, unread, clean, ox, oxClean, alone, engine }; // one the engine has alone costs ast-grep a file to read, no more
 }
 
 /** A mistake for each rule that is oxlint's, as these gates name it. */
@@ -157,6 +143,9 @@ const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: strin
   'under a comment that silences others': ['ts', (f, b) => `${f}\n// ast-grep-ignore: no-such-rule, v2-double-cast\n${b}\n${b} // ast-grep-ignore\n`],
   'on a very long line': ['ts', (_, b) => `const long = '${'x'.repeat(120_000)}'; ${wrapped(b)}; /* ${'y'.repeat(120_000)} */ ${wrapped(b)};\n`],
 };
+/** A file ast-grep's parser is lost in from end to end, for a name: no other tool can judge the engine there, so the plant itself does. */
+const LOST = 'export function f(using?: string): object {\n  return { ...(using === undefined ? {} : { using }) };\n}\n';
+const blank = (host: string): string => host.replaceAll(/[^\r\n]+/g, '//');
 
 test('this tree: plain ast-grep and oxlint over every file say what the engine says', async (t) => {
   const { plain, unread, clean, ox, oxClean } = await both(TREE);
@@ -167,18 +156,33 @@ test('this tree: plain ast-grep and oxlint over every file say what the engine s
 
 test('a thousand planted mistakes, every rule, in odd places: none is missed', async (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'engine-judge-')), all = [...mistakes(), ...OX.map(([rule, text]) => ({ rule, text }))];
-  const planted = new Map<string, { rule: string; place: string }>();
+  const planted = new Map<string, { rule: string; place: string }>(), twins = new Map<string, string>();
   t.after(() => { rmSync(repo, { recursive: true, force: true }); });
   const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)).map((f) => join(TREE, f));
   let seed = Number(process.env['JUDGE_SEED'] ?? 1224);
   const next = (n: number): number => { seed = (seed * 48_271) % 2_147_483_647; return seed % n; };
-  for (const [place, [ext, put]] of Object.entries(PLACES)) for (const { rule, text } of all) {
+  const plant = (host: string, place: string, { rule, text }: { rule: string; text: string }, at: number, dark: boolean): void => {
+    const [ext, put] = PLACES[place] ?? assert.fail(place);
     // a path that every rule with a `files:` list covers
-    const file = `planted/core/server/bin/csv-export-${String(planted.size)}.${ext}`, host = readFileSync(hosts[next(hosts.length)] ?? '', 'utf8');
-    mkdirSync(dirname(join(repo, file)), { recursive: true });
-    writeFileSync(join(repo, file), put(host, text, next(10_000)));
+    const file = `planted/core/server/bin/csv-export-${String(planted.size)}.${ext}`, twin = file.replace('planted/', 'planted/twin/');
+    // The same mistake at the same line under a file of empty comments. "On some line" may be inside a string, where it is none.
+    const texts = dark && place !== 'on some line' ? [[file, host], [twin, blank(host)]] as const : [[file, host]] as const;
+    for (const [f, h] of texts) {
+      mkdirSync(dirname(join(repo, f)), { recursive: true });
+      writeFileSync(join(repo, f), put(h, text, at));
+    }
+    if (texts.length === 2) twins.set(twin, file);
     planted.set(file, { rule, place });
+  };
+  // JUDGE_SEED=<number> looks for more: which files of this tree are such ones takes a scan of its own. The run in each certification
+  // plants "at the end" into LOST alone; the other places end in the same way.
+  const wide = process.env['JUDGE_SEED'] !== undefined, dark = wide ? lostIn(resolveBin(kit, 'ast-grep'), TREE, hosts) : new Set<string>();
+  for (const place of Object.keys(PLACES).filter((p) => wide || p !== 'at the end')) for (const m of all) {
+    const f = hosts[next(hosts.length)] ?? '';
+    plant(readFileSync(f, 'utf8'), place, m, next(10_000), dark.has(f));
   }
+  for (const m of all) plant(LOST, 'at the end', m, 0, true);
+  for (const place of Object.keys(PLACES)) plant(LOST, place, { rule: 'v2-raw-use-effect-tsx', text: 'React.useEffect(() => {});' }, 0, true);
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['add', '-A'], { cwd: repo });
   // The door for any `ast-grep scan` says the same as ast-grep by itself, on all of it.
@@ -186,10 +190,18 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   const big = { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 } as const;
   const itself = spawnSync(resolveBin(kit, 'ast-grep'), scan, big);
   const door = spawnSync(process.execPath, [join(kit, 'packages/gates/bin/siso-ast-grep.ts'), ...scan], big);
-  const lines = (s: string): string[] => s.split('\n').toSorted();
+  const own = / \(found by the engine: ast-grep's parser fails in this file\)$/, lines = (s: string): string[] => s.split('\n').toSorted();
   assert.match(door.stderr, /^siso-ast-grep: \d+ of \d+ file\(s\) for ast-grep to read\n/);
-  assert.deepEqual([door.status, lines(door.stdout)], [1, lines(itself.stdout)]);
-  const { plain, unread, ox, alone } = await both(repo);
+  assert.deepEqual([door.status, lines(door.stdout).filter((l) => !own.test(l))], [1, lines(itself.stdout)]);
+  const { plain, unread, ox, alone, engine } = await both(repo);
+  // A file that is no TypeScript at all is not the engine's to read: it goes to ast-grep, and tsc is red for it.
+  const due = [...plain].flatMap((r) => {
+    const twin = r.replace(/:\d+ \S+$/, ''), f = twins.get(twin);
+    return f === undefined || unread.has(f) ? [] : [f + r.slice(twin.length)];
+  });
+  t.diagnostic(`plants to name where ast-grep's parser is lost: ${String(due.length)}`);
+  assert.ok(due.length >= 100, String(due.length));
+  assert.deepEqual(due.filter((r) => !engine.has(r)), [], 'the engine does not name the line of a plant where ast-grep is lost');
   const hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
   const found = [...planted].filter(([f, p]) => hits.has(`${f} ${p.rule}`));
   const by = (list: readonly string[]): Record<string, number> =>

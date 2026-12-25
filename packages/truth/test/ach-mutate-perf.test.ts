@@ -5,11 +5,12 @@ import { describe, it } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canUseSchemata, testClosure } from '../lib/schemata-hook.ts';
+import { call } from './ach-call.ts';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutate.ts');
 const SRC = 'export const add = (a: number, b: number): number => a + b;\nexport const isPos = (n: number): boolean => n > 0;\n';
@@ -51,19 +52,42 @@ function fixture(t: TestContext): { repo: string; log: string } {
   return { repo, log };
 }
 type Ledger = { renamed?: { id: string; by: string }[]; K: string[]; mutants: { id: string; status: string; reason: string }[] };
-function run(repo: string, log: string, iso: string, ...extra: string[]): { status: number | null; ledger: Ledger; runs: string[]; stderr: string } {
+type Ran = { status: number | null; ledger: Ledger; runs: string[]; stderr: string };
+/** The tool in this process, and the real node for each run of the toy's tests. */
+async function run(repo: string, log: string, iso: string, ...extra: string[]): Promise<Ran> {
   writeFileSync(log, '');
-  const r = spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'),
-    '--out', '-', '--json', ...extra], { encoding: 'utf8', env: { ...process.env, TZ: 'America/New_York', RUN_LOG: log, TMPDIR: iso } });
+  const r = await call(CLI, { TZ: 'America/New_York', RUN_LOG: log, TMPDIR: iso }, ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'),
+    '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', ...extra]);
   return { status: r.status, ledger: JSON.parse(r.stdout) as Ledger, runs: readFileSync(log, 'utf8').split('\n').filter(Boolean), stderr: r.stderr };
+}
+/** What node says of the toy's tests, told from what is in src/m.ts: enough where the question is which runs the tool asks for. */
+const TOLD = `#!/bin/sh
+echo "\${SISO_ACH_MUTANT_ID:-base} $PWD" >> "$RUN_LOG"
+only=; for a in "$@"; do case "$a" in --test-name-pattern=*) only=\${a#*=} ;; esac; done
+n=0; bad=0; echo 'TAP version 13'
+say() { echo "$2" | grep -Eq "$only" || return 0; n=$((n + 1))
+  if [ "$1" = 0 ]; then echo "ok $n - $2"; return; fi
+  bad=$((bad + 1)); printf "not ok %s - %s\\n  ---\\n  code: 'ERR_ASSERTION'\\n  name: 'AssertionError'\\n  ...\\n" $n "$2"; }
+say 0 utc; grep -Eq 'a [+] b|b [+] a' src/m.ts; say $? add; grep -q 'n > 0' src/m.ts; say $? pos
+printf '1..%s\\n# tests %s\\n# suites 0\\n# pass %s\\n# fail %s\\n# cancelled 0\\n# skipped 0\\n# todo 0\\n' $n $n $((n - bad)) $bad
+printf '# duration_ms 1\\n# files ended 1 of 1\\n'
+[ $bad = 0 ]
+`;
+/** The same with a told node, for a repo whose tests are TEST as written. */
+async function told(repo: string, log: string, iso: string, ...extra: string[]): Promise<Ran> {
+  const node = join(iso, '../', `${iso.split('/').at(-1) ?? ''}-node`), real = process.execPath;
+  writeFileSync(node, TOLD);
+  chmodSync(node, 0o755);
+  process.execPath = node;
+  try { return await run(repo, log, iso, ...extra); } finally { process.execPath = real; rmSync(node); }
 }
 const statuses = (l: Ledger): Record<string, string> => Object.fromEntries(l.mutants.map((m) => [m.id, m.status]));
 
 describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
-  it('cold runs every mutant in at most --jobs clones under TZ=UTC; warm replays every verdict and runs no test', (t) => {
+  it('cold runs every mutant in at most --jobs clones under TZ=UTC; warm replays every verdict and runs no test', async (t) => {
     const { repo, log } = fixture(t);
     const iso = tmp(t, 'iso');
-    const cold = run(repo, log, iso, '--jobs', '2');
+    const cold = await run(repo, log, iso, '--jobs', '2');
     assert.equal(cold.status, 0, cold.stderr);
     assert.deepEqual(statuses(cold.ledger), { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' }, 'the baseline was green under TZ=UTC');
     const mutantCwds = new Set(cold.runs.filter((l) => !l.startsWith('base ')).map((l) => l.split(' ')[1]));
@@ -71,22 +95,22 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     assert.equal(readFileSync(join(repo, 'src/m.ts'), 'utf8'), SRC, 'the live tree is untouched');
     const killers = JSON.parse(readFileSync(join(repo, '.out', 'ach-cache', 'killers.json'), 'utf8')) as Record<string, string>;
     assert.deepEqual([killers['P1'], killers['P2']], ['add', 'pos'], 'each kill remembers its first failing test');
-    const warm = run(repo, log, iso, '--jobs', '2');
+    const warm = await run(repo, log, iso, '--jobs', '2');
     assert.equal(warm.status, 0, warm.stderr);
     assert.deepEqual(statuses(warm.ledger), statuses(cold.ledger));
     assert.deepEqual(warm.runs, [], 'no baseline and no mutant ran');
-    const again = run(repo, log, iso, '--jobs', '2', '--no-cache');
+    const again = await run(repo, log, iso, '--jobs', '2', '--no-cache');
     assert.deepEqual(statuses(again.ledger), statuses(cold.ledger));
     assert.ok(again.runs.some((l) => l.startsWith('P1 ')), '--no-cache runs the mutants again');
     assert.ok(!existsSync(join(iso, 'node-compile-cache')), 'nothing is left in the caller TMPDIR');
   });
 
-  it('an edited target misses the cache and re-runs (killer hints first) to the same verdicts', (t) => {
+  it('an edited target misses the cache and re-runs (killer hints first) to the same verdicts', async (t) => {
     const { repo, log } = fixture(t);
     const iso = tmp(t, 'iso');
-    assert.equal(run(repo, log, iso, '--jobs', '1').status, 0);
+    assert.equal((await run(repo, log, iso, '--jobs', '1')).status, 0);
     put(repo, { 'src/m.ts': `${SRC}export const unused = 1;\n` });
-    const edited = run(repo, log, iso, '--jobs', '1');
+    const edited = await run(repo, log, iso, '--jobs', '1');
     assert.equal(edited.status, 0, edited.stderr);
     assert.deepEqual(statuses(edited.ledger), { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' });
     assert.ok(edited.runs.some((l) => l.startsWith('P1 ')), 'the edited file re-ran its mutants');
@@ -95,20 +119,20 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
 
   /** How often each mutant's test file ran: once when the named test caught it, twice when the whole command had to. */
   const times = (runs: readonly string[], id: string): number => runs.filter((l) => l.startsWith(`${id} `)).length;
-  it('a fresh machine starts with the named test, and a wrong name costs a run, never a verdict', (t) => {
+  it('a fresh machine starts with the named test, and a wrong name costs a run, never a verdict', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso');
     put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }, { id: 'P2', by: 'add' }, { id: 'P3', by: 'no such test' }]) });
-    const r = run(repo, log, iso, '--jobs', '1', '--no-cache');
+    const r = await told(repo, log, iso, '--jobs', '1', '--no-cache');
     assert.deepEqual(statuses(r.ledger), { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' }, r.stderr);
     assert.deepEqual(['P1', 'P2', 'P3'].map((id) => times(r.runs, id)), [1, 2, 2]);
-    const asked = run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2,P3', '--name-killers');
+    const asked = await told(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2,P3', '--name-killers');
     assert.deepEqual(asked.ledger.renamed, [{ id: 'P2', by: 'pos' }, { id: 'P3', by: 'add' }], 'it says which names did not hold, and the new ones');
-    assert.deepEqual(run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2,P3').ledger.renamed, [], 'written once, they hold');
+    assert.deepEqual((await told(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2,P3')).ledger.renamed, [], 'written once, they hold');
     put(repo, { 'mutants.killers.json': 'not JSON' });
-    const none = run(repo, log, iso, '--jobs', '1', '--no-cache');
+    const none = await told(repo, log, iso, '--jobs', '1', '--no-cache');
     assert.deepEqual([statuses(none.ledger), times(none.runs, 'P1')], [statuses(r.ledger), 1]);
   });
-  it('RED: a named test that fails by itself with nothing planted catches nothing', (t) => {
+  it('RED: a named test that fails by itself with nothing planted catches nothing', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso');
     const list = JSON.parse(readFileSync(join(repo, 'mutants.json'), 'utf8')) as { mutants: { id: string; search: string; replace: string }[] };
     const lives = { mutants: list.mutants.filter((m) => m.id === 'P1').map((m) => ({ ...m, replace: 'b + a' })) };
@@ -116,9 +140,9 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
       'src/m.test.ts': `${TEST}\nlet first = 0;\ntest('goes before', () => { first = 1; });\ntest('leans on it', () => assert.equal(first, 1));\n`,
       'mutants.json': JSON.stringify(lives), 'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'leans on it' }]),
     });
-    assert.deepEqual(statuses(run(repo, log, iso, '--jobs', '1').ledger), { P1: 'SURVIVED' });
+    assert.deepEqual(statuses((await run(repo, log, iso, '--jobs', '1')).ledger), { P1: 'SURVIVED' });
   });
-  it('--check-names: what a commit changed is judged by the whole command as well, and the rest by its named test', (t) => {
+  it('--check-names: what a commit changed is judged by the whole command as well, and the rest by its named test', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso');
     const git = (...args: string[]): void => {
       const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', ...args], { cwd: repo, encoding: 'utf8' });
@@ -127,31 +151,32 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     const names = (p2: string): void => put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }, { id: 'P2', by: p2 }]) });
     const rows = (edit: (s: string) => string): void => put(repo, { 'mutants.json': edit(readFileSync(join(repo, 'mutants.json'), 'utf8')) });
     const only = 'P1,P2';
-    const checked = (from: string, ...more: string[]): string[] => {
-      const r = run(repo, log, iso, '--jobs', '1', '--only', only, '--check-names', from, ...more);
+    const checked = async (from: string, ...more: string[]): Promise<string[]> => {
+      const r = await told(repo, log, iso, '--jobs', '1', '--only', only, '--check-names', from, ...more);
       assert.deepEqual(statuses(r.ledger), { P1: 'KILLED', P2: 'KILLED' }, r.stderr);
       return ['P1', 'P2'].filter((id) => times(r.runs, id) === 2);
     };
-    assert.deepEqual(checked('HEAD', '--no-cache'), [], 'no name yet: each runs its whole command once');
+    assert.deepEqual(await checked('HEAD', '--no-cache'), [], 'no name yet: each runs its whole command once');
     names('pos');
-    assert.deepEqual(checked('HEAD', '--no-cache'), only.split(','), 'no repository to ask: all');
+    assert.deepEqual(await checked('HEAD', '--no-cache'), only.split(','), 'no repository to ask: all');
     git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'one');
-    assert.deepEqual([checked('HEAD', '--no-cache'), checked('nowhere', '--no-cache'), checked('all', '--no-cache')], [[], ['P1', 'P2'], ['P1', 'P2']]);
-    checked('HEAD');
-    assert.deepEqual(checked('all'), ['P1', 'P2'], 'a verdict kept from a named run does not answer for the whole command');
+    assert.deepEqual(await checked('HEAD', '--no-cache'), []);
+    assert.deepEqual([await checked('nowhere', '--no-cache'), await checked('all', '--no-cache')], [['P1', 'P2'], ['P1', 'P2']]);
+    await checked('HEAD');
+    assert.deepEqual(await checked('all'), ['P1', 'P2'], 'a verdict kept from a named run does not answer for the whole command');
     names('po');
-    assert.deepEqual(checked('HEAD', '--no-cache'), ['P2'], 'its name');
+    assert.deepEqual(await checked('HEAD', '--no-cache'), ['P2'], 'its name');
     names('pos'); rows((s) => s.replace('a - b', 'b - a'));
-    assert.deepEqual(checked('HEAD', '--no-cache'), ['P1'], 'its row');
+    assert.deepEqual(await checked('HEAD', '--no-cache'), ['P1'], 'its row');
     rows((s) => s.replace('b - a', 'a - b'));
     for (const f of ['src/m.ts', 'src/m.test.ts']) {
       const was = readFileSync(join(repo, f), 'utf8');
       put(repo, { [f]: `${was}// edited\n` });
-      assert.deepEqual(checked('HEAD', '--no-cache'), ['P1', 'P2'], f);
+      assert.deepEqual(await checked('HEAD', '--no-cache'), ['P1', 'P2'], f);
       put(repo, { [f]: was });
     }
   });
-  it('RED: the whole command judges a mutant whose name is checked, whatever the named test says', (t) => {
+  it('RED: the whole command judges a mutant whose name is checked, whatever the named test says', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso');
     // The named test catches P1 by itself only: another test of the file mends what P1 broke first.
     put(repo, {
@@ -159,41 +184,42 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
         + "test('add', () => assert.equal(mended || add(2, 3) === 5 ? 5 : 0, 5));\n",
       'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }]),
     });
-    const judged = (...more: string[]): Record<string, string> => statuses(run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1', ...more).ledger);
-    assert.deepEqual([judged(), judged('--check-names', 'all')], [{ P1: 'KILLED' }, { P1: 'SURVIVED' }]);
+    const judged = async (...more: string[]): Promise<Record<string, string>> =>
+      statuses((await run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1', ...more)).ledger);
+    assert.deepEqual([await judged(), await judged('--check-names', 'all')], [{ P1: 'KILLED' }, { P1: 'SURVIVED' }]);
   });
-  it('a right name that catches its mutant only after the tests before it asks for no new name', (t) => {
+  it('a right name that catches its mutant only after the tests before it asks for no new name', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso');
     put(repo, {
       'src/m.test.ts': `${TEST.split('\n').slice(0, 5).join('\n')}\nlet begun = 0;\ntest('begins', () => { begun = 1; });\n`
         + "test('add', () => assert.equal(begun === 0 ? 5 : add(2, 3), 5));\n",
       'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }]),
     });
-    const r = run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1');
+    const r = await run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1');
     assert.deepEqual([statuses(r.ledger), times(r.runs, 'P1'), r.ledger.renamed], [{ P1: 'KILLED' }, 2, []]);
   });
-  it('a run by itself finds itself where the last one was: each command and each mistake has a folder named by what it is', (t) => {
+  it('a run by itself finds itself where the last one was: each command and each mistake has a folder named by what it is', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso');
     put(repo, {
       'src/m.test.ts': `${TEST.replace('${process.cwd()}', "${process.env['TMPDIR'] ?? ''}")}\n`,
       'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }, { id: 'P2', by: 'pos' }]),
     });
-    const folders = (): string[] => run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2').runs
+    const folders = async (): Promise<string[]> => (await run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2')).runs
       .map((l) => l.split('/siso-ach-').at(-1) ?? '').toSorted();
-    const first = folders();
+    const first = await folders();
     assert.deepEqual(first.map((f) => f.replace(/[0-9a-f]{16}$/, '#')), ['b', 'g', 'g', 't', 't'].map((k) => `000000/${k}-#`), first.join(' '));
     assert.equal(new Set(first).size, 5, 'no two share one');
-    assert.deepEqual(folders(), first);
+    assert.deepEqual(await folders(), first);
   });
-  it('--name-killers writes the list: a line for each mistake that is still there', (t) => {
+  it('--name-killers writes the list: a line for each mistake that is still there', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso'), file = join(repo, 'mutants.killers.json');
-    run(repo, log, iso);
+    await told(repo, log, iso);
     assert.equal(existsSync(file), false, 'only when asked');
     put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'gone', by: 'add' }, { id: 'P2', by: 'add' }, 'no row']) });
     const list = JSON.parse(readFileSync(join(repo, 'mutants.json'), 'utf8')) as { mutants: Record<string, string>[] };
     list.mutants.push({ ...list.mutants[0], id: 'P4', replace: 'b + a' });
     put(repo, { 'mutants.json': JSON.stringify(list) });
-    assert.equal(statuses(run(repo, log, iso, '--name-killers', '--no-cache').ledger)['P4'], 'SURVIVED', 'and what nothing caught gets no line');
+    assert.equal(statuses((await told(repo, log, iso, '--name-killers', '--no-cache')).ledger)['P4'], 'SURVIVED', 'and what nothing caught gets no line');
     assert.equal(readFileSync(file, 'utf8'), '[\n  {"id":"P1","by":"add"},\n  {"id":"P2","by":"pos"},\n  {"id":"P3","by":"add"}\n]\n');
   });
 });

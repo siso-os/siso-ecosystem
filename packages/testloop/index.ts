@@ -30,7 +30,7 @@ export { select } from './select.ts';
 export { listTree, treeKey } from './tree-key.ts';
 export type { TreeKey } from './tree-key.ts';
 export { editedDuringRun, settle } from './settle.ts';
-export { runSuite, UsageError } from './suite.ts';
+export { runSuite, sharesProcess, UsageError } from './suite.ts';
 export type { FileReport, SuiteOptions, SuiteResult } from './suite.ts';
 export { openHashes } from './state.ts';
 export { findFtraceSource, nestedTracer, parseTrace, prepareTracer } from './trace.ts';

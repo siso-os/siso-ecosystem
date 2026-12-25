@@ -193,12 +193,13 @@ function promiseFindings(repo: string): Finding[] {
       `read your change: does each promise say at least as much as before? Then set '${c}': '${promises(repo, c)}' in PROMISE_PINS (${SEE}).`));
 }
 
-/** Every proved core has a row in the queue's job `cores`: one without is proved on the pull request that brings it and never again. */
+/** Every proved core has a row in the plan's step `cores`: one without is proved on the pull request that brings it and never again. */
 function coreFindings(repo: string, wf: string, text: string): Finding[] {
   const dir = join(repo, 'packages/formal');
-  return (existsSync(dir) ? readdirSync(dir) : []).filter((d) => d.endsWith('-core') && !text.includes(`{ core: ${d.slice(0, -5)}, `)).map((d) =>
-    finding('workflow/core-not-proved', wf, 1,
-      `packages/formal/${d} has no row in job cores: a landing does not wait for its proof.`, 'add its row to the matrix of job cores.'));
+  const cores = (existsSync(dir) ? readdirSync(dir) : []).filter((d) => d.endsWith('-core'));
+  const planned = (d: string): boolean => new RegExp(`\\n +${d.slice(0, -5)} [\\w-]+ packages/[\\w./-]+\\n`).test(text);
+  return cores.filter((d) => !planned(d)).map((d) => finding('workflow/core-not-proved', wf, 1,
+    `packages/formal/${d} has no row in step cores of job plan: a landing does not wait for its proof.`, 'add its row there: name, crate, twin.'));
 }
 
 /** Every workflow of the repo, by path. */

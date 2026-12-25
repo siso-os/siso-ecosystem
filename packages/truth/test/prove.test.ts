@@ -44,7 +44,7 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
     await new Promise<void>((done) => { setTimeout(done, 1); }); // a proof takes time, and others go on beside it
     const say = (out: string, status: number) => ({ status, signal: null, timedOut: false, error: null, out, durationMs: 1 });
     const tests = (c: string): Told[] => testsIn(c).map((p) => ({ name: /test\('([^']+)'/.exec(read(p))?.[1] ?? p, how: passes(p, read) ? 'pass' : 'fail' }));
-    const only = /siso-ach-mutate\.ts" --repo \. .* --only (\S+) --out - --json$/.exec(cmd)?.[1];
+    const only = /siso-ach-mutate\.ts" --repo \. .* --only (\S+) --out - --json(?: --also-clean '[^']+')*$/.exec(cmd)?.[1];
     if (only === undefined) {
       assert.match(cmd, /^node --test --test-reporter=tap /);
       const green = tests(cmd).every((x) => x.how === 'pass');
@@ -58,7 +58,8 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
       return { id, status: caught ? 'KILLED' : 'SURVIVED', reason: 'told', durationMs: 3, tail: 'the last lines of its run' };
     });
     const K = mutants.filter((m) => m.status === 'KILLED').map((m) => m.id);
-    const runs = [...new Set(only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')))].map((c) => {
+    const also = [...cmd.matchAll(/ --also-clean '([^']+)'/g)].map((x) => pinTap(x[1] ?? ''));
+    const runs = [...new Set([...only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')), ...also])].map((c) => {
       const green = tests(c).every((x) => x.how === 'pass');
       return { test: c, exit: green ? 0 : 1, harnessOk: green, tests: testsIn(c).length, durationMs: 1 };
     });
@@ -100,13 +101,15 @@ describe('siso-prove: the one prover', () => {
     assert.equal((await prove(d, '--check')).status, 1, 'a verifier-only edit invalidates the receipt');
   });
   test('the whole command, nothing told: unproven is exit 1, a real proof is exit 0, and its receipt holds', async (t) => {
-    const d = makeTmp(t); fixture(d);
+    // No mistake names this command, so its second run is one the prover asks the mutation run for; nothing runs again.
+    const d = makeTmp(t); fixture(d, `${VERIFIER} packages/a/b.test.ts`);
+    put(d, { 'packages/a/b.test.ts': "import { test } from 'node:test';\ntest('b', () => {});\n" });
     assert.equal(real(d, '--check').status, 1);
     const r = real(d);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(r.stdout, 'PROVEN   a.one: green twice, planted red killed, inputs hash current\n');
     const { runs, planted } = receiptOf(d);
-    assert.deepEqual([runs, planted], [[1, 2].map(() => ({ exit: 0, harnessOk: true, tests: 1 })), { mutants: ['M-1'], killed: ['M-1'] }]);
+    assert.deepEqual([runs, planted], [[1, 2].map(() => ({ exit: 0, harnessOk: true, tests: 2 })), { mutants: ['M-1'], killed: ['M-1'] }]);
     assert.equal((await prove(d, '--check')).status, 0);
   });
   const verifierRuns = (cmds: readonly string[]): number => cmds.filter((c) => c.startsWith('node --test')).length;
@@ -125,6 +128,19 @@ describe('siso-prove: the one prover', () => {
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
       assert.ok(r.stdout.startsWith(`1 of 1 verifiers ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
     }
+  });
+  test('the longest verifier starts first, and the mutation run makes each one\'s second run, also when no mistake names its command', async (t) => {
+    const d = makeTmp(t); fixture(d, 'node --test packages/a/a.test.ts packages/a/b.test.ts');
+    const map = JSON.parse(readFileSync(join(d, 'feature-map.json'), 'utf8')) as { features: { id: string }[] };
+    const long = 'node --test packages/a/long.test.ts';
+    put(d, { 'feature-map.json': { ...map, features: [...map.features, { ...map.features[0], id: 'a.two', verifier: long, planted: ['M-2'] }] },
+      'mutants.json': { mutants: [...(JSON.parse(readFileSync(join(d, 'mutants.json'), 'utf8')) as { mutants: { id: string }[] }).mutants,
+        { id: 'M-2', invariant: 'a.inv', file: 'packages/a/a.ts', search: 'return x + 1;', replace: 'return x + 2;', test: long, tier: 'unit' }] },
+      'packages/a/b.test.ts': "test('b', () => {});\n", 'packages/a/long.test.ts': "test('long', () => {});\n",
+      'packages/testloop/test-costs.json': { 'packages/a/long.test.ts': 9000, 'packages/a/a.test.ts': 10, 'packages/a/b.test.ts': 10 } });
+    const r = await prove(d);
+    assert.deepEqual([r.cmds.length, r.cmds[0], receiptOf(d).runs.length], [3, pinTap(long), 2], r.stdout);
+    assert.match(r.stdout, /PROVEN {3}a\.one/);
   });
   test('a named test that no longer catches its mistake is said, with the command that writes the new name, and nothing goes red', async (t) => {
     const d = makeTmp(t); fixture(d);
