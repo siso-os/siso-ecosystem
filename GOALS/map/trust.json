@@ -876,6 +876,11 @@
      "says": "Refuse when your own key is missing. Written as `if (key && given !== key)`, the address lets everybody in until somebody sets the key, and nothing shows it.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-045"
+    },
+    {
+     "says": "Our mistake scanner flags keys that fail open when unset, signature parsers that keep only the last `v1` part, HMACs computed over re-serialized JSON, and non-constant-time signature comparisons; routes that never verify a caller at all are not yet caught.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
     }
    ],
    "gap": "A check now finds an address that is open until its key is set. Nothing finds one that never asks who is calling.",

@@ -593,6 +593,11 @@
      "says": "Say how old a number is.",
      "sure": "said",
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0058"
+    },
+    {
+     "says": "Our mistake scanner flags HTTP `Cache-Control` headers that declare `public` or `private` with no `max-age`, `s-maxage`, `no-store`, `no-cache` or `must-revalidate`, though in-memory and screen-level staleness are not checked.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
     }
    ],
    "gap": "Nothing in our code says which facts may be old. It is decided again for each screen.",
@@ -814,6 +819,11 @@
      "says": "Say at the start which value is used and which file it came from, for everything that is not secret. With two files, the wrong one won.",
      "sure": "shown",
      "from": "corpus/strata/20-paid-for-once.json#S20-017"
+    },
+    {
+     "says": "Our mistake scanner flags secret or guard environment variables given a silent literal fallback default, and `parseEnv` rejects missing, malformed or defaulted secrets at startup; optional config precedence across files is not checked.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
     }
    ],
    "gap": "Nothing here checks that a program stops when a setting is missing.",

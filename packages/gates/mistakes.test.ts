@@ -404,6 +404,47 @@ describe('siso-mistakes --caught judges a rule by the bugs that were paid for', 
   });
 });
 
+it('finds a secret or guard env var with a silent literal default, and leaves ordinary config alone', () => {
+  each(['missing-setting-default'],
+    "const key = process.env.API_KEY ?? '';",
+    "const s = process.env.WEBHOOK_SECRET || 'dev-secret';",
+    'const jwt = env.JWT_SECRET ?? "changeme";',
+    "const tok = env['ADMIN_TOKEN'] || '';",
+    'const key = process.env.SIGNING_KEY ?? ``;');
+  each([],
+    "const port = process.env.PORT ?? '3000';",
+    "const level = process.env.LOG_LEVEL || 'info';",
+    "const key = process.env.API_KEY; if (!key) throw new Error('missing API_KEY');",
+    "const key = parseEnv({ API_KEY: { kind: 'secret' } }, process.env);",
+    "// const key = process.env.API_KEY ?? '';",
+    "const s = 'process.env.API_KEY ?? \"\"';");
+});
+
+it('finds a cache header with no greatest allowed age, and leaves bounded or uncached ones alone', () => {
+  each(['cache-without-ttl'],
+    "res.setHeader('Cache-Control', 'public');",
+    "headers.set('cache-control', 'private');",
+    "const h = { 'Cache-Control': 'public, stale-while-revalidate=60' };");
+  each([],
+    "res.setHeader('Cache-Control', 'public, max-age=60');",
+    "res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=60');",
+    "headers.set('cache-control', 'private, no-cache');",
+    "const h = { 'Cache-Control': 'no-store' };",
+    "res.setHeader('Cache-Control', 'private, must-revalidate');");
+});
+
+it('finds a weak signature check (JSON re-serialize or non-constant-time compare), and leaves timingSafeEqual over raw bytes alone', () => {
+  each(['weak-signature-check'],
+    "const mac = createHmac('sha256', secret).update(JSON.stringify(req.body)).digest('hex');\nreturn safeEqual(mac, sig);",
+    "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nif (expected !== signature) return 401;",
+    "const mac = createHmac('sha256', secret).update(raw).digest('hex');\nreturn mac === req.headers['x-sig'];");
+  each([],
+    "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nreturn expected.length === sig.length && timingSafeEqual(Buffer.from(expected), Buffer.from(sig));",
+    "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nif (!sig || sig === '') return 401;",
+    "const expected = createHmac('sha256', secret).update(raw).digest('hex');\nif (typeof sig === 'string' && sha256(file) !== digest) return 401;",
+    'if (a === b) return 1;');
+});
+
 it('says which rules refuse a change, and which only somebody who asks for them sees', () => {
   const as = (how: string): string[] => Object.entries(PROVEN).filter(([, is]) => is === how).map(([rule]) => rule).toSorted();
   assert.deepEqual(as('stop'), ['locks-the-table', 'never-starts']);
