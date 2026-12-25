@@ -115,7 +115,7 @@ for (let [a, b, now = ''] of cut.sort((x, y) => x[0] - y[0])) {
   out += text.slice(last, a) + now; last = b;
 }
 out = (out + text.slice(last)).replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
-fs.writeFileSync(to, `// Made from src/main.rt by rust-core.sh. Do not edit it: change main.rt, prove it, and make this again.\n#![forbid(unsafe_code)]\n#![allow(dead_code)] // what \`main\` alone used\n\n${out}`);
+fs.writeFileSync(to, `// Made from src/main.rt by rust-core.sh. Do not edit it: change main.rt, prove it, and make this again.\n#![forbid(unsafe_code)]\n#![allow(dead_code, unused_labels)] // what \`main\` alone used, and the names of loops, which the proof uses\n\n${out}`);
 if (rest) fs.writeFileSync(rest, '\n' + main.map(([a, b]) => text.slice(a, b)).join('\n\n') + '\n');
 JS
 }
