@@ -78,7 +78,8 @@ export async function walled<R>(kind: WallKind, argv: readonly string[], cwd: st
   try {
     mkdirSync(tmp)
     if (kept.filled) await cp(kept.dir, cache, { recursive: true })
-    const w = { ...env, XDG_CACHE_HOME: realpathSync(cache) }
+    // $XDG_RUNTIME_DIR is outside and read-only too; without it a program takes the temp folder.
+    const { XDG_RUNTIME_DIR: _outside, ...rest } = env, w = { ...rest, XDG_CACHE_HOME: realpathSync(cache) }
     return await go(behind(kind, argv, cwd, w, tmp, [...own, cache], [...read, TOOL, dirname(process.execPath)], tasks))
   } finally { removeCopy(top) }
 }
