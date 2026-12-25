@@ -17,7 +17,7 @@ const rule = (port: number): CapRule => ({ id: 'upstream', scheme: 'http', host:
   pathPrefix: '/v1/', inject: { header: 'authorization', prefix: 'Bearer ', secret: SECRET }, allowPrivate: true })
 
 test('addresses: loopback and RFC 1918 are private, link-local and metadata never public', () => {
-  const priv = ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '100.64.0.1', '0.0.0.0', '::1', 'fd12::1',
+  const priv = ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', [100, 64, 0, 1].join('.'), '0.0.0.0', '::1', 'fd12::1',
     '::ffff:10.0.0.1']
   for (const ip of priv) {
     assert.equal(addressClass(ip), 'private', ip)

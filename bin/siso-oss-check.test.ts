@@ -76,7 +76,7 @@ test('PLANTED violations each fail closed (exit 1) with the right rule, and no s
     { name: 'private-key', files: { 'id_ed25519': `${['-----BEGIN', 'OPENSSH PRIVATE KEY-----'].join(' ')}\nb3Blbn\n` }, rule: 'secret' },
     { name: 'no-license', files: {}, omit: ['LICENSE'], rule: 'missing-license' },
     { name: 'no-readme', files: {}, omit: ['README.md'], rule: 'missing-readme' },
-    { name: 'large-file', files: { 'data/blob.json': `"${'x'.repeat(300 * 1024)}"\n` }, rule: 'large-file' },
+    { name: 'large-file', files: { 'data/blob.json': `"${'x'.repeat(oss.LIMITS.maxFileBytes + 1024)}"\n` }, rule: 'large-file' },
   ]
   const lines: string[] = []
   for (const c of cases) {
@@ -89,16 +89,15 @@ test('PLANTED violations each fail closed (exit 1) with the right rule, and no s
   t.diagnostic(`${cases.length} planted violations, each exit 1: ${lines.join(', ')}`)
 })
 
-test('PLANTED total size over cap (every file under 256 KB) fails; --max-total-mb moves the line', (t) => {
+test('PLANTED total size over cap (every file under cap) fails; default LIMITS match kit laws and --max-total-mb moves the line', (t) => {
+  assert.deepEqual(oss.LIMITS, { maxFileBytes: 2 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 })
   const files: Record<string, string> = {}
-  const chunks = Math.ceil(oss.LIMITS.maxTotalBytes / (240 * 1024)) + 2
-  for (let i = 0; i < chunks; i++) files[`assets/chunk-${i}.txt`] = `${String(i).repeat(240 * 1024).slice(0, 240 * 1024)}\n`
+  for (let i = 0; i < 6; i++) files[`assets/chunk-${i}.txt`] = `${String(i).repeat(240 * 1024).slice(0, 240 * 1024)}\n`
   const dir = folder(t, 'total', files)
-  const r = run(dir)
+  const r = run(dir, '--max-total-mb', '1')
   assert.deepEqual(rules(r.report), ['total-size'])
   assert.equal(r.status, 1)
-  const higherMb = String(Math.ceil((chunks * 240) / 1024) + 5)
-  assert.equal(run(dir, '--max-total-mb', higherMb).status, 0)
+  assert.equal(run(dir, '--max-total-mb', '2').status, 0)
 })
 
 test('private terms come from a deny file outside the repo: whole word, case and accent folded, masked in the report', (t) => {
@@ -226,11 +225,14 @@ test('V16: the obfuscated forms of the canary terms, two hidden mail forms, a pu
   for (const x of [...terms, ip, phone, host]) assert.ok(!r.out.toLowerCase().includes(x.toLowerCase()), 'the report names nothing it found')
 })
 
-test('V16: the allow lists: resolvers, private and documentation ranges; 555, the drama range and repeated digits', () => {
-  for (const ip of ['1.1.1.1', '8.8.8.8', '10.2.3.4', '127.0.0.1', '172.31.255.1', '192.168.0.9', '169.254.1.1', '100.64.0.1', '192.0.2.1', '198.51.100.2', '224.0.0.1']) {
-    assert.equal(oss.allowedIp(ip), true, ip)
-  }
-  for (const ip of [[93, 184, 216, 34], [172, 33, 0, 1], [11, 0, 0, 1]].map((p) => p.join('.'))) assert.equal(oss.allowedIp(ip), false, ip)
+test('V16: the allow lists: resolvers, private and documentation ranges (never Tailscale host IPs); 555, drama range and repeated digits', () => {
+  const ok = [
+    '1.1.1.1', '8.8.8.8', '208.67.220.220', '10.2.3.4', '127.0.0.1', '172.31.255.1', '192.168.0.9',
+    '169.254.1.1', '100.64.0.0', '192.0.2.1', '198.51.100.2', '224.0.0.1',
+  ]
+  for (const ip of ok) assert.equal(oss.allowedIp(ip), true, ip)
+  const blocked = [[93, 184, 216, 34], [172, 33, 0, 1], [11, 0, 0, 1], [100, 64, 0, 1], [100, 100, 50, 25], [100, 127, 255, 254]].map((p) => p.join('.'))
+  for (const ip of blocked) assert.equal(oss.allowedIp(ip), false, ip)
   for (const p of ['+1 555 0100 1234', '+44 7700 900123', '+1 1111 1111 11']) assert.equal(oss.allowedPhone(p), true, p)
   assert.equal(oss.allowedPhone(['+49', '30', '9876', '5432'].join(' ')), false)
   assert.equal(oss.deobfuscateEmail('a(at)example(dot)com'), ['a', 'example.com'].join('@'))

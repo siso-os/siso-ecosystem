@@ -49,7 +49,7 @@ test('a git repo is read from its commit: clean, then with one violation of each
   const token = fakeToken(), email = at('jane.doe', 'gmail.com'), account = hex(16)
   put(dir, { 'docs/contact.md': `Write to ${email} for access\n`, 'scripts/run.sh': `cd ${home('alice')} && make\n`,
     'src/client.ts': `const auth = '${token}'\n`,
-    'deploy.env': `S3_ENDPOINT=https://${account}.r2.cloudflarestorage.com\n`, 'data/blob.json': `"${'x'.repeat(300 * 1024)}"\n`,
+    'deploy.env': `S3_ENDPOINT=https://${account}.r2.cloudflarestorage.com\n`, 'data/blob.json': `"${'x'.repeat(2 * 1024 * 1024 + 1024)}"\n`,
     '.gitmodules': '[submodule "vendor/x"]\n\tpath = vendor/x\n\turl = https://example.com/x.git\n' })
   for (const name of ['LICENSE', 'README.md']) rmSync(join(dir, name))
   git(dir, 'add', '-A')
