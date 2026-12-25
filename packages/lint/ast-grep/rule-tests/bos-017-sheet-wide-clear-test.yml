@@ -1,0 +1,11 @@
+id: bos-017-sheet-wide-clear
+valid:
+  - "state.values.clear();"
+  - "sheets.spreadsheets.values.update({ spreadsheetId: id, range: 'A2:B2', valueInputOption: 'RAW' });"
+  - "sheets.values.batchUpdate({ spreadsheetId: id, data: [] });"
+  - "cache.clear(key);"
+invalid:
+  - "sheets.spreadsheets.values.clear({ spreadsheetId: id, range: 'A:Z' });"
+  - "sheets.values.clear({ spreadsheetId: id, range: 'Sheet1' });"
+  - "sheets.spreadsheets.values.batchClear({ spreadsheetId: id, ranges: ['A:Z'] });"
+  - "sheets.values.batchClear({ spreadsheetId: id, ranges: ['Sheet1'] });"

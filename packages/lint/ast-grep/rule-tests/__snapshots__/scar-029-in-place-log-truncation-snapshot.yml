@@ -1,0 +1,50 @@
+id: scar-029-in-place-log-truncation
+snapshots:
+  "execSync(': > worker.log');":
+    labels:
+    - source: "': > worker.log'"
+      style: primary
+      start: 9
+      end: 25
+  execSync('echo ok; > server.log');:
+    labels:
+    - source: "'echo ok; > server.log'"
+      style: primary
+      start: 9
+      end: 32
+  execSync('truncate -s 0 daemon.log');:
+    labels:
+    - source: "'truncate -s 0 daemon.log'"
+      style: primary
+      start: 9
+      end: 35
+  "fs.truncate('/var/log/server.log', 0, cb);":
+    labels:
+    - source: fs.truncate('/var/log/server.log', 0, cb)
+      style: primary
+      start: 0
+      end: 41
+    - source: ('/var/log/server.log', 0, cb)
+      style: secondary
+      start: 11
+      end: 41
+  "fs.truncateSync(dir + '/worker.log', 0);":
+    labels:
+    - source: fs.truncateSync(dir + '/worker.log', 0)
+      style: primary
+      start: 0
+      end: 39
+    - source: (dir + '/worker.log', 0)
+      style: secondary
+      start: 15
+      end: 39
+  "truncateSync('daemon.log', 0);":
+    labels:
+    - source: truncateSync('daemon.log', 0)
+      style: primary
+      start: 0
+      end: 29
+    - source: ('daemon.log', 0)
+      style: secondary
+      start: 12
+      end: 29

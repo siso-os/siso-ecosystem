@@ -1,0 +1,26 @@
+id: bos-017-sheet-wide-clear
+snapshots:
+  "sheets.spreadsheets.values.batchClear({ spreadsheetId: id, ranges: ['A:Z'] });":
+    labels:
+    - source: "sheets.spreadsheets.values.batchClear({ spreadsheetId: id, ranges: ['A:Z'] })"
+      style: primary
+      start: 0
+      end: 77
+  "sheets.spreadsheets.values.clear({ spreadsheetId: id, range: 'A:Z' });":
+    labels:
+    - source: "sheets.spreadsheets.values.clear({ spreadsheetId: id, range: 'A:Z' })"
+      style: primary
+      start: 0
+      end: 69
+  "sheets.values.batchClear({ spreadsheetId: id, ranges: ['Sheet1'] });":
+    labels:
+    - source: "sheets.values.batchClear({ spreadsheetId: id, ranges: ['Sheet1'] })"
+      style: primary
+      start: 0
+      end: 67
+  "sheets.values.clear({ spreadsheetId: id, range: 'Sheet1' });":
+    labels:
+    - source: "sheets.values.clear({ spreadsheetId: id, range: 'Sheet1' })"
+      style: primary
+      start: 0
+      end: 59

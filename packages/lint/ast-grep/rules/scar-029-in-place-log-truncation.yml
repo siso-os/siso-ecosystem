@@ -1,0 +1,30 @@
+id: scar-029-in-place-log-truncation
+language: typescript
+severity: error
+message: "In-place truncation of a .log file creates multi-GB sparse null holes on open non-O_APPEND daemon descriptors."
+note: "SCAR-029. Fix: rotate logs by atomic rename + reopen/USR1 (mv daemon.log daemon.log.1 && kill -USR1 $pid) or write through an O_APPEND pipe."
+# packages/vaccines/host-scars.ts holds the SCAR-029 brokenFixture string intentionally.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+  - "**/vaccines/host-scars.ts"
+rule:
+  any:
+    - all:
+        - any:
+            - pattern: truncateSync($PATH, 0)
+            - pattern: truncate($PATH, 0)
+            - pattern: truncate($PATH, 0, $CB)
+            - pattern: $FS.truncateSync($PATH, 0)
+            - pattern: $FS.truncate($PATH, 0)
+            - pattern: $FS.truncate($PATH, 0, $CB)
+        - has:
+            stopBy: end
+            regex: "\\.log(['\"`]|\\b)"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "(?m)(?:^|['\"`;|&]\\s*)(?:truncate\\s+-s\\s*0\\s+[^'\"`;|&]*\\.log\\b|(?::\\s*)?>\\s*[^'\"`;|&>]*\\.log\\b)"

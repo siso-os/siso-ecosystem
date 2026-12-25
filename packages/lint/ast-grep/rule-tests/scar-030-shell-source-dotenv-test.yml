@@ -1,0 +1,11 @@
+id: scar-030-shell-source-dotenv
+valid:
+  - "execSync('env-exec --env-file app.env -- node dist/server.js');"
+  - "execSync('node --env-file=.env server.js');"
+  - "const msg = 'Error. .env is missing';"
+  - "const list = ['.env', 'cat .env', 'grep foo .env'];"
+invalid:
+  - "execSync('source ./prod.env');"
+  - "execSync('set -a; source ./prod.env; set +a');"
+  - "execSync('. /etc/service.env && exec node app.js');"
+  - "spawn('sh', ['-c', 'source .env.local && node server.js']);"

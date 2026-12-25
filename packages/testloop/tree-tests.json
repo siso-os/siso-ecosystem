@@ -82,6 +82,7 @@
 "packages/kit/runner-store.test.ts": [".agents/hooks/**"],
 "packages/kit/skills.test.ts": ["./*",".agents/**","bin/**","packages/**","skills/**"],
 "packages/lint/ast-grep/ast-grep-rules.test.ts": ["packages/lint/ast-grep/opt-in/rule-tests/**","packages/lint/ast-grep/opt-in/rules/**","packages/lint/ast-grep/rule-tests/**","packages/lint/ast-grep/rules/**"],
+"packages/lint/ast-grep/scar-rules.test.ts": ["packages/lint/ast-grep/rule-tests/**","packages/lint/ast-grep/rules/**"],
 "packages/lint/ast-grep/t3-rules.test.ts": ["packages/lint/ast-grep/opt-in/rule-tests/**","packages/lint/ast-grep/opt-in/rules/**","packages/lint/ast-grep/rules/**"],
 "packages/lint/mock-ratchet.test.ts": [".agents/hooks/**"],
 "packages/lint/oxlint-v22/oxlint-config.test.ts": ["**"],

@@ -1,0 +1,34 @@
+id: bos-015-newest-ascending-sort
+language: typescript
+severity: error
+message: "A variable named newest/latest picks index 0 of an ascending sort (or oldest/earliest of a descending sort), returning the wrong end."
+note: "BOS-015. Fix: sort descending ((a, b) => b.timestamp - a.timestamp) before taking [0]/.at(0) for newest/latest, or ascending for oldest/earliest."
+rule:
+  kind: variable_declarator
+  any:
+    - all:
+        - has:
+            field: name
+            regex: "^(newest|latest|mostRecent)([A-Z_].*)?$"
+        - has:
+            field: value
+            any:
+              - pattern: $ARR.toSorted(($A, $B) => $A.$FIELD - $B.$FIELD)[0]
+              - pattern: $ARR.toSorted(($A, $B) => $A.$FIELD - $B.$FIELD).at(0)
+              - pattern: $ARR.sort(($A, $B) => $A.$FIELD - $B.$FIELD)[0]
+              - pattern: $ARR.sort(($A, $B) => $A.$FIELD - $B.$FIELD).at(0)
+              - pattern: $ARR.toSorted(($A, $B) => $A - $B)[0]
+              - pattern: $ARR.toSorted(($A, $B) => $A - $B).at(0)
+    - all:
+        - has:
+            field: name
+            regex: "^(oldest|earliest)([A-Z_].*)?$"
+        - has:
+            field: value
+            any:
+              - pattern: $ARR.toSorted(($A, $B) => $B.$FIELD - $A.$FIELD)[0]
+              - pattern: $ARR.toSorted(($A, $B) => $B.$FIELD - $A.$FIELD).at(0)
+              - pattern: $ARR.sort(($A, $B) => $B.$FIELD - $A.$FIELD)[0]
+              - pattern: $ARR.sort(($A, $B) => $B.$FIELD - $A.$FIELD).at(0)
+              - pattern: $ARR.toSorted(($A, $B) => $B - $A)[0]
+              - pattern: $ARR.toSorted(($A, $B) => $B - $A).at(0)
