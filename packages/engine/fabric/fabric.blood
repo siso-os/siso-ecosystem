@@ -174,7 +174,7 @@ fn publish(p: std.SharedRwPin, mut f: Fabric, d: Key, code: u8, out: [u8]) {
     f.last = d
 }
 
-fn note(p: std.SharedRwPin, i: u64, v: u64) { let _ = p.store_u64_le(F_NOTES + i * 8, v) }
+fn fab_note(p: std.SharedRwPin, i: u64, v: u64) { let _ = p.store_u64_le(F_NOTES + i * 8, v) }
 
 /// The answer for the tree as it is now, published with what it was worked out for. False when it has to be tried again.
 fn fabric_settle(m: std.sync.Mutex<Memory>, q0: Request, p: std.SharedRwPin, mut f: Fabric) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
@@ -203,13 +203,13 @@ fn fabric_settle(m: std.sync.Mutex<Memory>, q0: Request, p: std.SharedRwPin, mut
     let d = was ?? { fail Bad { why: "git's refs cannot be told by their stamps here" } }
     publish(p, mut f, d, c.code, c.out)
     f.settles += 1
-    note(p, 0, (std.perf.now_ns() - t) / 1000)
-    note(p, 1, (std.perf.now_ns() - f.heard) / 1000)
-    note(p, 2, cost.read)
-    note(p, 3, f.settles)
-    note(p, 8, cost.joined)
-    note(p, 9, cost.us[3])
-    note(p, 10, cost.us[4])
+    fab_note(p, 0, (std.perf.now_ns() - t) / 1000)
+    fab_note(p, 1, (std.perf.now_ns() - f.heard) / 1000)
+    fab_note(p, 2, cost.read)
+    fab_note(p, 3, f.settles)
+    fab_note(p, 8, cost.joined)
+    fab_note(p, 9, cost.us[3])
+    fab_note(p, 10, cost.us[4])
     true
 }
 
@@ -234,10 +234,10 @@ fn fabric_loop(m: std.sync.Mutex<Memory>, q: Request, p: std.SharedRwPin, mut w:
             f.lost += over.len()
             want = now
             dirty = true
-            note(p, 4, f.kicked)
-            note(p, 5, f.lost)
-            note(p, 6, f.events)
-            note(p, 7, f.broken)
+            fab_note(p, 4, f.kicked)
+            fab_note(p, 5, f.lost)
+            fab_note(p, 6, f.events)
+            fab_note(p, 7, f.broken)
         }
     }
 }

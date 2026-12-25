@@ -76,9 +76,7 @@ const OPS = [
   ['body, moved over', (i) => { const f = pick(files); over(f, text(f).replace(/\n/, `\n// one more ${i}\n`)); }],
   ['a secret', (i) => { const f = pick(files), was = text(f); undo.push(() => over(f, was)); over(f, `${was}export const id${i} = '${key()}';\n`); }],
   ['body, same size and its old time', () => {
-    const f = pick(files), s = statSync(path(f)), t = text(f), at = t.lastIndexOf('e');
-    writeFileSync(path(f), at < 0 ? t : t); // the bytes are written again, then one letter of the last comment differs
-    const c = t.lastIndexOf('// ');
+    const f = pick(files), s = statSync(path(f)), t = text(f), c = t.lastIndexOf('// ');
     if (c >= 0 && t.length > c + 4) writeFileSync(path(f), `${t.slice(0, c + 3)}${t[c + 3] === 'x' ? 'y' : 'x'}${t.slice(c + 4)}`);
     utimesSync(path(f), s.atime, s.mtime);
   }],
