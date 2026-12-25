@@ -66,8 +66,8 @@ test('nobody ever sees a lock file that names nobody', async (t) => {
   const dir = makeTmp(t, 'pid-lock-seen');
   const said = await four(dir, `
 let taken = 0, nameless = 0;
-const until = performance.now() + 300;
-while (performance.now() < until) {
+const start = performance.now(), until = start + 300, limit = start + 6_000;
+while (performance.now() < until || (taken === 0 && performance.now() < limit)) {
   const got = takePidLock(lock);
   if (got.ok) { taken++; got.value(); continue; }
   for (let i = 0; i < 20; i++) try { if (readFileSync(lock, 'utf8') === '') nameless++; } catch {}
@@ -83,8 +83,8 @@ test('four real processes, with every holder crashing, are never inside together
   const said = await four(dir, `
 const dead = ${JSON.stringify(deadPid())};
 let entered = 0, together = 0;
-const until = performance.now() + 700;
-while (performance.now() < until) {
+const start = performance.now(), until = start + 700, limit = start + 6_000;
+while (performance.now() < until || (entered < 26 && performance.now() < limit)) {
   if (!takePidLock(lock).ok) continue;
   entered++;
   try { closeSync(openSync(inside, 'wx')); } catch { together++; }
