@@ -582,7 +582,7 @@ impl Tree {
                         return Err(format!("a name in {d} is no text"));
                     }
                     dirs.push(name.into_owned());
-                } else if (self.wanted)(&name) {
+                } else if (self.wanted)(&name) && !(kind.is_symlink() && !name.contains('.') && e.path().is_dir()) {
                     if raw.to_str().is_none() || name.contains(['"', '\\']) || name.chars().any(char::is_control) {
                         return Err(format!("a name in {d} is no plain text"));
                     }

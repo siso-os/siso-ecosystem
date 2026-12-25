@@ -45,7 +45,7 @@ fn stdio(args: &[String]) -> i32 {
                         Said::Clean { state, files } => format!("clean {state:032x} {files}"),
                         Said::Found(f) => format!("found {}", f.join(" ")),
                         Said::Listed { state: Ok(state), files, lines } => format!("listed {state:032x} {files} [{}]", lines.join(",")),
-                        Said::Listed { state: Err(why), files, lines } => format!("listed {} {files} [{}]", why.replace(' ', "-"), lines.join(",")),
+                        Said::Listed { state: Err(why), files, lines } => format!("listed {} {files} [{}]", why.replace(' ', "·"), lines.join(",")),
                         Said::Cannot(why) => format!("cannot {why}"),
                     };
                     println!("{n} {} {judged} {said}", t.elapsed().as_micros());
