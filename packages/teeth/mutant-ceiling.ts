@@ -118,7 +118,7 @@ export const refused = (r: { readonly code: number | null; readonly tail: string
   r.code !== 0 && /\bEAGAIN\b|fork: .*Resource temporarily unavailable/.test(r.tail)
 
 /** What one process may write to in memory, on Linux and behind the wall (`prlimit --data`). For what grows from nothing to this between two looks.
- *  It counts what is reserved, used or not: knip's parser reserves 8.1 GB and uses 0.4, and with 4 GB here it reads files another way. */
+ *  It counts what is reserved, used or not: knip's parser reserves 8 GB and uses 0.1, and with 4 GB here it reads files another way. */
 export const DATA_BYTES = 10_000_000_000
 const OUT_OF_MEMORY = /Failed to allocate memory|Array buffer allocation failed|heap out of memory|\bENOMEM\b|Cannot allocate memory|\bMemoryError\b/
 /** Memory ran out, in the words of Node, V8, Python and the C library: a red run that says so is `bloated`, not an ordinary kill. */

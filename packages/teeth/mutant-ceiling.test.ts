@@ -7,8 +7,10 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
 import { afterOver, formatReport, runGroup, secondTry, type Report, type RunResult } from './diff-mutants.ts'
-import { ceilingOver, CEILING, endAll, everyProcess, fromPs, fromStat, ofRun, outOfMemory, refused, type Ceiling, type Seen } from './mutant-ceiling.ts'
-import { behind } from './mutant-wall.ts'
+import {
+  ceilingOver, CEILING, endAll, everyProcess, fromPs, fromStat, macLimit, ofRun, outOfMemory, refused, type Ceiling, type Seen
+} from './mutant-ceiling.ts'
+import { behind, walled } from './mutant-wall.ts'
 
 const CLI = resolve(import.meta.dirname, '../../bin/siso-diff-mutants.ts'), STOP = 300
 /** `$1` generations below it, `$2` a folder with a file for each that ran. */
@@ -114,6 +116,9 @@ test('memory without end: ended by the clock as `bloated`, and what V8 or the ke
   const argv = behind('bubblewrap', ['node'], dir, {}, dir, [dir], [], 9).argv.join(' ')
   assert.match(argv, / -- prlimit --data=10000000000 --nproc=9 node$/)
   assert.match(behind('bubblewrap', ['node'], dir, {}, dir, [dir], []).argv.join(' '), / -- prlimit --data=10000000000 node$/, 'the unchanged code too')
+  const passed = await walled('bubblewrap', ['node'], dir, {}, [dir], [], { dir, filled: false }, (w) => Promise.resolve(w.argv.join(' ')), 9)
+  assert.match(passed, / --nproc=9 node$/, 'the wall passes on what a run may start')
+  assert.ok(Number(macLimit(['node'])[3]) > 1000)
 })
 
 test('what belongs to a run: its children, their groups, one that left the group and lost its parent, never a later process with that number', async () => {
@@ -121,6 +126,8 @@ test('what belongs to a run: its children, their groups, one that left the group
   const all = [p(1, 0, 1), p(10, 1, 10), p(11, 10, 10), p(12, 11, 12), p(13, 1, 12), p(20, 1, 20), p(21, 20, 20), p(30, 1, 30, 'late')]
   assert.deepEqual([...ofRun(all, 10, new Map()).keys()].toSorted((a, b) => a - b), [10, 11, 12, 13])
   assert.deepEqual([...ofRun(all, 10, new Map([[20, 'a'], [30, 'early']])).keys()].toSorted((a, b) => a - b), [10, 11, 12, 13, 20, 21])
+  // Its root has ended, and so has what 13 came from: the group of 12 is all that is left to tell.
+  assert.deepEqual([...ofRun(all.filter((q) => q.pid > 11), 10, new Map([[12, 'a']])).keys()], [12, 13])
   assert.deepEqual(fromStat(7, '7 (a) b (c)) S 1 5 5 0 -1 0 0 0 0 0 0 0 0 0 20 0 11 0 777 1 2'),
     { pid: 7, parent: 1, group: 5, tasks: 11, bytes: 8192, born: '777' })
   assert.deepEqual(fromPs('  7     1     5   3 Fri Dec 25 01:00:00 2026    \n\n'),
