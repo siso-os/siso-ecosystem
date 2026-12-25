@@ -2,14 +2,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeTmp } from '../test-support/harness.ts';
-import { loadDenyList, parseAddedChunks, parsePushUpdates, resolveDenyFile, runPrePush } from './siso-pre-push.ts';
+import {
+  commitsToPush, loadDenyList, parseAddedChunks, parsePushUpdates, resolveDenyFile, runPrePush, scanCommit,
+} from './siso-pre-push.ts';
+import { denyTerms } from './siso-oss-check.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PRE_PUSH_SCRIPT = join(REPO_ROOT, 'bin/siso-pre-push.ts');
+const ZERO_SHA = '0'.repeat(40);
 const GIT_ID = ['-c', 'user.name=tester', '-c', 'user.email=tester@example.invalid', '-c', 'commit.gpgsign=false'];
 
 function git(cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv): { readonly status: number; readonly out: string } {
@@ -22,7 +27,9 @@ function revParse(cwd: string, ref = 'HEAD'): string {
 }
 
 /** Real bare remote + local clone wired with a pre-push hook calling bin/siso-pre-push.ts. */
-function makeCloneWithHook(t: TestContext): { readonly remote: string; readonly clone: string; readonly denyFile: string; readonly xdgHome: string } {
+function makeCloneWithHook(t: TestContext): {
+  readonly remote: string; readonly clone: string; readonly denyFile: string; readonly xdgHome: string;
+} {
   const base = makeTmp(t, 'pre-push-');
   const remote = join(base, 'remote.git');
   const clone = join(base, 'clone');
@@ -46,16 +53,23 @@ function makeCloneWithHook(t: TestContext): { readonly remote: string; readonly 
 }
 
 describe('siso-pre-push', () => {
-  test('resolveDenyFile & loadDenyList match siso ship default and fail closed on missing or empty list', (t) => {
+  test('resolveDenyFile & loadDenyList match siso ship default and fail closed on missing, unreadable, or empty list', (t) => {
     const dir = makeTmp(t, 'deny-load-');
     const custom = join(dir, 'custom.txt');
     assert.equal(resolveDenyFile({ SISO_OSS_DENY_FILE: custom }), custom);
     assert.equal(resolveDenyFile({ XDG_STATE_HOME: dir }), join(dir, 'siso-oss', 'deny.txt'));
+    assert.equal(resolveDenyFile({}), join(homedir(), '.local', 'state', 'siso-oss', 'deny.txt'));
 
     const missing = loadDenyList({ XDG_STATE_HOME: join(dir, 'nope') });
     assert.ok('error' in missing);
+    assert.match(missing.error, /private deny list not found/);
     assert.match(missing.error, /SISO_OSS_DENY_FILE/);
     assert.match(missing.error, /deny\.txt/);
+
+    // Passing a directory triggers readFileSync error -> fail closed with unreadable message
+    const unreadable = loadDenyList({ SISO_OSS_DENY_FILE: dir });
+    assert.ok('error' in unreadable);
+    assert.match(unreadable.error, /cannot read private deny list/);
 
     const empty = join(dir, 'empty.txt');
     writeFileSync(empty, '# comments only\n\n');
@@ -68,11 +82,19 @@ describe('siso-pre-push', () => {
     assert.ok('terms' in ok && ok.terms.length === 1);
   });
 
-  test('parsePushUpdates skips branch deletions and parseAddedChunks keeps contiguous added lines with line numbers', () => {
-    const zero = '0'.repeat(40), sha = 'a'.repeat(40);
-    const updates = parsePushUpdates(`refs/heads/main ${sha} refs/heads/main ${zero}\n(delete) ${zero} refs/heads/old ${sha}\n`);
-    assert.equal(updates.length, 1);
-    assert.equal(updates[0]?.localSha, sha);
+  test('parsePushUpdates filters deletions/malformed rows; parseAddedChunks tracks multi-file hunks, /dev/null, and line numbers', () => {
+    const sha = 'a'.repeat(40), sha2 = 'b'.repeat(40);
+    const updates = parsePushUpdates([
+      `refs/heads/main ${sha} refs/heads/main ${ZERO_SHA}`,
+      `(delete) ${ZERO_SHA} refs/heads/old ${sha}`,
+      'short line',
+      `refs/heads/bad not-a-sha refs/heads/bad ${ZERO_SHA}`,
+      `refs/heads/feat ${sha2} refs/heads/feat ${sha}`,
+    ].join('\n'));
+    assert.deepEqual(updates, [
+      { localRef: 'refs/heads/main', localSha: sha, remoteRef: 'refs/heads/main', remoteSha: ZERO_SHA },
+      { localRef: 'refs/heads/feat', localSha: sha2, remoteRef: 'refs/heads/feat', remoteSha: sha },
+    ]);
 
     const diff = [
       'diff --git a/src/a.ts b/src/a.ts',
@@ -81,10 +103,135 @@ describe('siso-pre-push', () => {
       '@@ -1,0 +10,2 @@',
       '+const one = 1;',
       '+const two = 2;',
-      '@@ -20,1 +22,0 @@',
+      '@@ -20,1 +25,1 @@',
       '-removed line',
+      '+const three = 3;',
+      'diff --git a/src/gone.ts b/src/gone.ts',
+      '--- a/src/gone.ts',
+      '+++ /dev/null',
+      '@@ -1,1 +0,0 @@',
+      '-old',
+      '+stray after dev-null must be ignored',
+      'diff --git a/src/headerless.ts b/src/headerless.ts',
+      '+stray before +++ must be ignored',
+      'diff --git a/src/b.ts b/src/b.ts',
+      '--- /dev/null',
+      '+++ b/src/b.ts',
+      '@@ -0,0 +5,2 @@',
+      '+line five',
+      '+line six',
+      '@@ bad-header @@',
+      '+fallback line one',
     ].join('\n');
-    assert.deepEqual(parseAddedChunks(diff), [{ file: 'src/a.ts', line: 10, text: 'const one = 1;\nconst two = 2;' }]);
+    assert.deepEqual(parseAddedChunks(diff), [
+      { file: 'src/a.ts', line: 10, text: 'const one = 1;\nconst two = 2;' },
+      { file: 'src/a.ts', line: 25, text: 'const three = 3;' },
+      { file: 'src/b.ts', line: 5, text: 'line five\nline six' },
+      { file: 'src/b.ts', line: 1, text: 'fallback line one' },
+    ]);
+  });
+
+  test('scanCommit reports exact 12-char SHA, exact line numbers, multi-occurrence path masking, multi-file isolation, and dedup', (t) => {
+    const dir = makeTmp(t, 'scan-commit-');
+    execFileSync('git', ['init', '-q', dir]);
+    const deny = denyTerms(['Globex Corp', 'Oster Dam']);
+
+    // Initial commit with files to edit and delete
+    writeFileSync(join(dir, 'old.txt'), 'will be deleted\n');
+    writeFileSync(join(dir, 'clean.txt'), 'line 1\nline 2\n');
+    writeFileSync(join(dir, 'globex-corp-and-globex-corp.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n');
+    assert.equal(git(dir, ['add', '-A']).status, 0);
+    assert.equal(git(dir, ['commit', '-qm', 'base']).status, 0);
+
+    // Commit touching 3 files: delete old.txt, edit clean.txt (with non-private email), and add 2 hunks in double-denied filename
+    assert.equal(git(dir, ['rm', '-q', 'old.txt']).status, 0);
+    writeFileSync(join(dir, 'clean.txt'), 'line 1\ncontact alice@company.io\n');
+    writeFileSync(
+      join(dir, 'globex-corp-and-globex-corp.txt'),
+      'Globex Corp and Globex Corp\n2\n3\n4\n5\n6\n7\n8\n9\nOster Dam here\n',
+    );
+    assert.equal(git(dir, ['add', '-A']).status, 0);
+    assert.equal(git(dir, ['commit', '-qm', 'multi-hunk edit']).status, 0);
+    const sha = revParse(dir);
+    const short = sha.slice(0, 12);
+
+    const findings = scanCommit(dir, sha, deny);
+    // Exact 3 findings: 1 deduped path hit (both occurrences masked), line 1 deduped hit, line 10 hit; zero for old.txt or email
+    assert.deepEqual(findings, [
+      { rule: 'private-term', where: `commit ${short} term#1-and-term#1.txt (path)`, line: 0, hint: 'term#1' },
+      { rule: 'private-term', where: `commit ${short} term#1-and-term#1.txt`, line: 1, hint: 'term#1' },
+      { rule: 'private-term', where: `commit ${short} term#1-and-term#1.txt`, line: 10, hint: 'term#2' },
+    ]);
+    for (const f of findings) {
+      assert.equal(f.where.includes(sha), false, 'where must use 12-char short SHA, not 40-char');
+      assert.equal(/globex|oster/i.test(f.where), false, `unmasked path: ${f.where}`);
+    }
+  });
+
+  test('commitsToPush scopes by remoteName vs --remotes and remoteSha object; CLI forwards argv[2] remoteName', (t) => {
+    const base = makeTmp(t, 'remotes-');
+    const originBare = join(base, 'origin.git');
+    const upstreamBare = join(base, 'upstream.git');
+    const repo = join(base, 'repo');
+    const denyFile = join(base, 'deny.txt');
+    writeFileSync(denyFile, 'Globex Corp\n');
+    mkdirSync(originBare, { recursive: true });
+    mkdirSync(upstreamBare, { recursive: true });
+    execFileSync('git', ['init', '--bare', '-q', originBare]);
+    execFileSync('git', ['init', '--bare', '-q', upstreamBare]);
+    execFileSync('git', [...GIT_ID, 'clone', '-q', originBare, repo]);
+    execFileSync('git', ['-C', repo, 'remote', 'add', 'upstream', upstreamBare]);
+
+    // C1 pushed to origin
+    writeFileSync(join(repo, 'a.txt'), 'clean\n');
+    assert.equal(git(repo, ['add', 'a.txt']).status, 0);
+    assert.equal(git(repo, ['commit', '-qm', 'c1 clean']).status, 0);
+    const c1 = revParse(repo);
+    assert.equal(git(repo, ['push', '-u', 'origin', 'HEAD']).status, 0);
+
+    // C2 (with private term) pushed ONLY to upstream, NOT to origin
+    writeFileSync(join(repo, 'b.txt'), 'leaks Globex Corp\n');
+    assert.equal(git(repo, ['add', 'b.txt']).status, 0);
+    assert.equal(git(repo, ['commit', '-qm', 'c2 leak']).status, 0);
+    const c2 = revParse(repo);
+    assert.equal(git(repo, ['push', 'upstream', 'HEAD']).status, 0);
+
+    const newBranch = { localRef: 'refs/heads/feat', localSha: c2, remoteRef: 'refs/heads/feat', remoteSha: ZERO_SHA };
+    // With remoteName='origin': C2 is NOT on origin, so C2 is returned (and NOT C1!)
+    assert.deepEqual(commitsToPush(repo, [newBranch], 'origin'), [c2]);
+    // With no or empty remoteName: --remotes includes upstream which already has C2 -> []
+    assert.deepEqual(commitsToPush(repo, [newBranch]), []);
+    assert.deepEqual(commitsToPush(repo, [newBranch], ''), []);
+    // With remoteSha=c1 (existing commit object, no remoteName): rev-list c1..c2 -> [c2] (fallback --remotes would return [])
+    assert.deepEqual(commitsToPush(repo, [{ ...newBranch, remoteSha: c1 }]), [c2]);
+    // With non-zero remoteSha missing locally: cat-file fails -> falls back to --remotes=origin -> [c2]
+    assert.deepEqual(commitsToPush(repo, [{ ...newBranch, remoteSha: 'f'.repeat(40) }], 'origin'), [c2]);
+    // Deduplicates across multiple ref updates pointing to same commit
+    assert.deepEqual(commitsToPush(repo, [newBranch, { ...newBranch, localRef: 'refs/heads/feat2' }], 'origin'), [c2]);
+    // runPrePush forwards remoteName to commitsToPush
+    const rpLines: string[] = [];
+    const rpOrigin = runPrePush({
+      repo, remoteName: 'origin', stdin: `refs/heads/feat ${c2} refs/heads/feat ${ZERO_SHA}\n`,
+      env: { SISO_OSS_DENY_FILE: denyFile }, err: (l) => { rpLines.push(l); },
+    });
+    assert.equal(rpOrigin, 1);
+    assert.match(rpLines.join('\n'), /pre-push: refused push — 1 private-term finding\(s\) in 1 commit\(s\):/);
+    assert.equal(runPrePush({
+      repo, stdin: `refs/heads/feat ${c2} refs/heads/feat ${ZERO_SHA}\n`,
+      env: { SISO_OSS_DENY_FILE: denyFile }, err: () => {},
+    }), 0);
+
+    // CLI directly forwards argv[2] ('origin') to runPrePush and writes summary header + finding to stderr
+    const cli = spawnSync(process.execPath, [PRE_PUSH_SCRIPT, 'origin'], {
+      cwd: repo,
+      encoding: 'utf8',
+      input: `refs/heads/feat ${c2} refs/heads/feat ${ZERO_SHA}\n`,
+      env: { ...process.env, SISO_OSS_DENY_FILE: denyFile },
+    });
+    assert.equal(cli.status, 1, cli.stderr);
+    assert.match(cli.stderr, /pre-push: refused push — 1 private-term finding\(s\) in 1 commit\(s\):/);
+    assert.match(cli.stderr, new RegExp(`commit ${c2.slice(0, 12)} b\\.txt:1\\s+term#1`));
+    assert.equal(/globex/i.test(cli.stderr), false);
   });
 
   test('REAL git push hook: clean commit pushes; planted private term refuses and never advances remote or echoes term', (t) => {
@@ -102,11 +249,12 @@ describe('siso-pre-push', () => {
     assert.equal(git(clone, ['commit', '-qm', 'innocent message']).status, 0);
     const redFile = git(clone, ['push'], env);
     assert.notEqual(redFile.status, 0);
+    assert.match(redFile.out, /pre-push: refused push — 1 private-term finding\(s\) in 1 commit\(s\):/);
     assert.match(redFile.out, /term#1/);
     assert.equal(/globex/i.test(redFile.out), false, `hook leaked raw term: ${redFile.out}`);
     assert.equal(revParse(remote), beforeHead, 'remote must not advance on refused push');
 
-    // 3. In-process runPrePush verifies commit message (accented), split lines, filename masking, missing list, and branch deletion
+    // 3. In-process runPrePush verifies commit message (accented), split lines, missing list, and branch deletion
     const checkInProcess = (localSha: string, checkEnv: NodeJS.ProcessEnv = env): { readonly code: number; readonly out: string } => {
       const lines: string[] = [];
       const code = runPrePush({
@@ -126,6 +274,7 @@ describe('siso-pre-push', () => {
     assert.equal(git(clone, ['commit', '-qm', 'sync Øster Đam notes']).status, 0);
     const redMsg = checkInProcess(revParse(clone));
     assert.equal(redMsg.code, 1);
+    assert.match(redMsg.out, /pre-push: refused push — 1 private-term finding\(s\) in 1 commit\(s\):/);
     assert.match(redMsg.out, /term#2/);
     assert.equal(/oster|øster|dam|đam/i.test(redMsg.out), false, `leaked raw term: ${redMsg.out}`);
 
@@ -139,16 +288,6 @@ describe('siso-pre-push', () => {
     assert.match(redSplit.out, /term#1/);
     assert.equal(/globex/i.test(redSplit.out), false);
 
-    // Private term inside added filename -> masked in output
-    assert.equal(git(clone, ['reset', '--hard', beforeHead]).status, 0);
-    writeFileSync(join(clone, 'globex-corp.txt'), 'clean body\n');
-    assert.equal(git(clone, ['add', 'globex-corp.txt']).status, 0);
-    assert.equal(git(clone, ['commit', '-qm', 'add file']).status, 0);
-    const redPath = checkInProcess(revParse(clone));
-    assert.equal(redPath.code, 1);
-    assert.match(redPath.out, /term#1/);
-    assert.equal(/globex/i.test(redPath.out), false, `leaked filename term: ${redPath.out}`);
-
     // Missing deny list fails closed and explains how to add it
     assert.equal(git(clone, ['reset', '--hard', beforeHead]).status, 0);
     writeFileSync(join(clone, 'more.txt'), 'clean\n');
@@ -157,6 +296,7 @@ describe('siso-pre-push', () => {
     const missingEnv = { ...process.env, XDG_STATE_HOME: join(makeTmp(t, 'no-xdg-'), 'missing'), SISO_OSS_DENY_FILE: '' };
     const refused = checkInProcess(revParse(clone), missingEnv);
     assert.equal(refused.code, 1);
+    assert.match(refused.out, /private deny list not found/);
     assert.match(refused.out, /SISO_OSS_DENY_FILE/);
     assert.match(refused.out, /deny\.txt/);
 
@@ -164,7 +304,7 @@ describe('siso-pre-push', () => {
     const delLines: string[] = [];
     const delCode = runPrePush({
       repo: clone,
-      stdin: `(delete) ${'0'.repeat(40)} refs/heads/old ${'a'.repeat(40)}\n`,
+      stdin: `(delete) ${ZERO_SHA} refs/heads/old ${'a'.repeat(40)}\n`,
       env,
       err: (l) => { delLines.push(l); },
     });
