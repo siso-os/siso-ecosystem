@@ -1,0 +1,54 @@
+id: scar-028-static-vm-oversized-ram
+snapshots:
+  "const cfg = 'vmType: vz\\nmemory: \"12GiB\"';":
+    labels:
+    - source: "'vmType: vz\\nmemory: \"12GiB\"'"
+      style: primary
+      start: 12
+      end: 41
+  execSync('colima start --cpus 4 --memory 12');:
+    labels:
+    - source: "'colima start --cpus 4 --memory 12'"
+      style: primary
+      start: 9
+      end: 44
+  execSync('colima start --memory=8');:
+    labels:
+    - source: "'colima start --memory=8'"
+      style: primary
+      start: 9
+      end: 34
+  execSync('set -e; limactl start -m 16 dev');:
+    labels:
+    - source: "'set -e; limactl start -m 16 dev'"
+      style: primary
+      start: 9
+      end: 42
+  "spawn('colima', ['start', '--memory', '12']);":
+    labels:
+    - source: spawn('colima', ['start', '--memory', '12'])
+      style: primary
+      start: 0
+      end: 44
+    - source: "['start', '--memory', '12']"
+      style: secondary
+      start: 16
+      end: 43
+    - source: "['start', '--memory', '12']"
+      style: secondary
+      start: 16
+      end: 43
+  "spawnSync('colima', ['start', '--memory=10']);":
+    labels:
+    - source: spawnSync('colima', ['start', '--memory=10'])
+      style: primary
+      start: 0
+      end: 45
+    - source: "['start', '--memory=10']"
+      style: secondary
+      start: 20
+      end: 44
+    - source: "['start', '--memory=10']"
+      style: secondary
+      start: 20
+      end: 44

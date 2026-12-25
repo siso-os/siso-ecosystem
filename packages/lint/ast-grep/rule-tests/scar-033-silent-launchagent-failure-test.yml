@@ -1,0 +1,12 @@
+id: scar-033-silent-launchagent-failure
+valid:
+  - "const plist = '<key>StandardErrorPath</key><string>/var/log/agent.err.log</string>';"
+  - "execSync('launchctl bootout gui/501/com.example.job 2>/dev/null || true');"
+  - "execSync('launchctl bootstrap gui/501 /path/agent.plist');"
+  - "execSync('systemctl start my-daemon.service && notify || true');"
+invalid:
+  - "const plist = '<key>StandardErrorPath</key><string>/dev/null</string>';"
+  - "execSync('launchctl bootstrap gui/501 /path/agent.plist || true');"
+  - "execSync('launchctl kickstart -k gui/501/com.example.job 2>/dev/null');"
+  - "execSync('launchctl load ~/Library/LaunchAgents/com.example.plist || exit 0');"
+  - "execSync('systemctl restart my-daemon.service || true');"

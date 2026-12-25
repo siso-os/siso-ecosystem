@@ -1,0 +1,62 @@
+id: scar-027-unprotected-pgdata-tmp
+snapshots:
+  "const env = { PGDATA: '/tmp/pg-test' };":
+    labels:
+    - source: "PGDATA: '/tmp/pg-test'"
+      style: primary
+      start: 14
+      end: 36
+    - source: PGDATA
+      style: secondary
+      start: 14
+      end: 20
+    - source: "'/tmp/pg-test'"
+      style: secondary
+      start: 22
+      end: 36
+  env.PGDATA = '/var/folders/ab/pgdata';:
+    labels:
+    - source: env.PGDATA = '/var/folders/ab/pgdata'
+      style: primary
+      start: 0
+      end: 37
+    - source: env.PGDATA
+      style: secondary
+      start: 0
+      end: 10
+    - source: "'/var/folders/ab/pgdata'"
+      style: secondary
+      start: 13
+      end: 37
+  execSync('PGDATA=/tmp/pgdata initdb');:
+    labels:
+    - source: "'PGDATA=/tmp/pgdata initdb'"
+      style: primary
+      start: 9
+      end: 36
+  execSync('initdb -D /tmp/pg-data -U postgres');:
+    labels:
+    - source: "'initdb -D /tmp/pg-data -U postgres'"
+      style: primary
+      start: 9
+      end: 45
+  execSync('pg_ctl --pgdata=/var/folders/xy/pg start');:
+    labels:
+    - source: "'pg_ctl --pgdata=/var/folders/xy/pg start'"
+      style: primary
+      start: 9
+      end: 51
+  "spawnSync('initdb', ['-D', '/tmp/pg-test']);":
+    labels:
+    - source: spawnSync('initdb', ['-D', '/tmp/pg-test'])
+      style: primary
+      start: 0
+      end: 43
+    - source: "['-D', '/tmp/pg-test']"
+      style: secondary
+      start: 20
+      end: 42
+    - source: "['-D', '/tmp/pg-test']"
+      style: secondary
+      start: 20
+      end: 42

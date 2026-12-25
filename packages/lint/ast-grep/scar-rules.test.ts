@@ -18,12 +18,17 @@ const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 export const PROMOTED_SCAR_RULES: Readonly<Record<string, string>> = {
   'SCAR-008': 'scar-008-world-shared-compile-cache',
   'SCAR-009': 'scar-009-mutation-timeout-as-kill',
+  'BOS-013': 'bos-013-hardcoded-dev-public-url',
   'BOS-015': 'bos-015-newest-ascending-sort',
   'BOS-017': 'bos-017-sheet-wide-clear',
   'STREAM-021': 'stream-021-ssh-setsid-attached-stdio',
+  'SCAR-027': 'scar-027-unprotected-pgdata-tmp',
+  'SCAR-028': 'scar-028-static-vm-oversized-ram',
   'SCAR-029': 'scar-029-in-place-log-truncation',
   'SCAR-030': 'scar-030-shell-source-dotenv',
+  'SCAR-031': 'scar-031-browser-profile-in-repo',
   'SCAR-032': 'scar-032-lima-docker-sock',
+  'SCAR-033': 'scar-033-silent-launchagent-failure',
   'SCAR-034': 'scar-034-ignored-git-push-failure',
   'SCAR-037': 'scar-037-chmod-unreadable-zero',
 };
@@ -48,7 +53,7 @@ function caseCounts(yml: string): { readonly valid: number; readonly invalid: nu
 }
 
 describe('promoted SCARS.json ast-grep rules', () => {
-  test('all 10 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
+  test('all 15 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
     const raw = parseJson(readFileSync(join(repoRoot, 'SCARS.json'), 'utf8'));
     assert.ok(isRecord(raw) && Array.isArray(raw['scars']), 'SCARS.json has a scars array');
     const byId = new Map<string, Record<string, unknown>>();
@@ -105,6 +110,8 @@ describe('promoted SCARS.json ast-grep rules', () => {
     };
     plant('src/bad-cache.ts', "export const env = { NODE_COMPILE_CACHE: '/tmp/node-compile-cache' };\n");
     plant('src/good-cache.ts', "export const env = { NODE_COMPILE_CACHE: '/var/cache/node-compile-cache' };\n");
+    plant('src/bad-public-url.ts', "export const cfg = { PUBLIC_HOST: 'http://localhost:3000' };\n");
+    plant('src/good-public-url.ts', "export const cfg = { PUBLIC_HOST: 'https://app.example.com' };\n");
     plant(
       'src/bad-mutant.ts',
       "export const judge = (r: { timedOut: boolean; code: number }): string => { if (r.timedOut || r.code === 124) return 'killed'; return 'ok'; };\n",
@@ -119,12 +126,20 @@ describe('promoted SCARS.json ast-grep rules', () => {
     plant('src/good-sheet.ts', 'state.values.clear();\n');
     plant('src/bad-ssh.ts', 'execSync(\'ssh host "setsid ./run.sh &"\');\n');
     plant('src/good-ssh.ts', 'execSync(\'ssh host "setsid ./run.sh </dev/null >/tmp/run.log 2>&1 &"\');\n');
+    plant('src/bad-pgdata.ts', "execSync('initdb -D /tmp/pg-test -U postgres');\n");
+    plant('src/good-pgdata.ts', "execSync('initdb -D /Volumes/pg-nolog/data -U postgres');\n");
+    plant('src/bad-vm.ts', "execSync('colima start --memory 12');\n");
+    plant('src/good-vm.ts', "execSync('colima start --memory 4');\n");
     plant('src/bad-trunc.ts', "truncateSync('daemon.log', 0);\n");
     plant('src/good-trunc.ts', "truncateSync('data.bin', 0);\nexecSync('echo line >> daemon.log');\n");
     plant('src/bad-env.ts', "execSync('set -a; source ./prod.env; set +a');\n");
     plant('src/good-env.ts', "execSync('env-exec --env-file app.env -- node dist/server.js');\n");
+    plant('src/bad-profile.ts', "export const opts = { userDataDir: './.chrome-profile' };\n");
+    plant('src/good-profile.ts', "export const opts = { userDataDir: mkdtempSync(join(tmpdir(), 'chrome-')) };\n");
     plant('src/bad-lima.ts', "const sock = 'unix://$HOME/.lima/example-vm/sock/docker.sock';\n");
     plant('src/good-lima.ts', "const carriers = new Set(['docker', 'limactl']);\n");
+    plant('src/bad-daemon.ts', "execSync('launchctl bootstrap gui/501 /path/agent.plist || true');\n");
+    plant('src/good-daemon.ts', "execSync('launchctl bootout gui/501/com.example.job 2>/dev/null || true');\n");
     plant('src/bad-push.ts', "execSync('git push origin HEAD:main || true');\n");
     plant('src/good-push.ts', "execSync('git push origin HEAD:main && notify || true');\n");
     plant('src/bad-chmod.ts', "chmodSync('locked', 0o000);\n");
@@ -133,11 +148,16 @@ describe('promoted SCARS.json ast-grep rules', () => {
       'src/sample.test.ts',
       [
         "export const env = { NODE_COMPILE_CACHE: '/tmp/node-compile-cache' };",
+        "export const cfg = { PUBLIC_HOST: 'http://localhost:3000' };",
         "if (r.timedOut) return 'killed';",
         'execSync(\'ssh host "setsid ./run.sh &"\');',
+        "execSync('initdb -D /tmp/pg-test -U postgres');",
+        "execSync('colima start --memory 12');",
         "execSync('truncate -s 0 daemon.log');",
         "execSync('source ./prod.env');",
+        "export const opts = { userDataDir: './.chrome-profile' };",
         "spawn('limactl', ['list']);",
+        "execSync('launchctl bootstrap gui/501 /path/agent.plist || true');",
         "execSync('git push origin main || true');",
         "chmodSync('locked', 0);",
       ].join('\n') + '\n',
@@ -157,13 +177,18 @@ describe('promoted SCARS.json ast-grep rules', () => {
       .map((item) => (isRecord(item) ? `${String(item['ruleId'])} ${String(item['file']).slice(dir.length + 1)}` : 'invalid'))
       .toSorted();
     assert.deepEqual(hits, [
+      'bos-013-hardcoded-dev-public-url src/bad-public-url.ts',
       'bos-015-newest-ascending-sort src/bad-sort.ts',
       'bos-017-sheet-wide-clear src/bad-sheet.ts',
       'scar-008-world-shared-compile-cache src/bad-cache.ts',
       'scar-009-mutation-timeout-as-kill src/bad-mutant.ts',
+      'scar-027-unprotected-pgdata-tmp src/bad-pgdata.ts',
+      'scar-028-static-vm-oversized-ram src/bad-vm.ts',
       'scar-029-in-place-log-truncation src/bad-trunc.ts',
       'scar-030-shell-source-dotenv src/bad-env.ts',
+      'scar-031-browser-profile-in-repo src/bad-profile.ts',
       'scar-032-lima-docker-sock src/bad-lima.ts',
+      'scar-033-silent-launchagent-failure src/bad-daemon.ts',
       'scar-034-ignored-git-push-failure src/bad-push.ts',
       'scar-037-chmod-unreadable-zero src/bad-chmod.ts',
       'stream-021-ssh-setsid-attached-stdio src/bad-ssh.ts',

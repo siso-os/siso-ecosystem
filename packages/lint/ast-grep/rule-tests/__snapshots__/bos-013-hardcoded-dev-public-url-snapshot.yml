@@ -1,0 +1,64 @@
+id: bos-013-hardcoded-dev-public-url
+snapshots:
+  "const cfg = { APP_PUBLIC_URL: 'http://127.0.0.1:8080' };":
+    labels:
+    - source: "APP_PUBLIC_URL: 'http://127.0.0.1:8080'"
+      style: primary
+      start: 14
+      end: 53
+    - source: APP_PUBLIC_URL
+      style: secondary
+      start: 14
+      end: 28
+    - source: "'http://127.0.0.1:8080'"
+      style: secondary
+      start: 30
+      end: 53
+  "const cfg = { PUBLIC_HOST: 'http://localhost:3000' };":
+    labels:
+    - source: "PUBLIC_HOST: 'http://localhost:3000'"
+      style: primary
+      start: 14
+      end: 50
+    - source: PUBLIC_HOST
+      style: secondary
+      start: 14
+      end: 25
+    - source: "'http://localhost:3000'"
+      style: secondary
+      start: 27
+      end: 50
+  "env.APP_HOST_URL = 'https://admin:pw@app.example.com';":
+    labels:
+    - source: env.APP_HOST_URL = 'https://admin:pw@app.example.com'
+      style: primary
+      start: 0
+      end: 53
+    - source: env.APP_HOST_URL
+      style: secondary
+      start: 0
+      end: 16
+    - source: "'https://admin:pw@app.example.com'"
+      style: secondary
+      start: 19
+      end: 53
+  "env['SITE_PUBLIC_URL'] = 'http://staging.example.com';":
+    labels:
+    - source: env['SITE_PUBLIC_URL'] = 'http://staging.example.com'
+      style: primary
+      start: 0
+      end: 53
+    - source: env['SITE_PUBLIC_URL']
+      style: secondary
+      start: 0
+      end: 22
+    - source: "'http://staging.example.com'"
+      style: secondary
+      start: 25
+      end: 53
+  "execSync('APP_PUBLIC_URL=http://localhost:3000 node deploy.js');":
+    labels:
+    - source: "'APP_PUBLIC_URL=http://localhost:3000 node deploy.js'"
+      style: primary
+      start: 9
+      end: 62

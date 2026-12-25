@@ -1,0 +1,70 @@
+id: scar-031-browser-profile-in-repo
+snapshots:
+  "const args = ['--user-data-dir=./browser-data'];":
+    labels:
+    - source: "'--user-data-dir=./browser-data'"
+      style: primary
+      start: 14
+      end: 46
+  "const args = [`--user-data-dir=${worktree}/.chrome`];":
+    labels:
+    - source: "`--user-data-dir=${worktree}/.chrome`"
+      style: primary
+      start: 14
+      end: 51
+  "const ctx = chromium.launchPersistentContext('./.pw-profile', { headless: true });":
+    labels:
+    - source: "chromium.launchPersistentContext('./.pw-profile', { headless: true })"
+      style: primary
+      start: 12
+      end: 81
+    - source: "'./.pw-profile'"
+      style: secondary
+      start: 45
+      end: 60
+    - source: "'./.pw-profile'"
+      style: secondary
+      start: 45
+      end: 60
+  "const ctx = chromium.launchPersistentContext(join(repoRoot, '.pw'), { headless: true });":
+    labels:
+    - source: "chromium.launchPersistentContext(join(repoRoot, '.pw'), { headless: true })"
+      style: primary
+      start: 12
+      end: 87
+    - source: join(repoRoot, '.pw')
+      style: secondary
+      start: 45
+      end: 66
+    - source: join(repoRoot, '.pw')
+      style: secondary
+      start: 45
+      end: 66
+  "const opts = { userDataDir: './.chrome-profile' };":
+    labels:
+    - source: "userDataDir: './.chrome-profile'"
+      style: primary
+      start: 15
+      end: 47
+    - source: userDataDir
+      style: secondary
+      start: 15
+      end: 26
+    - source: "'./.chrome-profile'"
+      style: secondary
+      start: 28
+      end: 47
+  "const opts = { userDataDir: join(process.cwd(), '.chrome') };":
+    labels:
+    - source: "userDataDir: join(process.cwd(), '.chrome')"
+      style: primary
+      start: 15
+      end: 58
+    - source: userDataDir
+      style: secondary
+      start: 15
+      end: 26
+    - source: join(process.cwd(), '.chrome')
+      style: secondary
+      start: 28
+      end: 58

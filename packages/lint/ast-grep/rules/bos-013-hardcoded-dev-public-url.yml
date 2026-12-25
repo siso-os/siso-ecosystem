@@ -1,0 +1,39 @@
+id: bos-013-hardcoded-dev-public-url
+language: typescript
+severity: error
+message: "PUBLIC_HOST, *_HOST_URL, or *_PUBLIC_URL is hardcoded to plain http:// or embeds URL credentials instead of matching the HTTPS PUBLIC_HOST origin."
+note: "BOS-013. Fix: derive outbound/deploy URLs from one HTTPS PUBLIC_HOST origin without credentials (never hardcode http://localhost or user:pass@)."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    - all:
+        - kind: pair
+        - has:
+            field: key
+            regex: "^['\"]?(?:PUBLIC_HOST|[A-Z0-9_]*_(?:HOST|PUBLIC)_URL)['\"]?$"
+        - has:
+            field: value
+            any:
+              - kind: string
+              - kind: template_string
+            regex: "^['\"`](?:http://|https://[^/'\"`@\\s]+@)"
+    - all:
+        - kind: assignment_expression
+        - has:
+            field: left
+            regex: "(?:\\.(?:PUBLIC_HOST|[A-Z0-9_]*_(?:HOST|PUBLIC)_URL)|\\[['\"](?:PUBLIC_HOST|[A-Z0-9_]*_(?:HOST|PUBLIC)_URL)['\"]\\])$"
+        - has:
+            field: right
+            any:
+              - kind: string
+              - kind: template_string
+            regex: "^['\"`](?:http://|https://[^/'\"`@\\s]+@)"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "\\b(?:PUBLIC_HOST|[A-Z0-9_]*_(?:HOST|PUBLIC)_URL)=['\"]?(?:http://|https://[^/'\"`@\\s]+@)"

@@ -1,0 +1,32 @@
+id: scar-033-silent-launchagent-failure
+snapshots:
+  const plist = '<key>StandardErrorPath</key><string>/dev/null</string>';:
+    labels:
+    - source: "'<key>StandardErrorPath</key><string>/dev/null</string>'"
+      style: primary
+      start: 14
+      end: 70
+  execSync('launchctl bootstrap gui/501 /path/agent.plist || true');:
+    labels:
+    - source: "'launchctl bootstrap gui/501 /path/agent.plist || true'"
+      style: primary
+      start: 9
+      end: 64
+  execSync('launchctl kickstart -k gui/501/com.example.job 2>/dev/null');:
+    labels:
+    - source: "'launchctl kickstart -k gui/501/com.example.job 2>/dev/null'"
+      style: primary
+      start: 9
+      end: 69
+  execSync('launchctl load ~/Library/LaunchAgents/com.example.plist || exit 0');:
+    labels:
+    - source: "'launchctl load ~/Library/LaunchAgents/com.example.plist || exit 0'"
+      style: primary
+      start: 9
+      end: 76
+  execSync('systemctl restart my-daemon.service || true');:
+    labels:
+    - source: "'systemctl restart my-daemon.service || true'"
+      style: primary
+      start: 9
+      end: 54

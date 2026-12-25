@@ -1,0 +1,61 @@
+id: scar-031-browser-profile-in-repo
+language: typescript
+severity: error
+message: "Browser profile dir (userDataDir / --user-data-dir / launchPersistentContext) points into the repo/worktree instead of tmpdir."
+note: "SCAR-031. Fix: allocate disposable browser profiles via mkdtempSync(join(tmpdir(), ...)) so .db cache files never deadlock worktree retirement."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    - all:
+        - kind: pair
+        - has:
+            field: key
+            regex: "^['\"]?userDataDir['\"]?$"
+        - has:
+            field: value
+            any:
+              - all:
+                  - any:
+                      - kind: string
+                      - kind: template_string
+                  - any:
+                      - regex: "^['\"`](?:\\.{1,2}(?:/|['\"`])|[^/'\"`$~\\s])"
+                      - regex: "\\$\\{(?:process\\.cwd\\(\\)|__dirname|import\\.meta\\.dirname|repo(?:Root|Dir)?|worktree(?:Dir|Path)?)[}/]"
+              - all:
+                  - kind: call_expression
+                  - regex: "^(?:[A-Za-z_$][\\w$]*\\.)?(?:join|resolve)\\s*\\(\\s*(?:process\\.cwd\\(\\)|__dirname|import\\.meta\\.dirname)"
+              - all:
+                  - kind: call_expression
+                  - regex: "^(?:[A-Za-z_$][\\w$]*\\.)?(?:join|resolve)\\s*\\(\\s*(?:repo(?:Root|Dir)?|worktree(?:Dir|Path)?)(?:\\s*,|\\s*\\))"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - any:
+            - regex: "--user-data-dir=(?:\\.{1,2}(?:/|['\"`\\s]|$)|[^/'\"`$~{*<\\s])"
+            - regex: "--user-data-dir=\\$\\{(?:process\\.cwd\\(\\)|__dirname|import\\.meta\\.dirname|repo(?:Root|Dir)?|worktree(?:Dir|Path)?)[}/]"
+    - all:
+        - any:
+            - pattern: $OBJ.launchPersistentContext($DIR, $$$OPTS)
+            - pattern: launchPersistentContext($DIR, $$$OPTS)
+        - has:
+            field: arguments
+            has:
+              any:
+                - all:
+                    - any:
+                        - kind: string
+                        - kind: template_string
+                    - any:
+                        - regex: "^['\"`](?:\\.{1,2}(?:/|['\"`])|[^/'\"`$~\\s])"
+                        - regex: "\\$\\{(?:process\\.cwd\\(\\)|__dirname|import\\.meta\\.dirname|repo(?:Root|Dir)?|worktree(?:Dir|Path)?)[}/]"
+                - all:
+                    - kind: call_expression
+                    - regex: "^(?:[A-Za-z_$][\\w$]*\\.)?(?:join|resolve)\\s*\\(\\s*(?:process\\.cwd\\(\\)|__dirname|import\\.meta\\.dirname)"
+                - all:
+                    - kind: call_expression
+                    - regex: "^(?:[A-Za-z_$][\\w$]*\\.)?(?:join|resolve)\\s*\\(\\s*(?:repo(?:Root|Dir)?|worktree(?:Dir|Path)?)(?:\\s*,|\\s*\\))"

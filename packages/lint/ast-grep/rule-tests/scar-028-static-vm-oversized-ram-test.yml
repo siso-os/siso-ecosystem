@@ -1,0 +1,13 @@
+id: scar-028-static-vm-oversized-ram
+valid:
+  - "execSync('colima start --cpus 2 --memory 4');"
+  - "execSync('colima start --memory 4096MiB');"
+  - "execSync(`colima start --memory ${vmGiB}`);"
+  - "const cfg = 'vmType: vz\\nmemory: \"4GiB\"';"
+invalid:
+  - "execSync('colima start --cpus 4 --memory 12');"
+  - "execSync('colima start --memory=8');"
+  - "execSync('set -e; limactl start -m 16 dev');"
+  - "const cfg = 'vmType: vz\\nmemory: \"12GiB\"';"
+  - "spawn('colima', ['start', '--memory', '12']);"
+  - "spawnSync('colima', ['start', '--memory=10']);"
