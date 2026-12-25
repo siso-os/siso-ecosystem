@@ -13,7 +13,7 @@ import type { Input, RunShape } from './inputs.ts';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'proved-skip-inputs-')));
 after(() => { rmSync(dir, { recursive: true, force: true }); });
-const open: RunShape = { sealed: false, env: {}, command: ['a', 'b'] }, sealed: RunShape = { ...open, sealed: true };
+const open: RunShape = { sealed: false, world: false, env: {}, command: ['a', 'b'] }, sealed: RunShape = { ...open, sealed: true };
 const ALWAYS = ['V the command', 'V the names'];
 /** What the lines give: the inputs (without the two that are always there), then what was lost. */
 const read = (run: RunShape, ...lines: string[]): [string[], readonly string[]] => {
@@ -41,12 +41,16 @@ test('a server counts unless it is the run\'s own', () => {
   assert.deepEqual(read(open, 'P\t-\t81'), [['H loopback'], ['a server not its own: port 81']]);
   assert.deepEqual(read(sealed, 'P\t-\t81', 'N\t-\t1.1.1.1 port 53'), [['H loopback'], []]);
   assert.deepEqual(read(open, 'N\t-\t1.1.1.1 port 53'), [[], ['another machine: 1.1.1.1 port 53']]);
+  assert.deepEqual(read(open, 'Q\t-\t7 git'), [[], ['reads the process number in 7 git']]);
+  assert.deepEqual([read(sealed, 'Q\t-\t7 git'), readTrace('Q\t-\t7 git', sealed).numbers], [[[], []], ['7 git']]);
   assert.deepEqual(read(open, 'K\t-\t/s', 'K\tx\t/t'), [['A /s'], ['a server not its own: /t']]);
 });
 
 test('a path the run makes is its own from then on; one that was there may not be changed', () => {
   assert.deepEqual(read(open, 'W\t-\t/n', 'O\tx\t/n', 'O\tx\t/n/in', 'O\tx\t/nn'), [['A /n', 'O /nn'], []]);
   assert.deepEqual(read(open, 'W\t-\t/n', 'M\t-\t/n/in'), [['A /n'], ['reads the clock by the times of its own file /n/in']]);
+  // There its dates are fixed; an old file's count.
+  assert.deepEqual(read({ ...open, world: true }, 'W\t-\t/n', 'M\t-\t/n/in', 'M\t-\t/old'), [['A /n', 'M /old'], []]);
   assert.deepEqual(read(open, 'W\tx\t/n', 'O\tx\t/n'), [['O /n'], ['changes what was there before: /n']]);
   assert.deepEqual(read(open, 'O\tx\t/tmp/a', 'O\tx\t/run/a', 'D\tx\t/proc'), [['O /tmp/a', 'O /run/a', 'D /proc'], []]);
   assert.deepEqual(read(sealed, 'O\tx\t/tmp/a', 'O\tx\t/tmp', 'O\tx\t/run/a', 'D\tx\t/proc', 'O\tx\t/tmpx', 'O\tx\t/proc'), [['O /tmpx', 'O /proc'], []]);
@@ -75,7 +79,8 @@ test('the state of an input changes with what the call would have learned, and w
 });
 
 test('the command, the variables and the machine are inputs too', () => {
-  const run: RunShape = { sealed: false, env: { B: '1', A: '', C: undefined }, command: ['a', 'b'] }, state = (...i: Input): string | null => stateOf(i, run);
+  const run: RunShape = { sealed: false, world: false, env: { B: '1', A: '', C: undefined }, command: ['a', 'b'] };
+  const state = (...i: Input): string | null => stateOf(i, run);
   assert.deepEqual([state('V', 'the command'), state('V', 'the names')], ['["a","b"]', '["A","B"]']);
   assert.deepEqual([state('V', 'B'), state('V', 'A'), state('V', 'none')], ['=1', '=', '=']);
   assert.equal(state('H', 'cpus'), String(availableParallelism()));
@@ -111,4 +116,29 @@ test('a file that is not now what the run met was changed meanwhile', () => {
   assert.deepEqual(changed(`L\t${met(way, lstatSync)}\t${way}`), [], 'the link itself is as it was');
   assert.deepEqual(changed(`O\t${met(f)}\t${way}`), [], 'what was read through the link is the file');
   assert.deepEqual(changed(`O\t${met(way, lstatSync)}\t${way}`), [way]);
+});
+
+test('in a cage a path of the tree is asked about as it was before the run wrote there, and a change under it is seen by its date', () => {
+  // Nothing is at `at`: whoever looks there, and not where the tree is seen as it was, finds nothing.
+  const at = '/a tree of a cage', was = join(dir, 'was'), f = join(at, 'f'), g = join(at, 'g');
+  mkdirSync(was); writeFileSync(join(was, 'f'), 'one', { mode: 0o644 });
+  const cage = (start: number): RunShape => ({ ...sealed, tree: { at, was, start } }), later = Date.now() + 5000;
+  const state = (kind: string, p: string): string | null => stateOf([kind, p], cage(later)), first = state('O', f);
+  assert.match(first ?? '', /^f644:/);
+  assert.match(state('D', at) ?? '', /^d/);
+  assert.equal(state('A', g), '-');
+  const met = readTrace([`O\t8:644:3:1.0:1.0:1\t${f}`, `D\t4:755:3:1.0:1.0:1\t${at}`, `W\t-\t${g}`].join('\n'), cage(later));
+  assert.deepEqual(changedMeanwhile(met, cage(later)), [], 'the run cannot write there');
+  assert.deepEqual(changedMeanwhile(met, cage(0)), [f, at], 'another program did');
+  unlinkSync(join(was, 'f'));
+  assert.deepEqual(changedMeanwhile(met, cage(later)), [f], 'it is gone');
+  writeFileSync(join(was, 'f'), 'other');
+  assert.notEqual(state('O', f), first);
+  assert.equal(state('M', f)?.split(':').length, 6, 'sealed M omits ctimeMs and ino');
+  assert.equal(stateOf(['M', join(was, 'f')], open)?.split(':').length, 8, 'unsealed M includes ctimeMs and ino');
+  const linkAt = join(at, 'lnk');
+  symlinkSync(join(was, 'f'), join(was, 'lnk'));
+  const linkMet = readTrace(`L\t8:644:5:1.0:1.0:1\t${linkAt}`, cage(later));
+  assert.deepEqual(changedMeanwhile(linkMet, cage(later)), []);
+  assert.deepEqual(changedMeanwhile(linkMet, cage(0)), [linkAt]);
 });

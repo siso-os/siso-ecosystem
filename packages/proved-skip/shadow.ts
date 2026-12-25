@@ -1,7 +1,7 @@
 // The proved skip in shadow. A command always runs, under the recorder. Before that it is said whether the kept pass would have stood in
 // for it; a run that then goes red was a wrong skip, and that is the only thing this is here to find. Nothing is ever skipped.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +23,9 @@ export interface Shadow {
   /** Why this run is not kept as a pass; empty when it is. */
   readonly lost: readonly string[];
   readonly ms: number;
+  /** In a cage: the process numbers it was told, and how many inputs of each kind it has. */
+  readonly numbers: readonly string[];
+  readonly kinds: Readonly<Record<string, number>>;
 }
 /** The exit code of the shadow: the command's own, but red where the proved program and the plain code differ. */
 export const exitOf = ({ exit, apart }: Pick<Shadow, 'exit' | 'apart'>): number => exit === 0 && apart ? 1 : exit;
@@ -86,15 +89,55 @@ function kindOfOut(fd: 1 | 2): string {
   return isatty(fd) ? 'terminal' : s.isFile() ? 'file' : s.isFIFO() || s.isSocket() ? 'pipe' : 'other';
 }
 
+/** What says that this is no cage (cage/cage.sh); empty when it is one. What `sealed` leaves out of a run's inputs may only be left out in there. */
+export function notACage(): string[] {
+  const text = (p: string): string => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
+  const own = ['/tmp', '/var/tmp', '/run', '/dev/shm'], mounts = text('/proc/self/mountinfo').split('\n').map((l) => l.split(' ')).filter((w) => w.length > 6);
+  const cards = text('/proc/net/dev').split('\n').flatMap((l) => /^\s*([^\s:]+):/.exec(l)?.[1] ?? []);
+  // What stood at such a path before is still in the list, under the one that is seen there: told apart by the device a look at the path finds.
+  const device = (d: string): string => { const { dev } = statSync(d); return `${String(dev >> 8 & 0xfff)}:${String(dev & 0xff | dev >> 12 & 0xfff00)}`; };
+  const seen = new Map(own.flatMap((d) =>
+    mounts.filter((w) => w[4] === d && w[2] === device(d) && w[w.indexOf('-') + 1] === 'tmpfs').map((w) => [d, w[0]] as const)));
+  return [
+    ...(text('/proc/1/comm').trim() === 'bwrap' ? [] : ['the first process is not bwrap']),
+    ...(cards.join() === 'lo' ? [] : [`network: ${cards.join()}`]),
+    ...own.filter((d) => !seen.has(d)).map((d) => `${d} is not its own`),
+    ...mounts.filter((w) => [...seen.values()].includes(w[1])).map((w) => `${w[4] ?? ''} comes from outside`),
+    ...own.flatMap((d) => {
+      try { return readdirSync(d).filter((f) => f !== 'node-cache').map((f) => `${d}/${f} was there before`); } catch { return [`${d} cannot be read`]; }
+    })];
+}
+
+/** The tree when writes go to a layer over it (cage.sh), and where it is seen as it was. */
+function layered(tree: string): { at: string; was: string } | undefined {
+  const mounts = readFileSync('/proc/self/mountinfo', 'utf8').split('\n').map((l) => l.split(' '));
+  const kind = (w: readonly string[]): string => w[w.indexOf('-') + 1] ?? '';
+  const over = mounts.findLast((w) => w[4] === tree), was = mounts.findLast((w) => w[4] === '/mnt/was');
+  if (over === undefined || was === undefined || kind(over) !== 'overlay' || kind(was) === 'overlay' || was[5]?.split(',')[0] !== 'ro') return undefined;
+  return { at: tree, was: '/mnt/was' };
+}
+
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
- *  It is given an empty standard input: what came in there would be an input that no one could ask for again. */
+ *  It is given an empty standard input: what came in there would be an input that no one could ask for again.
+ *  `world` is '' for the real clock and real random bytes, or <second>-<seed>: then both are fixed (recorder.c), and a pass holds in that world only.
+ *  `cage` is '' outside one, or <first process number>-<us>-<us>: how far the elapsed time and the date go on at each look (ready.ts). */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>,
-  program: string | null = provedHere()): Shadow {
+  program: string | null = provedHere(), world = '', cage = ''): Shadow {
+  if (world !== '' && !/^\d{1,10}-.+$/.test(world)) throw new Error(`a world is <second>-<seed>, not ${world}`);
+  if (cage !== '') {
+    if (world === '' || !/^\d{3,6}-\d+-\d+$/.test(cage)) throw new Error(`a cage is <number>-<us>-<us>, in a world, not ${cage}`);
+    const open = notACage();
+    if (open.length > 0) throw new Error(`this is no cage: ${few(open)}`);
+  }
+  const layer = cage === '' ? undefined : layered(process.cwd());
+  if (cage !== '' && layer === undefined) throw new Error('this is no cage: what is written in the tree stays there');
   const options = `--require=${readyIn(store)} ${env['NODE_OPTIONS'] ?? ''}`.trim();
-  const run: RunShape = { sealed: false, command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
+  const run: RunShape = { sealed: cage !== '', ...(layer === undefined ? {} : { tree: { ...layer, start: Date.now() } }), world: world !== '',
+    command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
-  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
-  const file = join(store, `${sha256(JSON.stringify([rule, run.command]))}.json`), kept = keptIn(file);
+  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo']
+    .map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+  const file = join(store, `${sha256(JSON.stringify([rule, world, cage, run.command]))}.json`), kept = keptIn(file);
   const why: string[] = [];
   let apart = false;
   if (kept === null) why.push('no pass is kept');
@@ -111,18 +154,23 @@ export function shadow(store: string, recorder: string, command: readonly string
     }
   }
   const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
-  const done = spawnSync(recorder, [trace, ...command], { env: run.env, stdio: ['ignore', 'inherit', 'inherit'] });
+  const given = { ...run.env, REC_WORLD: world === '' ? undefined : world, REC_CAGE: cage === '' ? undefined : cage };
+  const done = spawnSync(recorder, [trace, ...command], { env: given, stdio: ['ignore', 'inherit', 'inherit'] });
   const ms = Math.round(performance.now() - start), exit = done.status ?? 1;
-  const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => stateOf(i, run));
+  const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run);
+  const states = seen.inputs.map((i) => run.sealed && i[0] === 'A' && seen.made.has(i[1]) ? '-' : stateOf(i, run));
   rmSync(tmp, { recursive: true, force: true });
   const lost = [...seen.lost,
-    ...changedMeanwhile(seen).map((p) => `changed while it ran: ${p}`),
+    ...changedMeanwhile(seen, run).map((p) => `changed while it ran: ${p}`),
     ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
   if (lost.length === 0) {
     writeFileWhole(file, JSON.stringify({ inputs: seen.inputs, record: recordOf(true, seen.inputs, states) }));
   }
-  const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, apart, lost, ms };
-  appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, ...said, why: why.slice(0, 5), lost: lost.slice(0, 5) })}\n`);
+  const kinds: Record<string, number> = {};
+  for (const [kind] of seen.inputs) kinds[kind] = (kinds[kind] ?? 0) + 1;
+  const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, apart, lost, ms,
+    numbers: seen.numbers, kinds };
+  appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, ...said, why: why.slice(0, 40), lost: lost.slice(0, 40) })}\n`);
   return said;
 }
