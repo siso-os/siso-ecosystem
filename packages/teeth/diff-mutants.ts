@@ -12,7 +12,7 @@
 import { DEFAULT_GLOBS, discover, loadMemory } from '../testloop/index.ts'
 import { inShard, mapBounded, parseShard, type Shard } from '../contract/contract.api.ts'
 import { buildSchemataPatch, canUseSchemata, fastClone, removeCopy, schemataEnv, writeMutatedFile } from '../truth/index.ts'
-import { allThere, findWall, NO_WALL, walled, wallFailed } from './mutant-wall.ts'
+import { allThere, findWall, judge, NO_WALL, WALL_RULE, walled, wallFailed } from './mutant-wall.ts'
 import { stickyKiller } from './sticky-killer.ts'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -590,6 +590,16 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     const b = await group(testArgv(o.testCmd, needed), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' },
       Math.max(o.timeoutMs ?? 0, BASELINE_TIMEOUT_MS), false, fileMs)
     if (b.timedOut || b.code !== 0) {
+      // A test that writes outside its copy is green for its author and red here: say that it is the wall, and which file.
+      const asked = wall === 'none' || o.testCmd !== null || b.timedOut ? [] : await mapBounded(needed, Math.max(jobs, 1), (t) => {
+        const run = (go: typeof runGroup): Promise<RunResult> => go(testArgv(null, [t]), dir, childEnv, BASELINE_TIMEOUT_MS)
+        return judge(t, () => run(group), () => run(runGroup))
+      })
+      const broken = asked.filter((x) => x.said === 'the wall breaks it')
+      if (broken.length > 0) {
+        throw new UsageError(`the wall breaks ${broken.map((x) => x.file).join(' ')}: green without it, red behind it. ${WALL_RULE}\n`
+          + broken.map((x) => x.why).join('\n'))
+      }
       throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
         + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
     }
@@ -735,6 +745,12 @@ function catBlobs(repo: string, ids: readonly string[]): Map<string, Buffer> {
 /** A closure that names git, or can start any process (which may run git: npm scripts, shell files), gets a repository. */
 const NEEDS_GIT = /\bgit\b|child_process|worker_threads|execa\b/
 const GIT_ID =['-c', 'user.name=siso', '-c', 'user.email=siso@example.invalid', '-c', 'commit.gpgsign=false']
+/** The committed tree of HEAD in `dir`, with a repository of its own: the copy a mistake is planted in, without the mistake. */
+export function copyOfHead(repo: string, dir: string): void {
+  const head = revParseCommit(repo, 'HEAD')
+  if (head === null || checkoutTree(repo, head, dir) === null) throw new Error('could not read the tree of HEAD')
+  initGit(dir, repo, head)
+}
 /** A one-commit repo in the workspace. With `head` (a copy of exactly that tree), the live repo's objects are borrowed
  *  through objects/info/alternates and the commit is made from head's tree: no file is hashed again. Otherwise (a working
  *  tree, or a partial copy) every file is added. */
@@ -788,11 +804,12 @@ export function formatReport(r: Report): string[] {
 }
 
 export interface CliIo { out(s: string): void; err(s: string): void }
-const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
+export const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
 const USAGE = `usage: siso-diff-mutants.ts (--base REF [--merge-base] | --diff-file FILE) [--repo DIR] [--threshold PCT]
        [--timeout-ms N] [--max-mutants N] [--test-cmd "CMD {tests}"] [--all-tests | --direct] [--no-node-modules] [--json]
        [--jobs N] [--cache-dir DIR | --no-cache] [--shard I/N]
-       siso-diff-mutants.ts --merge REPORT,REPORT,... [--threshold PCT] [--json]   (the --json report of every share)`
+       siso-diff-mutants.ts --merge REPORT,REPORT,... [--threshold PCT] [--json]   (the --json report of every share)
+       siso-diff-mutants.ts --behind-wall (--base REF | --all) [--shard I/N]   (which test files does the wall break?)`
 
 export function parseArgs(argv: readonly string[]): Options & { readonly json: boolean } {
   let repo = '.', base: string | null = null, diffFile: string | null = null, mergeBase = false, threshold = 80
