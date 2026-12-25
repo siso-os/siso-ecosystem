@@ -3,6 +3,7 @@
   "source": "e5c11868daac89db7228eb46c67fe664f347bcbcac70d77bce54d9409ee9d89d",
   "binaries": {
     "darwin-arm64": "3ca18541774ca85e719c8d421ad588ae7388f09d57d7240127ebf0d3093a9db8",
+    "darwin-x64": "b750bf691ee1402715ad705917a05cd3439f067aefca38a5978f59ae1b1183ee",
     "linux-arm64": "0cf4cb772c29aae6c5c0dbdaadb44f19d5b2036078127f5fbd3fa47acb7c4a82",
     "linux-x64": "2e2a3408abb18c67af86df69d5c59badaa04ffb8697d11b08f169f6376a5822e"
   }
