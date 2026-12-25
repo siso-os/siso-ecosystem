@@ -6,9 +6,27 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
 
+interface PlanBreak { readonly at: number; readonly how: string; readonly verb?: string }
+interface ChildPlan { readonly log: string; readonly from: number; readonly plan: readonly PlanBreak[] }
+function readPlan(raw: string): ChildPlan {
+  const v = parseJson(raw);
+  if (!isRecord(v) || typeof v['log'] !== 'string' || typeof v['from'] !== 'number' || !Array.isArray(v['plan'])) {
+    throw new Error('every stop: invalid child plan');
+  }
+  const plan: PlanBreak[] = [];
+  for (const item of v['plan']) {
+    if (!isRecord(item) || typeof item['at'] !== 'number' || typeof item['how'] !== 'string') {
+      throw new Error('every stop: invalid break entry');
+    }
+    const verb = typeof item['verb'] === 'string' ? item['verb'] : undefined;
+    plan.push(verb === undefined ? { at: item['at'], how: item['how'] } : { at: item['at'], how: item['how'], verb });
+  }
+  return { log: v['log'], from: v['from'], plan };
+}
 /** Where to say what happened, how many acts there were before this process, and the breaks (every-stop.ts Break). */
-const { log, from, plan } = JSON.parse(process.env['EVERY_STOP'] ?? '') as { log: string; from: number; plan: readonly { at: number; how: string; verb?: string }[] };
+const { log, from, plan } = readPlan(process.env['EVERY_STOP'] ?? '');
 delete process.env['EVERY_STOP'];
 const note = fs.openSync(log, 'w'), write = fs.writeSync, half = fs.writeFileSync, append = fs.appendFileSync;
 const read = fs.readFileSync, size = fs.statSync, drop = fs.rmSync;

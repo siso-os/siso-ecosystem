@@ -40,8 +40,13 @@ test('files: each write is one act with its name; a folder that is there already
 });
 
 test('files: stopped after, stopped half way, refused; and the acts before this process count', (t) => {
-  const code = `await seen('write', () => { fs.writeFileSync('f', 'abcd'); }); await seen('soon', () => fs.promises.appendFile('f', 'efgh')); await seen('copy', () => { fs.copyFileSync('f', 'g'); });`;
-  const at = (plan: string, from = 0) => { const r = run(t, code, plan, from); return { ...r, f: existsSync(join(r.dir, 'f')) ? readFileSync(join(r.dir, 'f'), 'utf8') : null }; };
+  const code = `await seen('write', () => { fs.writeFileSync('f', 'abcd'); });
+    await seen('soon', () => fs.promises.appendFile('f', 'efgh'));
+    await seen('copy', () => { fs.copyFileSync('f', 'g'); });`;
+  const at = (plan: string, from = 0) => {
+    const r = run(t, code, plan, from);
+    return { ...r, f: existsSync(join(r.dir, 'f')) ? readFileSync(join(r.dir, 'f'), 'utf8') : null };
+  };
   const after = at('1:stop');
   assert.deepEqual([after.f, after.log.at(-1), after.log.length, after.signal, after.out], ['abcd', 'gone', 2, 'SIGKILL', ['']]);
   assert.deepEqual([at('1:half').f, at('2:half').f, at('9:half', 7).f], ['ab', 'abcdef', 'abcdef']);
@@ -53,7 +58,8 @@ test('files: stopped after, stopped half way, refused; and the acts before this 
   assert.match(waits.out[0] ?? '', /^rmdir (?!EIO)E/, 'what fails by itself is not the act that was meant');
   assert.deepEqual([waits.out[1], waits.log.length], ['write EIO every stop: fs.writeFile f did not happen', 3]);
   const copy = at('3:half');
-  const made = spawnSync('stat', process.platform === 'darwin' ? ['-f', '%Lp %z', 'g'] : ['-c', '%a %s', 'g'], { cwd: copy.dir, encoding: 'utf8' }).stdout.trim();
+  const statArgs = process.platform === 'darwin' ? ['-f', '%Lp %z', 'g'] : ['-c', '%a %s', 'g'];
+  const made = spawnSync('stat', statArgs, { cwd: copy.dir, encoding: 'utf8' }).stdout.trim();
   assert.equal(made, '200 4', 'half of the copy, and nobody may read it');
 });
 

@@ -25,7 +25,13 @@ test('planted: money that goes out before it is written down is paid twice; with
     start: async (w, life) => { const { bank, db } = ports(w, life); if (await db.read() !== 'paid') { await bank[how]('k'); await db.save('paid'); } },
   });
   await assert.rejects(everyStop(pay('pay')), (e: Error) => {
-    assert.match(e.message, /^every stop: wrong in 3 of 10 runs\n {2}stopped after act 2, bank\.pay: .*\n {2}answer lost of act 2, bank\.pay: .*\+ 2, - 1, .*\n {2}refused at act 3, db\.save: .*$/);
+    const expected = new RegExp(
+      '^every stop: wrong in 3 of 10 runs\\n'
+      + ' {2}stopped after act 2, bank\\.pay: .*\\n'
+      + ' {2}answer lost of act 2, bank\\.pay: .*\\+ 2, - 1, .*\\n'
+      + ' {2}refused at act 3, db\\.save: .*$',
+    );
+    assert.match(e.message, expected);
     return true;
   });
   const right = await everyStop(pay('payOnce'));
@@ -174,16 +180,27 @@ test('what the program sees: a lost answer and a refused act, each by its name, 
         now: () => { w.now++; }, soon: async () => { w.soon++; }, no: async () => { throw new Error('closed'); },
       }), 'port');
       assert.equal(port.size, w.now, 'what is no call is handed on');
-      const say = (what: string) => (e: unknown): void => { if (e instanceof AnswerLost || e instanceof ActFailed) heard.push(`${what} ${e.name} ${e.message} ${w.now}${w.soon}`); else throw e; };
+      const say = (what: string) => (e: unknown): void => {
+        if (e instanceof AnswerLost || e instanceof ActFailed) {
+          heard.push(`${what} ${e.name} ${e.message} ${w.now}${w.soon}`);
+        } else {
+          throw e;
+        }
+      };
       try { port.now(); } catch (e) { say('thrown')(e); }
       await port.soon().catch(say('answered'));
       await assert.rejects(port.no(), /^Error: closed$/);
     },
     holds: (w) => { if (skip === '') assert.ok(w.now + w.soon >= 1); },
   });
-  assert.deepEqual((await everyStop(program(''), { breaks: 1, ways: ['lost', 'fail'] })).acts, ['port.now', 'port.soon'], 'a call that failed by itself is no act');
-  assert.deepEqual(heard, ['thrown AnswerLost every stop: port.now happened and its answer never came 10', 'thrown ActFailed every stop: port.now did not happen 00',
-    'answered AnswerLost every stop: port.soon happened and its answer never came 11', 'answered ActFailed every stop: port.soon did not happen 10']);
+  const got = await everyStop(program(''), { breaks: 1, ways: ['lost', 'fail'] });
+  assert.deepEqual(got.acts, ['port.now', 'port.soon'], 'a call that failed by itself is no act');
+  assert.deepEqual(heard, [
+    'thrown AnswerLost every stop: port.now happened and its answer never came 10',
+    'thrown ActFailed every stop: port.now did not happen 00',
+    'answered AnswerLost every stop: port.soon happened and its answer never came 11',
+    'answered ActFailed every stop: port.soon did not happen 10',
+  ]);
 });
 
 test('a real process: its output comes back, a second break counts from the first, and one that fails by itself is not taken for a broken one', async (t) => {
@@ -194,5 +211,8 @@ test('a real process: its output comes back, a second break counts from the firs
   assert.deepEqual([said, once.runs], [['hello', 'hello'], 2]);
   const two = `import { appendFileSync } from 'node:fs'; appendFileSync('a', 'x'); appendFileSync('b', 'x');`;
   assert.equal((await everyStop(inFolder(t, two, () => {}), { ways: ['stop'] })).runs, 1 + 2 + 2 + 2, 'after a stop at 1 or 2 there are two more places each');
-  await assert.rejects(everyStop(inFolder(t, `${two} process.exitCode = 3;`, () => {})), /wrong with nothing broken: start 1 failed by itself: node p\.mjs ended with 3/);
+  await assert.rejects(
+    everyStop(inFolder(t, `${two} process.exitCode = 3;`, () => {})),
+    /wrong with nothing broken: start 1 failed by itself: node p\.mjs ended with 3/,
+  );
 });
