@@ -35,14 +35,15 @@ export function mergeShares(files: readonly string[], threshold: number): Parsed
   return ok(scored({ schema: first.schema, mode: first.mode, base: first.base, head: first.head, threshold, shard: null, plan: first.plan }, mutants, baseline))
 }
 
-/** 50 mutants to a share, so none of up to 150 takes more machines than the three it always had, and 8 shares at most: a queue run asks for
- *  ten more, and there are 20. That is the 400 of LARGEST; of a larger change 400 are drawn (mutant-draw.ts). Measured on 233 green runs of
+/** One share up to 15 mutants, for setup takes longer than they do: 43 s, and 9 to 73 s of work in seven landings of 1 to 13. Above that the
+ *  three it always had: 46 took 327 s, which one machine would have made twice as long a wait. From 150 on 50 mutants to a share, and 8 shares
+ *  at most: a queue run asks for ten more, and there are 20. That is the 400 of LARGEST; of a larger change 400 are drawn (mutant-draw.ts). Measured on 233 green runs of
  *  22 to 25 Dec 2026: from 110 mutants on, the slowest share of three took 3.2 s a mutant in half of them and 10.3 s at worst. So a full
  *  share takes 160 s, or 515 s at worst, and setup 72 s at worst: the job's 20 minutes hold it twice. */
-const PER_SHARE = 50, MOST_SHARES = 8
+const FEW = 15, PER_SHARE = 50, MOST_SHARES = 8
 /** The shares of a change with this many mutants, each `i/n` once: what the CI matrix runs. */
 export const sharesFor = (mutants: number): readonly string[] => {
-  const n = Math.min(MOST_SHARES, Math.max(1, Math.ceil(mutants / PER_SHARE)))
+  const n = mutants <= FEW ? 1 : Math.min(MOST_SHARES, Math.max(3, Math.ceil(mutants / PER_SHARE)))
   return Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)
 }
 

@@ -95,7 +95,7 @@ test('a drawn change is judged by its bound: alone, in shares, and the shares of
 })
 
 test('the shares follow the count: one for a small change, eight at most, each there once, and none over fifty mutants', () => {
-  assert.deepEqual([0, 1, 50, 51, 100, 200, LARGEST].map((n) => sharesFor(n).length), [1, 1, 1, 2, 2, 4, 8])
+  assert.deepEqual([0, 1, 15, 16, 46, 150, 151, 200, LARGEST].map((n) => sharesFor(n).length), [1, 1, 1, 3, 3, 3, 4, 4, 8])
   assert.deepEqual(sharesFor(110), ['1/3', '2/3', '3/3'])
   assert.ok(LARGEST / sharesFor(LARGEST).length <= 50)
 })
