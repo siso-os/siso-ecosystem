@@ -1,0 +1,138 @@
+id: scar-038-fetch-status-unread
+snapshots:
+  "fetch('https://example.com/healthz', { signal }).then(() => true, () => false);":
+    labels:
+    - source: fetch('https://example.com/healthz', { signal }).then(() => true, () => false)
+      style: primary
+      start: 0
+      end: 78
+    - source: () => true
+      style: secondary
+      start: 54
+      end: 64
+    - source: () => true
+      style: secondary
+      start: 54
+      end: 64
+    - source: "'https://example.com/healthz'"
+      style: secondary
+      start: 6
+      end: 35
+    - source: "'https://example.com/healthz'"
+      style: secondary
+      start: 6
+      end: 35
+    - source: "'https://example.com/healthz'"
+      style: secondary
+      start: 6
+      end: 35
+    - source: "'https://example.com/healthz'"
+      style: secondary
+      start: 6
+      end: 35
+  "fetch(`${base}/readyz`, { signal }).then(() => true).catch(() => false);":
+    labels:
+    - source: fetch(`${base}/readyz`, { signal }).then(() => true)
+      style: primary
+      start: 0
+      end: 52
+    - source: () => true
+      style: secondary
+      start: 41
+      end: 51
+    - source: () => true
+      style: secondary
+      start: 41
+      end: 51
+    - source: "`${base}/readyz`"
+      style: secondary
+      start: 6
+      end: 22
+    - source: "`${base}/readyz`"
+      style: secondary
+      start: 6
+      end: 22
+    - source: "`${base}/readyz`"
+      style: secondary
+      start: 6
+      end: 22
+    - source: "`${base}/readyz`"
+      style: secondary
+      start: 6
+      end: 22
+  "fetch(url, { method: 'POST', body, signal }).then(() => true);":
+    labels:
+    - source: "fetch(url, { method: 'POST', body, signal }).then(() => true)"
+      style: primary
+      start: 0
+      end: 61
+    - source: () => true
+      style: secondary
+      start: 50
+      end: 60
+    - source: () => true
+      style: secondary
+      start: 50
+      end: 60
+    - source: "method: 'POST'"
+      style: secondary
+      start: 13
+      end: 27
+    - source: "{ method: 'POST', body, signal }"
+      style: secondary
+      start: 11
+      end: 43
+    - source: "{ method: 'POST', body, signal }"
+      style: secondary
+      start: 11
+      end: 43
+    - source: "{ method: 'POST', body, signal }"
+      style: secondary
+      start: 11
+      end: 43
+    - source: "{ method: 'POST', body, signal }"
+      style: secondary
+      start: 11
+      end: 43
+  "fetch(url, { signal }).then(() => ({ ok: true }), () => ({ ok: false }));":
+    labels:
+    - source: "fetch(url, { signal }).then(() => ({ ok: true }), () => ({ ok: false }))"
+      style: primary
+      start: 0
+      end: 72
+    - source: "() => ({ ok: true })"
+      style: secondary
+      start: 28
+      end: 48
+    - source: "() => ({ ok: true })"
+      style: secondary
+      start: 28
+      end: 48
+  "fetch(url, { signal }).then(() => { return { ok: true }; });":
+    labels:
+    - source: "fetch(url, { signal }).then(() => { return { ok: true }; })"
+      style: primary
+      start: 0
+      end: 59
+    - source: "() => { return { ok: true }; }"
+      style: secondary
+      start: 28
+      end: 58
+    - source: "() => { return { ok: true }; }"
+      style: secondary
+      start: 28
+      end: 58
+  "globalThis.fetch(url, { signal }).then((_res) => ({ success: true, at: now }));":
+    labels:
+    - source: "globalThis.fetch(url, { signal }).then((_res) => ({ success: true, at: now }))"
+      style: primary
+      start: 0
+      end: 78
+    - source: "(_res) => ({ success: true, at: now })"
+      style: secondary
+      start: 39
+      end: 77
+    - source: "(_res) => ({ success: true, at: now })"
+      style: secondary
+      start: 39
+      end: 77

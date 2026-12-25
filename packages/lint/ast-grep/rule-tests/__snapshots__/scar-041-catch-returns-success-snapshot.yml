@@ -1,0 +1,120 @@
+id: scar-041-catch-returns-success
+snapshots:
+  "async function f() { try { await send(); return { ok: true }; } catch { return { ok: true }; } }":
+    labels:
+    - source: "catch { return { ok: true }; }"
+      style: primary
+      start: 64
+      end: 94
+    - source: "ok: true"
+      style: secondary
+      start: 81
+      end: 89
+    - source: "{ ok: true }"
+      style: secondary
+      start: 79
+      end: 91
+    - source: "return { ok: true };"
+      style: secondary
+      start: 72
+      end: 92
+    - source: "return { ok: true };"
+      style: secondary
+      start: 72
+      end: 92
+    - source: "try { await send(); return { ok: true }; } catch { return { ok: true }; }"
+      style: secondary
+      start: 21
+      end: 94
+  "async function f() { try { await send(); } catch (err) { log(err); return { success: true }; } }":
+    labels:
+    - source: "catch (err) { log(err); return { success: true }; }"
+      style: primary
+      start: 43
+      end: 94
+    - source: "success: true"
+      style: secondary
+      start: 76
+      end: 89
+    - source: "{ success: true }"
+      style: secondary
+      start: 74
+      end: 91
+    - source: "return { success: true };"
+      style: secondary
+      start: 67
+      end: 92
+    - source: "return { success: true };"
+      style: secondary
+      start: 67
+      end: 92
+    - source: "try { await send(); } catch (err) { log(err); return { success: true }; }"
+      style: secondary
+      start: 21
+      end: 94
+  "async function f() { try { const res = await fetch(url, { signal }); return res.ok; } catch { return true; } }":
+    labels:
+    - source: catch { return true; }
+      style: primary
+      start: 86
+      end: 108
+    - source: return true;
+      style: secondary
+      start: 94
+      end: 106
+    - source: return true;
+      style: secondary
+      start: 94
+      end: 106
+    - source: return res.ok;
+      style: secondary
+      start: 69
+      end: 83
+    - source: "{ const res = await fetch(url, { signal }); return res.ok; }"
+      style: secondary
+      start: 25
+      end: 85
+    - source: >-
+        try { const res = await fetch(url, { signal }); return res.ok; } catch { return
+        true; }
+      style: secondary
+      start: 21
+      end: 108
+  "async function f() { try { return (await fetch(url, { signal })).ok; } catch { return true; } }":
+    labels:
+    - source: catch { return true; }
+      style: primary
+      start: 71
+      end: 93
+    - source: return true;
+      style: secondary
+      start: 79
+      end: 91
+    - source: return true;
+      style: secondary
+      start: 79
+      end: 91
+    - source: return (await fetch(url, { signal })).ok;
+      style: secondary
+      start: 27
+      end: 68
+    - source: "{ return (await fetch(url, { signal })).ok; }"
+      style: secondary
+      start: 25
+      end: 70
+    - source: try { return (await fetch(url, { signal })).ok; } catch { return true; }
+      style: secondary
+      start: 21
+      end: 93
+  "send().catch(() => ({ ok: true }));":
+    labels:
+    - source: "send().catch(() => ({ ok: true }))"
+      style: primary
+      start: 0
+      end: 34
+  "send().catch((err) => ({ success: true }));":
+    labels:
+    - source: "send().catch((err) => ({ success: true }))"
+      style: primary
+      start: 0
+      end: 42

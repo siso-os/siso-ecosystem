@@ -1,0 +1,15 @@
+id: scar-040-socket-forward-no-backpressure
+valid:
+  - "source.on('data', (chunk) => { if (!socket.write(chunk)) source.pause(); });"
+  - "source.on('data', (chunk) => { if (socket.writableLength > CAP) return; socket.write(chunk); });"
+  - "source.on('data', (chunk) => { if (socket.writableNeedDrain) return; socket.write(chunk); });"
+  - "source.pipe(socket);"
+  - "source.on('data', (chunk) => { log.write(chunk); });"
+  - "socket.on('data', (chunk) => { socket.write('PONG'); });"
+  - "socket.write(head);"
+invalid:
+  - "source.on('data', (chunk) => { socket.write(chunk); });"
+  - "source.on('data', (chunk: Buffer) => { if (!socket.destroyed) socket.write(chunk); });"
+  - "client.on('data', (chunk) => upstream.write(chunk));"
+  - "source.on(\"data\", (chunk) => { seen += chunk.length; this.#sock.write(chunk); });"
+  - "encoder.on('data', chunk => { tlsSocket.write(chunk); });"

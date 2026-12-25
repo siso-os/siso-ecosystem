@@ -92,8 +92,8 @@ pub fn light_enough(weights: &[u64]) -> bool
     true
 }
 
-/// Two kinds of questions, one after another: `0 index count` (is there such a shard: 1 or 0), and `1 count n` with n weights of five bytes,
-/// the low one first (the shard of each item, in the order given; 0 for each when they are too heavy together).
+/// Two kinds of questions, one after another: `0 index count` (is there such a shard: 1 or 0), and `1 count n` with n of two bytes and then n
+/// weights of five, the low one first (the shard of each item, in the order given; 0 for each when they are too heavy together).
 #[unconfined]
 fn main() {
     let mut bytes = Vec::new();
@@ -108,9 +108,12 @@ fn main() {
             at += 3;
             continue;
         }
+        if at + 3 == bytes.len() {
+            std::process::exit(3);
+        }
         let count = bytes[at + 1] as usize;
-        let n = bytes[at + 2] as usize;
-        at += 3;
+        let n = bytes[at + 2] as usize + 256 * bytes[at + 3] as usize;
+        at += 4;
         if count == 0 || count > 64 || at + 5 * n > bytes.len() {
             std::process::exit(3);
         }

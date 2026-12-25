@@ -1,0 +1,132 @@
+id: scar-042-wall-clock-version
+snapshots:
+  "const baseVer = Math.max(Math.floor(now()), (previous?.ver ?? 0) + 1);":
+    labels:
+    - source: baseVer = Math.max(Math.floor(now()), (previous?.ver ?? 0) + 1)
+      style: primary
+      start: 6
+      end: 69
+    - source: baseVer
+      style: secondary
+      start: 6
+      end: 13
+    - source: Math.max
+      style: secondary
+      start: 16
+      end: 24
+    - source: Math.floor(now())
+      style: secondary
+      start: 25
+      end: 42
+    - source: Math.floor(now())
+      style: secondary
+      start: 25
+      end: 42
+    - source: Math.max(Math.floor(now()), (previous?.ver ?? 0) + 1)
+      style: secondary
+      start: 16
+      end: 69
+  "const nextVersion = Math.max(previous.version + 1, Date.now());":
+    labels:
+    - source: nextVersion = Math.max(previous.version + 1, Date.now())
+      style: primary
+      start: 6
+      end: 62
+    - source: nextVersion
+      style: secondary
+      start: 6
+      end: 17
+    - source: Math.max
+      style: secondary
+      start: 20
+      end: 28
+    - source: Date.now()
+      style: secondary
+      start: 51
+      end: 61
+    - source: Date.now()
+      style: secondary
+      start: 51
+      end: 61
+    - source: Math.max(previous.version + 1, Date.now())
+      style: secondary
+      start: 20
+      end: 62
+  "const row = { revision: Math.max(previous.revision + 1, Math.floor(Date.now() / 1000)) };":
+    labels:
+    - source: "revision: Math.max(previous.revision + 1, Math.floor(Date.now() / 1000))"
+      style: primary
+      start: 14
+      end: 86
+    - source: revision
+      style: secondary
+      start: 14
+      end: 22
+    - source: Math.max
+      style: secondary
+      start: 24
+      end: 32
+    - source: Math.floor(Date.now() / 1000)
+      style: secondary
+      start: 56
+      end: 85
+    - source: Math.floor(Date.now() / 1000)
+      style: secondary
+      start: 56
+      end: 85
+    - source: Math.max(previous.revision + 1, Math.floor(Date.now() / 1000))
+      style: secondary
+      start: 24
+      end: 86
+  "const version = Math.max(Date.now(), previous.version + 1);":
+    labels:
+    - source: version = Math.max(Date.now(), previous.version + 1)
+      style: primary
+      start: 6
+      end: 58
+    - source: version
+      style: secondary
+      start: 6
+      end: 13
+    - source: Math.max
+      style: secondary
+      start: 16
+      end: 24
+    - source: Date.now()
+      style: secondary
+      start: 25
+      end: 35
+    - source: Date.now()
+      style: secondary
+      start: 25
+      end: 35
+    - source: Math.max(Date.now(), previous.version + 1)
+      style: secondary
+      start: 16
+      end: 58
+  "this.seq = Math.max(this.seq + 1, Date.now());":
+    labels:
+    - source: this.seq = Math.max(this.seq + 1, Date.now())
+      style: primary
+      start: 0
+      end: 45
+    - source: this.seq
+      style: secondary
+      start: 0
+      end: 8
+    - source: Math.max
+      style: secondary
+      start: 11
+      end: 19
+    - source: Date.now()
+      style: secondary
+      start: 34
+      end: 44
+    - source: Date.now()
+      style: secondary
+      start: 34
+      end: 44
+    - source: Math.max(this.seq + 1, Date.now())
+      style: secondary
+      start: 11
+      end: 45

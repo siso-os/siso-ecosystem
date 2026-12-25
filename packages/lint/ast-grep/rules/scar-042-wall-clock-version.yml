@@ -1,0 +1,35 @@
+id: scar-042-wall-clock-version
+language: typescript
+severity: error
+message: "A version counter takes its next value from the wall clock: one forward clock jump is kept for good, and writers with a correct clock then lose."
+note: "SCAR-042. Fix: derive the next version from the stored one only (previous + 1, or a database sequence) and keep the time in a separate field."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  all:
+    - any:
+        - kind: variable_declarator
+          has:
+            field: name
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Ver|Version|Revision|Seq|Sequence|Generation|Epoch)|ver|version|rev|revision|seq|sequence|generation|epoch)$"
+        - kind: assignment_expression
+          has:
+            field: left
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Ver|Version|Revision|Seq|Sequence|Generation|Epoch)|ver|version|rev|revision|seq|sequence|generation|epoch)$"
+        - kind: pair
+          has:
+            field: key
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Ver|Version|Revision|Seq|Sequence|Generation|Epoch)|ver|version|rev|revision|seq|sequence|generation|epoch)$"
+    - has:
+        kind: call_expression
+        all:
+          - has:
+              field: function
+              regex: "^Math\\.max$"
+          - has:
+              field: arguments
+              has:
+                regex: "^(?:Math\\.(?:floor|trunc|round)\\(\\s*)?(?:Date\\.)?now\\(\\)(?:\\s*/\\s*1_?000)?\\s*\\)?$"

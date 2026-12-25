@@ -1,0 +1,46 @@
+id: scar-040-socket-forward-no-backpressure
+language: typescript
+severity: error
+message: "Every chunk is written to a socket and write()'s answer is dropped: a peer that stops reading makes this process buffer without limit."
+note: "SCAR-040. Fix: use pipeline()/pipe(), pause the source when write() returns false until 'drain', or destroy the socket once writableLength passes a cap."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  all:
+    - any:
+        - pattern: $FROM.on('data', $HANDLER)
+        - pattern: $FROM.on("data", $HANDLER)
+    - has:
+        field: arguments
+        has:
+          any:
+            - has:
+                field: parameter
+                pattern: $CHUNK
+            - has:
+                field: parameters
+                has:
+                  kind: required_parameter
+                  has:
+                    field: pattern
+                    pattern: $CHUNK
+    - any:
+        - has:
+            stopBy: end
+            kind: expression_statement
+            has:
+              pattern: $TO.write($CHUNK)
+        - has:
+            field: arguments
+            has:
+              has:
+                field: body
+                pattern: $TO.write($CHUNK)
+    - not:
+        regex: "\\b(?:writableLength|writableNeedDrain|bufferedAmount|pause|destroy)\\b"
+constraints:
+  TO:
+    regex: "(?i)(?:^|[.#_]|[a-z])(?:sock|socket|conn|connection|upstream|downstream|tunnel|peer)$"
