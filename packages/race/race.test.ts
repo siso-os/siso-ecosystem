@@ -44,6 +44,7 @@ test('the hidden cases catch one that learned the open ones, and today\'s versio
   };
   const r = await race(spec, { folder: dir, seed: 11, run, copy }), [ahead, learned] = r.rivals;
   assert.equal(r.verdict.winner, 'right', render(r));
+  assert.deepEqual([ahead?.clock.length, learned?.clock.length], [15, 1], 'one that was wrong is not timed for long');
   assert.deepEqual([r.judge.seen, r.judge.hidden, ahead?.right, ahead?.asked], [r.judge.planted, 60, 64, 64], render(r));
   assert.ok(learned && learned.right >= 4 && learned.right < learned.asked, render(r));
   assert.ok(readFileSync(join(dir, 'cases.jsonl'), 'utf8').trim().split('\n').length >= 1, 'what fooled somebody once is asked from now on');

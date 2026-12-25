@@ -30,23 +30,24 @@ export const race = {
 `,
 };
 
-test('a winner is exit 0, and --seed, --rounds and --json do what they say', (t) => {
+test('a winner is exit 0, and --seed and --json do what they say', (t) => {
   const dir = makeTmp(t);
   put(dir, FILES);
-  const r = runTs('bin/siso.ts', ['race', dir, '--seed', '4', '--rounds', '15', '--json']);
+  const r = runTs('bin/siso.ts', ['race', dir, '--seed', '4', '--json']);
   assert.equal(r.status, 0, r.stderr);
-  const said = parseJson(r.stdout), rivals = field(said, 'rivals');
+  const said = parseJson(r.stdout);
   assert.deepEqual([field(field(said, 'verdict'), 'winner'), field(field(said, 'judge'), 'seed')], ['right', 4]);
-  assert.deepEqual(Array.isArray(rivals) ? rivals.map((x) => (field(x, 'clock') as unknown[]).length) : [], [15, 15]);
   assert.match(r.stderr, /^29 cases \(20 hidden, seed 4\), 2 rivals$/m);
 });
 
 test('no winner is exit 1, and it says why', (t) => {
   const dir = makeTmp(t);
   put(dir, { ...FILES, 'race.ts': FILES['race.ts'].replace("right: rival('1'), ", '') });
-  const r = race(dir, '--rounds', '1');
-  assert.equal(r.status, 1, r.stderr);
+  const r = race(dir), timed = race(dir, '--rounds', '2', '--json');
+  assert.deepEqual([r.status, timed.status], [1, 1], r.stderr);
   assert.match(r.stdout, /^wrong cannot win: wrong \d+ of \d+ times\nno winner: nobody was right and clearly cheaper$/m);
+  const rivals = field(parseJson(timed.stdout), 'rivals');
+  assert.deepEqual(Array.isArray(rivals) ? rivals.map((x) => (field(x, 'clock') as unknown[]).length) : [], [2], '--rounds is the number of rounds');
 });
 
 test('a race that cannot be run is exit 2, and it says what is missing', (t) => {

@@ -227,7 +227,9 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
   const counted = timed.every((t) => [...t.begin, ...t.full].every((r) => sawAll(r.cost)));
   const pairs = new Map<string, readonly (readonly [Turn, Turn])[]>();
   for (const r of rivals) {
-    const list: (readonly [Turn, Turn])[] = [], rounds = set.rounds ?? (counted && !r.serve ? 3 : ENOUGH);
+    const list: (readonly [Turn, Turn])[] = [], lost = (wrong.get(r.name) ?? []).length > 0;
+    // One that was wrong cannot win: a single round says about how fast it is.
+    const rounds = set.rounds ?? (lost ? 1 : counted && !r.serve ? 3 : ENOUGH);
     for (let i = 0; i < rounds; i++) {
       const [x, y] = i % 2 ? [await turn(r), await turn(today)] : [await turn(today), await turn(r)];
       list.push(i % 2 ? [y, x] : [x, y]);
@@ -239,7 +241,7 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
     const turns = own?.map(([, r]) => r) ?? [...pairs.values()].flatMap((l) => l.map(([now]) => now)), byTurns = !counted && turns.length > 0;
     const idleOf = (l: readonly Turn[]): number => median(l.map((x) => x.idle)), idle = byTurns ? idleOf(turns) : sum(t.begin);
     // The start is taken off with its middle: one slow start would else be a round's whole gain. The stopwatch cannot tell less than 1 ms.
-    const before = idleOf(own?.map(([now]) => now) ?? []), net = (cpu: number, start: number): number => Math.max(1, cpu - start);
+    const before = idleOf(own?.map(([now]) => now) ?? []), net = (cpu: number, off: number): number => Math.max(1, cpu - off);
     const bad = wrong.get(t.name) ?? [], n = asked.get(t.name) ?? cases.length, peaks = t.full.map((r) => r.cost.peakMb).filter((mb) => mb !== null);
     return {
       name: t.name, right: Math.max(0, n - bad.length), asked: n, wrong: bad.slice(0, 20), clock: own?.map(([now, r]) => now.wall / r.wall) ?? [],
