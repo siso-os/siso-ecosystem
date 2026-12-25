@@ -13,7 +13,8 @@ import { DEFAULT_GLOBS, discover, loadMemory } from '../testloop/index.ts'
 import { inShard, mapBounded, parseShard, type Shard } from '../contract/contract.api.ts'
 import { buildSchemataPatch, canUseSchemata, fastClone, removeCopy, schemataEnv, writeMutatedFile } from '../truth/index.ts'
 import { atLeast, draw } from './mutant-draw.ts'
-import { allThere, findWall, NO_WALL, walled, wallFailed } from './mutant-wall.ts'
+import { ceilingOver, outOfMemory, refused, watch, type Ceiling, type Crowd, type Over } from './mutant-ceiling.ts'
+import { allThere, findWall, judge, NO_WALL, WALL_RULE, walled, wallFailed } from './mutant-wall.ts'
 import { stickyKiller } from './sticky-killer.ts'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -239,6 +240,10 @@ export interface RunResult {
   readonly code: number | null; readonly timedOut: boolean; readonly ms: number; readonly tail: string; readonly failure?: string
   /** The first failed test's own `error:` lines, which `tail` has lost when many tests ran after it. */
   readonly why?: string
+  /** The most processes and threads it had at once, and whether it was ended for going over its ceiling. */
+  readonly most?: Crowd
+  /** Ended by its ceiling, or by the limit on memory. */
+  readonly over?: Over | null
 }
 
 /** Lines of the first `error:` value in a TAP report, up to the key after it: at most 15, of 300 characters each. */
@@ -250,15 +255,18 @@ export function errorBlock(tap: string): string {
   return lines.slice(at, end < 0 ? undefined : end).slice(0, 15).map((l) => l.slice(0, 300)).join('\n')
 }
 
+/** A red test may still write why it is red, for this long, before the run is ended: that memory ran out is said in the lines after `not ok`. */
+const LAST_WORDS_MS = 100
 const FAST_KILL_RE = /AssertionError|ERR_ASSERTION|^\s*not ok \d+ - /m
 
-/** Run argv as its own process group; the whole group is SIGKILLed on timeout, fail-fast kill, or leader exit. With
+/** Run argv as its own process group; the whole group is SIGKILLed on timeout, fail-fast kill, or leader exit, and
+ *  everything it started when that is more than `ceiling`. With
  *  `durations`, the duration_ms of every top-level TAP entry is summed per the file its `location:` names. */
 export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, stopOnFail = false,
-  durations?: Map<string, number>): Promise<RunResult> {
+  durations?: Map<string, number>, ceiling: Ceiling | null = null): Promise<RunResult> {
   return new Promise((done) => {
     const started = performance.now(), [cmd = '', ...args] = argv
-    let tail = '', failure = '', from = '', timedOut = false, killedEarly = false, settled = false, partial = ''
+    let tail = '', failure = '', from = '', timedOut = false, killedEarly = false, settled = false, noMemory = false, partial = ''
     let block: { ms: number; loc: string } | null = null
     const scan = (b: Buffer): void => {
       if (durations === undefined) return
@@ -283,20 +291,29 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
         if ((e as NodeJS.ErrnoException).code !== 'ESRCH') tail = `${tail}\n[kill of group ${child.pid} failed: ${String(e)}]`
       }
     }
+    const crowd = child.pid === undefined ? null : watch(child.pid, ceiling, killGroup)
     const finish = (code: number | null): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      const { most, over: ended } = crowd?.stop() ?? { most: { processes: 0, tasks: 0, bytes: 0 }, over: null }
       killGroup()
       const red = failure ? { failure, why: errorBlock(from) } : {}
-      done({ code: killedEarly ? 1 : code, timedOut, ms: Math.round(performance.now() - started), tail, ...red })
+      const over = ended ?? (code !== 0 && noMemory ? 'bloated' : null)
+      done({
+        code: over !== null ? null : killedEarly ? 1 : code, most, over, timedOut: timedOut && over === null, ms: Math.round(performance.now() - started),
+        tail, ...red,
+      })
     }
     const keep = (b: Buffer): void => {
       const text = `${tail}${b.toString('utf8')}`
       const red = failure ? null : /^\s*not ok \d+ - (.+)$/m.exec(text)
       if (red !== null) { failure = red[1] ?? ''; from = text.slice(red.index) } else if (failure && from.length < 20_000) from += b.toString('utf8')
+      noMemory ||= outOfMemory(text) // in all of it: the trace after the sentence can be longer than what is kept
       tail = text.slice(-4000)
-      if (stopOnFail && !killedEarly && (failure || FAST_KILL_RE.test(tail))) { killedEarly = true; killGroup() }
+      if (!stopOnFail || killedEarly || !(failure || FAST_KILL_RE.test(tail))) return
+      killedEarly = true
+      setTimeout(() => { if (!settled) killGroup() }, LAST_WORDS_MS)
     }
     child.stdout.on('data', (b: Buffer) => { scan(b); keep(b) }); child.stderr.on('data', keep)
     const timer = setTimeout(() => { timedOut = true; killGroup() }, timeoutMs)
@@ -316,8 +333,10 @@ export interface Options {
   readonly group?: typeof runGroup
 }
 
-/** `hung`: caught. The tests hung twice, and finished without the mutant on the same machine at the same time. */
-export type MutantStatus = 'killed' | 'hung' | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
+/** `crowded` and `bloated`: caught. The tests started more processes than the ceiling, or took more memory, and without the mutant they
+ *  finished below it.
+ *  `hung`: caught. The tests hung twice, and finished without the mutant on the same machine at the same time. */
+export type MutantStatus = 'killed' | 'hung' | Over | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
 type Judged = 'timeout' | 'infra' | 'killed' | 'survived'
 export function mutationVerdict(r: Pick<RunResult, 'code' | 'timedOut'>): Judged {
   if (r.timedOut || r.code === 124) return 'timeout'
@@ -338,15 +357,18 @@ export interface Report {
 }
 
 export class UsageError extends Error {}
-/** The report of these results: the score is caught (killed or hung) over all, and one share alone never fails it. The bar is for
+const CAUGHT: ReadonlySet<MutantStatus> = new Set(['killed', 'hung', 'crowded', 'bloated'])
+const caughtIn = (c: Report['counts']): number => [...CAUGHT].reduce((n, s) => n + c[s], 0)
+/** The report of these results: the score is caught (killed, hung or ended by its ceiling) over all, and one share alone never fails it. The bar is for
  *  the whole change: a draw meets it by its bound, and never when a file had no line drawn. */
 export function scored(
   about: Omit<Report, 'score' | 'bound' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
 ): Report {
-  const counts: Record<MutantStatus, number> = { killed: 0, hung: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
+  const counts: Record<MutantStatus, number> = {
+    killed: 0, hung: 0, crowded: 0, bloated: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
   for (const m of mutants) counts[m.status]++
-  const score = mutants.length === 0 ? null : Math.round(((counts.killed + counts.hung) / mutants.length) * 1000) / 10
-  const { capped, missed } = about.plan, caught = mutants.map((m) => ({ ...m, caught: m.status === 'killed' || m.status === 'hung' }))
+  const score = mutants.length === 0 ? null : Math.round((caughtIn(counts) / mutants.length) * 1000) / 10
+  const { capped, missed } = about.plan, caught = mutants.map((m) => ({ ...m, caught: CAUGHT.has(m.status) }))
   const bound = capped === 0 || about.shard !== null ? score : Math.floor(atLeast(caught, capped, about.head) * 10) / 10
   return { ...about, score, bound, counts, baseline, mutants, ok: about.shard !== null || (missed === 0 && (bound === null || bound >= about.threshold)) }
 }
@@ -389,9 +411,15 @@ export const secondLimit = (first: number): number => first * 4 + 20_000
 /** What a run that passed its first limit came to. Beside its second try the same tests run without the mutant: only a hang while those
  *  finish is the mutant's. When they do not finish either, the machine is slow, and the timeout is a miss. */
 export async function secondTry(mutated: (limit: number) => Promise<RunResult>, clean: (limit: number) => Promise<RunResult>,
-  limit: number): Promise<{ readonly status: Judged | 'hung'; readonly ms: number }> {
-  const [again, beside] = await Promise.all([mutated(limit), clean(limit)]), status = mutationVerdict(again)
-  return { status: status === 'timeout' && beside.code === 0 && !beside.timedOut ? 'hung' : status, ms: again.ms }
+  limit: number): Promise<{ readonly status: Judged | 'hung' | Over; readonly ms: number }> {
+  const [again, beside] = await Promise.all([mutated(limit), clean(limit)]), status = mutationVerdict(again), fair = beside.code === 0 && !beside.timedOut
+  if (again.over) return { status: fair ? again.over : 'infra', ms: again.ms }
+  return { status: status === 'timeout' && fair ? 'hung' : status, ms: again.ms }
+}
+
+/** What a run ended by its ceiling came to. It is not tried again: only the same tests without the mutant run, under the same ceiling. */
+export async function afterOver(over: Over, clean: () => Promise<RunResult>): Promise<{ readonly status: Over | 'infra'; readonly ms: number }> {
+  return { status: (await clean()).code === 0 ? over : 'infra', ms: 0 }
 }
 
 /** Where a mutant runs: `shared` is the pristine workspace (used by I/O-free schemata runs, which never write, and by the clean run beside a second try);
@@ -421,9 +449,11 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
       ? sticky(m.file, t, (args) => group(testArgv(null, args), cwd, active, most, true))
       : group(testArgv(o.testCmd, [t]), cwd, active, most))
     const r = await mutated(limit), first = mutationVerdict(r)
-    const { status, ms: more } = first !== 'timeout' || o.testCmd !== null ? { status: first, ms: 0 }
+    const clean = (most: number): Promise<RunResult> => group(testArgv(o.testCmd, [t]), trees.shared, { ...env, SISO_DIFF_MUTANT: 'baseline' }, most)
+    const { status, ms: more } = r.over ? await afterOver(r.over, () => clean(secondLimit(limit)))
+      : first !== 'timeout' || o.testCmd !== null ? { status: first, ms: 0 }
       : await secondTry((most) => group(testArgv(null, [t]), cwd, active, most, true),
-        (most) => group(testArgv(null, [t]), trees.shared, { ...env, SISO_DIFF_MUTANT: 'baseline' }, most), secondLimit(limit))
+        clean, secondLimit(limit))
     return status !== 'survived' ? { status, ms: ms + r.ms + more } : run(cwd, active, i + 1, ms + r.ms + more)
   }
   const done = (status: MutantStatus, ms: number): MutantResult => {
@@ -595,21 +625,36 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     // The wall is asked for here, where the first test would start: a change with nothing to run needs none.
     const wall = o.group === undefined ? findWall(env) : 'none'
     if (wall === null) throw new UsageError(NO_WALL)
+    const cache = { dir: mkdtempSync(join(tmpdir(), 'siso-diff-mutants-')), filled: false }
+    trees.push(cache.dir)
     const read = [repo, join(repo, 'node_modules'), gitRead(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out.toString('utf8').trim()]
     /** Only the copy is writable; a run that takes its mutant from RAM shares its tree, and writes to the patch's folder alone. */
-    const group: typeof runGroup = o.group ?? ((argv, cwd, active, limit, ...rest) => {
+    let ceiling: Ceiling | null = null // set by the baseline: until then no mistake runs
+    const group: typeof runGroup = o.group ?? ((argv, cwd, active, limit, stop, durations) => {
       const patch = active['SISO_SCHEMATA_PATCH']
-      return walled(wall, argv, cwd, active, [patch === undefined ? cwd : dirname(patch)], read, async (w) => {
-        const r = await runGroup(w.argv, cwd, w.env, limit, ...rest)
-        return wallFailed(r) ? { ...r, code: null } : r
-      })
+      return walled(wall, argv, cwd, active, [patch === undefined ? cwd : dirname(patch)], read, cache, async (w) => {
+        const r = await runGroup(w.argv, cwd, w.env, limit, stop, durations, ceiling)
+        return wallFailed(r) || refused(r) ? { ...r, code: null } : r
+      }, ceiling === null ? null : ceiling.tasks * 2)
     })
     const b = await group(testArgv(o.testCmd, needed), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' },
       Math.max(o.timeoutMs ?? 0, BASELINE_TIMEOUT_MS), false, fileMs)
     if (b.timedOut || b.code !== 0) {
+      // A test that writes outside its copy is green for its author and red here: say that it is the wall, and which file.
+      const asked = wall === 'none' || o.testCmd !== null || b.timedOut ? [] : await mapBounded(needed, Math.max(jobs, 1), (t) => {
+        const run = (go: typeof runGroup): Promise<RunResult> => go(testArgv(null, [t]), dir, childEnv, BASELINE_TIMEOUT_MS)
+        return judge(t, () => run(group), () => run(runGroup))
+      })
+      const broken = asked.filter((x) => x.said === 'the wall breaks it')
+      if (broken.length > 0) {
+        throw new UsageError(`the wall breaks ${broken.map((x) => x.file).join(' ')}: green without it, red behind it. ${WALL_RULE}\n`
+          + broken.map((x) => x.why).join('\n'))
+      }
       throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
         + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
     }
+    ceiling = ceilingOver(b.most ?? { processes: 0, tasks: 0, bytes: 0 })
+    cache.filled = true
     const baseline = { tests: needed, ms: b.ms, wall }, all = view.files.filter((f) => existsSync(join(dir, f)))
     const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
     const timeoutFor = (m: PlannedMutant): number => mutantTimeout(o.timeoutMs, ownMs(testsFor(m.file), fileMs, dir, b.ms))
@@ -751,6 +796,12 @@ function catBlobs(repo: string, ids: readonly string[]): Map<string, Buffer> {
 /** A closure that names git, or can start any process (which may run git: npm scripts, shell files), gets a repository. */
 const NEEDS_GIT = /\bgit\b|child_process|worker_threads|execa\b/
 const GIT_ID =['-c', 'user.name=siso', '-c', 'user.email=siso@example.invalid', '-c', 'commit.gpgsign=false']
+/** The committed tree of HEAD in `dir`, with a repository of its own: the copy a mistake is planted in, without the mistake. */
+export function copyOfHead(repo: string, dir: string): void {
+  const head = revParseCommit(repo, 'HEAD')
+  if (head === null || checkoutTree(repo, head, dir) === null) throw new Error('could not read the tree of HEAD')
+  initGit(dir, repo, head)
+}
 /** A one-commit repo in the workspace. With `head` (a copy of exactly that tree), the live repo's objects are borrowed
  *  through objects/info/alternates and the commit is made from head's tree: no file is hashed again. Otherwise (a working
  *  tree, or a partial copy) every file is added. */
@@ -788,13 +839,15 @@ export function formatReport(r: Report): string[] {
   if (r.baseline !== null) out.push(`baseline: ${r.baseline.tests.length} test file(s) green in ${r.baseline.ms} ms; wall: ${r.baseline.wall}`)
   for (const m of r.mutants) {
     const label = m.status === 'no-coverage' ? 'NO-COVER' : m.status === 'no-operator' ? 'NO-OP' : m.status.toUpperCase()
-    const again = m.status === 'hung' ? 'hung twice while the same tests finished without it; ' : ''
+    const again = m.status === 'hung' ? 'hung twice while the same tests finished without it; '
+      : m.status === 'crowded' ? 'started processes without end, and the same tests finished without it; '
+      : m.status === 'bloated' ? 'took memory without end, and the same tests finished without it; ' : ''
     const detail = m.status === 'no-coverage' ? `no test imports ${m.file}, takes it through its own door, or runs it by path`
       : m.status === 'no-operator' ? 'no operator breaks this line and deleting it does not parse' : `${again}tests: ${m.tests.join(' ')} (${m.ms} ms)`
     out.push(`  ${label.padEnd(9)} ${m.file}:${m.line}  ${m.operator}  \`${m.original.trim()}\` -> \`${m.mutated.trim()}\`  ${detail}`)
   }
   for (const l of p.structure) out.push(`  STRUCTURE ${l.file}:${l.line}  \`${l.text.trim()}\`  not scored: it only opens or closes something`)
-  const killed = r.counts.killed + r.counts.hung
+  const killed = caughtIn(r.counts)
   if (r.shard !== null) {
     const share = `share ${r.shard.index}/${r.shard.count}`;
     out.push(`${share}: ${killed} of ${r.mutants.length} killed (${r.shard.mutants} in all); --merge scores the shares together`)
@@ -809,12 +862,13 @@ export function formatReport(r: Report): string[] {
 }
 
 export interface CliIo { out(s: string): void; err(s: string): void }
-const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
+export const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
 const USAGE = `usage: siso-diff-mutants.ts (--base REF [--merge-base] | --diff-file FILE) [--repo DIR] [--threshold PCT]
        [--timeout-ms N] [--max-mutants N] [--test-cmd "CMD {tests}"] [--all-tests | --direct] [--no-node-modules] [--json]
        [--jobs N] [--cache-dir DIR | --no-cache] [--shard I/N]
        siso-diff-mutants.ts --merge REPORT,REPORT,... [--threshold PCT] [--json]   (the --json report of every share)
-       siso-diff-mutants.ts --shares --base REF [--merge-base] [--repo DIR]   (shares=["1/2","2/2"]: how many this change takes)`
+       siso-diff-mutants.ts --shares --base REF [--merge-base] [--repo DIR]   (shares=["1/2","2/2"]: how many this change takes)
+       siso-diff-mutants.ts --behind-wall (--base REF | --all) [--shard I/N]   (which test files does the wall break?)`
 
 export function parseArgs(argv: readonly string[]): Options & { readonly json: boolean } {
   let repo = '.', base: string | null = null, diffFile: string | null = null, mergeBase = false, threshold = 80

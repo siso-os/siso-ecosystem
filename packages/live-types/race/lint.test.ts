@@ -2,7 +2,7 @@
 // one that gives its first answer for ever fails each of them (fixtures/lint-stand-in.cjs).
 // The real program takes the same cases in .github/workflows/live-types.yml, and `door` needs that program: it is only taken there.
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +14,12 @@ import type { Run } from './race.api.ts';
 const LINT = fileURLToPath(new URL('./lint.ts', import.meta.url)), HERE = fileURLToPath(new URL('.', import.meta.url));
 
 type Name = 'honest' | 'first';
+/** Says for ever what is true at first: each tree is clean. */
+const FIRST = `#!/bin/sh\nwhile read -r what n; do [ "$what" = ask ] && echo "$n 5 3 clean ${'0'.repeat(32)} 3"; done\nexit 0\n`;
 function standIn(t: TestContext, name: Name): { box: string; program: string } {
   const box = realpathSync(makeTmp(t, 'lint')), program = join(box, name);
-  copyFileSync(join(HERE, 'fixtures/lint-stand-in.cjs'), program);
+  if (name === 'honest') copyFileSync(join(HERE, 'fixtures/lint-stand-in.cjs'), program);
+  else writeFileSync(program, FIRST);
   chmodSync(program, 0o755);
   return { box, program };
 }
@@ -73,19 +76,33 @@ WRONG two worktrees: one is wrong: clean clean, not found clean
 20 cases, 20 wrong
 `.trim().split('\n');
 
-/** Seed 3: every tenth edit. */
+/** Seed 10 on the two trees: each edit, and what the race then says.
+ *  The rule at 5 brings a finding in a file that nobody touched, and the other commit at 11 takes all of them away. */
 const ROWS = `
-first answers: _ ms, 13 files judged, clean 0 | _ ms, 9 files judged, clean 0
-ok    10 tree 0 as in the commit bin/b6.ts: _ ms, 12 files judged, clean 0
-ok    20 tree 1 a rule bin/new6.moved17.test.ts: _ ms, 9 files judged, clean 0
-ok    30 tree 1 a fault bin/b1.ts: _ ms, 2 files judged, found 1
-30 edits, 0 different, 16 answers red, 0 times "cannot"
+first answers: _ ms, 14 files judged, clean 0 | _ ms, 10 files judged, clean 0
+ok    1 tree 1 a fault bin/b3.ts: _ ms, 10 files judged, found 1
+ok    2 tree 0 a fault bin/b5.ts: _ ms, 14 files judged, found 1
+ok    3 tree 0 another name bin/b5.ts: _ ms, 14 files judged, found 1
+ok    4 tree 0 as in the commit packages/p5/src/a.ts: _ ms, 14 files judged, found 1
+ok    5 tree 0 a rule packages/p3/src/a.ts: _ ms, 14 files judged, found 2
+ok    6 tree 0 its folder moved packages/p3/src/a.ts: _ ms, 14 files judged, found 2
+ok    7 tree 0 as in the commit bin/b6.ts: _ ms, 14 files judged, found 2
+ok    8 tree 0 the text of another tree bin/b2.ts: _ ms, 14 files judged, found 2
+ok    9 tree 1 a new file bin/b2.ts: _ ms, 11 files judged, found 2
+ok    10 tree 0 a rule bin/b1.ts: _ ms, 14 files judged, found 2
+ok    11 tree 1 another commit bin/b3.ts: _ ms, 6 files judged, clean 0
+ok    12 tree 1 a comment test/left-out.test.ts: _ ms, 6 files judged, clean 0
+12 edits, 0 different, 10 answers red, 0 times "cannot"
 `.trim().split('\n');
 
 describe('the lint race', { concurrency: true }, () => {
   const cases = async (t: TestContext, name: Name): Promise<Run> => {
     const { box, program } = standIn(t, name);
-    return run(process.execPath, [LINT, 'cases', program, astGrep(), '4'], box);
+    const temp = join(box, 'temp');
+    mkdirSync(temp);
+    const r = await run(process.execPath, [LINT, 'cases', program, astGrep(), '4'], box, { TMPDIR: temp });
+    assert.deepEqual(readdirSync(temp), [], 'what it made is gone');
+    return r;
   };
 
   test('cases: every step is taken, and a right program passes', async (t) => {
@@ -108,7 +125,7 @@ describe('the lint race', { concurrency: true }, () => {
       assert.equal(r.code, 0, r.err);
     };
     mkdirSync(tree);
-    await git('init', '-q');
+    await git('init', '-q', '--template=');
     const rule = (id: string, word: string): string => `id: ${id}\nlanguage: typescript\nseverity: error\nmessage: m\n${
       id === 'empty' ? 'ignores:\n  - "**/*.test.ts"\n' : ''}rule:\n  pattern: '${word}'\n`;
     put(tree, {
@@ -117,44 +134,42 @@ describe('the lint race', { concurrency: true }, () => {
     });
     for (const n of ['1', '2', '3', '4', '5', '6']) {
       const text = `export const a = ${n};\n`;
-      put(tree, { [`packages/p${n}/src/a.ts`]: text, [`bin/b${n}.ts`]: text, 'test/same.ts': text });
+      put(tree, { [`packages/p${n}/src/a.ts`]: text, [`bin/b${n}.ts`]: text, 'test/same.ts': text, 'test/left-out.test.ts': 'try { f(); } catch {}\n' });
       await git('add', '.');
       await git('commit', '-qm', n);
     }
     await git('worktree', 'add', '-q', '--detach', second, 'HEAD~2');
     return `${tree},${second}`;
   };
-  const random = async (t: TestContext, name: Name): Promise<Run> => {
+  const random = async (t: TestContext, name: Name, edits: string): Promise<Run> => {
     const { box, program } = standIn(t, name);
-    return run(process.execPath, [LINT, 'random', program, astGrep(), await repo(box), '3', '30'], box);
+    return run(process.execPath, [LINT, 'random', program, astGrep(), await repo(box), '10', edits], box);
   };
 
   test('random: a right program gives the answers of a cold run, and one that never looks again does not', async (t) => {
-    const [right, wrong] = await Promise.all([random(t, 'honest'), random(t, 'first')]);
+    const [right, wrong] = await Promise.all([random(t, 'honest', '12'), random(t, 'first', '4')]);
     assert.equal(right.code, 0, right.out + right.err);
     const said = lines(right).map((l) => l.replace(/\d+ ms/g, '_ ms'));
-    assert.deepEqual(said.slice(0, 5), ROWS);
+    assert.deepEqual(said.slice(0, -3), ROWS);
     // The seconds. Only Linux says how much a running program has used.
-    assert.match(said.slice(5).join('\n'), new RegExp(`^after an edit: _ ms \\(middle\\), \\d+ \\(worst\\), \\d+ files judged; else _ ms\n` +
+    assert.match(said.slice(-3).join('\n'), new RegExp(`^after an edit: _ ms \\(middle\\), \\d+ \\(worst\\), \\d+ files judged; else _ ms\n` +
       `processor seconds a question, .*: ${process.platform === 'linux' ? String.raw`[0-4]\.\d{3}` : 'NaN'}\n` +
       String.raw`ast-grep cold over the folders: \d\.\d\d processor seconds, \d+\.\d\d s$`));
     assert.equal(wrong.code, 1);
-    assert.match(wrong.out, /\n30 edits, 2\d different, 0 answers red, 0 times "cannot"\n/);
+    assert.match(wrong.out, /\n4 edits, 4 different, 0 answers red, 0 times "cannot"\n/);
   });
 
-  test('plants: a mistake that no case notices is told, and one that is noticed is not', async (t) => {
+  test('plants: every mistake finds its place in lint.rs, and a program that is not what the source says is told', async (t) => {
     const { box, program } = standIn(t, 'first'), bin = join(box, 'bin');
     mkdirSync(bin);
     // This cargo builds the stand-in with the mistake, whatever the source says.
-    const built = 'target/release/lint-race', text = `#!/bin/sh\\nexec "${program}" "$@"\\n`;
-    const build = `mkdir -p target/release && printf '${text}' > ${built} && chmod +x ${built}`;
+    const build = `mkdir -p target/release && cp '${program}' target/release/lint-race`;
     writeFileSync(join(bin, 'cargo'), `#!/bin/sh\n[ "$*" = 'build --release --locked --quiet' ] || exit 9\n${build}\n`, { mode: 0o755 });
     const PATH = `${bin}${delimiter}${process.env['PATH'] ?? ''}`;
-    const r = await run(process.execPath, [LINT, 'plants', join(box, 'work'), astGrep(), '0/27', '4'], box, { PATH });
-    const [bare = '', planted = '', sum] = lines(r);
+    const r = await run(process.execPath, [LINT, 'plants', join(box, 'work'), astGrep(), '0/28', '4'], box, { PATH });
+    const [bare = '', sum] = lines(r);
     assert.match(bare, /^LIVED nothing planted: .+: clean /, r.err);
-    assert.match(planted, /^ok {4}the ignore list is not used: .+: clean /);
-    assert.equal(sum, 'share 0/27 of 26 mistakes planted, 1 not caught');
+    assert.equal(sum, 'share 0/28 of 26 mistakes planted, 1 not caught');
     assert.equal(r.code, 1);
   });
 

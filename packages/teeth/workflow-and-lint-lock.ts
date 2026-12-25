@@ -498,7 +498,7 @@ function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Find
   const out: Finding[] = [], has = (body: string, line: string): boolean => body.split('\n').some((l) => l.trim() === line);
   const plan = jobs.find((j) => j.name === 'plan')?.body ?? '', counted = COUNTS_SHARES.every((l) => has(plan, l));
   // The queue's job runs the measuring step of `mutants` by its YAML name: its own list of shares is read all the same.
-  const lent = jobs.filter((j) => j.name === 'mutants').flatMap((j) => j.runs);
+  const lent = jobs.filter((j) => j.name === 'mutants').flatMap((j) => j.runs).filter((r) => r.text.includes('siso-diff-mutants.ts --base'));
   for (const j of jobs) {
     for (const r of has(j.body, '- *measure-share') ? [...j.runs, ...lent.map((x) => ({ ...x, line: j.line }))] : j.runs) {
       const m = SHARD.exec(uncommented(r.text));
@@ -548,7 +548,7 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
-const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal', 'queue-mutants'] as const;
+const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'queue-mutants'] as const;
 /** What `certified` reads besides the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants'] as const;
 const CERTIFY_JOBS = [
@@ -594,6 +594,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true') }}";
     if (name === 'queue-mutants') return "github.event_name == 'merge_group'";
+    if (name === 'judge-seeds') return "github.event_name == 'schedule'";
+    if (name === 'weekly-red') return "always() && github.event_name == 'schedule'";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };

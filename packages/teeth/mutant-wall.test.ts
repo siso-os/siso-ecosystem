@@ -2,7 +2,7 @@
 // macOS puts no second wall inside the first, so there these tests are red when the tool measures its own wall; on Linux they are not.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
@@ -35,7 +35,8 @@ test('a mistake that deletes two folders above its own reaches nothing outside, 
   })
   const r = spawnSync(process.execPath, [CLI, '--repo', repo, '--base', 'HEAD~1', '--jobs', '1', '--json'],
     { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp } })
-  assert.equal(r.status, 1, r.stderr)
+  // Its stderr stays out of the message: a tool that writes into a copy that is gone says ENOENT, which reads as a broken machine.
+  assert.equal(r.status, 1, 'the tool ends with a report, one survivor in it')
   const report: Report = JSON.parse(r.stdout), said = new Map(report.mutants.map((m) => [m.line, m.status]))
   assert.deepEqual([said.get(4), said.get(8), said.get(11)], ['killed', 'killed', 'survived'], r.stdout)
   assert.ok(existsSync(join(tmp, 'kept', 'file')), 'the file outside is still there')
@@ -45,13 +46,14 @@ test('a mistake that deletes two folders above its own reaches nothing outside, 
 test('behind the wall: its copy and its temp folder can be written, a folder beside them and a process outside are out of reach', async (t) => {
   const top = makeTmp(t, 'wall-reach'), own = join(top, 'own'), beside = join(top, 'beside'), other = spawn('sleep', ['60'])
   t.after(() => { other.kill() })
-  mkdirSync(own); mkdirSync(beside); writeFileSync(join(beside, 'kept'), '')
+  const cache = { dir: join(top, 'cache'), filled: false }
+  mkdirSync(own); mkdirSync(beside); mkdirSync(cache.dir); writeFileSync(join(beside, 'kept'), '')
   const kind = findWall({})
   assert.ok(kind !== null)
   const tries = `const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs'), can = (f) => { try { f(); return 1 } catch { return 0 } }
     console.log([() => writeFileSync('in', ''), () => mkdtempSync(process.env.TMPDIR + '/x'), () => writeFileSync(${JSON.stringify(join(beside, 'out'))}, ''),
       () => process.kill(${other.pid}), () => readFileSync(${JSON.stringify(join(beside, 'kept'))})].map(can).join(''))`
-  const out = await walled(kind, [process.execPath, '-e', tries], own, process.env, [own], [top], (w) => {
+  const out = await walled(kind, [process.execPath, '-e', tries], own, process.env, [own], [top], cache, (w) => {
     const [cmd = '', ...args] = w.argv
     return Promise.resolve(spawnSync(cmd, args, { cwd: own, env: w.env, encoding: 'utf8' }))
   })
@@ -62,12 +64,27 @@ test('behind the wall: its copy and its temp folder can be written, a folder bes
     const none = () => false, { SISO_MUTANT_WALL: _told, ...untold } = process.env, said = [findWall(process.env, none), findWall(untold, none)]
     process.env.HOME = process.cwd()
     console.log(JSON.stringify([...said, findWall(process.env, none)]))`
-  const nested = await walled(kind, [process.execPath, '--input-type=module', '-e', again], own, process.env, [own], [top], (w) => {
+  const nested = await walled(kind, [process.execPath, '--input-type=module', '-e', again], own, process.env, [own], [top], cache, (w) => {
     const [cmd = '', ...args] = w.argv
     return Promise.resolve(spawnSync(cmd, args, { cwd: own, env: w.env, encoding: 'utf8' }))
   })
   assert.equal(nested.stdout, '["outer",null,null]\n', nested.stderr)
   assert.deepEqual([existsSync(join(own, 'in')), existsSync(join(beside, 'out')), other.exitCode, other.signalCode], [true, false, null, null])
+})
+
+test('the cache: the baseline fills it, each run after it reads a copy, and what one run leaves in its copy no other sees', async (t) => {
+  const top = makeTmp(t, 'wall-cache'), own = join(top, 'own'), cache = { dir: join(top, 'cache'), filled: false }, kind = findWall({})
+  mkdirSync(own); mkdirSync(cache.dir)
+  const add = (word: string): Promise<string> => {
+    const sh = `printf ${word} >> "$XDG_CACHE_HOME/f"; cat "$XDG_CACHE_HOME"/*`
+    return walled(kind ?? 'none', ['/bin/sh', '-c', sh], own, process.env, [own], [top], cache, (w) => {
+      const [cmd = '', ...args] = w.argv
+      return Promise.resolve(spawnSync(cmd, args, { cwd: own, env: w.env, encoding: 'utf8' }).stdout)
+    })
+  }
+  const first = await add('clean')
+  cache.filled = true
+  assert.deepEqual([first, await add('+one'), await add('+two'), readFileSync(join(cache.dir, 'f'), 'utf8')], ['clean', 'clean+one', 'clean+two', 'clean'])
 })
 
 test('the command on macOS: every write is refused but to the temp folder, the copy and the devices', (t) => {

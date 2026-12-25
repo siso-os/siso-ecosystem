@@ -4,14 +4,15 @@
 //   node lint.ts door <siso types' program> <ast-grep>                 the whole program: its command, types beside it, two worktrees, a kill
 //   node lint.ts plants <build folder> <ast-grep> <share, as 0/4> [<saves>]  each mistake planted in lint.rs has to fail `cases`
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { field, mapBounded, parseJson, writeFileWhole } from '../../contract/contract.api.ts';
 import { errorsIn, run } from './race.api.ts';
 import type { Run } from './race.api.ts';
+import { clear, end, removeIn, residentsOf, throwaway } from './throwaway.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)),
   ROOTS = 'packages,bin,test',
@@ -86,33 +87,25 @@ function live(tool: string, trees: readonly string[], bin = program): Live {
 }
 
 /** The files that a cold ast-grep names: each file git knows of, by name, and what it finds in the folders by itself. */
-function cold(root: string): string[] {
-  const names = [...new Set(git(root, 'ls-files', '-z', '-co', '--exclude-standard').split('\0'))].filter(
-    (f) => CODE.test(f) && ROOTS.split(',').some((r) => f.startsWith(`${r}/`)) && !/(?:^|\/)fixtures\//.test(f) && existsSync(join(root, f)),
-  );
-  const found = new Set<string>(),
-    roots = ROOTS.split(',').filter((r) => existsSync(join(root, r)));
-  const scan = (more: readonly string[]): void => {
-    const r = spawnSync(grep, ['scan', '--config', 'sgconfig.yml', '--globs', '!**/fixtures/**', '--json=stream', ...more], {
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 1 << 28,
-    });
-    if (r.status !== 0 && r.status !== 1) throw new Error(`ast-grep: ${String(r.status)} ${r.stderr}`);
-    for (const line of r.stdout.split('\n'))
-      if (line !== '') {
-        const m = parseJson(line);
-        if (field(m, 'severity') === 'error') found.add(String(field(m, 'file')));
-      }
+async function cold(root: string): Promise<string[]> {
+  const listed = await run('git', ['-C', root, 'ls-files', '-z', '-co', '--exclude-standard'], root);
+  const mine = (f: string): boolean => CODE.test(f) && ROOTS.split(',').some((r) => f.startsWith(`${r}/`)) && !/(?:^|\/)fixtures\//.test(f);
+  const names = [...new Set(listed.out.split('\0'))].filter((f) => mine(f) && existsSync(join(root, f)));
+  const found = new Set<string>(), roots = ROOTS.split(',').filter((r) => existsSync(join(root, r)));
+  if (listed.code !== 0 || roots.length === 0) throw new Error(`nothing to compare with in ${root}: ${listed.err}`);
+  const scan = async (more: readonly string[]): Promise<void> => {
+    const r = await run(grep, ['scan', '--config', 'sgconfig.yml', '--globs', '!**/fixtures/**', '--json=stream', ...more], root);
+    if (r.code !== 0 && r.code !== 1) throw new Error(`ast-grep: ${String(r.code)} ${r.err}`);
+    for (const line of r.out.split('\n').filter(Boolean)) {
+      const m = parseJson(line);
+      if (field(m, 'severity') === 'error') found.add(String(field(m, 'file')));
+    }
   };
-  for (let i = 0; i < names.length; i += 1000) scan(names.slice(i, i + 1000));
-  if (roots.length > 0) scan(roots);
+  // The folders go with the first of the names: asked together they are both judged.
+  const parts = Array.from({ length: Math.ceil(names.length / 1000) || 1 }, (_, i) => names.slice(i * 1000, i * 1000 + 1000));
+  await mapBounded(parts, 2, (part, i) => scan(i === 0 ? [...part, ...roots] : part));
   return [...found].toSorted();
 }
-const clear = (dir: string): void => {
-  spawnSync('chmod', ['-R', 'u+rwX', dir]);
-  rmSync(dir, { recursive: true, force: true });
-};
 const equal = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const right = (r: Reply, want: readonly string[]): boolean => (r.word === 'clean' ? want.length === 0 : r.word === 'found' && equal(r.files, want));
 
@@ -122,6 +115,8 @@ const RULE = (id: string, more = ''): string =>
   `id: ${id}\nlanguage: typescript\nseverity: error\nmessage: m\n${more}rule:\n  pattern: 'try { $$$A } catch {}'\n`;
 const IGNORES = 'ignores:\n  - "**/*.test.ts"\n';
 interface Box {
+  /** The folder that is ours, and the only one that is ever deleted. The tree, the tool and a second tree are in it. */
+  readonly top: string;
   readonly root: string;
   readonly put: (f: string, text: string | Uint8Array) => void;
   readonly drop: (f: string) => void;
@@ -130,8 +125,28 @@ interface Box {
   readonly real: string;
 }
 
+/** The tree that each case gets a copy of: a repo is made once, which takes git three programs. */
+function plain(): string {
+  const root = throwaway('lint-race-'), put = (f: string, text: string): void => {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    writeFileSync(join(root, f), text);
+  };
+  put('sgconfig.yml', 'ruleDirs:\n  - rules\n');
+  put('rules/no-empty-catch.yml', RULE('no-empty-catch', IGNORES));
+  put('.gitignore', 'node_modules/\n.out/\nmade/\n');
+  put('packages/a/one.ts', FINE);
+  put('packages/a/two.ts', 'export const b = 2;\n');
+  put('packages/b/deep/three.tsx', FINE);
+  git(root, 'init', '-q', '--template=');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'x');
+  process.on('exit', () => { clear(root); });
+  return root;
+}
+let made = '';
 function box(name = 'tree'): Box {
-  const top = mkdtempSync(join(tmpdir(), 'lint-race-')),
+  if (made === '') made = plain();
+  const top = throwaway('lint-race-'),
     root = join(top, name),
     tool = join(top, 'tool');
   const put = (f: string, text: string | Uint8Array): void => {
@@ -139,27 +154,20 @@ function box(name = 'tree'): Box {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, text);
   };
-  mkdirSync(root, { recursive: true });
-  put('sgconfig.yml', 'ruleDirs:\n  - rules\n');
-  put('rules/no-empty-catch.yml', RULE('no-empty-catch', IGNORES));
-  put('.gitignore', 'node_modules/\n.out/\nmade/\n');
-  put('packages/a/one.ts', FINE);
-  put('packages/a/two.ts', 'export const b = 2;\n');
-  put('packages/b/deep/three.tsx', FINE);
-  git(root, 'init', '-q');
-  git(root, 'add', '-A');
-  git(root, 'commit', '-qm', 'x');
+  mkdirSync(dirname(root), { recursive: true });
+  cpSync(made, root, { recursive: true });
   // ast-grep, with something that happens once just before it opens the files, or just after.
   const once = (when: string): string => `if [ -f "${top}/${when}" ]; then mv "${top}/${when}" "${top}/now"; . "${top}/now"; fi`;
   const real = `#!/bin/sh\n${once('before')}\n"${grep}" "$@"\nc=$?\n${once('after')}\nexit $c\n`;
   writeFileSync(tool, real, { mode: 0o755 });
   return {
+    top,
     root,
     put,
     tool,
     real,
     drop: (f) => {
-      rmSync(join(root, f), { recursive: true });
+      removeIn(root, f);
     },
     hook: (when, sh) => {
       writeFileSync(join(top, when), `cd "${root}"\n${sh}\n`);
@@ -374,32 +382,26 @@ const CASES: Readonly<Record<string, Check>> = {
   },
   'a lane that is dropped ends its tool': async (l, b) => {
     writeFileSync(b.tool, `#!/bin/sh\necho $$ > "${b.root}/pid"\nexec sleep 30\n`);
-    const said = l.ask(0),
-      at = join(b.root, 'pid');
-    for (let i = 0; i < 200 && !existsSync(at); i++)
-      await new Promise((ok) => {
-        setTimeout(ok, 10);
-      });
-    await new Promise((ok) => {
-      setTimeout(ok, 50);
-    });
-    if (!existsSync(at)) throw new Error(`it said ${(await said).word}, and there was no tool`);
+    const at = join(b.root, 'pid'), said = l.ask(0).then((r) => r.word);
+    // No timer here keeps the race alive: the one that lost just ends with it.
+    const starts = async (): Promise<string> => {
+      while (!existsSync(at)) await wait(5, '', { ref: false });
+      return '';
+    };
+    const word = await Promise.race([said, starts()]);
+    if (word !== '') throw new Error(`it said ${word}, and there was no tool`);
     l.tell('drop', 0);
-    const word = await Promise.race([
-        said.then((r) => r.word),
-        new Promise<string>((ok) => {
-          setTimeout(ok, 5000, 'nothing for 5 s');
-        }),
-      ]),
+    const last = await Promise.race([said, wait(5000, 'nothing for 5 s', { ref: false })]),
       pid = Number(readFileSync(at, 'utf8'));
+    if (pid <= 1) throw new Error('the tool did not say who it is');
     let runs = true;
     try {
       process.kill(pid, 0);
     } catch {
       runs = false;
     }
-    if (runs) process.kill(pid);
-    if (word !== 'cannot' || runs) throw new Error(`it said ${word}, and the tool ${runs ? 'still runs' : 'ended'}`);
+    if (runs) end(pid);
+    if (last !== 'cannot' || runs) throw new Error(`it said ${last}, and the tool ${runs ? 'still runs' : 'ended'}`);
   },
   'saves of one size, close together': async (l, b, _is, go) => {
     const f = join(b.root, 'packages/a/one.ts'),
@@ -412,9 +414,7 @@ const CASES: Readonly<Record<string, Check>> = {
     for (let i = 0; go(i); i++) {
       writeFileSync(f, fine);
       const early = l.ask(0);
-      await new Promise((ok) => {
-        setTimeout(ok, i % 3 === 0 ? 48 + (i % 16) : i % 5);
-      });
+      await wait(i % 3 === 0 ? 48 + (i % 16) : i % 5);
       writeFileSync(f, BAD);
       const late = l.ask(0);
       await early;
@@ -428,7 +428,7 @@ const CASES: Readonly<Record<string, Check>> = {
 async function cases(bin: string, saves: number, quiet = false): Promise<string[]> {
   const failed: string[] = [],
     go = (): boolean => !quiet || failed.length === 0;
-  await mapBounded(Object.entries(CASES), 32, async ([name, check]) => {
+  await mapBounded(Object.entries(CASES), 16, async ([name, check]) => {
     if (!go()) return;
     const b = box(),
       l = live(b.tool, [b.root], bin),
@@ -439,8 +439,8 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
         const r = await l.ask(0),
           only = word.endsWith('*');
         if (r.word !== word.replace('*', '')) throw new Error(`${what}: ${r.word} ${r.text}, not ${word}`);
-        if (word !== 'cannot' && !only && !right(r, cold(b.root)))
-          throw new Error(`${what}: a cold run says ${cold(b.root).join(' ')}, it said ${r.word} ${r.files.join(' ')}`);
+        const want = word === 'cannot' || only ? null : await cold(b.root);
+        if (want !== null && !right(r, want)) throw new Error(`${what}: a cold run says ${want.join(' ')}, it said ${r.word} ${r.files.join(' ')}`);
         steps.push(what);
       };
       await is('clean', 'at first');
@@ -451,12 +451,12 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
       if (!quiet) say(`WRONG ${failed.at(-1) ?? ''}`);
     }
     l.quit();
-    clear(dirname(b.root));
+    clear(b.top);
   });
   if (!go()) return failed;
   // Two worktrees of one repo: the same path with other bytes, in a folder whose own name a rule could match.
   const b = box('core/tree'),
-    other = join(dirname(dirname(b.root)), 'second');
+    other = join(b.top, 'second');
   git(b.root, 'worktree', 'add', '-q', other);
   const l = live(b.tool, [b.root, other], bin);
   try {
@@ -470,8 +470,8 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
     b.put('packages/a/x.test.ts', BAD);
     writeFileSync(join(other, 'packages/a/x.test.ts'), BAD);
     for (const [i, t] of [b.root, other].entries()) {
-      const r = await l.ask(i);
-      if (!right(r, cold(t))) throw new Error(`tree ${String(i)} says ${r.word}, cold ${String(cold(t).length)}`);
+      const r = await l.ask(i), cool = await cold(t);
+      if (!right(r, cool)) throw new Error(`tree ${String(i)} says ${r.word}, cold ${String(cool.length)}`);
     }
     b.drop('packages/a/x.test.ts');
     rmSync(join(other, 'packages/a/x.test.ts'));
@@ -487,7 +487,7 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
     if (!quiet) say(`WRONG ${failed.at(-1) ?? ''}`);
   }
   l.quit();
-  clear(dirname(dirname(b.root)));
+  clear(b.top);
   return failed;
 }
 
@@ -495,9 +495,9 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
 
 async function door(): Promise<number> {
   const b = box(),
-    other = join(dirname(b.root), 'second'),
-    home = mkdtempSync(join(tmpdir(), 'live-')),
-    runs = join(dirname(b.root), 'runs'),
+    other = join(b.top, 'second'),
+    home = throwaway('live-'),
+    runs = join(b.top, 'runs'),
     env = { LIVE_HOME: home, LIVE_MIN_FREE: '0' };
   const config = '{"compilerOptions":{"strict":true,"noEmit":true,"types":[],"module":"esnext","moduleResolution":"bundler"},"include":["packages"]}';
   b.put('tsconfig.json', config);
@@ -519,7 +519,7 @@ async function door(): Promise<number> {
   };
   const same = async (name: string): Promise<void> => {
     for (const [i, cwd] of [b.root, other].entries()) {
-      const want = cold(cwd),
+      const want = await cold(cwd),
         r = await ask(cwd),
         ok = want.length === 0 ? r.code === 0 && /^\d+ files, state [0-9a-f]{32}\n$/.test(r.out) : r.code === 2 && equal(files(r), want);
       check(
@@ -549,19 +549,15 @@ async function door(): Promise<number> {
     '16 at once: lint and types, each in both trees',
   );
   check((await tell('status')).split('\n').filter((l) => l.includes(': ')).length === 4, 'one program holds all four');
-  await new Promise((ok) => {
-    setTimeout(ok, 1500);
-  });
+  await wait(1500);
   const before = count();
   b.put('packages/a/heard.ts', `// new\n${BAD}`);
   for (let i = 0; i < 100 && count() === before; i++)
-    await new Promise((ok) => {
-      setTimeout(ok, 50);
-    });
+    await wait(50);
   check(count() > before, 'a save is judged before anyone asks');
   await same('and then it is there');
-  const pid = (await run('pgrep', ['-f', `${program} serve`], '/')).out.trim().split('\n').filter(Boolean);
-  for (const p of pid) process.kill(Number(p), 'SIGKILL');
+  const pid = await residentsOf(`${program} serve`);
+  for (const p of pid) end(p);
   check(pid.length === 1, 'it is killed');
   await same('the next question starts another');
   for (const [name, roots] of [
@@ -579,7 +575,7 @@ async function door(): Promise<number> {
     check(r.code === 75 && r.out === '', `a tool that says nothing: ${r.err}`);
   }
   await tell('stop');
-  clear(dirname(b.root));
+  clear(b.top);
   clear(home);
   return wrong;
 }
@@ -676,7 +672,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
     return ((x ^ (x >>> 14)) >>> 0) % n;
   };
   const l = live(grep, trees),
-    want = trees.map(cold),
+    want = await mapBounded(trees, 4, cold),
     first: Reply[] = [];
   let wrong = 0,
     cannot = 0,
@@ -741,8 +737,9 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
         );
       },
       'its folder moved': () => {
-        const d = dirname(f);
-        if (d.split('/').length > 2) renameSync(join(root, d), join(root, `${d}-${String(n)}`));
+        // An edit that the program has to notice, no second writer: nothing is written here.
+        const dir = dirname(at);
+        if (f.split('/').length > 3) renameSync(dir, `${dir}-${String(n)}`);
       },
       'the text of another tree': () => {
         const o = join(nth(trees, (t + 1) % trees.length), f);
@@ -762,12 +759,12 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
       },
     };
     const names = Object.keys(kinds),
-      kind = n % 20 === 0 ? 'a rule' : n % 27 === 0 ? 'another commit' : nth(names, pick(names.length - 2));
+      kind = n % 5 === 0 ? 'a rule' : n % 11 === 0 ? 'another commit' : nth(names, pick(names.length - 2));
     kinds[kind]?.();
     last = f;
     if (n % 2 === 0) l.tell('hear', t);
     const r = await l.ask(t);
-    want[t] = cold(root);
+    want[t] = await cold(root);
     const others = await mapBounded(
       [...trees.keys()].filter((i) => i !== t),
       4,
@@ -786,7 +783,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
       judged.push(r.judged);
     }
     const apart = ok ? '' : ` | ${r.text.slice(0, 200)}; cold ${nth(want, t).join(' ').slice(0, 200)}`;
-    if (!ok || n % 10 === 0) say(`${ok ? 'ok   ' : 'WRONG'} ${String(n)} tree ${String(t)} ${kind} ${f}: ${words(r)}${apart}`);
+    say(`${ok ? 'ok   ' : 'WRONG'} ${String(n)} tree ${String(t)} ${kind} ${f}: ${words(r)}${apart}`);
   }
   const mid = (a: readonly number[]): number => a.toSorted((x, y) => x - y)[a.length >> 1] ?? 0;
   const spent = l.cpu() - start;
