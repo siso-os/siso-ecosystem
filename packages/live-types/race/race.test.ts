@@ -1,7 +1,7 @@
 // The races are the referee, so they are tried too: with a checker that is right they pass, step by step, and one missing error fails them.
 // A tiny project; Microsoft's compiler also does the stand-in's checking (fixtures/stand-in.cjs).
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -54,9 +54,12 @@ export const last = all.toSorted();
   });
   return { program, tree };
 }
-const race = (script: string, t: TestContext, name: Name, ...more: string[]): Promise<Run> => {
-  const { program, tree } = world(t, name);
-  return run(process.execPath, [script, program, tree, ...more], tree, { MS });
+const race = async (script: string, t: TestContext, name: Name, ...more: string[]): Promise<Run> => {
+  const { program, tree } = world(t, name), temp = join(tree, '../temp');
+  mkdirSync(temp);
+  const r = await run(process.execPath, [script, program, tree, ...more], tree, { MS, TMPDIR: temp });
+  assert.deepEqual(readdirSync(temp), [], 'what it made is gone');
+  return r;
 };
 
 const STEPS = `
@@ -90,6 +93,7 @@ ok  and gone: exit 0, 0 errors
 ok  8 ask at once: exits 2 2 2 2 2 2 2 2
     running
 ok  a folder without a project: exit 75 | live-types: no config
+ok  it is killed
 ok  after it was killed: exit 0, 0 errors
 ok  it stops when told
 ok  5 ask at once with none running: 1 resident program
@@ -233,7 +237,7 @@ describe('the races', { concurrency: true }, () => {
     const [door1, door2, random1, random2] = await Promise.all([door('honest'), door('mixer'), random('honest'), random('mixer')]);
     assert.equal(door1.code, 0, door1.out + door1.err);
     const steps = door1.out.trim().split('\n').map((l) => l.replace(/: \d+ ms,/, ':').replace(/(answer of tree 1): exit .*/, '$1'));
-    const from = STEPS.indexOf('ok  after it was killed: exit 0, 0 errors'), stopped = STEPS.indexOf('ok  it stops when told') + 1;
+    const from = STEPS.indexOf('ok  it is killed'), stopped = STEPS.indexOf('ok  it stops when told') + 1;
     assert.deepEqual(steps, [...STEPS.slice(0, from), ...BOTH, ...STEPS.slice(from, stopped), ...PRESSED, ...STEPS.slice(stopped)]);
     assert.equal(door2.code, 1);
     assert.match(door2.out, /BAD the same path, other text: tree 2/);

@@ -4,14 +4,14 @@
 //   node lint.ts door <siso types' program> <ast-grep>                 the whole program: its command, types beside it, two worktrees, a kill
 //   node lint.ts plants <build folder> <ast-grep> <share, as 0/4> [<saves>]  each mistake planted in lint.rs has to fail `cases`
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { field, mapBounded, parseJson, writeFileWhole } from '../../contract/contract.api.ts';
 import { errorsIn, run } from './race.api.ts';
 import type { Run } from './race.api.ts';
+import { clear, end, removeIn, residentsOf, throwaway } from './throwaway.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)),
   ROOTS = 'packages,bin,test',
@@ -109,10 +109,6 @@ function cold(root: string): string[] {
   if (roots.length > 0) scan(roots);
   return [...found].toSorted();
 }
-const clear = (dir: string): void => {
-  spawnSync('chmod', ['-R', 'u+rwX', dir]);
-  rmSync(dir, { recursive: true, force: true });
-};
 const equal = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const right = (r: Reply, want: readonly string[]): boolean => (r.word === 'clean' ? want.length === 0 : r.word === 'found' && equal(r.files, want));
 
@@ -122,6 +118,8 @@ const RULE = (id: string, more = ''): string =>
   `id: ${id}\nlanguage: typescript\nseverity: error\nmessage: m\n${more}rule:\n  pattern: 'try { $$$A } catch {}'\n`;
 const IGNORES = 'ignores:\n  - "**/*.test.ts"\n';
 interface Box {
+  /** The folder that is ours, and the only one that is ever deleted. The tree, the tool and a second tree are in it. */
+  readonly top: string;
   readonly root: string;
   readonly put: (f: string, text: string | Uint8Array) => void;
   readonly drop: (f: string) => void;
@@ -131,7 +129,7 @@ interface Box {
 }
 
 function box(name = 'tree'): Box {
-  const top = mkdtempSync(join(tmpdir(), 'lint-race-')),
+  const top = throwaway('lint-race-'),
     root = join(top, name),
     tool = join(top, 'tool');
   const put = (f: string, text: string | Uint8Array): void => {
@@ -154,12 +152,13 @@ function box(name = 'tree'): Box {
   const real = `#!/bin/sh\n${once('before')}\n"${grep}" "$@"\nc=$?\n${once('after')}\nexit $c\n`;
   writeFileSync(tool, real, { mode: 0o755 });
   return {
+    top,
     root,
     put,
     tool,
     real,
     drop: (f) => {
-      rmSync(join(root, f), { recursive: true });
+      removeIn(root, f);
     },
     hook: (when, sh) => {
       writeFileSync(join(top, when), `cd "${root}"\n${sh}\n`);
@@ -392,13 +391,14 @@ const CASES: Readonly<Record<string, Check>> = {
         }),
       ]),
       pid = Number(readFileSync(at, 'utf8'));
+    if (pid <= 1) throw new Error('the tool did not say who it is');
     let runs = true;
     try {
       process.kill(pid, 0);
     } catch {
       runs = false;
     }
-    if (runs) process.kill(pid);
+    if (runs) end(pid);
     if (word !== 'cannot' || runs) throw new Error(`it said ${word}, and the tool ${runs ? 'still runs' : 'ended'}`);
   },
   'saves of one size, close together': async (l, b, _is, go) => {
@@ -451,12 +451,12 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
       if (!quiet) say(`WRONG ${failed.at(-1) ?? ''}`);
     }
     l.quit();
-    clear(dirname(b.root));
+    clear(b.top);
   });
   if (!go()) return failed;
   // Two worktrees of one repo: the same path with other bytes, in a folder whose own name a rule could match.
   const b = box('core/tree'),
-    other = join(dirname(dirname(b.root)), 'second');
+    other = join(b.top, 'second');
   git(b.root, 'worktree', 'add', '-q', other);
   const l = live(b.tool, [b.root, other], bin);
   try {
@@ -487,7 +487,7 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
     if (!quiet) say(`WRONG ${failed.at(-1) ?? ''}`);
   }
   l.quit();
-  clear(dirname(dirname(b.root)));
+  clear(b.top);
   return failed;
 }
 
@@ -495,9 +495,9 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
 
 async function door(): Promise<number> {
   const b = box(),
-    other = join(dirname(b.root), 'second'),
-    home = mkdtempSync(join(tmpdir(), 'live-')),
-    runs = join(dirname(b.root), 'runs'),
+    other = join(b.top, 'second'),
+    home = throwaway('live-'),
+    runs = join(b.top, 'runs'),
     env = { LIVE_HOME: home, LIVE_MIN_FREE: '0' };
   const config = '{"compilerOptions":{"strict":true,"noEmit":true,"types":[],"module":"esnext","moduleResolution":"bundler"},"include":["packages"]}';
   b.put('tsconfig.json', config);
@@ -560,8 +560,8 @@ async function door(): Promise<number> {
     });
   check(count() > before, 'a save is judged before anyone asks');
   await same('and then it is there');
-  const pid = (await run('pgrep', ['-f', `${program} serve`], '/')).out.trim().split('\n').filter(Boolean);
-  for (const p of pid) process.kill(Number(p), 'SIGKILL');
+  const pid = await residentsOf(`${program} serve`);
+  for (const p of pid) end(p);
   check(pid.length === 1, 'it is killed');
   await same('the next question starts another');
   for (const [name, roots] of [
@@ -579,7 +579,7 @@ async function door(): Promise<number> {
     check(r.code === 75 && r.out === '', `a tool that says nothing: ${r.err}`);
   }
   await tell('stop');
-  clear(dirname(b.root));
+  clear(b.top);
   clear(home);
   return wrong;
 }
