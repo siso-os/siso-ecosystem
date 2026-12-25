@@ -26,11 +26,13 @@ echo '{{range .}}{{.RuleID}} {{.File}} {{.StartLine}}{{"\n"}}{{end}}' > "$WORK/l
 # PROFILE (temporary)
 sudo apt-get install -y -q "linux-tools-$(uname -r)" linux-tools-azure > /dev/null 2>&1 || true
 sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+built . leaks.main leaks-symbols --symbols
 cd "$REPO"
 for t in "$CONFIG ." "- $WORK/src"; do
   # shellcheck disable=SC2086
-  perf record -q -e cpu-clock -F 1999 -o "$WORK/perf.data" leaks scan "$RULES" $t --time > /dev/null || true
-  perf report -i "$WORK/perf.data" --stdio --no-children -s symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | head -45 | tee -a "$OUT/numbers.txt"
+  perf record -q -e cpu-clock -F 1999 -o "$WORK/perf.data" leaks-symbols scan "$RULES" $t --time > /dev/null || true
+  perf report -i "$WORK/perf.data" --stdio --no-children -s symbol 2>/dev/null | grep -v '^#' | sed '/^$/d' > "$WORK/perf.txt" || true
+  sed -n 1,45p "$WORK/perf.txt"
 done
 # theirs <config> <tree> <out>; ours <binary> <rules> <config or -> <tree> <out>
 theirs() {
