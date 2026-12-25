@@ -9,6 +9,7 @@ on:
       - 'packages/formal/fixtures/pair-core/**'
       - 'packages/formal/prove-core.sh'
       - 'packages/formal/wasm-core.sh'
+      - 'packages/formal/rust-core.sh'
       - '.github/workflows/proved-cores.yml'
   workflow_dispatch:
 permissions:
@@ -32,6 +33,8 @@ jobs:
           - { core: backoff, crate: backoff }
           - { core: approvals, crate: approvals }
           - { core: landing, crate: landing }
+          - { core: money, crate: money, test: packages/contract/money-rattle.test.ts }
+          - { core: policy-rls, crate: policy_rls, test: packages/contract/policy-rls.test.ts }
     env:
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       TZ: UTC
@@ -43,7 +46,13 @@ jobs:
         with:
           node-version: 24.22.3
       - name: It is proved, the kept program is this source's, the TypeScript answers as it does, and every planted mistake is refused
+        env:
+          TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
         run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}
+      - name: As a Rust library, without its promises, it answers as the proved program does
+        env:
+          TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
+        run: KEEP=1 bash packages/formal/rust-core.sh ${{ matrix.core }}
       - name: Two promises that rest on each other alone are refused, by name
         if: matrix.core == 'backoff'
         run: |

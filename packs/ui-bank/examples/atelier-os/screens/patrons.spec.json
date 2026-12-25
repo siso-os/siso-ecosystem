@@ -1,0 +1,20 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "patrons",
+  "title": "Patrons",
+  "organ": "entity-detail-drawer",
+  "entity": "patron",
+  "capability": "patron:list",
+  "columns": ["name", "city", "tier", "lifetime_spend"],
+  "sections": [
+    { "id": "contact", "title": "Contact", "fields": ["name", "email", "city"] },
+    { "id": "relationship", "title": "Relationship", "fields": ["tier", "since", "lifetime_spend"] }
+  ],
+  "relations": [
+    { "id": "commissions", "label": "Commissions", "entity": "commission", "via": "patron", "columns": ["title", "stage", "quote", "due_on"] }
+  ],
+  "actions": [
+    { "id": "email", "label": "Email patron", "kind": "read", "capability": "patron:get" },
+    { "id": "upgrade", "label": "Upgrade tier", "kind": "write", "capability": "patron:update", "idempotent": true, "reversibility": "reversible" }
+  ]
+}

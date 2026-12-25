@@ -1,0 +1,14 @@
+{
+  "$schema": "siso.genome-lock/1",
+  "genome": "e5174c48a814944bf3debdfaa99ca99d98700dda99ee595a625353061015b27d",
+  "files": {
+    "brand.json": "f19e909f89093a05df0276a9e41c5ab09b4e0750432f3495b3d91e4995902bf4",
+    "data.json": "92b74b789d16258f5a345c582bbf44ba26a2d8926520335115b68a32093a9098",
+    "edg.json": "87273100668a1d03303dd0cc63d3e48dd80c2dd4201852b6856ef85160a42de1",
+    "modules.json": "7d5ab4d4fb8973879b89dde6f82822740153add90842320fcffc3ae6242f23d0",
+    "screens/approvals.spec.json": "d45552c3ebb682d00fc46e867f6d49b3a3e25244615208e9a69f21ce07694008",
+    "screens/engagements.spec.json": "fbb986053afcce4b429d8eb14ebba09f0c6b389c438813fbdafd906686e37e94",
+    "screens/ledger.spec.json": "853a0a125d46c57647fb45bdb5933e96bfa8dea3ed34f7417c90c5963c93d590",
+    "screens/pulse.spec.json": "b0450230db4b0e88a9f228ca67277996204efab8f8c24f1a95585c34bfc75425"
+  }
+}

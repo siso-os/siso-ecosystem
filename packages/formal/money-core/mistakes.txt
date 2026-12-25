@@ -1,0 +1,34 @@
+yenHasCents~if currency == 392 {\n        0~if currency == 392 {\n        2
+dollarHasNone~if currency == 392 {~if currency == 392 || currency == 840 {
+euroForgotten~ || currency == 978~
+poundIsADinar~ || currency == 826 {\n        2\n    } else if currency == 414 {~ {\n        2\n    } else if currency == 414 || currency == 826 {
+dinarHasTwo~        3\n~        2\n
+unknownIsTwo~        255\n~        2\n
+sumIsNothing~    sum\n}~    0\n}
+sumForgetsTheFirst~while i > 0 {~while i > 1 {
+tooMuchIsPartOfIt~            return 0;~            return sum;
+sumRunsOver~if parts[i] > 9007199254740991 - sum {~if false {
+roundsUp~(total as u128 * weight as u128 / all as u128) as u64~((total as u128 * weight as u128 + all as u128 - 1) / all as u128) as u64
+roundsHalfUp~(total as u128 * weight as u128 / all as u128) as u64~((total as u128 * weight as u128 + all as u128 / 2) / all as u128) as u64
+sixtyFourBits~(total as u128 * weight as u128 / all as u128) as u64~total.wrapping_mul(weight) / all
+restOfTheWeight~(total as u128 * weight as u128 % all as u128) as u64~weight % all
+noWholes~    out\n}\n\n/// `rest` of~    Vec::new()\n}\n\n/// `rest` of
+oneWeightForgotten~    while i < weights.len() {\n        out.push(whole~    while i + 1 < weights.len() {\n        out.push(whole
+noRests~    out\n}\n\n/// The place~    Vec::new()\n}\n\n/// The place
+oneRestForgotten~    while i < weights.len() {\n        out.push(rest~    while i + 1 < weights.len() {\n        out.push(rest
+pastTheEnd~    best\n}~    of.len()\n}
+alwaysTheFirst~    best\n}~    0\n}
+alwaysTheLast~    best\n}~    of.len() - 1\n}
+laterOfTwo~if of[i] > of[best] {~if of[i] >= of[best] {
+smallestRest~if of[i] > of[best] {~if of[i] < of[best] {
+largestWeightFirst~let next = largest(&lost);~let next = largest(weights);
+allToOne~        lost[next] = 0;\n~
+oneCentIsLost~    while over > 0 {~    while over > 1 {
+theRestIsLost~let mut over: u64 = total - together(&shares);~let mut over: u64 = 0;
+twoCentsEach~        shares[next] += 1;~        shares[next] += 2;
+onlyOneCentMore~        over -= 1;~        over = 0;
+nobodyGetsAnything~        over -= 1;\n    }\n    shares~        over -= 1;\n    }\n    Vec::new()
+everybodyGetsAll~        over -= 1;\n    }\n    shares~        over -= 1;\n    }\n    vec![total; weights.len()]
+everybodyGetsNothing~        over -= 1;\n    }\n    shares~        over -= 1;\n    }\n    vec![0; weights.len()]
+noLimit~if total > 100000000000000 || ~if 
+weighsNothing~together(&weights) == 0~false

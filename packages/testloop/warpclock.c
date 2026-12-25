@@ -39,7 +39,7 @@
 
 typedef struct {
     _Atomic int pid, tid;
-    _Atomic int waiting;
+    _Atomic int waiting; /* 0 = not in a wait, else 1 + empty polls so far */
     _Atomic int64_t wake_vns; /* absolute virtual CLOCK_MONOTONIC deadline */
 } Slot;
 
@@ -111,7 +111,7 @@ static void claim_slot(void) {
     for (int i = 0; i < MAX_SLOTS; ++i) {
         Slot *s = &g_shm->slots[i];
         if (s->pid == me && s->tid == tid) {
-            s->waiting = 0; s->wake_vns = INF_NS; g_slot = i; return;
+            s->waiting = 0; s->wake_vns = INF_NS; g_slot = i; ++g_shm->generation; return;
         }
     }
     for (int i = 0; i < MAX_SLOTS; ++i) {
@@ -120,16 +120,16 @@ static void claim_slot(void) {
         if (old < 0 || (old && (syscall(SYS_tgkill, old, s->tid, 0) == 0 || errno != ESRCH))) continue;
         if (!atomic_compare_exchange_strong(&s->pid, &old, -1)) continue;
         s->waiting = 0; s->wake_vns = INF_NS; s->tid = tid; s->pid = me;
-        g_slot = i; return;
+        g_slot = i; ++g_shm->generation; return;
     }
     ++g_shm->pending_spawns; /* No spare slot: keep real time. */
 }
 
-static void release_slot(void) {
-    if (!g_shm || g_slot < 0 || g_owner_pid != getpid()) return;
+/* Entering or leaving a wait is activity: it voids any quiet period being proven. */
+static void set_wait(int waiting, int64_t wake_vns) {
     ++g_shm->generation;
-    g_shm->slots[g_slot].pid = 0;
-    g_slot = -1;
+    g_shm->slots[g_slot].wake_vns = wake_vns;
+    g_shm->slots[g_slot].waiting = waiting;
 }
 
 /* Reserve before creation. Either side may be first: the child publishes its
@@ -178,14 +178,9 @@ SPAWN(posix_spawn)
 SPAWN(posix_spawnp)
 
 typedef struct { void *(*fn)(void *); void *arg; } Start;
-static void done(void *arg) { (void)arg; release_slot(); }
 static void *start_thread(void *p) {
     Start start = *(Start *)p; free(p); claim_slot(); --g_shm->pending_spawns;
-    void *ret;
-    pthread_cleanup_push(done, NULL);
-    ret = start.fn(start.arg);
-    pthread_cleanup_pop(1);
-    return ret;
+    return start.fn(start.arg);
 }
 int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
     __typeof__(&pthread_create) orig = dlsym(RTLD_NEXT, "pthread_create");
@@ -198,14 +193,21 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(vo
     return rc;
 }
 /* glibc's condition variables use private futex syscalls. Observe kernel
- * wait channels instead of trying to forward arbitrary variadic syscalls. */
-static bool parked(int pid, int tid) {
-    char name[96], buf[80] = {0};
-    snprintf(name, sizeof(name), "/proc/%d/task/%d/wchan", pid, tid);
-    int fd = open(name, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return false;
-    ssize_t n = read(fd, buf, sizeof(buf)-1); close(fd);
-    return n > 0 && strstr(buf, "futex") != NULL;
+ * wait channels instead of trying to forward arbitrary variadic syscalls.
+ * Returns how often the parked thread has been scheduled, or 0 if not parked. */
+static unsigned long long parked_runs(int pid, int tid) {
+    const char *files[] = {"wchan", "schedstat"};
+    char name[96], buf[80];
+    unsigned long long runs = 0;
+    for (int i = 0; i < 2; i++) {
+        snprintf(name, sizeof(name), "/proc/%d/task/%d/%s", pid, tid, files[i]);
+        int fd = open(name, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return 0;
+        ssize_t n = read(fd, buf, sizeof(buf)-1); close(fd);
+        buf[n > 0 ? n : 0] = 0;
+        if (i ? sscanf(buf, "%*u %*u %llu", &runs) != 1 : !strstr(buf, "futex")) return 0;
+    }
+    return runs;
 }
 
 static bool is_node_test_supervisor(void) {
@@ -301,43 +303,55 @@ static void warp_fini(void) {
                 (unsigned long long)atomic_load(&g_shm->warps),
                 (double)atomic_load(&g_shm->total_warped_ns) / 1e6);
     }
-    release_slot();
 }
 
 /*
- * Try to advance the shared virtual clock when ALL live processes in the
- * process tree are idle in a wait call. Reaps dead PIDs (SIGKILLed children)
- * on the fly so a killed child never blocks quiescence.
+ * Advance the shared virtual clock once the whole process tree is provably idle.
+ * One look is not proof: a thread that was just woken still reads as idle until
+ * the scheduler runs it. So the first quiet look only takes a snapshot. A later
+ * look may warp if since then no parked thread ran, no wait or thread began or
+ * ended, and every waiter started and finished an empty poll. Dead threads leave
+ * here, once the kernel has delivered their last output and SIGCHLD.
  */
 static void try_global_warp(void) {
+    static _Thread_local struct { int generation, polls[MAX_SLOTS]; unsigned long long runs; } quiet;
     if (!g_shm) return;
     reconcile();
-    if (g_shm->pending_spawns) return;
     int gen = g_shm->generation;
-    int live = 0;
-    int waiting = 0;
+    if (g_shm->pending_spawns) return;
+    unsigned long long runs = 0;
+    bool polled = true;
     int64_t min_wake = INF_NS;
 
     for (int i = 0; i < MAX_SLOTS; i++) {
-        int pid = atomic_load_explicit(&g_shm->slots[i].pid, memory_order_acquire);
+        Slot *s = &g_shm->slots[i];
+        int pid = s->pid;
         if (pid < 0) return;
         if (!pid) continue;
-        int tid = g_shm->slots[i].tid;
+        int tid = s->tid;
         if (syscall(SYS_tgkill, pid, tid, 0) < 0 && errno == ESRCH) {
-            atomic_compare_exchange_strong(&g_shm->slots[i].pid, &pid, 0);
-            continue;
+            if (atomic_compare_exchange_strong(&s->pid, &pid, 0)) ++g_shm->generation;
+            return;
         }
-        live++;
-        int w = atomic_load_explicit(&g_shm->slots[i].waiting, memory_order_acquire);
-        if (w < 2 && (w || !parked(pid, tid))) {
-            return; /* At least one process is actively running or not yet quiescent */
+        int polls = s->waiting;
+        if (polls) {
+            /* +1 may have begun before the snapshot; +2 began after it. */
+            if (polls < quiet.polls[i] + 2) polled = false;
+            if (s->wake_vns < min_wake) min_wake = s->wake_vns;
+        } else {
+            unsigned long long n = parked_runs(pid, tid);
+            if (!n) return; /* running, or blocked on real work */
+            runs += n;
         }
-        waiting++;
-        int64_t wv = atomic_load_explicit(&g_shm->slots[i].wake_vns, memory_order_acquire);
-        if (wv < min_wake) min_wake = wv;
     }
 
-    if (live == 0 || waiting != live || min_wake == INF_NS) return;
+    if (gen != quiet.generation || runs != quiet.runs) {
+        quiet.generation = gen;
+        quiet.runs = runs;
+        for (int i = 0; i < MAX_SLOTS; i++) quiet.polls[i] = g_shm->slots[i].waiting;
+        return;
+    }
+    if (!polled || min_wake == INF_NS) return;
 
     int64_t cur_off = atomic_load_explicit(&g_shm->voffset_ns, memory_order_acquire);
     int64_t now_v = real_mono_ns() + cur_off;
@@ -407,11 +421,9 @@ static int warp_epoll_common(int epfd, struct epoll_event *events, int maxevents
     if (n != 0) return n;
 
     int64_t wake_vns = (timeout < 0) ? INF_NS : (vmono_ns() + (int64_t)timeout * 1000000LL);
-    atomic_store_explicit(&g_shm->slots[g_slot].wake_vns, wake_vns, memory_order_release);
-    atomic_store_explicit(&g_shm->slots[g_slot].waiting, 1, memory_order_release);
+    set_wait(1, wake_vns);
 
     int ret = 0;
-    int idle_ticks = 0;
     for (;;) {
         int slice = g_grace_ms;
         if (timeout > 0) {
@@ -424,18 +436,12 @@ static int warp_epoll_common(int epfd, struct epoll_event *events, int maxevents
                       : real_epoll_wait(epfd, events, maxevents, slice);
         if (n != 0) { ret = n; break; }
         if (timeout > 0 && vmono_ns() >= wake_vns) { ret = 0; break; }
-        idle_ticks++;
-        if (idle_ticks == 3) {
-            atomic_store_explicit(&g_shm->slots[g_slot].waiting, 2, memory_order_release);
-        }
-        if (idle_ticks >= 3) {
-            try_global_warp();
-            if (timeout > 0 && vmono_ns() >= wake_vns) { ret = 0; break; }
-        }
+        ++g_shm->slots[g_slot].waiting;
+        try_global_warp();
+        if (timeout > 0 && vmono_ns() >= wake_vns) { ret = 0; break; }
     }
 
-    atomic_store_explicit(&g_shm->slots[g_slot].waiting, 0, memory_order_release);
-    atomic_store_explicit(&g_shm->slots[g_slot].wake_vns, INF_NS, memory_order_release);
+    set_wait(0, INF_NS);
     return ret;
 }
 
@@ -474,29 +480,20 @@ static int warp_sleep_ns(int64_t sleep_ns, int abs_flag, clockid_t clk, struct t
         wake_vns = vmono_ns() + sleep_ns;
     }
 
-    atomic_store_explicit(&g_shm->slots[g_slot].wake_vns, wake_vns, memory_order_release);
-    atomic_store_explicit(&g_shm->slots[g_slot].waiting, 1, memory_order_release);
+    set_wait(1, wake_vns);
 
     struct timespec slice = {0, (long)(g_grace_ms > 0 ? g_grace_ms : 1) * 1000000L};
-    int ticks = 0;
     while (vmono_ns() < wake_vns) {
         int r = real_nanosleep(&slice, rem);
         if (r == -1 && errno == EINTR) {
-            atomic_store_explicit(&g_shm->slots[g_slot].waiting, 0, memory_order_release);
-            atomic_store_explicit(&g_shm->slots[g_slot].wake_vns, INF_NS, memory_order_release);
+            set_wait(0, INF_NS);
             return -1;
         }
-        ticks++;
-        if (ticks == 3) {
-            atomic_store_explicit(&g_shm->slots[g_slot].waiting, 2, memory_order_release);
-        }
-        if (ticks >= 3) {
-            try_global_warp();
-        }
+        ++g_shm->slots[g_slot].waiting;
+        try_global_warp();
     }
 
-    atomic_store_explicit(&g_shm->slots[g_slot].waiting, 0, memory_order_release);
-    atomic_store_explicit(&g_shm->slots[g_slot].wake_vns, INF_NS, memory_order_release);
+    set_wait(0, INF_NS);
     return 0;
 }
 
@@ -533,11 +530,9 @@ int poll(struct pollfd *fds, nfds_t nfds, int timeout) {
     if (n != 0) return n;
 
     int64_t wake_vns = (timeout < 0) ? INF_NS : (vmono_ns() + (int64_t)timeout * 1000000LL);
-    atomic_store_explicit(&g_shm->slots[g_slot].wake_vns, wake_vns, memory_order_release);
-    atomic_store_explicit(&g_shm->slots[g_slot].waiting, 1, memory_order_release);
+    set_wait(1, wake_vns);
 
     int ret = 0;
-    int ticks = 0;
     for (;;) {
         int slice = g_grace_ms > 0 ? g_grace_ms : 1;
         if (timeout > 0) {
@@ -549,17 +544,11 @@ int poll(struct pollfd *fds, nfds_t nfds, int timeout) {
         n = real_poll(fds, nfds, slice);
         if (n != 0) { ret = n; break; }
         if (timeout > 0 && vmono_ns() >= wake_vns) { ret = 0; break; }
-        ticks++;
-        if (ticks == 3) {
-            atomic_store_explicit(&g_shm->slots[g_slot].waiting, 2, memory_order_release);
-        }
-        if (ticks >= 3) {
-            try_global_warp();
-            if (timeout > 0 && vmono_ns() >= wake_vns) { ret = 0; break; }
-        }
+        ++g_shm->slots[g_slot].waiting;
+        try_global_warp();
+        if (timeout > 0 && vmono_ns() >= wake_vns) { ret = 0; break; }
     }
 
-    atomic_store_explicit(&g_shm->slots[g_slot].waiting, 0, memory_order_release);
-    atomic_store_explicit(&g_shm->slots[g_slot].wake_vns, INF_NS, memory_order_release);
+    set_wait(0, INF_NS);
     return ret;
 }

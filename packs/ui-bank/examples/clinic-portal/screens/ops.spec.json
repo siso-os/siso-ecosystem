@@ -1,0 +1,15 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "ops",
+  "title": "Front desk telemetry",
+  "organ": "kpi-telemetry-strip",
+  "entity": "day_stat",
+  "capability": "day_stat:list",
+  "bind": { "date": "day" },
+  "metrics": [
+    { "field": "visits", "label": "Visits", "floor": 40, "better": "higher", "alertBp": 3000 },
+    { "field": "no_show_rate_bp", "label": "No-show rate", "floor": 800, "better": "lower", "alertBp": 4000 },
+    { "field": "wait_minutes", "label": "Median wait", "floor": 15, "better": "lower" },
+    { "field": "collected", "label": "Collected", "floor": 400000, "better": "higher", "alertBp": 3000 }
+  ]
+}

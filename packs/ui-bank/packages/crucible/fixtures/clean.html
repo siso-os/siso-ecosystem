@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invoices</title>
+  <style>
+    :root { --siso-fg: #111827; --siso-bg: #ffffff; --siso-accent: #1d4ed8; --siso-accent-fg: #ffffff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--siso-fg); background: var(--siso-bg); }
+    main { max-width: 960px; margin: 0 auto; padding: 16px; }
+    form { display: flex; flex-wrap: wrap; gap: 8px; }
+    label { display: flex; flex-direction: column; flex: 1 1 200px; }
+    input { font: inherit; padding: 8px; border: 1px solid #4b5563; border-radius: 6px; min-width: 0; }
+    button { font: inherit; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--siso-accent); color: var(--siso-accent-fg); }
+    ul { padding-left: 20px; }
+    li a { display: inline-block; min-height: 36px; line-height: 36px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Invoices</h1>
+    <form onsubmit="event.preventDefault()">
+      <label>Search invoices <input name="q" type="search"></label>
+      <button type="submit">Search</button>
+    </form>
+    <ul>
+      <li><a href="#inv-1">Invoice 1 — paid</a></li>
+      <li><a href="#inv-2">Invoice 2 — sent</a></li>
+    </ul>
+  </main>
+</body>
+</html>

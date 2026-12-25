@@ -251,6 +251,7 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
   assert.deepEqual(realPlan.workflows, [
     'blood-next-bench.yml',
     'blood-tools.yml',
+    'ci-queue-spawn-bench.yml',
     'ci-tools-image.yml',
     'landed-mutants.yml',
     'live-types.yml',
