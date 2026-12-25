@@ -47,7 +47,7 @@ test('comments and blank lines are free; a job added, dropped or never pinned is
   assert.deepEqual(says(base.replace('\n  fast:\n', '\n  # why\n\n  fast:\n      # and how\n')), []);
   const added = says(`${base}  extra:\n    runs-on: x\n`);
   assert.deepEqual(added, ['what stands around the jobs is not what was last checked.', 'job extra is not what was last checked.']);
-  assert.ok(says(base.replace(/\n  formal:\n[\s\S]*?(?=\n  tag:\n)/, '')).includes('job formal is gone.'));
+  assert.ok(says(base.replace(/\n  cores:\n[\s\S]*?(?=\n  tag:\n)/, '')).includes('job cores is gone.'));
   assert.ok(says(base, null).length > 10, 'no pins at all is every job unread');
   assert.match(checkWorkflowPins(WF, base, {})[1]?.fix ?? '', /set "[\w-]+": "[0-9a-f]{16}" in packages\/teeth\/workflow-pins\.json/);
 });

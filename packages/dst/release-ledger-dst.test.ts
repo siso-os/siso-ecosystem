@@ -69,7 +69,7 @@ test('P18: the real release gate step() under duplicated, dropped and reordered 
   assert.ok(simulateGate(1).accepted > 100, 'the gate really moves: events are accepted, not all refused')
 })
 
-test('P18: the gate DST finds 16 of the 20 planted gate faults (the other 4 are counterfactual: the Quint replay owns them)', () => {
+test('P18: the gate DST finds 16 of the 20 planted gate faults (the other 4 are counterfactual: the proved machine owns them)', () => {
   const counterfactual = new Set(['repromoteBad', 'killBlocksRollback', 'killAnyBackend', 'killAllowsConfirm'])
   for (const f of FAULTS.filter((x) => !counterfactual.has(x))) {
     const r = exploreGate(1, 200, createGate({ faults: [f] }))

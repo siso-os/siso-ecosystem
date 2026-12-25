@@ -863,9 +863,9 @@
     {
       "id": "M-W11",
       "invariant": "teeth.locks",
-      "file": "packages/formal/live-promotion.qnt",
-      "search": "  temporal releaseEnds = (strongFair(",
-      "replace": "  temporal releaseEnds = always(true) or (strongFair(",
+      "file": "packages/formal/release-core/src/main.rt",
+      "search": "ensures never_during_show { result.moved_in_show ≡ false }",
+      "replace": "ensures never_during_show { 0 ≡ 0 }",
       "test": "node --test test/locks.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -873,9 +873,9 @@
     {
       "id": "M-W12",
       "invariant": "teeth.locks",
-      "file": "packages/formal/live-promotion.qnt",
-      "search": " and (not(st.watching) or (st.showOn and st.hbAge < HB_LIMIT) or guard(\"rollback\", st))\n",
-      "replace": "\n",
+      "file": "packages/formal/release-core/src/main.rt",
+      "search": "    ensures flag_parity { result.parity_swap ≡ false }\n",
+      "replace": "",
       "test": "node --test test/locks.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -884,8 +884,8 @@
       "id": "M-W13",
       "invariant": "teeth.locks",
       "file": ".github/workflows/verify.yml",
-      "search": " --inductive=indInv,indInit packages/formal/live-promotion.qnt",
-      "replace": " --max-steps=1 packages/formal/live-promotion.qnt",
+      "search": "      - run: bash packages/formal/prove-core.sh \"$CORE\" \"$CRATE\"\n",
+      "replace": "      - run: true\n",
       "test": "node --test test/locks.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -1711,54 +1711,14 @@
       "author": "v2.11.21 planter: a real TRUNCATE still fails the guard"
     },
     {
-      "id": "M-V2122-QUINT-IND-ONE-RUN",
-      "invariant": "dst.ledger-induction",
-      "file": "packages/formal/quint-verify-gate.ts",
-      "search": "  for (const [i, args] of runs.entries()) {",
-      "replace": "  for (const [i, args] of runs.slice(0, 1).entries()) {",
-      "test": "node --test packages/formal/quint-verify-gate.test.ts",
-      "tier": "unit",
-      "author": "v2.11.22 planter: an induction runs its step too, not only the initial state"
-    },
-    {
-      "id": "M-V2122-QUINT-IND-NO-INV",
-      "invariant": "dst.ledger-induction",
-      "file": "packages/formal/quint-verify-gate.ts",
-      "search": "`--invariant=${ind},${o.invariant}`",
-      "replace": "`--invariant=${ind}`",
-      "test": "node --test packages/formal/quint-verify-gate.test.ts",
-      "tier": "unit",
-      "author": "v2.11.22 planter: the step run checks the invariant itself, not only indInv"
-    },
-    {
-      "id": "M-V2122-QUINT-IND-SIM",
-      "invariant": "dst.ledger-induction",
-      "file": "packages/formal/quint-verify-gate.ts",
-      "search": "if (!prover.ok && (o.requireProof || o.temporal !== undefined || ind !== undefined)) {",
-      "replace": "if (!prover.ok && (o.requireProof || o.temporal !== undefined)) {",
-      "test": "node --test packages/formal/quint-verify-gate.test.ts",
-      "tier": "unit",
-      "author": "v2.11.22 planter: an induction without a prover is MISSING_TOOL, never a simulation"
-    },
-    {
-      "id": "M-V2122-LOCK-INDUCTION",
-      "invariant": "teeth.locks",
-      "file": "packages/teeth/workflow-and-lint-lock.ts",
-      "search": "if (ind !== undefined && ind !== pinnedInd) {",
-      "replace": "if (ind !== undefined && pinnedInd === undefined) {",
-      "test": "node --test test/locks.test.ts",
-      "tier": "unit",
-      "author": "v2.11.22 planter: only the pinned induction stands in for the ledger depth"
-    },
-    {
-      "id": "M-V2122-LOCK-INDINIT-PIN",
+      "id": "M-LOCK-PROMISES",
       "invariant": "teeth.locks",
       "file": "packages/teeth/enforcement-locks.ts",
-      "search": "    indInit: '6512aadc558930c74c4c50fd00d2d200ed0cb157da50e4ebf0e1e8c7d070bae6',\n",
-      "replace": "",
+      "search": "promises(repo, c) !== PROMISE_PINS[c])",
+      "replace": "PROMISE_PINS[c] === undefined)",
       "test": "node --test test/locks.test.ts",
       "tier": "unit",
-      "author": "v2.11.22 planter: indInit is pinned, so a narrower generator is red"
+      "author": "planter: a core whose promises changed is red, not only one without a pin"
     },
     {
       "id": "M-V2123-FORGE-ASSERT-KILL",
@@ -2281,26 +2241,6 @@
       "test": "node --test test-support/support.test.ts",
       "tier": "unit",
       "author": "v2.11.23 planter: the scan never moves on"
-    },
-    {
-      "id": "M-V2124-LOCK-PROMO-INDUCTION",
-      "invariant": "teeth.locks",
-      "file": "packages/teeth/enforcement-locks.ts",
-      "search": "{ [SPEC]: 'indInv,indInit', [LEDGER_SPEC]: 'indInv,indInit' }",
-      "replace": "{ [LEDGER_SPEC]: 'indInv,indInit' }",
-      "test": "node --test test/locks.test.ts",
-      "tier": "unit",
-      "author": "v2.11.24 planter: the release machine proved by an induction nobody pinned"
-    },
-    {
-      "id": "M-V2124-LOCK-PROMO-INDINIT-PIN",
-      "invariant": "teeth.locks",
-      "file": "packages/teeth/enforcement-locks.ts",
-      "search": "    indInit: 'ba627258f2f27f8356af47c8e0e2b6e22dd3a3d60fc267ef4d3424b9e59d60a6',\n",
-      "replace": "",
-      "test": "node --test test/locks.test.ts",
-      "tier": "unit",
-      "author": "v2.11.24 planter: the release machine's indInit is pinned, so a narrower generator is red"
     },
     {
       "id": "M-V2126-KIT-QUEUE",
