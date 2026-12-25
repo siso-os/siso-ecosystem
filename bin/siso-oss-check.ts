@@ -72,13 +72,26 @@ export const fold = (s: string): string => (
     : s.toLowerCase()
 )
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const REGEX_SYNTAX = /[\\[\]()?*+|^${}]/
+const foldRegex = (src: string): string => (NON_ASCII.test(src) ? src.replace(/\P{ASCII}/gu, (c) => fold(c)) : src)
 export interface DenyTerm { readonly label: string; readonly re: RegExp }
-/** Whole-word, case-, accent- and separator-insensitive terms (Øster Đam = oster-dam = OsterDam); findings say term#N, never the term. */
+function compileDenyTerm(raw: string, label: string): DenyTerm {
+  const slash = /^\/(.+)\/$/.exec(raw)
+  if (slash !== null || REGEX_SYNTAX.test(raw)) {
+    const src = foldRegex(slash !== null ? (slash[1] ?? '') : raw)
+    let re: RegExp
+    try { re = new RegExp(src, 'iu') } catch { throw new Error(`invalid regex deny ${label}`) }
+    if (re.test('')) throw new Error(`empty-matching regex deny ${label}`)
+    return { label, re }
+  }
+  return {
+    label,
+    re: new RegExp(`(?<![\\p{L}\\p{N}])${fold(raw).split(/[\s_.-]+/).map(escapeRe).join('[\\s_.-]*')}(?![\\p{L}\\p{N}])`, 'u'),
+  }
+}
+/** Plain terms are whole-word, case-, accent- and separator-folded; `/pattern/` or regex lines compile as `'iu'` RegExp (fail-closed on bad/empty regex). */
 export const denyTerms = (terms: readonly string[]): DenyTerm[] =>
-  terms.map((t) => t.trim()).filter((t) => t !== '' && !t.startsWith('#')).map((t, i) => ({
-    label: `term#${i + 1}`,
-    re: new RegExp(`(?<![\\p{L}\\p{N}])${fold(t).split(/[\s_.-]+/).map(escapeRe).join('[\\s_.-]*')}(?![\\p{L}\\p{N}])`, 'u'),
-  }))
+  terms.map((t) => t.trim()).filter((t) => t !== '' && !t.startsWith('#')).map((t, i) => compileDenyTerm(t, `term#${i + 1}`))
 
 // Look-alike letters (Cyrillic and Greek) folded to the Latin letter they imitate; NFKC already folds full-width and
 // mathematical letters.
@@ -159,7 +172,10 @@ export function normalizedForms(line: string): string[] {
 const unions = new WeakMap<readonly DenyTerm[], RegExp>()
 function termsIn(forms: readonly string[], deny: readonly DenyTerm[]): DenyTerm[] {
   let any = unions.get(deny)
-  if (any === undefined) unions.set(deny, any = new RegExp(deny.map((d) => d.re.source.replace(/^\(\?<!\[[^\]]*\]\)|\(\?!\[[^\]]*\]\)$/g, '')).join('|'), 'u'))
+  if (any === undefined) {
+    const branches = deny.map((d) => `(?:${d.re.source.replace(/^\(\?<!\[[^\]]*\]\)|\(\?!\[[^\]]*\]\)$/g, '')})`)
+    unions.set(deny, any = new RegExp(branches.join('|'), 'iu'))
+  }
   const maybe = forms.filter((f) => any.test(f))
   return maybe.length === 0 ? [] : deny.filter((d) => maybe.some((f) => d.re.test(f)))
 }
@@ -507,7 +523,7 @@ export function check(target: string, opts: Options = {}): Report {
   const masked = deny.length === 0 ? findings : findings.map((f) => {
     let w = fold(f.where)
     if (!deny.some((d) => d.re.test(w))) return f
-    for (const d of deny) w = w.replace(new RegExp(d.re.source, 'gu'), d.label)
+    for (const d of deny) w = w.replace(new RegExp(d.re.source, 'giu'), d.label)
     return { rule: f.rule, where: w, line: f.line, hint: f.hint }
   })
   // --accept excuses history findings (never the tree's) by exact line; a stale entry fails
@@ -576,7 +592,8 @@ export function main(argv: readonly string[], io: CliIo = realIo): number {
   for (const file of denyFiles) {
     try { deny.push(...readFileSync(file, 'utf8').split('\n')) } catch { io.err(`cannot read the deny file ${file}`); return 2 }
   }
-  const terms = denyTerms(deny).length
+  let terms: number
+  try { terms = denyTerms(deny).length } catch (e) { io.err(`cannot compile deny file: ${(e as Error).message}`); return 2 }
   if (requireDeny && terms === 0) { io.err('siso-oss-check: --require-deny and no deny term loaded (give --deny-file or $SISO_OSS_DENY_FILE): the private-term rule would be off'); return 1 }
   const exclude = denyFiles.map((f) => relative(realpathSync(target), resolve(f))).filter((r) => r !== '' && !r.startsWith('..') && !r.startsWith('/')).map((r) => r.split('\\').join('/'))
   let report: Report

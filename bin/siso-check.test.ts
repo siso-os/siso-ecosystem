@@ -191,7 +191,7 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
   for (const n of ['shape', 'skills', 'compute-catalogue', 'radar', 'repo-map', 'knip']) assert.ok(pr.has(n), `${n} waits for certification`);
   const yml = readFileSync(join(KIT_ROOT, '.github/workflows/verify.yml'), 'utf8');
   const job = yml.slice(yml.indexOf('\n  fast:'), yml.indexOf('\n  proofs:'));
-  assert.match(job, /node bin\/siso-check\.ts --pr &/);
+  assert.match(job, /node bin\/siso-check\.ts --pr(?:\s+&|\s*')/);
   const own: Record<string, string> = { typecheck: 'npm run typecheck', oxlint: 'npm run lint', 'ast-grep-scan': 'npm run sg', gates: 'npm run gates',
     'oss-check (practice list)': 'bin/siso-oss-check.ts', locks: 'npm run locks' };
   const left = certSteps(KIT_ROOT).map((s) => s.name).filter((n) => !pr.has(n) && !job.includes(own[n] ?? '\0'));

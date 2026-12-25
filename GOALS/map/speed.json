@@ -441,9 +441,14 @@
      "from": "STACK-DECISIONS.json#D10"
     },
     {
+     "says": "The proved landing-line core holds every merge to a green check on the latest main files without letting a red change block the next, and runs on every landing; branch count across teams is not capped.",
+     "sure": "held",
+     "from": "packages/formal/landing-proof.test.ts"
+    },
+    {
      "says": "Tie a passed test to the content of the files and not to the commit. Then bringing a branch up to date does not test everything again.",
-     "sure": "shown",
-     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-002"
+     "sure": "held",
+     "from": "packages/testloop/tree-key.ts"
     }
    ],
    "gap": "With many agents at work, every merge puts the others out of date. We have far more than three branches alive.",

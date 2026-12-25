@@ -165,6 +165,11 @@
      "says": "Never say it with colour alone.",
      "sure": "said",
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0022"
+    },
+    {
+     "says": "The UI Bank gate refuses missing image alt text, unlabelled icon-only buttons, positive tabindex, hover-only reveals without a focus companion and faint decline controls, while its DNA and Crucible checks enforce WCAG contrast, APCA, ARIA names and keyboard Tab reach; full screen-reader tasks and colour-only meaning are not checked.",
+     "sure": "held",
+     "from": "packs/ui-bank/packages/gate/ui-bank-gate.core.ts"
     }
    ],
    "gap": "A machine finds the simple faults. Whether a blind person can really finish the task, only trying it shows.",
@@ -285,6 +290,16 @@
      "says": "Never flash.",
      "sure": "said",
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0044"
+    },
+    {
+     "says": "The UI Bank gate refuses transitions over 650 ms, instant 0 ms or stepped interactive easing, raw linear/ease tokens and geometry animations while sparing `prefers-reduced-motion` blocks, and the motion-judge adapter catches flashes, jumps and freezes in recorded video; whether motion helps a person follow a change is not measured.",
+     "sure": "held",
+     "from": "packs/ui-bank/packages/gate/craft.core.ts"
+    },
+    {
+     "says": "The motion-judge adapter fails closed on flashes, jumps, freezes and shifted layout frames in recorded UI video.",
+     "sure": "held",
+     "from": "packages/ui-verify/motion-judge-adapter.ts"
     }
    ],
    "gap": "We have rules of taste here and no measurement of our own.",
