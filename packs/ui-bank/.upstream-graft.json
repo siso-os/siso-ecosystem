@@ -1,0 +1,18 @@
+{
+  "schema": "upstream.graft-lock/1",
+  "updatedAt": "2026-12-24",
+  "modules": {
+    "edg-spec": {
+      "targetDir": "packages/edg",
+      "files": {
+        "packages/edg/spec.ts": "16beaa4b74347b2213c99c9c8829ecbc4ff5d1263ff1c19c20ba506f1eb5612f",
+        "packages/edg/spec.test.ts": "685d6d90ae8c047eda6057b652fd0edd1ef227d1c581e4a01f252a59ab854a77"
+      },
+      "ciHook": "TZ=UTC node --test packages/edg/spec.test.ts",
+      "from": {
+        "version": "3.22.2",
+        "ref": "496cacdb3ae73db92f82dbd22d7ff092514ad18d"
+      }
+    }
+  }
+}

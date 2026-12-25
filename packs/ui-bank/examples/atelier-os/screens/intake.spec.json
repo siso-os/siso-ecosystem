@@ -1,0 +1,16 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "intake",
+  "title": "Commission a piece",
+  "organ": "form-wizard",
+  "entity": "intake",
+  "capability": "intake:create",
+  "sections": [
+    { "id": "you", "title": "About you", "fields": ["patron_name", "email"] },
+    { "id": "piece", "title": "The piece", "fields": ["piece", "metal", "stones", "notes"] },
+    { "id": "terms", "title": "Budget and timing", "fields": ["budget", "due_on", "rush"] }
+  ],
+  "actions": [
+    { "id": "submit", "label": "Send request", "kind": "write", "capability": "intake:create", "idempotent": true, "reversibility": "reversible" }
+  ]
+}

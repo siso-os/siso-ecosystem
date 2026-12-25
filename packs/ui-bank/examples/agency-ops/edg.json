@@ -1,0 +1,69 @@
+{
+  "edg": 2, "name": "agency-ops", "schema": "acme", "tenant": "acme_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 50,
+  "tiers": { "owner": "privileged", "staff": "" },
+  "entities": {
+    "engagement": {
+      "path": "/engagements", "table": "engagements", "primaryKey": "id",
+      "fields": {
+        "id":           "uuid public generated",
+        "name":         "text internal required max=80",
+        "client":       "text internal required max=120",
+        "lead":         "text internal nullable max=80",
+        "stage":        "enum internal required values=pitch|active|paused|closed",
+        "retainer":     "bigint minor_money nullable min=0",
+        "hours_budget": "int internal nullable min=0 max=2000",
+        "starts_on":    "timestamptz internal nullable",
+        "billable":     "bool internal default=false",
+        "currency":     "text internal default=USD min=3 max=3"
+      },
+      "scopes": { "studio": "" },
+      "rules": ["allow owner * * @studio", "allow staff list,get * @studio"]
+    },
+    "ledger_line": {
+      "path": "/ledger-lines", "table": "ledger_lines", "primaryKey": "id",
+      "fields": {
+        "id":       "uuid public generated",
+        "txn":      "text internal required max=40",
+        "date":     "timestamptz internal required",
+        "memo":     "text internal nullable max=160",
+        "account":  "enum internal nullable values=operating|receivables|payouts|fees",
+        "amount":   "bigint minor_money required",
+        "status":   "enum internal required values=pending|cleared|reversed",
+        "receipt":  "text internal nullable max=120",
+        "currency": "text internal default=USD min=3 max=3"
+      },
+      "scopes": { "studio": "" },
+      "rules": ["allow owner * * @studio", "allow staff list,get * @studio"]
+    },
+    "approval": {
+      "path": "/approvals", "table": "approvals", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "subject":       "text internal required max=160",
+        "reversibility": "enum internal required values=reversible|money|one_way_door",
+        "amount":        "bigint minor_money nullable",
+        "requested_by":  "text internal nullable max=80",
+        "before":        "text internal nullable max=400",
+        "after":         "text internal nullable max=400",
+        "currency":      "text internal default=USD min=3 max=3"
+      },
+      "scopes": { "studio": "" },
+      "rules": ["allow owner * * @studio", "allow staff list,get * @studio"]
+    },
+    "week_stat": {
+      "path": "/week-stats", "table": "week_stats", "primaryKey": "id",
+      "fields": {
+        "id":               "uuid public generated",
+        "week":             "timestamptz internal required",
+        "revenue":          "bigint minor_money nullable",
+        "utilisation_bp":   "int internal nullable",
+        "active_projects":  "int internal nullable",
+        "response_minutes": "int internal nullable",
+        "currency":         "text internal default=USD min=3 max=3"
+      },
+      "scopes": { "studio": "" },
+      "rules": ["allow owner * * @studio", "allow staff list,get * @studio"]
+    }
+  }
+}

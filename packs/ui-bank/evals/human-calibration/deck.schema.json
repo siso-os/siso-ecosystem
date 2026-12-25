@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "pairs"],
+  "properties": {
+    "source": { "enum": ["human", "fixture"] },
+    "pairs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "human", "gate", "crucible"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+$" },
+          "human": { "$ref": "#/$defs/choice" },
+          "gate": { "$ref": "#/$defs/choice" },
+          "crucible": { "$ref": "#/$defs/choice" }
+        }
+      }
+    }
+  },
+  "$defs": { "choice": { "enum": ["A", "B"] } }
+}

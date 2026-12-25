@@ -1,0 +1,54 @@
+{
+  "edg": 2, "name": "clinic-portal", "schema": "clinic", "tenant": "clinic_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 50,
+  "tiers": { "owner": "privileged", "staff": "" },
+  "entities": {
+    "intake": {
+      "path": "/intakes", "table": "intakes", "primaryKey": "id",
+      "fields": {
+        "id":             "uuid public generated",
+        "full_name":      "text pii required max=120",
+        "date_of_birth":  "timestamptz pii required",
+        "email":          "text pii required max=160",
+        "visit_type":     "enum internal required values=consult|follow_up|procedure|telehealth",
+        "preferred_date": "timestamptz internal required",
+        "insured":        "bool internal required",
+        "copay":          "bigint minor_money nullable min=0 max=50000",
+        "symptoms":       "text pii nullable max=800",
+        "consent":        "bool internal required",
+        "currency":       "text internal default=USD min=3 max=3"
+      },
+      "scopes": { "clinic": "" },
+      "rules": ["allow owner * * @clinic", "allow staff create * @clinic"]
+    },
+    "change": {
+      "path": "/changes", "table": "changes", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "title":         "text internal required max=160",
+        "reversibility": "enum internal required values=reversible|money|one_way_door",
+        "amount":        "bigint minor_money nullable",
+        "requested_by":  "text internal nullable max=80",
+        "before":        "text internal nullable max=400",
+        "after":         "text internal nullable max=400",
+        "currency":      "text internal default=USD min=3 max=3"
+      },
+      "scopes": { "clinic": "" },
+      "rules": ["allow owner * * @clinic", "allow staff list,get * @clinic"]
+    },
+    "day_stat": {
+      "path": "/day-stats", "table": "day_stats", "primaryKey": "id",
+      "fields": {
+        "id":              "uuid public generated",
+        "day":             "timestamptz internal required",
+        "visits":          "int internal nullable",
+        "no_show_rate_bp": "int internal nullable",
+        "wait_minutes":    "int internal nullable",
+        "collected":       "bigint minor_money nullable",
+        "currency":        "text internal default=USD min=3 max=3"
+      },
+      "scopes": { "clinic": "" },
+      "rules": ["allow owner * * @clinic", "allow staff list,get * @clinic"]
+    }
+  }
+}
