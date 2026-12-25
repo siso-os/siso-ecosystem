@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { git, makeTmp, put, ROOT, runTs, type Ran } from '../../test-support/harness.ts';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { inputsOf } from './cache.ts';
 import { foldersOf, foldersRead, reachedBy, reaches, unsaid } from './tree-tests.ts';
 
 const FILES = ['top.md', 'a/1.ts', 'a/b/2.ts', 'a/b/c/3.ts', 'ab/4.ts', ...[1, 2, 3, 4, 5].map((n) => `many/f${String(n)}.ts`)];
@@ -54,16 +55,54 @@ test('planted: a new test that walks a folder is named until the map has it; the
   assert.equal(first.status, 1, first.stdout + first.stderr);
   const line = /^"packages\/walk\/w\.test\.ts": \["packages\/lib\/\*\*"\]$/m.exec(first.stdout)?.[0];
   assert.ok(line, first.stdout);
+  assert.match(first.stdout, /^siso-tree-tests: 1 files changed since HEAD: 1 changed tests, 0 reached through a folder$/m);
+  assert.match(first.stdout, /^FAIL packages\/walk\/w\.test\.ts reads folders [^]*\nsiso-tree-tests: FAIL\n$/m);
+  assert.ok(inputsOf(join(repo, '.out/test-cache'), 'packages/walk/w.test.ts')?.some((i) => i.kind === 'D' && i.path === 'packages/lib'));
   put(repo, { 'packages/testloop/tree-tests.json': `{\n${line}\n}\n` });
   const said = check();
   assert.equal(said.status, 0, said.stdout + said.stderr);
+  put(repo, { 'packages/lib/a.ts': 'export const a = 2;\n' });
+  assert.equal(check('--list').stdout.split('w.test.ts').length, 2, 'changed and reached: named once');
+  commit();
+  put(repo, { 'packages/lib/a.ts': 'export const a = 3;\n' });
+  const reached = check();
+  assert.deepEqual([reached.status, /: 0 changed tests, 1 reached [^]*\nsiso-tree-tests: PASS\n$/.test(reached.stdout)], [0, true],
+    reached.stdout + reached.stderr);
   commit();
   put(repo, { 'packages/other/b.ts': 'export const b = 2;\n' });
   assert.doesNotMatch(check('--list').stdout, /w\.test\.ts/);
   put(repo, { 'packages/lib/bad.ts': 'export const c = 1;\n' });
   const red = check();
   assert.deepEqual([red.status, /FAIL packages\/walk\/w\.test\.ts/.test(red.stdout)], [1, true], red.stdout + red.stderr);
-  assert.equal(runTs('packages/testloop/bin/siso-tree-tests.ts', [], { cwd: repo }).status, 2);
+  const bare = runTs('packages/testloop/bin/siso-tree-tests.ts', [], { cwd: repo });
+  assert.deepEqual([bare.status, bare.stderr.startsWith('siso-tree-tests: usage: ')], [2, true]);
+});
+
+test('--write: the map from a run, also what a program read that the test started; of some tests only, the other lines stay', (t) => {
+  const repo = makeTmp(t, 'tree-tests-write'), MAP = 'packages/testloop/tree-tests.json';
+  const write = (...only: string[]): Ran => runTs('packages/testloop/bin/siso-tree-tests.ts', ['--write', ...only], { cwd: repo });
+  const starts = (dir: string): string => `import { execFileSync } from 'node:child_process'; import { test } from 'node:test';
+test('lists', () => { execFileSync('ls', ['${dir}']); });\n`;
+  put(repo, { '.gitignore': '.out\n', 'package.json': { name: 'fx', type: 'module' }, 'packages/lib/a.ts': 'export const a = 1;\n',
+    'packages/other/b.ts': 'export const b = 1;\n', 'packages/walk/w.test.ts': WALKS, 'packages/walk/x.test.ts': starts('packages/other'),
+    'packages/walk/none.test.ts': "import { test } from 'node:test'; test('reads nothing', () => {});\n" });
+  git(repo, 'init', '-q');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'x');
+  const all = write();
+  if (process.platform !== 'linux') {
+    assert.deepEqual([all.status, all.stderr.startsWith('siso-tree-tests: --write needs Linux')], [2, true]);
+    return;
+  }
+  const text = (): string => readFileSync(join(repo, MAP), 'utf8');
+  const w = '"packages/walk/w.test.ts": ["packages/lib/**"]';
+  assert.deepEqual([all.status, text()], [0, `{\n${w},\n"packages/walk/x.test.ts": ["packages/other/**"]\n}\n`], all.stdout + all.stderr);
+  assert.match(all.stdout, /^siso-tree-tests: 2 of 3 tests read a folder: /m);
+  put(repo, { 'packages/walk/x.test.ts': starts('packages/lib'), 'packages/lib/bad.ts': 'export {};\n' });
+  const one = write('packages/walk/x.test.ts');
+  assert.deepEqual([one.status, text()], [0, `{\n${w},\n"packages/walk/x.test.ts": ["packages/lib/**"]\n}\n`], one.stdout + one.stderr);
+  const red = write();
+  assert.deepEqual([red.status, text().includes(w)], [1, true], 'a red test keeps the line it had');
 });
 
 test('planted: a helper starts to read a folder and no test changes: the check of a change says nothing, the weekly one names the test', (t) => {
