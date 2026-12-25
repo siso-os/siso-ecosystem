@@ -6,7 +6,7 @@ f3_backClearedOldBox~if reply == 1 && s.link == target && s.running == target &&
 f4_reloadAdvancesOnLost~else { DiskState { reload_dirty: true, ..s } }~else { DiskState { reload_dirty: false, unit_digest: want_digest, ..s } }
 f1_personWalkDropsOwed~if person_walk { DiskState { owed_walk: sha, walk_done_sha: sha, ..s } }~if person_walk { DiskState { owed_walk: 0, walk_done_sha: sha, ..s } }
 f7_autoWalkFailSkipsBack~discharge_back(bo, 2, DiskState { intent_from: 0, ..s })~let BackOwed { target: _ } = bo; DiskState { intent_phase: 0, owed_back: false, ..s }
-f9_acceptsTornJournal~byte_len >= 16 && checksum == frame_checksum(seq, sha, tag)~checksum == frame_checksum(seq, sha, tag)
-f9_ignoresJournalChecksum~byte_len >= 16 && checksum == frame_checksum(seq, sha, tag)~byte_len >= 16
+f9_acceptsTornJournal~byte_len >= 16 && checksum == (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536~checksum == (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536
+f9_ignoresJournalChecksum~byte_len >= 16 && checksum == (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536~byte_len >= 16
 f6_unknownShowAbortsRollback~if last_op == 1 && reply == 3 { return StepOut { action: 10, act_sha: s0.link, s: s0 }; }~if last_op == 1 && reply == 3 { return StepOut { action: 9, act_sha: s0.link, s: s0 }; }
 f3_f7_doneWithDirtyState~if s.link != s.running || s.reload_dirty || s.loaded_digest != s.link { return StepOut { action: 3, act_sha: s.link, s: s }; }~if false { return StepOut { action: 3, act_sha: s.link, s: s }; }

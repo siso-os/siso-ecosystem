@@ -37,7 +37,7 @@ pub fn rollback_target(s: DiskState) -> u64
 
 #[total]
 pub fn discharge_back(tok: BackOwed, reply: u64, s: DiskState) -> DiskState
-    ensures keeps_owed_on_unconfirmed { reply ≢ 1 → result.owed_back ≡ true }
+    ensures keeps_owed_on_unconfirmed { reply ≢ 1 → (result.owed_back ≡ true) × (result.intent_phase ≡ 2) }
     ensures keeps_owed_until_running { (s.link ≢ tok.target) ⊎ (s.running ≢ tok.target) → result.owed_back ≡ true }
 {
     let BackOwed { target } = tok;
@@ -67,16 +67,11 @@ pub fn discharge_walk(tok: WalkOwed, person_walk: bool, reply: u64, s: DiskState
 }
 
 #[total]
-pub fn frame_checksum(seq: u64, sha: u64, tag: u64) -> u64
-    requires { seq < 65536 × sha < 65536 × tag < 256 }
-{ (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536 }
-
-#[total]
 pub fn frame_valid(byte_len: u64, seq: u64, sha: u64, tag: u64, checksum: u64) -> bool
     requires { seq < 65536 × sha < 65536 × tag < 256 }
     ensures rejects_torn { byte_len < 16 → result ≡ false }
     ensures checks_sum { result ≡ true → checksum ≡ (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536 }
-{ byte_len >= 16 && checksum == frame_checksum(seq, sha, tag) }
+{ byte_len >= 16 && checksum == (seq * 131 + sha * 17 + tag * 31 + 4242) % 65536 }
 
 #[total]
 pub fn decide(s0: DiskState, cmd: u64, want: u64, person_walk: bool, on_air: bool, last_op: u64, reply: u64) -> StepOut
@@ -154,6 +149,7 @@ pub fn decide(s0: DiskState, cmd: u64, want: u64, person_walk: bool, on_air: boo
         if on_air { return StepOut { action: 9, act_sha: want, s: s }; }
         return StepOut { action: 1, act_sha: want, s: DiskState { intent_phase: 1, intent_from: s.link, intent_to: want, health_sha: 0, walk_done_sha: 0, ..s } };
     }
+    if s.intent_phase != 0 { return StepOut { action: 9, act_sha: 0, s: s }; }
     if s.link != s.running || s.reload_dirty || s.loaded_digest != s.link { return StepOut { action: 3, act_sha: s.link, s: s }; }
     if s.link >= 1 && s.journal_sha != s.link { return StepOut { action: 8, act_sha: s.link, s: DiskState { journal_tag: 1, ..s } }; }
     StepOut { action: 0, act_sha: s.link, s: s }
@@ -166,8 +162,9 @@ pub fn answer(q: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     let mode = at(q, 0) as u64;
     if mode == 1 {
-        let sum = frame_checksum(at(q, 2) as u64 + 256 * (at(q, 3) as u64), at(q, 4) as u64, at(q, 5) as u64);
-        out.push((sum % 256) as u8); out.push((sum / 256) as u8); return out;
+        let seq = at(q, 2) as u64 + 256 * (at(q, 3) as u64);
+        let sum = (seq * 131 + (at(q, 4) as u64) * 17 + (at(q, 5) as u64) * 31 + 4242) % 65536;
+        out.push((sum % 256) as u8); out.push((sum / 256 % 256) as u8); return out;
     }
     if mode == 2 {
         let ok = frame_valid(at(q, 1) as u64, at(q, 2) as u64 + 256 * (at(q, 3) as u64), at(q, 4) as u64, at(q, 5) as u64, at(q, 6) as u64 + 256 * (at(q, 7) as u64));
