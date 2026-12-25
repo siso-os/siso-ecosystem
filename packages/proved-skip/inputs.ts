@@ -37,7 +37,8 @@ const ASSUMED: readonly RegExp[] = [
   /^\/dev\/(null|zero|full|u?random|tty|ptmx|pts(\/.*)?|fd(\/.*)?|std(in|out|err)|shm)$/];
 
 export function readTrace(text: string, run: RunShape): Recorded {
-  const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>(), met = new Map<string, string>(), numbers: string[] = [];
+  const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>();
+  const met = new Map<string, string>(), numbers: string[] = [];
   const add = (kind: string, name: string): void => { inputs.set(`${kind}\t${name}`, [kind, name]); };
   const mine = (p: string): boolean => { for (let d = p; d !== '/'; d = dirname(d)) if (own.has(d)) return true; return false; };
   const empty = run.sealed ? ['/tmp', '/var/tmp', '/run', '/dev/shm'] : [];
@@ -115,11 +116,11 @@ export function changedMeanwhile(run: Recorded, shape?: RunShape): string[] {
     if (then === undefined || (shape?.sealed === true && ((kind === 'A' && run.made.has(p)) || p === '/proc/mounts'))) continue;
     if (shape?.tree !== undefined && under(p, shape.tree.at)) {
       // The run cannot write there: whatever changed under it since it began was another program. No one can set this date back.
-      let touched = true;
+      let touched: boolean;
       try {
         const own = lstatSync(before(p, shape), { throwIfNoEntry: false }), s = kind === 'L' ? own : statSync(before(p, shape), { throwIfNoEntry: false });
         touched = (then === '-') !== (s === undefined) || Math.max(own?.ctimeMs ?? 0, s?.ctimeMs ?? 0) > shape.tree.start - 20;
-      } catch { /* it cannot be told */ }
+      } catch { touched = true; } // it cannot be told
       if (touched) out.push(p);
       continue;
     }

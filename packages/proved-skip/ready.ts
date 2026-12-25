@@ -60,7 +60,10 @@ const draw = (n: number): Buffer => {
 const fraction = (): number => draw(8).readUIntBE(0, 6) / 2 ** 48;
 const STARTED = 'clock node (timeOrigin)', CHANCE = 'random node (crypto)', TIMED = 'clock node (times of an open file)';
 const origin = performance.timeOrigin;
-Object.defineProperty(performance, 'timeOrigin', { configurable: true, get(): number { if (SEED === '') say(STARTED); return CAGE === null ? origin : Number(CAGE[3]) * 1000; } });
+Object.defineProperty(performance, 'timeOrigin', { configurable: true, get(): number {
+  if (SEED === '') say(STARTED);
+  return CAGE === null ? origin : Number(CAGE[3]) * 1000;
+} });
 mark(performance, ['toJSON'], STARTED);
 /** Does the code that called the watched thing match? (Two lines down: the first is the watch itself.) Unknown is no. */
 const askedBy = (where: RegExp): boolean => {
@@ -143,7 +146,8 @@ if (SEED === '') {
 } else {
   // Node makes these two their realm inside itself, out of our reach. Here it is made by the call above, with the options node would take over.
   const realm = (box: unknown, how: unknown): unknown => {
-    const [name, origin_, codeGeneration, microtaskMode] = ['contextName', 'contextOrigin', 'contextCodeGeneration', 'microtaskMode'].map((k) => Reflect.get(Object(how), k));
+    const [name, origin_, codeGeneration, microtaskMode] = ['contextName', 'contextOrigin', 'contextCodeGeneration', 'microtaskMode']
+      .map((k) => Reflect.get(Object(how), k));
     const all = Object.entries({ name, origin: origin_, codeGeneration, microtaskMode }).filter(([, v]) => v !== undefined);
     return vm.createContext(box as vm.Context | undefined, Object.fromEntries(all));
   };

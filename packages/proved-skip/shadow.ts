@@ -96,20 +96,25 @@ export function notACage(): string[] {
   const cards = text('/proc/net/dev').split('\n').flatMap((l) => /^\s*([^\s:]+):/.exec(l)?.[1] ?? []);
   // What stood at such a path before is still in the list, under the one that is seen there: told apart by the device a look at the path finds.
   const device = (d: string): string => { const { dev } = statSync(d); return `${String(dev >> 8 & 0xfff)}:${String(dev & 0xff | dev >> 12 & 0xfff00)}`; };
-  const seen = new Map(own.flatMap((d) => mounts.filter((w) => w[4] === d && w[2] === device(d) && w[w.indexOf('-') + 1] === 'tmpfs').map((w) => [d, w[0]] as const)));
+  const seen = new Map(own.flatMap((d) =>
+    mounts.filter((w) => w[4] === d && w[2] === device(d) && w[w.indexOf('-') + 1] === 'tmpfs').map((w) => [d, w[0]] as const)));
   return [
     ...(text('/proc/1/comm').trim() === 'bwrap' ? [] : ['the first process is not bwrap']),
     ...(cards.join() === 'lo' ? [] : [`network: ${cards.join()}`]),
     ...own.filter((d) => !seen.has(d)).map((d) => `${d} is not its own`),
     ...mounts.filter((w) => [...seen.values()].includes(w[1])).map((w) => `${w[4] ?? ''} comes from outside`),
-    ...own.flatMap((d) => { try { return readdirSync(d).filter((f) => f !== 'node-cache').map((f) => `${d}/${f} was there before`); } catch { return [`${d} cannot be read`]; } })];
+    ...own.flatMap((d) => {
+      try { return readdirSync(d).filter((f) => f !== 'node-cache').map((f) => `${d}/${f} was there before`); } catch { return [`${d} cannot be read`]; }
+    })];
 }
 
 /** The tree when writes go to a layer over it (cage.sh), and where it is seen as it was. */
 function layered(tree: string): { at: string; was: string } | undefined {
-  const mounts = readFileSync('/proc/self/mountinfo', 'utf8').split('\n').map((l) => l.split(' ')), kind = (w: readonly string[]): string => w[w.indexOf('-') + 1] ?? '';
+  const mounts = readFileSync('/proc/self/mountinfo', 'utf8').split('\n').map((l) => l.split(' '));
+  const kind = (w: readonly string[]): string => w[w.indexOf('-') + 1] ?? '';
   const over = mounts.findLast((w) => w[4] === tree), was = mounts.findLast((w) => w[4] === '/mnt/was');
-  return over !== undefined && was !== undefined && kind(over) === 'overlay' && kind(was) !== 'overlay' && was[5]?.split(',')[0] === 'ro' ? { at: tree, was: '/mnt/was' } : undefined;
+  if (over === undefined || was === undefined || kind(over) !== 'overlay' || kind(was) === 'overlay' || was[5]?.split(',')[0] !== 'ro') return undefined;
+  return { at: tree, was: '/mnt/was' };
 }
 
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
@@ -127,9 +132,11 @@ export function shadow(store: string, recorder: string, command: readonly string
   const layer = cage === '' ? undefined : layered(process.cwd());
   if (cage !== '' && layer === undefined) throw new Error('this is no cage: what is written in the tree stays there');
   const options = `--require=${readyIn(store)} ${env['NODE_OPTIONS'] ?? ''}`.trim();
-  const run: RunShape = { sealed: cage !== '', ...(layer === undefined ? {} : { tree: { ...layer, start: Date.now() } }), world: world !== '', command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
+  const run: RunShape = { sealed: cage !== '', ...(layer === undefined ? {} : { tree: { ...layer, start: Date.now() } }), world: world !== '',
+    command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
-  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo']
+    .map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const file = join(store, `${sha256(JSON.stringify([rule, world, cage, run.command]))}.json`), kept = keptIn(file);
   const why: string[] = [];
   let apart = false;
@@ -150,7 +157,8 @@ export function shadow(store: string, recorder: string, command: readonly string
   const given = { ...run.env, REC_WORLD: world === '' ? undefined : world, REC_CAGE: cage === '' ? undefined : cage };
   const done = spawnSync(recorder, [trace, ...command], { env: given, stdio: ['ignore', 'inherit', 'inherit'] });
   const ms = Math.round(performance.now() - start), exit = done.status ?? 1;
-  const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => run.sealed && i[0] === 'A' && seen.made.has(i[1]) ? '-' : stateOf(i, run));
+  const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run);
+  const states = seen.inputs.map((i) => run.sealed && i[0] === 'A' && seen.made.has(i[1]) ? '-' : stateOf(i, run));
   rmSync(tmp, { recursive: true, force: true });
   const lost = [...seen.lost,
     ...changedMeanwhile(seen, run).map((p) => `changed while it ran: ${p}`),
@@ -159,8 +167,10 @@ export function shadow(store: string, recorder: string, command: readonly string
   if (lost.length === 0) {
     writeFileWhole(file, JSON.stringify({ inputs: seen.inputs, record: recordOf(true, seen.inputs, states) }));
   }
+  const kinds: Record<string, number> = {};
+  for (const [kind] of seen.inputs) kinds[kind] = (kinds[kind] ?? 0) + 1;
   const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, apart, lost, ms,
-    numbers: seen.numbers, kinds: Object.fromEntries(Map.groupBy(seen.inputs, ([kind]) => kind).entries().map(([kind, all]) => [kind, all.length])) };
+    numbers: seen.numbers, kinds };
   appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, ...said, why: why.slice(0, 40), lost: lost.slice(0, 40) })}\n`);
   return said;
 }

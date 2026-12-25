@@ -49,7 +49,8 @@ test('a server counts unless it is the run\'s own', () => {
 test('a path the run makes is its own from then on; one that was there may not be changed', () => {
   assert.deepEqual(read(open, 'W\t-\t/n', 'O\tx\t/n', 'O\tx\t/n/in', 'O\tx\t/nn'), [['A /n', 'O /nn'], []]);
   assert.deepEqual(read(open, 'W\t-\t/n', 'M\t-\t/n/in'), [['A /n'], ['reads the clock by the times of its own file /n/in']]);
-  assert.deepEqual(read({ ...open, world: true }, 'W\t-\t/n', 'M\t-\t/n/in', 'M\t-\t/old'), [['A /n', 'M /old'], []]); // there its dates are fixed; an old file's count
+  // There its dates are fixed; an old file's count.
+  assert.deepEqual(read({ ...open, world: true }, 'W\t-\t/n', 'M\t-\t/n/in', 'M\t-\t/old'), [['A /n', 'M /old'], []]);
   assert.deepEqual(read(open, 'W\tx\t/n', 'O\tx\t/n'), [['O /n'], ['changes what was there before: /n']]);
   assert.deepEqual(read(open, 'O\tx\t/tmp/a', 'O\tx\t/run/a', 'D\tx\t/proc'), [['O /tmp/a', 'O /run/a', 'D /proc'], []]);
   assert.deepEqual(read(sealed, 'O\tx\t/tmp/a', 'O\tx\t/tmp', 'O\tx\t/run/a', 'D\tx\t/proc', 'O\tx\t/tmpx', 'O\tx\t/proc'), [['O /tmpx', 'O /proc'], []]);
@@ -78,7 +79,8 @@ test('the state of an input changes with what the call would have learned, and w
 });
 
 test('the command, the variables and the machine are inputs too', () => {
-  const run: RunShape = { sealed: false, world: false, env: { B: '1', A: '', C: undefined }, command: ['a', 'b'] }, state = (...i: Input): string | null => stateOf(i, run);
+  const run: RunShape = { sealed: false, world: false, env: { B: '1', A: '', C: undefined }, command: ['a', 'b'] };
+  const state = (...i: Input): string | null => stateOf(i, run);
   assert.deepEqual([state('V', 'the command'), state('V', 'the names')], ['["a","b"]', '["A","B"]']);
   assert.deepEqual([state('V', 'B'), state('V', 'A'), state('V', 'none')], ['=1', '=', '=']);
   assert.equal(state('H', 'cpus'), String(availableParallelism()));

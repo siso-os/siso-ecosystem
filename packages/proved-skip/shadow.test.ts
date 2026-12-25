@@ -123,7 +123,8 @@ test('in a fixed world the clock and random bytes are the same each time, and ot
     const look = (world: string): string => {
       rmSync(out, { force: true });
       const got = inWorld(world, ...command), text = got === null ? 'none' : readFileSync(out, 'utf8');
-      const lost = (got?.lost ?? []).filter((l) => l !== `changed while it ran: ${out}` && l !== `changed while it ran: ${dir}` && l !== 'reads the process number in bash');
+      const lost = (got?.lost ?? []).filter((l) =>
+        l !== `changed while it ran: ${out}` && l !== `changed while it ran: ${dir}` && l !== 'reads the process number in bash');
       return `${text} ${lost.join('; ')}`;
     };
     const one = look('1700000000-a'), again = look('1700000000-a'), other = look('1500000000-b');
@@ -198,7 +199,8 @@ test('the exit code is the command\'s own, and a green one is red where the two 
 
 test('what is only left out in a cage is not left out where there is none', () => {
   assert.notDeepEqual(notACage(), []);
-  const inCage = (cage: string, world = '1700000000-a'): unknown => recorder === null ? null : shadow(join(dir, 'store'), recorder, ['true'], env, provedHere(), world, cage);
+  const inCage = (cage: string, world = '1700000000-a'): unknown => recorder === null ? null
+    : shadow(join(dir, 'store'), recorder, ['true'], env, provedHere(), world, cage);
   if (recorder === null) return;
   assert.throws(() => inCage('1000-1-1'), /this is no cage: /);
   assert.throws(() => inCage('1000-1-1', ''), /in a world/);
