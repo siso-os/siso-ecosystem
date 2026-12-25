@@ -1,0 +1,224 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "product-analytics",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "PostHog/posthog",
+  "excludedPaths": [
+    "ee/"
+  ],
+  "projectId": "proj-syn-01",
+  "events": [
+    {
+      "idempotencyKey": "seed-evt-01",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-01",
+      "sessionId": "sess-syn-01",
+      "occurredAt": "2026-12-20T09:00:00Z",
+      "properties": {
+        "path": "/",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-02",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-01",
+      "sessionId": "sess-syn-01",
+      "occurredAt": "2026-12-20T09:02:00Z",
+      "properties": {
+        "path": "/pricing",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/pricing"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-03",
+      "event": "signup_completed",
+      "distinctId": "visitor-syn-01",
+      "sessionId": "sess-syn-01",
+      "occurredAt": "2026-12-20T09:05:00Z",
+      "properties": {
+        "path": "/signup",
+        "plan": "starter"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-04",
+      "event": "order_confirmed",
+      "distinctId": "visitor-syn-01",
+      "sessionId": "sess-syn-01",
+      "occurredAt": "2026-12-20T09:10:00Z",
+      "properties": {
+        "path": "/welcome",
+        "plan": "starter"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-05",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-02",
+      "sessionId": "sess-syn-02",
+      "occurredAt": "2026-12-20T10:00:00Z",
+      "properties": {
+        "path": "/",
+        "plan": "pro",
+        "$current_url": "https://app.example.com/"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-06",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-02",
+      "sessionId": "sess-syn-02",
+      "occurredAt": "2026-12-20T10:01:00Z",
+      "properties": {
+        "path": "/pricing",
+        "plan": "pro",
+        "$current_url": "https://app.example.com/pricing"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-07",
+      "event": "signup_completed",
+      "distinctId": "visitor-syn-02",
+      "sessionId": "sess-syn-02",
+      "occurredAt": "2026-12-20T10:04:00Z",
+      "properties": {
+        "path": "/signup",
+        "plan": "pro"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-08",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-03",
+      "sessionId": "sess-syn-03",
+      "occurredAt": "2026-12-20T11:00:00Z",
+      "properties": {
+        "path": "/",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-09",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-03",
+      "sessionId": "sess-syn-03",
+      "occurredAt": "2026-12-20T11:03:00Z",
+      "properties": {
+        "path": "/pricing",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/pricing"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-10",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-04",
+      "sessionId": "sess-syn-04",
+      "occurredAt": "2026-12-21T08:00:00Z",
+      "properties": {
+        "path": "/",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-11",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-04",
+      "sessionId": "sess-syn-04",
+      "occurredAt": "2026-12-21T08:02:00Z",
+      "properties": {
+        "path": "/docs",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/docs"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-12",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-05",
+      "sessionId": "sess-syn-05",
+      "occurredAt": "2026-12-21T09:00:00Z",
+      "properties": {
+        "path": "/",
+        "plan": "pro",
+        "$current_url": "https://app.example.com/"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-13",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-05",
+      "sessionId": "sess-syn-05",
+      "occurredAt": "2026-12-21T09:02:00Z",
+      "properties": {
+        "path": "/pricing",
+        "plan": "pro",
+        "$current_url": "https://app.example.com/pricing"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-14",
+      "event": "signup_completed",
+      "distinctId": "visitor-syn-05",
+      "sessionId": "sess-syn-05",
+      "occurredAt": "2026-12-21T09:06:00Z",
+      "properties": {
+        "path": "/signup",
+        "plan": "pro"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-15",
+      "event": "order_confirmed",
+      "distinctId": "visitor-syn-05",
+      "sessionId": "sess-syn-05",
+      "occurredAt": "2026-12-21T09:12:00Z",
+      "properties": {
+        "path": "/welcome",
+        "plan": "pro"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-16",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-06",
+      "sessionId": "sess-syn-06",
+      "occurredAt": "2026-12-21T12:00:00Z",
+      "properties": {
+        "path": "/",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-17",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-06",
+      "sessionId": "sess-syn-06",
+      "occurredAt": "2026-12-21T12:01:00Z",
+      "properties": {
+        "path": "/",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/"
+      }
+    },
+    {
+      "idempotencyKey": "seed-evt-18",
+      "event": "$pageview",
+      "distinctId": "visitor-syn-06",
+      "sessionId": "sess-syn-06",
+      "occurredAt": "2026-12-21T12:03:00Z",
+      "properties": {
+        "path": "/pricing",
+        "plan": "starter",
+        "$current_url": "https://app.example.com/pricing"
+      }
+    }
+  ]
+}
