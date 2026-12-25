@@ -19,7 +19,7 @@ test('run-budget rejects missing/float caps, soft caps, missing checkpoint and p
   const rules = (b: RunBudget): string[] => checkRunBudget(b).map((f) => f.rule);
   assert.deepEqual(rules({ ...CLEAN, maxWallMs: 0 }), ['missing-wall-cap']);
   assert.deepEqual(rules({ ...CLEAN, maxSteps: -1 }), ['missing-step-cap']);
-  assert.deepEqual(rules({ ...CLEAN, maxCostMinor: 2.5 }), ['bad-cost-cap']);
+  assert.deepEqual(rules({ ...CLEAN, maxCostMinor: Number.parseFloat('2.5') }), ['bad-cost-cap']);
   assert.deepEqual(rules({ ...CLEAN, stopOnCap: false }), ['soft-cap']);
   assert.deepEqual(rules({ ...CLEAN, checkpointPath: '   ' }), ['no-checkpoint']);
   assert.deepEqual(rules({ ...CLEAN, pollingWithoutWake: true }), ['polling-without-wake']);
