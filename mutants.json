@@ -1091,6 +1091,36 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-DRAW-BY-COMMIT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "seed: changeSum(diff) })",
+      "replace": "seed: head })",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-DRAW-BY-LINE-NUMBER",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "place: ++f.toBreak,",
+      "replace": "place: l.line,",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-DRAW-BLIND-TO-TEXT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "[header, raw]",
+      "replace": "[header]",
+      "test": "node --test packages/teeth/mutant-shares.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-DRAW-FIRST-LINES",
       "invariant": "teeth.locks",
       "file": "packages/teeth/mutant-draw.ts",

@@ -506,10 +506,10 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   const queueOnly = "    if: github.event_name != 'push' && github.event_name != 'pull_request'\n", proofs = `  proofs:\n${queueOnly}`;
   const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
   const notDraft = "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft\n";
-  const mutants = `  mutants:\n    needs: [plan]\n${notDraft}`;
+  const mutants = `  mutants:\n${notDraft}`;
   const queueMutants = "  queue-mutants:\n    needs: [plan]\n    if: github.event_name == 'merge_group'\n";
   const list = '        shard: ${{ fromJSON(needs.plan.outputs.shares) }}\n';
-  const counted = `${list}    env:\n      DIFF_BASE: HEAD^1`, countedInQueue = `${list}    env:\n      DIFF_BASE: \${{ needs.plan`;
+  const bySize = /^ {8}shard: .*pull_request\.additions.*\n/m.exec(base)?.[0] ?? '?';
   const ahead = '      - if: github.event.pull_request.draft != true\n        env:\n          GH_TOKEN';
   const score = '      - if: github.event.pull_request.draft != true\n        run: |\n          shares=';
   const attacks: readonly (readonly [string, string, string, string])[] = [
@@ -568,15 +568,14 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['never wait for the mutation shares', 'if [ "$SHARES_RESULT" != success ]', 'if [ "$SHARES_RESULT" = cancelled ]', 'workflow/certify-gate'],
     // Three steps of the pull request's job run by share, the change's own tests behind the wall, the rows it touches and its mistakes, and one
     // of the queue's.
-    ['leave a share of the mutants to nobody', counted, counted.replace(list, '        shard: ["1/3", "2/3"]\n'),
+    ['leave a share of the mutants to nobody', bySize, bySize.replace('"1/3", "2/3", "3/3"', '"1/3", "2/3"'),
       'workflow/proof-shard workflow/proof-shard workflow/proof-shard'],
-    ['leave a share to nobody in the queue', countedInQueue, countedInQueue.replace(list, '        shard: [1/3, 2/3]\n'), 'workflow/proof-shard'],
-    ['exclude a share of the mutants', counted, counted.replace(list, `${list}        exclude: [{ shard: 1/3 }]\n`),
+    ['leave a share to nobody in the queue', list, '        shard: [1/3, 2/3]\n', 'workflow/proof-shard'],
+    ['exclude a share of the mutants', bySize, `${bySize}        exclude: [{ shard: 1/3 }]\n`,
       'workflow/proof-shard workflow/proof-shard workflow/proof-shard'],
     ['write the list of shares by hand', /run: node bin\/siso-diff-mutants\.ts --shares .*/.exec(base)?.[0] ?? '?',
-      `run: echo 'shares=["1/3"]' >> "$GITHUB_OUTPUT"`, 'workflow/proof-shard workflow/proof-shard workflow/proof-shard workflow/proof-shard'],
-    ['count the shares of another change', "steps.decide.outputs.base || 'HEAD^1' }}", "steps.decide.outputs.base || 'HEAD' }}",
-      'workflow/proof-shard workflow/proof-shard workflow/proof-shard workflow/proof-shard'],
+      `run: echo 'shares=["1/3"]' >> "$GITHUB_OUTPUT"`, 'workflow/proof-shard'],
+    ['count the shares of another change', "steps.decide.outputs.base || 'HEAD^1' }}", "steps.decide.outputs.base || 'HEAD' }}", 'workflow/proof-shard'],
     ['test one share of the suite', 'test:cold -- --shard ${{ matrix.shard }}', 'test:cold -- --shard 1/3', 'workflow/certify-gate workflow/proof-shard'],
     ['write a verdict by hand', 'PROOFS_RESULT: ${{ needs.proofs.result }}', 'PROOFS_RESULT: success', 'workflow/certify-gate'],
     ['write the plan by hand', 'PLAN_CERTIFY: ${{ needs.plan.outputs.certify }}', "PLAN_CERTIFY: 'false'", 'workflow/certify-gate'],
