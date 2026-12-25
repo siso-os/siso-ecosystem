@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sha256 } from '../contract/contract.api.ts';
 import { listFiles } from '../rewrite-gates/index.ts';
+import { fastInitGitRepo } from '../testloop/fast-git-template.api.ts';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { main } from './index.ts';
 import { kitRef, readSpawnRecord, SPAWN_RECORD, SPAWN_RECORD_SCHEMA, SPAWN_SCHEMA, spawnAgent, templatesAt, upgradeAgent } from './spawn.ts';
@@ -35,7 +36,7 @@ function world(t: TestContext) {
   const kit = join(dir, 'kit'), tpl = join(kit, 'templates');
   const git = (...a: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', '-C', kit, ...a], { encoding: 'utf8' });
   put(tpl, V1);
-  git('init', '-q');
+  fastInitGitRepo(kit);
   git('add', '-A');
   git('commit', '-qm', 'v1');
   const v1 = git('rev-parse', 'HEAD').stdout.trim();
