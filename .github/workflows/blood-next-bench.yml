@@ -2,8 +2,6 @@
 # job is a missed secret, a mutant the SIMD kernel got wrong, a swap that lost its state, or a planted bug nobody noticed.
 name: blood-next-bench
 on:
-  push:
-    branches: ['feat/w3b-blood-**']
   pull_request:
     paths: ['packages/blood-next/**', '.github/workflows/blood-next-bench.yml']
   workflow_dispatch:
