@@ -9,6 +9,7 @@ import { after, describe, test, type TestContext } from 'node:test';
 import { checkUpdates, deliverEdge, deliverMain, edgeRef } from './auto-update.ts';
 import * as kit from './index.ts';
 import { init, KIT_ROOT } from './kit.ts';
+import { fastInitGitRepo } from '../testloop/fast-git-template.api.ts';
 
 // Hundreds of git calls: none of them reads this machine's settings or tidies up behind our back.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '2',
@@ -51,11 +52,8 @@ function kitRepo(t: TestContext): { dir: string; head: () => string; push: (bran
 }
 function makeKit(root: string): void {
   const remote = join(root, 'remote.git'), dir = join(root, 'kit');
-  spawnSync('git', ['init', '-q', '--bare', remote]);
-  mkdirSync(dir);
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', 'k@localhost.invalid');
-  git(dir, 'config', 'user.name', 'kit');
+  fastInitGitRepo(remote, { bare: true });
+  fastInitGitRepo(dir, { config: { 'user.email': 'k@localhost.invalid', 'user.name': 'kit' } });
   git(dir, 'remote', 'add', 'origin', remote);
   writeFileSync(join(dir, 'k.txt'), 'v1\n');
   git(dir, 'add', '-A');
@@ -71,11 +69,8 @@ function clientWithOrigin(t: TestContext, pin: string, params: Record<string, un
 }
 function makeClient(root: string, lock: string): void {
   const remote = join(root, 'origin.git'), dir = join(root, 'repo');
-  spawnSync('git', ['init', '-q', '--bare', '--initial-branch=main', remote]);
-  mkdirSync(dir);
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', 'c@localhost.invalid');
-  git(dir, 'config', 'user.name', 'client');
+  fastInitGitRepo(remote, { bare: true });
+  fastInitGitRepo(dir, { config: { 'user.email': 'c@localhost.invalid', 'user.name': 'client' } });
   git(dir, 'remote', 'add', 'origin', remote);
   writeFileSync(join(dir, 'kit-file.txt'), 'v1\n');
   writeFileSync(join(dir, '.gitignore'), 'node_modules/\n');
@@ -131,7 +126,7 @@ test('2: deliverEdge fetches origin/<default> and ignores checked-out feat/wip, 
   assert.equal(files.includes('wip.txt'), false);
   const noOrig = mkdtempSync(join(tmpdir(), 'siso-no-orig-'));
   t.after(() => rmSync(noOrig, { recursive: true, force: true }));
-  git(noOrig, 'init', '-q', '-b', 'main');
+  fastInitGitRepo(noOrig);
   assert.match(deliverEdge(noOrig, { kitRoot: k.dir }).reason ?? '', /^NO_ORIGIN:/);
 });
 
@@ -344,7 +339,7 @@ test('11: deliver --machine installs the guard of the kit it is given into the h
   mkdirSync(join(kitDir, '.agents/hooks'), { recursive: true });
   mkdirSync(home);
   mkdirSync(client);
-  git(kitDir, 'init', '-q', '-b', 'main');
+  fastInitGitRepo(kitDir);
   writeFileSync(join(kitDir, '.agents/hooks/shell-normalize.ts'), '');
   const release = (v: string): void => {
     // A guard that names its release and stops `cat .env`, so the installer's trial passes.
@@ -400,10 +395,8 @@ test('real end-to-end offline deliver: sync, npm ci (local file: dep), doctor, v
   }));
   writeFileSync(join(depDir, 'index.js'), 'export const echo = (x) => x;\n');
   writeFileSync(join(depDir, 'index.d.ts'), 'export declare const echo: (x: string) => string;\n');
-  spawnSync('git', ['init', '-q', '--bare', '--initial-branch=main', remote]);
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', 'r@localhost.invalid');
-  git(dir, 'config', 'user.name', 'real');
+  fastInitGitRepo(remote, { bare: true });
+  fastInitGitRepo(dir, { config: { 'user.email': 'r@localhost.invalid', 'user.name': 'real' } });
   git(dir, 'remote', 'add', 'origin', remote);
   init(dir, { name: 'tmp-real', role: 'client', liveHosts: [], trunks: ['main'], owners: ['@o'] });
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>;

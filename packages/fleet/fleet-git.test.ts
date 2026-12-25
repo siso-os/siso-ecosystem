@@ -10,11 +10,10 @@ import {
 } from './index.ts';
 import { checkDispatchPreflight } from './dispatch-preflight.ts';
 import { gitRun } from './worktree-spawn.ts';
+import { fastInitGitRepo } from '../testloop/fast-git-template.api.ts';
 
 function initTestRepo(dir: string): void {
-  gitRun(['init', '-b', 'main'], dir);
-  gitRun(['config', 'user.name', 'siso-fleet'], dir);
-  gitRun(['config', 'user.email', 'fleet@localhost.invalid'], dir);
+  fastInitGitRepo(dir, { config: { 'user.name': 'siso-fleet', 'user.email': 'fleet@localhost.invalid' } });
   mkdirSync(join(dir, 'packages/a'), { recursive: true });
   mkdirSync(join(dir, 'packages/b'), { recursive: true });
   writeFileSync(join(dir, 'packages/a/mod.ts'), 'export const a = 1;\n');

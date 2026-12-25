@@ -6,10 +6,11 @@ import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isatty } from 'node:tty';
-import { parseJson, writeFileWhole } from '../contract/contract.api.ts';
+import { writeFileWhole } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
 import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
-import type { Input, RunShape } from './inputs.ts';
+import type { RunShape } from './inputs.ts';
+import { keep, keptIn, notAdmitted, recordOf, takeBack } from './kept.ts';
 
 export interface Shadow {
   /** What a real skip would have done: `skip`, or `run` and why. */
@@ -26,19 +27,16 @@ export interface Shadow {
   /** In a cage: the process numbers it was told, and how many inputs of each kind it has. */
   readonly numbers: readonly string[];
   readonly kinds: Readonly<Record<string, number>>;
+  /** The name its pass is kept under. */
+  readonly key: string;
 }
 /** The exit code of the shadow: the command's own, but red where the proved program and the plain code differ. */
 export const exitOf = ({ exit, apart }: Pick<Shadow, 'exit' | 'apart'>): number => exit === 0 && apart ? 1 : exit;
 /** The first three, and how many more there are. */
 export const few = (xs: readonly string[]): string => xs.slice(0, 3).join('; ') + (xs.length > 3 ? ` and ${String(xs.length - 3)} more` : '');
-interface Kept { readonly inputs: readonly Input[]; readonly record: string }
 
 const HERE = import.meta.dirname;
 const bytes = (hex: string): Uint8Array => Buffer.from(hex, 'hex');
-/** The record the core compares, in hex. A state that could not be read is written as zeros, which the core never lets stand. */
-export const recordOf = (passed: boolean, inputs: readonly Input[], states: readonly (string | null)[]): string =>
-  (passed ? '01' : '00') + inputs.map(([kind, name], i) =>
-    sha256(`${kind}\t${name}`) + (typeof states[i] === 'string' ? sha256(states[i]) : '00'.repeat(32))).join('');
 
 /** The recorder, built once for its source; null where it cannot be (it needs Linux and gcc). */
 export function recorderIn(store: string): string | null {
@@ -72,21 +70,18 @@ export function provedSays(program: string, kept: Uint8Array, now: Uint8Array): 
   return status !== 0 ? null : stdout === '1\n' ? true : stdout === '0\n' ? false : null;
 }
 
-const isInput = (x: unknown): x is Input => Array.isArray(x) && x.length === 2 && x.every((w) => typeof w === 'string');
-/** A kept pass, or null: a file that is not whole answers nothing. */
-function keptIn(file: string): Kept | null {
-  if (!existsSync(file)) return null;
-  let read: unknown;
-  try { read = parseJson(readFileSync(file, 'utf8')); } catch { return null; }
-  if (typeof read !== 'object' || read === null || !('inputs' in read) || !('record' in read)) return null;
-  const { inputs, record } = read;
-  return Array.isArray(inputs) && inputs.every(isInput) && typeof record === 'string' ? { inputs, record } : null;
-}
-
 /** What standard output or error is: many programs do something else on a terminal than into a file or a pipe. */
 function kindOfOut(fd: 1 | 2): string {
   const s = fstatSync(fd);
   return isatty(fd) ? 'terminal' : s.isFile() ? 'file' : s.isFIFO() || s.isSocket() ? 'pipe' : 'other';
+}
+
+/** What a command takes over from whoever starts it, besides its words and its environment. No call of its own shows it, so it is part of the name
+ *  a pass is kept under. Two limits are left out: Linux works them out from the memory of the machine. */
+function takenOver(): string[] {
+  const lines = (p: string, which: RegExp): string[] => existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter((l) => which.test(l)) : [];
+  return [process.umask().toString(8), ...lines('/proc/self/status', /^(Uid|Gid|Groups|CapEff):/),
+    ...lines('/proc/self/limits', /^Max (?!processes|pending signals)/)];
 }
 
 /** What says that this is no cage (cage/cage.sh); empty when it is one. What `sealed` leaves out of a run's inputs may only be left out in there. */
@@ -120,6 +115,7 @@ function layered(tree: string): { at: string; was: string } | undefined {
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
  *  It is given an empty standard input: what came in there would be an input that no one could ask for again.
  *  `world` is '' for the real clock and real random bytes, or <second>-<seed>: then both are fixed (recorder.c), and a pass holds in that world only.
+ *  There a run may look at how long it took, so its pass answers `skip` only once it was green in the sped-up worlds too (worlds.ts).
  *  `cage` is '' outside one, or <first process number>-<us>-<us>: how far the elapsed time and the date go on at each look (ready.ts). */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>,
   program: string | null = provedHere(), world = '', cage = ''): Shadow {
@@ -135,9 +131,9 @@ export function shadow(store: string, recorder: string, command: readonly string
   const run: RunShape = { sealed: cage !== '', ...(layer === undefined ? {} : { tree: { ...layer, start: Date.now() } }), world: world !== '',
     command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
-  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo']
-    .map((f) => sha256(readFileSync(join(HERE, f)))).join('');
-  const file = join(store, `${sha256(JSON.stringify([rule, world, cage, run.command]))}.json`), kept = keptIn(file);
+  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'kept.ts', 'worlds.core.ts', 'holds.core.ts', 'core/src/main.rt',
+    'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+  const key = sha256(JSON.stringify([rule, world, cage, takenOver(), run.command])), kept = keptIn(store, key);
   const why: string[] = [];
   let apart = false;
   if (kept === null) why.push('no pass is kept');
@@ -151,7 +147,7 @@ export function shadow(store: string, recorder: string, command: readonly string
       const row = (r: string, i: number): string => r.slice(2 + i * 128, 130 + i * 128);
       why.push(...kept.inputs.filter((_, i) => row(now, i) !== row(kept.record, i)).map((i) => i.join(' ')));
       if (why.length === 0) why.push('the kept record is not whole');
-    }
+    } else if (world !== '') why.push(...notAdmitted(store, key, kept, run));
   }
   const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
   const given = { ...run.env, REC_WORLD: world === '' ? undefined : world, REC_CAGE: cage === '' ? undefined : cage };
@@ -164,13 +160,12 @@ export function shadow(store: string, recorder: string, command: readonly string
     ...changedMeanwhile(seen, run).map((p) => `changed while it ran: ${p}`),
     ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
-  if (lost.length === 0) {
-    writeFileWhole(file, JSON.stringify({ inputs: seen.inputs, record: recordOf(true, seen.inputs, states) }));
-  }
+  if (lost.length === 0) keep(store, key, seen.inputs, states);
   const kinds: Record<string, number> = {};
   for (const [kind] of seen.inputs) kinds[kind] = (kinds[kind] ?? 0) + 1;
-  const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, apart, lost, ms,
-    numbers: seen.numbers, kinds };
-  appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, ...said, why: why.slice(0, 40), lost: lost.slice(0, 40) })}\n`);
+  const would = why.length === 0 ? 'skip' : 'run', wrong = would === 'skip' && exit !== 0;
+  if (wrong) takeBack(store, key); // what that pass rested on was not all seen
+  const said: Shadow = { would, why, exit, wrong, apart, lost, ms, numbers: seen.numbers, kinds, key };
+  appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, world, cage, ...said, why: why.slice(0, 40), lost: lost.slice(0, 40) })}\n`);
   return said;
 }
