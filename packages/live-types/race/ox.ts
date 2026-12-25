@@ -3,6 +3,7 @@
 //   node ox.ts tree <program> <node,script,library> <seed> <edits> <worktree> <config> <folder,...> <pattern,...>   the same in a real
 //                                                                      worktree that is there to be written in; it is put back at the end
 //   node ox.ts refuses <program> <node,script,library>   trees and configs that it does not know: it has to say so, and never what it finds
+//   node ox.ts cases <program> <node,script,library>   small trees, each edited so that one mistake would show
 //   node ox.ts plants <build folder> <node,script,library> <share, as 0/4> <edits>   each mistake planted in lint_ox.rs has to give a wrong answer
 // The tree is small so that nearly every edit reaches another file: a ring opens or closes, a name stops or starts to be exported, a file
 // takes another's place, a setting or an installed package changes. Two in ten edits are made while the lane is still at work: what it says
@@ -23,10 +24,11 @@ const FILES = ['packages/a/f0.ts', 'packages/a/f0.js', 'packages/a/f1.ts', 'pack
   'packages/a/left/l0.ts', 'packages/b/index.ts', 'packages/b/b1.api.ts', 'apps/c0.mjs', 'apps/c1.ts', 'apps/off/o.ts', 'apps/s.min.js',
   'tools/t0.ts', 'tools/t1.js'];
 const say = (line: string): void => { process.stdout.write(`${line}\n`); };
-interface Dice { readonly rnd: () => number; readonly pick: <T>(all: readonly T[]) => T }
+/** `odd`: how often an import leads back in the list; a comment that turns rules off comes a quarter as often. */
+interface Dice { readonly rnd: () => number; readonly pick: <T>(all: readonly T[]) => T; odd: number }
 function throws(seed: number): Dice {
   const { rnd, pick } = dice(seed);
-  return { rnd, pick: (all) => {
+  return { odd: 0, rnd, pick: (all) => {
     const one = pick(all);
     if (one === undefined) throw new Error('nothing to pick from');
     return one;
@@ -34,9 +36,9 @@ function throws(seed: number): Dice {
 }
 
 /** Mostly one that comes later in the list, so that a ring is an event: while there is one, all files are judged each time. */
-function target({ rnd, pick }: Dice, from: string): string {
+function target({ rnd, pick, odd }: Dice, from: string): string {
   const later = FILES.slice(FILES.indexOf(from) + 1);
-  return later.length === 0 || rnd() < 0.06 ? pick(FILES) : pick(later);
+  return later.length === 0 || rnd() < odd ? pick(FILES) : pick(later);
 }
 /** How one file names another, or something that is not in the tree. */
 function spec({ rnd, pick }: Dice, from: string, to: string): string {
@@ -52,7 +54,7 @@ function spec({ rnd, pick }: Dice, from: string, to: string): string {
 /** One statement and what it lets the file use. */
 function statement(d: Dice, from: string, i: number): string {
   const s = spec(d, from, target(d, from)), a = `a${String(i)}`;
-  const off = d.rnd() < 0.015 ? `// oxlint-disable-next-line ${d.pick(['import/no-cycle', 'no-debugger', ''])}\n` : '';
+  const off = d.rnd() < d.odd / 4 ? `// oxlint-disable-next-line ${d.pick(['import/no-cycle', 'no-debugger', ''])}\n` : '';
   return off + d.pick([
     `import { v as ${a} } from '${s}';\nuse(${a});`, `import { v as ${a} } from "${s}";\nuse(${a});`,
     `import ${a} from '${s}';\nuse(${a}, ${a}.v);`,
@@ -81,6 +83,8 @@ interface Raced {
   readonly root: string;
   readonly args: readonly [config: string, roots: string, leftOut: string];
   readonly edit: () => string;
+  /** Takes the last edit back. */
+  readonly back?: () => string;
   readonly done: () => void;
 }
 
@@ -90,10 +94,11 @@ class World implements Raced {
   readonly root = throwaway('lint-race-');
   readonly said = new Map<string, string[]>();
   #i = 100;
+  #last: readonly [string, string[] | undefined] | undefined;
   readonly #first: ReadonlyMap<string, string[]>;
   readonly d: Dice;
   readonly config: string;
-  constructor(d: Dice, config: string) {
+  constructor(d: Dice, config: string, files: readonly string[] = FILES) {
     this.d = d;
     this.config = config;
     this.put('.gitignore', 'node_modules/\n.out/\n');
@@ -104,11 +109,12 @@ class World implements Raced {
     this.install(true);
     mkdirSync(join(this.root, 'node_modules/@w'));
     symlinkSync('../../packages/b', join(this.root, 'node_modules/@w/b'));
-    for (const f of FILES) if (d.rnd() < 0.8) this.write(f, file(d, f));
+    for (const f of files) if (d.rnd() < 0.8) this.write(f, file(d, f));
     this.git('init', '-q', '--template=');
     this.git('add', '-A');
     this.git('commit', '-qm', 'one');
     this.#first = new Map(this.said);
+    d.odd = 0.06;
   }
   git(...a: string[]): void {
     execFileSync('git', ['-C', this.root, '-c', 'user.name=r', '-c', 'user.email=r@localhost', ...a]);
@@ -119,6 +125,7 @@ class World implements Raced {
     writeFileSync(join(this.root, f), text);
   }
   write(f: string, said: string[]): void {
+    this.#last = [f, this.said.get(f)];
     this.said.set(f, said);
     this.put(f, `${said.join('\n')}\n`);
   }
@@ -132,6 +139,13 @@ class World implements Raced {
     this.put('node_modules/.new/i.js', `export const v = 1;\n${whole ? 'export default 2;\n' : ''}`);
     if (existsSync(at)) removeIn(this.root, 'node_modules/ext');
     renameSync(join(this.root, 'node_modules/.new'), at);
+  }
+  back(): string {
+    const [f = '', was] = this.#last ?? [];
+    if (was) this.write(f, was);
+    else if (this.said.delete(f)) removeIn(this.root, f);
+    this.#last = undefined;
+    return `taken back ${f}`;
   }
   edit(): string {
     const { d } = this, f = d.pick(FILES), was = this.said.get(f), n = d.rnd();
@@ -246,7 +260,7 @@ interface Sum { readonly wrong: string[]; readonly line: string }
 async function random(bin: string, tool: string, seed: number, edits: number, quiet = false, make = small): Promise<Sum> {
   const d = throws(seed), w = make(d), wrong: string[] = [];
   const { ask, quit } = talk(bin, tool, w);
-  let rings = 0, red = 0, us = 0, few = 0, judged = 0;
+  let ring = false, rings = 0, red = 0, us = 0, few = 0, judged = 0;
   const at = (): Promise<string[]> => cold(w, tool.split(','));
   const same = (x: readonly string[], y: readonly string[]): boolean => x.join('\n') === y.join('\n');
   const differs = (what: string, got: readonly string[], want: readonly string[]): void => {
@@ -257,7 +271,8 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
   try {
     for (let n = 0; n <= edits; n++) {
       if (quiet && wrong.length > 0) break;
-      let what = n === 0 ? 'at first' : w.edit();
+      // While a ring stands, all files are judged at each edit, and what is wrong with judging a few does not show. So it mostly goes at once.
+      let what = n === 0 ? 'at first' : ring && w.back && d.rnd() < 0.8 ? w.back() : w.edit();
       if (d.rnd() < 0.2) {
         const before = await at(), early = ask();
         await wait(d.rnd() * 90);
@@ -270,6 +285,7 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
       us += spent.us;
       judged += spent.judged;
       if (spent.judged < spent.of) few++;
+      ring = want.some((l) => l.includes('no-cycle'));
       rings += want.filter((l) => l.includes('no-cycle')).length;
       red += want.filter((l) => /import\((?!no-cycle)/.test(l)).length;
       if (!same(got, want)) differs(`${String(n)} ${what}`, got, want);
@@ -316,6 +332,110 @@ async function refuses(bin: string, tool: string): Promise<number> {
   return wrong;
 }
 
+/** What is written over the tree, `null` for a file that goes; then it is asked. With `during`, that stands there only while the tool reads. */
+type Step = Readonly<Record<string, string | null>>;
+interface Case { readonly steps: readonly Step[]; readonly during?: Step }
+const A = 'packages/a/a.ts', B = 'packages/a/b.ts', C = 'packages/a/c.ts', T = 'tools/t.mjs';
+const takes = (what: string, from: string): string => `import ${what} from '${from}';\nuse(x);\n`;
+const NO_DEFAULT = 'export const v = 1;\n', DEFAULT = 'export default 1;\n';
+const paths = (all: string, odd: string): string => `{ "compilerOptions": { "allowJs": true, "paths": { "~/*": ["${all}"], "odd": ["${odd}"] } } }`;
+/** A default that goes, in a file that is taken by this name. */
+const goes = (name: string, f: string, more: Step = {}): Case =>
+  ({ steps: [{ ...more, [A]: takes('x', name), [f]: DEFAULT }, { [f]: NO_DEFAULT }, { [f]: DEFAULT }] });
+/**
+ * The random tree holds a ring most of the time, and then everything is judged at each edit: what is wrong with judging a few files does not show.
+ * These begin without one. Each step has to change what a cold run finds, or the case shows nothing.
+ */
+const CASES: Readonly<Record<string, Case>> = {
+  'a type that becomes a value closes a ring': { steps: [
+    { [A]: takes('type { v as x }', './b.ts') + NO_DEFAULT, [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT },
+    { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT }, { [A]: takes('type { v as x }', './b.ts') + NO_DEFAULT }] },
+  'a ring of three closes and opens': { steps: [
+    { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT, [B]: takes('{ v as x }', './c.ts') + NO_DEFAULT, [C]: NO_DEFAULT },
+    { [C]: takes('{ v as x }', './a.ts') + NO_DEFAULT }, { [C]: NO_DEFAULT }] },
+  'a ring that its own file does not tell of': { steps: [
+    { [A]: NO_DEFAULT, [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT },
+    { [A]: `// oxlint-disable-next-line import/no-cycle\n${takes('{ v as x }', './b.ts')}${NO_DEFAULT}` }, { [A]: NO_DEFAULT }] },
+  'a ring through a script that no project has': { steps: [
+    { [A]: takes('{ v as x }', '../../tools/t.mjs') + NO_DEFAULT, [T]: NO_DEFAULT },
+    { [T]: takes('{ v as x }', '../packages/a/a.ts') + NO_DEFAULT }, { [T]: NO_DEFAULT }] },
+  'a file that is gone, and another that stands in for it': { steps: [
+    { [A]: takes('{ v as x }', './b') + NO_DEFAULT, [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT, 'packages/a/b.js': NO_DEFAULT },
+    { 'packages/a/b.js': null }, { 'packages/a/b.js': NO_DEFAULT }] },
+  'a name that goes, by way of a file in between': { steps: [
+    { [A]: 'import * as x from \'./b.ts\';\nuse(x.v);\n', [B]: 'export * from \'./c.ts\';\n', [C]: NO_DEFAULT }, { [C]: DEFAULT }, { [C]: NO_DEFAULT }] },
+  'a name that goes from a module that is taken as one name': { steps: [
+    { [A]: 'import { ns } from \'./b.ts\';\nuse(ns.v);\n', [B]: 'import * as ns from \'./c.ts\';\nexport { ns };\n', [C]: NO_DEFAULT },
+    { [C]: DEFAULT }, { [C]: NO_DEFAULT }] },
+  'a module that is no longer given on': { steps: [
+    { [A]: 'import { ns } from \'./b.ts\';\nuse(ns.v);\n', [B]: 'export * as ns from \'./c.ts\';\n', [C]: DEFAULT },
+    { [B]: 'export const ns = { v: 1 };\n' }, { [B]: 'export * as ns from \'./c.ts\';\n' }] },
+  'a default that goes': goes('./b.ts', B),
+  'a default that goes, by another ending': goes('./b.js', B),
+  'a default that goes from a script': goes('../../tools/t.mjs', T),
+  'a default that goes, by an alias': goes('~/a/b.ts', B, { 'tsconfig.json': paths('./packages/*', './nowhere.ts') }),
+  'a default that goes, by a name of the tsconfig': goes('odd', B, { 'tsconfig.json': paths('./nowhere/*', './packages/a/b.ts') }),
+  'a default that goes from a package': goes('@w/b', 'packages/b/main.api.ts', {
+    'packages/b/package.json': '{ "name": "@w/b", "main": "main.api.ts" }',
+  }),
+  'a default that goes from the index of a folder': goes('./sub', 'packages/a/sub/index.ts'),
+  'an alias that leads elsewhere': { steps: [
+    { [A]: takes('x', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
+    { 'tsconfig.json': paths('./apps/*', './nowhere.ts') }, { 'tsconfig.json': paths('./packages/*', './nowhere.ts') }] },
+  'an installed package is another': { steps: [{ [A]: takes('x', 'ext') }, { 'node_modules/ext': 'less' }, { 'node_modules/ext': 'whole' }] },
+  'what is left out has a fault': { steps: [{ [A]: DEFAULT, 'apps/off/o.ts': 'debugger;\n' }, { [A]: 'debugger;\n' }] },
+  'a tsconfig is another while the tool reads': { during: { 'tsconfig.json': paths('./apps/*', './nowhere.ts') }, steps: [
+    { [A]: takes('{ v as x }', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
+    { [A]: takes('x', '~/b.ts') + takes('y', './none.ts') + 'debugger;\n' }] },
+  'a file is there only while the tool reads': { during: { [B]: NO_DEFAULT }, steps: [
+    { [A]: DEFAULT, 'packages/a/b.js': DEFAULT }, { [A]: `${takes('x', './b')}debugger;\n` }] },
+};
+/** What went wrong in one case. */
+async function tryOne({ steps, during }: Case, bin: string, [node = '', script = '', library = '']: readonly string[], config: string): Promise<string[]> {
+  const w = new World(throws(1), config, []), wrong: string[] = [];
+  const put = (all: Step): void => {
+    for (const [f, text] of Object.entries(all)) {
+      if (f === 'node_modules/ext') w.install(text === 'whole');
+      else if (typeof text === 'string') w.put(f, text);
+      else removeIn(w.root, f);
+    }
+  };
+  w.put('node_modules/.tool/package.json', '{ "type": "module" }');
+  w.put('node_modules/.tool/dist/none.js', '');
+  w.put('node_modules/.tool/real', script);
+  w.put('node_modules/.tool/bin/oxlint.js', readFileSync(join(HERE, 'fixtures/ox-while.mjs'), 'utf8'));
+  const plan = join(w.root, 'node_modules/.tool/during.json');
+  const lane = talk(bin, [node, during ? join(w.root, 'node_modules/.tool/bin/oxlint.js') : script, library].join(','), w);
+  let last = 'nothing yet';
+  try {
+    for (const [i, step] of steps.entries()) {
+      put(step);
+      if (during && i > 0) writeFileSync(plan, JSON.stringify(during));
+      const { got } = await lane.ask(), want = (await cold(w, [node, script])).join('\n');
+      if (want === last) wrong.push(`step ${String(i)}: a cold run finds the same as before, so this shows nothing`);
+      if (want !== got.join('\n')) wrong.push(`step ${String(i)}: it said ${got.join(' | ').slice(0, 160)}; cold: ${want.slice(0, 160)}`);
+      if (during && existsSync(plan)) wrong.push(`step ${String(i)}: the tool was not asked`);
+      last = want;
+    }
+  } finally {
+    lane.quit();
+    w.done();
+  }
+  return wrong;
+}
+/** Every case, five at a time, and what went wrong. */
+async function cases(bin: string, tool: string, quiet = false): Promise<string[]> {
+  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'), todo = Object.entries(CASES), wrong: string[] = [];
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    for (let next = todo.shift(); next; next = todo.shift()) {
+      const [name, it] = next, said = await tryOne(it, bin, tool.split(','), config);
+      wrong.push(...said.map((x) => `${name}, ${x}`));
+      if (!quiet) say(said.length === 0 ? `ok    ${name}` : said.map((x) => `WRONG ${name}, ${x}`).join('\n'));
+    }
+  }));
+  return wrong;
+}
+
 /** A name, then what is replaced by what. */
 const PLANTS: readonly (readonly string[])[] = [
   ['`import type` and `import` are the same', 'clause.as_bytes(), spec.as_bytes()', 'spec.as_bytes()'],
@@ -359,9 +479,10 @@ async function plants(work: string, tool: string, share: string, edits: number):
     writeFileSync(source, text);
     const b = spawnSync('cargo', ['build', '--release', '--locked', '--quiet'], { cwd: crate, encoding: 'utf8' });
     if (b.status !== 0) throw new Error(`"${name}" does not build:\n${b.stderr}`);
-    const r = await random(join(crate, 'target/release/lint-race'), tool, 7, edits, true), good = r.wrong.length > 0 === (i > 0);
+    const bin = join(crate, 'target/release/lint-race'), shown = await cases(bin, tool, true);
+    const wrong = shown.length > 0 ? shown : (await random(bin, tool, 7, edits, true)).wrong, good = wrong.length > 0 === (i > 0);
     if (!good) lived++;
-    say(`${good ? 'ok   ' : 'LIVED'} ${name}: ${(r.wrong[0] ?? 'every answer is right').slice(0, 220)}`);
+    say(`${good ? 'ok   ' : 'LIVED'} ${name}: ${(wrong[0] ?? 'every answer is right').slice(0, 220)}`);
   }
   return lived;
 }
@@ -371,6 +492,10 @@ if (verb === 'random' || verb === 'tree') {
   const r = await random(program, tool, Number(a), Number(b), false, verb === 'tree' ? (d) => real(d, tree, [config, roots, leftOut]) : small);
   say(r.line);
   process.exitCode = r.wrong.length > 0 ? 1 : 0;
+} else if (verb === 'cases') {
+  const wrong = await cases(program, tool);
+  say(`${String(Object.keys(CASES).length)} cases, ${String(wrong.length)} wrong`);
+  process.exitCode = wrong.length > 0 ? 1 : 0;
 } else if (verb === 'refuses') {
   process.exitCode = await refuses(program, tool) > 0 ? 1 : 0;
 } else if (verb === 'plants') {
@@ -378,6 +503,6 @@ if (verb === 'random' || verb === 'tree') {
   say(`share ${a} of ${String(PLANTS.length)} mistakes planted, ${String(lived)} not caught`);
   process.exitCode = lived > 0 ? 1 : 0;
 } else {
-  process.stderr.write('use: ox.ts random|tree|refuses|plants ...\n');
+  process.stderr.write('use: ox.ts random|tree|cases|refuses|plants ...\n');
   process.exitCode = 64;
 }

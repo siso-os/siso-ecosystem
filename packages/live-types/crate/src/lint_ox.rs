@@ -880,7 +880,8 @@ fn outside(root: &Path, files: &FxHashMap<String, Seen>, tree: &Tree, old: &Part
     for (f, s) in files {
         for e in &s.edges {
             if e.is_path {
-                if dirs.contains(&parent(&e.raw).to_lowercase()) && !dirs.contains(&e.raw) {
+                // The walk comes to all of what it can lead to, a folder's too.
+                if dirs.contains(&parent(&e.raw).to_lowercase()) {
                     continue;
                 }
                 let end = e.raw.rfind('.').filter(|at| *at > e.raw.rfind('/').unwrap_or(0)).unwrap_or(e.raw.len());

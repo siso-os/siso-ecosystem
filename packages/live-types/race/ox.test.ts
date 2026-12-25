@@ -65,6 +65,14 @@ describe('the oxlint race', { concurrency: true }, () => {
     assert.equal(r.code, 1);
   });
 
+  test('cases: each edit shows something, a right program has them all right, and one that never looks again is told', async (t) => {
+    const [good, bad] = await Promise.all([race(t, 'honest', 'cases'), race(t, 'first', 'cases')]);
+    assert.match(good.out, /^(?:ok {4}[a-z ,]+\n){20}20 cases, 0 wrong\n$/, good.err);
+    assert.equal(good.code, 0);
+    assert.doesNotMatch(bad.out, /^ok/m);
+    assert.equal(bad.code, 1);
+  });
+
   test('plants: every mistake finds its place in lint_ox.rs, and a program that is not what the source says is told', async (t) => {
     const box = realpathSync(makeTmp(t, 'ox-plants')), bin = join(box, 'bin'), program = join(box, 'first');
     mkdirSync(bin);
@@ -73,7 +81,7 @@ describe('the oxlint race', { concurrency: true }, () => {
     writeFileSync(join(bin, 'cargo'), `#!/bin/sh\n[ "$*" = 'build --release --locked --quiet' ] || exit 9\n${build}\n`, { mode: 0o755 });
     const PATH = `${bin}${delimiter}${process.env['PATH'] ?? ''}`;
     const r = await run(process.execPath, [OX, 'plants', join(box, 'work'), TOOL, '0/21', '2'], box, { PATH });
-    assert.match(r.out, /^LIVED nothing planted: 0 at first.*: too much /, r.err);
+    assert.match(r.out, /^LIVED nothing planted: [a-z ,]+, step 0: it said ; cold: packages\/a\/a\.ts /, r.err);
     assert.match(r.out, /\nshare 0\/21 of 20 mistakes planted, 1 not caught\n$/);
     assert.equal(r.code, 1);
   });
@@ -81,6 +89,6 @@ describe('the oxlint race', { concurrency: true }, () => {
   test('a verb it does not know is told how it is used', async () => {
     const r = await run(process.execPath, [OX, 'trees'], HERE);
     assert.equal(r.code, 64);
-    assert.equal(r.err, 'use: ox.ts random|tree|refuses|plants ...');
+    assert.equal(r.err, 'use: ox.ts random|tree|cases|refuses|plants ...');
   });
 });
