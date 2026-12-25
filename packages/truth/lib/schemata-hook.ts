@@ -187,7 +187,7 @@ if (patchPath && existsSync(patchPath)) {
           const base = nextLoad(url, context);
           // The planted source still has its types, so its format is what the file is, not what a hook before this one made of it: on Node 22
           // siso-test's strip-cache.ts answers `module`, and until 25 Dec 2026 every mistake was red there for its first type, and `killed`.
-          return { format: context.format ?? base.format, source };
+          return { format: base.format, source };
         }
         return nextLoad(url, context);
       },
