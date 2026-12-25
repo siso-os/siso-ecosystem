@@ -588,7 +588,7 @@ const COARSE = [
   'let changed = (i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec())) / 20_000_000 * 20_000_000;',
 ] as const;
 const ASKS = 'let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();';
-const LOOK = 'let was = lint.judged;\n                let said = lint.ask();';
+const LOOK = 'let was = lint.judged();\n                let said = lint.ask();';
 /** A name, then what is replaced by what. */
 const PLANTS: readonly (readonly string[])[] = [
   ['no second look after the tool', 'if s != now {\n                continue;', 'if false {\n                continue;'],
@@ -624,7 +624,7 @@ const PLANTS: readonly (readonly string[])[] = [
   ['hidden files are left out', 'if SKIPPED.contains(&&*name)', "if name.starts_with('.') || SKIPPED.contains(&&*name)"],
   ['a hint counts as a fault', 'if line.contains("\\"severity\\":\\"error\\"") {', 'if true {'],
   ['a link is not followed', 'std::fs::metadata(path).ok().as_ref().map(stamp)', 'std::fs::symlink_metadata(path).ok().as_ref().map(stamp)'],
-  ['the ignore list is not used', 'SKIPPED.contains(&&*name) || self.setup.ignore.iter().any(|i| *i == name)', 'SKIPPED.contains(&&*name)'],
+  ['the ignore list is not used', 'SKIPPED.contains(&&*name) || self.ignore.iter().any(|i| *i == name)', 'SKIPPED.contains(&&*name)'],
 ];
 
 const FINE_AS_IT_IS = 'nothing planted',

@@ -1,0 +1,836 @@
+//! What oxlint says about a worktree, ready before it is asked.
+//!
+//! oxlint judges most of a file alone, but its import rules follow the
+//! imports: a file can be at fault for what another one says. So after a save
+//! these are judged again, each with all the rules (`Ox::spread`):
+//!
+//! 1. the files that changed or are new;
+//! 2. those whose default or `* as` import may lead to one of them, also by
+//!    way of files that pass it on: they see what it exports;
+//! 3. those that import, in any way, a file that is new or gone: their import
+//!    may lead elsewhere now.
+//!
+//! Rings of imports need no search: only a changed import makes one, so it
+//! goes through a file of 1 or 3, and oxlint tells of it there. Then, or when
+//! the tree holds a ring already, or a comment that may hide one, all of the
+//! files are judged again. So they are when a config, a package or an
+//! installed package changes. "May lead to" is wide on purpose (`Edge::hits`).
+//!
+//! The order is that of `lint.rs`: stamps, then bytes, then the tool, which
+//! opens the files itself, then the stamps of everything once more. What the
+//! tool said counts only when nothing at all moved meanwhile.
+//!
+//! One thing is not seen: a file inside an installed package that somebody
+//! writes to by hand. A package that is installed, moved or gone is.
+
+use super::lint::{Judge, Key, LintLane, MOVED, Said, Stamp, TICK, TRIES, Tree, is_sure, join, key, look, looks, now, output};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+/// So many bytes of names go to the tool at once.
+const NAMES: usize = 400_000;
+/// More files than this and all of them are judged: that costs no more.
+const MANY: usize = 1500;
+/// The rules that look at other files, or at how an import is written, and
+/// were tried with what is judged again here. Another one could look further.
+const KNOWN: [&str; 9] = [
+    "default",
+    "namespace",
+    "no-absolute-path",
+    "no-cycle",
+    "no-empty-named-blocks",
+    "no-named-as-default",
+    "no-named-as-default-member",
+    "no-self-import",
+    "no-unassigned-import",
+];
+
+/// How the tool is run, and on what.
+#[derive(Clone)]
+pub struct OxSetup {
+    /// Node, oxlint's script and the library that does the work.
+    pub node: PathBuf,
+    pub script: PathBuf,
+    pub library: PathBuf,
+    pub config: PathBuf,
+    /// Folders under the root.
+    pub roots: Vec<String>,
+    /// `**/a/b/**`, or a path under the root.
+    pub ignore: Vec<String>,
+}
+
+fn is_code(name: &str) -> bool {
+    let Some((_, end)) = name.rsplit_once('.') else { return false };
+    matches!(end.strip_prefix(['m', 'c']).unwrap_or(end), "ts" | "tsx" | "js" | "jsx")
+}
+
+/// Says how names are looked up.
+fn is_setting(name: &str) -> bool {
+    name == "package.json" || name.ends_with(".json") && (name.starts_with("tsconfig") || name.starts_with("jsconfig"))
+}
+
+/// The tool reads these too, and nothing here knows how.
+fn is_strange(name: &str) -> bool {
+    name.ends_with(".vue") || name.ends_with(".svelte") || name.ends_with(".astro") || name == ".eslintignore"
+}
+
+fn is_wanted(name: &str) -> bool {
+    is_code(name) || is_setting(name) || is_strange(name)
+}
+
+/// It skips these, also by name.
+fn is_small(name: &str) -> bool {
+    name.contains(".min.")
+}
+
+/// A path without what comes after the first dot of its last part, in small
+/// letters: some disks see no difference.
+fn bare(path: &str) -> String {
+    let (dir, name) = path.rsplit_once('/').map_or(("", path), |(d, n)| (d, n));
+    let name = name.split(['.', '?', '#']).next().unwrap_or_default();
+    join(dir, name).to_lowercase()
+}
+
+fn last(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// The first part of a name that is no path: the package.
+fn package(spec: &str) -> &str {
+    let parts = if spec.starts_with('@') { 2 } else { 1 };
+    spec.match_indices('/').nth(parts - 1).map_or(spec, |(at, _)| &spec[..at])
+}
+
+// ---------- the imports of a file ----------
+
+/// An import or a re-export of another file.
+#[derive(Debug, PartialEq)]
+struct Edge {
+    /// The path under the root that it means, or the name as it is written.
+    raw: String,
+    /// The same, `bare` or in small letters: what it is found by.
+    to: String,
+    is_path: bool,
+    /// Takes the default or the whole module.
+    whole: bool,
+    /// Gives on what it takes.
+    gives: bool,
+    /// Takes the module as one name, which can be given on in turn.
+    space: bool,
+}
+
+/// What a file says of others.
+struct Imports {
+    edges: Vec<Edge>,
+    /// It lists what it exports, so that may be a module it took as one name.
+    lists: bool,
+    /// All of it as it is written: `type` or not makes a ring or none.
+    way: Key,
+}
+
+fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || b >= 0x80
+}
+
+/// After the blanks and comments that begin at `at`.
+fn skip(text: &str, mut at: usize) -> usize {
+    loop {
+        let rest = &text[at..];
+        at += rest.len() - rest.trim_start().len();
+        let rest = &text[at..];
+        let end = if rest.starts_with("//") {
+            rest.find(['\n', '\r', '\u{2028}', '\u{2029}'])
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map(|e| e + 2)
+        } else {
+            return at;
+        };
+        at = end.map_or(text.len(), |e| at + e);
+    }
+}
+
+/// The word that begins the statement, looked for backwards from `at`: where
+/// it stands and where it ends. One inside a line is no beginning.
+fn begins(text: &str, at: usize) -> Option<(usize, usize)> {
+    let mut before = at;
+    loop {
+        let head = &text[..before];
+        let (i, e) = (head.rfind("import"), head.rfind("export"));
+        let from = i.max(e)?;
+        let line = head[..from].trim_end_matches([' ', '\t']);
+        let free = line.is_empty() || line.ends_with(['\n', '\r', ';', '}', '/', '\u{feff}', '\u{2028}', '\u{2029}']);
+        if free && !line.ends_with("//") && !text.as_bytes().get(from + 6).is_some_and(|b| is_word(*b)) {
+            return Some((from, from + 6));
+        }
+        before = from;
+    }
+}
+
+/// Every place where `from` or `import` is followed by a text. One in a
+/// comment or a text counts too: that only makes more to judge.
+fn imports(file: &str, text: &str) -> Imports {
+    let (mut edges, mut said) = (Vec::new(), Vec::new());
+    let bytes = text.as_bytes();
+    for word in ["from", "import"] {
+        for (at, _) in text.match_indices(word) {
+            let end = at + word.len();
+            if at > 0 && is_word(bytes[at - 1]) || bytes.get(end).is_some_and(|b| is_word(*b)) {
+                continue;
+            }
+            let open = skip(text, end);
+            let Some(quote) = bytes.get(open).filter(|b| matches!(b, b'"' | b'\'')) else { continue };
+            let Some(len) = text[open + 1..].find([char::from(*quote), '\n']) else { continue };
+            let spec = &text[open + 1..open + 1 + len];
+            let start = if word == "from" { begins(text, at) } else { None };
+            let clause = start.map_or("", |(_, e)| text[e..at].trim());
+            let export = start.is_some_and(|(s, _)| text[s..].starts_with("export"));
+            said.push(key(&[&[u8::from(export)], word.as_bytes(), clause.as_bytes(), spec.as_bytes()]).to_le_bytes());
+            let names = clause.strip_prefix("type").unwrap_or(clause).trim_start();
+            let named = names.starts_with('{') && names.ends_with('}') && !names.contains('*') && !names.contains("default");
+            let star = names.contains('*');
+            // One that no statement begins: all of it may be so.
+            let lost = word == "from" && start.is_none();
+            let is_path = spec.starts_with('.');
+            // An escape: it may lead anywhere.
+            let raw = if spec.contains('\\') { "\\".into() } else if is_path { under(parent(file), spec) } else { spec.to_string() };
+            let is_path = is_path && raw != "\\";
+            edges.push(Edge {
+                to: if is_path { bare(&raw) } else { raw.to_lowercase() },
+                raw,
+                is_path,
+                whole: word == "from" && !named,
+                gives: export || lost,
+                space: star && (!export || names.contains("as")) || lost,
+            });
+        }
+    }
+    let lists = text.match_indices("export").any(|(at, w)| {
+        let rest = &text[skip(text, at + w.len())..];
+        let rest = rest.strip_prefix("type").map_or(rest, |r| &r[skip(r, 0)..]);
+        ["{", "default", "import", "="].iter().any(|w| rest.starts_with(w))
+    });
+    let parts: Vec<&[u8]> = said.iter().map(<[u8; 16]>::as_slice).collect();
+    Imports { edges, lists, way: key(&parts) }
+}
+
+/// `spec` seen from `dir`, as a path under the root. One that leaves the root
+/// keeps its `..`.
+fn under(dir: &str, spec: &str) -> String {
+    let mut out: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    for part in spec.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if out.last().is_some_and(|p| *p != "..") => {
+                out.pop();
+            }
+            p => out.push(p),
+        }
+    }
+    out.join("/")
+}
+
+/// A comment that turns rules off, and names the one for rings or none.
+fn hides(text: &str) -> bool {
+    text.match_indices("lint-disable").any(|(at, w)| {
+        let rest = &text[at + w.len()..];
+        let rest = rest.strip_prefix("-next-line").or(rest.strip_prefix("-line")).unwrap_or(rest);
+        let line = rest.split(['\n', '\r']).next().unwrap_or_default();
+        let list = line.split("*/").next().unwrap_or_default().split("--").next().unwrap_or_default().trim();
+        // A list can go on in the next line.
+        list.is_empty() || list.ends_with(',') || list.contains("no-cycle")
+    })
+}
+
+// ---------- what the settings say ----------
+
+/// The folders with a package.json and the names that may be theirs, and how
+/// the names begin that can lead to any file.
+#[derive(Default)]
+struct Homes {
+    homes: Vec<(String, Vec<String>)>,
+    loose: Vec<String>,
+}
+
+/// Every text in quotes, with whether it is the name of something. Comments
+/// are left out, and an escape stays as it is written.
+fn texts(json: &str) -> Vec<(&str, bool)> {
+    let (mut out, mut at) = (Vec::new(), 0);
+    loop {
+        at = skip(json, at);
+        let Some(c) = json[at..].chars().next() else { return out };
+        at += c.len_utf8();
+        if c != '"' {
+            continue;
+        }
+        let from = at;
+        while let Some(b) = json.as_bytes().get(at).filter(|b| **b != b'"') {
+            at += if *b == b'\\' { 2 } else { 1 };
+        }
+        let Some(text) = json.get(from..at) else { return out };
+        at = (at + 1).min(json.len());
+        out.push((text, json[skip(json, at)..].starts_with(':')));
+    }
+}
+
+impl Homes {
+    fn add(&mut self, file: &str, json: &str) -> Result<(), String> {
+        let all = texts(json);
+        if last(file) == "package.json" {
+            let names = all.windows(2).filter(|w| w[0] == ("name", true) && !w[1].1).map(|w| w[1].0.to_lowercase()).collect();
+            self.homes.push((parent(file).to_lowercase(), names));
+            return Ok(());
+        }
+        if all.iter().any(|(t, _)| *t == "rootDirs") {
+            return Err(format!("{file} has rootDirs"));
+        }
+        let mut of = "";
+        for (text, is_name) in &all {
+            if *is_name {
+                of = text;
+            } else if of == "extends" && text.starts_with('.') && !is_setting(last(&format!("{}.json", text.trim_end_matches(".json")))) {
+                return Err(format!("{file} extends {text}, which is not read here"));
+            }
+        }
+        // Its names lead to lists of paths, so its first end is its own.
+        let Some(paths) = json.split_once("\"paths\"").and_then(|(_, r)| r.split_once('}')) else { return Ok(()) };
+        for (text, is_name) in texts(paths.0) {
+            // `@/*` to `./src/*`: the last part stays. Else it says nothing.
+            if is_name {
+                of = text;
+            } else if !(of.ends_with('*') && text.ends_with('*') || last(&bare(of)) == last(&bare(text)) || text.contains("node_modules/")) {
+                self.loose.push(of.split('*').next().unwrap_or_default().to_lowercase());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Who imports a file, by what the import says.
+#[derive(Default)]
+struct Index<'a> {
+    paths: FxHashMap<&'a str, Vec<(&'a str, &'a Edge)>>,
+    lasts: FxHashMap<String, Vec<(&'a str, &'a Edge)>>,
+    packages: FxHashMap<&'a str, Vec<(&'a str, &'a Edge)>>,
+    any: Vec<(&'a str, &'a Edge)>,
+}
+
+impl<'a> Index<'a> {
+    fn new(files: &'a FxHashMap<String, Seen>, homes: &Homes) -> Index<'a> {
+        let mut ix = Index::default();
+        for (f, seen) in files {
+            for e in &seen.edges {
+                let one = (f.as_str(), e);
+                if e.to.starts_with("node:") {
+                    continue;
+                }
+                if e.is_path {
+                    ix.paths.entry(&e.to).or_default().push(one);
+                } else if e.to.starts_with(['#', '\\']) || homes.loose.iter().any(|l| e.to.starts_with(l.as_str())) {
+                    ix.any.push(one);
+                } else {
+                    ix.lasts.entry(last(&bare(&e.to)).to_string()).or_default().push(one);
+                    ix.packages.entry(package(&e.to)).or_default().push(one);
+                }
+            }
+        }
+        ix
+    }
+
+    /// Every import that may lead to `file`.
+    fn leading_to(&self, file: &str, homes: &Homes) -> Vec<(&'a str, &'a Edge)> {
+        let at = bare(file);
+        let mut out = self.any.clone();
+        let mut path = |p: &str| {
+            out.extend(self.paths.get(p).into_iter().flatten());
+            out.extend(self.lasts.get(last(p)).into_iter().flatten());
+        };
+        path(&at);
+        if last(&at) == "index" {
+            path(&bare(parent(&at)));
+        }
+        for (home, names) in &homes.homes {
+            if home.is_empty() || at.starts_with(&format!("{home}/")) {
+                // The folder by its path: its package.json says which file.
+                out.extend(self.paths.get(bare(home).as_str()).into_iter().flatten());
+                out.extend(names.iter().filter_map(|n| self.packages.get(n.as_str())).flatten());
+            }
+        }
+        out
+    }
+}
+
+// ---------- the lane ----------
+
+struct Seen {
+    stamp: Stamp,
+    text: Key,
+    edges: Vec<Edge>,
+    lists: bool,
+    way: Key,
+    hides: bool,
+}
+
+/// All that is no code and can change a finding, each with its stamp.
+#[derive(Default)]
+struct Context {
+    parts: Vec<(PathBuf, Option<Stamp>)>,
+    sure: bool,
+    key: Key,
+    homes: Homes,
+}
+
+type Parts = Vec<(PathBuf, Option<Stamp>)>;
+
+fn same(parts: &Parts) -> bool {
+    parts.iter().all(|(p, s)| look(p) == *s)
+}
+
+pub struct Ox {
+    root: PathBuf,
+    setup: OxSetup,
+    tree: Tree,
+    /// The root and its ignore file when git said which folders it ignores.
+    top: Option<[Option<Stamp>; 2]>,
+    context: Option<Context>,
+    /// Installed packages, and files that the walk does not come to.
+    outside: Parts,
+    files: FxHashMap<String, Seen>,
+    /// What the tool said, for each file with a finding.
+    found: FxHashMap<String, Vec<String>>,
+    /// Still to be judged, and whether that is everything.
+    stale: FxHashSet<String>,
+    all: bool,
+    /// An import changed, so there can be a new ring.
+    rewired: bool,
+    stop: Arc<AtomicBool>,
+    judged: usize,
+}
+
+impl Ox {
+    pub fn start(root: &Path, setup: OxSetup) -> LintLane {
+        let stop: Arc<AtomicBool> = Arc::default();
+        let ox = Ox {
+            root: root.to_path_buf(),
+            tree: Tree::new(root, &[String::new()], &[], is_wanted, &stop),
+            setup,
+            top: None,
+            context: None,
+            outside: Vec::new(),
+            files: FxHashMap::default(),
+            found: FxHashMap::default(),
+            stale: FxHashSet::default(),
+            all: true,
+            rewired: false,
+            stop: stop.clone(),
+            judged: 0,
+        };
+        LintLane::of(ox, stop)
+    }
+
+    fn say(&self) -> Said {
+        let mut all: Vec<(&String, Key)> = self.files.iter().map(|(f, s)| (f, s.text)).collect();
+        all.sort();
+        let mut parts = vec![self.context.as_ref().map_or(0, |c| c.key)];
+        parts.extend(all.iter().map(|(f, text)| key(&[f.as_bytes(), &text.to_le_bytes()])));
+        let state = key(&parts.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().iter().map(<[u8; 16]>::as_slice).collect::<Vec<_>>());
+        let mine: Vec<&String> = all.iter().map(|(f, _)| *f).filter(|f| self.is_asked(f)).collect();
+        let lines = mine.iter().filter_map(|f| self.found.get(*f)).flatten().cloned().collect();
+        Said::Listed { state, files: mine.len(), lines }
+    }
+
+    /// Is it one of the files that the old way would judge?
+    fn is_asked(&self, file: &str) -> bool {
+        let inside = |dir: &str| file.strip_prefix(dir).is_some_and(|r| r.is_empty() || r.starts_with('/'));
+        let left_out = self.setup.ignore.iter().any(|i| match i.strip_prefix("**/").and_then(|i| i.strip_suffix("/**")) {
+            Some(dirs) => format!("/{file}").contains(&format!("/{dirs}/")),
+            None => inside(i),
+        });
+        !is_small(last(file)) && !left_out && self.setup.roots.iter().any(|r| inside(r))
+    }
+
+    /// The patterns that are known here, and no other.
+    fn knows_patterns(&self) -> bool {
+        self.setup.ignore.iter().all(|i| {
+            let plain = i.strip_prefix("**/").and_then(|i| i.strip_suffix("/**"));
+            let words = plain.unwrap_or(i);
+            !words.is_empty() && !words.contains(['*', '?', '[', ']', '{', '}', '!', '\\']) && (plain.is_some() || words.contains('/')) && !words.starts_with('/') && !words.ends_with('/')
+        })
+    }
+
+    /// Which folders at the top git ignores: the walk leaves them out.
+    fn top(&mut self) -> Result<bool, String> {
+        let seen = [look(&self.root), look(&self.root.join(".gitignore"))];
+        if self.top == Some(seen) {
+            return Ok(true);
+        }
+        let list = std::fs::read_dir(&self.root).map_err(|e| format!("the worktree: {e}"))?;
+        let names: Vec<String> = list.flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().into_string().ok()).collect();
+        let mut c = Command::new("git");
+        c.arg("-C").arg(&self.root).args(["-c", "core.quotepath=false", "check-ignore", "--no-index", "--"]).args(&names);
+        let (code, out, _) = output(c, &self.stop).filter(|o| o.0 < 2).ok_or("git could not say what it ignores")?;
+        let asked = |d: &str| self.setup.roots.iter().any(|r| r == d || r.starts_with(&format!("{d}/")));
+        let ignore: Vec<String> = out.lines().filter(|l| code == 0 && !asked(l)).map(str::to_string).collect();
+        if self.tree.skip != ignore {
+            self.tree.skip = ignore;
+            self.tree.dirs.clear();
+        }
+        self.top = Some(seen);
+        Ok(false)
+    }
+
+    /// The program, its config and everything that says how names are found.
+    fn read_context(&self, settings: &[String]) -> Result<Context, String> {
+        let at = now();
+        let s = &self.setup;
+        let mut paths = vec![s.node.clone(), s.script.clone(), s.library.clone(), s.config.clone()];
+        let home = s.script.parent().and_then(Path::parent).ok_or("oxlint's script has no folder")?;
+        paths.push(home.join("package.json"));
+        paths.push(home.join("dist"));
+        for e in std::fs::read_dir(home.join("dist")).map_err(|e| format!("oxlint: {e}"))? {
+            paths.push(e.map_err(|e| e.to_string())?.path());
+        }
+        let own = paths.len();
+        paths.extend(settings.iter().map(|f| self.root.join(f)));
+        let parts: Parts = paths.iter().map(|p| (p.clone(), look(p))).collect();
+        let mut homes = Homes::default();
+        let mut keys: Vec<[u8; 16]> = Vec::new();
+        for (i, p) in paths.iter().enumerate() {
+            let text = if p.is_dir() { Vec::new() } else { std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))? };
+            if i < own {
+                keys.push(key(&[&text]).to_le_bytes());
+            } else {
+                let file = &settings[i - own];
+                homes.add(file, std::str::from_utf8(&text).map_err(|_| format!("{file} is no text"))?)?;
+                keys.push(key(&[file.as_bytes(), &text]).to_le_bytes());
+            }
+        }
+        // Where packages are installed: a new place is looked at before others.
+        for d in self.installed() {
+            keys.push(key(&[b"installed", d.as_bytes()]).to_le_bytes());
+        }
+        keys.push(key(&[s.roots.join("\n").as_bytes(), s.ignore.join("\n").as_bytes()]).to_le_bytes());
+        let key = key(&keys.iter().map(<[u8; 16]>::as_slice).collect::<Vec<_>>());
+        if self.context.as_ref().is_none_or(|c| c.key != key) {
+            self.knows_config()?;
+        }
+        let sure = parts.iter().all(|(_, s)| s.is_some_and(|s| is_sure(s, at)));
+        if same(&parts) { Ok(Context { parts, sure, key, homes }) } else { Err(MOVED.to_string()) }
+    }
+
+    fn installed(&self) -> Vec<String> {
+        let mut all: Vec<String> = self.tree.dirs.iter().filter(|(_, d)| d.skipped.iter().any(|s| s == "node_modules")).map(|(d, _)| d.clone()).collect();
+        all.sort();
+        all
+    }
+
+    /// Every rule that is on is one that was tried here.
+    fn knows_config(&self) -> Result<(), String> {
+        if !self.knows_patterns() {
+            return Err("a pattern of files to leave out that is not known here".into());
+        }
+        let config = std::fs::read_to_string(&self.setup.config).map_err(|e| format!("oxlint's config: {e}"))?;
+        for word in ["\"extends\"", "\"jsPlugins\"", "\"ignorePatterns\"", "\"typeAware\"", "\"typeCheck\""] {
+            if config.contains(word) {
+                return Err(format!("oxlint's config has {word}"));
+            }
+        }
+        let mut c = self.command();
+        c.arg("--print-config");
+        let (_, all, _) = output(c, &self.stop).filter(|o| o.0 == 0).ok_or("oxlint does not print its config")?;
+        for (name, is_name) in texts(&all) {
+            if let Some(rule) = name.strip_prefix("import/").filter(|r| is_name && !KNOWN.contains(r)) {
+                return Err(format!("the rule import/{rule} is not known here"));
+            }
+        }
+        Ok(())
+    }
+
+    fn command(&self) -> Command {
+        let mut c = Command::new(&self.setup.node);
+        c.arg(&self.setup.script).arg("-c").arg(&self.setup.config).current_dir(&self.root);
+        c
+    }
+
+    /// One look at everything, and the tool where that is needed. True when
+    /// what is held is what the disk held at one moment after the call.
+    fn settle(&mut self) -> Result<bool, String> {
+        let mut quiet = self.top()?;
+        quiet &= self.tree.look()?;
+        let mut settings = Vec::new();
+        let mut code = Vec::new();
+        for f in self.tree.names() {
+            let name = last(&f);
+            if is_strange(name) {
+                return Err(format!("{f} is not known here"));
+            }
+            if is_setting(name) { settings.push(f) } else { code.push(f) }
+        }
+        settings.sort();
+        let old = self.context.as_ref();
+        let listed = |c: &Context| c.parts.iter().rev().take(settings.len()).map(|p| &p.0).eq(settings.iter().rev().map(|f| self.root.join(f)).collect::<Vec<_>>().iter());
+        if !(quiet && old.is_some_and(|c| c.sure && listed(c) && same(&c.parts))) {
+            let new = self.read_context(&settings)?;
+            self.all |= old.is_none_or(|c| c.key != new.key);
+            quiet &= old.is_some_and(|c| c.key == new.key && same(&c.parts)) && new.sure;
+            if !new.sure {
+                std::thread::sleep(TICK);
+            }
+            self.context = Some(new);
+        }
+        if !same(&self.outside) {
+            self.all = true;
+            quiet = false;
+        }
+        quiet &= self.take_up(code)?;
+        if self.stale.is_empty() && !self.all {
+            return Ok(quiet);
+        }
+        let run: Vec<String> = if self.all {
+            self.files.keys().filter(|f| self.is_asked(f)).cloned().collect()
+        } else {
+            self.stale.iter().filter(|f| self.files.contains_key(*f)).cloned().collect()
+        };
+        let said = self.run(&run)?;
+        self.judged += run.len();
+        if !self.still() {
+            return Ok(false);
+        }
+        if self.all {
+            self.found.clear();
+        }
+        for f in self.stale.drain().chain(run) {
+            self.found.remove(&f);
+        }
+        let ring = said.iter().any(|(_, line)| is_ring(line));
+        for (f, line) in said {
+            self.found.entry(f).or_default().push(line);
+        }
+        let again = ring && self.rewired && !self.all;
+        self.rewired = false;
+        self.all = again;
+        Ok(quiet && !again)
+    }
+
+    /// Is everything as it was when it was read?
+    fn still(&mut self) -> bool {
+        let dirs: Vec<PathBuf> = self.tree.dirs.keys().map(|d| self.root.join(d)).collect();
+        let files: Vec<PathBuf> = self.files.keys().map(|f| self.root.join(f)).collect();
+        looks(&dirs).into_iter().zip(self.tree.dirs.values()).all(|(s, d)| s == Some(d.stamp))
+            && looks(&files).into_iter().zip(self.files.values()).all(|(s, f)| s == Some(f.stamp))
+            && self.context.as_ref().is_some_and(|c| same(&c.parts))
+            && same(&self.outside)
+    }
+
+    /// Reads the files that changed, and says what has to be judged again.
+    /// True when none did.
+    fn take_up(&mut self, code: Vec<String>) -> Result<bool, String> {
+        let there: FxHashSet<&String> = code.iter().collect();
+        let gone: Vec<String> = self.files.keys().filter(|f| !there.contains(f)).cloned().collect();
+        for f in &gone {
+            self.files.remove(f);
+            self.found.remove(f);
+        }
+        let paths: Vec<PathBuf> = code.iter().map(|n| self.root.join(n)).collect();
+        let at = now();
+        let stamps = looks(&paths);
+        let (mut edited, mut new, mut late) = (Vec::new(), Vec::new(), false);
+        for ((name, path), s) in code.into_iter().zip(paths).zip(stamps) {
+            let old = self.files.get(&name);
+            if old.is_some_and(|h| Some(h.stamp) == s) {
+                continue;
+            }
+            let link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink());
+            if link || path.is_dir() {
+                return Err(format!("{name} is a link or a folder"));
+            }
+            // One that went since is found by the next look.
+            let Some(stamp) = s.filter(|s| is_sure(*s, at)) else {
+                late = true;
+                continue;
+            };
+            let Ok(text) = std::fs::read(&path) else {
+                if look(&path).is_some() {
+                    return Err(format!("{name} cannot be read"));
+                }
+                late = true;
+                continue;
+            };
+            let id = key(&[&text]);
+            let text = String::from_utf8(text).map_err(|_| format!("{name} is no text"))?;
+            if let Some(old) = self.files.get_mut(&name).filter(|o| o.text == id) {
+                // The same bytes, but the tool may have read others.
+                old.stamp = stamp;
+                self.stale.insert(name.clone());
+                edited.push(name);
+                continue;
+            }
+            let Imports { edges, lists, way } = imports(&name, &text);
+            let seen = Seen { stamp, text: id, edges, lists, way, hides: hides(&text) };
+            match self.files.insert(name.clone(), seen) {
+                Some(was) => {
+                    self.rewired |= was.way != way;
+                    self.all |= was.hides && was.way != way;
+                    edited.push(name);
+                }
+                None => new.push(name),
+            }
+        }
+        let quiet = edited.is_empty() && new.is_empty() && gone.is_empty();
+        if !quiet {
+            self.spread(&edited, &new, &gone);
+        }
+        if late {
+            std::thread::sleep(TICK);
+            return Err(MOVED.to_string());
+        }
+        Ok(quiet)
+    }
+
+    /// Who has to be judged again after this, by the rules at the top.
+    fn spread(&mut self, edited: &[String], new: &[String], gone: &[String]) {
+        let homes = &self.context.as_ref().expect("a context").homes;
+        let old = std::mem::take(&mut self.outside);
+        self.outside = outside(&self.root, &self.files, &self.tree, &old);
+        self.stale.extend(edited.iter().chain(new).cloned());
+        if self.all {
+            return;
+        }
+        self.rewired |= !new.is_empty() || !gone.is_empty();
+        self.all = edited.iter().chain(new).any(|f| is_small(last(f)))
+            || self.rewired && (self.files.values().any(|s| s.hides) || self.found.values().flatten().any(|l| is_ring(l)));
+        if self.all {
+            return;
+        }
+        let ix = Index::new(&self.files, homes);
+        for f in new.iter().chain(gone) {
+            self.stale.extend(ix.leading_to(f, homes).into_iter().map(|(who, _)| who.to_string()));
+        }
+        // Who sees what a file exports, and whether as one name that is given on.
+        let mut reached: FxHashMap<&str, bool> = FxHashMap::default();
+        let mut todo: Vec<(&str, bool)> = edited.iter().chain(new).chain(gone).map(|f| (f.as_str(), false)).collect();
+        while let Some((f, space)) = todo.pop() {
+            if reached.get(f).is_some_and(|s| *s >= space) {
+                continue;
+            }
+            reached.insert(f, space);
+            for (who, e) in ix.leading_to(f, homes) {
+                if e.whole || e.gives || space {
+                    self.stale.insert(who.to_string());
+                }
+                if e.gives || (space || e.space) && self.files[who].lists {
+                    todo.push((who, space || e.space));
+                }
+            }
+        }
+        self.all = self.stale.len() > MANY;
+    }
+
+    /// What the tool says of these files. An error when it did not say that
+    /// it read every one of them.
+    fn run(&self, files: &[String]) -> Result<Vec<(String, String)>, String> {
+        let mut out = Vec::new();
+        let mut rest: Vec<&String> = files.iter().filter(|f| !is_small(last(f))).collect();
+        rest.sort();
+        while !rest.is_empty() {
+            let mut size = 0;
+            let n = rest.iter().take_while(|f| {
+                size += f.len() + 1;
+                size < NAMES
+            });
+            let part: Vec<&String> = rest.drain(..n.count().max(1)).collect();
+            let mut c = self.command();
+            c.args(["--format", "json", "--"]).args(&part);
+            let (code, text, _) = output(c, &self.stop).ok_or("oxlint did not end by itself")?;
+            let said = findings(&text, code).filter(|(_, n)| *n == part.len()).ok_or("oxlint did not say that it read every file")?;
+            let asked: FxHashSet<&String> = part.into_iter().collect();
+            if said.0.iter().any(|(f, _)| !asked.contains(f)) {
+                return Err("oxlint spoke of a file that it was not given".into());
+            }
+            out.extend(said.0);
+        }
+        Ok(out)
+    }
+}
+
+fn is_ring(line: &str) -> bool {
+    line.contains("\"code\": \"import(no-cycle)\"")
+}
+
+/// The findings, one a line, each with its file, and how many files it read.
+/// A quote inside a text is escaped, so `"filename": "` is only ever a name.
+fn findings(text: &str, code: i32) -> Option<(Vec<(String, String)>, usize)> {
+    let (list, tail) = text.strip_prefix("{ \"diagnostics\": [")?.split_once("],\n")?;
+    let mut out = Vec::new();
+    for line in list.lines() {
+        let line = line.strip_suffix(',').unwrap_or(line);
+        if !line.starts_with('{') || !line.ends_with('}') {
+            return None;
+        }
+        let name = &line[line.find("\"filename\": \"")? + 13..];
+        let name = &name[..name.find('"')?];
+        if name.contains('\\') {
+            return None;
+        }
+        out.push((name.to_string(), line.to_string()));
+    }
+    let read = &tail[tail.find("\"number_of_files\": ")? + 19..];
+    let read = read[..read.find(',')?].parse().ok()?;
+    let wrong = out.iter().any(|(_, l)| l.contains("\"severity\": \"error\""));
+    (code == i32::from(wrong)).then_some((out, read))
+}
+
+/// What imports lead to that the walk does not come to: installed packages,
+/// and paths into folders that are left out. Those that were there before
+/// keep their stamps, so that a change since is seen.
+fn outside(root: &Path, files: &FxHashMap<String, Seen>, tree: &Tree, old: &Parts) -> Parts {
+    let places: Vec<&String> = tree.dirs.iter().filter(|(_, d)| d.skipped.iter().any(|s| s == "node_modules")).map(|(d, _)| d).collect();
+    let dirs: FxHashSet<String> = tree.dirs.keys().map(|d| d.to_lowercase()).collect();
+    let mut all: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut seen: FxHashSet<(&str, &str)> = FxHashSet::default();
+    for (f, s) in files {
+        for e in &s.edges {
+            if e.is_path {
+                if dirs.contains(&parent(&e.raw).to_lowercase()) && !dirs.contains(&e.raw) {
+                    continue;
+                }
+                let end = e.raw.rfind('.').filter(|at| *at > e.raw.rfind('/').unwrap_or(0)).unwrap_or(e.raw.len());
+                for at in [&e.raw, &e.raw[..end]] {
+                    all.extend(["", ".ts", ".tsx", ".d.ts", ".js", ".mjs", ".cjs", ".json"].iter().map(|x| root.join(format!("{at}{x}"))));
+                }
+                all.extend(["index.ts", "index.js", "index.d.ts", "package.json"].iter().map(|x| root.join(&e.raw).join(x)));
+            } else if !e.to.starts_with("node:") && seen.insert((parent(f), package(&e.raw))) {
+                for d in places.iter().filter(|d| d.is_empty() || f.starts_with(&format!("{d}/"))) {
+                    let at = root.join(d).join("node_modules").join(package(&e.raw));
+                    all.extend([at.join("package.json"), at]);
+                }
+            }
+        }
+    }
+    let was: FxHashMap<&PathBuf, Option<Stamp>> = old.iter().map(|(p, s)| (p, *s)).collect();
+    all.into_iter().map(|p| (was.get(&p).copied().unwrap_or_else(|| look(&p)), p)).map(|(s, p)| (p, s)).collect()
+}
+
+impl Judge for Ox {
+    fn ask(&mut self) -> Said {
+        for _ in 0..TRIES {
+            match self.settle() {
+                Ok(true) => return self.say(),
+                Ok(false) => {}
+                Err(why) if why == MOVED => {}
+                Err(why) => return Said::Cannot(why),
+            }
+        }
+        Said::Cannot(MOVED.to_string())
+    }
+
+    fn judged(&self) -> usize {
+        self.judged
+    }
+}
