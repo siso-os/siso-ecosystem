@@ -27,7 +27,24 @@ get() {
 named() { [ -z "${GITHUB_PATH:-}" ] || printf '%s\n' "$CACHE/bin" "$CACHE/gold/bin" >> "$GITHUB_PATH"; }
 work() { mkdir -p "$CACHE/bin" "$CACHE/gold"; work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ci-tools-XXXXXX"); cd "$work"; }
 
+# Hydrate the pre-packed tools archive from the public multi-arch GHCR image matching this exact $id (0 B Actions cache).
+# Any failure (image not yet published for a new $id, offline runner, no docker) falls straight through to verified get().
+hydrate() {
+  if [ -n "${SISO_CI_TOOLS_NO_GHCR:-}" ] || [ -f "$CACHE/.hydrated-$id" ] || ! command -v docker >/dev/null 2>&1; then return 0; fi
+  local img="ghcr.io/siso-os/ci-tools:$id" cid="" tmp
+  docker pull -q "$img" >/dev/null 2>&1 || return 0
+  mkdir -p "$CACHE"
+  tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ci-tools-ghcr-XXXXXX")
+  if cid=$(docker create "$img" / 2>/dev/null) && docker cp "$cid:/siso-ci-tools.tar" "$tmp/ci-tools.tar" 2>/dev/null && tar -xf "$tmp/ci-tools.tar" -C "$CACHE" 2>/dev/null; then
+    touch "$CACHE/.hydrated-$id"
+  fi
+  if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null 2>&1 || true; fi
+  rm -rf "$tmp"
+}
+
 baseline() {
+  [ ! -f "$CACHE/.baseline-$id" ] || return 0
+  hydrate
   [ ! -f "$CACHE/.baseline-$id" ] || return 0
   work
   get gitleaks.tgz e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb \
@@ -59,6 +76,9 @@ system() { # what needs root: where there is none, the machine has to have it
 }
 
 integration() {
+  if [ ! -f "$CACHE/.integration-$id" ]; then
+    hydrate
+  fi
   if [ ! -f "$CACHE/.integration-$id" ]; then
     work
     get caddy.tgz 6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1 f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40 \

@@ -30,6 +30,7 @@ jobs:
     env:
       TZ: UTC
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
+      SISO_CI_TOOLS_NO_GHCR: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
