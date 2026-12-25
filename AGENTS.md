@@ -5,7 +5,7 @@ A mistake is fixed in the lowest layer that can stop it (type, lint rule, gate, 
 
 ## Commands
 
-Bedrock is the search for the perfect form of software: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
+Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
 - `node bin/siso.ts <new|check|map|ask|store|cockpit|adopt|reality|spell|ship|x>`: entry to every CLI.
@@ -45,7 +45,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `packages/contract` typed parsers. `race`, `scan`, `gates`, `flywheel`, `truth`, `proved-skip`, `dst`, `formal` (Rattle).
 - `packages/db`, `deploy`, `archive`, `ui-verify`, `labs-gen`, `radar`, `god-questions`, `lint`, `harness`.
 - `packages/kit`, `teeth`, `testloop`, `ci`, `host`, `healer`, `shadow`, `fleet`, `edg`, `ui-recipes`, `packs`, `think`, `equiv`, `vaccines`, `evolve`, `approvals`, `hear-users`, `kb`, `docgc`, `cachelint`, `compiler`.
-- `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`, `engine`, `live-types`, `boundary-contract`, `scar-promote`, `blood-next`.
+- `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`, `engine`, `live-types`, `boundary-contract`, `scar-promote`, `blood-next`, `blood-tools`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON registries.
 
 ## Spells & Living God Questions

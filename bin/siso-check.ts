@@ -104,6 +104,7 @@ export function steps(repo: string): Step[] {
     { name: 'shape', cmd: [NODE, 'bin/siso-format-check.ts'] },
     { name: 'doc-gc', cmd: [NODE, 'bin/siso-doc-gc.ts'] },
     { name: 'cache-lint', cmd: [NODE, 'bin/siso-cache-lint.ts'] },
+    { name: 'tool-catalog', cmd: [NODE, 'bin/siso-tool-catalog.ts'] },
     { name: 'ast-grep-test', cmd: [sg, 'test', '--skip-snapshot-tests'] },
     { name: 'ast-grep-scan', cmd: [sg, 'scan', '--error', '--globs', '!**/fixtures/**', '--globs', '!node_modules/**', '.', '.agents'] },
     { name: 'gates', cmd: [NODE, 'packages/gates/bin/siso-gates.ts', '--repo', '.', '--fail-below', 'T3'] },

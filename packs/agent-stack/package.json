@@ -35,7 +35,7 @@
     "cyto-cockpit": "bin/cyto-cockpit.ts"
   },
   "scripts": {
-    "verify": "TZ=UTC npm run check && TZ=UTC npm run spells:verify && TZ=UTC node --test test/bullshit-detector.test.ts test/siso-forge.test.ts && TZ=UTC node --test --test-concurrency=4 $(ls test/*.test.ts | grep -vE 'bullshit-detector|siso-forge') && TZ=UTC python3 -B -m unittest discover -s test -p 'test_*.py' -v",
+    "verify": "TZ=UTC npm run check && TZ=UTC npm run spells:verify && TZ=UTC node --test test/bullshit-detector.test.ts test/siso-forge.test.ts ops/graft/trace-lock/trace-compile.test.ts ops/graft/trace-lock/trace-lock.test.ts && TZ=UTC node --test --test-concurrency=4 $(ls test/*.test.ts | grep -vE 'bullshit-detector|siso-forge') && TZ=UTC python3 -B -m unittest discover -s test -p 'test_*.py' -v",
     "test": "node --test",
     "check": "node bin/siso-install.ts --check",
     "spells:verify": "node bin/siso-spell.ts verify .",

@@ -1,0 +1,526 @@
+/// Is this data graph (packages/edg, "edg": 2) safe to compile? Four questions, in one read of its JSON: is every name used once, has
+/// every table a tenant and a rule, can a tier reach a field it must never see, does every reference point somewhere. edg-prove.core.ts
+/// beside this folder is the same rule in TypeScript; runner.test.ts holds the two together.
+///
+/// It has no powers at all: bytes in, bytes out.
+namespace edg_prove_fast
+
+struct Unread { why: str }
+
+const MAX_DEPTH: u64 = 8
+const TYPES: [str; 8] = ["uuid", "text", "int", "bigint", "bool", "timestamptz", "enum", "float"]
+const TAGS: [str; 5] = ["public", "internal", "pii", "secret", "minor_money"]
+const ACTIONS: [str; 5] = ["list", "get", "create", "update", "delete"]
+const TARGETS: [str; 5] = ["true", "false", "claim:subject_id", "claim:team_id", "claim:assigned_ids"]
+
+@derive(Copy) struct Part { from: u64, to: u64 }
+
+/// One value of the JSON. `kind` is how it starts: '{', '[', '"', or '0' for a number, true, false and null. What it holds comes right
+/// behind it in the list, up to `end`.
+@derive(Copy) struct Node { key: Part, kind: u8, text: Part, end: u64 }
+
+struct Doc { d: [u8], nodes: Vec<Node> }
+
+priv fn Doc.key(g: Doc, i: u64) -> [u8] from { g } { g.d[g.nodes[i].key.from..g.nodes[i].key.to] }
+
+priv fn Doc.text(g: Doc, i: u64) -> [u8] from { g } { g.d[g.nodes[i].text.from..g.nodes[i].text.to] }
+
+@derive(Copy) struct Field { name: [u8], kind: [u8], tag: [u8], generated: bool, once: bool, refers: bool, parent: [u8] }
+
+/// `scopes` and `rules` are where they lie in the graph.
+struct Entity { name: [u8], path: [u8], table: [u8], key: [u8], fields: Vec<Field>, scopes: u64, rules: u64 }
+
+@derive(Copy) struct Rule { allow: bool, tier: [u8], actions: [u8], fields: [u8], scope: [u8] }
+
+/// The answer in JSON, and the exit code: 0 it keeps its promises, 1 it does not, 2 it cannot be read, which is never a pass.
+pub fn prove(d: [u8], mut out: std.bytes.Bytes) -> u8 {
+    try {
+        if judge(d, mut out)? { 0 } else { 1 }
+    } catch {
+        Unread { .. } => 2
+    }
+}
+
+priv fn judge(d: [u8], mut out: std.bytes.Bytes) -> bool fails { Unread } {
+    let g = read(d)?
+    let tiers = named(g, 0, "tiers", '"')?
+    let tables = named(g, 0, "entities", '{')?
+    let entities: Vec<Entity> = []
+    let fields: u64 = 0
+    let i = tables + 1
+    while i < g.nodes[tables].end {
+        let e = entity(g, i)?
+        fields += e.fields.len()
+        entities.push(move e)
+        i = g.nodes[i].end
+    }
+    let tenant = g.text(kid(g, 0, "tenant", '"')?)
+    if g.text(kid(g, 0, "edg", '0')?) != b"2" || entities.len() == 0 { fail Unread { why: "it is not a graph of this version" } }
+    i = tiers + 1
+    while i < g.nodes[tiers].end {
+        let flag = g.text(i)
+        if flag.len() > 0 && !same(flag, "privileged") && !same(flag, "anonymous") { fail Unread { why: "a tier has a word that means nothing" } }
+        i = g.nodes[i].end
+    }
+    let found = std.bytes.Bytes.new()
+    let path = std.bytes.Bytes.new()
+    twice(g, 0, mut path, mut found)
+    if !is_name(tenant) { add("tenancy", "tenant", mut found) }
+    for n in 0..entities.len() { check(g, entities, n, tiers, tenant, mut found) }
+    circles(entities, mut found)
+    let ok = found.len() == 0
+    out.push_str("{\"tool\":\"edg_prove_fast\",\"ok\":")
+    out.push_str(if ok { "true" } else { "false" })
+    out.push_str(",\"tables\":")
+    out.push_u64(entities.len())
+    out.push_str(",\"fields\":")
+    out.push_u64(fields)
+    out.push_str(",\"violations\":[")
+    out.push_bytes(found.view_of())
+    out.push_str("]}\n")
+    ok
+}
+
+// ---- JSON as a graph needs it: printable ASCII without escapes, whole numbers ----
+
+priv fn read(d: [u8]) -> Doc from { d } fails { Unread } {
+    let nodes: Vec<Node> = []
+    let at: u64 = 0
+    value(d, mut at, mut nodes, Part { from: 0, to: 0 }, 0)?
+    space(d, mut at)
+    if at != d.len() { fail Unread { why: "something stands behind the graph" } }
+    Doc { d, nodes: move nodes }
+}
+
+priv fn space(d: [u8], mut at: u64) {
+    while at < d.len() && (d[at] == ' ' || d[at] == '\n' || d[at] == '\r' || d[at] == '\t') { at += 1 }
+}
+
+/// The next character that is not a space.
+priv fn mark(d: [u8], mut at: u64) -> u8 fails { Unread } {
+    space(d, mut at)
+    if at == d.len() { fail Unread { why: "it ends too early" } }
+    at += 1
+    d[at - 1]
+}
+
+/// What stands between two quotes; `at` is behind the first one.
+priv fn quoted(d: [u8], mut at: u64) -> Part fails { Unread } {
+    let from = at
+    while at < d.len() && d[at] != '"' {
+        if d[at] < ' ' || d[at] > '~' || d[at] == '\\' { fail Unread { why: "a text has a character that no graph needs" } }
+        at += 1
+    }
+    if at == d.len() { fail Unread { why: "a text does not end" } }
+    at += 1
+    Part { from, to: at - 1 }
+}
+
+/// A whole number, true, false or null; `at` is behind its first character.
+priv fn plain(d: [u8], mut at: u64) -> Part fails { Unread } {
+    let from = at - 1
+    for word in ["true", "false", "null"] {
+        if std.bytes.starts_with(d[from..], word) {
+            at = from + word.len()
+            return Part { from, to: at }
+        }
+    }
+    let first = if d[from] == '-' { from + 1 } else { from }
+    if first == d.len() || !std.text.is_ascii_digit(d[first]) { fail Unread { why: "a value makes no sense" } }
+    at = first + 1
+    while d[first] != '0' && at < d.len() && std.text.is_ascii_digit(d[at]) { at += 1 }
+    Part { from, to: at }
+}
+
+priv fn value(d: [u8], mut at: u64, mut nodes: Vec<Node>, key: Part, depth: u64) fails { Unread } {
+    let kind = mark(d, mut at)?
+    let own = nodes.len()
+    if kind == '"' {
+        let text = quoted(d, mut at)?
+        nodes.push(Node { key, kind, text, end: own + 1 })
+        return
+    }
+    if kind != '{' && kind != '[' {
+        let text = plain(d, mut at)?
+        nodes.push(Node { key, kind: '0', text, end: own + 1 })
+        return
+    }
+    if depth == MAX_DEPTH { fail Unread { why: "it is too deep" } }
+    nodes.push(Node { key, kind, text: Part { from: 0, to: 0 }, end: own })
+    let close: u8 = if kind == '{' { '}' } else { ']' }
+    let after: u8 = ','
+    space(d, mut at)
+    if at < d.len() && d[at] == close {
+        at += 1
+        after = close
+    }
+    while after == ',' {
+        let name = Part { from: 0, to: 0 }
+        if kind == '{' {
+            if mark(d, mut at)? != '"' { fail Unread { why: "a key is not a text" } }
+            name = quoted(d, mut at)?
+            if mark(d, mut at)? != ':' { fail Unread { why: "a key has no value" } }
+        }
+        value(d, mut at, mut nodes, name, depth + 1)?
+        after = mark(d, mut at)?
+    }
+    if after != close { fail Unread { why: "a list or an object does not end" } }
+    nodes[own].end = nodes.len()
+}
+
+// ---- Words ----
+
+priv fn same(a: [u8], b: str) -> bool { std.bytes.eq(a, b) }
+
+priv fn is_one_of(a: [u8], names: [str]) -> bool {
+    for name in names {
+        if same(a, name) { return true }
+    }
+    false
+}
+
+/// A lowercase SQL name of at most 48 characters.
+priv fn is_name(d: [u8]) -> bool {
+    if d.len() == 0 || d.len() > 48 || std.text.is_ascii_digit(d[0]) { return false }
+    for c in d {
+        if !std.text.is_ascii_lower(c) && !std.text.is_ascii_digit(c) && c != '_' { return false }
+    }
+    true
+}
+
+/// The next word, or nothing when there is none left.
+priv fn word(d: [u8], mut at: u64) -> [u8] from { d } {
+    while at < d.len() && d[at] == ' ' { at += 1 }
+    let from = at
+    at = std.bytes.find_byte(d, from, d.len(), ' ')
+    d[from..at]
+}
+
+/// The next entry of a list with commas; `at` ends up behind the list's end once there is none left.
+priv fn item(d: [u8], mut at: u64) -> [u8] from { d } {
+    let from = at
+    let end = std.bytes.find_byte(d, from, d.len(), ',')
+    at = end + 1
+    d[from..end]
+}
+
+priv fn holds(list: [u8], name: [u8]) -> bool {
+    if same(list, "*") { return true }
+    let at: u64 = 0
+    while at <= list.len() {
+        if std.bytes.eq(item(list, mut at), name) { return true }
+    }
+    false
+}
+
+/// `*`, `-` for nothing, or names that are all known.
+priv fn all_known(list: [u8], knows: [u8] -> bool) -> bool {
+    if same(list, "*") || same(list, "-") { return true }
+    let at: u64 = 0
+    while at <= list.len() {
+        if !knows(item(list, mut at)) { return false }
+    }
+    true
+}
+
+// ---- The graph ----
+
+priv fn find_kid(g: Doc, of: u64, key: [u8]) -> Option<u64> {
+    let i = of + 1
+    while i < g.nodes[of].end {
+        if std.bytes.eq(g.key(i), key) { return .Some(i) }
+        i = g.nodes[i].end
+    }
+    .None
+}
+
+priv fn kid(g: Doc, of: u64, key: str, kind: u8) -> u64 fails { Unread } {
+    if g.nodes[of].kind == '{' && find_kid(g, of, key) is .Some(i) {
+        if g.nodes[i].kind == kind { return i }
+    }
+    fail Unread { why: "something that every graph has is missing" }
+}
+
+/// An object whose keys are all names, and whose values are all of one kind.
+priv fn named(g: Doc, of: u64, key: str, kind: u8) -> u64 fails { Unread } {
+    let all = kid(g, of, key, '{')?
+    let i = all + 1
+    while i < g.nodes[all].end {
+        if !is_name(g.key(i)) || g.nodes[i].kind != kind { fail Unread { why: "an entry is not what it should be" } }
+        i = g.nodes[i].end
+    }
+    all
+}
+
+priv fn field(name: [u8], text: [u8]) -> Field from { name, text } fails { Unread } {
+    let at: u64 = 0
+    let kind = word(text, mut at)
+    let tag = word(text, mut at)
+    if !is_one_of(kind, TYPES) || !is_one_of(tag, TAGS) { fail Unread { why: "a field has a type or a tag that does not exist" } }
+    let out = Field { name, kind, tag, generated: false, once: false, refers: false, parent: text[..0] }
+    let option = word(text, mut at)
+    while option.len() > 0 {
+        if same(option, "generated") { out.generated = true }
+        if same(option, "once") { out.once = true }
+        if !out.refers && std.bytes.starts_with(option, "ref=") {
+            out.refers = true
+            out.parent = option[4..]
+        }
+        option = word(text, mut at)
+    }
+    out
+}
+
+priv fn entity(g: Doc, i: u64) -> Entity from { g } fails { Unread } {
+    let rules = kid(g, i, "rules", '[')?
+    let k = rules + 1
+    while k < g.nodes[rules].end {
+        if g.nodes[k].kind != '"' { fail Unread { why: "a rule is not a text" } }
+        k += 1
+    }
+    let list = named(g, i, "fields", '"')?
+    let fields: Vec<Field> = []
+    for f in list + 1..g.nodes[list].end { fields.push(field(g.key(f), g.text(f))?) }
+    Entity {
+        name: g.key(i)
+        path: g.text(kid(g, i, "path", '"')?)
+        table: g.text(kid(g, i, "table", '"')?)
+        key: g.text(kid(g, i, "primaryKey", '"')?)
+        fields: move fields
+        scopes: named(g, i, "scopes", '"')?
+        rules
+    }
+}
+
+// ---- The four questions ----
+
+priv fn add(rule: str, at: [u8], mut found: std.bytes.Bytes) {
+    if found.len() > 0 { found.push_byte(',') }
+    found.push_str("{\"rule\":\"")
+    found.push_str(rule)
+    found.push_str("\",\"at\":\"")
+    found.push_bytes(at)
+    found.push_str("\"}")
+}
+
+/// `a.b`, or `a.b.c`.
+priv fn add_at(rule: str, a: [u8], b: [u8], c: [u8], mut found: std.bytes.Bytes) {
+    let at = std.bytes.Bytes.new()
+    at.push_bytes(a)
+    at.push_byte('.')
+    at.push_bytes(b)
+    if c.len() > 0 {
+        at.push_byte('.')
+        at.push_bytes(c)
+    }
+    add(rule, at.view_of(), mut found)
+}
+
+/// Every name that is there a second time. A JSON parser keeps the last one and says nothing.
+priv fn twice(g: Doc, of: u64, mut path: std.bytes.Bytes, mut found: std.bytes.Bytes) {
+    let before = path.len()
+    let nth: u64 = 0
+    let i = of + 1
+    while i < g.nodes[of].end {
+        nth += 1
+        if g.nodes[of].kind == '{' {
+            path.push_bytes(g.key(i))
+            if find_kid(g, of, g.key(i)) is .Some(first) {
+                if first < i { add("unique-id", path.view_of(), mut found) }
+            }
+        } else {
+            path.push_u64(nth)
+        }
+        path.push_byte('.')
+        twice(g, i, mut path, mut found)
+        path.truncate(before)
+        i = g.nodes[i].end
+    }
+}
+
+priv fn find_field(e: Entity, name: [u8]) -> Option<u64> {
+    for i in 0..e.fields.len() {
+        if std.bytes.eq(e.fields[i].name, name) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn is_table(entities: Vec<Entity>, name: [u8]) -> bool {
+    for e in entities {
+        if std.bytes.eq(e.name, name) { return true }
+    }
+    false
+}
+
+priv fn check(g: Doc, entities: Vec<Entity>, n: u64, tiers: u64, tenant: [u8], mut found: std.bytes.Bytes) {
+    let e = entities[n]
+    let same_path = false
+    let same_table = false
+    for i in 0..n {
+        if std.bytes.eq(entities[i].path, e.path) { same_path = true }
+        if std.bytes.eq(entities[i].table, e.table) { same_table = true }
+    }
+    if same_path { add_at("unique-id", e.name, "path", "", mut found) }
+    if same_table { add_at("unique-id", e.name, "table", "", mut found) }
+    // The compiler adds the tenant's column itself, with the wall that belongs to it.
+    if find_field(e, tenant) is .Some(_) { add_at("tenancy", e.name, tenant, "", mut found) }
+    let keyed = false
+    for f in e.fields {
+        if std.bytes.eq(f.name, e.key) && same(f.kind, "uuid") && f.generated { keyed = true }
+    }
+    if !keyed { add_at("foreign-key", e.name, "primaryKey", "", mut found) }
+    for s in e.scopes + 1..g.nodes[e.scopes].end {
+        if !good_scope(e, g.text(s)) { add_at("tenancy", e.name, "scopes", g.key(s), mut found) }
+    }
+    let rules: Vec<Rule> = []
+    let allows = false
+    for r in e.rules + 1..g.nodes[e.rules].end {
+        if read_rule(g, e, tiers, g.text(r)) is .Some(rule) {
+            if rule.allow { allows = true }
+            rules.push(rule)
+        } else {
+            let nth = std.bytes.Bytes.new()
+            nth.push_u64(r - e.rules)
+            add_at("tenancy", e.name, "rules", nth.view_of(), mut found)
+        }
+    }
+    if !allows { add_at("tenancy", e.name, "rules", "", mut found) }
+    for f in e.fields {
+        if f.refers && (!same(f.kind, "uuid") || f.generated || !is_table(entities, f.parent)) { add_at("foreign-key", e.name, f.name, "", mut found) }
+    }
+    for t in tiers + 1..g.nodes[tiers].end {
+        for action in ACTIONS { reach(g, e, rules, t, action, mut found) }
+    }
+}
+
+/// `<column> = claim:subject_id`, `<column> in claim:assigned_ids`, `<column> = true`, or nothing: the whole tenant.
+priv fn good_scope(e: Entity, text: [u8]) -> bool {
+    let at: u64 = 0
+    let column = word(text, mut at)
+    if column.len() == 0 { return true }
+    let op = word(text, mut at)
+    let target = word(text, mut at)
+    let op_fits = same(op, if same(target, "claim:assigned_ids") { "in" } else { "=" })
+    find_field(e, column) is .Some(_) && op_fits && is_one_of(target, TARGETS) && word(text, mut at).len() == 0
+}
+
+/// `allow <tier> <actions> <fields> @<scope>` or `forbid <tier> <actions> <fields>`; nothing when it names something that is not there.
+priv fn read_rule(g: Doc, e: Entity, tiers: u64, text: [u8]) -> Option<Rule> from { text } {
+    let at: u64 = 0
+    let kind = word(text, mut at)
+    let tier = word(text, mut at)
+    let actions = word(text, mut at)
+    let fields = word(text, mut at)
+    let scope = word(text, mut at)
+    let more = word(text, mut at)
+    let allow = same(kind, "allow")
+    let ends = if allow {
+        scope.len() > 0 && scope[0] == '@' && find_kid(g, e.scopes, scope[1..]) is .Some(_)
+    } else {
+        same(kind, "forbid") && scope.len() == 0
+    }
+    if !ends || more.len() > 0 || !(find_kid(g, tiers, tier) is .Some(_)) { return .None }
+    if !all_known(actions, { a => is_one_of(a, ACTIONS) }) { return .None }
+    if !all_known(fields, { f => find_field(e, f) is .Some(_) }) { return .None }
+    .Some(Rule { allow, tier, actions, fields, scope })
+}
+
+/// What a tier can reach by one action: every field its rules give it, under every scope they give it.
+priv fn reach(g: Doc, e: Entity, rules: Vec<Rule>, t: u64, action: str, mut found: std.bytes.Bytes) {
+    let tier = g.key(t)
+    let flag = g.text(t)
+    let own: Vec<Rule> = []
+    let allowed = false
+    for r in rules {
+        if !std.bytes.eq(r.tier, tier) || !holds(r.actions, action) { continue }
+        if r.allow { allowed = true } else if same(r.fields, "*") { return }
+        own.push(r.clone())
+    }
+    if !allowed { return }
+    let writes = action != "list" && action != "get"
+    if writes && same(flag, "anonymous") {
+        let at = std.bytes.Bytes.new()
+        push_cell(e.name, tier, action, mut at)
+        add("exposure", at.view_of(), mut found)
+    }
+    for f in e.fields {
+        let is_key = std.bytes.eq(f.name, e.key)
+        let in_star = !same(f.tag, "secret") && !(writes && (is_key || f.generated || (action == "update" && f.once)))
+        let given = false
+        let taken = false
+        for r in own {
+            let hit = if same(r.fields, "*") { in_star } else { holds(r.fields, f.name) }
+            if hit && r.allow { given = true }
+            if hit && !r.allow { taken = true }
+        }
+        if action == "delete" {
+            given = is_key
+            taken = false
+        }
+        if !given || taken { continue }
+        for s in e.scopes + 1..g.nodes[e.scopes].end {
+            if !under(own, g.key(s)) || may_see(flag, f.tag, g.text(s)) { continue }
+            let at = std.bytes.Bytes.new()
+            at.push_bytes(e.name)
+            at.push_byte('.')
+            push_cell(f.name, tier, action, mut at)
+            at.push_str(" @")
+            at.push_bytes(g.key(s))
+            add("exposure", at.view_of(), mut found)
+        }
+    }
+}
+
+priv fn push_cell(what: [u8], tier: [u8], action: str, mut at: std.bytes.Bytes) {
+    at.push_bytes(what)
+    at.push_byte(' ')
+    at.push_bytes(tier)
+    at.push_byte(' ')
+    at.push_str(action)
+}
+
+priv fn under(rules: Vec<Rule>, scope: [u8]) -> bool {
+    for r in rules {
+        if r.allow && std.bytes.eq(r.scope[1..], scope) { return true }
+    }
+    false
+}
+
+/// Personal data is for a privileged tier, or for the person it is about.
+priv fn may_see(flag: [u8], tag: [u8], scope: [u8]) -> bool {
+    if same(tag, "pii") {
+        let at: u64 = 0
+        let _ = word(scope, mut at)
+        let _ = word(scope, mut at)
+        return same(flag, "privileged") || same(word(scope, mut at), "claim:subject_id")
+    }
+    same(tag, "public") || (!same(tag, "secret") && !same(flag, "anonymous"))
+}
+
+/// The entities that no order puts after everything they point to: those in a circle, and those that hang on one.
+priv fn circles(entities: Vec<Entity>, mut found: std.bytes.Bytes) {
+    let left: Vec<bool> = []
+    for _ in 0..entities.len() { left.push(true) }
+    let moved = true
+    while moved {
+        moved = false
+        for i in 0..entities.len() {
+            if left[i] && !waits(entities, left, i) {
+                left[i] = false
+                moved = true
+            }
+        }
+    }
+    for i in 0..entities.len() {
+        if left[i] { add("foreign-key", entities[i].name, mut found) }
+    }
+}
+
+priv fn waits(entities: Vec<Entity>, left: Vec<bool>, i: u64) -> bool {
+    for f in entities[i].fields {
+        for k in 0..entities.len() {
+            if f.refers && left[k] && std.bytes.eq(entities[k].name, f.parent) { return true }
+        }
+    }
+    false
+}

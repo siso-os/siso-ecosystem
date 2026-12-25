@@ -1,0 +1,22 @@
+{
+  "schema": "upstream.graft-lock/1",
+  "updatedAt": "2026-12-25",
+  "modules": {
+    "trace-lock": {
+      "targetDir": "ops/graft/trace-lock",
+      "files": {
+        "ops/graft/trace-lock/trace-lock.ts": "cf1100a3543fda5ec3dfe6022ede8e43a9980b4714e0d987fe777eaa6ce250e2",
+        "ops/graft/trace-lock/compiler.ts": "adae9be6b5a3a827738ccaef31956016a7cb048defc71c72813fa255842f39bc",
+        "ops/graft/trace-lock/def-use.ts": "efe26c43b50348994aef0c468b1f6283dfb74606ec1fd8797497b317fcdb07e4",
+        "ops/graft/trace-lock/trace-compile.test.ts": "c330193cc4ac269cdad783b3965ce98c942122904f1021cd5726d9e4e1d93cf4",
+        "ops/graft/trace-lock/contract-shim.ts": "11daab6e1846117349f62eecda458483575ac3c7bab8772d7c86334f7006965c",
+        "ops/graft/trace-lock/trace-lock.test.ts": "ad8541dafc912b5115bb37fd60a5beb2ea6f9f11d0147efc4e2eeafdaeec9cb9"
+      },
+      "ciHook": "TZ=UTC node --test ops/graft/trace-lock/trace-compile.test.ts",
+      "from": {
+        "version": "3.32.1",
+        "ref": "4aa5f102b932fd1388d5810716e3f1001b0566f1"
+      }
+    }
+  }
+}

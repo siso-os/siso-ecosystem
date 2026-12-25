@@ -66,7 +66,7 @@
    "today": [
     {
      "says": "Give every result a name made from everything that went into it. The same name means there is nothing to do.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/deploy/traced-cache.ts"
     },
     {
@@ -76,7 +76,7 @@
     },
     {
      "says": "Watch what a step really reads. A list written by hand forgets something.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/deploy/traced-cache.ts"
     },
     {
@@ -183,7 +183,7 @@
     },
     {
      "says": "Let nothing out without a signed record that its tests ran on that very commit. The gate reads the record, not the word of whoever ships it.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/deploy/release-receipt.ts"
     },
     {
@@ -313,7 +313,7 @@
     },
     {
      "says": "Every query in the code is checked against the real tables before it ships.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/db/sql-prepare-check.ts"
     }
    ],

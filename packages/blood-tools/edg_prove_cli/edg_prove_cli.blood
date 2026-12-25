@@ -1,0 +1,15 @@
+/// edg_prove_fast as a program: the graph on standard input, the answer on standard output. The rule has no powers at all; reading and
+/// writing is all this shell adds.
+namespace edg_prove_cli
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let input = std.sys.Stdio.read_all_bytes(67_108_864)?
+        let out = std.bytes.Bytes.new()
+        let exit = edg_prove_fast.prove(input.view_of(), mut out)
+        std.sys.Stdio.write_out(out.view_of())?
+        exit
+    } catch {
+        std.sys.IoError { .. } => 2
+    }
+}

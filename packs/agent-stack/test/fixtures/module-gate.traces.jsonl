@@ -1,0 +1,6 @@
+{"schema":"siso.trace-tap/1","ts":"2026-12-25T14:04:31.385Z","runId":"r1","spell":"module-gate","seq":0,"kind":"check","command":"node --check src/cantrips/oracle-membrane-guard.ts","exitCode":0,"passed":true,"wallMs":47}
+{"schema":"siso.trace-tap/1","ts":"2026-12-25T14:04:33.100Z","runId":"r1","spell":"module-gate","seq":1,"kind":"bash","command":"node --test test/oracle-membrane-guard.test.ts","exitCode":0,"passed":true,"wallMs":1578}
+{"schema":"siso.trace-tap/1","ts":"2026-12-25T14:04:31.390Z","runId":"r2","spell":"module-gate","seq":0,"kind":"check","command":"node --check src/cantrips/self-test-gate.ts","exitCode":0,"passed":true,"wallMs":49}
+{"schema":"siso.trace-tap/1","ts":"2026-12-25T14:04:32.118Z","runId":"r2","spell":"module-gate","seq":1,"kind":"bash","command":"node --test test/self-test-gate.test.ts","exitCode":0,"passed":true,"wallMs":622}
+{"schema":"siso.trace-tap/1","ts":"2026-12-25T14:04:31.388Z","runId":"r3","spell":"module-gate","seq":0,"kind":"check","command":"node --check src/ci-stall-guard.ts","exitCode":0,"passed":true,"wallMs":46}
+{"schema":"siso.trace-tap/1","ts":"2026-12-25T14:04:32.416Z","runId":"r3","spell":"module-gate","seq":1,"kind":"bash","command":"node --test test/ci-stall-guard.test.ts","exitCode":0,"passed":true,"wallMs":924}

@@ -1,0 +1,74 @@
+# The builds of packages/blood-tools. A pull request that touches them builds all three on each kind of machine and asks every build the same
+# questions as the rule in TypeScript, planted mistakes among them. Blood gives the same bytes for the same source, so the last step compares:
+# a sum in SHA256SUMS, or a wasm, that nobody can make from the source is red, and the log and the artifact have what to commit instead.
+name: blood-tools
+on:
+  pull_request:
+    paths: ['packages/blood-tools/**', '.github/workflows/blood-tools.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
+      matrix:
+        include:
+          - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a }
+          - { on: ubuntu-24.04-arm, machine: linux-arm64, blood: linux-arm64, sum: d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e }
+          - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
+      BLOOD: ${{ matrix.blood }}
+      SUM: ${{ matrix.sum }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Build with the pinned Blood
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$BLOOD.tar.gz"
+          echo "$SUM  blood.tgz" | shasum -a 256 -c -
+          mkdir blood out
+          tar -xzf blood.tgz -C blood
+          bin="$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)"
+          export PATH="$(dirname "$bin"):$PATH"
+          if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
+          cd "$GITHUB_WORKSPACE/packages/blood-tools"
+          blood --db "$RUNNER_TEMP/db" check --all-errors
+          blood --db "$RUNNER_TEMP/db" build diet_fast.main -o "$RUNNER_TEMP/out/diet_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build oss_gate_fast.main -o "$RUNNER_TEMP/out/oss_gate_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build edg_prove_cli.main -o "$RUNNER_TEMP/out/edg_prove_fast-$MACHINE"
+          # Apple's clang makes no wasm: there the one in the repo is asked, which both Linux machines have to build byte for byte.
+          if [ -x /usr/lib/llvm-18/bin/wasm-ld ]; then
+            BLOOD_WASM_LD=/usr/lib/llvm-18/bin/wasm-ld blood --db "$RUNNER_TEMP/db" build edg_prove_wasm.edg_prove \
+              --target wasm32-unknown-unknown --emit cdylib -o "$RUNNER_TEMP/out/edg_prove_fast.wasm"
+          elif [ "$RUNNER_OS" = Linux ]; then echo 'no wasm-ld on this machine'; exit 1; fi
+          cd "$RUNNER_TEMP/out"
+          shasum -a 256 -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-tools-${{ matrix.machine }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 7
+      - name: Every build says what the rule says
+        run: SISO_BLOOD_TOOLS="$RUNNER_TEMP/out" node --test packages/blood-tools/runner.test.ts
+      - name: The pinned builds are these builds
+        run: |
+          if grep -vxFf packages/blood-tools/SHA256SUMS "$RUNNER_TEMP/out/SHA256SUMS"; then
+            echo 'These lines are not in packages/blood-tools/SHA256SUMS. Put them there, with the wasm of the artifact beside it.'
+            exit 1
+          fi

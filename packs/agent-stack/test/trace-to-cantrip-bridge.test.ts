@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -10,8 +10,11 @@ import {
   compileTraces,
   parseTraceJsonl,
   promoteTracesToDisk,
+  replayRecorded,
 } from '../src/cantrips/trace-to-cantrip-bridge.ts'
 import { mkTmp } from './helpers.ts'
+import { parseJson } from '../src/parse-json.ts'
+import { verifySpell, type SpellManifest } from '../ops/graft/trace-lock/trace-lock.ts'
 import { must } from '../src/must.ts'
 
 function sampleTraces(): string {
@@ -105,7 +108,7 @@ test('compileTraces refuses fewer than minRuns passing runs', () => {
   assert.throws(() => compileTraces(twoRuns, { spell: 's', minRuns: 3 }), /need >= 3 passing runs/)
 })
 
-test('promoteTracesToDisk writes cantrip + negative-control test and proves negative control passes', () => {
+test('promoteTracesToDisk writes cantrip + negative-control test and proves negative control passes', async () => {
   const dir = mkTmp('siso-cantrip-promote-')
   const traceFile = join(dir, 'traces.jsonl')
   const rows = [
@@ -115,7 +118,7 @@ test('promoteTracesToDisk writes cantrip + negative-control test and proves nega
   ]
   writeFileSync(traceFile, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`)
   const outDir = join(dir, 'out')
-  const receipt = promoteTracesToDisk(traceFile, outDir, { spell: 'syntax-check', minRuns: 3 })
+  const receipt = await promoteTracesToDisk(traceFile, outDir, { spell: 'syntax-check', minRuns: 3 })
   assert.equal(receipt.ok, true)
   assert.equal(receipt.negControlPassed, true)
   assert.equal(receipt.tokens, 0)
@@ -125,4 +128,38 @@ test('promoteTracesToDisk writes cantrip + negative-control test and proves nega
   // Also prove emitted test runs standalone with NODE_TEST_CONTEXT scrubbed
   const env = { ...process.env }; delete env['NODE_TEST_CONTEXT']
   execFileSync('node', ['--test', receipt.emittedTestPath], { env, stdio: 'pipe' })
+})
+
+// Recorded on 25 December 2026 with `siso-forge trace-tap`: the check and the test of three modules of this repo, with their real exit codes and times.
+const RECORDED = join(import.meta.dirname, 'fixtures/module-gate.traces.jsonl')
+
+test('a recorded trace becomes a cantrip through trace-lock, and the cantrip then checks a module it never saw', async () => {
+  const receipt = await promoteTracesToDisk(RECORDED, mkTmp('siso-cantrip-recorded-'), { spell: 'module-gate' })
+  assert.deepEqual([receipt.ok, receipt.runsAnalyzed, receipt.runsReplayed], [true, 3, 3])
+  const locked = parseJson(readFileSync(receipt.lockedSpellPath, 'utf8')) as SpellManifest
+  assert.equal(verifySpell(locked, { expectedInputTreeDigest: receipt.traceSha256 }).ok, true)
+  assert.deepEqual([locked.spellDigest, locked.llmTokens, locked.steps.map((s) => s.tool)], [receipt.spellDigest, 0, ['node', 'node']])
+  const { runCantrip } = await import(pathToFileURL(receipt.emittedCantripPath).href)
+  const cwd = join(import.meta.dirname, '..')
+  assert.equal(runCantrip({ cwd, params: { p0: 'src/atomic-write.ts', p1: 'test/siso-atomic-write.test.ts' } }).ok, true)
+  assert.equal(runCantrip({ cwd, params: { p0: 'src/no-such-module.ts', p1: 'test/siso-atomic-write.test.ts' } }).ok, false)
+})
+
+test('trace-lock refuses a token that every run repeats, and one that only a later run used', async () => {
+  const token = `ghp_${'A1b2C3d4'.repeat(5)}`
+  const runs = (args: string[]): string => args.map((a, i) => JSON.stringify(
+    { runId: `r${i}`, spell: 's', seq: 0, kind: 'check', argv: ['node', '--check', a], exitCode: 0, passed: true })).join('\n')
+  assert.throws(() => compileTraces(runs([token, token, token])), /trace-lock refused "s": SECRET_DETECTED/)
+  const later = compileTraces(runs(['a.mjs', 'b.mjs', token]))
+  await assert.rejects(replayRecorded(later.lockedSpell, later.recordedRuns, later.traceSha256), /replay of run 3 failed: SECRET_DETECTED/)
+})
+
+test('replayRecorded refuses a changed recording and another trace; a constant that contains a recorded value stays a constant', async () => {
+  const jsonl = ['test', 'b', 'c'].map((name, i) => JSON.stringify(
+    { runId: `r${i}`, spell: 's', seq: 0, kind: 'check', argv: ['node', '--test', name], exitCode: 0, passed: true })).join('\n')
+  const res = compileTraces(jsonl)
+  await replayRecorded(res.lockedSpell, res.recordedRuns, res.traceSha256)
+  const changed = res.recordedRuns.map((run) => ({ ...run, argv: [['node', '--check', 'x']] }))
+  await assert.rejects(replayRecorded(res.lockedSpell, changed, res.traceSha256), /differs from its recording/)
+  await assert.rejects(replayRecorded(res.lockedSpell, res.recordedRuns, 'f'.repeat(64)), /TREE_DRIFT/)
 })

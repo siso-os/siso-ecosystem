@@ -13,6 +13,8 @@ import { isOneOf, spawnAgent, upgradeAgent } from './spawn.ts';
 
 export { auditStore, getSlot, initOwner, OWNER_STORE_SCHEMA, putSlot, SLOTS } from './owner-store.ts';
 export { checkReasonCard } from './reason.ts';
+export { checkToolCatalog } from './tool-catalog-lint.ts';
+export type { ToolCatalog, ToolCatalogFinding, ToolCatalogOptions, ToolDef } from './tool-catalog-lint.ts';
 export { checkRelease, cleanHeadRef, importClosure, packRelease, RELEASE_MANIFEST, RELEASE_SCHEMA } from './release.ts';
 export {
   BOOT_MAX_BYTES, readSpawnRecord, SPAWN_RECORD, SPAWN_RECORD_SCHEMA, SPAWN_SCHEMA, spawnAgent, TEMPLATES_DIR, templatesAt, upgradeAgent,
