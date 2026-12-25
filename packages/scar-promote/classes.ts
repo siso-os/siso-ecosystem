@@ -1,0 +1,81 @@
+// The classes of failure that are nobody's in particular: how a scar's title gives one away, and a rule for those a rule can catch.
+// Order counts: the first class whose words are in the title is taken, so the narrow ones come first.
+import { BOUNDARY_CLASSES } from '../boundary-contract/index.ts';
+import { RESILIENCE_CATALOG } from '../store/resilience/index.ts';
+
+/** An ast-grep rule with the examples that prove it. */
+export interface RuleSpec {
+  readonly pattern: string;
+  readonly message: string;
+  readonly bad: readonly string[];
+  readonly good: readonly string[];
+}
+export interface UniversalClass { readonly id: string; readonly title: RegExp; readonly rule?: RuleSpec }
+
+export const UNIVERSAL_CLASSES: readonly UniversalClass[] = [
+  {
+    id: 'refusal-disarmed-by-loopback',
+    title: /\b(?:refus|reject)\w*\b.*\b(?:loopback|local bytes|reset the (?:count|breaker))|\brefused key\b.*\b(?:forever|hammer|retr)/i,
+  },
+  {
+    id: 'false-flowing',
+    title: /\b(?:shown|reported|said|marked)\b.*\b(?:live|flowing|healthy)\b.*\b(?:no|without|dead|before)\b.*\b(?:upstream|remote|bytes)/i,
+  },
+  { id: 'stale-socket-teardown', title: /\b(?:stale|old|late)\b.*\b(?:socket|connection|close)\b.*\b(?:newer|new|current|clobber|kill)/i },
+  {
+    id: 'unbounded-egress-buffer',
+    title: /\b(?:unbounded|out of memory|oom|backpressure)\b.*\b(?:buffer|socket|egress|relay|write)|\bbuffer\w*\b.*\b(?:unbounded|out of memory|oom)\b/i,
+  },
+  { id: 'fallback-on-refusal', title: /\b(?:fallback|full page|browser)\b.*\b(?:rate.?limit|429|signed.?out|challenge|captcha)/i },
+  {
+    id: 'one-shot-auto-retry',
+    title: /\b(?:duplicate|twice|double)\b.*\b(?:send|sent|post|charge|message|write|payment)|\b(?:sent|posted|charged|written) twice\b/i,
+  },
+  { id: 'guest-session-overwrite', title: /\b(?:guest|signed.?out|logged.?out)\b.*\b(?:overw|replac|clobber)\w*\b/i },
+  { id: 'auth-cookie-truncated', title: /\bcookies?\b.*\b(?:cap|limit|truncat|dropped|cut)/i },
+  { id: 'false-retry-copy', title: /\b(?:says?|said|shows?|showed|copy|text)\b.*\b(?:retr(?:y|ies)|wait a minute)\b/i },
+  { id: 'missing-ui-remedy', title: /\b(?:alert|error)\b.*\b(?:no|without|missing)\b.*\b(?:remedy|next step|ui)\b/i },
+  { id: 'unsafe-user-copy', title: /\b(?:user|customer)s?\b.*\b(?:saw|sees?|shown|reads?)\b.*\b(?:stack|raw|url|http|internal)/i },
+  { id: 'shadow-error-parser', title: /\b(?:second|shadow|duplicate)\b.*\bparser\b|\bpars\w+\b.*\berror (?:text|message)/i },
+  { id: 'handrolled-retry-loop', title: /\bretry (?:loop|storm)\b/i },
+  { id: 'unbounded-fetch-no-timeout', title: /\b(?:fetch|request)\b.*\b(?:no|without|missing)\b.*\btimeout\b/i },
+  { id: 'fetch-status-unread', title: /\b(?:fetch|response)\b.*\bstatus\b.*\b(?:unread|unchecked|ignored|never)/i },
+  { id: 'window-message-no-origin', title: /\bpostmessage\b|\bmessage\b.*\borigin\b.*\b(?:unchecked|missing|no)/i },
+  { id: 'catch-returns-success', title: /\bcatch\b.*\b(?:returns?|reports?)\b.*\b(?:success|ok|true)\b/i },
+  { id: 'empty-catch', title: /\b(?:swallow|empty catch)/i },
+  {
+    // Only the process-wide switch: one pattern cannot find `rejectUnauthorized: false` at every place in an options object.
+    id: 'tls-env-check-disabled', title: /\bNODE_TLS_REJECT_UNAUTHORIZED\b|\b(?:tls|certificate)\b.*\b(?:whole process|process-wide|by env)/i,
+    rule: {
+      pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = $VALUE',
+      message: 'This turns the certificate check off for the whole process: anyone on the way can answer as any server. Pass the right `ca` to the one client.',
+      bad: ["process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';", 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = off;'],
+      good: ['const checks = process.env.NODE_TLS_REJECT_UNAUTHORIZED;', 'new https.Agent({ ca });'],
+    },
+  },
+  {
+    id: 'async-foreach-dropped', title: /\bforeach\b.*\basync|\basync\b.*\bforeach\b/i,
+    rule: {
+      pattern: '$LIST.forEach(async ($$$ARGS) => { $$$BODY })',
+      message: 'forEach does not wait for an async callback, and its errors go nowhere. Use a for-of loop with await, or a bounded map.',
+      bad: ['rows.forEach(async (row) => { await save(row); });', 'rows.forEach(async (row, i) => { await save(row, i); });'],
+      good: ['for (const row of rows) await save(row);', 'rows.forEach((row) => { count(row); });'],
+    },
+  },
+  {
+    id: 'interval-overlaps-itself', title: /\b(?:interval|poll(?:er|ing)?|timer)\b.*\b(?:overlap|pile|stack|concurrent)/i,
+    rule: {
+      pattern: 'setInterval(async ($$$ARGS) => { $$$BODY }, $$$REST)',
+      message: 'setInterval starts the next run while a slow one is still going. Await the work, then set the next timer.',
+      bad: ['setInterval(async () => { await poll(); }, 1000);'],
+      good: ['setInterval(() => { tick(); }, 1000);', 'setTimeout(async () => { await poll(); }, 1000);'],
+    },
+  },
+];
+
+/** A primitive that answers a class: use it, and no new rule is needed. */
+export interface Primitive { readonly module: string; readonly classes: readonly string[] }
+export const PRIMITIVES: readonly Primitive[] = [
+  ...RESILIENCE_CATALOG,
+  { module: 'packages/boundary-contract/index.ts', classes: BOUNDARY_CLASSES },
+];
