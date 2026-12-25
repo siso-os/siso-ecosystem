@@ -1,0 +1,6 @@
+Package {
+    name: "oss_gate_fast"
+    version: "0.1.0"
+    entry: "oss_gate_fast.main"
+    caps: [.Stdio]
+}

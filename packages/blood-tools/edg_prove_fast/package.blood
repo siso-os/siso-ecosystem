@@ -1,0 +1,5 @@
+Package {
+    name: "edg_prove_fast"
+    version: "0.1.0"
+    caps: []
+}
