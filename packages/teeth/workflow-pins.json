@@ -1,5 +1,5 @@
 {
-  "around the jobs": "4d528c8c67be7ca1",
+  "around the jobs": "dec18f8f24026bb8",
   "heavy": "ea0eaa58af6041bf",
   "fast": "571e231ec7bc75d0",
   "queue-mutants": "db91d5bbd1510962",
@@ -15,5 +15,6 @@
   "certify-mutants": "96bac8d2145c30b2",
   "certify-audit": "912c6dac838523a6",
   "certify-assemble": "8131cc07f6112b0a",
-  "certified": "98200ea2b9661588"
+  "certified": "98200ea2b9661588",
+  "weekly-red": "8b285de004288975"
 }
