@@ -523,9 +523,7 @@ function computeFunnel(events: readonly StoredEvent[], query: FunnelQuery): Funn
   for (const visitorEvents of byVisitor.values()) {
     const ordered = sortStored(visitorEvents);
     let cursor = 0;
-    for (let s = 0; s < steps.length; s++) {
-      const step = steps[s];
-      if (step === undefined) break;
+    for (const [s, step] of steps.entries()) {
       let matchedAt = -1;
       for (let i = cursor; i < ordered.length; i++) {
         const candidate = ordered[i];
@@ -646,11 +644,9 @@ function decodeUpstreamEvent(raw: unknown, seq: number): StoredEvent {
   }
   const sessionRaw = properties['$session_id'];
   const sessionId = typeof sessionRaw === 'string' && sessionRaw.trim().length > 0 ? sessionRaw.trim() : null;
-  const idKeyRaw = properties['idempotency_key'];
-  const idempotencyKey = typeof idKeyRaw === 'string' && idKeyRaw.trim().length > 0 ? idKeyRaw.trim() : `upstream-${seq}`;
   return {
     event: {
-      idempotencyKey,
+      idempotencyKey: `upstream-${seq}`,
       event,
       distinctIdHash: hashDistinctId(distinctRaw),
       sessionId,
