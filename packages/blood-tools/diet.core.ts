@@ -1,6 +1,6 @@
 // The rule of diet_fast.blood in TypeScript: long command output cut to a cap. The first lines, one line that says how to get the rest,
 // the last lines. The envelope is siso-spill's, so its handles go on working. The caller stores the log and names it; nothing here hashes.
-import { UNREAD, type Answer } from './answer.ts';
+import { UNREAD, type Answer } from './answer.core.ts';
 
 const HEADER = /^siso\.diet\/1 cap=(\d{1,9}) line=(\d{1,9}) exit=(\d{1,3}) handle=([0-9a-z]{1,64}) label=([\w.-]{0,32})$/;
 const MIN_CAP = 500;

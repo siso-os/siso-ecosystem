@@ -1,7 +1,7 @@
 // The rule of edg_prove_fast.blood in TypeScript: is this data graph (packages/edg, "edg": 2) safe to compile? Four questions, in one read
 // of its JSON: is every name used once, has every table a tenant and a rule, can a tier reach a field it must never see, does every
 // reference point somewhere. The compiler (packages/edg) stays the full gate; this answers without Node, and in a wasm that imports nothing.
-import { UNREAD, type Answer } from './answer.ts';
+import { UNREAD, type Answer } from './answer.core.ts';
 
 interface Node { readonly key: string; readonly kind: '{' | '[' | '"' | '0'; readonly text: string; readonly kids: readonly Node[] }
 interface Finding { readonly rule: 'unique-id' | 'tenancy' | 'exposure' | 'foreign-key'; readonly at: string }

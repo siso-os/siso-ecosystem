@@ -1,7 +1,7 @@
 // The rule of oss_gate_fast.blood in TypeScript: a first look at text that is about to be published, for private terms, private keys and
 // tokens. It says where and what kind, never the value. It reports too much rather than too little, and clean is not a pass: the full gate
 // (bin/siso-oss-check.ts) also reads history, encodings and terms spelled in disguise.
-import { UNREAD, type Answer } from './answer.ts';
+import { UNREAD, type Answer } from './answer.core.ts';
 
 interface Finding { readonly line: number; readonly rule: 'private-term' | 'private-key' | 'known-token' | 'high-entropy'; readonly tag: string }
 /** What a token starts with, how many characters must follow, and its kind. */

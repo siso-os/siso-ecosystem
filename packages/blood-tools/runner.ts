@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { UNREAD, type Answer } from './answer.ts';
+import { UNREAD, type Answer } from './answer.core.ts';
 import { diet } from './diet.core.ts';
 import { edgProve } from './edg-prove.core.ts';
 import { ossGate } from './oss-gate.core.ts';
@@ -42,15 +42,15 @@ function sane(tool: Tool, exit: number | null, out: string): Answer {
 }
 
 interface Wasm {
-  readonly Module: new (bytes: Uint8Array) => object;
-  readonly Instance: new (module: object, imports: Readonly<Record<string, never>>) => { readonly exports: object };
+  readonly Module: new (bytes: Uint8Array) => unknown;
+  readonly Instance: new (module: unknown, imports: Readonly<Record<string, never>>) => { readonly exports: unknown };
 }
 interface Prover {
   readonly memory: { readonly buffer: ArrayBuffer }; blood_alloc(bytes: number, align: number): number;
   edg_prove(at: number, bytes: number, out: number, room: number): bigint;
 }
 const isWasm = (x: unknown): x is Wasm => typeof x === 'object' && x !== null && 'Module' in x && 'Instance' in x;
-const isProver = (x: object): x is Prover => 'edg_prove' in x && 'blood_alloc' in x && 'memory' in x;
+const isProver = (x: unknown): x is Prover => typeof x === 'object' && x !== null && 'edg_prove' in x && 'blood_alloc' in x && 'memory' in x;
 
 /** One instance for one question. With no imports it can reach nothing but its own memory: a wasm that wants any does not start. */
 function askWasm(bytes: Uint8Array, input: string): readonly [exit: number, out: string] {
