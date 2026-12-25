@@ -6,7 +6,8 @@ import { provedTable } from '../proved-table.ts'
 
 /** Everything that an answer rests on, each as the sha256 of its content. */
 export interface RestsOn { readonly input: string; readonly rule: string; readonly toolchain: string }
-export interface KeptPass extends RestsOn { readonly corrupt: boolean; readonly passed: boolean }
+/** `undefined` says that nobody knows, and nothing holds on what is not known. */
+export interface KeptPass extends RestsOn { readonly corrupt: boolean | undefined; readonly passed: boolean | undefined }
 const SHA256 = /^[0-9a-f]{64}$/
 const said = provedTable(join(import.meta.dirname, 'holds.bin'))
 

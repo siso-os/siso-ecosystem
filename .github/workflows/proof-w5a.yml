@@ -43,3 +43,34 @@ jobs:
             packages/formal/${{ matrix.core }}-core
             packages/proved-skip/core
           retention-days: 1
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: The guard on every core
+        run: |
+          mkdir "$RUNNER_TEMP/guard" && cd "$RUNNER_TEMP/guard"
+          curl --retry 4 --retry-all-errors -fsSLo g.tar.gz https://github.com/Krshs90/rattle-guard/releases/download/v0.7.0/rattle-guard-v0.7.0-x86_64-unknown-linux-gnu.tar.gz
+          echo "ae11fbe99abfe962b29dd7ab7f73c09b4c7773129b3e1221d0fa323230567a37  g.tar.gz" | sha256sum -c - && tar -xzf g.tar.gz || exit 2
+          bin=$(find "$PWD" -type f -name rattle-guard | head -1); "$bin" --version; cd "$GITHUB_WORKSPACE"; bad=0
+          for c in packages/formal/*-core packages/proved-skip/core; do
+            "$bin" scan "$c" --fail-on high >"$RUNNER_TEMP/log" 2>&1; n=$?; echo "== $c exit $n"; tail -n 12 "$RUNNER_TEMP/log"; [ $n = 0 ] || bad=1
+          done
+          exit $bad
+      - name: The three bugs in the words of holds
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 4 --retry-all-errors -fsSLo rattle.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
+          echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  rattle.tar.xz" | sha256sum -c - && tar -xf rattle.tar.xz || exit 2
+          export PATH="$RUNNER_TEMP/rattle-x86_64-linux:$PATH"
+          cargo-rattle new holds && cp -r "$GITHUB_WORKSPACE/packages/proved-skip/core/." holds/
+          bash holds/mutants.sh "$RUNNER_TEMP/holds"

@@ -1,3 +1,4 @@
+anotherRecordHolds~if kept != now {\n        return false;~if kept != now {\n        return true;
 twoRecordsMayDiffer~if kept != now {~if kept.len() != now.len() {
 lostIsIgnored~ || kept[0] != 1~
 unknownStateIsFine~if !known(~if false && !known(

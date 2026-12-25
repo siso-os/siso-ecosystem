@@ -12,6 +12,6 @@ ratchet = record {
 
 abbrev pub answer {𝓁} : answer-given {𝓁, _}
 answer = record {
-  loop-at = λ now. ⊤;
+  loop-at = λ now. now.at ≤ length now.q.now;
   loop-k = λ now. ⊤;
 }

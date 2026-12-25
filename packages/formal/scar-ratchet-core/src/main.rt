@@ -66,7 +66,10 @@ pub fn ratchet(start: u64, changes: &[Change]) -> u64
 }
 
 /// The number in the seven bytes at `at`, the low one first.
-fn seven(q: &[u8], at: usize) -> u64 {
+#[total]
+fn seven(q: &[u8], at: usize) -> u64
+    requires { at + 7 ≤ length q.now }
+{
     let low = q[at] as u64 + 256 * q[at + 1] as u64 + 65536 * q[at + 2] as u64 + 16777216 * q[at + 3] as u64;
     low + 4294967296 * (q[at + 4] as u64 + 256 * q[at + 5] as u64 + 65536 * q[at + 6] as u64)
 }

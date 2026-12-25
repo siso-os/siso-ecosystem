@@ -15,6 +15,12 @@ const A = 'a1'.repeat(32), B = 'b2'.repeat(32), KNOWN = [false, true, undefined]
 /** A digest as it was kept and as it is now: the same, another, and three that nobody could take, though they are the same twice. */
 const DIGESTS = [[A, A], [A, B], ['', ''], [`${A}0`, `${A}0`], [`0${A}`, `0${A}`]] as const
 
+function proved(program: string, asked: readonly number[]): number[] {
+  const { status, stdout } = spawnSync(program, { input: Uint8Array.from(asked), timeout: 20_000 })
+  assert.equal(status, 0)
+  return [...stdout]
+}
+
 test('a kept pass holds when its input, rule and toolchain are the ones of now and it is whole, and in no other case', () => {
   const hold: unknown[] = []
   for (const input of DIGESTS) for (const rule of DIGESTS) for (const toolchain of DIGESTS) for (const corrupt of KNOWN) for (const passed of KNOWN) {
@@ -30,9 +36,7 @@ test('the day a pass was kept and the day it is asked for change no answer, as t
   for (const day of days) assert.deepEqual(day, days[0])
   if (PROGRAM === null) return
   const facts = Array.from({ length: size }, (_, n) => [4, 3, 2, 1, 0].map((k) => Math.floor(n / 3 ** k) % 3))
-  for (const day of [[0, 0], [0, 1], [1, 0], [7, 255], [255, 7]]) {
-    const { status, stdout } = spawnSync(PROGRAM, { input: Uint8Array.from(facts.flatMap((f) => [...day, ...f])), timeout: 20_000 })
-    assert.equal(status, 0)
-    assert.deepEqual([...stdout], days[0], `kept and asked on ${day.join(' and ')}`)
+  for (const [keptOn, today] of [[0, 0], [0, 1], [1, 0], [7, 255], [255, 7]] as const) {
+    assert.deepEqual(proved(PROGRAM, facts.flatMap((f) => [keptOn, today, ...f])), days[0], `kept on ${keptOn}, asked on ${today}`)
   }
 })

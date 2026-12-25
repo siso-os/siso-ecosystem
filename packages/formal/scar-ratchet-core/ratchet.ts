@@ -3,7 +3,8 @@
 // of changes; scar-ratchet.wasm is the same source. This file only turns the numbers into bytes and back.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { invariant, lowFirst, provedCore } from '../../contract/contract.api.ts'
+import { lowFirst, provedCore } from '../../contract/contract.api.ts'
+import { invariant } from '../../contract/index.ts'
 
 export interface ScarChange {
   /** Old findings that are still held with this change. */
