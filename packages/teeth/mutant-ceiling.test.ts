@@ -44,6 +44,11 @@ test('the tool: the mistake that takes the check away is caught as crowded, and 
       'export const seen = (n: number): number => n + 1', ''].join('\n'),
     'src/grow.ts': ['export const grow = (all: unknown[] = []): number => {', '  let left = 3', '  while (left > 0) {', '    left--',
       '    all.push(new Array(100_000).fill(left))', '  }', '  return all.length', '}', ''].join('\n'),
+    'src/refused.ts': ['export const refused = (n: number): number => {',
+      "  if (n < 1) throw new Error('spawn sh EAGAIN')", '  return n', '}',
+      ''].join('\n'),
+    'src/refused.test.ts': ["import { test } from 'node:test'", "import { refused } from './refused.ts'",
+      "test('refused', () => { refused(1) })", ''].join('\n'),
     'src/grow.test.ts': ["import assert from 'node:assert/strict'", "import { spawnSync } from 'node:child_process'", "import { test } from 'node:test'",
       "import { grow } from './grow.ts'", "test('grow', () => {",
       "  const r = spawnSync(process.execPath, ['--max-old-space-size=60', '-e', `(${grow})()`], { encoding: 'utf8' })",
@@ -64,6 +69,7 @@ test('the tool: the mistake that takes the check away is caught as crowded, and 
   assert.match(text, /CROWDED +src\/family\.ts:3 .*started processes without end, and the same tests finished without it/)
   assert.match(text, /SURVIVED +src\/family\.ts:6 /)
   assert.match(text, /BLOATED +src\/grow\.ts:4 .*took memory without end, and the same tests finished without it/)
+  assert.match(text, /INFRA +src\/refused\.ts:2 /, 'the machine gave it no process: no verdict')
   const { crowded, bloated, killed } = report.counts
   assert.equal(crowded, 1); assert.ok(bloated >= 1)
   assert.equal(report.score, Math.round(((crowded + bloated + killed) / report.mutants.length) * 1000) / 10, text)
@@ -110,9 +116,13 @@ test('memory without end: ended by the clock as `bloated`, and what V8 or the ke
   // The sentence comes after the first red line, and a trace longer than what is kept comes after the sentence.
   const said = (code: number): Promise<RunResult> => runGroup(['sh', '-c', `echo 'not ok 1 - x'; sleep 0.02; echo '  error: heap out of memory'
     i=0; while [ $i -lt 200 ]; do i=$((i+1)); echo '    at a line of the trace, and another one of them'; done; exit ${code}`], dir, process.env, 60_000, true)
-  assert.deepEqual([(await said(1)).over, (await said(0)).over], ['bloated', null])
+  const [red, green] = [await said(1), await said(0)]
+  assert.deepEqual([red.over, red.byWords, green.over, over.byWords], ['bloated', true, null, false])
   const slow = await runGroup(['sh', '-c', "echo 'not ok 1 - x'; exec sleep 30"], dir, process.env, 60_000, true)
   assert.deepEqual([slow.code, slow.over], [1, null]); assert.ok(slow.ms < 10_000, `${slow.ms}`)
+  // Its block has ended, so nobody waits for more: what comes 60 ms later is not heard.
+  const ended = await runGroup(['sh', '-c', "printf 'not ok 1 - x\\n  ---\\n  ...\\n'; sleep 0.06; echo late; exec sleep 30"], dir, process.env, 60_000, true)
+  assert.deepEqual([ended.code, ended.tail.includes('late')], [1, false])
   const argv = behind('bubblewrap', ['node'], dir, {}, dir, [dir], [], 9).argv.join(' ')
   assert.match(argv, / -- prlimit --data=10000000000 --nproc=9 node$/)
   assert.match(behind('bubblewrap', ['node'], dir, {}, dir, [dir], []).argv.join(' '), / -- prlimit --data=10000000000 node$/, 'the unchanged code too')

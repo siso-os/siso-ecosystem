@@ -1,16 +1,109 @@
-// Shares of one change's mutants add up to the same score one runner would give, and anything less is refused.
+// Shares of one change's mutants add up to the same score one runner would give, and anything less is refused. A change with more lines than a run
+// measures is judged by what a draw from all its files proves (mutant-draw.test.ts has the arithmetic).
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { formatReport, main, measure, mergeMain, parseArgs, type Report } from './mutants.api.ts'
+import { changedLines, formatReport, LARGEST, main, measure, mergeMain, parseArgs, planChange, planMutants, scored, sharesFor, sharesMain,
+  type Report } from './mutants.api.ts'
 
 const SRC = ['export const isAdult = (age: number): boolean => age >= 18', 'export const twice = (n: number): number => n * 2',
   'export const isChild = (age: number): boolean => age < 13', 'export const half = (n: number): number => n / 2', ''].join('\n')
 const TEST = ["import { test } from 'node:test'", "import assert from 'node:assert/strict'", "import { half, isAdult, isChild, twice } from './age.ts'",
   "test('ages', () => { assert.equal(isAdult(18), true); assert.equal(isAdult(17), false); assert.equal(isChild(13), false) })",
   "test('numbers', () => { assert.equal(twice(3), 6); assert.equal(typeof half(4), 'number') })", ''].join('\n')
+
+type Io = { code: number; out: string; err: string }
+const said = async (run: (io: { out: (s: string) => void; err: (s: string) => void }) => number | Promise<number>): Promise<Io> => {
+  const io = { out: '', err: '' }
+  return { code: await run({ out: (s) => { io.out += `${s}\n` }, err: (s) => { io.err += `${s}\n` } }), ...io }
+}
+
+const STRONG = TEST.replace("typeof half(4), 'number'", 'half(4), 2')
+/** The lines and the plan of new files, each `[name, lines to break]`. */
+const planned = (files: readonly (readonly [string, number])[], seed: string): Report['plan'] & Pick<ReturnType<typeof planMutants>, 'mutants'> => {
+  const text = new Map(files.map(([f, n]) => [f, Array.from({ length: n }, (_, i) => `export const v${i} = ${i} + 1`).join('\n')]))
+  const diff = [...text].map(([f, s]) => `--- /dev/null\n+++ b/${f}\n@@ -0,0 +1,${s.split('\n').length} @@\n${s.replace(/^/gm, '+')}\n`).join('')
+  const plan = planMutants(changedLines(diff), (f) => text.get(f) ?? null, { seed })
+  return { ...plan, stale: plan.stale.length }
+}
+
+test('a change whose last file nobody tests is red, however many good lines come before it', () => {
+  for (const seed of ['one', 'two', 'three']) {
+    const { mutants, ...plan } = planned([['src/a.ts', 200], ['src/b.ts', 160], ['src/z.ts', 200]], seed)
+    assert.deepEqual([mutants.length, plan.capped, plan.files, plan.missed], [LARGEST, 160, 3, 0])
+    const judge = (bad: (file: string) => boolean): Report => scored({
+      schema: 'siso.diff-mutants/1', mode: 'base', base: null, head: seed, shard: null, threshold: 80, plan,
+    }, mutants.map((m) => ({ ...m, status: bad(m.file) ? 'no-coverage' : 'killed', tests: [], ms: 1 })), null)
+    const red = judge((f) => f === 'src/z.ts'), green = judge(() => false) // the first 400 in file order would score 90%
+    assert.equal(red.ok, false); assert.ok((red.score ?? 0) < 75 && (red.bound ?? 100) < (red.score ?? 0), `${red.score} ${red.bound}`)
+    const text = formatReport(red).join('\n')
+    assert.match(text, /DRAWN: 400 of 560 lines to break, from 3 of 3 files\n/)
+    assert.match(text, /the whole change at least [\d.]+%, which is below the 80%/)
+    assert.equal(green.ok, true); assert.ok((green.bound ?? 0) > 98 && (green.bound ?? 100) < 100, 'what was not measured is not claimed')
+  }
+})
+
+test('another head commit draws other lines', () => {
+  const of = (seed: string): number[] => planned([['src/a.ts', 500]], seed).mutants.map((m) => m.line)
+  assert.deepEqual(of('one'), of('one')); assert.notDeepEqual(of('one'), of('two'))
+})
+
+test('more files than lines a run measures: one has none drawn, so it is never green', () => {
+  const { mutants, ...plan } = planned(Array.from({ length: LARGEST + 1 }, (_, i) => [`src/f${i}.ts`, 1] as const), 'wide')
+  assert.deepEqual([mutants.length, plan.missed], [LARGEST, 1])
+  const r = scored({ schema: 'siso.diff-mutants/1', mode: 'base', base: null, head: 'wide', shard: null, threshold: 80, plan },
+    mutants.map((m) => ({ ...m, status: 'killed', tests: [], ms: 1 })), null)
+  assert.deepEqual([r.ok, r.score], [false, 100])
+  assert.match(formatReport(r).join('\n'), /NOT GREEN: 1 of 401 files have no line measured, for a run takes 400: split the change/)
+})
+
+test('a drawn change is judged by its bound: alone, in shares, and the shares of a run draw the same', async (t) => {
+  const repo = makeTmp(t, 'dm-capped'), out = makeTmp(t, 'dm-capped-out'), commit = (files: Record<string, string>): void => {
+    put(repo, files); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'change')
+  }
+  git(repo, 'init', '-q', '.')
+  put(repo, { 'package.json': { name: 'age', type: 'module', private: true } })
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'base')
+  commit({ 'src/age.ts': SRC, 'src/age.test.ts': STRONG })
+  const args = ['--repo', repo, '--base', 'HEAD~1', '--jobs', '2', '--max-mutants', '3'], files: string[] = []
+  const share = (i: string): Promise<Io> => said((io) => main([...args, '--shard', i, '--json'], io))
+  const [alone, low, ...shares] = await Promise.all([said((io) => main(args, io)), said((io) => main([...args, '--threshold', '75'], io)),
+    share('1/2'), share('2/2')])
+  // Three of four caught lines: the fourth may be a survivor, so 75% is all that is proved.
+  const why = /score: 100\.0% \(3 of 3 killed\); the whole change at least 75\.0%, which is below the 80% threshold/
+  assert.equal(alone.code, 1); assert.match(alone.out, why)
+  assert.equal(low.code, 0, low.out)
+  for (const [i, r] of shares.entries()) { files.push(join(out, `${i}.json`)); writeFileSync(files[i] ?? '', r.out) }
+  const merged = await said((io) => mergeMain(['--merge', files.join(',')], io))
+  const json = await said((io) => mergeMain(['--merge', files.join(','), '--json'], io)), { score, bound, ok }: Report = JSON.parse(json.out)
+  assert.equal(merged.code, 1); assert.match(merged.out, why)
+  assert.deepEqual([json.code, score, bound, ok], [1, 100, 75, false])
+  const whole = await said((io) => main(args.slice(0, -2), io))
+  assert.equal(whole.code, 0); assert.doesNotMatch(whole.out, /DRAWN|at least/, 'every line measured')
+
+  const asked = (): Promise<Io> => said((io) => sharesMain(['--shares', '--repo', repo, '--base', 'HEAD~1'], io))
+  const small = await asked()
+  assert.deepEqual([small.code, small.out], [0, 'shares=["1/1"]\n'], small.err)
+  commit(Object.fromEntries(Array.from({ length: 9 }, (_, f) => [`src/m${f}.ts`,
+    Array.from({ length: 50 }, (_x, i) => `export const v${i} = ${i} + 1\n`).join('')])))
+  const large = await asked()
+  assert.deepEqual([large.code, large.out], [0, `shares=${JSON.stringify(sharesFor(LARGEST))}\n`], large.err)
+  assert.match(large.err, /450 to break, 400 measured/)
+  const again = (): readonly { readonly id: string }[] => planChange({ repo, base: 'HEAD~1', diffFile: null, mergeBase: false, maxMutants: 400 }).plan.mutants
+  assert.deepEqual(again(), again(), 'each share draws for itself, and they must agree')
+  commit(Object.fromEntries(Array.from({ length: LARGEST + 1 }, (_, f) => [`src/one${f}.ts`, 'export const v = 1 + 1\n'])))
+  const wide = await asked()
+  assert.deepEqual([wide.code, wide.out], [1, '']); assert.match(wide.err, /1 of 401 files have no line measured/)
+  assert.equal((await said((io) => sharesMain(['--shares', '--repo', repo, '--base', 'nowhere'], io))).code, 2)
+})
+
+test('the shares follow the count: one for a small change, eight at most, each there once, and none over fifty mutants', () => {
+  assert.deepEqual([0, 1, 15, 16, 46, 150, 151, 200, LARGEST].map((n) => sharesFor(n).length), [1, 1, 1, 3, 3, 3, 4, 4, 8])
+  assert.deepEqual(sharesFor(110), ['1/3', '2/3', '3/3'])
+  assert.ok(LARGEST / sharesFor(LARGEST).length <= 50)
+})
 
 test('two shares score the change as one run does; a lost, doubled, foreign or unreadable share is refused', async (t) => {
   const repo = makeTmp(t, 'dm-share'), out = makeTmp(t, 'dm-share-out')
