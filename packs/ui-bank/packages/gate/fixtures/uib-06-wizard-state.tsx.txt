@@ -5,7 +5,7 @@ export function TenantSignup() {
   return (
     <form onSubmit={(e) => e.preventDefault()}>
       {currentStep === 1 && <input aria-label="Name" name="name" />}
-      {currentStep === 2 && <input aria-label="Email" name="email" />}
+      {currentStep === 2 && <input aria-label="Email" name="email" autoComplete="email" />}
       <button type="button" onClick={() => setCurrentStep(currentStep + 1)}>Next</button>
     </form>
   );
