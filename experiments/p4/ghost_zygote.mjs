@@ -77,14 +77,12 @@ function apply(env) {
 // passed pipe without retaining a stream object bound to a previous client.
 void process.stdout;
 void process.stderr;
-// Materialize Node's lazy URL and TypeScript machinery before the first
-// snapshot. The baseline must never include code from a client.
-stripTypeScriptTypes('const a: number = 0');
-const warm = pathToFileURL(import.meta.filename);
-fileURLToPath(new URL(warm));
-createHash('sha256').update('warm').digest('hex');
-console.log('ready');
-await new Promise(resolve => setImmediate(resolve));
+// The first descriptor walk materializes lazy platform globals, including
+// Undici's symbol-keyed dispatchers. Do it before any client is present.
+snapshot();
+void new Request('data:,');
+const dispatchers = Reflect.ownKeys(globalThis).filter(k => String(k).includes('undici.globalDispatcher'));
+record('dispatchers ' + dispatchers.length);
 process.execArgv = [];
 record('ready ' + process.pid);
 for (;;) {

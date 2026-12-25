@@ -57,6 +57,7 @@ def pool(root):
 
 def probes(root):
     with pool(root) as (env,stats,pids):
+        print('BASELINE',stats.read_text().splitlines())
         def invoke(arg, method='spawn', **extra):
             return sp.Popen([here/'launch',method,node,arg],cwd=root,stdout=sp.PIPE,stderr=sp.PIPE,
                             env=dict(env,**extra),text=True)
