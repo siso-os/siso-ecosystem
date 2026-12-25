@@ -1,7 +1,7 @@
 // EDG compiler: graph spec -> plan -> static proof -> SQL + HTTP artifacts -> artifact read-back proof. A second prover reads the raw text.
 import { createHash } from "node:crypto";
 import { run } from "../blood-tools/index.ts";
-import { buildPlan, isObject, parseGraph } from "./spec.ts";
+import { buildPlan, parseGraph } from "./spec.ts";
 import type { Graph, GraphPlan } from "./spec.ts";
 import { emitPlatformSql, emitSql } from "./emit-sql.ts";
 import type { SqlArtifacts } from "./emit-sql.ts";
@@ -45,10 +45,8 @@ function provenTwice(specText: string, proof: Proof): Proof {
   // One character per byte, or a letter above U+00FF would be cut down to some other one.
   const { exit, out } = run("edg_prove_fast", Buffer.from(specText, "utf8").toString("latin1"));
   if (exit !== 1) return proof;
-  const said: unknown = JSON.parse(out);
-  const found = isObject(said) && Array.isArray(said["violations"]) ? said["violations"] : [];
-  const violations = found.map((v: unknown): Counterexample => {
-    const [rule, at] = isObject(v) ? [String(v["rule"]), String(v["at"])] : ["unknown", "*"];
+  // No name it can read holds a quote or a backslash, so each finding is plain text here.
+  const violations = [...out.matchAll(/"rule":"([^"]*)","at":"([^"]*)"/g)].map(([, rule = "", at = ""]): Counterexample => {
     const message = rule === "unique-id" ? "this name is there twice, and only one of the two would be compiled" : `the ${rule} rule does not hold here`;
     return { check: `EDG-BLOOD ${rule}`, entity: at, tier: "*", action: "*", evidence: `edg_prove_fast: ${rule} ${at}`, message };
   });

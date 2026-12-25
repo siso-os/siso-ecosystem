@@ -258,10 +258,19 @@ describe("EDG v2 second prover: edg_prove_fast reads the raw text", () => {
       const only = [["EDG-BLOOD unique-id", at]];
       const said = (p: Proof): string[][] => p.violations.map((v) => [v.check, v.entity]);
       assert.throws(() => checkSpec(text), (e: unknown) => e instanceof EdgRefusal && !e.proof.ok && e.message.includes(`unique-id ${at}`), at);
-      assert.deepEqual(said(refusal(text)), only);
+      const p = refusal(text);
+      assert.deepEqual(said(p), only);
+      assert.match(p.violations[0]?.message ?? "", /this name is there twice/);
       const readBack = verifyEmitted(text, emitted);
       assert.deepEqual([readBack.ok, said(readBack)], [false, only]);
     }
+  });
+
+  it("a table that no rule opens is refused, which the TypeScript prover lets through", () => {
+    const text = edit(rulesEdit("order", () => []));
+    assert.equal(proveStatic(buildPlan(parseSpecText(text))).ok, true);
+    assert.deepEqual(refusal(text).violations.map((v) => [v.check, v.entity, v.message]),
+      [["EDG-BLOOD tenancy", "order.rules", "the tenancy rule does not hold here"]]);
   });
 
   it("text it cannot read is neither passed nor refused by it: the TypeScript prover decides", () => {
