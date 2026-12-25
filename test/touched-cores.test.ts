@@ -55,7 +55,8 @@ test('each thing a proof rests on names its core, and what all of them rest on n
   for (const [file, want] of [
     ['packages/formal/shard-core/src/main.rt', ['shard']], ['packages/formal/shard-core/mistakes.txt', ['shard']], ['packages/formal/new.ts', []],
     ['packages/formal/shard-proof.test.ts', ['shard']], ['packages/approvals/index.ts', ['approvals']], ['packages/deploy/release-gate.ts', ['release']],
-    ['packages/contract/a.ts', ['backoff', 'ledger', 'shard']], ['packages/formal/prove-core.sh', ALL],
+    ['packages/ci/landing-line.ts', ['landing']],
+    ['packages/contract/a.ts', ['backoff', 'ledger', 'shard']], ['packages/formal/prove-core.sh', ALL], ['packages/formal/wasm-core.sh', ALL],
     ['packages/formal/fixtures/pair-core/src/main.rt', ALL], ['.github/workflows/proved-cores.yml', ALL],
   ] as const) assert.deepEqual(repo([file]).named(), want, file);
 });

@@ -8,6 +8,7 @@ on:
       - 'packages/formal/*-core/**'
       - 'packages/formal/fixtures/pair-core/**'
       - 'packages/formal/prove-core.sh'
+      - 'packages/formal/wasm-core.sh'
       - '.github/workflows/proved-cores.yml'
   workflow_dispatch:
 permissions:
@@ -28,6 +29,7 @@ jobs:
           - { core: shard, crate: share }
           - { core: backoff, crate: backoff }
           - { core: approvals, crate: approvals }
+          - { core: landing, crate: landing }
     env:
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       TZ: UTC

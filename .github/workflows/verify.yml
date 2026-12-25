@@ -681,7 +681,7 @@ jobs:
           list=""
           while read -r core crate twin; do
             if [ -n "$base" ] && git diff --quiet "$base" HEAD -- "packages/formal/$core-core" "packages/formal/$core-proof.test.ts" "$twin" \
-              packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
+              packages/formal/prove-core.sh packages/formal/wasm-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
               echo "$core: nothing of it changed since main at $base, which was proved"
             else
               echo "$core: to be proved"
@@ -693,6 +693,7 @@ jobs:
           shard share packages/contract
           backoff backoff packages/contract
           approvals approvals packages/approvals
+          landing landing packages/ci/landing-line.ts
           CORES
           echo "cores=[$list]" >> "$GITHUB_OUTPUT"
   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on
