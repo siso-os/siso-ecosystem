@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { git as gitAt, makeTmp, put } from '../../test-support/harness.ts'
-import { formatReport, main, measure, mutationVerdict, parseArgs, parses, planMutants, runtimeOf, type DiffLine, type Report } from './diff-mutants.ts'
+import {
+  formatReport, main, measure, mutationVerdict, parseArgs, parses, planMutants, runGroup, runtimeOf, type DiffLine, type Report,
+} from './diff-mutants.ts'
 
 const changed = (src: string, lines: readonly number[], file = 'src/m.ts'): DiffLine[] =>
   lines.map((line) => ({ file, line, text: src.split('\n')[line - 1] ?? '' }))
@@ -86,7 +88,8 @@ test('V-08 timeouts, missing commands and signals are never assertion kills', as
   gitAt(root, 'add', '.'); gitAt(root, 'commit', '-qm', 'before')
   put(root, { 'src/x.ts': 'export const value = true;' })
   gitAt(root, 'commit', '-qam', 'after')
-  const opts = parseArgs(['--repo', root, '--base', 'HEAD^', '--test-cmd', 'node runner.cjs', '--cache-dir', makeTmp(t, 'cache')])
+  const opts = { ...parseArgs(['--repo', root, '--base', 'HEAD^', '--test-cmd', 'node runner.cjs', '--cache-dir', makeTmp(t, 'cache')]),
+    group: runGroup } // no wall: the runner writes to T_OUT
   for (const RESULT of ['124', '127', '1']) {
     const r = await measure(opts, { ...process.env, RESULT, T_OUT: tOut })
     // a custom --test-cmd prints no TAP locations, so the mutant's tests count as the whole baseline: 4x plus 3 s, 5 s floor

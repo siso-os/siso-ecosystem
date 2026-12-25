@@ -128,6 +128,7 @@ test('two shares score the change as one run does; a lost, doubled, foreign or u
   assert.ok(formatReport(read(one)).some((l) => /^share 1\/2: [012] of 2 killed \(4 in all\); --merge scores the shares together$/.test(l)))
 
   const merged = cli(['--merge', `${two},${one}`, '--json']), report: Report = JSON.parse(merged.out)
+  assert.deepEqual([report.baseline?.wall, report.baseline?.tests], [whole.baseline?.wall, whole.baseline?.tests])
   assert.deepEqual([merged.code, report.score, report.counts, report.shard], [1, 75, whole.counts, null], 'below the bar together')
   assert.deepEqual(report.mutants.map((m) => m.id).toSorted(), whole.mutants.map((m) => m.id).toSorted())
   assert.equal(cli(['--merge', `${one},${two}`, '--threshold', '75']).code, 0)

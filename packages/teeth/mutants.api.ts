@@ -2,3 +2,4 @@
 export * from './diff-mutants.ts'
 export * from './mutant-shares.ts'
 export { atLeast, draw, leastCaught } from './mutant-draw.ts'
+export * from './mutant-wall.ts'

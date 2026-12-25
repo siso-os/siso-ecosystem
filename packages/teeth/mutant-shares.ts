@@ -30,7 +30,8 @@ export function mergeShares(files: readonly string[], threshold: number): Parsed
   const mutants = parts.flatMap((r) => r.mutants), known = new Set(mutants.map((m) => m.id)).size
   if (mutants.length !== total || known !== total) return err(`${known} of ${total} mutants measured, in ${mutants.length} results`)
   const ran = parts.flatMap((r) => r.baseline ?? [])
-  const baseline = ran.length === 0 ? null : { tests: [...new Set(ran.flatMap((b) => b.tests))].toSorted(), ms: Math.max(...ran.map((b) => b.ms)) }
+  const baseline = ran.length === 0 ? null : { tests: [...new Set(ran.flatMap((b) => b.tests))].toSorted(), ms: Math.max(...ran.map((b) => b.ms)),
+    wall: [...new Set(ran.map((b) => b.wall))].toSorted().join(', ') }
   return ok(scored({ schema: first.schema, mode: first.mode, base: first.base, head: first.head, threshold, shard: null, plan: first.plan }, mutants, baseline))
 }
 

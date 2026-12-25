@@ -28,11 +28,12 @@ for test_file in "$@"; do
       fi ;;
   esac
 done
-# A mistake can make a test wait for ever, and the runner's own limit is the whole job's. So each group writes down how long it
-# takes with no mistake in it, and with one it gets six times that and 30 s more. Exit 124 is the runner's word for "timed out".
+# A mistake can make a test wait for ever, and the runner's own limit is the whole job's. So each group writes down how long it takes with
+# no mistake in it (in the copy's .git, for nothing outside the copy can be written), and with one it gets six times that and 30 s more.
+# Exit 124 is the runner's word for "timed out".
 # The mutation runner keeps only the tail. Include assertion locations for CI-only failures.
 run_tests() {
-  local took="$RUNNER_TEMP/mutation-seconds.${1//\//_}" limit=0 began=$SECONDS
+  local took=".git/mutation-seconds.${1//\//_}" limit=0 began=$SECONDS
   shift
   if [[ "${SISO_DIFF_MUTANT:-}" != baseline && -f "$took" ]]; then limit=$(( $(<"$took") * 6 + 30 )); fi
   timeout -k 5 "$limit" node "$runner" -- "$@" | awk '
@@ -58,7 +59,7 @@ for test_file in "${isolated[@]}"; do
       run_tests "$test_file" "$test_file" ;;
     test/crucible/crucible.test.ts)
       # Exercise the gates on the read-only Bedrock checkout with its own slice layout.
-      config="$RUNNER_TEMP/bedrock-crucible-$$.json"
+      config="$(mktemp)"
       node -e 'const preset = require("./test/crucible/preset.json")
         preset.layout = require("./gates.config.json").layout
         console.log(JSON.stringify(preset))' > "$config"
