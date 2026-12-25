@@ -1,0 +1,71 @@
+id: scar-041-catch-returns-success
+language: typescript
+severity: error
+message: "A failure is caught and reported as success: the caller can no longer tell a network or auth error from a good answer."
+note: "SCAR-041. Fix: return a typed failure, e.g. { ok: false, reason }, or rethrow; to tolerate one known error, test for it and rethrow the rest."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    # catch { return { ok: true } } with no condition, doubt marker or expected-refusal probe.
+    - all:
+        - kind: catch_clause
+        - has:
+            field: body
+            has:
+              kind: return_statement
+              has:
+                kind: object
+                all:
+                  - has:
+                      kind: pair
+                      regex: "^(?:ok|success)\\s*:\\s*true$"
+                  - not:
+                      regex: "\\b(?:err|error|reason|warning|degraded|stale|skipped|fallback|detail|note)\\b|:\\s*false\\b"
+        - not:
+            has:
+              field: body
+              has:
+                any:
+                  - kind: if_statement
+                  - kind: switch_statement
+                  - kind: throw_statement
+        - inside:
+            kind: try_statement
+            not:
+              has:
+                field: body
+                regex: "\\b(?:ok|success)\\s*:\\s*false\\b"
+    # The try answers with the response's own .ok, so true in the catch means "the request worked".
+    - all:
+        - kind: catch_clause
+        - has:
+            field: body
+            has:
+              kind: return_statement
+              regex: "^return\\s+true\\s*;?$"
+        - not:
+            has:
+              field: body
+              has:
+                any:
+                  - kind: if_statement
+                  - kind: switch_statement
+                  - kind: throw_statement
+        - inside:
+            kind: try_statement
+            has:
+              field: body
+              all:
+                - regex: "\\bfetch\\s*\\("
+                - has:
+                    stopBy: end
+                    kind: return_statement
+                    regex: "^return\\s+(?:[\\w$]+|\\((?s:.*)\\))\\.ok\\s*;?$"
+    - pattern: $WORK.catch($RESCUE)
+constraints:
+  RESCUE:
+    regex: "^(?:async\\s*)?\\([^)]*\\)\\s*=>\\s*\\(\\s*\\{\\s*(?:ok|success)\\s*:\\s*true\\s*,?\\s*\\}\\s*\\)$"

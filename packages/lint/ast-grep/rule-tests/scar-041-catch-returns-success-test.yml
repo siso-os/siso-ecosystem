@@ -1,0 +1,16 @@
+id: scar-041-catch-returns-success
+valid:
+  - "async function f() { try { await send(); return { ok: true }; } catch (err) { return { ok: false, reason: String(err) }; } }"
+  - "async function f() { try { await send(); } catch (err) { if (isDuplicate(err)) return { ok: true }; throw err; } }"
+  - "async function f() { try { await send(); } catch { return { ok: true, sure: false }; } }"
+  - "function refused() { try { run(); return { ok: false }; } catch { return { ok: true }; } }"
+  - "function refused() { try { run(); return false; } catch { return true; } }"
+  - "async function busy() { try { return await isLive(); } catch { return true; } }"
+  - "send().catch((err) => ({ ok: false, reason: String(err) }));"
+invalid:
+  - "async function f() { try { await send(); return { ok: true }; } catch { return { ok: true }; } }"
+  - "async function f() { try { await send(); } catch (err) { log(err); return { success: true }; } }"
+  - "async function f() { try { const res = await fetch(url, { signal }); return res.ok; } catch { return true; } }"
+  - "async function f() { try { return (await fetch(url, { signal })).ok; } catch { return true; } }"
+  - "send().catch(() => ({ ok: true }));"
+  - "send().catch((err) => ({ success: true }));"

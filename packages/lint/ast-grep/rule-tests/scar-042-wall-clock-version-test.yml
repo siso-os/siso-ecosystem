@@ -1,0 +1,14 @@
+id: scar-042-wall-clock-version
+valid:
+  - "const version = previous.version + 1;"
+  - "const nextVersion = Math.max(local.version, remote.version) + 1;"
+  - "const deadline = Math.max(deadlineAt, Date.now());"
+  - "lastSentAt = Math.max(lastSentAt, Date.now());"
+  - "const version = Math.max(floor, performance.now());"
+  - "const row = { version: previous.version + 1, updatedAt: Date.now() };"
+invalid:
+  - "const version = Math.max(Date.now(), previous.version + 1);"
+  - "const nextVersion = Math.max(previous.version + 1, Date.now());"
+  - "this.seq = Math.max(this.seq + 1, Date.now());"
+  - "const baseVer = Math.max(Math.floor(now()), (previous?.ver ?? 0) + 1);"
+  - "const row = { revision: Math.max(previous.revision + 1, Math.floor(Date.now() / 1000)) };"
