@@ -330,7 +330,7 @@ const defaultVersionOf = (bin: string): string | null => {
 };
 
 function runPgBinary(binDir: string, tool: 'initdb' | 'pg_ctl' | 'psql', args: readonly string[], input?: string): string {
-  const env = { PATH: process.env['PATH'] ?? '', LC_ALL: 'C', TZ: 'UTC' };
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: process.env['PATH'] ?? '', LC_ALL: 'C', TZ: 'UTC' };
   try {
     const stdin = input === undefined ? {} : { input };
     return execFileSync(join(binDir, tool), [...args], {
