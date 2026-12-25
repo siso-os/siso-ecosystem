@@ -47,3 +47,12 @@ export { checkSqlSafety, EPOCH_COLUMN, guardMigration, migrationFiles, PROTECTED
 export type { SqlFinding, SqlSafetyOptions, SqlSafetyReport } from './sql-safety-gate.ts'
 export { onceTableSql, pgOnceStore } from './once-store.ts';
 export type { OnceQuery } from './once-store.ts';
+export {
+  BlockMigrationError, applyPgMigrations, applySqliteMigrations, assertAdditiveMigration,
+  migrationSha256, normalizeMigrationSql, pendingSteps, planBlockMigrations, suggestNextVersion,
+} from './block-migrations.ts';
+export type {
+  AdditiveOptions, BlockMigration, MigrationDialect, MigrationErrorCode, MigrationPlan,
+  MigrationResult, PendingSteps, PgMigrationClient, PlanOptions, PlannedQuery, PlannedStep,
+  RunOptions, SqliteMigrationDb,
+} from './block-migrations.ts';

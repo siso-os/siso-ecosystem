@@ -62,7 +62,7 @@ export const LICENSE_TRAPS: readonly LicenseTrap[] = [
   T('evalite', 'MIT, archived', 'archived', ['npm:evalite']),
   T('noseyparker', 'Apache-2.0, archived', 'archived', ['docker:ghcr.io/praetorian-inc/noseyparker*']),
   T('tfsec', 'MIT, folded into trivy', 'archived', ['docker:aquasec/tfsec*', 'action:aquasecurity/tfsec-action']),
-  T('tsgo-preview', 'Apache-2.0, preview repo archived 2026-08-31: move to typescript@7', 'archived', ['npm:@typescript/native-preview'], 'note'),
+  T('tsgo-preview', 'Apache-2.0, preview repo archived 2026-08-31: move to typescript@7', 'archived', ['npm:@typescript/native-preview']),
 ]
 /** SPDX ids that are never publishable as a dependency: network copyleft, source-available, non-commercial. */
 export const DENIED_SPDX = /\b(?:AGPL|SSPL|BUSL|BSL-1\.1|FSL-|FCL-|Elastic-2\.0|PolyForm|CC-BY-NC|CC-BY-ND|Commons-Clause)/i

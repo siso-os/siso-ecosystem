@@ -13,12 +13,11 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2 # landings wait for the same Linux machines; macOS builds beside them in build-macos
       matrix:
         include:
           - { on: ubuntu-24.04, machine: linux-x64, target: x86_64-unknown-linux-musl }
           - { on: ubuntu-24.04-arm, machine: linux-arm64, target: aarch64-unknown-linux-musl }
-          - { on: macos-15, machine: darwin-arm64, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 30
     env:
@@ -60,8 +59,56 @@ jobs:
         run: node packages/live-types/race/ox.ts door "$RUNNER_TEMP/live-types-$MACHINE" "$(node -p process.execPath),$PWD/node_modules/oxlint/bin/oxlint,$(ls "$PWD"/node_modules/@oxlint/binding-*/*.node | head -1)" "$GITHUB_RUN_ID" 60
       - name: The pinned program is this build
         run: node bin/siso-types.ts same "$RUNNER_TEMP/live-types-$MACHINE" "$MACHINE"
-  # What ast-grep says of random edits, and the mistakes planted in lint.rs: that file alone, built in seconds.
+  # macOS uses its own runner pool and no longer queues behind Linux builds.
+  build-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
+      RUSTUP_TOOLCHAIN: 1.95.0
+      MACHINE: darwin-arm64
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 30
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts
+      - name: Build
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          cp "$(bash packages/live-types/build.sh "$RUNNER_TEMP/ts-rust" "$TARGET")" "$RUNNER_TEMP/live-types-$MACHINE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-types-darwin-arm64
+          path: ${{ runner.temp }}/live-types-darwin-arm64
+          if-no-files-found: error
+          retention-days: 7
+      - name: The same errors as Microsoft's compiler, two trees in one program
+        run: |
+          MS="$PWD/node_modules/@typescript/typescript-$MACHINE/lib/tsc"
+          export MS
+          T="$RUNNER_TEMP" && for d in door door2 random random2; do cp -R . "$T/$d"; done
+          git -C "$T/door2" checkout -q --detach HEAD~12 && git -C "$T/random2" checkout -q --detach HEAD~12
+          node packages/live-types/race/door.ts "$T/live-types-$MACHINE" "$T/door" "$T/door2"
+          node packages/live-types/race/random.ts "$T/live-types-$MACHINE" "$T/random,$T/random2" "$GITHUB_RUN_ID" 40
+      - name: ast-grep's answers from the same program
+        run: node packages/live-types/race/lint.ts door "$RUNNER_TEMP/live-types-$MACHINE" "$(ls "$PWD"/node_modules/@ast-grep/cli-*/ast-grep | head -1)"
+      - name: oxlint's answers from the same program
+        run: node packages/live-types/race/ox.ts door "$RUNNER_TEMP/live-types-$MACHINE" "$(node -p process.execPath),$PWD/node_modules/oxlint/bin/oxlint,$(ls "$PWD"/node_modules/@oxlint/binding-*/*.node | head -1)" "$GITHUB_RUN_ID" 60
+      - name: The pinned program is this build
+        run: node bin/siso-types.ts same "$RUNNER_TEMP/live-types-$MACHINE" "$MACHINE"
+  # What ast-grep says of random edits, and the mistakes planted in lint.rs: split in two so both finish in ~5 min.
   lint:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [cases, random]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -77,9 +124,14 @@ jobs:
         with:
           node-version: 24.22.3
       - run: npm ci --ignore-scripts && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: bash packages/live-types/race/lint/all.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 100
-  # What oxlint says of random edits, and the mistakes planted in lint_ox.rs.
+      - run: bash packages/live-types/race/lint/all.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 100 "${{ matrix.part }}"
+  # What oxlint says of random edits, and the mistakes planted in lint_ox.rs: split in two balanced shards (~6 min each).
   oxlint:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ['0/2', '1/2']
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -95,4 +147,4 @@ jobs:
         with:
           node-version: 24.22.3
       - run: npm ci --ignore-scripts && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: bash packages/live-types/race/lint/ox.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 1200
+      - run: bash packages/live-types/race/lint/ox.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 1200 "${{ matrix.part }}"
