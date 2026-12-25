@@ -1,0 +1,65 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// May this actor do this to that row?
+/// role: 0 reader, 1 writer, 2 approver, 3 payer, 4 admin. action: 0 read, 1 create, 2 update, 3 delete, 4 approve, 5 pay.
+/// `actor` and `home` are who asks and the tenant they belong to; `owner` and `tenant` are the row's. `approved`: somebody approved it.
+/// Only that two of them are the same counts, never which they are.
+#[total]
+pub fn decide(role: u64, action: u64, actor: u64, owner: u64, home: u64, tenant: u64, approved: bool) -> bool
+    ensures no_other_tenant { home ≢ tenant → result ≡ false }
+    ensures no_self_approval { actor ≡ owner → action ≡ 4 → result ≡ false }
+    ensures no_self_payout { actor ≡ owner → action ≡ 5 → result ≡ false }
+    ensures a_reader_changes_nothing { role ≡ 0 → 1 ≤ action → result ≡ false }
+    ensures only_writers_write { 1 ≤ action → action ≤ 3 → role ≢ 1 → role ≢ 4 → result ≡ false }
+    ensures only_approvers_approve { action ≡ 4 → role ≢ 2 → role ≢ 4 → result ≡ false }
+    ensures only_payers_pay { action ≡ 5 → role ≢ 3 → role ≢ 4 → result ≡ false }
+    ensures only_in_your_own_name { actor ≢ owner → 1 ≤ action → action ≤ 3 → result ≡ false }
+    ensures approved_stays_as_it_was { approved ≡ true → 1 ≤ action → action ≤ 4 → result ≡ false }
+    ensures no_payout_before_approval { approved ≡ false → action ≡ 5 → result ≡ false }
+    ensures an_unknown_role_is_refused { 5 ≤ role → result ≡ false }
+    ensures an_unknown_action_is_refused { 6 ≤ action → result ≡ false }
+    ensures everyone_reads_their_tenant { home ≡ tenant → role ≤ 4 → action ≡ 0 → result ≡ true }
+    ensures a_writer_writes_their_own { home ≡ tenant → (role ≡ 1) ⊎ (role ≡ 4) → 1 ≤ action → action ≤ 3 → actor ≡ owner → approved ≡ false → result ≡ true }
+    ensures another_approves { home ≡ tenant → (role ≡ 2) ⊎ (role ≡ 4) → action ≡ 4 → actor ≢ owner → approved ≡ false → result ≡ true }
+    ensures another_pays { home ≡ tenant → (role ≡ 3) ⊎ (role ≡ 4) → action ≡ 5 → actor ≢ owner → approved ≡ true → result ≡ true }
+{
+    if home != tenant || role > 4 || action > 5 {
+        false
+    } else if action == 0 {
+        true
+    } else if action <= 3 {
+        (role == 1 || role == 4) && actor == owner && !approved
+    } else if actor == owner {
+        false
+    } else if action == 4 {
+        (role == 2 || role == 4) && !approved
+    } else {
+        (role == 3 || role == 4) && approved
+    }
+}
+
+/// Questions of seven bytes, one after another: role, action, actor, owner, home, tenant, approved. One byte for each: 1 is yes, 0 is no.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at: usize = 0;
+    while at + 7 <= q.len() {
+        let yes = decide(q[at] as u64, q[at + 1] as u64, q[at + 2] as u64, q[at + 3] as u64, q[at + 4] as u64, q[at + 5] as u64, q[at + 6] != 0);
+        out.push(if yes { 1 } else { 0 });
+        at += 7;
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}

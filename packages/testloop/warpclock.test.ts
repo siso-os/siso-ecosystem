@@ -144,6 +144,34 @@ test('prepareWarpClock builds, caches, warps virtual timers, preserves worker/sp
   assert.ok(timerStats.warps >= 1, `expected warps >= 1, got ${JSON.stringify(timerStats)}`);
   assert.ok(timerStats.totalWarpedMs >= 1500, `expected warped >= 1500ms, got ${JSON.stringify(timerStats)}`);
 
+  // A waiter that input has woken but the scheduler has not run yet is not idle. SIGSTOP holds one in that state.
+  const echo = join(root, 'echo');
+  writeFileSync(`${echo}.c`, `#include <poll.h>
+#include <unistd.h>
+int main(void) {
+  char c; struct pollfd in = {0, POLLIN, 0};
+  while (poll(&in, 1, 60000) > 0 && read(0, &c, 1) > 0) if (write(1, &c, 1) != 1) return 1;
+}`);
+  assert.equal(spawnSync('gcc', ['-o', echo, `${echo}.c`]).status, 0);
+  const woken = runScript('woken', `
+    import assert from 'node:assert/strict';
+    import { spawn, spawnSync } from 'node:child_process';
+    import { once } from 'node:events';
+    const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+    const child = spawn(${JSON.stringify(echo)});
+    child.stdin.write('a');
+    await once(child.stdout, 'data');
+    await delay(500);
+    child.kill('SIGSTOP');
+    spawnSync('/bin/sh', ['-c', '(sleep 0.3; kill -CONT ' + child.pid + ') >/dev/null 2>&1 &'], { env: {} });
+    child.stdin.write('b');
+    assert.equal(String(await Promise.race([once(child.stdout, 'data'), delay(5000).then(() => 'premature deadline')])), 'b');
+    child.stdin.end();
+    assert.deepEqual(await once(child, 'exit'), [0, null]);
+  `);
+  assert.equal(woken.status, 0, woken.stderr);
+  assert.ok(parseWarpDebug(woken.stderr).warps >= 1, woken.stderr);
+
   // 2. Worker-thread CPU race + posix_spawn child race: zero premature deadline before real work completes.
   const races = runScript('races', `
     import assert from 'node:assert/strict';
