@@ -5,7 +5,7 @@ use std::io::Read;
 /// Is any byte of these not zero? A state of 32 zeros means "could not be read".
 #[total]
 fn known(state: &[u8]) -> bool
-    ensures { result ≡ specs.some_nonzero state.now }
+    ensures a_byte_is_not_zero { result ≡ specs.some_nonzero state.now }
 {
     for &x in state {
         if x != 0 {
@@ -44,7 +44,7 @@ pub fn holds(kept: &[u8], now: &[u8]) -> bool
 /// The four bytes at `at` as a number, lowest first, or None when they are not all there.
 #[total]
 fn number(bytes: &[u8], at: usize) -> Option<usize>
-    ensures { (n : ℕ) → result ≡ Some n → (n < 4294967296) × (at + 4 ≤ length bytes.now) }
+    ensures all_four_are_there { (n : ℕ) → result ≡ Some n → (n < 4294967296) × (at + 4 ≤ length bytes.now) }
 {
     if bytes.len() < 4 || at > bytes.len() - 4 {
         return None;
@@ -59,7 +59,7 @@ fn number(bytes: &[u8], at: usize) -> Option<usize>
 /// Where the record that starts at `at` (its length, then itself) begins and ends, when it is all there.
 #[total]
 fn part(bytes: &[u8], at: usize) -> Option<(usize, usize)>
-    ensures { (from to : ℕ) → result ≡ Some (from, to) → (from ≤ to) × (to ≤ length bytes.now) × (at < to) }
+    ensures all_of_it_is_there { (from to : ℕ) → result ≡ Some (from, to) → (from ≤ to) × (to ≤ length bytes.now) × (at < to) }
 {
     match number(bytes, at) {
         None => None,

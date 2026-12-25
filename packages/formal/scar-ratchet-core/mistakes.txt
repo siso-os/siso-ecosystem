@@ -1,0 +1,21 @@
+heldMayGrow~c.after > c.before || ~
+oneMoreIsFine~c.after > c.before~c.after > c.before + 1
+skippedIsFine~ || c.skipped > 0~
+oneSkippedIsFine~c.skipped > 0~c.skipped > 1
+fewerHeldPaysForASkip~c.after > c.before || c.skipped > 0~c.after > c.before || (c.skipped > 0 && c.after == c.before)
+guardIsNotAsked~c.waived == 0 {~true {
+anyNumberIsWaived~c.waived <= c.budget && ~
+oneOverTheBudget~c.waived <= c.budget~c.waived <= c.budget + 1
+aWaiverIsForEver~ && c.today <= c.until~
+aDayLateIsInTime~c.today <= c.until~c.today <= c.until + 1
+budgetOrDay~c.waived <= c.budget && c.today~c.waived <= c.budget || c.today
+theWaiverIsNotNamed~c.until {\n        2~c.until {\n        1
+allAreWaived~c.waived == 0 {\n        1~c.waived == 0 {\n        2
+noWaiverHolds~c.waived <= c.budget &&~false &&
+theLastDayIsLate~c.today <= c.until~c.today < c.until
+nothingLands~if c.after > c.before ||~if true ||
+aWordNobodyKnows~    } else {\n        0~    } else {\n        3
+aRejectedChangeCounts~if verdict(c) == 0 {~if verdict(c) == 9 {
+heldIsForgotten~{ c.before } else { c.after }~{ c.before } else { 0 }
+theLineStartsAnew~held(Change { before: left, ..c })~held(c)
+oneMoreAtTheEnd~        i += 1;\n    }\n    left\n}~        i += 1;\n    }\n    start + 1\n}
