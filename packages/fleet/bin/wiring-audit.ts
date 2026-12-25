@@ -2,6 +2,7 @@
 import { existsSync, globSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { parseJson } from '../../contract/contract.api.ts';
 
 type Finding = { code: string; file: string; detail: string; line: number };
@@ -39,35 +40,59 @@ function inLoop(code: string, pos: number) {
   }
   return false;
 }
-function strings(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
-  return value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
+const DAY = 86_400_000, SELF = 'siso-os/siso-ecosystem';
+/** One package is one node, wherever in it a file is; any other file is its own. */
+const nodeOf = (path: string) => /^packages\/[^/]+\//.exec(path)?.[0] ?? path;
+/** What a command line, a workflow or a dispatcher names. A comment, a test and a path filter call nothing. */
+function* named(text: string) {
+  for (const line of text.split('\n')) {
+    if (/^\s*(?:#|\/\/|\/?\*)/.test(line)) continue;
+    for (const [word] of line.matchAll(/[\w./*-]+/g)) {
+      const path = word.replace(/^(?:\.{0,2}\/)+/, '');
+      if (path.includes('**') === false && testFile.test(path) === false) yield nodeOf(path);
+    }
+  }
 }
-export function audit(root: string, day = new Date().toISOString().slice(0, 10)) {
+type Entry = { reviewBy?: unknown; consumer?: unknown };
+/** What is wrong with an allowance, or null. `consumers`: the folder that holds a checkout of each consumer repo. */
+function wrongWith(entry: Entry, day: string, consumers?: string): string | null {
+  const { reviewBy, consumer } = entry;
+  if ((reviewBy === undefined) === (consumer === undefined)) return 'needs one of consumer and reviewBy';
+  if (reviewBy === undefined) {
+    const [, owner, repo = '', path = ''] = /^([\w.-]+)\/([\w.-]+):([^\s:/][^\s:]*)$/.exec(String(consumer)) ?? [];
+    if (owner === undefined || path.split('/').includes('..') || owner + '/' + repo === SELF) return 'consumer is not <owner>/<another repo>:<path>';
+    return consumers === undefined || existsSync(join(consumers, repo, path)) ? null : 'consumer is not there: ' + String(consumer);
+  }
+  const until = typeof reviewBy === 'string' ? reviewBy : '';
+  const at = /^\d{4}-\d\d-\d\d$/.test(until) ? Date.parse(until) : NaN;
+  if (Number.isNaN(at) || new Date(at).toISOString().startsWith(until) === false) return 'reviewBy is not a date';
+  if (at < Date.parse(day)) return 'reviewBy has passed: wire the package or delete it';
+  return at > Date.parse(day) + 14 * DAY ? 'reviewBy is more than 14 days away' : null;
+}
+export function audit(root: string, day = new Date().toISOString().slice(0, 10), consumers?: string) {
   const read = (file: string) => readFileSync(join(root, file), 'utf8');
   const dirs = (dir: string) => readdirSync(join(root, dir), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
-  const manifest = parseJson(read('package.json')) as { exports?: unknown; bin?: Record<string, string>; scripts: Record<string, string> };
-  const exports = strings(manifest.exports);
-  const live = new Set<string>();
-  const cliSources = [...Object.values(manifest.scripts), ...Object.values(manifest.bin ?? {}), read('bin/siso-check.ts')];
-  for (const src of cliSources) {
-    for (const m of src.matchAll(/\bpackages\/([a-z0-9-]+)\//g)) if (m[1]) live.add(m[1]);
-  }
+  const manifest = parseJson(read('package.json')) as { bin?: Record<string, string>; scripts: Record<string, string> };
+  const flows = '.github/workflows';
+  const roots = [...Object.values(manifest.scripts), ...Object.values(manifest.bin ?? {}), read('bin/siso-check.ts'), read('bin/siso.ts'),
+    ...globSync(flows + '/*.yml', { cwd: root }).map(read)];
+  // A Set gives what is added while it is read, so walking it to its end is the fixpoint.
+  const live = new Set(roots.flatMap(text => [...named(text)]));
+  const imported = new Map<string, Set<string>>();
   const findings: Finding[] = [];
   const add = (kind: string, file: string, detail: string, line = 1) => findings.push({ code: 'WIRING_' + kind, file, detail, line });
   const lineAt = (source: string, pos: number) => source.slice(0, pos).split('\n').length;
   const allowFile = 'wiring-allowlist.json';
-  const allow: Record<string, { reviewBy: string }> = existsSync(join(root, allowFile))
-    ? parseJson(read(allowFile)) as Record<string, { reviewBy: string }> : {};
+  const allow = (existsSync(join(root, allowFile)) ? parseJson(read(allowFile)) : {}) as Record<string, Entry>;
   for (const file of files(root)) {
     const source = read(file);
     if (testFile.test(file) === false && /import|export|require/.test(source)) {
       const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"](\.[^'"]+)['"]/g;
       for (const m of source.matchAll(imports)) {
         const target = normalize(join(dirname(file), m[1] ?? ''));
-        const name = /^packages\/([^/]+)/.exec(target)?.[1];
-        if (name && live.has(name) === false && file.startsWith('packages/' + name + '/') === false
-          && existsSync(join(root, target)) && /^(from|import|require)\b/.test(mask(source).slice(m.index))) live.add(name);
+        if (existsSync(join(root, target)) === false || /^(from|import|require)\b/.test(mask(source).slice(m.index)) === false) continue;
+        const from = nodeOf(file);
+        imported.set(from, (imported.get(from) ?? new Set()).add(nodeOf(target)));
       }
     }
     if (/^(packages|test)\//.test(file) === false || /\b(cpSync|spawnSync|spawn)\s*\(/.test(source) === false) continue;
@@ -88,14 +113,16 @@ export function audit(root: string, day = new Date().toISOString().slice(0, 10))
       add('PERF_ANTI_PATTERN', file, m[1] === 'cpSync' ? 'recursive copy' : m[1] + ' without local deadline', lineAt(code, m.index));
     }
   }
-  for (const name of dirs('packages')) {
-    const prefix = './packages/' + name + '/';
-    const sunset = allow[name]?.reviewBy;
-    if (sunset && /^\d{4}-\d\d-\d\d$/.test(sunset) && new Date(sunset).toISOString().startsWith(sunset) && sunset >= day) continue;
-    const exported = exports.some(path => path.startsWith(prefix) || (path.includes('*') &&
-      globSync(path, { cwd: root }).some(hit => ('./' + hit).startsWith(prefix))));
-    if (exported || live.has(name)) continue;
-    add('ORPHAN_PACKAGE', 'packages/' + name, 'no public export or external production import');
+  for (const node of live) for (const next of imported.get(node) ?? []) live.add(next);
+  const packages = dirs('packages');
+  for (const [name, entry] of Object.entries(allow)) {
+    const wrong = packages.includes(name) ? wrongWith(entry, day, consumers) : 'no such package';
+    if (wrong) add('ALLOWANCE', allowFile, name + ': ' + wrong);
+  }
+  for (const name of packages) {
+    if (live.has('packages/' + name + '/') || Object.hasOwn(allow, name)) continue;
+    add('ORPHAN_PACKAGE', 'packages/' + name,
+      'nothing that runs imports it (an export is no caller): wire it, or name its consumer or reviewBy in ' + allowFile);
   }
   const dispatch = mask(read('bin/siso.ts'), true);
   const verbs = new Set(Array.from(dispatch.matchAll(/\bcase\s+['"]([\w-]+)['"]\s*:/g), m => m[1]));
@@ -139,11 +166,9 @@ export function audit(root: string, day = new Date().toISOString().slice(0, 10))
   return findings.toSorted((a, b) => a.file.localeCompare(b.file, 'en') || a.line - b.line || a.detail.localeCompare(b.detail, 'en'));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const args = process.argv.slice(2);
-  const strictWiring = args.includes('--strict-wiring');
-  const target = args.find((a) => !a.startsWith('-')) ?? '.';
-  const all = audit(target);
-  const findings = strictWiring ? all.filter((f) => f.code !== 'WIRING_PERF_ANTI_PATTERN') : all;
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'strict-wiring': { type: 'boolean' }, consumers: { type: 'string' } } });
+  const all = audit(positionals[0] ?? '.', undefined, values.consumers);
+  const findings = values['strict-wiring'] ? all.filter((f) => f.code !== 'WIRING_PERF_ANTI_PATTERN') : all;
   process.stdout.write('[\n' + findings.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
   process.exitCode = Number(findings.length > 0);
 }

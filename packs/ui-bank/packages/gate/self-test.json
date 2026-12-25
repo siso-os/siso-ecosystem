@@ -9,5 +9,7 @@
   "unlabelled-icon-btn": "<button><svg><path d='M0 0' /></svg></button>",
   "raw-html-xss": "<div dangerouslySetInnerHTML={{ __html: bio }} />",
   "unsafe-blank-link": "<a href=\"https://example.com\" target=\"_blank\">Docs</a>",
-  "scaffold-copy": "<article><p>Concept section. Final copy comes from client facts.</p></article>"
+  "scaffold-copy": "<article><p>Concept section. Final copy comes from client facts.</p></article>",
+  "bare-error-code": "<p>ERR_INVALID_REQUEST</p>",
+  "missing-autocomplete": "<input id=\"email\" type=\"email\" aria-label=\"Email\" />"
 }

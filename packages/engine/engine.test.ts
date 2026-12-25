@@ -311,7 +311,11 @@ const PLANTED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'packages/kit/planted-prompt.ts': 'export const systemPrompt = (): string => `Today is ${new Date().toISOString()}`;\n',
     'skills/planted/SKILL.md': 'line\n'.repeat(121),
   },
-  'wiring-audit': { 'packages/planted-orphan/index.ts': 'export const a = 1;\n' },
+  // Two that only have each other: neither runs.
+  'wiring-audit': {
+    'packages/planted-orphan/index.ts': "export { b } from '../planted-friend/index.ts';\n",
+    'packages/planted-friend/index.ts': "import '../planted-orphan/index.ts';\nexport const b = 1;\n",
+  },
   gitleaks: {
     'packages/kit/planted-secret.ts': `export const k = '${['ghp', createHash('sha256').update('planted').digest('hex').slice(0, 36)].join('_')}';\n`,
   },
