@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+# Refuse pushing commits whose added lines, paths, or commit messages contain a private deny-list term.
+set -eu
+top=$(git rev-parse --show-toplevel)
+exec node "$top/bin/siso-pre-push.ts" "$@"
