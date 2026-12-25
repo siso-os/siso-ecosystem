@@ -555,7 +555,8 @@ const QUEUE_BASE = /^ +DIFF_BASE: \$\{\{ needs\.plan\.outputs\.base \}\}$/m, QUE
 /** A green run lands what stands before it, so it asks for the answer of each release among that, and whether the rule still stands. */
 const ASKS_RELEASES = /^node bin\/siso-flywheel-fresh\.ts releases-ahead --shas "\$RELEASES_AHEAD" --rule "\$PLANNED_RULE" --group-ref "\$GROUP_REF"$/m;
 const RELEASES_READ = /^ +RELEASES_AHEAD: \$\{\{ needs\.plan\.outputs\.releases_ahead \}\}\n +PLANNED_RULE: \$\{\{ needs\.plan\.outputs\.rule \}\}$/m;
-const PROVES_ALL = /^npm run prove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\} --greens "\.siso\/greens\/proofs-\$\{\{ strategy\.job-index \}\}\.json" "\$\{opts\[@\]\}"$/m;
+const PROVES_SHARE = /^npm run prove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\} --greens (.*)$/m;
+const PROVES_ALL = (run: string): boolean => PROVES_SHARE.exec(run)?.[1] === '".siso/greens/proofs-${{ strategy.job-index }}.json" "${opts[@]}"';
 const TESTS_ALL = /^npm run test:cold -- --shard \$\{\{ matrix\.shard \}\} --greens \.siso\/greens\/tests-\$\{\{ strategy\.job-index \}\}\.json$/m;
 /** `proofs` leaves a verifier's first green to `tests`, so somebody must count the two: `certified`, for every change in the queue. */
 const JOINS_GREENS = /^npm run greens -- \.siso\/greens$/m, IN_QUEUE = "github.event_name == 'merge_group'";
@@ -702,7 +703,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       add('workflow/certify-gate', plan?.line ?? 1, 'merge_group has no plan job running siso-flywheel-fresh.ts plan.',
         'add a `plan` job running `node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE"`.');
     }
-    if (!jobs.some((j) => j.name === 'proofs' && j.runs.some((r) => PROVES_ALL.test(uncommented(r.text))))) {
+    if (!jobs.some((j) => j.name === 'proofs' && j.runs.some((r) => PROVES_ALL(uncommented(r.text))))) {
       add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with a feature unproven.',
         'add a `proofs` job that runs `npm run prove:verify-live -- --jobs 4 --shard ${{ matrix.shard }} --greens <its file>`, nothing narrower.');
     }
