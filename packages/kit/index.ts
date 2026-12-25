@@ -22,3 +22,26 @@ export { readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts
 export type { GoldConfig, GoldReport, GoldRunOptions } from './gold-gate.ts';
 export { TOOLCHAIN, defaultProbe, installHint, main as toolchainMain, probeToolchain, requireTools, toolchainReport } from './toolchain.ts';
 export type { LicenseFence, ProbeResult, ToolProbeFn, ToolSpec, ToolStatus, ToolchainTrack } from './toolchain.ts';
+export {
+  PATCH_SCHEMA, applyPatchesToDisposableCopy, buildReturnPathPacket, parseHomeSums,
+  reconcilePatchesWithHomeSums, sha256Bytes, validatePatchManifest, verifyAndApplyPatchContent,
+} from './patch-rail.ts';
+export type {
+  AppliedPatch, ApplyOptions, HomeSum, PatchError, PatchErrorCode, PatchFailure, PatchManifest,
+  PatchOutcome, PatchReceipt, Reconciliation, Replacement, ReturnPathHit, ReturnPathOptions,
+  ReturnPathPacket, ReturnPathResult,
+} from './patch-rail.ts';
+export { checkBrandAllowRatchet, evaluateReleaseAudience, parsePartnerLedger } from './provenance-gate.ts';
+export type {
+  PartnerLedger, PartnerPair, ProvenanceClass, RatchetVerdict, ReleaseCode, ReleaseFile,
+  ReleaseFinding, ReleaseInput, ReleaseVerdict,
+} from './provenance-gate.ts';
+export {
+  LEASHES, SlotValidationError, createSlotRegistry, evaluatePolicy, mergeAccessTable, validateHostSlots,
+} from './extension-slots.ts';
+export type {
+  AccessExtensionSlot, AccessRow, AccessTable, AgentBudgetSlot, AskProviderSlot, AtlasPanelSlot,
+  AuthAppSlot, ErpColumn, HostSlotRegistry, HostSlotsConfig, HostSlotsOptions, HostTestSuiteSlot,
+  Leash, PolicyHooksSlot, PolicyQuestion, RegionConfigSlot, RoleAgentSlot, SlotContext,
+  SlotFinding, SlotFindingCode, WebhookSlot,
+} from './extension-slots.ts';

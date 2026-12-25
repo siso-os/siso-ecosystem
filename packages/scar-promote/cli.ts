@@ -1,0 +1,88 @@
+// siso-scar-promote: which scars of a repo should become Bedrock guards, and the files for it.
+//   --repo <dir>        the repo whose SCARS.json is read (.)
+//   --bedrock <dir>     the Bedrock checkout whose rules and primitives count as guards (the one this command is in)
+//   --check             exit 1 while a scar waits to be promoted
+//   --json              the rows as JSON
+//   --out <dir>         write rules/, rule-tests/ and scars/ for every scar whose class has a rule. Each rule is proved with ast-grep
+//                       on its own examples first, and nothing that exists is written over.
+//   --deny-file <file>  the private names (or $SISO_OSS_DENY_FILE); --out needs one
+// Exit 0 done, 1 something waits or was refused, 2 wrong use.
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { generateScarRule } from '../compound/scar-to-rule.api.ts';
+import { parseJson, writeFileWhole } from '../contract/contract.api.ts';
+import { PRIMITIVES } from './classes.ts';
+import { readDenyList } from './fence.ts';
+import { scaffoldAstGrepRule, type Scaffold } from './scaffold.ts';
+import { scanScarsForPromotion, type Bedrock, type ScarRow } from './scan.ts';
+
+export interface PromoteIo {
+  readonly out: (line: string) => void;
+  readonly err: (line: string) => void;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+const ROOT = resolve(import.meta.dirname, '../..');
+function readBedrock(root: string): Bedrock {
+  return {
+    ruleIds: readdirSync(join(root, 'packages/lint/ast-grep/rules')).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)).toSorted(),
+    primitives: PRIMITIVES.filter((p) => existsSync(join(root, p.module))),
+  };
+}
+
+/** Runs the rule on its own examples; null when it catches each bad one and no good one. */
+function unproved(s: Scaffold, path: string): string | null {
+  const dir = mkdtempSync(join(tmpdir(), 'scar-promote-'));
+  try {
+    const r = generateScarRule({
+      id: s.ruleId, language: 'ts', pattern: s.rule.pattern, message: s.rule.message, badCode: s.rule.bad, goodCode: s.rule.good, outDir: dir,
+      envPath: [join(ROOT, 'node_modules/.bin'), path].join(delimiter),
+    });
+    return r.verified ? null : r.detail ?? 'ast-grep did not prove it';
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+function emit(rows: readonly ScarRow[], outDir: string, denyTerms: readonly string[], io: PromoteIo): number {
+  const classes = [...new Set(rows.filter((r) => r.verdict === 'promote' && r.hasRule).flatMap((r) => r.universalClass ?? []))].toSorted();
+  let refused = 0;
+  for (const universalClass of classes) {
+    const made = scaffoldAstGrepRule({ universalClass, denyTerms });
+    const taken = made.ok ? made.value.files.map((f) => join(outDir, f.path)).filter((f) => existsSync(f)) : [];
+    const no = !made.ok ? made.error : taken.length > 0 ? `it is there already: ${taken.join(', ')}` : unproved(made.value, io.env['PATH'] ?? '');
+    if (no !== null) { refused++; io.err(`${universalClass}: not written, ${no}`); }
+    if (no !== null || !made.ok) continue;
+    for (const f of made.value.files) { writeFileWhole(join(outDir, f.path), f.text); io.out(`wrote ${join(outDir, f.path)}`); }
+  }
+  return refused;
+}
+
+export function runScarPromote(argv: readonly string[], io: PromoteIo): 0 | 1 | 2 {
+  let v;
+  try {
+    v = parseArgs({ args: [...argv], options: {
+      repo: { type: 'string', default: '.' }, bedrock: { type: 'string', default: ROOT },
+      check: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
+      out: { type: 'string' }, 'deny-file': { type: 'string' },
+    } }).values;
+  } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
+  const denyFile = v['deny-file'] ?? io.env['SISO_OSS_DENY_FILE'];
+  if (v.out !== undefined && !denyFile) { io.err('--out needs --deny-file (or $SISO_OSS_DENY_FILE): the names that must not get out'); return 2; }
+  let scars: unknown, denyTerms: string[], bedrock: Bedrock;
+  try {
+    scars = parseJson(readFileSync(join(resolve(v.repo), 'SCARS.json'), 'utf8'));
+    denyTerms = v.out !== undefined && denyFile ? readDenyList(readFileSync(denyFile, 'utf8')) : [];
+    bedrock = readBedrock(resolve(v.bedrock));
+  } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
+  const scan = scanScarsForPromotion(scars, bedrock);
+  if (!scan.ok) { io.err(scan.error); return 2; }
+  const rows = scan.value, waiting = rows.filter((r) => r.verdict === 'promote').length;
+  if (v.json) io.out(JSON.stringify({ schema: 'siso.scar-promote/1', scars: rows }, null, 2));
+  else {
+    for (const r of rows) if (r.verdict !== 'guarded' && r.verdict !== 'minor') io.out(`${r.verdict.padEnd(9)} ${r.id}  ${r.why}`);
+    io.out(`${rows.length} scars, ${rows.filter((r) => r.verdict === 'guarded').length} guarded, ${waiting} to promote`);
+  }
+  const refused = v.out === undefined ? 0 : emit(rows, resolve(v.out), denyTerms, io);
+  return refused > 0 || (v.check && waiting > 0) ? 1 : 0;
+}

@@ -3,7 +3,7 @@
  "stratum": 19,
  "id": "agents-at-work",
  "title": "Agents at Work: What We Have Tested About Models, Instructions, Skills, Cost and Teamwork",
- "updatedAt": "2026-12-24",
+ "updatedAt": "2026-12-25",
  "atoms": [
   {
    "id": "S19-001",
@@ -1006,6 +1006,67 @@
     "saas",
     "dashboard",
     "starting"
+   ]
+  },
+  {
+   "id": "S19-069",
+   "status": "CANDIDATE",
+   "title": "Node Refuses to Run Raw TypeScript Inside node_modules: Ship Source Folders or Built Files",
+   "summary": "Do not publish raw TypeScript files as an npm package expecting Node type stripping to run them from node_modules. Either ship a hash-locked source folder in the repo or compile to JavaScript with type declarations before packing.",
+   "principle": "Test how the runtime loads a package before designing a whole release pipeline around it.",
+   "physics": "Tried 25 Dec 2026 while designing a shared kit upgrade path: Node threw ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING as soon as a consumer imported a raw TypeScript file from node_modules. Using an npm package would also require placing private registry credentials on every client machine. Hash-locked source folders ran offline, needed no registry key, and let local agents read and patch every line.",
+   "bedrockMapping": "Ship shared TypeScript kits as hash-locked source folders or compiled JS + .d.ts tarballs, never raw .ts entrypoints inside node_modules.",
+   "tags": [
+    "packaging",
+    "typescript",
+    "node_modules",
+    "releases"
+   ]
+  },
+  {
+   "id": "S19-070",
+   "status": "CANDIDATE",
+   "title": "Rehearse Both Brownfield and Greenfield Upgrades Before Tagging a Shared Kit Release",
+   "summary": "Before cutting a kit tag, run a real upgrade rehearsal on both an existing custom-server installation (with pixel diff and rollback check) and a fresh full-app installation (with custom pages, custom routes, and a schema upgrade backup). One dry run misses what hurts live users.",
+   "principle": "An upgrade path is proven only when an old version moves forward cleanly, keeps every local change, and can step back.",
+   "physics": "Tried 25 Dec 2026 on a shared business-app kit after a red-team review warned a shallow test could pass with broken permissions and unloaded custom modules. Rehearsal A (an existing Postgres app copy, 439 files updated, 146 screens checked) brought conflicts from 315 to 0 after absorbing prior repairs into a hash list, and caught six live hazards before shipping: silent English/UTC/USD defaults replacing local settings, a double-open table click, a truncated phone header, a SQL migration number clash, a dark chart on a light page, and a secret-scan refusal. Rehearsal B (a full-app copy from two older versions) caught new pages opening to all staff instead of owners first, and a missing pre-migration data copy.",
+   "bedrockMapping": "Gate every shared kit release tag on both upgrade rehearsals, a manifest of default changes, and a verified rollback.",
+   "tags": [
+    "upgrades",
+    "releases",
+    "rehearsal",
+    "rollback",
+    "red-team"
+   ]
+  },
+  {
+   "id": "S19-071",
+   "status": "CANDIDATE",
+   "title": "Pair a Hash-Locked Foundation With a Reversible 2 a.m. Patch Rail, and Never Rename a Client's Migration",
+   "summary": "Keep the shared kit untouched in normal work, allow recorded emergency patches keyed to the exact base file hash, and retire each patch automatically once the fix returns upstream with its test. When adding a new database migration, yield to any migration number an existing installation already uses.",
+   "principle": "A strict lock without an emergency exit is bypassed on the first bad night; a collision-prone migration breaks rollback.",
+   "physics": "Observed 25 Dec 2026 across 114 local edits on an existing installation: roughly three quarters were caused by missing upstream fixes or brand strings rather than unique features. Recording adopted file hashes let the next update clear 209 carried repairs with 0 conflicts, and moving an upstream migration from 0004 to 0005 avoided clashing with a client's existing 0004 step while keeping rollback intact.",
+   "bedrockMapping": "Record emergency fixes as hash-pinned patches with a test, absorb them upstream into a hash list, and namespace migrations per module instead of a single global step number.",
+   "tags": [
+    "patches",
+    "migrations",
+    "upgrades",
+    "foundation"
+   ]
+  },
+  {
+   "id": "S19-072",
+   "status": "CANDIDATE",
+   "title": "Sparse Checkouts Hide Whole Product Folders: Verify Against origin/main Before Saying Code Is Missing",
+   "summary": "When a repo uses a sparse checkout, local directory listings and plain grep miss skipped folders entirely. Check `git ls-tree origin/main <path>` or `git show origin/main:<path>` before claiming a package does not exist or rewriting docs that link to it.",
+   "principle": "Absence on disk in a sparse checkout proves only what the checkout cone includes, not what the repository holds.",
+   "physics": "Observed 25 Dec 2026 in a multi-package monorepo whose default checkout cone omitted four active product directories linked straight from the root AGENTS.md. Agents inspecting only disk initially missed the live packages until checking the git tree directly against origin/main.",
+   "bedrockMapping": "Name skipped high-traffic directories on the repo's root AGENTS.md next to the `git ls-tree origin/main` command.",
+   "tags": [
+    "git",
+    "sparse-checkout",
+    "navigation",
+    "verification"
    ]
   }
  ]

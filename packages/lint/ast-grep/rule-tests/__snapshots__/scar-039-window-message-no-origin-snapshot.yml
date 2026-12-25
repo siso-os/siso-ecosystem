@@ -1,0 +1,34 @@
+id: scar-039-window-message-no-origin
+snapshots:
+  "window.addEventListener(\"message\", function (event) { if (event.data.type === 'go') go(); });":
+    labels:
+    - source: >-
+        window.addEventListener("message", function (event) { if (event.data.type ===
+        'go') go(); })
+      style: primary
+      start: 0
+      end: 92
+  "window.addEventListener('message', (event) => { apply(event.data); });":
+    labels:
+    - source: window.addEventListener('message', (event) => { apply(event.data); })
+      style: primary
+      start: 0
+      end: 69
+  "window.addEventListener('message', (event: MessageEvent) => apply(event.data), { signal });":
+    labels:
+    - source: "window.addEventListener('message', (event: MessageEvent) => apply(event.data), { signal })"
+      style: primary
+      start: 0
+      end: 90
+  "window.addEventListener('message', ({ data }) => { apply(data); });":
+    labels:
+    - source: window.addEventListener('message', ({ data }) => { apply(data); })
+      style: primary
+      start: 0
+      end: 66
+  "window.onmessage = (event) => { apply(event.data); };":
+    labels:
+    - source: window.onmessage = (event) => { apply(event.data); }
+      style: primary
+      start: 0
+      end: 52

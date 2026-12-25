@@ -1,0 +1,168 @@
+id: scar-040-socket-forward-no-backpressure
+snapshots:
+  "client.on('data', (chunk) => upstream.write(chunk));":
+    labels:
+    - source: client.on('data', (chunk) => upstream.write(chunk))
+      style: primary
+      start: 0
+      end: 51
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: (chunk) => upstream.write(chunk)
+      style: secondary
+      start: 18
+      end: 50
+    - source: (chunk) => upstream.write(chunk)
+      style: secondary
+      start: 18
+      end: 50
+    - source: upstream.write(chunk)
+      style: secondary
+      start: 29
+      end: 50
+    - source: upstream.write(chunk)
+      style: secondary
+      start: 29
+      end: 50
+    - source: upstream.write(chunk)
+      style: secondary
+      start: 29
+      end: 50
+  "encoder.on('data', chunk => { tlsSocket.write(chunk); });":
+    labels:
+    - source: encoder.on('data', chunk => { tlsSocket.write(chunk); })
+      style: primary
+      start: 0
+      end: 56
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: chunk => { tlsSocket.write(chunk); }
+      style: secondary
+      start: 19
+      end: 55
+    - source: chunk => { tlsSocket.write(chunk); }
+      style: secondary
+      start: 19
+      end: 55
+    - source: tlsSocket.write(chunk)
+      style: secondary
+      start: 30
+      end: 52
+    - source: tlsSocket.write(chunk);
+      style: secondary
+      start: 30
+      end: 53
+  "source.on(\"data\", (chunk) => { seen += chunk.length; this.#sock.write(chunk); });":
+    labels:
+    - source: source.on("data", (chunk) => { seen += chunk.length; this.#sock.write(chunk); })
+      style: primary
+      start: 0
+      end: 80
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: (chunk) => { seen += chunk.length; this.#sock.write(chunk); }
+      style: secondary
+      start: 18
+      end: 79
+    - source: (chunk) => { seen += chunk.length; this.#sock.write(chunk); }
+      style: secondary
+      start: 18
+      end: 79
+    - source: this.#sock.write(chunk)
+      style: secondary
+      start: 53
+      end: 76
+    - source: this.#sock.write(chunk);
+      style: secondary
+      start: 53
+      end: 77
+  "source.on('data', (chunk) => { socket.write(chunk); });":
+    labels:
+    - source: source.on('data', (chunk) => { socket.write(chunk); })
+      style: primary
+      start: 0
+      end: 54
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: (chunk) => { socket.write(chunk); }
+      style: secondary
+      start: 18
+      end: 53
+    - source: (chunk) => { socket.write(chunk); }
+      style: secondary
+      start: 18
+      end: 53
+    - source: socket.write(chunk)
+      style: secondary
+      start: 31
+      end: 50
+    - source: socket.write(chunk);
+      style: secondary
+      start: 31
+      end: 51
+  "source.on('data', (chunk: Buffer) => { if (!socket.destroyed) socket.write(chunk); });":
+    labels:
+    - source: "source.on('data', (chunk: Buffer) => { if (!socket.destroyed) socket.write(chunk); })"
+      style: primary
+      start: 0
+      end: 85
+    - source: chunk
+      style: secondary
+      start: 19
+      end: 24
+    - source: "chunk: Buffer"
+      style: secondary
+      start: 19
+      end: 32
+    - source: "chunk: Buffer"
+      style: secondary
+      start: 19
+      end: 32
+    - source: "(chunk: Buffer) => { if (!socket.destroyed) socket.write(chunk); }"
+      style: secondary
+      start: 18
+      end: 84
+    - source: "(chunk: Buffer) => { if (!socket.destroyed) socket.write(chunk); }"
+      style: secondary
+      start: 18
+      end: 84
+    - source: socket.write(chunk)
+      style: secondary
+      start: 62
+      end: 81
+    - source: socket.write(chunk);
+      style: secondary
+      start: 62
+      end: 82

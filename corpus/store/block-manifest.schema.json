@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "siso.block-manifest/1",
+  "title": "SISO Block Manifest",
+  "description": "Shape of one block. Graph walls (layers, cycles, audience) are enforced by packages/store/block-manifest.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "id", "version", "layer", "tier", "provenance", "db", "slots", "edg", "capabilities", "money", "agentTools", "tests", "replaces"
+  ],
+  "properties": {
+    "schema": { "const": "siso.block-manifest/1" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" },
+    "version": { "type": "string", "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" },
+    "layer": { "enum": ["L0", "L1", "L2", "L3", "L4", "L5"] },
+    "tier": { "enum": ["native", "adapter", "strangle"] },
+    "provenance": { "enum": ["public-clean", "client-derived", "internal-ops"] },
+    "db": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["none", "pg", "sqlite", "both"] },
+        "pgMigrations": { "$ref": "#/$defs/repoPath" },
+        "sqliteMigrations": { "$ref": "#/$defs/repoPath" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "enum": ["pg", "both"] } } },
+          "then": { "required": ["pgMigrations"] },
+          "else": { "not": { "required": ["pgMigrations"] } }
+        },
+        {
+          "if": { "properties": { "mode": { "enum": ["sqlite", "both"] } } },
+          "then": { "required": ["sqliteMigrations"] },
+          "else": { "not": { "required": ["sqliteMigrations"] } }
+        }
+      ]
+    },
+    "slots": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requires", "provides"],
+      "properties": { "requires": { "$ref": "#/$defs/names" }, "provides": { "$ref": "#/$defs/names" } }
+    },
+    "edg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entities", "emits", "consumes"],
+      "properties": {
+        "entities": { "$ref": "#/$defs/names" },
+        "emits": { "$ref": "#/$defs/names" },
+        "consumes": { "$ref": "#/$defs/names" }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["touchesMoney", "unit", "floatsAllowed"],
+      "properties": { "touchesMoney": { "type": "boolean" }, "unit": { "const": "integer-minor" }, "floatsAllowed": { "const": false } }
+    },
+    "agentTools": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mcp", "defaultLeash"],
+      "properties": {
+        "mcp": { "$ref": "#/$defs/names" },
+        "defaultLeash": { "enum": ["alone", "asks", "never"] },
+        "neverApproveSelf": { "type": "boolean" }
+      }
+    },
+    "upstreamOss": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repo", "license", "licenseVerdict"],
+          "properties": {
+            "repo": { "type": "string", "minLength": 1 },
+            "license": { "type": "string", "minLength": 1 },
+            "licenseVerdict": { "enum": ["permissive", "copyleft-service"] },
+            "runAs": { "enum": ["container-image-digest", "static-binary", "managed-by-client"] }
+          },
+          "if": { "properties": { "licenseVerdict": { "const": "copyleft-service" } } },
+          "then": { "required": ["runAs"] },
+          "else": { "properties": { "license": { "not": { "pattern": "^([Aa][Gg][Pp][Ll]|[Gg][Pp][Ll]|[Ss][Ss][Pp][Ll])" } } } }
+        }
+      ]
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": { "$ref": "#/$defs/repoPath" },
+        "pg": { "$ref": "#/$defs/repoPath" },
+        "sqlite": { "$ref": "#/$defs/repoPath" }
+      }
+    },
+    "replaces": { "$ref": "#/$defs/names" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "tier": { "const": "native" } } },
+      "then": { "properties": { "upstreamOss": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "tier": { "const": "adapter" } } },
+      "then": { "required": ["upstreamOss"], "properties": { "upstreamOss": { "type": "object" } } }
+    },
+    {
+      "if": { "properties": { "id": { "const": "approvals" } } },
+      "then": { "properties": { "agentTools": { "required": ["neverApproveSelf"], "properties": { "neverApproveSelf": { "const": true } } } } }
+    }
+  ],
+  "$defs": {
+    "names": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "repoPath": { "type": "string", "minLength": 1, "pattern": "^(?!/|~|[A-Za-z]:)(?!(.*/)?\\.\\.(/|$))" }
+  }
+}

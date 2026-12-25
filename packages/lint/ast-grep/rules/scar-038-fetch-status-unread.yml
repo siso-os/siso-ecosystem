@@ -1,0 +1,63 @@
+id: scar-038-fetch-status-unread
+language: typescript
+severity: error
+message: "fetch() resolves for 4xx and 5xx too: this .then() reports success without reading the response status."
+note: "SCAR-038. Fix: take the response and return res.ok (or compare res.status), e.g. fetch(url).then((res) => res.ok, () => false)."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  all:
+    - any:
+        - pattern: $REQUEST.then($DONE)
+        - pattern: $REQUEST.then($DONE, $FAILED)
+    - any:
+        # An explicit { ok: true } claims success whatever was asked.
+        - has:
+            field: arguments
+            has:
+              kind: arrow_function
+              not:
+                follows:
+                  kind: arrow_function
+                  stopBy: end
+              regex: "^(?:async\\s*)?\\(\\s*(?:_\\w*)?\\s*\\)\\s*=>\\s*(?:\\(\\s*\\{|\\{\\s*return\\s*\\{)\\s*(?:ok|success|healthy)\\s*:\\s*true\\b"
+        # A bare true may only mean "the port answers", unless the request is a health check or a write.
+        - all:
+            - has:
+                field: arguments
+                has:
+                  kind: arrow_function
+                  not:
+                    follows:
+                      kind: arrow_function
+                      stopBy: end
+                  regex: "^(?:async\\s*)?\\(\\s*(?:_\\w*)?\\s*\\)\\s*=>\\s*(?:true|\\{\\s*return\\s+true\\s*;?\\s*\\})$"
+            - any:
+                - has:
+                    field: function
+                    has:
+                      field: object
+                      has:
+                        field: arguments
+                        has:
+                          regex: "^[\"'`].*/(?:healthz?|livez|readyz?|status)(?:[/?#].*)?[\"'`]$"
+                - has:
+                    field: function
+                    has:
+                      field: object
+                      has:
+                        field: arguments
+                        has:
+                          kind: object
+                          has:
+                            kind: pair
+                            regex: "^method\\s*:\\s*[\"'](?:POST|PUT|PATCH|DELETE)[\"']$"
+constraints:
+  REQUEST:
+    any:
+      - pattern: fetch($$$)
+      - pattern: globalThis.fetch($$$)
+      - pattern: window.fetch($$$)

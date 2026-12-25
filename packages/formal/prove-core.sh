@@ -12,16 +12,30 @@
 # given that program as PROGRAM, must be red.
 set -uo pipefail
 # It takes a few GB in TMPDIR while it runs, and leaves nothing there.
+here=$(cd "$(dirname "$0")" && pwd)
 home=$(cd "${CORES:-$(dirname "$0")}" && pwd); core="$home/$1-core" crate=$2; export TEST=${TEST:-node --test $home/$1-proof.test.ts}; at=$(mktemp -d); trap 'rm -rf "$at"' EXIT; cd "$at" || exit 2
 if ! command -v cargo-rattle >/dev/null; then
   curl --retry 4 --retry-all-errors -fsSLo r.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
   echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  r.tar.xz" | sha256sum -c - && tar -xf r.tar.xz && rm r.tar.xz || exit 2
   export PATH="$at/rattle-x86_64-linux:$PATH"
 fi
-cargo-rattle new "$crate" && cp -r "$core"/{src,specs,proofs} "$crate/" && cd "$crate" && cargo-rattle prove || exit 1
+cargo-rattle new "$crate" && cp -r "$core"/{src,specs,proofs} "$crate/" && cd "$crate" || exit 1
+cargo-rattle prove -v > "$at/steps" 2>&1; proved=$?; grep -v '^ *Running `' "$at/steps"; [ "$proved" = 0 ] || exit 1
+# Rattle proves a promise that is true of anything. Its linter names that, and a `requires` of plain numbers that is false (`1 ≡ 2`), so it must
+# say that there is none; and it must name the one planted here, in the copy that it reads. No such step in what `prove` ran is red too.
+# It is silent on a `requires` such as `n < 0` that no number meets: no mistake breaks a promise behind that, so the last check here is red.
+lint() {
+  eval "$(sed -nE "s#^ *Running \`(.*/rattle theorem --crate-name $crate --output )[^ ]+( .*)\`\$#\\1$at/lint.theorem --lint-contracts\\2#p" "$at/steps" | grep -v -- ' --tests' | tail -1)" > "$at/lint" 2>&1
+  grep -qx "$1" "$at/lint"
+}
+lint 'note: --lint-contracts found nothing to warn of' || { cat "$at/lint"; echo "the contract linter does not say that every clause says something"; exit 1; }
+printf '\npub fn planted(n: u64) -> u64\n    ensures nothing { result ≡ result }\n{\n    n\n}\n' >> "target/prove/in/$crate/src/main.rt"
+lint 'warning\[always_true\]: this `ensures` clause of `planted`.*' || { cat "$at/lint"; echo "the contract linter lets a promise that says nothing through"; exit 1; }
+cp src/main.rt "target/prove/in/$crate/src/main.rt"; echo "every clause says something: rattle theorem --lint-contracts"
 if [ -n "${KEEP:-}" ]; then install -m 755 "target/prove/bin/$crate" "$core/$1-linux-x64"; fi
 cmp "target/prove/bin/$crate" "$core/$1-linux-x64" || { echo "the kept program is not this source's: KEEP=1 $0 $1 $crate"; exit 1; }
 if [ -e "$core/$1.wasm" ]; then bash "$home/wasm-core.sh" "$1" || exit 1; fi   # the same source for every machine
+if [ -e "$core/tables.txt" ]; then CORES="$home" bash "$here/lut-core.sh" "$1" || exit 1; fi   # every answer, as tables
 PROGRAM="$core/$1-linux-x64" $TEST || exit 1
 program() { find "$1/target" -type f -perm -u+x -name "$crate" ! -path "$1/target/prove/*" | head -1; }   # the one built without a proof
 green() { PROGRAM=$1 timeout 60 $TEST > /dev/null 2>&1; }
