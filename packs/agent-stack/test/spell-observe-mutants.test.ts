@@ -43,7 +43,7 @@ test('echoes and observations are written exactly and refused with a reason', ()
   throwsMsg(() => recordObservation(log, { ...base, spellId: 'A' }), 'spell id "A" must be kebab-case')
   throwsMsg(() => recordObservation(log, { ...base, kind: 'x' }), 'kind must be one of scar | shortcut | reagent | compression | cross-realm')
   throwsMsg(() => recordObservation(log, { ...base, evidence: '  ' }), 'evidence is required')
-  throwsMsg(() => recordObservation(log, { ...base, proposedDelta: 4 as unknown as string }), 'delta is required')
+  throwsMsg(() => Reflect.apply(recordObservation, null, [log, { ...base, proposedDelta: 4 }]), 'delta is required')
   throwsMsg(() => recordObservation(log, { ...base, evidence: 'e'.repeat(501) }), 'evidence is 501 chars; keep it to 500')
   throwsMsg(() => recordObservation(log, { ...base, proposedDelta: 'd'.repeat(301) }), 'delta is 301 chars; keep it to 300')
   assert.equal(recordObservation(log, { ...base, evidence: 'e '.repeat(250), proposedDelta: 'd'.repeat(300) }).proposedDelta.length, 300)
@@ -61,7 +61,8 @@ test('coalesce batches by spell, skips bad rows and drops consumed ones', () => 
   assert.deepEqual(coalesceObservations(log), { batches: [], skipped: 0 })
   writeFileSync(log, ['', '  ', '{bad', '[1]', '{"spellId":"A B","kind":"scar"}', '{"spellId":"z","kind":"nope"}', '{"kind":"scar"}',
     '{"spellId":"z","kind":"reagent"}', '{"id":"b","exitCode":1,"severity":"scar"}', '{"id":"b","exitCode":1}',
-    '{"spellId":"b","kind":"scar"}', '{"spellId":"b","kind":"scar","consumed":true}', '{"spellId":"a","id":"zz","kind":"reagent","severity":"scar"}'].join('\n'))
+    '{"spellId":"b","kind":"scar"}', '{"spellId":"b","kind":"scar","consumed":true}', '{"spellId":"a","id":"zz","kind":"reagent","severity":"scar"}'].join(
+      '\n'))
   const { batches, skipped } = coalesceObservations(log)
   assert.equal(skipped, 5)
   assert.deepEqual(batches.map((b) => [b.spellId, b.count, b.kinds]), [['a', 1, { reagent: 1 }], ['b', 3, { scar: 2, shortcut: 1 }], ['z', 1, { reagent: 1 }]])

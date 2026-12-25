@@ -12,6 +12,7 @@ import {
 import { ROOT } from '../src/brand.ts'
 import { assertGolden } from './golden.ts'
 import { PIN, TOOLS, dir, exe, fullHome, json, mkDir, put } from './field-manual-home.ts'
+import { must } from '../src/must.ts'
 
 test('isExecutableFile and listSubdirs', () => {
   const d = mkDir()
@@ -37,9 +38,9 @@ test('machine discovery reads tools, pins, VMs, CLIs and disk from the home and 
   assert.equal(m.ramGiB, Math.round(totalmem() / 1024 ** 3))
   assert.equal(m.nodeVersion, process.version)
   assert.equal(typeof m.diskFreeGiB, 'number')
-  assert.equal(m.diskFreeGiB, Math.round(m.diskFreeGiB! * 10) / 10)
-  assert.ok(m.diskFreeGiB! < 1_000_000)
-  assert.equal(m.diskLow, m.diskFreeGiB! < 40)
+  assert.equal(m.diskFreeGiB, Math.round(must(m.diskFreeGiB, 'm.diskFreeGiB') * 10) / 10)
+  assert.ok(must(m.diskFreeGiB, 'm.diskFreeGiB') < 1_000_000)
+  assert.equal(m.diskLow, must(m.diskFreeGiB, 'm.diskFreeGiB') < 40)
   assert.equal(m.pgBin, h.pg)
   assert.deepEqual(m.tools, TOOLS)
   assert.deepEqual(m.missingTools, [])
@@ -188,8 +189,8 @@ test('refreshFieldManualIfStale keeps a fresh manual and regenerates a missing o
   utimesSync(target, past, past)
   const fresh = refreshFieldManualIfStale({ homeDir: home, maxAgeSeconds: 1_000_000 })
   assert.deepEqual([fresh.refreshed, fresh.outPath, fresh.result], [false, target, null])
-  assert.ok(fresh.ageSeconds! >= 500 && fresh.ageSeconds! < 500_000, String(fresh.ageSeconds))
-  assert.equal(fresh.ageSeconds, Math.round(fresh.ageSeconds! * 10) / 10)
+  assert.ok(must(fresh.ageSeconds, 'fresh.ageSeconds') >= 500 && must(fresh.ageSeconds, 'fresh.ageSeconds') < 500_000, String(fresh.ageSeconds))
+  assert.equal(fresh.ageSeconds, Math.round(must(fresh.ageSeconds, 'fresh.ageSeconds') * 10) / 10)
   assert.equal(readFileSync(target, 'utf8'), 'old')
   const stale = refreshFieldManualIfStale({ homeDir: home, maxAgeSeconds: 100 })
   assert.equal(stale.refreshed, true)

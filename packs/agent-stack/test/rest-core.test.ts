@@ -14,7 +14,7 @@ test('parse-json guards narrow exactly', () => {
   assert.throws(() => parseJson('nope'), SyntaxError)
   assert.equal(tryParseJson('nope'), undefined)
   assert.equal(tryParseJson('3'), 3)
-  assert.throws(() => tryParseJson({ toString() { throw new RangeError('boom') } } as unknown as string), RangeError)
+  assert.throws(() => Reflect.apply(tryParseJson, null, [{ toString() { throw new RangeError('boom') } }]), RangeError)
   assert.deepEqual([isRecord({}), isRecord([]), isRecord(null), isRecord('a'), isRecord(1)], [true, false, false, false, false])
   assert.deepEqual(asRecord({ a: 1 }), { a: 1 })
   assert.deepEqual([asRecord([1]), asRecord(null)], [{}, {}])
@@ -51,7 +51,7 @@ test('scanForLeaks names each rule, its position and a redacted sample', () => {
     assert.equal(scanForLeaks(`x ${sample}`).filter((f) => f.rule === rule).length, 1, rule)
   }
   assert.deepEqual(scanForLeaks(SAMPLES.urlCreds).map((f) => f.rule).filter((r) => r === 'url-credentials'), ['url-credentials'])
-  assert.deepEqual(scanForLeaks(`see .${'ssh/id_'}rsa`).map((f) => f.kind), ['credential-path'])
+  assert.deepEqual(scanForLeaks(['see .', 'ssh/id_', 'rsa'].join('')).map((f) => f.kind), ['credential-path'])
   assert.deepEqual(scanForLeaks(['cat .e', 'nv '].join('')), [{ kind: 'credential-path', rule: 'credential-path', index: 4, sample: '[redacted]' }])
   assert.deepEqual(scanForLeaks('nothing to see here'), [])
   assert.equal(CHECK_COUNT, 15)

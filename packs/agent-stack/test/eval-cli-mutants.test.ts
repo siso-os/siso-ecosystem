@@ -8,6 +8,7 @@ import { ROOT } from '../src/brand.ts'
 import { buildArmPrompt as buildPrompt, loadEvalSuite, type AblationArm } from '../src/eval-harness.ts'
 import { loadPromptsCatalog, readReceipts } from '../src/prompt-os.ts'
 import { cleanupTmp, mkTmp } from './helpers.ts'
+import { must } from '../src/must.ts'
 
 const CLI = join(import.meta.dirname, '../bin', 'siso-eval.ts')
 const run = (args: string[], cwd = ROOT, env: Record<string, string> = {}) =>
@@ -15,7 +16,7 @@ const run = (args: string[], cwd = ROOT, env: Record<string, string> = {}) =>
 const outcome = (args: string[]) => { const r = run(args); return [r.status, r.stdout, r.stderr] }
 const suite = loadEvalSuite(ROOT)
 after(cleanupTmp)
-const fx = suite.fixtures[0]!
+const fx = must(suite.fixtures[0], 'suite.fixtures[0]')
 const catalog = loadPromptsCatalog(ROOT)
 const buildArmPrompt = (fixture: typeof fx, arm: AblationArm, budget: number) => buildPrompt(catalog, fixture, arm, budget)
 
@@ -67,7 +68,8 @@ test('verify reports the count, each finding, or the report as JSON', () => {
   assert.deepEqual(outcome(['verify']), [0, 'ok: 10 eval fixtures verified (10/10 planted-bug checked, 0 leaks, 0 blind-leaks)\n', ''])
   const good = JSON.parse(run(['verify', '--json']).stdout)
   assert.deepEqual([good.ok, good.fixtures, good.findings], [true, 10, []])
-  const root = copyRoot((doc) => { doc.fixtures = doc.fixtures.slice(0, 2); doc.fixtures[1]!['plantedBug'] = doc.fixtures[1]!['goodCandidate'] })
+  const root = copyRoot((doc) => { doc.fixtures = doc.fixtures.slice(0, 2); must(doc.fixtures[1], 'doc.fixtures[1]')['plantedBug'] =
+    must(doc.fixtures[1], 'doc.fixtures[1]')['goodCandidate'] })
   const bad = run(['verify', '--root', root])
   assert.equal(bad.status, 1)
   const report = JSON.parse(run(['verify', '--root', root, '--json']).stdout)
@@ -84,10 +86,11 @@ test('planted-check runs one fixture or all of them', () => {
   const all = JSON.parse(run(['planted-check', '--json']).stdout)
   assert.equal(all.ok, true)
   assert.deepEqual(all.results.map((r: { fixtureId: string }) => r.fixtureId), suite.fixtures.map((f) => f.id))
-  const root = copyRoot((doc) => { doc.fixtures = doc.fixtures.slice(0, 2); doc.fixtures[1]!['plantedBug'] = doc.fixtures[1]!['goodCandidate'] })
+  const root = copyRoot((doc) => { doc.fixtures = doc.fixtures.slice(0, 2); must(doc.fixtures[1], 'doc.fixtures[1]')['plantedBug'] =
+    must(doc.fixtures[1], 'doc.fixtures[1]')['goodCandidate'] })
   const bad = run(['planted-check', '--root', root])
   assert.equal(bad.status, 1)
-  assert.match(bad.stdout, new RegExp(`^PASS ${fx.id}: .*\\nFAIL ${suite.fixtures[1]!.id}: vacuous: planted bug passed`))
+  assert.match(bad.stdout, new RegExp(`^PASS ${fx.id}: .*\\nFAIL ${must(suite.fixtures[1], 'suite.fixtures[1]').id}: vacuous: planted bug passed`))
 })
 
 test('export-sandbox writes the sandbox and the prompt for the arm asked', () => {
@@ -104,7 +107,8 @@ test('export-sandbox writes the sandbox and the prompt for the arm asked', () =>
     const spec = buildArmPrompt(fx, c.arm, c.budget)
     const promptPath = join(out, `${fx.sandboxName}.prompt.txt`)
     const body = JSON.parse(r.stdout)
-    assert.deepEqual(body, { ok: true, fixtureId: fx.id, arm: c.arm, sandboxDir: body.sandboxDir, promptPath, estimatedPromptTokens: spec.estimatedPromptTokens })
+    assert.deepEqual(body, { ok: true, fixtureId: fx.id, arm: c.arm, sandboxDir: body.sandboxDir, promptPath,
+      estimatedPromptTokens: spec.estimatedPromptTokens })
     assert.equal(readFileSync(promptPath, 'utf8'), spec.prompt)
     assert.equal(existsSync(join(body.sandboxDir, fx.targetFile)), true)
   }
@@ -139,9 +143,9 @@ test('ablate feeds each arm its prompt and environment in the sandbox, and count
   assert.equal(report.receiptsRecorded, 0)
   const rows = readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split('|'))
   for (const [i, arm] of (['bare', 'composed', 'budgeted'] as const).entries()) {
-    const [gotArm, target, budget, sandbox, cwd, first] = rows[i]!
+    const [gotArm, target, budget, sandbox, cwd, first] = must(rows[i], 'rows[i]')
     assert.deepEqual([gotArm, target, budget, first], [arm, fx.targetFile, '12000', buildArmPrompt(fx, arm, 12000).prompt.split('\n')[0]])
-    assert.ok(cwd!.endsWith(sandbox!.slice(sandbox!.indexOf('siso-ablate-'))), `${cwd} ${sandbox}`)
+    assert.ok(must(cwd, 'cwd').endsWith(must(sandbox, 'sandbox').slice(must(sandbox, 'sandbox').indexOf('siso-ablate-'))), `${cwd} ${sandbox}`)
   }
 
   const recorded = run(['ablate', '--arms', ' bare, composed', '--id', fx.id, '--token-budget', '900', '--record-receipts', '--state-dir', stateDir,

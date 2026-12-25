@@ -102,7 +102,8 @@ test('composePrompt adds world hints from the spellbook script, at most three na
   const dir = mkDir()
   put(join(dir, 'query_spellbook.py'), [
     'import json, sys',
-    'rows = [{"kind": "k1", "name": sys.argv[2], "key": " ".join(sys.argv[3:])}, {"name": "n2", "key": 2}, {"name": "", "key": "skip"}, {"name": "n4", "key": "k4"}]',
+    'rows = [{"kind": "k1", "name": sys.argv[2], "key": " ".join(sys.argv[3:])}, {"name": "n2", "key": 2}, '
+    + '{"name": "", "key": "skip"}, {"name": "n4", "key": "k4"}]',
     'print(json.dumps({"results": rows}))',
   ].join('\n'))
   const env = { SISO_WORLD_SPELLBOOK_DIR: dir }

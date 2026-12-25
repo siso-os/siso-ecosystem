@@ -11,10 +11,10 @@ import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
 import { mkTmp } from './helpers.ts'
 
 function capture<T>(fn: () => T): { code: T; out: string; err: string } {
-  const o = process.stdout.write, e = process.stderr.write
+  const o = process.stdout.write.bind(process.stdout), e = process.stderr.write.bind(process.stderr)
   let out = '', err = ''
-  process.stdout.write = ((s: string) => { out += s; return true }) as typeof o
-  process.stderr.write = ((s: string) => { err += s; return true }) as typeof e
+  process.stdout.write = (s: string) => { out += s; return true }
+  process.stderr.write = (s: string) => { err += s; return true }
   const log = console.log, error = console.error
   console.log = (s: unknown) => { out += `${String(s)}\n` }
   console.error = (s: unknown) => { err += `${String(s)}\n` }
@@ -70,7 +70,8 @@ test('every command refuses a missing argument with usage', () => {
   const trace = ['--run', 'r', '--step', 's', '--tool', 't', '--side-effect', 'none', '--exit', '0']
   const bad = [
     ['init'], ['init', 'a', 'b'], ['preflight'], ['radar'], ['snapshot', 'a'], ['snapshot', '--out', file], ['guard-check', 'a'], ['guard-check', ...s],
-    ['exec', 'a', '--scratch', 'x', '--', 'true'], ['exec', 'a', ...s, '--', 'true'], ['exec', 'a', ...s, '--scratch', 'x'], ['exec', ...s, '--scratch', 'x', '--', 'true'],
+    ['exec', 'a', '--scratch', 'x', '--', 'true'], ['exec', 'a', ...s, '--', 'true'], ['exec', 'a', ...s, '--scratch', 'x'], ['exec', ...s, '--scratch', 'x',
+      '--', 'true'],
     ['ship-pr', ...ship], ['ship-pr', 'w', ...ship.slice(2)], ['ship-pr', 'w', '--repo', 'r', '--meta', 'm'], ['ship-pr', 'w', ...ship.slice(0, 4)],
     ['ship-pr', 'w', ...ship, '--kind', 'x'], ['ship-pr', 'w', ...ship, '--tokens', 'x'],
     ['sync-outcomes'], ['echo', 'a'], ['echo', '--spell', 's'],

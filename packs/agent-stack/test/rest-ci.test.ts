@@ -188,7 +188,8 @@ test('runPreToolHook speaks only for a stalled wait on a known repo', () => {
   const call = (payload: unknown, o = opts) => runPreToolHook(JSON.stringify(payload), o)
   const wait = { tool_name: 'Bash', tool_input: { command: 'gh run watch -R a/b' } }
   const reason = '0/1 self-hosted runners online for a/b'
-  assert.equal(call(wait), JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: advisory(reason, 'TZ=UTC npm run verify') } }))
+  assert.equal(call(wait), JSON.stringify(
+    { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: advisory(reason, 'TZ=UTC npm run verify') } }))
   assert.equal(call(wait, { ...opts, fetcher: fetch(runner('online')) }), null)
   assert.equal(call({ tool_name: 'Bash', tool_input: { command: 'gh run watch' } }), null)
   assert.equal(call({ tool_name: 'watch_pull_request' }), null)

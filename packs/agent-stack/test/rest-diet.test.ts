@@ -163,7 +163,8 @@ test('CLI prints META for no args, help and schema', () => {
 })
 
 test('CLI flags, refusals and plain output', () => {
-  for (const argv of [['--budget-bytes', '300', '--dry-run', '--json', '--', 'echo', 'hi'], ['--budget-bytes=300', '--dry-run', '--json', '--cmd', ' echo  hi ']]) {
+  for (const argv of [['--budget-bytes', '300', '--dry-run', '--json', '--', 'echo', 'hi'], ['--budget-bytes=300', '--dry-run', '--json', '--cmd',
+    ' echo  hi ']]) {
     const rep = JSON.parse(run(argv).out)
     assert.deepEqual([rep.budgetBytes, rep.summary, rep.dryRun], [300, 'dry-run: echo hi', true])
   }

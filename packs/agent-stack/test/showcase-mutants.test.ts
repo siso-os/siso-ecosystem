@@ -8,6 +8,7 @@ import {
 import { deckCss } from '../showcase/deck-css.ts'
 import { renderDeck, validateBrief } from '../showcase/render-deck.ts'
 import { assertGolden } from './golden.ts'
+import { must } from '../src/must.ts'
 
 const stat: BeforeAfter = { label: 'Log <lines>', unit: 'lines/day', before: 1440, after: 24, better: 'lower', note: 'a "note"' }
 const bad = <T>(base: T, patch: Record<string, unknown>): T => Object.assign({}, base, patch)
@@ -49,7 +50,8 @@ test('BeforeAfterBar names each refusal', () => {
 })
 
 test('BeforeAfterBar widths: a tiny value stays visible, zero stays empty, both zero do not divide by zero', () => {
-  const widths = (patch: Partial<BeforeAfter>) => [...BeforeAfterBar({ ...stat, ...patch }).matchAll(/class="fill" x="0" y="0" width="([^"]+)"/g)].map((m) => m[1])
+  const widths = (patch: Partial<BeforeAfter>) => [...BeforeAfterBar({ ...stat, ...patch }).matchAll(/class="fill" x="0" y="0" width="([^"]+)"/g)].map(
+    (m) => m[1])
   assert.deepEqual(widths({ before: 100000, after: 1 }), ['100', '0.8'])
   assert.deepEqual(widths({ before: 3, after: 0 }), ['100', '0'])
   assert.deepEqual(widths({ before: 0, after: 0 }), ['0', '0'])
@@ -79,7 +81,8 @@ test('components render their exact markup', () => {
   assertGolden('ranked.html', RankedBars(ranked))
   assertGolden('ranked-plain-vi.html', RankedBars({ title: 'T', unit: 'u', source: 's', items: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] }, 'vi-VN'))
   assertGolden('sparkline.html', Sparkline(trend))
-  assertGolden('sparkline-flat-vi.html', Sparkline({ title: 'T', unit: 'u', source: 's', points: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] }, 'vi-VN'))
+  assertGolden('sparkline-flat-vi.html', Sparkline({ title: 'T', unit: 'u', source: 's', points: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] },
+    'vi-VN'))
   assertGolden('sparkline-negative.html', Sparkline({ title: 'T', unit: 'u', source: 's', points: [{ label: 'a', value: -5 }, { label: 'b', value: 1005 }] }))
   assertGolden('phone-src.html', PhoneFrame({ caption: 'c<', title: 't"', src: 'https://demo.example/a?b=1&c=2' }))
   assertGolden('phone-srcdoc.html', PhoneFrame({ caption: 'c', title: 't', srcdoc: '<p class="x">hi</p>' }))
@@ -135,7 +138,8 @@ const brief = () => ({
   slug: 'demo-deck', eyebrow: 'Eye <brow>', title: 'Title & more', dek: 'Dek "x"', date: '2026-03-05', kpis,
   cards: [
     { badge: 'B1', title: 'T1', stat: { label: 'L1', unit: 'u', before: 10, after: 5, better: 'lower' }, partner: 'p1', agents: 'a1', source: 'src <one>' },
-    { badge: 'B2', title: 'T2', stat: { label: 'L2', unit: 'u', before: 5, after: 10, better: 'higher', note: 'n2' }, partner: 'p2', agents: 'a2', source: 'src two' },
+    { badge: 'B2', title: 'T2', stat: { label: 'L2', unit: 'u', before: 5, after: 10, better: 'higher', note: 'n2' }, partner: 'p2', agents: 'a2',
+      source: 'src two' },
   ],
   ranked, trend, phone: { caption: 'On a phone', card: 2 }, unchecked: ['first <x>', 'second'],
 })
@@ -163,7 +167,7 @@ test('renderDeck refusals carry the card index, the brief errors and the leak sc
   assert.throws(() => renderDeck({ ...brief(), slug: 'X', date: 'y' }, brand),
     message('invalid brief:\n  - slug: a-z0-9- (it becomes the URL)\n  - date: YYYY-MM-DD'))
   const b = brief()
-  b.cards[1] = bad(b.cards[1]!, { stat: { label: 'L2', unit: '', before: 5, after: 10, better: 'higher' } })
+  b.cards[1] = bad(must(b.cards[1], 'b.cards[1]'), { stat: { label: 'L2', unit: '', before: 5, after: 10, better: 'higher' } })
   assert.throws(() => renderDeck(b, brand), message('cards[1]: BeforeAfterBar "L2": refused, no unit'))
 })
 
@@ -178,10 +182,11 @@ test('validateBrief names every shape error exactly', () => {
     'cards: 1-12, one point each', 'unchecked: say what was not checked (1+ lines)',
   ])
   assert.deepEqual(only({ extra: 1 }), ['brief: unknown key "extra"'])
-  for (const slug of ['ab', '-abc', 'aBc', 'abc_', `a${'b'.repeat(61)}`, 7]) assert.deepEqual(only({ slug }), ['slug: a-z0-9- (it becomes the URL)'], String(slug))
+  for (const slug of ['ab', '-abc', 'aBc', 'abc_', `a${'b'.repeat(61)}`, 7]) assert.deepEqual(only({ slug }), ['slug: a-z0-9- (it becomes the URL)'],
+    String(slug))
   for (const slug of ['abc', `a${'b'.repeat(60)}`]) assert.deepEqual(only({ slug }), [])
   for (const date of ['2026-3-05', 'x2026-03-05', '2026-03-05x', 5]) assert.deepEqual(only({ date }), ['date: YYYY-MM-DD'], String(date))
-  const c = brief().cards[0]!
+  const c = must(brief().cards[0], 'brief().cards[0]')
   assert.deepEqual(only({ cards: [], phone: undefined }), ['cards: 1-12, one point each'])
   assert.deepEqual(only({ cards: Array.from({ length: 13 }, () => c) }), ['cards: 1-12, one point each'])
   assert.deepEqual(only({ cards: Array.from({ length: 12 }, () => c) }), [])
@@ -222,12 +227,16 @@ test('renderDeck defaults wrong-typed text to empty rather than printing it', ()
   for (const k of ['badge', 'title', 'partner', 'agents', 'source']) {
     assert.throws(() => renderDeck({ ...rest, cards: [{ ...brief().cards[0], [k]: 1 }] }, brand), message(`EditorialCard 1: ${k} required`))
   }
-  assert.throws(() => renderDeck({ ...rest, cards: [bad(brief().cards[0]!, { stat: { unit: 'u', before: 1, after: 1, better: 'lower' } })] }, brand),
+  assert.throws(() => renderDeck(
+    { ...rest, cards: [bad(must(brief().cards[0], 'brief().cards[0]'), { stat: { unit: 'u', before: 1, after: 1, better: 'lower' } })] }, brand),
     message('cards[0]: BeforeAfterBar: label required'))
-  assert.throws(() => renderDeck({ ...rest, cards: [bad(brief().cards[0]!, { stat: { label: 'l', unit: 'u', after: 1, better: 'lower' } })] }, brand),
+  assert.throws(() => renderDeck(
+    { ...rest, cards: [bad(must(brief().cards[0], 'brief().cards[0]'), { stat: { label: 'l', unit: 'u', after: 1, better: 'lower' } })] }, brand),
     message('cards[0]: BeforeAfterBar "l": refused, no baseline (before) value'))
-  assert.throws(() => renderDeck({ ...rest, cards: [bad(brief().cards[0]!, { stat: { label: 'l', unit: 'u', before: 1, better: 'lower' } })] }, brand),
+  assert.throws(() => renderDeck(
+    { ...rest, cards: [bad(must(brief().cards[0], 'brief().cards[0]'), { stat: { label: 'l', unit: 'u', before: 1, better: 'lower' } })] }, brand),
     message('cards[0]: BeforeAfterBar "l": refused, no after value'))
-  assert.throws(() => renderDeck({ ...rest, cards: [bad(brief().cards[0]!, { stat: { label: 'l', before: 1, after: 1, better: 'lower' } })] }, brand),
+  assert.throws(() => renderDeck(
+    { ...rest, cards: [bad(must(brief().cards[0], 'brief().cards[0]'), { stat: { label: 'l', before: 1, after: 1, better: 'lower' } })] }, brand),
     message('cards[0]: BeforeAfterBar "l": refused, no unit'))
 })

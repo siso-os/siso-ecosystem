@@ -6,21 +6,15 @@ import test from 'node:test'
 import { asBook, loadGrimoires, verifyCatalog } from '../src/spell-grimoire.ts'
 import { listSpellIds, loadSpellbook, validateManifest, verifySpell, verifySpells } from '../src/spell-verify.ts'
 import { sha256 } from '../src/spells.ts'
-import { addGrimoire, addSpell, grimoire, makeRoot, manifestFor, spellMd, TODAY } from './spell-fixture.ts'
+import { addGrimoire, addSpell, grimoire, makeRoot, manifestFor, set, spellMd, TODAY, type Manifest } from './spell-fixture.ts'
+import { must } from '../src/must.ts'
 
-type M = Record<string, any>
+type M = Manifest
 const check = (edit: (m: M) => void, id = 'alpha') => {
   const m = manifestFor('alpha', spellMd('alpha'))
   edit(m)
   return validateManifest(m, id, TODAY).map((f) => `${f.code}: ${f.msg}`)
 }
-const set = (path: string, value: unknown) => (m: M) => {
-  const keys = path.split('.'), last = keys.pop() as string
-  const at = keys.reduce((o, k) => o[k], m)
-  if (value === undefined) delete at[last]
-  else at[last] = value
-}
-
 test('a well-formed manifest has no findings', () => {
   assert.deepEqual(check(() => {}), [])
   assert.deepEqual(check(set('tier', 'T1-incantation')), [])
@@ -105,7 +99,7 @@ test('each manifest field is refused with its own message', () => {
     ['extra', 1, ['manifest: unknown manifest key "extra"']],
   ]
   for (const [path, value, want] of rows) assert.deepEqual(check(set(path, value)), want, `${path}=${JSON.stringify(value)}`)
-  assert.deepEqual(check((m) => { m['ablation'].status = 'passed'; m['ablation'].receiptPath = 'r.json' }), [])
+  assert.deepEqual(check((m) => { m['ablation']['status'] = 'passed'; m['ablation']['receiptPath'] = 'r.json' }), [])
 })
 
 test('SPELL.md text is checked against its manifest', () => {
@@ -124,7 +118,7 @@ test('SPELL.md text is checked against its manifest', () => {
   assert.deepEqual(codes(spellMd('alpha', '\n'.repeat(60))), ['lines: SPELL.md is 76 lines; its evolution.maxLinesHardCap is 65'])
   assert.deepEqual(codes(spellMd('alpha', '\n'.repeat(49))), [])
   assert.deepEqual(codes(spellMd('alpha', '\n'.repeat(50))), ['lines: SPELL.md is 66 lines; its evolution.maxLinesHardCap is 65'])
-  assert.deepEqual(codes(spellMd('alpha', '\n'.repeat(104)), (m) => { m['evolution'].maxLinesHardCap = 120 }), [])
+  assert.deepEqual(codes(spellMd('alpha', '\n'.repeat(104)), (m) => { m['evolution']['maxLinesHardCap'] = 120 }), [])
   assert.deepEqual(codes(base, (m) => { m['spellSha256'] = 'b'.repeat(64) }),
     [`sha256: SPELL.md digest ${sha256(base).slice(0, 12)}… does not match spell.json spellSha256 ${'b'.repeat(12)}…; reseal after a reviewed edit`])
   assert.deepEqual(codes(base.replace('name: alpha', 'name: zed')), ['frontmatter: frontmatter name "zed" must equal "alpha"'])
@@ -212,7 +206,8 @@ test('grimoires are checked one by one and against the catalog', () => {
   const good = verifyCatalog(root, TODAY)
   assert.deepEqual(good.grimoires, [{ schema: 'siso.grimoire/1', id: 'core', title: 'Core book', spells: ['alpha', 'beta'] }])
   assert.equal(good.ok, true)
-  assert.deepEqual(asBook(good.grimoires[0]!), { schema: 'siso.spellbook/1', id: 'core', title: 'Core book', maxActive: 7, spells: ['alpha', 'beta'] })
+  assert.deepEqual(asBook(must(good.grimoires[0], 'good.grimoires[0]')), { schema: 'siso.spellbook/1', id: 'core', title: 'Core book', maxActive: 7,
+    spells: ['alpha', 'beta'] })
 
   const msgs = (body: unknown) => {
     const r = makeRoot()

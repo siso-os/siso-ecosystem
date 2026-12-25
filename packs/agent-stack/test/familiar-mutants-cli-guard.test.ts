@@ -9,10 +9,10 @@ import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
 import { mkTmp } from './helpers.ts'
 
 function capture<T>(fn: () => T): { code: T; out: string; err: string } {
-  const o = process.stdout.write, e = process.stderr.write
+  const o = process.stdout.write.bind(process.stdout), e = process.stderr.write.bind(process.stderr)
   let out = '', err = ''
-  process.stdout.write = ((s: string) => { out += s; return true }) as typeof o
-  process.stderr.write = ((s: string) => { err += s; return true }) as typeof e
+  process.stdout.write = (s: string) => { out += s; return true }
+  process.stderr.write = (s: string) => { err += s; return true }
   const log = console.log, error = console.error
   console.log = (s: unknown) => { out += `${String(s)}\n` }
   console.error = (s: unknown) => { err += `${String(s)}\n` }
@@ -97,7 +97,8 @@ test('guard-check enforces the diff budgets and the policy frozen paths', () => 
   const found = guard()
   assert.deepEqual(found.filter((v: { code: string }) => v.code === 'DIFF_BUDGET_EXCEEDED').map((v: { detail: string }) => v.detail),
     ['4 changed files exceeds cap 2', '3 changed LOC exceeds cap 2'])
-  assert.deepEqual(found.filter((v: { code: string }) => v.code !== 'DIFF_BUDGET_EXCEEDED').map((v: { path: string }) => v.path), ['src/locked.ts', 'test/n.test.ts'])
+  assert.deepEqual(found.filter((v: { code: string }) => v.code !== 'DIFF_BUDGET_EXCEEDED').map((v: { path: string }) => v.path),
+    ['src/locked.ts', 'test/n.test.ts'])
 })
 
 test('guard-check and exec refuse a missing snapshot; a corrupt one fails loudly', () => {

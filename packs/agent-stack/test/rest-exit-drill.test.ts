@@ -51,8 +51,10 @@ test('each fingerprint and foreign URL is named per file', () => {
 test('the lock, the file set and the re-render can each fail', () => {
   const some = runExitDrill({}, roles)
   assert.equal(some.failures[0], `file-set: expected ${RENDERED_NAMES.join(', ')}; got nothing`)
-  assert.equal(failed({ 'b.txt': '', 'a.txt': '' })[0], `file-set: expected ${RENDERED_NAMES.join(', ')}; got ${[...names, 'a.txt', 'b.txt'].toSorted().join(', ')}`)
-  for (const [lock, deps] of [['{"agencyRuntimeDeps":2}', 2], ['{"agencyRuntimeDeps":-1}', 1], ['{"agencyRuntimeDeps":0.5}', 1], ['{"agencyRuntimeDeps":"0"}', 1],
+  assert.equal(failed({ 'b.txt': '', 'a.txt': '' })[0], `file-set: expected ${RENDERED_NAMES.join(', ')}; got ${[...names, 'a.txt', 'b.txt'].toSorted().join(
+    ', ')}`)
+  for (const [lock, deps] of [['{"agencyRuntimeDeps":2}', 2], ['{"agencyRuntimeDeps":-1}', 1], ['{"agencyRuntimeDeps":0.5}', 1], ['{"agencyRuntimeDeps":"0"}',
+    1],
     ['{}', 1], ['null', 1], ['junk', 1]] as const) {
     const r = runExitDrill({ ...files, 'upstream.lock': lock }, roles)
     assert.equal(r.sisoRuntimeDeps, deps, lock)
@@ -143,12 +145,15 @@ test('agency and custom-language lock-ins are each reported once, where they are
   const source = (p: string) => `${p}: source in a custom agency language, no vendored standard-toolchain compiler`
   for (const p of ['a.poteto', 'b.PotetoLang', 'c.pt']) assert.deepEqual(lock(run, { [p]: '' }), [source(p)], p)
   assert.deepEqual(lock(run, { 'a.ptx': '', 'a.pt.ts': '' }), [])
-  for (const manifest of ['third_party/poteto-lang/Cargo.toml', 'tools/potetolang/pyproject.toml']) assert.deepEqual(lock(run, { 'a.pt': '', [manifest]: '' }), [])
+  for (const manifest of ['third_party/poteto-lang/Cargo.toml', 'tools/potetolang/pyproject.toml']) assert.deepEqual(
+    lock(run, { 'a.pt': '', [manifest]: '' }), [])
   for (const p of ['.npmrc', 'a/.yarnrc', '.yarnrc.yml']) {
-    for (const body of ['registry=https://siso.example', 'x.workers.dev']) assert.deepEqual(lock(run, { [p]: body }), [`${p}: hosted agency registry`], p + body)
+    for (const body of ['registry=https://siso.example', 'x.workers.dev']) assert.deepEqual(lock(run, { [p]: body }), [`${p}: hosted agency registry`],
+      p + body)
   }
   assert.deepEqual(lock(run, { '.npmrc': 'registry=https://registry.npmjs.org', 'npmrc': 'siso' }), [])
-  for (const body of [['', 'home', 'a'].join('/'), ['', 'Users', 'a'].join('/'), ['D:', 'Users', 'a'].join('\\')]) assert.deepEqual(lock(run, { 'n.txt': body }), ['n.txt: hardcoded personal path'], body)
+  for (const body of [['', 'home', 'a'].join('/'), ['', 'Users', 'a'].join('/'), ['D:', 'Users', 'a'].join('\\')]) assert.deepEqual(
+    lock(run, { 'n.txt': body }), ['n.txt: hardcoded personal path'], body)
   const homeFile = ['', 'Users', 'a', 'n'].join('/')
   assert.deepEqual(lock(run, { [homeFile]: '' }), [`${homeFile}: hardcoded personal path`])
   const twice = gate(run, {}, { main: 'siso', bin: 'siso' })

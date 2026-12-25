@@ -86,7 +86,8 @@ test('from-mcp reads bare arrays and OpenAPI paths', () => {
     [{ name: 'one', description: 'one', inputSchema: { type: 'object', required: [], properties: {} } }])
   const tools = listed({ paths: {
     '/a/{id}/': { get: { operationId: 'getA', summary: 'Get A', parameters: [
-      { name: 'id', required: true, schema: { type: 'integer' }, description: 'the id' }, { name: 'q' }, { schema: {} }, { name: 'r', required: 'yes', schema: { type: 3 } }] },
+      { name: 'id', required: true, schema: { type: 'integer' }, description: 'the id' }, { name: 'q' }, { schema: {} }, { name: 'r', required: 'yes',
+        schema: { type: 3 } }] },
       PUT: {}, patch: { parameters: 'x' }, delete: null, head: {} },
     '/b b': { post: { summary: 3 } }, '/c': null,
   } })

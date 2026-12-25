@@ -3,10 +3,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { contrast, loadBrand, parseBrand, REFLEX_FONTS, ROOT, validateBrand } from '../src/brand.ts'
+import { contrast, loadBrand, parseBrand, REFLEX_FONTS, ROOT, validateBrand, type Brand } from '../src/brand.ts'
 
-const acme = () => JSON.parse(readFileSync(join(ROOT, 'clients/acme/brand.json'), 'utf8'))
-const errors = (change: (b: ReturnType<typeof acme>) => void) => { const b = acme(); change(b); return validateBrand(b) }
+// A brand a test may break: every leaf takes any value, and the nesting stays typed.
+type Loose<T> = { [K in keyof T]: T[K] extends string | number | string[] ? unknown : Loose<T[K]> }
+const acme = (): Loose<Brand> => JSON.parse(readFileSync(join(ROOT, 'clients/acme/brand.json'), 'utf8'))
+const errors = (change: (b: Loose<Brand>) => void) => { const b = acme(); change(b); return validateBrand(b) }
 
 test('the valid brand passes and non-objects are refused', () => {
   assert.deepEqual(validateBrand(acme()), [])
@@ -18,20 +20,21 @@ test('the valid brand passes and non-objects are refused', () => {
 })
 
 test('unknown and missing keys are named at every level', () => {
-  for (const [where, at] of [['brand', (b: any) => b], ['colors', (b: any) => b.colors], ['colors.light', (b: any) => b.colors.light],
-    ['colors.dark', (b: any) => b.colors.dark], ['fonts', (b: any) => b.fonts], ['audience', (b: any) => b.audience]] as const) {
-    assert.deepEqual(errors((b) => { at(b).extra = 'x' }), [`${where}: unknown key "extra"`], where)
+  for (const [where, at] of [['brand', (b: Loose<Brand>) => b], ['colors', (b: Loose<Brand>) => b.colors], ['colors.light', (b: Loose<Brand>) =>
+    b.colors.light],
+    ['colors.dark', (b: Loose<Brand>) => b.colors.dark], ['fonts', (b: Loose<Brand>) => b.fonts], ['audience', (b: Loose<Brand>) => b.audience]] as const) {
+    assert.deepEqual(errors((b) => { Object.assign(at(b), { extra: 'x' }) }), [`${where}: unknown key "extra"`], where)
   }
-  assert.ok(errors((b) => { delete b.contact }).includes('brand: missing "contact"'))
-  assert.ok(errors((b) => { delete b.colors.dark }).includes('colors: missing "dark"'))
-  assert.ok(errors((b) => { delete b.colors.light.line }).includes('colors.light: missing "line"'))
-  assert.ok(errors((b) => { delete b.fonts.body }).includes('fonts: missing "body"'))
-  assert.ok(errors((b) => { delete b.audience.partner }).includes('audience: missing "partner"'))
+  assert.ok(errors((b) => { Reflect.deleteProperty(b, 'contact') }).includes('brand: missing "contact"'))
+  assert.ok(errors((b) => { Reflect.deleteProperty(b.colors, 'dark') }).includes('colors: missing "dark"'))
+  assert.ok(errors((b) => { Reflect.deleteProperty(b.colors.light, 'line') }).includes('colors.light: missing "line"'))
+  assert.ok(errors((b) => { Reflect.deleteProperty(b.fonts, 'body') }).includes('fonts: missing "body"'))
+  assert.ok(errors((b) => { Reflect.deleteProperty(b.audience, 'partner') }).includes('audience: missing "partner"'))
 })
 
 test('field rules give one exact message each', () => {
-  const one = (change: (b: any) => void, message: string) => assert.deepEqual(errors(change), [message])
-  const none = (change: (b: any) => void) => assert.deepEqual(errors(change), [])
+  const one = (change: (b: Loose<Brand>) => void, message: string) => assert.deepEqual(errors(change), [message])
+  const none = (change: (b: Loose<Brand>) => void) => assert.deepEqual(errors(change), [])
   for (const slug of ['A', 'a', '1ab', 'a_b', `a${'b'.repeat(31)}`, 3]) one((b) => { b.slug = slug }, 'slug: lowercase a-z0-9-')
   none((b) => { b.slug = `a${'b'.repeat(30)}` })
   for (const name of ['', '  ', 'n'.repeat(41), 4]) one((b) => { b.name = name }, 'name: 1-40 chars')
@@ -39,10 +42,10 @@ test('field rules give one exact message each', () => {
   one((b) => { b.theme = 'blue' }, 'theme: "light" or "dark", derived from audience context')
   none((b) => { b.theme = 'light' })
   none((b) => { b.theme = 'dark' })
-  one((b) => { b.colors = [] }, 'colors: must be an object')
-  one((b) => { b.colors.light = 'x' }, 'colors.light: must be an object')
-  one((b) => { b.fonts = null }, 'fonts: must be an object')
-  one((b) => { b.audience = 'x' }, 'audience: must be an object')
+  one((b) => { Object.assign(b, { colors: [] }) }, 'colors: must be an object')
+  one((b) => { Object.assign(b.colors, { light: 'x' }) }, 'colors.light: must be an object')
+  one((b) => { Object.assign(b, { fonts: null }) }, 'fonts: must be an object')
+  one((b) => { Object.assign(b, { audience: 'x' }) }, 'audience: must be an object')
   one((b) => { b.audience.partner = ' ' }, 'audience.partner: a role, never a person')
   one((b) => { b.audience.context = 'c'.repeat(201) }, 'audience.context: when and where they read it')
   for (const locale of ['EN', 'eng', 'en-us', 'xen', 'en-USA', 1]) one((b) => { b.audience.locale = locale }, 'audience.locale: BCP 47, e.g. en or vi-VN')
@@ -51,7 +54,8 @@ test('field rules give one exact message each', () => {
   for (const radius of [-1, 25, 1.5, '4']) one((b) => { b.radius = radius }, 'radius: integer px 0-24')
   none((b) => { b.radius = 0 })
   none((b) => { b.radius = 24 })
-  for (const tone of ['abc', ['a', 'b'], ['a', 'b', 'c', 'd'], ['a', 'b', 't'.repeat(25)], ['a', 'b', 3]]) one((b) => { b.tone = tone }, 'tone: exactly 3 words')
+  for (const tone of ['abc', ['a', 'b'], ['a', 'b', 'c', 'd'], ['a', 'b', 't'.repeat(25)], ['a', 'b', 3]]) one((b) => { b.tone = tone },
+    'tone: exactly 3 words')
   none((b) => { b.tone = ['a', 'b', 't'.repeat(24)] })
   one((b) => { b.tone = ['warm', 'Sleek', 'plain'] }, 'tone: "Sleek" is a dead word')
   for (const word of ['modern', 'elegant', 'clean', 'sleek', 'innovative', 'cutting-edge', 'seamless']) {
@@ -71,7 +75,7 @@ test('colour rules', () => {
   for (const pure of ['#000000', '#ffffff']) {
     assert.deepEqual(errors((b) => { b.colors.light.line = pure }), [`colors.light.line: pure ${pure} is banned; tint it toward the brand hue`])
   }
-  const flat = errors((b) => { for (const k of ['bg', 'surface', 'fg', 'muted', 'accent']) b.colors.light[k] = '#777777' })
+  const flat = errors((b) => { for (const k of ['bg', 'surface', 'fg', 'muted', 'accent'] as const) b.colors.light[k] = '#777777' })
   assert.deepEqual(flat, ['fg on bg contrast 1.00 < 7', 'fg on surface contrast 1.00 < 7', 'muted on bg contrast 1.00 < 4.5',
     'muted on surface contrast 1.00 < 4.5', 'accent on bg contrast 1.00 < 3'].map((m) => `colors.light: ${m}`))
   assert.equal(contrast('#000000', '#ffffff'), 21)

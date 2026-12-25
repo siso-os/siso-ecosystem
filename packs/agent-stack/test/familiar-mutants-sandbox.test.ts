@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { buildSrtSettings, execInMembrane, noFenceReason } from '../src/familiar-sandbox.ts'
 import { snapshotOracles } from '../src/familiar-membrane.ts'
 import { mkTmp } from './helpers.ts'
+import { must } from '../src/must.ts'
+import type * as SandboxModule from '../src/familiar-sandbox.ts'
 
-type Sandbox = typeof import('../src/familiar-sandbox.ts')
+type Sandbox = typeof SandboxModule
 let n = 0
 /** A private copy of the module, so each scenario probes the fences afresh. */
 const fresh = async (): Promise<Sandbox> => await import(`../src/familiar-sandbox.ts?n=${++n}`) as Sandbox
@@ -18,7 +20,7 @@ const script = (path: string, body: string) => { writeFileSync(path, `#!/bin/sh\
 const lines = (path: string) => readFileSync(path, 'utf8').split('\n').slice(0, -1)
 
 function withHost<T>(host: { platform: string; execPath?: string; HOME?: string; PATH?: string }, fn: () => T): T {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const platform = must(Object.getOwnPropertyDescriptor(process, 'platform'))
   const execPath = process.execPath
   const env = { HOME: process.env['HOME'], PATH: process.env['PATH'] }
   Object.defineProperty(process, 'platform', { ...platform, value: host.platform })
@@ -56,7 +58,7 @@ function fakeBwrap(probeStatus = 0) {
 }
 
 const SYS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc']
-const sysBinds = SYS.filter((d) => existsSync(d)).flatMap((d) => ['--ro-bind', d, d])
+const sysBinds = SYS.flatMap((d) => (existsSync(d) ? ['--ro-bind', d, d] : []))
 
 /** Run `true` under the fake bwrap with node at `execPath` and HOME at `home`; returns the recorded argv and its parts. */
 async function bwrapRun(opts: { execPath: string; home: string; allowNet?: boolean }) {
@@ -162,17 +164,17 @@ test('srt: the probe runs in a throwaway HOME, then the command runs under the w
   const snap = snapshotOracles(wt)
   const [first, second] = withHost({ platform: 'darwin', execPath: node },
     () => [run(wt, snap, ['/usr/bin/true', 'x'], { scratchDir: scratch }), run(wt, snap, ['y'], { scratchDir: scratch })])
-  assert.deepEqual(first, { ok: true, exitCode: 0, sandboxKind: 'srt-seatbelt', stdout: 'seat\n', stderr: '', membrane: first!.membrane })
-  assert.equal(second!.sandboxKind, 'srt-seatbelt')
+  assert.deepEqual(first, { ok: true, exitCode: 0, sandboxKind: 'srt-seatbelt', stdout: 'seat\n', stderr: '', membrane: must(first, 'first').membrane })
+  assert.equal(must(second, 'second').sandboxKind, 'srt-seatbelt')
   assert.equal(lines(join(bin, 'calls')).length, 3)
   const srt = fileURLToPath(new URL('../node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js', import.meta.url))
   assert.deepEqual(lines(join(bin, 'probe')), [srt, '--', '/usr/bin/true'])
-  assert.equal(existsSync(lines(join(bin, 'probehome'))[0]!), false)
+  assert.equal(existsSync(must(lines(join(bin, 'probehome'))[0])), false)
   const [home, temp, scratchEnv, kind, cwd] = lines(join(bin, 'env'))
   assert.deepEqual([home, scratchEnv, kind, cwd], [join(scratch, 'home'), scratch, 'srt-seatbelt', wt])
-  assert.ok(temp!.startsWith(join(scratch, 'tmp-')))
-  assert.equal(existsSync(temp!), false)
-  assert.deepEqual(lines(join(bin, 'argv')), [srt, '--settings', join(temp!, 'settings.json'), '--', 'y'])
+  assert.ok(must(temp, 'temp').startsWith(join(scratch, 'tmp-')))
+  assert.equal(existsSync(must(temp, 'temp')), false)
+  assert.deepEqual(lines(join(bin, 'argv')), [srt, '--settings', join(must(temp, 'temp'), 'settings.json'), '--', 'y'])
   assert.deepEqual(JSON.parse(readFileSync(join(bin, 'settings'), 'utf8')),
     buildSrtSettings({ worktreeDir: wt, scratchDir: scratch, roOracleRelPaths: ['package.json'] }))
 })

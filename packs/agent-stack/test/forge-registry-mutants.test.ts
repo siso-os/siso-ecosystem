@@ -105,7 +105,8 @@ test('the menu trims descriptions until it fits the budget', () => {
   const reg = mkTmp('siso-menu-')
   const entry = (i: number, description: string, inputs: string[] = []) => ({ id: `s${String(i).padStart(2, '0')}`, title: 't', description,
     tier: 'T0-cantrip', triggers: [], inputs, targetCastMs: 5, savedTokensEst: 1, savedWallMsEst: 1, runRelPath: 'x', sha256: 'y' })
-  const write = (scripts: unknown[]) => writeFileSync(join(reg, 'index.json'), JSON.stringify({ schema: 'siso.cast.index/1', generatedAt: '', count: 0, scripts }))
+  const write = (scripts: unknown[]) => writeFileSync(join(reg, 'index.json'), JSON.stringify({ schema: 'siso.cast.index/1', generatedAt: '', count: 0,
+    scripts }))
   write([entry(1, 'd'.repeat(72), ['a*', 'b?']), entry(2, 'e'.repeat(73))])
   const menu = buildCastMenu(reg)
   assert.deepEqual(menu.menuLines, [`s01 [a*,b?] <5ms $0 | ${'d'.repeat(72)}`, `s02 [none] <5ms $0 | ${'e'.repeat(71)}…`])
@@ -113,7 +114,8 @@ test('the menu trims descriptions until it fits the budget', () => {
     { id: 's02', inputs: [], targetCastMs: 5, description: 'e'.repeat(72), tier: 'T0-cantrip' }])
   const est = Math.ceil(menu.menuLines.join('\n').length / 4)
   const { wallMs: _w, menuLines: _m, scripts: _s, ...rest } = menu
-  assert.deepEqual(rest, { schema: 'siso.cast.index/1', ok: true, registry: reg, count: 2, estimatedTokens: est, withinTokenBudget: true, tokens: 0, costUsd: 0 })
+  assert.deepEqual(rest, { schema: 'siso.cast.index/1', ok: true, registry: reg, count: 2, estimatedTokens: est, withinTokenBudget: true, tokens: 0,
+    costUsd: 0 })
   const shape = (n: number) => {
     write(Array.from({ length: n }, (_, i) => entry(i, 'z'.repeat(200))))
     const m = buildCastMenu(reg)
@@ -171,7 +173,7 @@ test('casting a script returns its exit, output and telemetry', () => {
   const meta = cast('echo', ['--self-test'])
   assert.deepEqual([JSON.parse(meta.stdout).a, meta.loggedTelemetry], [['--self-test'], false])
   assert.deepEqual(readCastTelemetry(reg).map(({ ts: _t, wallMs: _m, ...r }) => r),
-    Array(2).fill({ id: 'echo', exitCode: 0, deopt: false, ok: true, savedTokensEst: 5, savedWallMsEst: 6 }))
+    Array.from({ length: 2 }, () => ({ id: 'echo', exitCode: 0, deopt: false, ok: true, savedTokensEst: 5, savedWallMsEst: 6 })))
 
   const quiet = cast('quiet')
   assert.deepEqual(untimed(quiet.stdout), { schema: 'siso.cast-abi/1', ok: true, exitCode: 0, scriptId: 'quiet', error: 'exited with code 0', tokens: 0,
@@ -197,7 +199,8 @@ test('casting a script returns its exit, output and telemetry', () => {
 
 test('dispatcher flags are lifted out and the rest forwarded', () => {
   assert.deepEqual(splitDispatcherArgs([], 'd'), { registryDir: 'd', timeoutMs: 15000, wantJson: false, passthrough: [] })
-  assert.deepEqual(splitDispatcherArgs(['--registry', 'r', '--timeout-ms', '5', 'a'], 'd'), { registryDir: 'r', timeoutMs: 5, wantJson: false, passthrough: ['a'] })
+  assert.deepEqual(splitDispatcherArgs(['--registry', 'r', '--timeout-ms', '5', 'a'], 'd'), { registryDir: 'r', timeoutMs: 5, wantJson: false,
+    passthrough: ['a'] })
   assert.deepEqual(splitDispatcherArgs(['--registry=r2', '--timeout-ms=7', '--json', 'b'], 'd'),
     { registryDir: 'r2', timeoutMs: 7, wantJson: true, passthrough: ['--json', 'b'] })
   assert.deepEqual(splitDispatcherArgs(['--registry'], 'd'), { registryDir: 'd', timeoutMs: 15000, wantJson: false, passthrough: [] })

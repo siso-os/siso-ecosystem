@@ -16,7 +16,8 @@ const INPUTS = { file: { type: 'path', required: true }, n: { type: 'integer', d
 
 test('unsafe tokens are refused with the reason', () => {
   const rows: [string, object, string | null][] = [
-    ['{{a}}', { allowSlot: true }, null], ['{{a}} x;', { allowSlot: true }, 'unsafe shell metacharacter in "{{a}} x;"'], ['x;{{a}}', { allowSlot: true }, 'unsafe shell metacharacter in "x;{{a}}"'],
+    ['{{a}}', { allowSlot: true }, null], ['{{a}} x;', { allowSlot: true }, 'unsafe shell metacharacter in "{{a}} x;"'], ['x;{{a}}', { allowSlot: true },
+      'unsafe shell metacharacter in "x;{{a}}"'],
     ['', {}, 'empty token'], ['a;b', {}, 'unsafe shell metacharacter in "a;b"'], ['a\nb', {}, 'unsafe shell metacharacter in "a\nb"'],
     ['$(x)', {}, 'unsafe shell metacharacter in "$(x)"'], ['${x}', {}, 'unsafe shell metacharacter in "${x}"'],
     [`;${'a'.repeat(60)}`, {}, `unsafe shell metacharacter in ";${'a'.repeat(47)}"`],
@@ -117,7 +118,8 @@ test('spell docs for a forged bundle are exactly these', () => {
   assert.equal(other.spellJson['title'], 'demo-x cantrip')
   assert.deepEqual((other.spellJson['reagents'] as { binaries: string[] }).binaries, ['node'])
   assert.equal((other.spellJson['mana'] as { targetCastMs: number }).targetCastMs, 8)
-  assert.deepEqual((other.spellJson['invocation'] as { triggers: string[] }).triggers, ['ab', 't0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10'])
+  assert.deepEqual((other.spellJson['invocation'] as { triggers: string[] }).triggers, ['ab', 't0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9',
+    't10'])
   assert.ok(other.spellMd.includes('- No required inputs.'))
   assert.equal((buildSpellDocs({ ...meta, title: 'x'.repeat(120) }, '2026-01-01').spellJson['title'] as string).length, 96)
   const hype = 'revolutionary gamechanger groundbreaking cutting-edge supercharge turbocharge unleash magically seamlessly best-in-class next-level '
@@ -139,7 +141,7 @@ process.stdout.write(${JSON.stringify(self)}); console.error('serr'); process.ex
   const S = JSON.stringify(meta)
   const good = { ok: true, plantedDefectCaught: true, oodDeoptExit75: true }
   const no = (r: ReturnType<typeof verifyForgedBundle>, reason: string | RegExp, flags: boolean[], report?: unknown) => {
-    const rec = r as unknown as Record<string, unknown>
+    const rec: Record<string, unknown> = { ...r }
     if (typeof reason === 'string') assert.equal(rec['reason'], reason)
     else assert.match(String(rec['reason']), reason)
     assert.equal(rec['ok'], false)

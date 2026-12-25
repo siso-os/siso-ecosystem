@@ -8,6 +8,7 @@ import { type ProbeExec } from '../src/familiar-probes.ts'
 import { loadPrOutcomes, mergeProbability, recordPrOutcome, scanObjectives } from '../src/familiar-radar.ts'
 import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
 import { mkTmp } from './helpers.ts'
+import { must } from '../src/must.ts'
 
 const put = (root: string, rel: string, text: string) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text) }
 const tree = (files: Record<string, string> = {}) => {
@@ -36,7 +37,8 @@ const commit = (root: string, message: string, files: Record<string, string>) =>
 test('the outcome ledger keeps only complete rows and records trimmed ones', () => {
   const row = { ts: 'T', prUrl: 'u', category: 'c', dir: 'd', outcome: 'merged' }
   const bad = [{ ...row, category: 1 }, { ...row, dir: 1 }, { ...row, outcome: 'open' }, { ...row, prUrl: 1 }]
-  const root = tree({ '.familiar/pr-outcomes.jsonl': ['', 'junk', ...[...bad, row, { ...row, ts: 5, outcome: 'closed' }].map((r) => JSON.stringify(r))].join('\n') })
+  const root = tree({ '.familiar/pr-outcomes.jsonl': ['', 'junk', ...[...bad, row, { ...row, ts: 5, outcome: 'closed' }].map((r) => JSON.stringify(r))].join(
+    '\n') })
   assert.deepEqual(loadPrOutcomes(root), [row, { ...row, ts: '', outcome: 'closed' }])
   assert.deepEqual(loadPrOutcomes(tree()), [])
   const fresh = tree()
@@ -116,14 +118,15 @@ test('headroom pressure becomes a deflate objective; boot files near the cap an 
     scanObjectives(tree(files), p, quiet).candidates.filter((c) => c.category === category).map(unscored)
   const warn = found({ 'src/big.ts': 'a'.repeat(900) }, 'headroom-deflate')
   assert.equal(warn.length, 1)
-  assert.match(warn[0]!.redCmd, /^node .*bin\/siso-familiar\.ts'? preflight \. --allow-local-head --json$/)
-  assert.deepEqual({ ...warn[0]!, redCmd: undefined }, {
+  assert.match(must(warn[0], 'warn[0]').redCmd, /^node .*bin\/siso-familiar\.ts'? preflight \. --allow-local-head --json$/)
+  assert.deepEqual({ ...must(warn[0], 'warn[0]'), redCmd: undefined }, {
     redCmd: undefined,
-    id: `deflate-${warn[0]!.id.slice(8)}`, category: 'headroom-deflate', title: `Deflate ${warn[0]!.id.slice(8)} (90% of cap: src/big.ts)`,
-    dir: 'src', files: ['src/big.ts'], impact: 6, estCost: 2, reviewPenalty: 1.2, evidence: `${warn[0]!.id.slice(8)}=900/1000 (90%)`,
+    id: `deflate-${must(warn[0], 'warn[0]').id.slice(8)}`, category: 'headroom-deflate',
+      title: `Deflate ${must(warn[0], 'warn[0]').id.slice(8)} (90% of cap: src/big.ts)`,
+    dir: 'src', files: ['src/big.ts'], impact: 6, estCost: 2, reviewPenalty: 1.2, evidence: `${must(warn[0], 'warn[0]').id.slice(8)}=900/1000 (90%)`,
   })
-  assert.equal(found({ 'big.ts': 'a'.repeat(990) }, 'headroom-deflate')[0]!.impact, 10)
-  assert.equal(found({ 'big.ts': 'a'.repeat(990) }, 'headroom-deflate')[0]!.dir, '.')
+  assert.equal(must(found({ 'big.ts': 'a'.repeat(990) }, 'headroom-deflate')[0]).impact, 10)
+  assert.equal(must(found({ 'big.ts': 'a'.repeat(990) }, 'headroom-deflate')[0]).dir, '.')
   assert.deepEqual(found({ 'src/small.ts': 'a' }, 'headroom-deflate'), [])
 
   assert.deepEqual(found({ 'docs/AGENTS.md': 'a'.repeat(750) }, 'boot-ablation'), [{
@@ -131,8 +134,8 @@ test('headroom pressure becomes a deflate objective; boot files near the cap an 
     files: ['docs/AGENTS.md'], redCmd: 'make check', impact: 5, estCost: 2, reviewPenalty: 1.2,
     evidence: 'docs/AGENTS.md uses 75% of Turn-0 boot budget',
   }])
-  assert.equal(found({ 'CLAUDE.md': 'a'.repeat(800) }, 'boot-ablation')[0]!.dir, '.')
-  assert.equal(found({ 'AGENTS.local.md': 'a'.repeat(800) }, 'boot-ablation')[0]!.id, 'ablate-agents-local-md')
+  assert.equal(must(found({ 'CLAUDE.md': 'a'.repeat(800) }, 'boot-ablation')[0]).dir, '.')
+  assert.equal(must(found({ 'AGENTS.local.md': 'a'.repeat(800) }, 'boot-ablation')[0]).id, 'ablate-agents-local-md')
   assert.deepEqual(found({ 'AGENTS.md': 'a'.repeat(749), 'MYCLAUDE.md': 'a'.repeat(900), 'CLAUDE.md.bak': 'a'.repeat(900) }, 'boot-ablation'), [])
 })
 
@@ -142,12 +145,12 @@ test('doc findings become clean-up objectives only for README and the doc folder
     'other/x.md': slop, 'docs/x.txt': slop, 'sub/README.md': slop, 'docs/clean.md': 'Plain words.\n' }
   const found = scanObjectives(tree(files), policy(), quiet).candidates.filter((c) => c.category === 'doc-bullshit')
   assert.deepEqual(found.map((c) => c.id).toSorted(), ['bs-docs-a-b-c-md', 'bs-packets-p-md', 'bs-readme-md', 'bs-skills-s-md', 'bs-spells-s-md'])
-  const { redCmd, evidence, ...c } = unscored(found.find((x) => x.id === 'bs-docs-a-b-c-md')!)
+  const { redCmd, evidence, ...c } = unscored(must(found.find((x) => x.id === 'bs-docs-a-b-c-md')))
   assert.deepEqual(c, { id: 'bs-docs-a-b-c-md', category: 'doc-bullshit', title: 'Clean 4 bullshit-detector finding(s) in docs/a/B c.md',
     dir: 'docs/a', files: ['docs/a/B c.md'], impact: 4, estCost: 1.5, reviewPenalty: 1.4 })
   assert.match(redCmd, /bin\/siso-bullshit-detector\.ts'? 'docs\/a\/B c\.md'$/)
   assert.match(evidence, /^L1:unsourced-multiplier:10x[^;]*; L3:unsourced-multiplier:20x[^;]*; L5:unsourced-multiplier:30x[^;]*$/)
-  assert.equal(found.find((x) => x.id === 'bs-readme-md')!.dir, '.')
+  assert.equal(must(found.find((x) => x.id === 'bs-readme-md')).dir, '.')
 })
 
 test('a recent untested fix asks for a regression test, or a vaccine when tests are not allowed', () => {
@@ -168,11 +171,11 @@ test('a recent untested fix asks for a regression test, or a vaccine when tests 
     evidence: `commit ${sha} modified ${all.join(', ')} with 0 test files` }
   assert.deepEqual(scar(), [{ ...base, title: `Add regression test (or ScarVaccine) for fix ${sha}: ${subject.slice(0, 60)}`,
     files: all.slice(0, 4), redCmd: 'make check' }])
-  assert.equal(scar(policy({ verifyCmds: [] }))[0]!.redCmd, 'npm test')
+  assert.equal(must(scar(policy({ verifyCmds: [] }))[0]).redCmd, 'npm test')
   const vaccine = `vaccines/drafts/scar-${sha}.json`
   const [draft, ...none] = scar(policy({ allowNewTests: false }))
   assert.deepEqual(none, [])
-  const { redCmd, ...d } = draft!
+  const { redCmd, ...d } = must(draft, 'draft')
   assert.deepEqual(d, { ...base, title: `Draft ScarVaccine ${vaccine} for fix ${sha}: ${subject.slice(0, 64)}`, files: [vaccine, ...all.slice(0, 4)] })
   assert.match(redCmd, new RegExp(`bin/siso-familiar\\.ts'? vaccine-check '?${vaccine}'? --json$`))
   put(root, vaccine, '{}')

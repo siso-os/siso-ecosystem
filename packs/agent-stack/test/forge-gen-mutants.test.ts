@@ -77,7 +77,8 @@ export function selfTest() { return { ok: true, happyPathOk: true, plantedDefect
   const hdir = join(out, 'spells', 'by-file')
   assert.equal(json(join(hdir, 'forge.json')).sourceMode, 'new-handler')
   assert.ok(readFileSync(join(hdir, 'SPELL.md'), 'utf8').includes('\nnode run.ts --n 5 --s sample --json\n'))
-  const none = forgeNew({ id: 'no-required', title: 'No required', inputs: {}, handlerSource: readFileSync(handler, 'utf8'), outDir: out, binaries: ['git', 'node'] })
+  const none = forgeNew({ id: 'no-required', title: 'No required', inputs: {}, handlerSource: readFileSync(handler, 'utf8'), outDir: out,
+    binaries: ['git', 'node'] })
   assert.equal(none.ok, true, none.reason)
   assert.ok(readFileSync(join(out, 'spells', 'no-required', 'SPELL.md'), 'utf8').includes('\nnode run.ts --json\n'))
   assert.deepEqual(json(join(out, 'spells', 'no-required', 'spell.json')).reagents.binaries, ['node', 'git'])

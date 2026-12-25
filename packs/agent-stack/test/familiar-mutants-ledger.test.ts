@@ -28,7 +28,8 @@ const refused = (reason: string) => ({ ok: false, reason, ...zero })
 
 test('a trace step is trimmed, digested, clamped and appended', () => {
   const root = tmp()
-  const row = recordTraceStep(root, { runId: ' r ', step: ' s ', tool: ' t ', args: 'A', output: 'O', sideEffect: 'reversible', exitCode: 2, durationMs: 4.6, now: NOW })
+  const row = recordTraceStep(root, { runId: ' r ', step: ' s ', tool: ' t ', args: 'A', output: 'O', sideEffect: 'reversible', exitCode: 2, durationMs: 4.6,
+    now: NOW })
   assert.deepEqual(row, { runId: 'r', ts: '2026-05-10T12:00:00Z', step: 's', tool: 't', argsDigest: sha('A'), outputDigest: sha('O'),
     sideEffect: 'reversible', exitCode: 2, durationMs: 5 })
   assert.equal(read(root, '.familiar/traces.jsonl'), `${JSON.stringify(row)}\n`)
@@ -37,7 +38,8 @@ test('a trace step is trimmed, digested, clamped and appended', () => {
     const r = recordTraceStep(root, { ...base, ...(durationMs === undefined ? {} : { durationMs }) })
     assert.deepEqual([r.durationMs, r.argsDigest, r.outputDigest], [want, sha(''), sha('')])
   }
-  for (const k of ['runId', 'step', 'tool']) assert.throws(() => recordTraceStep(root, { ...base, [k]: ' ' }), { message: 'runId, step, and tool are required' })
+  for (const k of ['runId', 'step', 'tool']) assert.throws(() => recordTraceStep(root, { ...base, [k]: ' ' }),
+    { message: 'runId, step, and tool are required' })
   assert.throws(() => recordTraceStep(root, { ...base, sideEffect: 'x' as never }), { message: 'sideEffect must be none | reversible | irreversible' })
   assert.throws(() => recordTraceStep(root, { ...base, exitCode: 1.5 }), { message: 'exitCode must be an integer' })
   assert.equal(recordTraceStep(root, { ...base, sideEffect: 'irreversible' }).sideEffect, 'irreversible')
@@ -54,7 +56,7 @@ test('ledger writes refuse symlinked folders, non-files and leaks', () => {
   mkdirSync(file, { recursive: true })
   assert.throws(() => recordCycleSpend(odd, spend), { message: `refused: ${file} is not a regular file` })
   const leak = tmp()
-  assert.throws(() => recordCycleSpend(leak, { ...spend, cycleId: `AKIA${'ABCDEFGHIJKLMNOP'}` }),
+  assert.throws(() => recordCycleSpend(leak, { ...spend, cycleId: ['AKIA', 'ABCDEFGHIJKLMNOP'].join('') }),
     { message: `refused: ledger row for ${join(leak, '.familiar/tithe-ledger.jsonl')} tripped leak scan` })
 })
 
@@ -108,7 +110,8 @@ test('a disabled tithe, a bad request and a corrupt ledger are refused with zero
   assert.deepEqual(check(other), refused('CORRUPT_TITHE_LEDGER: ledger path is not a regular file'))
   assert.deepEqual(check(ledger(row(), '{')), refused('CORRUPT_TITHE_LEDGER: invalid JSON at line 2'))
   for (const raw of ['null', '[]', '1']) assert.deepEqual(check(ledger(raw)), refused('CORRUPT_TITHE_LEDGER: non-object row at line 1'))
-  for (const bad of [{ cycleId: 1 }, { cycleId: ' ' }, { kind: 'x' }, { tokens: '1' }, { tokens: 1.5 }, { tokens: -1 }, { selfPrOpened: 1 }, { ts: 'no' }, { ts: 1 }]) {
+  for (const bad of [{ cycleId: 1 }, { cycleId: ' ' }, { kind: 'x' }, { tokens: '1' }, { tokens: 1.5 }, { tokens: -1 }, { selfPrOpened: 1 }, { ts: 'no' },
+    { ts: 1 }]) {
     assert.deepEqual(check(ledger('', row(bad))), refused('CORRUPT_TITHE_LEDGER: invalid field at line 2'), JSON.stringify(bad))
   }
   assert.deepEqual(check(ledger(row({ ts: new Date(nowMs + 300_001).toISOString() }))), refused('CORRUPT_TITHE_LEDGER: future timestamp at line 1'))

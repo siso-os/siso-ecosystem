@@ -44,7 +44,8 @@ test('the pretool nudge picks a built-in rule or a registered button', () => {
   assert.deepEqual(rest, { schema: 'siso.pretool-nudge/1', ok: true, matched: true, cmd: 'git diff --name-only',
     nudge: `TIP ($0 T0-cantrip): replace ad-hoc bash with \`${command}\` (~2400 tok saved; ${reason})`,
     suggestion: { id: 'pr-preflight', command, tier: 'T0-cantrip', savedTokensEst: 2400, score: 9, reason }, tokens: 0, costUsd: 0 })
-  assert.equal(sha256(JSON.stringify(builtins.map(([cmd]) => { const s = nudge(cmd).suggestion; return [s?.command, s?.savedTokensEst, s?.reason] }))), 'e06d953e57a8ae919316f3790f753dac06265153a508d91162a178f54c0b7c8e')
+  assert.equal(sha256(JSON.stringify(builtins.map(([cmd]) => { const s = nudge(cmd).suggestion; return [s?.command, s?.savedTokensEst, s?.reason] }))),
+    'e06d953e57a8ae919316f3790f753dac06265153a508d91162a178f54c0b7c8e')
   for (const own of ['siso-cast x git diff --name-only', ' siso-forge | head -n 20', 'siso-stdout-diet | head -n 20', 'siso-bin-sync | head -n 20',
     'siso-bullshit-detector | head -n 20']) {
     const { wallMs: _x, ...o } = nudge(own)

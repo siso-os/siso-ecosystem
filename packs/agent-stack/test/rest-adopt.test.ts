@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  checkNoSymlinkPath, isKitRole, normalizeInstallDir, normalizeProjectName, planAgentsMd, pointerBlock, POINTER_END, POINTER_START, PROJECT_NAME_RE, readKitLockState, writeAtomic, type KitLockState,
+  checkNoSymlinkPath, isKitRole, normalizeInstallDir, normalizeProjectName, planAgentsMd, pointerBlock, POINTER_END, POINTER_START, PROJECT_NAME_RE,
+    readKitLockState, writeAtomic, type KitLockState,
 } from '../src/adopt-agents.ts'
 import { DEFAULT_INSTALL_DIR } from '../src/adopt.ts'
 import { capture, tmp } from './rest-capture.ts'
@@ -12,7 +13,8 @@ import { capture, tmp } from './rest-capture.ts'
 const put = (dir: string, name: string, text: string) => { writeFileSync(join(dir, name), text); return dir }
 
 test('project names and install folders are normalised or refused', () => {
-  for (const [dir, name] of [['/x/My App!', 'my-app'], ['/x/--a--', 'a'], ['/x/9lives', 'app-9lives'], ['/x/___', 'app'], [`/x/${'a'.repeat(63)}-b`, 'a'.repeat(63)],
+  for (const [dir, name] of [['/x/My App!', 'my-app'], ['/x/--a--', 'a'], ['/x/9lives', 'app-9lives'], ['/x/___', 'app'], [`/x/${'a'.repeat(63)}-b`,
+    'a'.repeat(63)],
     [`/x/${'b'.repeat(70)}`, 'b'.repeat(64)]] as const) assert.equal(normalizeProjectName(dir), name, dir)
   assert.deepEqual([PROJECT_NAME_RE.test('a'.repeat(64)), PROJECT_NAME_RE.test('a'.repeat(65)), PROJECT_NAME_RE.test('1a'), PROJECT_NAME_RE.test('a_')],
     [true, false, false, false])
@@ -82,7 +84,8 @@ test('AGENTS.md is planned case by case', () => {
   assert.deepEqual(plan(`${open}\nx\n${close}\n${block}`), { step: step('unchanged') })
   assert.deepEqual(plan(`${open}\n${pointer}\n${close}\n`).step, appended)
   const owned: KitLockState = { present: true, guide: 'kit' }
-  assert.deepEqual(plan('x', 'apply', owned), failed('conflict', 'AGENTS.md is wholly owned by siso-kit (kit.lock lacks params.guide: "own"); leaving it unchanged'))
+  assert.deepEqual(plan('x', 'apply', owned),
+    failed('conflict', 'AGENTS.md is wholly owned by siso-kit (kit.lock lacks params.guide: "own"); leaving it unchanged'))
   assert.deepEqual(plan('x', 'apply', { present: true, guide: 'own' }).step, appended)
   const folder = tmp()
   mkdirSync(join(folder, 'AGENTS.md'))

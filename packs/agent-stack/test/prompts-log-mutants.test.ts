@@ -10,6 +10,7 @@ import {
 import { renderPromptsHubHtml } from '../src/prompt-os-hub.ts'
 import { assertGolden } from './golden.ts'
 import { brick, catalog, catalogOf, mission, mkDir, put } from './prompts-catalog.ts'
+import { must } from '../src/must.ts'
 
 const receipt = (patch: Partial<PromptReceipt>): PromptReceipt => ({
   schema: 'siso.prompt-receipt/1', timestamp: '2026-01-01T00:00:00Z', missionId: null, brickIds: [], promptSha256: null, repo: null, outcome: 'win',
@@ -19,8 +20,9 @@ const receipt = (patch: Partial<PromptReceipt>): PromptReceipt => ({
 test('receipts are appended with defaults, read back past torn lines, and refused for an unknown outcome', () => {
   const stateDir = mkDir()
   assert.deepEqual(readReceipts({ stateDir }), [])
-  const input = { brickIds: ['a'], outcome: 'fail', prsMerged: 2.9, baselineCompared: true } as unknown as PromptReceipt
-  const saved = recordReceipt(input, { stateDir })
+  // Deliberately partial: the defaults under test are the fields left out.
+  const input = { brickIds: ['a'], outcome: 'fail', prsMerged: 2.9, baselineCompared: true }
+  const saved: PromptReceipt = Reflect.apply(recordReceipt, null, [input, { stateDir }])
   assert.deepEqual(saved, receipt({ timestamp: saved.timestamp, brickIds: ['a'], outcome: 'fail', prsMerged: 2, baselineCompared: true }))
   assert.match(saved.timestamp, /^\d{4}-\d\d-\d\dT/)
   const full = receipt({
@@ -163,7 +165,8 @@ test('buildUsageReport ranks by status, PRs, wins, invocations, history mentions
   assert.deepEqual(report.missions.map((m) => [m.id, m.spawned, m.historyMentions]), [['zz', true, 1], ['aa', false, 0]])
 })
 
-const hubCatalog = catalogOf(catalog.bricks.slice(0, 2), [catalog.missions[0]!, mission('lean-cut', ['obj-zed'], { summary: '</script><b>' })])
+const hubCatalog = catalogOf(catalog.bricks.slice(0, 2), [must(catalog.missions[0], 'catalog.missions[0]'), mission('lean-cut', ['obj-zed'],
+  { summary: '</script><b>' })])
 
 test('the Prompts Hub page is exact, standalone and embedded', () => {
   const lb = buildLeaderboard(hubCatalog, [

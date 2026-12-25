@@ -38,7 +38,7 @@ test('siso-forge: help, unknown commands and missing flags', () => {
     assert.equal(r.out, `${JSON.stringify(usage(mode, reason))}\n`, args.join(' '))
   }
   const all = (cmd: string, flags: string[], reason: string) => {
-    for (const skip of flags) need([cmd, ...flags.filter((f) => f !== skip).flatMap((f) => [`--${f}`, 'v'])], cmd, reason)
+    for (const skip of flags) need([cmd, ...flags.flatMap((f) => (f === skip ? [] : [`--${f}`, 'v']))], cmd, reason)
   }
   all('new', ['id', 'title', 'out'], 'required: --id, --title, --out')
   all('from-traces', ['traces', 'id', 'out'], 'required: --traces, --id, --out')

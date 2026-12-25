@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { effortTenths, probeControlObjectives, probeGithubIssues, probeVerifyFailures, type ProbeExec } from '../src/familiar-probes.ts'
 import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
 import { mkTmp } from './helpers.ts'
+import { must } from '../src/must.ts'
 
 const put = (root: string, rel: string, text: string) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text) }
 const tree = (files: Record<string, string> = {}) => {
@@ -35,7 +36,8 @@ test('a failing verify command becomes one exact candidate', () => {
   const exec: ProbeExec = (...args) => {
     calls.push(args)
     return args[1][1] === 'ok' ? { status: 0, stdout: 'Error', stderr: '' }
-      : { status: 2, stdout: '  src/a/one.ts(3) TS2345 bad  \nnoise\n at (src/a/one.ts) `lib/two.js` test/../x.ts', stderr: 'FAIL "bin/three.sh"\n✖ four\nERR_X five' }
+      : { status: 2, stdout: '  src/a/one.ts(3) TS2345 bad  \nnoise\n at (src/a/one.ts) `lib/two.js` test/../x.ts',
+        stderr: 'FAIL "bin/three.sh"\n✖ four\nERR_X five' }
   }
   const root = tree()
   const out = probeVerifyFailures(root, policy({ verifyCmds: ['ok', '', 'bad\tcmd', long] }), { exec })
@@ -49,7 +51,7 @@ test('a failing verify command becomes one exact candidate', () => {
 })
 
 test('verify evidence falls back to the first lines, then to a fixed sentence; files and length are capped', () => {
-  const one = (stdout: string) => probeVerifyFailures(tree(), policy(), { exec: reply(stdout, 1), timeoutMs: 7 })[0]!
+  const one = (stdout: string) => must(probeVerifyFailures(tree(), policy(), { exec: reply(stdout, 1), timeoutMs: 7 })[0])
   assert.deepEqual([one(' a \n\n b\nc\nd').evidence, one(' a ').dir, one(' a ').files], ['exit 1: a | b | c', '.', []])
   assert.equal(one('').evidence, 'exit 1: verify command exited non-zero')
   assert.equal(one(`Error ${'q'.repeat(300)}`).evidence, `exit 1: Error ${'q'.repeat(254)}`)
@@ -66,11 +68,11 @@ test('the real runner skips package managers without a package.json, reads large
   assert.deepEqual(probeVerifyFailures(root, policy({ verifyCmds: [marker, ' pnpm t', 'yarn t', 'bun t'] })), [])
   put(root, 'package.json', '{}')
   const bin = fakeBin({ npm: 'echo from-npm; exit 4' })
-  assert.equal(withPath(bin, () => probeVerifyFailures(root, policy({ verifyCmds: [marker] })))[0]!.evidence, 'exit 4: from-npm')
+  assert.equal(must(withPath(bin, () => probeVerifyFailures(root, policy({ verifyCmds: [marker] })))[0]).evidence, 'exit 4: from-npm')
   const big = 'head -c 200000 /dev/zero | tr "\\0" a; echo; echo Error tail; exit 5'
-  assert.equal(probeVerifyFailures(root, policy({ verifyCmds: [big] }))[0]!.evidence, 'exit 5: Error tail')
+  assert.equal(must(probeVerifyFailures(root, policy({ verifyCmds: [big] }))[0]).evidence, 'exit 5: Error tail')
   const nowhere = join(root, 'missing')
-  assert.match(probeVerifyFailures(nowhere, policy({ verifyCmds: ['true'] }))[0]!.evidence, /^exit 127: /)
+  assert.match(must(probeVerifyFailures(nowhere, policy({ verifyCmds: ['true'] }))[0]).evidence, /^exit 127: /)
   // With an injected runner the package.json guard does not apply.
   assert.equal(probeVerifyFailures(tree(), policy({ verifyCmds: ['npm test'] }), { exec: reply('', 1) }).length, 1)
 })
@@ -87,20 +89,21 @@ test('GitHub issues become exact candidates and junk rows are dropped', () => {
   const exec: ProbeExec = (...args) => { calls.push(args); return { status: 0, stdout: JSON.stringify(rows), stderr: '' } }
   const [first, second, third, ...more] = probeGithubIssues(root, policy(), { exec })
   assert.deepEqual(more, [])
-  assert.deepEqual(calls, [['gh', ['issue', 'list', '--label', 'familiar', '--state', 'open', '--limit', '20', '--json', 'number,title,body,labels'], root, 15_000]])
+  assert.deepEqual(calls, [['gh', ['issue', 'list', '--label', 'familiar', '--state', 'open', '--limit', '20', '--json', 'number,title,body,labels'], root,
+    15_000]])
   const snippet = rows[7] as { body: string }
   assert.deepEqual(first, {
     id: 'gh-issue-7', category: 'github-issue', title: `Resolve #7: ${'T'.repeat(96)}`, dir: 'src/a', files: ['src/a/b.ts', 'skills/s.md', 'spells/x.md'],
     redCmd: 'make check', impact: 9, estCost: 3, reviewPenalty: 1.15,
     evidence: `GitHub issue #7 (label:familiar): ${snippet.body.replace(/\s+/g, ' ').trim().slice(0, 180)}`,
   })
-  assert.deepEqual([second!.files, second!.dir, second!.evidence], [[], '.', 'GitHub issue #8 (label:familiar)'])
-  assert.deepEqual(third!.files, ['lib/f0.ts', 'lib/f1.ts', 'lib/f2.ts', 'lib/f3.ts', 'lib/f4.ts', 'lib/f5.ts'])
+  assert.deepEqual([must(second, 'second').files, must(second, 'second').dir, must(second, 'second').evidence], [[], '.', 'GitHub issue #8 (label:familiar)'])
+  assert.deepEqual(must(third, 'third').files, ['lib/f0.ts', 'lib/f1.ts', 'lib/f2.ts', 'lib/f3.ts', 'lib/f4.ts', 'lib/f5.ts'])
   calls.length = 0
   const own = probeGithubIssues(root, policy({ verifyCmds: [] }), { exec, label: 'bug', limit: 2 })
   assert.deepEqual((calls[0] as [string, string[]])[1].slice(2, 8), ['--label', 'bug', '--state', 'open', '--limit', '2'])
-  assert.equal(own[1]!.redCmd, 'npm test')
-  assert.equal(own[1]!.evidence, 'GitHub issue #8 (label:bug)')
+  assert.equal(must(own[1], 'own[1]').redCmd, 'npm test')
+  assert.equal(must(own[1], 'own[1]').evidence, 'GitHub issue #8 (label:bug)')
   for (const exec of [reply('[{"number":1,"title":"t"}]', 1), reply('  '), reply('nope'), reply('{}')]) {
     assert.deepEqual(probeGithubIssues(root, policy(), { exec }), [])
   }
@@ -161,7 +164,7 @@ test('beads: open P0/P1 or familiar-labelled issues only', () => {
     { ...base, id: 'bead-p1', title: 'Bead p1: One', evidence: 'beads issue p1 (P1)' },
     { ...base, id: 'bead-f', title: 'Bead f: Fam', evidence: 'beads issue f (P2, labels=familiar,ui)' },
   ])
-  assert.equal(probeControlObjectives(root, policy({ verifyCmds: [] }))[0]!.redCmd, 'npm test')
+  assert.equal(must(probeControlObjectives(root, policy({ verifyCmds: [] }))[0]).redCmd, 'npm test')
   const linked = tree({ 'real': JSON.stringify(rows[8]), '.beads/keep': '' })
   symlinkSync(join(linked, 'real'), join(linked, '.beads/issues.jsonl'))
   assert.deepEqual(probeControlObjectives(linked, policy()), [])

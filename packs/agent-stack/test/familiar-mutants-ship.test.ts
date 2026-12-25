@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { shipFamiliarPr, syncPrOutcomes, type ShipExec, type ShipPrOptions } from '../src/familiar-ship.ts'
 import { loadPrOutcomes, recordPrOutcome } from '../src/familiar-radar.ts'
 import { mkTmp } from './helpers.ts'
+import { must } from '../src/must.ts'
 
 const tmp = () => mkTmp('siso-ledger-')
 const read = (root: string, rel: string) => readFileSync(join(root, rel), 'utf8')
@@ -44,8 +45,8 @@ test('the shipper commits, pushes, labels and opens the PR with exact commands, 
   const title = `fix(familiar): ${'T'.repeat(72)}`
   const body = 'Objective: Ctrl: Fix It! (Verify Failure)\nDiff: 2 file(s), 12 LOC\nVerified: npm test\nRun-Id: Run 0123456789AB'
   const label = (name: string) => ['gh', ['label', 'create', name, '--force', '--description', 'Managed by Familiar autonomous operator']]
-  const create = r.calls.at(-1)![1]
-  const markdown = create[create.indexOf('--body') + 1]!
+  const create = must(r.calls.at(-1), 'r.calls.at(-1)')[1]
+  const markdown = must(create[create.indexOf('--body') + 1])
   assert.deepEqual(r.calls.map(([bin, args]) => [bin, args]), [
     ['git', ['checkout', '-B', branch]], ['git', ['add', '--', 'a.ts', 'b.ts']], ['git', ['diff', '--cached', '--quiet']],
     ['git', ['commit', '-m', title, '-m', body]], ['git', ['rev-parse', 'HEAD']], ['git', ['push', '-u', 'origin', branch]],
@@ -67,9 +68,10 @@ test('a tithe PR is prefixed, labelled, drafted and counted as a self PR', () =>
   const o = opts({ exec: r.exec, kind: 'tithe', draft: true, objectiveId: '!!!', extraLabels: ['tithe', 'x'], tokens: 10.6, objectiveCategory: 'c'.repeat(40) })
   const res = shipFamiliarPr(o)
   assert.deepEqual([res.ok, res.kind, res.branch, res.prUrl], [true, 'tithe', 'familiar/tithe-task-run-012345', 'https://example.invalid/pr/9'])
-  const create = r.calls.at(-1)![1]
+  const create = must(r.calls.at(-1), 'r.calls.at(-1)')[1]
   assert.equal(create[create.indexOf('--title') + 1], `chore(familiar-tithe): ${'T'.repeat(72)}`)
-  assert.deepEqual(create.slice(create.indexOf('--body') + 2), ['--label', 'familiar', '--label', 'tithe', '--label', `cat:${'c'.repeat(24)}`, '--label', 'x', '--draft'])
+  assert.deepEqual(create.slice(create.indexOf('--body') + 2), ['--label', 'familiar', '--label', 'tithe', '--label', `cat:${'c'.repeat(24)}`, '--label', 'x',
+    '--draft'])
   const spent = JSON.parse(read(o.mainRepoDir, '.familiar/tithe-ledger.jsonl'))
   assert.deepEqual([spent.kind, spent.tokens, spent.selfPrOpened], ['tithe', 11, true])
 })
@@ -84,10 +86,11 @@ test('token spend defaults have a floor and ignore non-positive or non-finite re
 
 test('each shipping step failing stops with its exact error', () => {
   const same = tmp()
-  assert.deepEqual(shipFamiliarPr(opts({ worktreeDir: same, mainRepoDir: `${same}/.` })), failed('work', 'REFUSED: worktreeDir must be an isolated worktree, not mainRepoDir'))
+  assert.deepEqual(shipFamiliarPr(opts({ worktreeDir: same, mainRepoDir: `${same}/.` })),
+    failed('work', 'REFUSED: worktreeDir must be an isolated worktree, not mainRepoDir'))
   assert.deepEqual(shipFamiliarPr(opts({ kind: 'tithe', changedFiles: [] })), failed('tithe', 'REFUSED: changedFiles is empty'))
   const report = shipFamiliarPr(opts({ judgeSummary: 'now 10x faster', exec: runner().exec }))
-  assert.match(report.error!, /^REPORT_REFUSED: bullshit-detector \[unsourced-multiplier\] L\d+: 10x$/)
+  assert.match(must(report.error, 'report.error'), /^REPORT_REFUSED: bullshit-detector \[unsourced-multiplier\] L\d+: 10x$/)
   const ship = (key: string, hit: [number, string, string]) => shipFamiliarPr(opts({ exec: runner({ [key]: hit }).exec }))
   for (const [out, err, shown] of [['o', ' e ', 'e'], [' o ', ' ', 'o']] as const) {
     assert.deepEqual(ship('git checkout', [1, out, err]), failed('work', `git checkout failed: ${shown}`))
@@ -138,7 +141,7 @@ test('outcome sync reports a failed list, bad JSON and a non-list', () => {
   assert.deepEqual(sync(1, '', ' '), { ok: false, ...none, error: 'gh pr list failed' })
   const bad = sync(0, '{')
   assert.deepEqual({ ...bad, error: null }, { ok: false, ...none, error: null })
-  assert.match(bad.error!, /^invalid JSON: ./)
+  assert.match(must(bad.error, 'bad.error'), /^invalid JSON: ./)
   for (const out of ['', '{}']) assert.deepEqual(sync(0, out), { ok: true, ...none, error: null })
 })
 

@@ -10,10 +10,10 @@ import { renderFamiliarWorkflow } from '../src/familiar-workflow.ts'
 import { mkTmp } from './helpers.ts'
 
 function capture<T>(fn: () => T): { code: T; out: string; err: string } {
-  const o = process.stdout.write, e = process.stderr.write
+  const o = process.stdout.write.bind(process.stdout), e = process.stderr.write.bind(process.stderr)
   let out = '', err = ''
-  process.stdout.write = ((s: string) => { out += s; return true }) as typeof o
-  process.stderr.write = ((s: string) => { err += s; return true }) as typeof e
+  process.stdout.write = (s: string) => { out += s; return true }
+  process.stderr.write = (s: string) => { err += s; return true }
   const log = console.log, error = console.error
   console.log = (s: unknown) => { out += `${String(s)}\n` }
   console.error = (s: unknown) => { err += `${String(s)}\n` }
@@ -61,7 +61,8 @@ test('echo, trace, cantrips, record-spend and record-outcome print the row they 
   assert.equal(none.code, 1)
   assert.ok(none.err.startsWith('FAIL: evidence-only echo requires'))
 
-  const trace = (...extra: string[]) => JSON.parse(run('trace', root, '--run', 'r', '--step', 's', '--tool', 't', '--side-effect', 'none', '--exit', '0', ...extra).out)
+  const trace = (...extra: string[]) => JSON.parse(run('trace', root, '--run', 'r', '--step', 's', '--tool', 't', '--side-effect', 'none', '--exit', '0',
+    ...extra).out)
   assert.deepEqual([trace().durationMs, trace('--duration-ms', '7').durationMs], [0, 7])
   assert.deepEqual(run('cantrips', root), { code: 0, out: 'cantrips: none ready yet\n', err: '' })
   assert.deepEqual(run('cantrips', root, '--min-runs', '1'), { code: 0, out: 'cantrip-ready (1): s:t:none -> s:t:none\n', err: '' })
@@ -193,7 +194,8 @@ test('ship-pr reads the meta file, falls back to git and policy, and prints the 
   assert.equal(ship(worktree(), main3, meta({ changedFiles: [] }), 'three').code, 0)
   assert.ok(argv().includes('--base\ndev\n') && argv().includes('`just ok`'))
   const same = worktree()
-  assert.deepEqual(ship(same, same, meta({}), 'four'), { code: 1, out: 'ship-pr: FAILED (REFUSED: worktreeDir must be an isolated worktree, not mainRepoDir)\n', err: '' })
+  assert.deepEqual(ship(same, same, meta({}), 'four'),
+    { code: 1, out: 'ship-pr: FAILED (REFUSED: worktreeDir must be an isolated worktree, not mainRepoDir)\n', err: '' })
   const missing = join(tmp(), 'none.json')
   assert.deepEqual(ship(same, main, missing, 'five'), { code: 1, out: '', err: `REFUSED: meta file missing: ${missing}\n` })
   assert.deepEqual(JSON.parse(ship(same, main, missing, 'five', '--json').out), { ok: false, error: `meta file missing: ${missing}` })

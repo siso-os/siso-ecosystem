@@ -7,7 +7,6 @@ import { main as railMain } from '../bin/siso-rail-route.ts'
 import { main as traceMain } from '../bin/siso-trace-to-cantrip.ts'
 import {
   checkSpellRailCompatibility, classifyModelRail, DEFAULT_POLICY_PATH, filterSpellsForModel, isSpellRoutingManifest, loadModelRailPolicy,
-  type ModelRailRoutingPolicy,
 } from '../src/cantrips/model-rail-routing.ts'
 import { capture, untimed } from './forge-capture.ts'
 import { mkTmp } from './helpers.ts'
@@ -21,7 +20,7 @@ function write(body: unknown): string {
   writeFileSync(p, JSON.stringify(body))
   return p
 }
-const policy = loadModelRailPolicy(write(policyJson())) as ModelRailRoutingPolicy
+const policy = loadModelRailPolicy(write(policyJson()))
 const manifest = (tier: string, pref: string, id = 'demo') => ({ id, tier, mana: { preferredModelClass: pref } })
 
 test('the policy loader names exactly what is wrong', () => {
@@ -58,8 +57,8 @@ test('model names classify to their rail, unknown ones fail closed', () => {
   for (const [name, rail] of want) assert.equal(classifyModelRail(name, policy), rail, name)
   assert.equal(classifyModelRail('gemini-4-neon'), 'frontier')
   const bare = { ...policy, rails: { ...policy.rails, 'cheap-rail': { ...policy.rails['cheap-rail'], models: undefined },
-    frontier: { ...policy.rails.frontier, models: undefined } } } as unknown as ModelRailRoutingPolicy
-  assert.equal(classifyModelRail('tiny-one', bare), 'cheap-rail')
+    frontier: { ...policy.rails.frontier, models: undefined } } }
+  assert.equal(Reflect.apply(classifyModelRail, null, ['tiny-one', bare]), 'cheap-rail')
 })
 
 test('each refusal carries its own reason and the full result', () => {

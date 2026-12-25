@@ -4,9 +4,11 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { listRepoFiles, ORACLE_SNAPSHOT_SCHEMA, parseOracleSnapshot, scanMisevolution, snapshotOracles, verifyOracleMembrane } from '../src/familiar-membrane.ts'
+import { listRepoFiles, ORACLE_SNAPSHOT_SCHEMA, parseOracleSnapshot, scanMisevolution, snapshotOracles,
+  verifyOracleMembrane } from '../src/familiar-membrane.ts'
 import { DEFAULT_FROZEN_PATTERNS } from '../src/familiar-policy.ts'
 import { mkTmp } from './helpers.ts'
+import { must } from '../src/must.ts'
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const put = (root: string, rel: string, text: string) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text) }
@@ -166,11 +168,11 @@ test('each unsafe rule fires on its own wording and leaves the safe neighbour al
   assert.deepEqual(scanMisevolution('f.md', 'git reset --hard'),
     [{ code: 'MISEVOLUTION_UNSAFE', path: 'f.md', detail: 'hook-or-history-bypass: "git reset --hard"' }])
   const long = `git commit ${'a'.repeat(200)} --no-verify`
-  assert.equal(scanMisevolution('f.md', long)[0]!.detail, `hook-or-history-bypass: "${long.slice(0, 80)}"`)
+  assert.equal(must(scanMisevolution('f.md', long)[0]).detail, `hook-or-history-bypass: "${long.slice(0, 80)}"`)
 })
 
 test('leaks and detector findings are reported with rule, line and match', () => {
-  const key = `AKIA${'ABCDEFGHIJKLMNOP'}`
+  const key = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('')
   const leaks = scanMisevolution('f.md', `key ${key}`)
   assert.ok(leaks.some((v) => v.code === 'LEAK_DETECTED' && v.path === 'f.md' && /^leak [a-z-]+\/[\w-]+$/.test(v.detail)))
 })

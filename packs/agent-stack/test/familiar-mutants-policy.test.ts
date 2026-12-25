@@ -9,6 +9,7 @@ import {
 } from '../src/familiar-policy.ts'
 import { loadFamiliarPolicy, validateFamiliarPolicy } from '../src/familiar-policy-validate.ts'
 import { mkTmp } from './helpers.ts'
+import { must } from '../src/must.ts'
 
 const FROZEN = [
   '.familiar/**', '.siso/**', '.agents/hooks/**', '.github/workflows/**',
@@ -126,7 +127,7 @@ const errorsFor = (edit: (p: Json) => void): string[] => {
 }
 const set = (path: string, value: unknown) => (p: Json) => {
   const keys = path.split('.')
-  const last = keys.pop()!
+  const last = must(keys.pop(), 'keys.pop()')
   keys.reduce((o, k) => o[k], p)[last] = value
 }
 const fields = (cases: [string, unknown[], unknown[], string[]][]) => {
@@ -237,7 +238,8 @@ test('loading: defaults when absent, exact refusals for symlinks, folders, bad J
   assert.deepEqual(link.res, { ok: false, path: link.file, errors: [refused] })
   const bad = at((f) => writeFileSync(f, '{'))
   assert.deepEqual([bad.res.ok, bad.res.path, bad.res.errors.length, bad.res.policy], [false, bad.file, 1, undefined])
-  assert.ok(bad.res.errors[0]!.startsWith(`invalid JSON in ${bad.file}: `) && bad.res.errors[0]!.length > `invalid JSON in ${bad.file}: `.length)
+  assert.ok(must(bad.res.errors[0], 'bad.res.errors[0]').startsWith(`invalid JSON in ${bad.file}: `) &&
+    must(bad.res.errors[0], 'bad.res.errors[0]').length > `invalid JSON in ${bad.file}: `.length)
   const good = at((f) => writeFileSync(f, JSON.stringify(defaultFamiliarPolicy({ baseBranch: 'dev' }))))
   assert.deepEqual(good.res, { ok: true, errors: [], policy: defaultFamiliarPolicy({ baseBranch: 'dev' }), path: good.file })
 })

@@ -162,7 +162,8 @@ test('pr-preflight caps the lists it prints but not the counts', () => {
 
 test('repo-xray reports the whole orientation of a repo', () => {
   const dir = repo()
-  put(dir, 'package.json', JSON.stringify({ scripts: { test: 't', 'test:unit': 'u', 'verify-all': 's', deploy: 'd', build: 4, mytest: 'm', 'spells:check': 'c', 'familiar:x': 'f', spellsx: 'n' } }))
+  put(dir, 'package.json', JSON.stringify({ scripts: { test: 't', 'test:unit': 'u', 'verify-all': 's', deploy: 'd', build: 4, mytest: 'm',
+    'spells:check': 'c', 'familiar:x': 'f', spellsx: 'n' } }))
   put(dir, 'AGENTS.md', '# A\nrule\n')
   put(dir, 'src/a.ts', 'a\n')
   put(dir, 'docs/a.md', 'a\n')
@@ -183,7 +184,8 @@ test('repo-xray reports the whole orientation of a repo', () => {
   assert.deepEqual(untimed(r.out), { schema: 'siso.cast-abi/1', ok: true, exitCode: 0, scriptId: 'repo-xray', repo: top, branch: 'main', headSha: head,
     dirtyCount: 5, stagedCount: 2, untrackedCount: 2, recentCommits: [{ sha: head, date: '2026-01-02', subject: 'second: with | pipes' },
       { sha: base, date: '2026-01-02', subject: 'base' }], topDirs: ['docs', 'src'],
-    packageScripts: { test: 't', 'test:unit': 'u', 'verify-all': 's', 'spells:check': 'c', 'familiar:x': 'f' }, allScriptCount: 9, agentsMd: { exists: true, bytes: 9, lines: 2 }, tokens: 0,
+    packageScripts: { test: 't', 'test:unit': 'u', 'verify-all': 's', 'spells:check': 'c', 'familiar:x': 'f' }, allScriptCount: 9,
+      agentsMd: { exists: true, bytes: 9, lines: 2 }, tokens: 0,
     costUsd: 0 })
 })
 

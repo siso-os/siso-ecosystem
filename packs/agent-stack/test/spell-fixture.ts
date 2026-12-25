@@ -11,7 +11,11 @@ export const spellMd = (id: string, extra = ''): string => ['---', `name: ${id}`
   `reviewBy: "${REVIEW_BY}"`, 'disable-model-invocation: false', '---', '', `# ${id}`, '', 'Checks one file.', '', '```sh', 'node --check a.mjs', '```', extra]
   .join('\n')
 
-export function manifestFor(id: string, md: string): Record<string, any> {
+type Fields = Record<string, unknown>
+/** The parts of a manifest a test reaches into; everything else stays unknown. */
+export type Manifest = Fields & { ablation: Fields; evolution: Fields; lineage: Fields; spellSha256: string }
+
+export function manifestFor(id: string, md: string): Manifest {
   return {
     schema: 'siso.spell/1', id, title: 'Demo spell', school: 'cantrip', tier: 'T0-cantrip', version: '1.0.0', reviewBy: REVIEW_BY,
     invocation: { auto: false, disableModelInvocation: false, triggers: ['demo run'], maxActivePeers: 7 },
@@ -23,6 +27,20 @@ export function manifestFor(id: string, md: string): Record<string, any> {
     evolution: { aftercastSubSpell: null, autoEvolve: false, maxLinesHardCap: 65, promotionPolicy: 'ablation-gated', recursionDepthLimit: 0 },
     spellSha256: sha256(md),
   }
+}
+
+const isFields = (v: unknown): v is Fields => typeof v === 'object' && v !== null
+
+/** An edit that sets, or with undefined removes, the field at a dotted path. */
+export const set = (path: string, value: unknown) => (m: Fields): void => {
+  const keys = path.split('.'), last = keys.pop() as string
+  const at = keys.reduce<Fields>((o, k) => {
+    const next = o[k]
+    if (!isFields(next)) throw new Error(`no object at ${k}`)
+    return next
+  }, m)
+  if (value === undefined) delete at[last]
+  else at[last] = value
 }
 
 export function addSpell(root: string, id: string, md = spellMd(id), manifest: unknown = manifestFor(id, md)): string {

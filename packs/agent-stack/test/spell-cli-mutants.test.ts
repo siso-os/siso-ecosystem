@@ -45,7 +45,7 @@ test('siso-spell: list, grimoires, inspect, seal', () => {
   const row = (id: string) => `${id.padEnd(24)} ${'cantrip'.padEnd(14)} ${'T0-cantrip'.padEnd(10)} v1.0.0  16 lines`
   assert.equal(list.out, `${row('alpha')}\n${row('beta')}\n`)
   addSpell(root, 'gamma', spellMd('gamma'), '{}')
-  const gamma = JSON.parse(run('inspect', 'gamma', '--source', root, '--today', TODAY).out)._verify.findings.length
+  const gamma = JSON.parse(run('inspect', 'gamma', '--source', root, '--today', TODAY).out)['_verify'].findings.length
   assert.equal(lines(run('list', '--source', root, '--today', TODAY).out)[2],
     `${'gamma'.padEnd(24)} ${'?'.padEnd(14)} ${'?'.padEnd(10)} v?  16 lines  ${gamma} finding(s)`)
   rmSync(join(root, 'spells', 'gamma'), { recursive: true })
@@ -54,7 +54,7 @@ test('siso-spell: list, grimoires, inspect, seal', () => {
   const ok = run('inspect', 'alpha', '--source', root, '--today', TODAY)
   assert.equal(ok.code, 0)
   const shown = JSON.parse(ok.out)
-  assert.deepEqual(shown._verify, { lines: 16, findings: [] })
+  assert.deepEqual(shown['_verify'], { lines: 16, findings: [] })
   assert.equal(shown.id, 'alpha')
   assert.equal(ok.out, `${JSON.stringify(shown, null, 2)}\n`)
   assert.equal(run('inspect', 'alpha', '--source', root, '--today', '2020-01-01').code, 1)
@@ -144,7 +144,8 @@ test('siso-spell compile: argument errors and the printed actions', () => {
   assert.deepEqual(lines(check.err), [`FAIL compile [drift] ${link}: missing`, `FAIL compile [drift] ${lockRel}: missing`])
   assert.equal(lines(run(...base).out).at(-1), 'compile: done')
   assert.deepEqual(run(...base, '--check'), { code: 0, err: '', out: `keep     ${link}\nkeep     ${lockRel}\ncompile: no drift\n` })
-  assert.deepEqual(lines(run('compile', target, '--source', source, '--today', TODAY, '--legacy-lock').out).at(-2), 'lock     .siso/grimoire.lock.json (missing)')
+  assert.deepEqual(lines(run('compile', target, '--source', source, '--today', TODAY, '--legacy-lock').out).at(-2),
+    'lock     .siso/grimoire.lock.json (missing)')
   assert.equal(existsSync(join(target, '.agents/skills/alpha/SKILL.md')), true)
 })
 
@@ -157,8 +158,10 @@ test('siso-spell observe, echo, steward-check and coalesce', () => {
   assert.equal(JSON.parse(run('observe', ...base, '--kind', 'reagent', '--exit-code', '3').out).exitCode, 3)
   assert.equal(JSON.parse(run('observe', ...base, '--kind', 'reagent', '--correction-sha256', A64).out).correctionSha256, A64)
   assert.equal(JSON.parse(run('observe', ...base, '--kind', 'reagent', '--metric-delta', '2').out).metricDelta, 2)
-  assert.deepEqual(run('observe', ...base, '--kind', 'x'), { code: 1, out: '', err: 'FAIL kind must be one of scar | shortcut | reagent | compression | cross-realm\n' })
-  assert.deepEqual(run('echo', ...base, '--kind', 'x'), { code: 2, out: '', err: '--kind must be one of scar | shortcut | reagent | compression | cross-realm\n' })
+  assert.deepEqual(run('observe', ...base, '--kind', 'x'),
+    { code: 1, out: '', err: 'FAIL kind must be one of scar | shortcut | reagent | compression | cross-realm\n' })
+  assert.deepEqual(run('echo', ...base, '--kind', 'x'),
+    { code: 2, out: '', err: '--kind must be one of scar | shortcut | reagent | compression | cross-realm\n' })
   assert.deepEqual(run('echo', ...base, '--kind', 'scar'), { code: 1, out: '', err: 'FAIL echo needs a scalar proof: --trace-sha <64 hex>, --exit-code 1..255, '
     + '--correction-sha256 <64 hex> or non-zero --metric-delta; prose alone is dropped by the steward\n' })
   for (const [flag, value, key] of [['--trace-sha', A64, 'trace_sha'], ['--exit-code', '4', 'exitCode'], ['--correction-sha256', A64, 'correctionSha256'],

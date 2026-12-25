@@ -7,7 +7,8 @@ import { dirname, join } from 'node:path'
 const made: string[] = []
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }) })
 export const mkDir = () => { const d = mkdtempSync(join(tmpdir(), 'siso-fm-c-')); made.push(d); return d }
-export const put = (file: string, text = '', mode = 0o644) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); chmodSync(file, mode) }
+export const put = (file: string, text = '', mode = 0o644) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); chmodSync(
+  file, mode) }
 export const exe = (file: string) => put(file, '#!/bin/sh\nexit 0\n', 0o755)
 export const dir = (path: string) => mkdirSync(path, { recursive: true })
 export const json = (file: string, value: unknown) => put(file, JSON.stringify(value))
@@ -30,7 +31,8 @@ export function fullHome() {
   const os = join(projects, 'siso-os')
   exe(join(os, 'bin/ci-run'))
   put(join(os, 'bin/siso-warm-ci-ctl'))
-  const capabilities: Record<string, unknown> = { zed: { owner: ' z-owner ' }, 'no-owner': {}, blank: { owner: '  ' }, num: { owner: 3 }, none: null, text: 'x' }
+  const capabilities: Record<string, unknown> = { zed: { owner: ' z-owner ' }, 'no-owner': {}, blank: { owner: '  ' }, num: { owner: 3 }, none: null,
+    text: 'x' }
   for (let i = 10; i < 25; i++) capabilities[`cap-${i}`] = { owner: `own-${i}` }
   json(join(os, 'capabilities.json'), { capabilities })
 

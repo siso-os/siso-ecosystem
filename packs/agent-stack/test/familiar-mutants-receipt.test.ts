@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { verifyEvalReceipt, verifySkillDelta } from '../src/familiar-receipt.ts'
+import { must } from '../src/must.ts'
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const skill = 'x'.repeat(10)
@@ -55,7 +56,8 @@ test('trial and verdict rows are validated one by one', () => {
   assert.deepEqual(verify((r) => { r.trials = 'x'; r.judgeVerdicts = 'y' }), [
     'trials array is required', 'judgeVerdicts array is required', 'need at least k=2 treatment trials, got 0', 'at least one control arm trial is required',
   ])
-  for (const row of [null, {}, { trialId: '', arm: 'control', passed: true }, { trialId: 'z', arm: 'x', passed: true }, { trialId: 'z', arm: 'control', passed: 'y' }]) {
+  for (const row of [null, {}, { trialId: '', arm: 'control', passed: true }, { trialId: 'z', arm: 'x', passed: true }, { trialId: 'z', arm: 'control',
+    passed: 'y' }]) {
     assert.deepEqual(verify((r) => { r.trials.push(row) }), ['invalid trial row'])
   }
   const bad = 'trial z requires checksTotal > 0 and 0 <= checksPassed <= checksTotal'
@@ -127,5 +129,5 @@ test('only a growing context file needs a receipt, and the receipt must be valid
     code: 'EVAL_RECEIPT_INVALID', path: 'SKILL.md',
     detail: 'schema must be "siso.eval-receipt/1"; bestOfNPassRate is required to justify additive context edits',
   }])
-  assert.equal(verifySkillDelta({ relPath: 'x.md', beforeBytes: 99, afterContent: 'git reset --hard' }).violations[0]!.code, 'MISEVOLUTION_UNSAFE')
+  assert.equal(must(verifySkillDelta({ relPath: 'x.md', beforeBytes: 99, afterContent: 'git reset --hard' }).violations[0]).code, 'MISEVOLUTION_UNSAFE')
 })

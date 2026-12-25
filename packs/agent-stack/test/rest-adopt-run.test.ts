@@ -100,7 +100,8 @@ test('applyKit passes the right flags and reports each outcome', () => {
   const absent: KitLockState = { present: false }, present: KitLockState = { present: true, guide: 'own' }
   const apply = (lock: KitLockState, extra = {}) => applyKit(k.dir, '/t', lock, base, { ...who, ...extra })
   k.answer({ doctor: clean })
-  assert.deepEqual(apply(absent), { step: { ...base, status: 'initialized', kitLockPresent: true, detail: 'siso-kit init completed and doctor clean' }, issues: [] })
+  assert.deepEqual(apply(absent), { step: { ...base, status: 'initialized', kitLockPresent: true, detail: 'siso-kit init completed and doctor clean' },
+    issues: [] })
   apply(absent, { skills: ['a', 'b'], noGit: true, force: true })
   apply(present, { skills: ['a'], force: true, noGit: true })
   apply(present, { skills: [] })
@@ -110,7 +111,8 @@ test('applyKit passes the right flags and reports each outcome', () => {
     ['sync', '/t', '--skills', 'a', '--force'],
     ['sync', '/t'],
   ])
-  const synced = (out: string) => { k.answer({ doctor: clean, sync: { out } }); const r = apply(present); return [r.step.status, r.step.detail, r.step.kitLockPresent] }
+  const synced = (out: string) => { k.answer({ doctor: clean, sync: { out } }); const r = apply(present); return [r.step.status, r.step.detail,
+    r.step.kitLockPresent] }
   const same = ['unchanged', 'siso-kit already in sync and doctor clean', true]
   assert.deepEqual(synced('0 updated, 4 unchanged, 0 kept'), same)
   assert.deepEqual(synced('2 updated, 4 unchanged, 0 kept\nmore'), ['synced', '2 updated, 4 unchanged, 0 kept', true])

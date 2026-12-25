@@ -5,9 +5,9 @@ import { join } from 'node:path'
 
 export function capture<T>(fn: () => T): { value: T; out: string; err: string } {
   let out = '', err = ''
-  const stdout = process.stdout.write, stderr = process.stderr.write
-  process.stdout.write = ((chunk: string | Uint8Array) => { out += String(chunk); return true }) as typeof process.stdout.write
-  process.stderr.write = ((chunk: string | Uint8Array) => { err += String(chunk); return true }) as typeof process.stderr.write
+  const stdout = process.stdout.write.bind(process.stdout), stderr = process.stderr.write.bind(process.stderr)
+  process.stdout.write = (chunk: string | Uint8Array) => { out += String(chunk); return true }
+  process.stderr.write = (chunk: string | Uint8Array) => { err += String(chunk); return true }
   try { return { value: fn(), get out() { return out }, get err() { return err } } } finally {
     process.stdout.write = stdout
     process.stderr.write = stderr
@@ -24,7 +24,8 @@ export function tmp(prefix = 'rest-'): string {
 
 /** Report objects carry a measured duration; drop it so the rest compares exactly. */
 export function timeless<T extends object>(value: T): Omit<T, 'wallMs'> {
-  const { wallMs, ...rest } = value as T & { wallMs?: unknown }
+  const timed: T & { wallMs?: unknown } = value
+  const { wallMs, ...rest } = timed
   if (typeof wallMs !== 'number' || wallMs < 0) throw new Error(`wallMs missing: ${String(wallMs)}`)
-  return rest as Omit<T, 'wallMs'>
+  return rest
 }
