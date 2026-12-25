@@ -1,0 +1,136 @@
+{
+  "schema": "siso.prompt-missions/1",
+  "version": "1.0.0",
+  "pack": "theo-fleet-perf",
+  "missions": [
+    {
+      "id": "theo-history-retention",
+      "title": "Preserve 6+ Months Agent History Across Machines",
+      "domain": "ops",
+      "domains": [
+        "ops",
+        "infra"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193754206015597",
+      "effort": "low",
+      "prLabel": "HISTORY-RETENTION",
+      "summary": "Audit every coding agent config on every machine (Claude Code, Codex, Antigravity) so history stays intact for 6+ months.",
+      "bricks": [
+        "obj-history-retention",
+        "ev-agent-history",
+        "con-auto-merge-safe-wins"
+      ],
+      "playbook": [
+        "Check `~/.claude/settings.json` (`cleanupPeriodDays >= 180`), Codex session retention, and Antigravity transcript retention on each active machine.",
+        "Back up each config before editing and report a machine-by-machine before/after table."
+      ]
+    },
+    {
+      "id": "theo-compute-wins",
+      "title": "Audit History for CPU, RAM & Compute Wins",
+      "domain": "infra",
+      "domains": [
+        "infra",
+        "perf",
+        "ops"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193755938222190",
+      "effort": "medium",
+      "prLabel": "COMPUTE WINS",
+      "summary": "Mine agent history for CPU/RAM/compute bottlenecks and open ranked COMPUTE WINS PRs so more agents run in parallel.",
+      "bricks": [
+        "obj-compute-wins",
+        "ev-agent-history",
+        "top-bounded-fanout",
+        "gate-no-number-no-theory",
+        "con-ranked-labeled-prs"
+      ],
+      "playbook": [
+        "Run this mission first when fleet parallelism is constrained by host RAM, CPU contention, or runaway builds.",
+        "Label every opened PR `COMPUTE WINS` at the top of the description and sort high-win, low-risk first."
+      ]
+    },
+    {
+      "id": "theo-tool-call-wins",
+      "title": "Speed Up Slow Agent Tool Calls",
+      "domain": "perf",
+      "domains": [
+        "perf",
+        "infra",
+        "dx"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193757372686745",
+      "effort": "medium",
+      "prLabel": "TOOL CALL WINS",
+      "summary": "Audit fleet history for slow tool calls, quantify waiting time, and open ranked TOOL CALL WINS PRs.",
+      "bricks": [
+        "obj-tool-call-wins",
+        "ev-agent-history",
+        "top-bounded-fanout",
+        "gate-no-number-no-theory",
+        "con-ranked-labeled-prs"
+      ],
+      "playbook": [
+        "Sum cumulative wait time per command family (builds, test suites, git scans, SSH probes, MCP calls) to find the top latency sinks.",
+        "Label every opened PR `TOOL CALL WINS` at the top of the description with measured before/after wall times."
+      ]
+    },
+    {
+      "id": "theo-10wh-runtime-perf",
+      "title": "10WH: Hidden Runtime Performance Win Hunt",
+      "domain": "perf",
+      "domains": [
+        "perf",
+        "architecture"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193758953976207",
+      "effort": "medium",
+      "prLabel": "10WH (10x Win Hunt)",
+      "summary": "Run a persistent subagent hunt for hidden order-of-magnitude runtime wins across startup, rendering, network, DB, memory, and background work.",
+      "bricks": [
+        "obj-runtime-10wh",
+        "ev-runtime-and-bills",
+        "top-worktree-per-win",
+        "top-gaslight-supervisor",
+        "gate-no-number-no-theory",
+        "con-ranked-labeled-prs"
+      ],
+      "playbook": [
+        "Launch a dedicated hunter thread told that a peer spotted a hidden order-of-magnitude runtime win; enforce `no number, no theory`.",
+        "Test hostile conditions (huge accounts, slow networks, constrained devices, dropped connections) and push medium/high-risk PRs down to low risk on every check-in.",
+        "Label every PR `10WH (10x Win Hunt)` at the top of the description and keep a live Win x Risk rank."
+      ]
+    },
+    {
+      "id": "theo-history-to-evals",
+      "title": "Turn Fleet Failure History into Live Evals",
+      "domain": "evals",
+      "domains": [
+        "evals",
+        "dx",
+        "infra"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193760891724100",
+      "effort": "medium",
+      "prLabel": "EVAL-RATCHET",
+      "summary": "Strip recurring failures from fleet history into an isolated eval harness, confirm they fail as observed, and iterate prompts/skills/tools to raise scores.",
+      "bricks": [
+        "obj-history-to-evals",
+        "ev-agent-history",
+        "top-bounded-fanout",
+        "gate-planted-bug-and-repro",
+        "gate-zero-slop-and-ablation",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Recreate exact failing environments including skills, tools, system prompt, and project instructions in an easily editable test harness.",
+        "Confirm baseline failure reproduction before iterating; parallelize runs across subsidized subscription headroom and report baseline vs improved pass rates."
+      ]
+    }
+  ]
+}

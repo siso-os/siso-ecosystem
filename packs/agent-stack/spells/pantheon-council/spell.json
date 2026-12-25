@@ -1,0 +1,80 @@
+{
+  "schema": "siso.spell/1",
+  "id": "pantheon-council",
+  "title": "Pantheon Realm Map and Cross-Vendor Council",
+  "school": "divination",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "pantheon council",
+      "cross-vendor review",
+      "adversarial challenge",
+      "realm blind spots",
+      "2-of-3 majority"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 12000,
+    "promptMaxTokens": 650,
+    "targetCastMs": 15000,
+    "preferredModelClass": "cross-family"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "python3"
+    ],
+    "paths": [
+      "~/Projects/siso-people-graph-data/spellbooks/query_spellbook.py",
+      "~/Projects/siso-world-graph/bin/wg.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "single-vendor-verdict",
+      "finding-without-file-line",
+      "unpinned-citation"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/pantheon-council/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 85,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "charlie-munger",
+      "david-deutsch",
+      "judea-pearl"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "a151c4be5dd2c98865241dd6434a71797dc25d524c0baef84f9c1eb39201bf43"
+}

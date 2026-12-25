@@ -1,0 +1,141 @@
+{
+  "schema": "siso.prompt-missions/1",
+  "version": "1.0.0",
+  "pack": "theo-code-ci",
+  "missions": [
+    {
+      "id": "theo-slop-audit",
+      "title": "Deep SLOP AUDIT With Adversarial Defender",
+      "domain": "code-quality",
+      "domains": [
+        "code-quality",
+        "architecture"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193762397438207",
+      "effort": "medium",
+      "prLabel": "SLOP-AUDIT",
+      "summary": "Read every source and test file against a real LLM-slop catalog, challenge every hit with a defender agent, and deliver a deduplicated report before editing.",
+      "bricks": [
+        "obj-slop-audit",
+        "ev-full-tree-no-sampling",
+        "top-bounded-fanout",
+        "top-hunter-defender",
+        "gate-adversarial-falsifier",
+        "con-report-only-audit"
+      ],
+      "playbook": [
+        "Pass 1 reads every source and test file in full against a grounded slop catalog (no sampling).",
+        "Pass 2 tasks a defender agent with proving each flagged symbol is still needed via configs, entrypoints, build scripts, dynamic imports, or forks.",
+        "Deduplicate line counts so every removable line is counted once, and list any genuine bugs found separately."
+      ]
+    },
+    {
+      "id": "theo-cost-and-app-perf",
+      "title": "Save Money & Cut App Wait Time",
+      "domain": "cost",
+      "domains": [
+        "cost",
+        "perf",
+        "infra"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193763924226372",
+      "effort": "medium",
+      "prLabel": "COST-PERF-WIN",
+      "summary": "Find expensive DB trips, missing caches, bloated payloads, and idle jobs; falsify each idea before building one small PR per surviving win.",
+      "bricks": [
+        "obj-cost-and-app-perf",
+        "ev-runtime-and-bills",
+        "top-worktree-per-win",
+        "top-fresh-subagent-loop",
+        "gate-adversarial-falsifier",
+        "gate-no-number-no-theory",
+        "con-auto-merge-safe-wins"
+      ],
+      "playbook": [
+        "Have a separate agent attempt to disprove every cost/perf proposal before any code is written.",
+        "Ship easy zero-downside wins directly; hold anything touching billing, auth, schema migrations, or data deletion.",
+        "When ideas dry up, ask a fresh subagent how else to trim database trips and stop after two empty rounds."
+      ]
+    },
+    {
+      "id": "theo-pr-issue-cleanup",
+      "title": "Triage & Close Stale PRs and Issues",
+      "domain": "hygiene",
+      "domains": [
+        "hygiene",
+        "ops"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193765660610755",
+      "effort": "low",
+      "prLabel": "BACKLOG-TRIAGE",
+      "summary": "Review every open PR and issue with a bounded worker swarm, protect 7-day maintainer activity, and preview uncertain cases before closing.",
+      "bricks": [
+        "obj-pr-issue-hygiene",
+        "ev-full-tree-no-sampling",
+        "top-bounded-fanout",
+        "gate-7d-touch-and-recheck",
+        "con-report-only-audit"
+      ],
+      "playbook": [
+        "Cap concurrency to protect host RAM/CPU and batch GitHub API reads efficiently to preserve rate limits.",
+        "Finish with a short list of the highest-leverage open items that deserve maintainer attention first."
+      ]
+    },
+    {
+      "id": "theo-kill-useless-tests",
+      "title": "Purge Slow, Flaky & Useless Unit Tests",
+      "domain": "testing",
+      "domains": [
+        "testing",
+        "ci",
+        "code-quality"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193767246094538",
+      "effort": "medium",
+      "prLabel": "TEST-PURGE",
+      "summary": "Baseline suite wall time + 10-run flake rate, protect tests that caught real 30-day regressions, and swarm-classify the rest as keep, trim, or delete.",
+      "bricks": [
+        "obj-test-purge",
+        "ev-baseline-and-flakes",
+        "top-bounded-fanout",
+        "gate-no-number-no-theory",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Flag tests that actually caught PR CI failures or local agent bugs in the last 30 days as `good tests` before trimming.",
+        "If CI wall time does not measurably drop after pruning, identify the remaining serial bottleneck and fix it in the same PR."
+      ]
+    },
+    {
+      "id": "theo-ci-speed-wins",
+      "title": "CI Win: Make CI 2x-4x Faster & Cheaper",
+      "domain": "ci",
+      "domains": [
+        "ci",
+        "infra",
+        "cost"
+      ],
+      "source": "theo-2026-12-24",
+      "sourceUrl": "https://x.com/theo/status/2136193768747589704",
+      "effort": "medium",
+      "prLabel": "CI Win",
+      "summary": "Parallelize CI stages, cut wasted build work, evaluate faster runners, and rank PRs by immediate speedup, 30-day savings, and risk.",
+      "bricks": [
+        "obj-ci-speed-wins",
+        "ev-baseline-and-flakes",
+        "top-worktree-per-win",
+        "gate-no-number-no-theory",
+        "con-30d-savings-scorecard",
+        "con-ranked-labeled-prs"
+      ],
+      "playbook": [
+        "Label every PR `CI Win` at the top with immediate speedup, projected 30-day hours and cost savings, and merge risk.",
+        "Benchmark runner alternatives or owned-hardware boxes where stock CI queues dominate wall time."
+      ]
+    }
+  ]
+}

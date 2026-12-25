@@ -1,0 +1,80 @@
+{
+  "schema": "siso.spell/1",
+  "id": "siso-poteto-mode",
+  "title": "Single-Defect Root-Cause Transmutation",
+  "school": "transmutation",
+  "tier": "T2-high",
+  "version": "2.0.1",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "single bug",
+      "regression",
+      "flaky test",
+      "red CI check",
+      "poteto mode"
+    ],
+    "maxActivePeers": 5
+  },
+  "mana": {
+    "maxTokens": 35000,
+    "targetCastMs": 120000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "git"
+    ],
+    "paths": [
+      "~/Projects/siso-ecosystem/packages/truth/bin/siso-truth-score.ts",
+      "~/Projects/siso-ecosystem/packages/truth/bin/siso-ach-mutate.ts",
+      "~/Projects/siso-ecosystem/INVARIANTS.json",
+      "~/Projects/siso-ecosystem/mutants.json"
+    ],
+    "schemas": [
+      "siso.truth-tier/1"
+    ],
+    "forbids": [
+      "fake-tier-only-proof",
+      "drive-by-refactor",
+      "test-skip"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/siso-poteto-mode/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "pg16"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan"
+    ],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-023",
+    "GQ-B07-001",
+    "GQ-B06-001"
+  ],
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "e40e9689c620394ecae67b27e76f8b474c27e8aebd5b328b10edb6bb3d7fd2af"
+}

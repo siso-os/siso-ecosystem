@@ -1,0 +1,63 @@
+{
+  "schema": "siso.spell/1",
+  "id": "poteto-engineering",
+  "title": "Place a Correction in the Cheapest Enforcing Layer",
+  "school": "abjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "rule belongs in types or tests",
+      "replace repeated instructions with a check",
+      "which layer enforces this",
+      "guard design"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 15000,
+    "targetCastMs": 90000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "git"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node --test",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "2ff356bc7579fc5463f7c71118f556c3e6c0db449ca76a3104b187afdcf38a3b"
+}

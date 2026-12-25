@@ -1,0 +1,13 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "live-core",
+  "title": "Live core: six spells with no name collision against legacy home skills",
+  "spells": [
+    "superintelligence",
+    "spell-evolve",
+    "familiar",
+    "bullshit-detector",
+    "siso-poteto-mode",
+    "oracle-membrane"
+  ]
+}

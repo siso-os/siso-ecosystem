@@ -1,0 +1,104 @@
+{
+  "slug": "v3-stack",
+  "eyebrow": "Acme v3 · agent stack and edge logs",
+  "title": "Smaller boot, quieter edge, nothing leaves unscanned",
+  "dek": "What the SISO agent stack and the v3 Cloudflare log plan change for the people running Acme at night, and for the agents doing the work. Every number below has a baseline and a source.",
+  "date": "2026-12-10",
+  "kpis": [
+    { "label": "Worker configs audited", "value": 10, "note": "9 Workers and 1 Pages project" },
+    { "label": "Workers with logs on", "value": 4, "note": "deadman, uptime, ci-hub, watch" },
+    { "label": "Free log cap", "value": "0.5", "unit": "GB/day", "note": "from a scout, not re-verified" },
+    { "label": "Target per Worker", "value": 100, "unit": "MB/day", "note": "20% of the cap" }
+  ],
+  "cards": [
+    {
+      "badge": "Agent stack",
+      "title": "Thirty skills become fourteen",
+      "stat": { "label": "Skills an agent can load", "unit": "skills", "before": 30, "after": 14, "better": "lower", "note": "Proposed net after merges, not yet shipped" },
+      "partner": "Agents working on the board and onboarding follow one short set of rules, so the same question gets the same answer instead of a fresh explanation each night.",
+      "agents": "Situational skills cost nothing until named. The 5 Dec study found the skill menu alone ate 22.4% of start tokens; a smaller menu gives that budget back to the task.",
+      "source": "siso-stack-skills-harvest.md, section 1 (Mac Mini, 10 Dec 2026)"
+    },
+    {
+      "badge": "Boot file",
+      "title": "Every agent boots from under 2 KB",
+      "stat": { "label": "Boot guide size", "unit": "bytes", "before": 7403, "after": 1962, "better": "lower", "note": "Before is Acme AGENTS.md at d9d9e929d5; after is AGENTS.stack.md, held under 2048 B by a test" },
+      "partner": "A shorter rulebook is one a new agent actually finishes reading before it touches Acme, so fewer rules get skipped on a busy night.",
+      "agents": "The boot file is a test, not a promise: node --test fails the day it passes 2048 bytes, so it can only shrink.",
+      "source": "wc -c on both files, 10 Dec 2026; test/boot-budget.test.ts"
+    },
+    {
+      "badge": "Design bar",
+      "title": "The anti-slop rules fit on one screen",
+      "stat": { "label": "Design guidance an agent must read", "unit": "lines", "before": 364, "after": 47, "better": "lower" },
+      "partner": "Previews built for you stop looking like every other AI page: no neon gradients, no side-stripe cards, every chart with its baseline.",
+      "agents": "Fifteen of its rule lines are machine-checked by the test suite, so an agent learns them from a red test rather than from rereading prose.",
+      "source": "impeccable SKILL.md (backup copy) and showcase/design-bar.md"
+    },
+    {
+      "badge": "Edge logs",
+      "title": "acme-watch stops logging every quiet minute",
+      "stat": { "label": "acme-watch success log lines", "unit": "lines/day", "before": 1440, "after": 24, "better": "lower", "note": "Planned: one line per change or per hour; an estimate from code, not a Cloudflare reading" },
+      "partner": "When something does go wrong, the one line that matters is not buried under 1,440 lines saying all is well.",
+      "agents": "Agents reading Workers Logs during an incident get the change lines, not a minute-by-minute heartbeat to filter.",
+      "source": "acme-v3-dev-crucible-and-cf-audit.md, sections A2 and A3 (9 Dec 2026)"
+    },
+    {
+      "badge": "Edge logs",
+      "title": "acme-uptime heartbeats sampled at one in ten",
+      "stat": { "label": "acme-uptime estimated log volume", "unit": "MB/day", "before": 100, "after": 10, "better": "lower", "note": "Estimate at 1 beat a minute from 50 jobs; errors still logged in full" },
+      "partner": "The uptime page you check keeps working on the free plan, with room to add more machines before anyone pays for logs.",
+      "agents": "Errors bypass sampling through one wide event per failure, so agents still see every failure while noise drops by 90%.",
+      "source": "acme-v3-dev-crucible-and-cf-audit.md, sections A2 and A3 (9 Dec 2026)"
+    },
+    {
+      "badge": "Privacy",
+      "title": "Every preview is scanned before it exists",
+      "stat": { "label": "Leak checks run before a deck is written", "unit": "checks", "before": 0, "after": 15, "better": "higher", "note": "14 patterns (keys, tokens, emails, phones, credential paths) plus creator-name hashes" },
+      "partner": "A preview link sent to you cannot carry a creator's name, an email or a key: the renderer refuses and writes nothing.",
+      "agents": "Creator names are matched by salted hash, the same scheme as Acme's real-creators check, so the list itself names nobody.",
+      "source": "src/leak.ts and test/render-deck.test.ts"
+    }
+  ],
+  "ranked": {
+    "title": "Estimated Workers log volume, upper bound",
+    "unit": "MB/day",
+    "items": [
+      { "label": "acme-ci-hub", "value": 150 },
+      { "label": "acme-uptime", "value": 100 },
+      { "label": "acme-deadman", "value": 10 },
+      { "label": "acme-watch", "value": 4 }
+    ],
+    "note": "Estimates from code paths and request counts, not Cloudflare readings.",
+    "source": "acme-v3-dev-crucible-and-cf-audit.md, section A2 (9 Dec 2026)"
+  },
+  "trend": {
+    "title": "Commits landed on trunk per day",
+    "unit": "commits/day",
+    "points": [
+      { "label": "26 Nov", "value": 30 },
+      { "label": "27 Nov", "value": 12 },
+      { "label": "28 Nov", "value": 8 },
+      { "label": "29 Nov", "value": 0 },
+      { "label": "30 Nov", "value": 36 },
+      { "label": "1 Dec", "value": 37 },
+      { "label": "2 Dec", "value": 45 },
+      { "label": "3 Dec", "value": 61 },
+      { "label": "4 Dec", "value": 113 },
+      { "label": "5 Dec", "value": 19 },
+      { "label": "6 Dec", "value": 11 },
+      { "label": "7 Dec", "value": 8 },
+      { "label": "8 Dec", "value": 101 },
+      { "label": "9 Dec", "value": 31 }
+    ],
+    "note": "First-parent commits on acme/v2, so each merged PR counts once.",
+    "source": "git log --first-parent acme/v2 at d9d9e929d5, read on the Mac Mini 10 Dec 2026"
+  },
+  "phone": { "caption": "Point 4 as it reads on a phone.", "card": 4 },
+  "unchecked": [
+    "Log volumes are estimates from code; no Cloudflare dashboard reading was taken.",
+    "The 0.5 GB/day free cap came from a scout and was not re-verified.",
+    "Fourteen skills is the proposed net after merges; the merges have not shipped.",
+    "Not yet published with show-page; checked by tests, not by eye at 390 and 1280 px."
+  ]
+}

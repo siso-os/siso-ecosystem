@@ -1,0 +1,120 @@
+{
+  "schema": "siso.prompt-missions/1",
+  "version": "2.0.0",
+  "pack": "people-graph-v2",
+  "missions": [
+    {
+      "id": "theo-frontend-perf-vitals",
+      "title": "Frontend Perf & Web Vitals Hunt",
+      "domain": "frontend",
+      "domains": [
+        "frontend",
+        "perf",
+        "ui",
+        "deps"
+      ],
+      "source": "theo-browne",
+      "sourceUrl": "https://www.youtube.com/watch?v=wOHqwYtZ_90",
+      "effort": "medium",
+      "prLabel": "VITALS",
+      "summary": "Start in the network tab, fix the biggest share of request and download time, and lock each win with a CI perf budget.",
+      "bricks": [
+        "obj-web-vitals-network-first",
+        "ev-field-and-lab-vitals",
+        "top-worktree-per-win",
+        "gate-no-number-no-theory",
+        "gate-perf-budget-ci",
+        "con-ranked-labeled-prs"
+      ],
+      "playbook": [
+        "Measure what users download, not install size.",
+        "Let the component that needs data fetch it on the server instead of stacking client fetches into a waterfall.",
+        "Split bundles per route but group widely shared packages."
+      ]
+    },
+    {
+      "id": "theo-api-resilience-audit",
+      "title": "API & Fetch-Layer Resilience Audit",
+      "domain": "infra",
+      "domains": [
+        "infra",
+        "architecture",
+        "perf",
+        "ops"
+      ],
+      "source": "theo-browne",
+      "sourceUrl": "https://www.youtube.com/watch?v=hgglCqAXHuE",
+      "effort": "medium",
+      "prLabel": "RESILIENCE",
+      "summary": "Find outbound calls that can hang, retry-storm or double-write, prove each with an injected fault, and fix with timeouts, idempotency and backoff.",
+      "bricks": [
+        "obj-api-resilience",
+        "ev-runtime-and-bills",
+        "top-bounded-fanout",
+        "gate-adversarial-falsifier",
+        "con-severity-ranked-findings"
+      ],
+      "playbook": [
+        "Take new-technology risk in the API and fetching layer, not in the data store.",
+        "Cache heavy reads to protect the database before adding capacity.",
+        "Show users a clear limit or error state, such as time until a quota resets."
+      ]
+    },
+    {
+      "id": "theo-dep-bloat-purge",
+      "title": "Dependency Bloat Purge",
+      "domain": "deps",
+      "domains": [
+        "deps",
+        "perf",
+        "security",
+        "frontend"
+      ],
+      "source": "theo-browne",
+      "sourceUrl": "https://www.youtube.com/watch?v=1t-k6-m50Fc",
+      "effort": "medium",
+      "prLabel": "DEP-PURGE",
+      "summary": "Ask why every dependency exists, delete or replace the ones that do not earn their bytes, and lock the new size with a budget.",
+      "bricks": [
+        "obj-dep-bloat-purge",
+        "ev-full-tree-no-sampling",
+        "top-cheap-reader-strong-judge",
+        "gate-no-number-no-theory",
+        "gate-perf-budget-ci",
+        "con-auto-merge-safe-wins"
+      ],
+      "playbook": [
+        "Run an unused-code finder first, then ask the why question for each survivor.",
+        "Prefer platform built-ins and known module replacements over new wrapper packages.",
+        "Raise an upstream issue when a popular package drags in redundant dependencies."
+      ]
+    },
+    {
+      "id": "hormozi-activation-friction-kill",
+      "title": "Activation Friction Kill",
+      "domain": "growth",
+      "domains": [
+        "growth",
+        "ui",
+        "frontend"
+      ],
+      "source": "alex-hormozi",
+      "sourceUrl": "https://www.youtube.com/watch?v=Uki3IUkUu7Q",
+      "effort": "medium",
+      "prLabel": "ACTIVATION",
+      "summary": "Define activation from what retained users did early, then remove every step of friction between sign-up and the first real win.",
+      "bricks": [
+        "obj-activation-friction-kill",
+        "ev-retained-cohort-funnel",
+        "ev-multi-viewport-render",
+        "gate-no-number-no-theory",
+        "con-auto-merge-safe-wins"
+      ],
+      "playbook": [
+        "Treat the first activation definition as a guess and re-measure it after each change.",
+        "Move the stickiest asset to the front so a new user reaches value inside the first session.",
+        "Restate the user's goal at each step and tie it to the next action."
+      ]
+    }
+  ]
+}

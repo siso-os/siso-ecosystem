@@ -1,0 +1,61 @@
+{
+  "schema": "siso.spell/1",
+  "id": "playbook-repo-map-and-stack-loop",
+  "title": "Find the Owner and Verify the Real Route",
+  "school": "divination",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "resume from stale map",
+      "local caller or shared dependency",
+      "who owns this behavior",
+      "repo orientation"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 8000,
+    "targetCastMs": 60000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "git",
+      "node"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node bin/siso-install.ts --check",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "2351ad76c35dd74147f5a2d81f12a13ff3847f81ab4ca7cc38922ce9a93043a3"
+}

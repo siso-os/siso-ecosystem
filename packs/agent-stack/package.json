@@ -1,0 +1,55 @@
+{
+  "name": "siso-agent-stack",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "SISO agent stack for portable skills, project instructions, branded presentations and offline client handover.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "siso-adopt": "bin/siso-adopt.ts",
+    "siso-showcase": "bin/siso-showcase.ts",
+    "siso-install": "bin/siso-install.ts",
+    "siso-cockpit": "bin/siso-cockpit.ts",
+    "siso-spell": "bin/siso-spell.ts",
+    "siso-prompt": "bin/siso-prompt.ts",
+    "siso-eval": "bin/siso-eval.ts",
+    "siso-bullshit-detector": "bin/siso-bullshit-detector.ts",
+    "siso-spells-mcp": "bin/siso-spells-mcp.ts",
+    "siso-familiar": "bin/siso-familiar.ts",
+    "siso-forge": "bin/siso-forge.ts",
+    "siso-cast": "bin/siso-cast.ts",
+    "siso-self-test-gate": "bin/siso-self-test-gate.ts",
+    "siso-oracle-membrane-guard": "bin/siso-oracle-membrane-guard.ts",
+    "siso-savescum-race": "bin/siso-savescum-race.ts",
+    "siso-trace-to-cantrip": "bin/siso-trace-to-cantrip.ts",
+    "siso-rail-route": "bin/siso-rail-route.ts",
+    "siso-stdout-diet": "bin/siso-stdout-diet.ts",
+    "siso-atomic-write": "bin/siso-atomic-write.ts",
+    "siso-bin-sync": "bin/siso-bin-sync.ts",
+    "siso-ci-stall-guard": "bin/siso-ci-stall-guard.ts",
+    "siso-field-manual": "bin/siso-field-manual.ts",
+    "cyto-showcase": "bin/cyto-showcase.ts",
+    "cyto-install": "bin/cyto-install.ts",
+    "cyto-cockpit": "bin/cyto-cockpit.ts"
+  },
+  "scripts": {
+    "verify": "TZ=UTC npm run check && TZ=UTC npm run spells:verify && TZ=UTC node --test test/bullshit-detector.test.ts test/siso-forge.test.ts && TZ=UTC node --test --test-concurrency=4 $(ls test/*.test.ts | grep -vE 'bullshit-detector|siso-forge') && TZ=UTC python3 -B -m unittest discover -s test -p 'test_*.py' -v",
+    "test": "node --test",
+    "check": "node bin/siso-install.ts --check",
+    "spells:verify": "node bin/siso-spell.ts verify .",
+    "prompts:verify": "node bin/siso-prompt.ts verify",
+    "evals:verify": "node bin/siso-eval.ts verify",
+    "bullshit": "node bin/siso-bullshit-detector.ts",
+    "spells:mcp": "node bin/siso-spells-mcp.ts",
+    "familiar:radar": "node bin/siso-familiar.ts radar . --json",
+    "example": "node bin/siso-showcase.ts examples/acme-v3-brief.json --brand acme",
+    "cockpit:render": "node bin/siso-cockpit.ts render --roles examples/acme-roles.json",
+    "cockpit:exit-drill": "node bin/siso-cockpit.ts exit-drill --roles examples/acme-roles.json"
+  },
+  "version": "1.3.0",
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.83"
+  }
+}

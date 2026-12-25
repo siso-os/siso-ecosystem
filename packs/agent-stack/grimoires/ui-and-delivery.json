@@ -1,0 +1,14 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "ui-and-delivery",
+  "title": "UI and client delivery grimoire",
+  "spells": [
+    "ui-design-bar",
+    "showing-cool-demos",
+    "siso-client-birth",
+    "100x-roi",
+    "bedrock-hub",
+    "bullshit-detector",
+    "spell-evolve"
+  ]
+}

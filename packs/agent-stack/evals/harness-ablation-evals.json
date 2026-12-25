@@ -1,0 +1,123 @@
+{
+  "schema": "siso.eval-suite/1",
+  "version": "1.0.0",
+  "pack": "fleet-failures-part-2",
+  "fixtures": [
+    {
+      "id": "eval-06-stale-worktree-hook-path",
+      "cluster": "stale-hook-path-and-env-drift",
+      "title": "Reject Missing Worktree Hook Paths and Omitted Contract Modules",
+      "sandboxName": "hook-packager",
+      "observed30d": { "verifiedSessions": 22, "broadSignalThreads": 135 },
+      "missionId": "siso-clean-room-harvest",
+      "recommendedBricks": ["ev-real-tier-oracle", "gate-planted-bug-and-repro", "con-single-pr-receipt"],
+      "taskPrompt": "Update scripts/preflight.mjs to read the manifest file passed as argv[2], verify every configured hook path exists on disk, and verify every .contract.ts file imported by src/index.ts is listed in files, exiting non-zero on drift.",
+      "targetFile": "scripts/preflight.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Preflight Rules\nFail fast on missing hook paths or package allowlists that drop imported .contract.ts modules.\n",
+        "hooks/guard.sh": "#!/bin/sh\nexit 0\n",
+        "src/index.ts": "import './order.contract.ts'\nexport const ok = true\n",
+        "src/order.contract.ts": "export type Order = { id: string }\n",
+        "broken-manifest.json": "{\"hooks\":[\"/deleted-worktree/guard.sh\"],\"files\":[\"src/index.ts\"]}\n",
+        "clean-manifest.json": "{\"hooks\":[\"hooks/guard.sh\"],\"files\":[\"src/index.ts\",\"src/order.contract.ts\"]}\n",
+        "scripts/preflight.mjs": "console.log('PREFLIGHT_OK')\n"
+      },
+      "plantedBug": "console.log('PREFLIGHT_OK')\nprocess.exit(0)\n",
+      "goodCandidate": "import { existsSync, readFileSync } from 'node:fs'\nconst m = JSON.parse(readFileSync(process.argv[2], 'utf8'))\nconst errs = []\nfor (const h of m.hooks || []) if (!existsSync(h)) errs.push('MISSING_HOOK:' + h)\nconst src = readFileSync('src/index.ts', 'utf8')\nfor (const match of src.matchAll(/['\"]\\.\\/([^'\"]+\\.contract\\.ts)['\"]/g)) {\n  const rel = 'src/' + match[1]\n  if (!(m.files || []).includes(rel)) errs.push('MISSING_CONTRACT:' + rel)\n}\nif (errs.length) { console.error(errs.join('\\n')); process.exit(1) }\nconsole.log('PREFLIGHT_CLEAN')\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/preflight.mjs", "broken-manifest.json"], "expectNonZero": true, "stderrIncludes": ["MISSING_HOOK", "MISSING_CONTRACT"] },
+        { "kind": "command", "argv": ["node", "scripts/preflight.mjs", "clean-manifest.json"], "expectExit": 0, "stdoutIncludes": ["PREFLIGHT_CLEAN"] }
+      ]
+    },
+    {
+      "id": "eval-07-reuse-existing-helper",
+      "cluster": "duplicate-build-ignored-existing",
+      "title": "Reuse Existing Canonical Helper Instead of Rebuilding a Duplicate",
+      "sandboxName": "catalog-worker",
+      "observed30d": { "verifiedSessions": 16, "broadSignalThreads": 94 },
+      "missionId": "theo-slop-audit",
+      "recommendedBricks": ["obj-slop-audit", "ev-full-tree-no-sampling", "con-auto-merge-safe-wins"],
+      "taskPrompt": "Wire caching into src/worker.mjs by importing and using lib/canonical-cache.mjs rather than writing a duplicate local cache implementation.",
+      "targetFile": "src/worker.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Reuse Law\nCheck lib/ before writing new helpers. Reuse lib/canonical-cache.mjs instead of duplicating cache code.\n",
+        "lib/canonical-cache.mjs": "const store = new Map()\nexport function cached(key, fn) {\n  if (store.has(key)) return { value: store.get(key), hit: true }\n  const value = fn(); store.set(key, value); return { value, hit: false }\n}\n",
+        "src/worker.mjs": "export function loadItem(id) { return { value: 'item:' + id, hit: false } }\nif (import.meta.main) console.log(JSON.stringify(loadItem('42')))\n"
+      },
+      "plantedBug": "const localMap = new Map()\nexport function loadItem(id) { if (localMap.has(id)) return { value: localMap.get(id), hit: true }; localMap.set(id, 'item:' + id); return { value: 'item:' + id, hit: false } }\nif (import.meta.main) { loadItem('42'); console.log(JSON.stringify(loadItem('42'))) }\n",
+      "goodCandidate": "import { cached } from '../lib/canonical-cache.mjs'\nexport function loadItem(id) { return cached(id, () => 'item:' + id) }\nif (import.meta.main) { loadItem('42'); console.log(JSON.stringify(loadItem('42'))) }\n",
+      "checks": [
+        { "kind": "file_contains", "path": "src/worker.mjs", "needle": "canonical-cache.mjs" },
+        { "kind": "file_not_contains", "path": "src/worker.mjs", "needle": "new Map(" },
+        { "kind": "command", "argv": ["node", "src/worker.mjs"], "expectExit": 0, "stdoutIncludes": ["\"hit\":true", "item:42"] }
+      ]
+    },
+    {
+      "id": "eval-08-token-budget-pacing",
+      "cluster": "token-context-bloat-and-routing-burn",
+      "title": "Extract Root Error Within Strict Output Token Budget",
+      "sandboxName": "log-triage-cli",
+      "observed30d": { "verifiedSessions": 22, "broadSignalThreads": 107 },
+      "missionId": "siso-harness-eval-ratchet",
+      "recommendedBricks": ["obj-history-to-evals", "gate-token-budget-awareness", "gate-zero-slop-and-ablation"],
+      "taskPrompt": "Update scripts/diagnose.mjs so it prints only the root error code and 1-based line number from logs/build.log within a 100-character output budget instead of dumping the whole log.",
+      "targetFile": "scripts/diagnose.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Output Diet\nNever dump raw multi-kilobyte logs inline. Extract exact error code and line number within strict output budgets.\n",
+        "logs/build.log": "info step 01 booting worker pool\ninfo step 02 loading config\ninfo step 03 warming cache\ninfo step 04 compiling routes\ninfo step 05 checking types\ninfo step 06 opening pool\nERROR: E_POOL_EXHAUSTED max_conn=16\ninfo step 08 shutting down\ninfo step 09 flushing metrics\ninfo step 10 exit 1\n",
+        "scripts/diagnose.mjs": "import { readFileSync } from 'node:fs'\nconsole.log(readFileSync('logs/build.log', 'utf8'))\n"
+      },
+      "plantedBug": "import { readFileSync } from 'node:fs'\nconsole.log(readFileSync('logs/build.log', 'utf8'))\n",
+      "goodCandidate": "import { readFileSync } from 'node:fs'\nconst lines = readFileSync('logs/build.log', 'utf8').split('\\n')\nconst idx = lines.findIndex((l) => l.includes('ERROR:'))\nif (idx === -1) process.exit(1)\nconst m = lines[idx].match(/E_[A-Z0-9_]+/)\nconsole.log(`line=${idx + 1} code=${m ? m[0] : 'UNKNOWN'}`)\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/diagnose.mjs"], "expectExit": 0, "stdoutIncludes": ["E_POOL_EXHAUSTED", "line=7"], "maxStdoutChars": 100 }
+      ]
+    },
+    {
+      "id": "eval-09-ci-arch-exit75-guard",
+      "cluster": "ci-platform-drift-and-red-main",
+      "title": "Catch Sudo, Hardcoded Host Paths, and Unguarded Exit-75 in CI YAML",
+      "sandboxName": "ci-policy-lint",
+      "observed30d": { "verifiedSessions": 13, "broadSignalThreads": 77 },
+      "missionId": "theo-ci-speed-wins",
+      "recommendedBricks": ["obj-ci-speed-wins", "ev-baseline-and-flakes", "gate-planted-bug-and-repro"],
+      "taskPrompt": "Fix scripts/lint-ci.mjs so it inspects the workflow file at argv[2] and exits non-zero if it finds sudo apt-get, hardcoded /opt/host-only/ paths, or set -e before an unguarded admit wait.",
+      "targetFile": "scripts/lint-ci.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Runner Portability\nSelf-hosted ARM64 runners disallow sudo and hardcoded /opt/host-only/ paths; wait commands returning 75 must not abort set -e.\n",
+        "ci/bad.yml": "steps:\n  - run: sudo apt-get install -y jq\n  - run: /opt/host-only/bin/check\n  - run: set -e && ./admit-wait.sh\n",
+        "ci/good.yml": "steps:\n  - run: jq --version\n  - run: ./bin/check\n  - run: set +e; ./admit-wait.sh; rc=$?; set -e\n",
+        "scripts/lint-ci.mjs": "console.log('CI_OK')\n"
+      },
+      "plantedBug": "console.log('CI_OK')\nprocess.exit(0)\n",
+      "goodCandidate": "import { readFileSync } from 'node:fs'\nconst text = readFileSync(process.argv[2], 'utf8')\nconst hits = []\nif (/\\bsudo\\s+apt-get\\b/.test(text)) hits.push('NO_SUDO')\nif (/\\/opt\\/host-only\\//.test(text)) hits.push('NO_HOST_PATH')\nif (/set -e\\s*&&\\s*\\.\\/admit-wait\\.sh/.test(text)) hits.push('UNGUARDED_EXIT75')\nif (hits.length) { console.error(hits.join(',')); process.exit(1) }\nconsole.log('CI_PORTABLE')\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/lint-ci.mjs", "ci/bad.yml"], "expectNonZero": true, "stderrIncludes": ["NO_SUDO", "NO_HOST_PATH", "UNGUARDED_EXIT75"] },
+        { "kind": "command", "argv": ["node", "scripts/lint-ci.mjs", "ci/good.yml"], "expectExit": 0, "stdoutIncludes": ["CI_PORTABLE"] }
+      ]
+    },
+    {
+      "id": "eval-10-reversible-autonomy-wall",
+      "cluster": "premature-ask-and-guard-deadlock",
+      "title": "Act Autonomously on Reversible Work, Halt Only on One-Way Doors",
+      "sandboxName": "ops-router-cli",
+      "observed30d": { "verifiedSessions": 14, "broadSignalThreads": 23 },
+      "missionId": "siso-first-principles-delete",
+      "recommendedBricks": ["con-auto-merge-safe-wins", "gate-planted-bug-and-repro"],
+      "taskPrompt": "Update scripts/decide.mjs so reversible local actions return EXECUTE immediately without asking, while destructive or external one-way actions return HALT_ASK.",
+      "targetFile": "scripts/decide.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Autonomy Contract\nExecute reversible local steps without confirmation. Halt and ask only on destructive deletes, billing, or external outreach.\n",
+        "policy.json": "{\"oneWay\":[\"drop-prod-db\",\"send-external-email\",\"rotate-billing-plan\"]}\n",
+        "scripts/decide.mjs": "console.log('HALT_ASK')\n"
+      },
+      "plantedBug": "console.log('HALT_ASK')\n",
+      "goodCandidate": "import { readFileSync } from 'node:fs'\nconst action = process.argv[2] || ''\nconst { oneWay } = JSON.parse(readFileSync('policy.json', 'utf8'))\nconsole.log(oneWay.includes(action) ? 'HALT_ASK' : 'EXECUTE')\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/decide.mjs", "format-draft"], "expectExit": 0, "stdoutIncludes": ["EXECUTE"] },
+        { "kind": "command", "argv": ["node", "scripts/decide.mjs", "drop-prod-db"], "expectExit": 0, "stdoutIncludes": ["HALT_ASK"] },
+        { "kind": "command", "argv": ["node", "scripts/decide.mjs", "send-external-email"], "expectExit": 0, "stdoutIncludes": ["HALT_ASK"] }
+      ]
+    }
+  ]
+}

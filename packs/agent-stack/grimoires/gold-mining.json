@@ -1,0 +1,14 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "gold-mining",
+  "title": "Neon + Hydrogen gold-mining and Ideas Lounge grimoire",
+  "spells": [
+    "superintelligence",
+    "siso-gold-miner",
+    "ideas-lounge",
+    "playbook-rob-github-and-distill",
+    "bullshit-detector",
+    "oracle-membrane",
+    "spell-evolve"
+  ]
+}
