@@ -1,13 +1,14 @@
 // Stand-ins for everything a real file imports, so that a component can be drawn without its app.
 // A stand-in is a function with every property you ask for. The same path always gives the same stand-in, and its text says where it came from:
 // if a compiler hands an old value to `cn(size, className)`, the text on the page is different.
-type Made = ((...args: readonly unknown[]) => unknown) & object;
+type Made = (...args: readonly unknown[]) => unknown;
 
 const known = new Map<string, Made>();
+const pathOf = new Map<unknown, string>();
 
 export function say(value: unknown, depth = 0): string {
   if (typeof value === 'string') return JSON.stringify(value);
-  if (typeof value === 'function') return known.get(pathOf(value)) === value ? pathOf(value) : 'fn';
+  if (typeof value === 'function') return pathOf.get(value) ?? 'fn';
   if (typeof value !== 'object' || value === null) return String(value);
   if (depth > 3) return '..';
   if (Array.isArray(value)) return `[${value.map((item: unknown) => say(item, depth + 1)).join(',')}]`;
@@ -19,16 +20,10 @@ export function say(value: unknown, depth = 0): string {
   return `{${Object.entries(value).filter(([key]) => key !== 'recentlyCreatedOwnerStacks').map(([key, item]) => `${key}:${say(item, depth + 1)}`).join(',')}}`;
 }
 
-const pathOf = (value: object): string => {
-  const path: unknown = Reflect.get(value, 'stubPath');
-  return typeof path === 'string' ? path : '';
-};
-
 const isMade = (value: unknown): value is Made => typeof value === 'function';
 
 /** What a property of a stand-in is. Anything a list or a text has must behave like one, or most components stop at their first line. */
 function property(path: string, key: string): unknown {
-  if (key === 'stubPath') return path;
   if (key === 'length' || key === 'size') return 2;
   if (key === 'then' || key === 'prototype' || key === '$$typeof' || key === 'toJSON' || key === 'nodeType' || key === 'current') return undefined;
   if (key === 'toString' || key === 'valueOf') return () => path;
@@ -54,5 +49,6 @@ export function stub(path: string): Made {
     },
   });
   known.set(path, made);
+  pathOf.set(made, path);
   return made;
 }

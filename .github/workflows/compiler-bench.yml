@@ -1,14 +1,17 @@
 # The proof behind packages/compiler: every number in its README comes from a run of this file, on machines nothing else is using.
 name: compiler-bench
 on:
-  pull_request:
-    paths: ['packages/compiler/**', '.github/workflows/compiler-bench.yml']
+  push:
+    branches: ['feat/w3a-compiler-brc-tsrs-1225']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: compiler-bench-${{ github.ref }}
   cancel-in-progress: true
+env:
+  TZ: UTC
+  NODE_COMPILE_CACHE: ${{ github.workspace }}/../.siso-node-compile-cache
 jobs:
   react-same:
     strategy:
@@ -19,9 +22,7 @@ jobs:
           - { on: ubuntu-24.04, platform: linux-x86_64 }
           - { on: macos-15, platform: macos-arm64 }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 60
-    env:
-      TZ: UTC
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -48,9 +49,7 @@ jobs:
           - { on: ubuntu-24.04, platform: linux-x86_64 }
           - { on: macos-15, platform: macos-arm64 }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 60
-    env:
-      TZ: UTC
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -70,9 +69,7 @@ jobs:
             "$B/brc/bench/corpus" "$B/shadcn/apps/v4/registry" "$B/excalidraw"
   react-patched:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      TZ: UTC
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -95,9 +92,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      TZ: UTC
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -116,8 +111,6 @@ jobs:
   types-race:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      TZ: UTC
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

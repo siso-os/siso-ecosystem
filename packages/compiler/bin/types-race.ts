@@ -101,7 +101,7 @@ async function parity(title: string, paths: readonly string[], from: string): Pr
   const tally = new Tally();
   let missed = 0;
   const one = async (path: string): Promise<void> => {
-    const found = caseOf(basename(path), read(path));
+    const found = caseOf(basename(path, '.txt'), read(path));
     const dir = mkdtempSync(join(work, 'case-'));
     try {
       write(dir, found.files);
@@ -205,7 +205,8 @@ try {
   if (mode === 'parity') {
     const mine = fileURLToPath(new URL('../fixtures/types/', import.meta.url));
     const [shard = 1, of = 1] = args.shard.split('/').map(Number);
-    if (shard === 1 && await parity('our hard cases', filesIn(mine, /\.tsx?$/), mine) > 0) process.exitCode = 1;
+    // The .txt ones hold JSON or a mistake in the grammar, which the repo's own checks would try to read as TypeScript.
+    if (shard === 1 && await parity('our hard cases', filesIn(mine, /\.tsx?(?:\.txt)?$/), mine) > 0) process.exitCode = 1;
     if (args.typescript !== undefined) {
       const cases = join(args.typescript, 'tests/cases');
       const paths = ['compiler', 'conformance'].flatMap((folder) => filesIn(join(cases, folder), /\.tsx?$/)).filter((_, n) => n % of === shard - 1);

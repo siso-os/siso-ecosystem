@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { argumentsFor, caseOf, codesIn } from './cases.core.ts';
@@ -75,8 +75,8 @@ test('the hard cases: each is what it says it is, for the measured checker and f
   const names = readdirSync(cases).toSorted();
   assert.equal(names.length, 34);
   // All of them are asked about on every run of compiler-bench.yml. Here a few, so that the repo's own two compilers are seen to agree.
-  for (const name of ['01-generic-inference.ts', '20-overloads.ts', '27-deep-recursion.ts', '31-paths-and-json.ts', '32-no-errors.ts']) {
-    const found = caseOf(name, readFileSync(new URL(name, cases), 'utf8'));
+  for (const name of ['01-generic-inference.ts', '20-overloads.ts', '27-deep-recursion.ts', '31-paths-and-json.ts.txt', '32-no-errors.ts']) {
+    const found = caseOf(basename(name, '.txt'), readFileSync(new URL(name, cases), 'utf8'));
     const { flags } = argumentsFor(found);
     const files = Object.fromEntries(found.files.map(({ path, text }) => [path, text]));
     const lib = { compilerOptions: { strict: true, types: [], ...Object.fromEntries([...flags].filter(([key]) => key !== 'project')) } };
