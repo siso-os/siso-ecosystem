@@ -11,25 +11,28 @@ const FILE = join(import.meta.dirname, '../formal/egress-relay-core/egress-relay
 /** So many times the first step of a small relay: 3 bytes to ask, 2 to answer. */
 const steps = (n: number): number[] => Array.from({ length: n }, () => [2, 0, 0]).flat();
 
+/** What WebAssembly made of a file: an instance exports its memory, a module nothing. */
+interface Made { readonly exports?: { readonly memory: { readonly buffer: ArrayBuffer } } }
+
 /** Runs `body` with every instance that it starts on record: how large each one's memory is now, and how many files were compiled. */
 function watched<T>(body: () => T): { said: T; memories: number[]; compiled: number } {
   const real: unknown = Reflect.get(globalThis, 'WebAssembly');
   assert.ok(typeof real === 'object' && real !== null);
-  const buffers: (() => ArrayBuffer)[] = [];
+  const sizes: (() => number)[] = [];
   let compiled = 0;
-  const count = (name: string, seen: (made: object) => void): unknown => new Proxy(Reflect.get(real, name), {
+  const count = (name: string, seen: (made: Made) => void): unknown => new Proxy(Reflect.get(real, name), {
     construct(target, args) {
-      const made: object = Reflect.construct(target, args);
+      const made: Made = Reflect.construct(target, args);
       seen(made);
       return made;
     },
   });
-  const Instance = count('Instance', (made) => buffers.push(() => Reflect.get(Reflect.get(Reflect.get(made, 'exports'), 'memory'), 'buffer')));
+  const Instance = count('Instance', (made) => sizes.push(() => made.exports?.memory.buffer.byteLength ?? 0));
   const Module = count('Module', () => { compiled += 1; });
   Reflect.set(globalThis, 'WebAssembly', { Module, Instance });
   try {
     const said = body();
-    return { said, memories: buffers.map((b) => b().byteLength), compiled };
+    return { said, memories: sizes.map((size) => size()), compiled };
   } finally {
     Reflect.set(globalThis, 'WebAssembly', real);
   }
@@ -43,8 +46,9 @@ test('500 large answers never hold more than 4 MiB and the last one, and each is
     return { first, same };
   });
   assert.deepEqual([said.first.length, said.same, ...said.first.slice(-2)], [40_000, 499, 1, 2]);
-  assert.ok(Math.max(...memories) <= 5 * MIB, `one instance grew to ${Math.max(...memories)} bytes`);
-  assert.ok(memories.length > 1, 'no instance grew past 4 MiB, so this says nothing');
+  const largest = Math.max(...memories);
+  assert.ok(largest <= 5 * MIB, `one instance grew to ${largest} bytes`);
+  assert.ok(largest > 4 * MIB && memories.length > 1, 'no instance grew past 4 MiB, so this says nothing');
   assert.equal(compiled, 1, 'the module is compiled once');
 });
 
