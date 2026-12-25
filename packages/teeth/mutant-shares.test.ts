@@ -40,7 +40,8 @@ test('a change with a line left out is never green: alone, in shares, and howeve
   const { score, ok }: Report = JSON.parse(json.out)
   assert.deepEqual([json.code, score, ok], [1, 100, false])
   assert.equal((await said((io) => main([...args, '--max-mutants', '4', '--threshold', '75'], io))).code, 0, 'every line measured')
-  assert.match((await said((io) => main(['--repo', repo, '--base', 'HEAD~1', '--threshold', '75'], io))).out, /4 mutant\(s\).*\n[^]*meets the 75% threshold\n$/, 'nothing said of a cap')
+  const whole = await said((io) => main([...args, '--threshold', '75'], io))
+  assert.match(whole.out, /4 mutant\(s\).*\n[^]*meets the 75% threshold\n$/, 'nothing said of a cap')
 
   const asked = await said((io) => sharesMain(['--shares', '--repo', repo, '--base', 'HEAD~1'], io))
   assert.deepEqual([asked.code, asked.out], [0, 'shares=["1/1"]\n'], asked.err)
@@ -58,8 +59,8 @@ test('a change with a line left out is never green: alone, in shares, and howeve
 })
 
 test('the shares follow the count: one for a small change, eight at most, each there once, and none over a hundred mutants', () => {
-  assert.deepEqual([0, 1, 40, 41, 80, 200, 320, 321, LARGEST].map((n) => sharesFor(n).length), [1, 1, 1, 2, 2, 5, 8, 8, 8])
-  assert.deepEqual(sharesFor(100), ['1/3', '2/3', '3/3'])
+  assert.deepEqual([0, 1, 50, 51, 100, 200, 400, 401, LARGEST].map((n) => sharesFor(n).length), [1, 1, 1, 2, 2, 4, 8, 8, 8])
+  assert.deepEqual(sharesFor(110), ['1/3', '2/3', '3/3'])
   assert.ok(LARGEST / sharesFor(LARGEST).length <= 100)
 })
 

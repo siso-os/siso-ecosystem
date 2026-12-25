@@ -34,10 +34,11 @@ export function mergeShares(files: readonly string[], threshold: number): Parsed
   return ok(scored({ schema: first.schema, mode: first.mode, base: first.base, head: first.head, threshold, shard: null, plan: first.plan }, mutants, baseline))
 }
 
-/** Up to 40 mutants to a share, and 8 shares at most: beside a queue run's other 12 jobs that is every machine we have. Past 320 the shares
- *  grow, up to the 100 of LARGEST. Measured on 233 green runs of 22 to 25 Dec 2026: from 110 mutants on, the slowest share took 2 to 3 s a
- *  mutant, the worst of all 10.3 s. So 100 take 1030 s at worst, and with the 72 s of the slowest setup that fits the job's 20 minutes. */
-const PER_SHARE = 40, MOST_SHARES = 8
+/** Up to 50 mutants to a share, so none of up to 150 takes more machines than the three it always had, and 8 shares at most: a queue run
+ *  asks for ten more, and there are 20. Past 400 the shares grow, up to the 100 of LARGEST. Measured on 233 green runs of 22 to 25 Dec
+ *  2026: from 110 mutants on, the slowest share of three took 3.2 s a mutant in half of them and 10.3 s at worst. So 100 take 1030 s at
+ *  worst, and with the 72 s of the slowest setup that fits the job's 20 minutes. */
+const PER_SHARE = 50, MOST_SHARES = 8
 /** The shares of a change with this many mutants, each `i/n` once: what the CI matrix runs. */
 export const sharesFor = (mutants: number): readonly string[] => {
   const n = Math.min(MOST_SHARES, Math.max(1, Math.ceil(mutants / PER_SHARE)))
