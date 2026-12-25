@@ -10,7 +10,8 @@
 //   ends and a duration is not 0), and random bytes come from the seed, another row of them for each program. T is then left for what we cannot
 //   answer. Such a result says what happens in that world only: one run a day has to use the real one.
 //   With $REC_CAGE=<number>-<us>-<us> beside it the run is alone in a cage (cage/cage.sh). Process numbers count up from that number, the free
-//   space of a disk is one fixed answer, and ready.mjs gives the test's own code a clock that goes on by so many us at each look.
+//   space of a disk is one fixed answer, and ready.mjs gives the test's own code a clock that goes on by so many us at each look: the first of the two
+//   for elapsed time, the second for the date. More than 1 us is a clock sped up, and then every other program's clock goes on so too.
 //   Q <number> <program>: it asked for its process number there. No reason not to keep the run; two runs are compared by these lines.
 //   R it left a program running: that one's calls after the end are not here. Harmless when only the exit code is kept.
 //   Z <n> <path>, Y <n> <folder>: with $REC_BEFORE set, the old bytes and the old listing of what it was about to change, kept there as <n>.
@@ -92,6 +93,7 @@ static const struct sc traced[] = {
 static FILE *out;
 static int world; // the clock and random bytes are fixed (below)
 static const char *cage_us; static pid_t cage_from; // and the run is alone in a cage: how its clock goes on, and its first process number
+static int64_t step_elapsed, step_date, steps; // ns that a look puts on a sped-up clock (0: not sped up), and the looks there were, by all programs
 
 // The filter hands each path-taking call to us and lets every other one run at full speed. Unlike ptrace it adds no stop at a
 // fork, an exec, an exit or a signal, and a test may still trace a program of its own.
@@ -105,9 +107,10 @@ static int install_filter(void) {
 #define ARG0 ((unsigned)offsetof(struct seccomp_data, args[0]))
 #define ST(c, k) (struct sock_filter)BPF_STMT(c, k)
 #define JEQ(k, t, e) (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, k, t, e)
-  // The clocks that only count on (monotonic, processor time) run at full speed; the wall clocks come to us.
+  // The clocks that only count on (monotonic, processor time) run at full speed unless sped up; the wall clocks come to us.
   f[n++] = JEQ(SYS_clock_gettime, 0, 7); f[n++] = ST(BPF_LD | BPF_W | BPF_ABS, ARG0); f[n++] = JEQ(CLOCK_REALTIME, 4, 0); f[n++] = JEQ(CLOCK_REALTIME_COARSE, 3, 0);
-  f[n++] = JEQ(CLOCK_REALTIME_ALARM, 2, 0); f[n++] = JEQ(CLOCK_TAI, 1, 0); f[n++] = ST(BPF_RET | BPF_K, SECCOMP_RET_ALLOW); f[n++] = ST(BPF_RET | BPF_K, SECCOMP_RET_USER_NOTIF);
+  f[n++] = JEQ(CLOCK_REALTIME_ALARM, 2, 0); f[n++] = JEQ(CLOCK_TAI, 1, 0);
+  f[n++] = ST(BPF_RET | BPF_K, step_elapsed ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_ALLOW); f[n++] = ST(BPF_RET | BPF_K, SECCOMP_RET_USER_NOTIF);
   // Plain sockets go on; each of their connects is seen. Every program sets its thread register once at its start (arch_prctl).
   f[n++] = JEQ(SYS_socket, 0, 5); f[n++] = ST(BPF_LD | BPF_W | BPF_ABS, ARG0); f[n++] = JEQ(AF_UNIX, 2, 0); f[n++] = JEQ(AF_INET, 1, 0); f[n++] = JEQ(AF_INET6, 0, 1);
   f[n++] = ST(BPF_RET | BPF_K, SECCOMP_RET_ALLOW); f[n++] = ST(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
@@ -234,7 +237,7 @@ static void interpreter(const char *path, int depth) {
 // What we know of each running program. A node reads the wall clock and random bytes to start itself; what it does after ready.mjs has
 // said so (a look at READY) is the test's. A program we did not see start counts as if it had started long ago.
 #define READY "/.proved-skip/"
-struct prog { pid_t pid; char node, git, sh, ready, bash; uint64_t kind, seed, drawn, looks; };
+struct prog { pid_t pid; char node, git, sh, ready, bash, told; uint64_t kind, seed, drawn, looks; };
 static struct prog *progs; static size_t nprogs, capprogs;
 static struct prog *prog_at(pid_t pid) { for (size_t i = nprogs; i--;) if (progs[i].pid == pid) return &progs[i]; return NULL; }
 static pid_t group_of(pid_t tid) {
@@ -282,6 +285,7 @@ static struct prog *drawing(pid_t tid) {
   if (nprogs == capprogs && !(progs = realloc(progs, (capprogs = capprogs ? capprogs * 2 : 256) * sizeof *progs))) _exit(125);
   p = &progs[nprogs++]; *p = (struct prog){ .pid = pid, .ready = 1 }; row_of(p); return p;
 }
+static int counts_on(__u64 clock) { return clock != CLOCK_REALTIME && clock != CLOCK_REALTIME_COARSE && clock != CLOCK_REALTIME_ALARM && clock != CLOCK_TAI; }
 // Answers the call ourselves: 1 when `say` holds the answer, 0 when the kernel must (and then it is written down as before).
 static int from_the_world(const struct seccomp_notif *ask, struct seccomp_notif_resp *say) {
   const struct seccomp_data *c = &ask->data; pid_t pid = (pid_t)ask->pid; const __u64 *a = c->args;
@@ -289,6 +293,14 @@ static int from_the_world(const struct seccomp_notif *ask, struct seccomp_notif_
   int64_t now = world_starts * 1000000000LL + running() - began;
   // In a cage only whole seconds go by as the real ones do, so that a wait ends. Below that it is this program's count of looks, in us.
   if (cage_us && (c->nr == SYS_clock_gettime || c->nr == SYS_gettimeofday)) now = now / 1000000000 * 1000000000 + (int64_t)(++drawing(pid)->looks % 1000000) * 1000;
+  // Sped up, each look by any program puts a step on it, so that what took no time at all took long, whether one program looked twice or two once.
+  // A node with ready.mjs is left out: the test's own code there has that clock already, and this one is for node itself.
+  if (step_elapsed && c->nr == SYS_clock_gettime && counts_on(a[0])) {
+    struct timespec t; if (drawing(pid)->told || !a[1] || ((int)a[0] > CLOCK_TAI) || clock_gettime(a[0] == CLOCK_BOOTTIME ? CLOCK_BOOTTIME : CLOCK_MONOTONIC, &t)) return 0;
+    int64_t at = t.tv_sec * 1000000000LL + t.tv_nsec + ++steps * step_elapsed; t = (struct timespec){ at / 1000000000, at % 1000000000 };
+    return put(pid, a[1], &t, sizeof t);
+  }
+  if (step_date && (c->nr == SYS_clock_gettime || c->nr == SYS_gettimeofday || c->nr == SYS_time) && !drawing(pid)->told) now += ++steps * step_date;
   if (c->nr == SYS_clock_gettime && (a[0] == CLOCK_REALTIME || a[0] == CLOCK_REALTIME_COARSE)) { struct timespec t = { now / 1000000000, now % 1000000000 }; return a[1] && put(pid, a[1], &t, sizeof t); }
   if (c->nr == SYS_gettimeofday) { struct timeval t = { now / 1000000000, now % 1000000000 / 1000 }; return a[0] && !a[1] && put(pid, a[0], &t, sizeof t); }
   if (c->nr == SYS_time) { time_t t = now / 1000000000; say->val = t; return !a[0] || put(pid, a[0], &t, sizeof t); }
@@ -465,7 +477,7 @@ static void program_starts(pid_t pid) {
   if (cage_us && p->bash && (started_with(pid, "cmdline", "RANDOM") || started_with(pid, "cmdline", "EPOCHREALTIME") || started_with(pid, "cmdline", "SECONDS"))) untold("random", "bash ($RANDOM)");
   if (world) { row_of(p); handed_over(p); }
   // A node told to load ready.mjs runs no code of the test's before that. One that was not told is taken for ready: all it reads counts.
-  if (p->node && !hooked(pid)) p->ready = 1;
+  p->told = p->node && hooked(pid); if (p->node && !p->told) p->ready = 1;
   vdso_off(pid);
 }
 static void untimed(pid_t tid, const char *what, long nr) {
@@ -586,7 +598,7 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
     return;
   }
   if (s->kind == 'v') { if (a[0] == ARCH_SET_FS) program_starts(pid); return; }
-  if (s->kind == 't') { untimed(pid, "clock", s->nr); return; }
+  if (s->kind == 't') { if (s->nr != SYS_clock_gettime || !counts_on(a[0])) untimed(pid, "clock", s->nr); return; }
   // 8 bytes without waiting: libc's own, for the name of a new temporary file or its heap. git asks for 8 at a time for such names alone
   // (git_mkstemps_mode in its wrapper.c), and for 4 where chance decides something (git_rand). Such names are assumed not to matter.
   if (s->kind == 'r') {
@@ -709,6 +721,8 @@ int main(int argc, char **argv) {
   if (cage) {
     cage_from = (pid_t)strtol(cage, &dash, 10); if (!world || *dash != '-' || !dash[1]) { fprintf(stderr, "rec: REC_CAGE is <number>-<us>-<us>, beside REC_WORLD\n"); return 2; }
     cage_us = strdup(dash + 1); unsetenv("REC_CAGE");
+    step_elapsed = strtoll(cage_us, &dash, 10); step_date = *dash == '-' ? strtoll(dash + 1, NULL, 10) : 1;
+    step_elapsed = step_elapsed > 1 ? step_elapsed * 1000 : 0; step_date = step_date > 1 ? step_date * 1000 : 0;
     for (pid_t at = 0; at < cage_from - 1;) { // the next one to start gets cage_from
       if ((at = fork()) == 0) _exit(0);
       if (at < 0 || at >= cage_from) { fprintf(stderr, "rec: no way to process number %d from %d\n", cage_from, at); return 2; }
