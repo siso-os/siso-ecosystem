@@ -16,7 +16,7 @@ import asyncHooks from 'node:async_hooks';
 import { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { closeSync, constants, existsSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import loader, { isBuiltin, syncBuiltinESMExports } from 'node:module';
 import { Server, Socket } from 'node:net';
 import { dirname, extname, join } from 'node:path';
@@ -26,7 +26,7 @@ import { inspect } from 'node:util';
 import v8, { deserialize, serialize } from 'node:v8';
 import vm, { type Module, type SourceTextModule as TextModule } from 'node:vm';
 import { Worker } from 'node:worker_threads';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 import { isWarmJob, type WarmJob } from './warm-spawn.ts';
 
 /** In Node since 24.8 and 22.21, not yet in its types. */
@@ -104,9 +104,7 @@ function keptByAnother(path: string, text: string): Kept | null {
   return isKept(found) && found.text === text ? found : null;
 }
 function share(path: string, what: Kept): void {
-  const place = placeOf(path), draft = `${place}.${String(pid)}`;
-  writeFileSync(draft, serialize(what));
-  renameSync(draft, place);
+  writeFileWhole(placeOf(path), serialize(what));
 }
 
 /** That this file uses young parts of Node is not the program's business. */

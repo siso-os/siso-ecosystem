@@ -1,5 +1,6 @@
 # The two that make CI wait less, tested and measured where CI runs: the merge queue that checks overlapping sets (packages/ci/ooo-queue.ts) and the
-# warm Node processes (packages/ci/warm-spawn.ts). The numbers of each run are in its summary and in its artifact.
+# warm Node processes (packages/ci/warm-spawn.ts). The numbers of each run are in its summary and in its artifact. All of it is written to RUNNER_TEMP:
+# the checkout stays as it is, and siso-ci-preflight sees steps of this job there, not gates to run before every push.
 name: ci-queue-spawn-bench
 on:
   workflow_dispatch:
@@ -36,13 +37,13 @@ jobs:
       - name: Planted pair, 2,000 random queues, 12 replays of 200 bursts, real git
         run: |
           set -o pipefail
-          node --test --test-reporter=tap packages/ci/ooo-queue.test.ts | tee queue.tap
-          { echo '### Merge queue'; echo '```'; grep -E '^ *# (REPLAY|ONE-OF|tests|pass|fail)' queue.tap; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          node --test --test-reporter=tap packages/ci/ooo-queue.test.ts | tee "$RUNNER_TEMP/queue.tap"
+          { echo '### Merge queue'; echo '```'; grep -E '^ *# (REPLAY|ONE-OF|tests|pass|fail)' "$RUNNER_TEMP/queue.tap"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: queue
-          path: queue.tap
+          path: ${{ runner.temp }}/queue.tap
   spawn:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -54,16 +55,18 @@ jobs:
         with:
           node-version: 24.22.3
       - name: Every program twice, in a real process and in a warm one
-        run: node --test packages/ci/warm-spawn.test.ts
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap packages/ci/warm-spawn.test.ts | tee "$RUNNER_TEMP/warm-spawn.tap"
       - name: 50 command lines, real and warm in turns # red: one byte that differs, one old answer, or a gain under 1.5 in wall or CPU time
         env:
           ROUNDS: ${{ inputs.rounds || '30' }}
         run: |
           set -o pipefail
           echo '### Warm Node processes' >> "$GITHUB_STEP_SUMMARY"
-          node packages/ci/warm-spawn-bench.ts --rounds "$ROUNDS" --floor 1.5 --out warm-spawn.json | tee -a "$GITHUB_STEP_SUMMARY"
+          node packages/ci/warm-spawn-bench.ts --rounds "$ROUNDS" --floor 1.5 --out "$RUNNER_TEMP/warm-spawn.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: warm-spawn
-          path: warm-spawn.json
+          path: ${{ runner.temp }}/warm-spawn.*
