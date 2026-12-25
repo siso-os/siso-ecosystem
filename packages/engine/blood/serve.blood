@@ -200,8 +200,9 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     scope {
         let hands = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, g, tally, desk, d, me, home) }) }
-        hands.push_linear(fork { listener_of_saves(m, desk, tally, d) })
-        watch_self(tally, d, own, was)
+        hands.push_linear(fork { watch_self(tally, d, own, was) })
+        // the system's calls for listening belong to one thread: this one
+        listen_on(m, desk, tally, d)
         hands.drain_with { move t => std.tasks.Task.join_ok(move t) }
     }
     0

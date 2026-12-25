@@ -169,7 +169,7 @@ fn listen(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, tally: std.sync
 }
 
 /// The one who listens, as long as the server lives.
-fn listener_of_saves(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, tally: std.sync.Mutex<Tally>, d: str) needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } {
+fn listen_on(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, tally: std.sync.Mutex<Tally>, d: str) needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } {
     let ears: Vec<Heard> = []
     while true {
         if ears.len() == 0 { nap(100); let _ = take_in(desk, tally, d, mut ears); continue }
