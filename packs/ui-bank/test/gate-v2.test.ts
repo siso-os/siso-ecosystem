@@ -235,7 +235,7 @@ const MCP_BIN = join(PACK_ROOT, "bin", "siso-ui-bank-mcp.ts");
 test("siso-ui-gate exposes siso.cast-abi/1 --schema and fail-closed --self-test", () => {
   const report = runGateSelfTest();
   assert.ok(report.ok && report.cleanPassed);
-  assert.deepEqual([report.exitCode, report.checked, report.caught], [0, 11, 11]);
+  assert.deepEqual([report.exitCode, report.checked, report.caught], [0, 13, 13]);
   assert.equal(UI_GATE_CAST_SCHEMA.schema, "siso.cast-abi/1");
 
   for (const [flag, expected] of [["--schema", UI_GATE_CAST_SCHEMA], ["--self-test", report]] as const) {
@@ -309,4 +309,23 @@ test("UIB-31 catches scaffold placeholder copy and stamped batch HTML template c
   assert.equal(UI_GATE_CAST_SCHEMA.costUsd, 0);
   assert.ok(UI_GATE_CAST_SCHEMA.flags.some((f) => f.name === "--self-test"));
   assert.ok(UI_GATE_CAST_SCHEMA.flags.some((f) => f.name === "--theme"));
+});
+
+test("UIB-32..33 catch bare error codes, long sentences, and unlabelled or non-autofill inputs without false positives", () => {
+  // UIB-32: words
+  assert.ok(scanSource("views/err.tsx", "<p>ERR_INVALID_REQUEST</p>").findings.some((f) => f.rule === "UIB-32"));
+  assert.ok(scanSource("views/err.tsx", "<span>Error 500</span>").findings.some((f) => f.rule === "UIB-32"));
+  const longPara = "<p>When you open this screen for the first time you should review every single setting carefully before " +
+    "you continue to the next page and save your changes forever.</p>";
+  assert.ok(scanSource("views/long.tsx", longPara).findings.some((f) => f.rule === "UIB-32"));
+  assert.deepEqual(scanSource("views/ok.tsx", "<p>Your invoice is saved. Send it when ready.</p>").findings, []);
+  assert.deepEqual(scanSource("views/ok.tsx", "<p>Could not save your invoice. Check your connection and try again.</p>").findings, []);
+
+  // UIB-33: forms
+  assert.ok(scanSource("views/f.tsx", '<input id="e" type="email" />').findings.filter((f) => f.rule === "UIB-33").length >= 2);
+  assert.deepEqual(scanSource("views/f.tsx",
+    '<label htmlFor="e">Email</label><input id="e" type="email" autoComplete="email" />').findings, []);
+  assert.deepEqual(scanSource("views/f.tsx", '<input type="hidden" name="csrf" />').findings, []);
+  assert.deepEqual(scanSource("views/f.tsx", '<label>Note<input type="text" /></label>').findings, []);
+  assert.deepEqual(scanSource("views/f.tsx", '<Input style={{ borderRadius: 4 }} />').findings, []);
 });

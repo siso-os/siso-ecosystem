@@ -398,6 +398,11 @@
      "says": "When something fails, say what happened and what to do next. Never show only a code.",
      "sure": "said",
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0039"
+    },
+    {
+     "says": "The UI Bank gate refuses bare error codes, sentences over 25 words, AI-slop clichés, placeholder text, emoji spam and scaffold copy, while its Crucible microcopy check refuses generic filler, redundant CTAs and primary buttons over four words; whether half the words would read better is not measured.",
+     "sure": "held",
+     "from": "packs/ui-bank/packages/gate/ui-bank-gate.core.ts"
     }
    ],
    "gap": "Nothing here reads the words on a screen before people do.",
@@ -486,6 +491,11 @@
      "says": "Do not ask for the same thing twice. Fill it in, or let the person choose what they said before.",
      "sure": "said",
      "from": "https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html"
+    },
+    {
+     "says": "The UI Bank gate refuses unlabelled form inputs and identity or contact inputs missing `autocomplete`; unnecessary questions and completion drop-off are not measured.",
+     "sure": "held",
+     "from": "packs/ui-bank/packages/gate/ui-bank-gate.core.ts"
     }
    ],
    "gap": "We do not count where people give up in our own forms.",
