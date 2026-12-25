@@ -237,6 +237,8 @@ test("siso-ui-gate exposes siso.cast-abi/1 --schema and fail-closed --self-test"
   assert.ok(report.ok && report.cleanPassed);
   assert.deepEqual([report.exitCode, report.checked, report.caught], [0, 13, 13]);
   assert.equal(UI_GATE_CAST_SCHEMA.schema, "siso.cast-abi/1");
+  assert.equal(UI_GATE_CAST_SCHEMA.rules, "UIB-01..33");
+  assert.match(UI_GATE_CAST_SCHEMA.description, /copy, forms/);
 
   for (const [flag, expected] of [["--schema", UI_GATE_CAST_SCHEMA], ["--self-test", report]] as const) {
     const stdout = execFileSync(process.execPath, [GATE_BIN, flag], { encoding: "utf8" });
@@ -313,16 +315,21 @@ test("UIB-31 catches scaffold placeholder copy and stamped batch HTML template c
 
 test("UIB-32..33 catch bare error codes, long sentences, and unlabelled or non-autofill inputs without false positives", () => {
   // UIB-32: words
-  assert.ok(scanSource("views/err.tsx", "<p>ERR_INVALID_REQUEST</p>").findings.some((f) => f.rule === "UIB-32"));
+  const bare = scanSource("views/err.tsx", "\n<p>ERR_INVALID_REQUEST</p>").findings;
+  assert.deepEqual(bare.map((f) => [f.rule, f.line]), [["UIB-32", 2]]);
   assert.ok(scanSource("views/err.tsx", "<span>Error 500</span>").findings.some((f) => f.rule === "UIB-32"));
-  const longPara = "<p>When you open this screen for the first time you should review every single setting carefully before " +
-    "you continue to the next page and save your changes forever.</p>";
-  assert.ok(scanSource("views/long.tsx", longPara).findings.some((f) => f.rule === "UIB-32"));
+  const longSentence = "When you open this screen for the first time you should review every single setting carefully before " +
+    "you continue to the next page and save your changes forever.";
+  assert.deepEqual(scanSource("views/long.tsx", `<p>${longSentence} ${longSentence}</p>`).findings.map((f) => f.rule), ["UIB-32"]);
+  const twentyFive = Array.from({ length: 25 }, () => "word").join(" ");
+  assert.deepEqual(scanSource("views/ok.tsx", `<p>${twentyFive}.</p>`).findings, []);
+  assert.deepEqual(scanSource("views/ok.tsx", `<p>${Array.from({ length: 24 }, () => "word").join(" ")} {userName}.</p>`).findings, []);
   assert.deepEqual(scanSource("views/ok.tsx", "<p>Your invoice is saved. Send it when ready.</p>").findings, []);
   assert.deepEqual(scanSource("views/ok.tsx", "<p>Could not save your invoice. Check your connection and try again.</p>").findings, []);
 
   // UIB-33: forms
-  assert.ok(scanSource("views/f.tsx", '<input id="e" type="email" />').findings.filter((f) => f.rule === "UIB-33").length >= 2);
+  const badInput = scanSource("views/f.tsx", '<input id="e" type="email" />').findings.filter((f) => f.rule === "UIB-33");
+  assert.ok(badInput.length >= 2 && badInput.every((f) => f.suggest.includes("autocomplete")));
   assert.deepEqual(scanSource("views/f.tsx",
     '<label htmlFor="e">Email</label><input id="e" type="email" autoComplete="email" />').findings, []);
   assert.deepEqual(scanSource("views/f.tsx", '<input type="hidden" name="csrf" />').findings, []);
