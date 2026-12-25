@@ -77,6 +77,8 @@ jobs:
         with:
           path: node_modules
           key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ steps.nm_key.outputs.key }}
+      # Restored only, like the packages: `plan` saves them on main. Saved by the jobs of a queue run, no other run could read them, and
+      # every job of the next one installed them again (25 Dec 2026: 38 copies of 230 MB, none of use, and 28 s of `go install` a job).
       - &tools-cache
         id: tools_cache
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -91,14 +93,6 @@ jobs:
       - &integration-tools
         name: Install integration test dependencies
         run: bash .github/ci-tools.sh integration
-      # Saved here, before a test runs: nothing a test writes reaches the next job's tools.
-      - &tools-save
-        if: steps.tools_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            ~/.cache/siso-ci-tools
-          key: ${{ steps.tools_cache.outputs.cache-primary-key }}
       - &install-nm
         if: steps.nm_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
@@ -217,7 +211,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       # A test that writes to the home folder is green for its author, and red behind the wall for whoever changes its code next.
       - name: The change's own test files behind the wall
@@ -276,7 +269,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       - run: node packages/testloop/bin/siso-tree-tests.ts --base HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
   # The same in the merge queue, on every line that main does not have yet, for all of it lands when this run is green: `plan` names
@@ -310,7 +302,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       - *measure-share
       - *upload-share
@@ -346,7 +337,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       # Re-run every verifier and plant, then recheck the receipts against the final tree. Of a verifier's two greens `tests` makes the first
       # on this same commit, and `certified` counts them. Not for a new version: its certificate reads both from the receipts. The names of
@@ -518,6 +508,25 @@ jobs:
           key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ steps.nm_key.outputs.key }}
       - if: github.event_name == 'push' && steps.main_nm.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      # And the tools, when the list of them changed: asked for only, for `plan` itself uses none.
+      - if: github.event_name == 'push'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: main_tools
+        with:
+          path: |
+            ~/.cache/siso-ci-tools
+          key: siso-tools-v6-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/ci-tools.sh', 'packages/formal/every-input.ts') }}
+          lookup-only: true
+      - if: github.event_name == 'push' && steps.main_tools.outputs.cache-hit != 'true'
+        run: bash .github/ci-tools.sh baseline
+      - if: github.event_name == 'push' && steps.main_tools.outputs.cache-hit != 'true'
+        run: bash .github/ci-tools.sh integration
+      - if: github.event_name == 'push' && steps.main_tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cache/siso-ci-tools
+          key: ${{ steps.main_tools.outputs.cache-primary-key }}
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
@@ -600,7 +609,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -654,7 +662,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       - run: node packages/testloop/bin/siso-tree-tests.ts --all
   # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
@@ -691,7 +698,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       - &certify-tree
         name: Name the tree under certification
@@ -730,7 +736,6 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       - *certify-tree
       - name: Run verify 3/3 (cert clock)
@@ -778,7 +783,6 @@ jobs:
           restore-keys: ach-cache-v1-${{ runner.os }}-${{ runner.arch }}-
       - *baseline-tools
       - *integration-tools
-      - *tools-save
       - *install-nm
       - *certify-tree
       - name: Run this share of the ACH mutant ledger

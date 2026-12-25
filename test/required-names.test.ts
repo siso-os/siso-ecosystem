@@ -1,7 +1,8 @@
 // Main asks for `fast` and `certified` by name alone. Whatever else can answer to one of them, or cannot be read, is red.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkMachines, checkRequiredNames } from '../packages/teeth/required-names.ts';
+import { checkCacheWriters, checkMachines, checkRequiredNames } from '../packages/teeth/required-names.ts';
 
 const OWNER = 'verify.yml';
 const OWN = 'permissions:\n  contents: read\njobs:\n  fast:\n    runs-on: x\n  certified:\n    runs-on: x\n';
@@ -65,4 +66,38 @@ test('a workflow that no landing asks for takes two machines at most, however it
     assert.deepEqual(machines(many), ['workflow/takes-the-machines'], many);
   }
   assert.deepEqual(machines(matrix, OWNER), []);
+});
+
+const PUSHED = 'on:\n  push:\n    branches: [main]\n', RUN = "github.event_name == 'push'";
+/** A job with one step that uses a cache: under this condition, with these lines under `with`. */
+const cached = (cond: string, paths: string, uses = 'actions/cache@5a3e # v4.2.3'): string =>
+  'jobs:\n  one:\n    runs-on: x\n    steps:\n      - &it\n'
+  + `        if: ${cond}\n        uses: ${uses}\n        with:\n          path: ${paths}\n          key: k\n`;
+const writes = (text: string, file = OWNER): string[] => checkCacheWriters(new Map([[file, text]]), OWNER).map((f) => `${f.rule} ${f.line}`);
+
+test('only a landing on main saves the programs that other jobs run', () => {
+  const tools = '|\n            ~/.cache/siso-ci-tools', missed = `${RUN} && steps.main_tools.outputs.cache-hit != 'true'`;
+  for (const ok of [cached(RUN, 'node_modules'), cached(missed, tools), cached('always()', tools, 'actions/cache/restore@5a3e'),
+    cached('always()', '|\n            .out/a.json\n            # why\n            /tmp/siso-node-compile-cache'), cached('always()', '.out/ach-cache')]) {
+    assert.deepEqual(writes(PUSHED + ok), [], ok);
+  }
+  const red = ['workflow/cache-writer 8'];
+  for (const bad of [cached('always()', 'node_modules'), cached("steps.tools_cache.outputs.cache-hit != 'true'", tools, 'actions/cache/save@5a3e'),
+    cached(`${RUN} || always()`, tools), cached(`!(${RUN})`, tools), cached("github.event_name == 'merge_group'", tools),
+    cached('always()', tools, "'Actions/Cache@5a3e'"),
+    cached('always()', '|\n            .out/a.json\n            node_modules'), cached('always()', '.out/../node_modules'),
+    cached('always()', '${{ env.WHERE }}'),
+    cached('always()', '|'), cached('always()', '')]) {
+    assert.deepEqual(writes(PUSHED + bad), red, bad);
+  }
+  assert.deepEqual(writes(PUSHED + cached(RUN, tools), 'other.yml'), red, 'another workflow is not the one that saves them');
+  assert.deepEqual(writes(`on:\n  push:\n    branches: ['**']\n${cached(RUN, tools)}`), red, 'a push to a branch is no landing');
+});
+
+test('in our own workflow main saves both, and to let a queue job save the tools again is red', () => {
+  const own = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
+  assert.deepEqual(writes(own), []);
+  const reads = /actions\/cache\/restore(@[0-9a-f]+ # v4\.2\.3\n {8}with:\n {10}path: \|\n {12}~\/\.cache\/siso-ci-tools)/;
+  assert.equal(writes(own.replace(reads, 'actions/cache$1')).length, 1);
+  assert.match(own, /if: github\.event_name == 'push' && steps\.main_tools\.outputs\.cache-hit != 'true'\n {8}uses: actions\/cache\/save@/);
 });
