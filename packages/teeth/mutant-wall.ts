@@ -9,6 +9,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { removeCopy } from '../truth/index.ts'
+import { macLimit } from './mutant-ceiling.ts'
 
 /** `outer`: this process is behind such a wall itself (the tool's own tests, measured), and what it starts is too. */
 type WallKind = 'bubblewrap' | 'sandbox-exec' | 'outer' | 'none'
@@ -17,19 +18,21 @@ const BEHIND = 'SISO_MUTANT_WALL', TOOL = resolve(dirname(fileURLToPath(import.m
 const PROFILE = (own: number): string => ['(version 1)(allow default)(deny file-write*)(deny signal)(allow signal (target same-sandbox))',
   '(allow file-write* (subpath "/dev")', ...Array.from({ length: own }, (_, i) => `(subpath (param "OWN${i}"))`), ')'].join('')
 
-/** The command that runs `argv` in `cwd` with only `own` writable; `read` are paths it needs that a private /tmp would hide. */
+/** The command that runs `argv` in `cwd` with only `own` writable; `read` are paths it needs that a private /tmp would hide. With `tasks` the
+ *  kernel starts no more than that many processes and threads in it: bubblewrap's own user namespace has a count of its own (macOS: macLimit). */
 export function behind(kind: WallKind, argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv, tmp: string, own: readonly string[],
-  read: readonly string[]): Walled {
+  read: readonly string[], tasks: number | null = null): Walled {
   const real = (p: string): string => realpathSync(p), mine = own.map(real), at = real(tmp)
   if (kind === 'sandbox-exec') {
-    return { argv: ['sandbox-exec', ...[at, ...mine].flatMap((p, i) => ['-D', `OWN${i}=${p}`]), '-p', PROFILE(mine.length + 1), ...argv],
+    return { argv: ['sandbox-exec', ...[at, ...mine].flatMap((p, i) => ['-D', `OWN${i}=${p}`]), '-p', PROFILE(mine.length + 1),
+      ...(tasks === null ? argv : macLimit(argv))],
       env: { ...env, TMPDIR: at, [BEHIND]: kind } }
   }
   if (kind !== 'bubblewrap') return { argv, env: { ...env, TMPDIR: at } }
   const hidden = [...new Set([...read.filter((p) => existsSync(p)).map(real), real(cwd)])].filter((p) => p.startsWith('/tmp/') && !mine.includes(p))
   return { argv: ['bwrap', '--die-with-parent', '--unshare-user', '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
     '--bind', at, '/tmp', ...hidden.toSorted().flatMap((p) => ['--ro-bind', p, p]), ...mine.flatMap((p) => ['--bind', p, p]),
-    '--chdir', real(cwd), '--', ...argv], env: { ...env, TMPDIR: '/tmp', [BEHIND]: kind } }
+    '--chdir', real(cwd), '--', ...(tasks === null ? [] : ['prlimit', `--nproc=${tasks}`]), ...argv], env: { ...env, TMPDIR: '/tmp', [BEHIND]: kind } }
 }
 
 /** Does a wall of this kind stand here: a write beside its folder is refused and one inside is not. */
@@ -65,9 +68,9 @@ export const wallFailed = (r: { readonly code: number | null; readonly tail: str
 
 /** Run `go` behind the wall with a temp folder that is gone afterwards. */
 export async function walled<R>(kind: WallKind, argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv, own: readonly string[],
-  read: readonly string[], go: (w: Walled) => Promise<R>): Promise<R> {
+  read: readonly string[], go: (w: Walled) => Promise<R>, tasks: number | null = null): Promise<R> {
   const tmp = mkdtempSync(join(tmpdir(), 'siso-dm-'))
-  try { return await go(behind(kind, argv, cwd, env, tmp, own, [...read, TOOL, dirname(process.execPath)])) } finally { removeCopy(tmp) }
+  try { return await go(behind(kind, argv, cwd, env, tmp, own, [...read, TOOL, dirname(process.execPath)], tasks)) } finally { removeCopy(tmp) }
 }
 /** Are the files of a copy all there? A mistake that deleted some must not be judged against by the next one. */
 export const allThere = (tree: string, files: readonly string[]): boolean => files.every((f) => existsSync(join(tree, f)))
