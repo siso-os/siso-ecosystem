@@ -25,6 +25,7 @@ def gate(name, test):
 
 def race(name):
     rc, out, _ = run(name, ['node', here/'races.mjs', name])
+    assert 'resumed after 3000' in out and re.search(r'warps=[1-9]',out), 'clock must accelerate after work'
     return rc == 0 and re.findall('^'+name+r' (\d+)$', out, re.M) == list(map(str,range(1,21)))
 
 def plants():
@@ -38,7 +39,12 @@ def media():
     cmd = ['ffmpeg','-nostdin','-loglevel','error','-progress','pipe:1','-re','-f','lavfi',
            '-i','testsrc2=size=128x72:rate=10:duration=8','-threads','1','-f','null','-']
     def full(r):
-        return r[0] == 0 and 'progress=end' in r[1] and 'frame=80\n' in r[1] and 'out_time_us=8000000' in r[1]
+        # 80 frames at 10Hz have PTS 0.0 through 7.9. Compare the final
+        # progress block, so early termination or dropped frames fail.
+        frames = re.findall(r'^frame=(\d+)$',r[1],re.M)
+        pts = re.findall(r'^out_time_us=(\d+)$',r[1],re.M)
+        return (r[0] == 0 and 'progress=end' in r[1] and frames[-1:] == ['80']
+                and pts[-1:] == ['7900000'] and 'drop_frames=0' in r[1])
     base = run('ffmpeg.real',cmd,warp=False)
     fast = run('ffmpeg.warp',cmd)
     return full(base) and full(fast) and base[2] > 7 and fast[2] < 4

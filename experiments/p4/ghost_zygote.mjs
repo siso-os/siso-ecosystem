@@ -59,9 +59,13 @@ function drifted(before) {
     const [proto, descriptors] = before[i];
     const now = Object.getOwnPropertyDescriptors(o);
     const keys = Reflect.ownKeys(now);
-    return proto !== Object.getPrototypeOf(o) || keys.length !== Reflect.ownKeys(descriptors).length ||
-      keys.some(k => !Object.hasOwn(descriptors,k) || ['value','get','set','writable','enumerable','configurable']
+    const changed = keys.filter(k => !Object.hasOwn(descriptors,k) ||
+      ['value','get','set','writable','enumerable','configurable']
         .some(field => !Object.is(descriptors[k][field],now[k][field])));
+    const drift = proto !== Object.getPrototypeOf(o) ||
+      keys.length !== Reflect.ownKeys(descriptors).length || changed.length > 0;
+    if (drift) record('drift ' + i + ' ' + changed.map(String).join(','));
+    return drift;
   });
 }
 function apply(env) {
@@ -73,6 +77,15 @@ function apply(env) {
 // passed pipe without retaining a stream object bound to a previous client.
 void process.stdout;
 void process.stderr;
+// Materialize Node's lazy URL and TypeScript machinery before the first
+// snapshot. The baseline must never include code from a client.
+stripTypeScriptTypes('const a: number = 0');
+const warm = pathToFileURL(import.meta.filename);
+fileURLToPath(new URL(warm));
+createHash('sha256').update('warm').digest('hex');
+console.log('ready');
+await new Promise(resolve => setImmediate(resolve));
+process.execArgv = [];
 record('ready ' + process.pid);
 for (;;) {
   const job = io.acceptJob(listener);

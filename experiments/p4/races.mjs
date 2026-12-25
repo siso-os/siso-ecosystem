@@ -34,4 +34,8 @@ if (!isMainThread) {
     }
     console.log(process.argv[2], i + 1);
   }
+  const start = performance.now();
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  assert.ok(performance.now() - start >= 2998);
+  console.log('resumed after 3000');
 }

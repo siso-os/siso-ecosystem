@@ -88,7 +88,7 @@ process.chdir('/');
             calls = [invoke('probe-main.ts',m,ROUND=label,WHO=str(i)) for i,m in enumerate(methods)]
             data = [collect(p).split() for p in calls]
             rows = [line.split() for line in stats.read_text()[start:].splitlines() if line.startswith('job ')]
-            print('PROBE',label,data,rows)
+            print('PROBE',label,data,rows,stats.read_text()[start:].splitlines()[:3])
             assert {int(r[0]) for r in data} == set(pids) and len(rows) == 4
             assert all(r[1:] == [expected,'1',str(i),'0','0','true'] for i,r in enumerate(data))
             return rows
@@ -175,7 +175,8 @@ def bench(group,root):
                 if verdicts[0] != verdicts[1]:
                     print('DIFF',t,sorted(set(verdicts[0][2])^set(verdicts[1][2]))[:3])
                     diffs += 1
-        print('INTERCEPT',stats.read_text().count('job '),'version',stats.read_text().count('version\n'))
+        print('INTERCEPT',stats.read_text().count('job '),'version',stats.read_text().count('version\n'),
+              'workers',stats.read_text().count('ready '), 'drifts', sorted(set(s for s in stats.read_text().splitlines() if s.startswith('drift ')))[:5])
     print('CPU_ACCOUNTED', round(cpu([])-proc,4))
     for t,pair in measurements.items():
         print('MEDIAN', t, *[round(statistics.median(row[i] for row in series),4)
