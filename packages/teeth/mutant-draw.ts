@@ -1,9 +1,11 @@
 // A change with more lines to break than a run measures is judged by a draw: one line of every file, then lines from all that are left,
-// each as likely as the next. The commit decides the draw, so a second run draws the same. The one line of each file is known and the rest is
-// a plain random sample, so what the whole change catches at least follows without weights (the exact hypergeometric bound).
+// each as likely as the next. What the change adds and removes decides the draw (`changeSum`), and a line counts by its place among its file's
+// lines to break. So the queue draws what the pull request drew, and another commit message or a main that moved buys no second try. The one line
+// of each file is known and the rest is a plain random sample, so what the whole change catches at least follows without weights (the exact
+// hypergeometric bound).
 import { createHash } from 'node:crypto'
 
-interface Line { readonly file: string; readonly line: number }
+interface Line { readonly file: string; readonly place: number }
 export interface Draw<T> {
   /** What to measure, in the order given. */
   readonly drawn: readonly T[]
@@ -12,7 +14,7 @@ export interface Draw<T> {
 }
 /** The lines in the order the seed gives them, and the first of each file in it. */
 function ordered<T extends Line>(lines: readonly T[], seed: string): { readonly first: readonly T[]; readonly rest: readonly T[] } {
-  const rank = (l: Line): string => createHash('sha256').update(`${seed}\0${l.file}\0${l.line}`).digest('hex')
+  const rank = (l: Line): string => createHash('sha256').update(`${seed}\0${l.file}\0${l.place}`).digest('hex')
   const order = lines.map((l) => ({ l, at: rank(l) })).toSorted((a, b) => (a.at < b.at ? -1 : 1)).map((x) => x.l), seen = new Set<string>()
   const first = new Set(order.filter((l) => !seen.has(l.file) && seen.add(l.file)))
   return { first: [...first], rest: order.filter((l) => !first.has(l)) }

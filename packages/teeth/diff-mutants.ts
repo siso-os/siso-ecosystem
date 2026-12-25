@@ -95,20 +95,22 @@ export function unquotePath(p: string): string {
 }
 
 /** The added lines of a unified diff with their new-side line numbers. Hunk bodies are consumed by their counts, so an
- *  added line that itself starts with "++ " is never mistaken for a file header. Deleted files are skipped. */
-export function changedLines(diff: string): DiffLine[] {
+ *  added line that itself starts with "++ " is never mistaken for a file header. Deleted files are skipped. `each` sees every line of
+ *  every hunk, with the last file header before it. */
+export function changedLines(diff: string, each: (header: string, raw: string) => void = () => {}): DiffLine[] {
   const out: DiffLine[] = []
-  let file: string | null = null, line = 0, oldLeft = 0, newLeft = 0
+  let file: string | null = null, line = 0, oldLeft = 0, newLeft = 0, header = ''
   for (const raw of diff.split('\n')) {
     if (oldLeft > 0 || newLeft > 0) {
       if (raw.startsWith('\\')) continue // "\ No newline at end of file"
       const c = raw[0] ?? ' '
+      if (c === '+' || c === '-') each(header, raw)
       if (c === '+') { if (file !== null) out.push({ file, line, text: raw.slice(1) }); line++; newLeft-- }
       else if (c === '-') oldLeft--
       else { line++; oldLeft--; newLeft-- }
       continue
     }
-    if (raw.startsWith('diff --git ')) { file = null; continue }
+    if (raw.startsWith('diff --git ')) { file = null; header = raw; continue }
     if (raw.startsWith('+++ ')) {
       const p = unquotePath(raw.slice(4).split('\t')[0]?.trim() ?? '')
       file = p === '/dev/null' ? null : p.replace(/^b\//, '')
@@ -124,8 +126,16 @@ export function changedLines(diff: string): DiffLine[] {
   return out
 }
 
+/** What a change adds and removes, file by file: the same for every commit that makes it, wherever main has moved its lines. */
+export function changeSum(diff: string): string {
+  const sum = createHash('sha256')
+  changedLines(diff, (header, raw) => { sum.update(JSON.stringify([header, raw])) })
+  return sum.digest('hex')
+}
+
 export interface PlannedMutant {
-  readonly id: string; readonly file: string; readonly line: number; readonly operator: string
+  /** `place`: which of its file's lines to break it is, the first being 1. */
+  readonly id: string; readonly file: string; readonly line: number; readonly place: number; readonly operator: string
   readonly original: string; readonly mutated: string
 }
 export interface Plan {
@@ -136,7 +146,7 @@ export interface Plan {
   readonly changedTsLines: number; readonly testLines: number; readonly otherLines: number
   readonly noOperator: number; readonly deleted: number
   /** Lines to break that were not drawn (mutant-draw.ts), in how many files there are any to break, and how many files had none drawn. */
-  readonly capped: number; readonly files: number; readonly missed: number
+  readonly capped: number; readonly files: number; readonly missed: number; readonly seed: string
   readonly stale: readonly DiffLine[]; readonly unsafe: readonly string[]
 }
 
@@ -162,9 +172,9 @@ export const LARGEST = 400
 /** One mutant per non-arid changed line of a non-test .ts file, read from `read` (the tree being measured). */
 export function planMutants(lines: readonly DiffLine[], read: (file: string) => string | null,
   opts: { readonly maxMutants?: number; readonly seed?: string; readonly rules?: readonly AridRule[] } = {}): Plan {
-  const rules = opts.rules ?? ARID_RULES, suppressed: Record<string, number> = {}, mutants: PlannedMutant[] = []
+  const rules = opts.rules ?? ARID_RULES, seed = opts.seed ?? '', suppressed: Record<string, number> = {}, mutants: PlannedMutant[] = []
   const stale: DiffLine[] = [], unsafe = new Set<string>()
-  const files = new Map<string, { lines: string[]; code: string[]; runtime: string | null; open: () => string[] } | null>()
+  const files = new Map<string, { lines: string[]; code: string[]; runtime: string | null; toBreak: number; open: () => string[] } | null>()
   const structure: DiffLine[] = []
   let changedTsLines = 0, testLines = 0, otherLines = 0
   for (const l of lines) {
@@ -177,7 +187,7 @@ export function planMutants(lines: readonly DiffLine[], read: (file: string) => 
     if (!files.has(l.file)) {
       const src = read(l.file)
       let open: string[] | undefined // types blanked, template expressions open: made only for a file with a line that needs it
-      files.set(l.file, src === null ? null : { lines: src.split('\n'), code: stripCode(src).split('\n'), runtime: runtimeOf(src),
+      files.set(l.file, src === null ? null : { lines: src.split('\n'), code: stripCode(src).split('\n'), runtime: runtimeOf(src), toBreak: 0,
         open: () => (open ??= openCode(src).split('\n')) })
     }
     const f = files.get(l.file)
@@ -205,12 +215,13 @@ export function planMutants(lines: readonly DiffLine[], read: (file: string) => 
     if (hit === null && before !== null && isStructure(before.split('\n')[l.line - 1] ?? '')) { structure.push(l); continue }
     if (hit === null && judged) hit = furtherChange(f.open()[l.line - 1] ?? '', l.text, runs)
     const op = hit?.op ?? 'none'
-    mutants.push({ id: `M-${sha8(`${l.file}:${l.line}:${op}`)}`, file: l.file, line: l.line, operator: op, original: l.text, mutated: hit?.mutated ?? l.text })
+    mutants.push({ id: `M-${sha8(`${l.file}:${l.line}:${op}`)}`, file: l.file, line: l.line, place: ++f.toBreak, operator: op,
+      original: l.text, mutated: hit?.mutated ?? l.text })
   }
-  const { drawn, files: many, missed } = draw(mutants, opts.maxMutants ?? LARGEST, opts.seed ?? '')
+  const { drawn, files: many, missed } = draw(mutants, opts.maxMutants ?? LARGEST, seed)
   const by = (op: string): number => drawn.filter((m) => m.operator === op).length
   return { mutants: drawn, suppressed, structure, changedTsLines, testLines, otherLines, noOperator: by('none'), deleted: by(DELETE_LINE),
-    capped: mutants.length - drawn.length, files: many, missed, stale, unsafe: [...unsafe] }
+    capped: mutants.length - drawn.length, files: many, missed, seed, stale, unsafe: [...unsafe] }
 }
 
 // --- workspace
@@ -373,7 +384,7 @@ export function scored(
   for (const m of mutants) counts[m.status]++
   const score = mutants.length === 0 ? null : Math.round((caughtIn(counts) / mutants.length) * 1000) / 10
   const { capped, missed } = about.plan, caught = mutants.map((m) => ({ ...m, caught: CAUGHT.has(m.status) }))
-  const bound = capped === 0 || about.shard !== null ? score : Math.floor(atLeast(caught, capped, about.head) * 10) / 10
+  const bound = capped === 0 || about.shard !== null ? score : Math.floor(atLeast(caught, capped, about.plan.seed) * 10) / 10
   return { ...about, score, bound, counts, baseline, mutants, ok: about.shard !== null || (missed === 0 && (bound === null || bound >= about.threshold)) }
 }
 /** Slow is not red: the baseline gets a generous limit; a mutant gets mutantTimeout() of its own tests' baseline, as
@@ -541,7 +552,7 @@ export function planChange(o: Pick<Options, 'repo' | 'base' | 'diffFile' | 'merg
       if (mb.status !== 0 || !/^[0-9a-f]{40,64}$/.test(base)) throw new UsageError(`no merge base between ${o.base ?? ''} and HEAD`)
     }
     head = h
-    const d = gitRead(repo, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--diff-filter=AMR', '--src-prefix=a/',
+    const d = gitRead(repo, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--diff-filter=ADMR', '--src-prefix=a/',
       '--dst-prefix=b/', base, h, '--'])
     if (d.status !== 0) throw new UsageError(`git diff failed: ${d.err.trim().slice(0, 300)}`)
     diff = d.out.toString('utf8')
@@ -549,7 +560,7 @@ export function planChange(o: Pick<Options, 'repo' | 'base' | 'diffFile' | 'merg
   // Plan from the measured tree as it stands (git objects for --base, the working tree for --diff-file): a change with
   // nothing to mutate never copies a tree or runs git init, nor does a --base change whose every verdict is cached.
   const live = o.diffFile === null ? gitView(repo, head) : workingView(repo, true)
-  const plan = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants, seed: head })
+  const plan = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants, seed: changeSum(diff) })
   if (plan.unsafe.length > 0) throw new UsageError(`the diff names paths outside the tree: ${plan.unsafe.slice(0, 3).join(', ')}`)
   const firstStale = plan.stale[0]
   if (firstStale !== undefined) {

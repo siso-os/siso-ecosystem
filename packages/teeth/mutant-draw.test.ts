@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { atLeast, draw, leastCaught } from './mutants.api.ts'
 
-const lines = (sizes: Readonly<Record<string, number>>): { file: string; line: number }[] =>
-  Object.entries(sizes).flatMap(([file, n]) => Array.from({ length: n }, (_, i) => ({ file, line: i + 1 })))
+const lines = (sizes: Readonly<Record<string, number>>): { file: string; place: number }[] =>
+  Object.entries(sizes).flatMap(([file, n]) => Array.from({ length: n }, (_, i) => ({ file, place: i + 1 })))
 
-test('a draw: every line when they fit, else a line of every file, the same for the same commit, in the order given', () => {
+test('a draw: every line when they fit, else a line of every file, the same for the same seed, in the order given', () => {
   const all = lines({ a: 300, b: 1, c: 60, z: 2 }), one = draw(all, 100, 'x')
   assert.deepEqual(draw(all, all.length, 'x'), { drawn: all, files: 4, missed: 0 })
   assert.equal(one.drawn.length, 100); assert.deepEqual(new Set(one.drawn.map((l) => l.file)), new Set(['a', 'b', 'c', 'z']))
@@ -33,11 +33,11 @@ test('the bound: for any number of caught lines it claims too much in at most 5 
 })
 
 test('the whole change: a draw proves less than it scores, and a full measurement exactly its score', () => {
-  const all = lines({ a: 500, b: 100, c: 5 }), judged = draw(all, 400, 's').drawn.map((l) => ({ ...l, caught: l.line % 10 !== 0 }))
+  const all = lines({ a: 500, b: 100, c: 5 }), judged = draw(all, 400, 's').drawn.map((l) => ({ ...l, caught: l.place % 10 !== 0 }))
   const bound = atLeast(judged, 205, 's'), score = (judged.filter((l) => l.caught).length / 400) * 100
   assert.ok(bound < score && bound > score - 3, `${bound} of ${score}`)
   // The known line of a file is the one the same seed drew first: the bound may not take another line for it.
   const some = lines({ a: 20 }), known = draw(some, 1, 's').drawn[0]
   assert.equal(atLeast(some.map((l) => ({ ...l, caught: l !== known })), 20, 's'), (leastCaught(19, 19, 39) / 40) * 100)
-  assert.equal(atLeast(lines({ a: 10 }).map((l) => ({ ...l, caught: l.line > 2 })), 0, 's'), 80)
+  assert.equal(atLeast(lines({ a: 10 }).map((l) => ({ ...l, caught: l.place > 2 })), 0, 's'), 80)
 })

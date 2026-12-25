@@ -42,7 +42,8 @@ export function mergeShares(files: readonly string[], threshold: number): Parsed
  *  full share takes 160 s, or 515 s at worst. A change whose mistakes hang takes more: #308's slowest share of eight ran 920 s, with six hangs
  *  of 170 to 298 s in the change. Hence 30 minutes for the job. */
 const FEW = 15, PER_SHARE = 50, MOST_SHARES = 8
-/** The shares of a change with this many mutants, each `i/n` once: what the CI matrix runs. */
+/** The shares of a change with this many mutants, each `i/n` once: what the queue's matrix runs. A pull request takes one, three or
+ *  eight by its additions, for it does not wait to be counted (verify.yml). */
 export const sharesFor = (mutants: number): readonly string[] => {
   const n = mutants <= FEW ? 1 : Math.min(MOST_SHARES, Math.max(3, Math.ceil(mutants / PER_SHARE)))
   return Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)

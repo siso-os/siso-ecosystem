@@ -332,17 +332,17 @@ jobs:
           exit "$fail"
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
-  # Would the tests notice a mistake on each line this change touched? One planted mistake per line, on as many
-  # runners as `plan` counted: a list that loses one is red in `certified`, for every share says how many there are.
+  # Would the tests notice a mistake on each line this change touched? One planted mistake per line, on one, three or eight
+  # runners by the lines the request adds. Waiting for `plan` to count them would have ended 66 of 181 green runs later, one in ten of all by
+  # 74 s or more (25 Dec 2026). A list that loses a share is red in `certified`, for every share says how many there are.
   mutants:
-    needs: [plan]
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shares) }}
+        shard: ${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || github.event.pull_request.additions <= 400 && '["1/3", "2/3", "3/3"]' || '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]') }}
     env:
       DIFF_BASE: HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
       TZ: UTC
@@ -665,9 +665,9 @@ jobs:
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-      # How many runners the mutants of this change get: one for up to 15, else three, or one for each 50, eight at most. Of a change with
-      # more than those 400 they are drawn from every file, and it is green by what the draw proves of the whole. More files than that is
-      # red here already.
+      # How many runners the mutants of this group get in the queue: one for up to 15, else three, or one for each 50, eight at most. Of a
+      # change with more than those 400 they are drawn from every file, and it is green by what the draw proves of the whole. More files
+      # than that is red here already.
       - id: shares
         run: node bin/siso-diff-mutants.ts --shares --base "$MEASURED_FROM" --merge-base >> "$GITHUB_OUTPUT"
         env:

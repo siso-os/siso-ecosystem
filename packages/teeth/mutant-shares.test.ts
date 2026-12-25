@@ -45,9 +45,38 @@ test('a change whose last file nobody tests is red, however many good lines come
   }
 })
 
-test('another head commit draws other lines', () => {
-  const of = (seed: string): number[] => planned([['src/a.ts', 500]], seed).mutants.map((m) => m.line)
-  assert.deepEqual(of('one'), of('one')); assert.notDeepEqual(of('one'), of('two'))
+test('the change decides the draw: no commit message, no main that moved and no queue draws again, and a new test line does', async (t) => {
+  const repo = makeTmp(t, 'dm-seed'), cacheDir = makeTmp(t, 'dm-seed-kept')
+  const lines = Array.from({ length: 40 }, (_, i) => `export const v${i} = (n: number): number => n + ${i}`)
+  const run = (...args: string[]): string => git(repo, ...args).trim(), commit = (what: string, files: Record<string, string>): void => {
+    put(repo, files); run('add', '-A'); run('commit', '-qm', what)
+  }
+  const drawn = (): readonly string[] =>
+    planChange({ repo, base: 'main', diffFile: null, mergeBase: true, maxMutants: 5 }).plan.mutants.map((m) => m.original)
+  const old = "export const old = 'the line that stood here'\n", TESTS = ["import { test } from 'node:test'", "import assert from 'node:assert/strict'",
+    "import * as all from './v.ts'", "const works = Object.values(all).filter((f) => typeof f === 'function' && f(1) > 0)",
+    "test('v', () => { assert.equal(works.length, 40) })", ''].join('\n')
+  run('init', '-q', '-b', 'main', '.')
+  commit('base', { 'package.json': '{ "type": "module" }', 'src/v.ts': old })
+  run('switch', '-qc', 'request'); commit('change', { 'src/v.ts': `${old}${lines.join('\n')}\n`, 'src/v.test.ts': TESTS })
+  const first = drawn(), measured = (): Promise<Report> => measure(parseArgs(['--repo', repo, '--base', 'main', '--merge-base', '--jobs', '2',
+    '--max-mutants', '5', '--cache-dir', cacheDir]))
+  const request = await measured()
+  assert.equal(first.length, 5); assert.notEqual(request.baseline, null)
+  run('commit', '-q', '--amend', '-m', 'the same in other words'); assert.deepEqual(drawn(), first, 'another message')
+  const before = run('rev-parse', 'main'), queued = run('commit-tree', 'HEAD^{tree}', '-p', before, '-m', 'as the queue lands it')
+  run('switch', '-q', '--detach', queued)
+  const queue = await measured()
+  const verdicts = (r: Report): readonly string[] => r.mutants.map((m) => `${m.id} ${m.status}`)
+  assert.deepEqual([queue.baseline, verdicts(queue)], [null, verdicts(request)], 'every verdict was kept')
+  run('switch', '-q', 'main'); commit('main moves', { 'src/v.ts': `// one line more\n${old}` })
+  run('switch', '-q', 'request'); run('merge', '-q', '-m', 'main', 'main'); assert.deepEqual(drawn(), first, 'main moved the file by a line')
+  commit('a test line more', { 'src/v.test.ts': `${TESTS}test('one more', () => { assert.equal(all.v0(1), 1) })\n` })
+  const more = drawn()
+  commit('a test line mended', { 'src/v.test.ts': TESTS.replace('f(1) > 0', 'f(2) > 0') })
+  const mended = drawn()
+  commit('the same line mended otherwise', { 'src/v.test.ts': TESTS.replace('f(1) > 0', 'f(3) > 0') })
+  assert.equal(new Set([first, more, mended, drawn()].map(String)).size, 4, 'each mended test gets a new draw')
 })
 
 test('more files than lines a run measures: one has none drawn, so it is never green', () => {
