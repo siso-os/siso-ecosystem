@@ -22,7 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { field, mapBounded, parseJson } from '../../contract/contract.api.ts';
+import { field, mapBounded, parseJson, writeFileWhole } from '../../contract/contract.api.ts';
 import { errorsIn, run } from './race.api.ts';
 import type { Run } from './race.api.ts';
 
@@ -144,7 +144,7 @@ const RULE = (id: string, more = ''): string =>
 const IGNORES = 'ignores:\n  - "**/*.test.ts"\n';
 interface Box {
   readonly root: string;
-  readonly put: (f: string, text: string) => void;
+  readonly put: (f: string, text: string | Uint8Array) => void;
   readonly drop: (f: string) => void;
   readonly hook: (when: 'before' | 'after', sh: string) => void;
   readonly tool: string;
@@ -155,9 +155,10 @@ function box(name = 'tree'): Box {
   const top = mkdtempSync(join(tmpdir(), 'lint-race-')),
     root = join(top, name),
     tool = join(top, 'tool');
-  const put = (f: string, text: string): void => {
-    mkdirSync(dirname(join(root, f)), { recursive: true });
-    writeFileSync(join(root, f), text);
+  const put = (f: string, text: string | Uint8Array): void => {
+    const file = join(root, f);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
   };
   mkdirSync(root, { recursive: true });
   put('sgconfig.yml', 'ruleDirs:\n  - rules\n');
@@ -326,7 +327,7 @@ const CASES: Readonly<Record<string, Check>> = {
     await is('cannot', 'may not be opened');
     chmodSync(join(b.root, 'packages/a/shut.ts'), 0o644);
     await is('found', 'may be opened');
-    writeFileSync(join(b.root, 'packages/a/shut.ts'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(BAD)]));
+    b.put('packages/a/shut.ts', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(BAD)]));
     await is('cannot', 'no text');
     b.put('packages/a/shut.ts', '');
     await is('clean', 'empty');
@@ -745,8 +746,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
         unlinkSync(at);
       },
       'moved over it': () => {
-        writeFileSync(`${at}.tmp`, `${text}\nexport const v${String(n)} = JSON.parse('1') as number;\n`);
-        renameSync(`${at}.tmp`, at);
+        writeFileWhole(at, `${text}\nexport const v${String(n)} = JSON.parse('1') as number;\n`);
       },
       'another name': () => {
         renameSync(
