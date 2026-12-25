@@ -45,6 +45,7 @@
 #include <asm/prctl.h>
 #include <sys/uio.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/statfs.h>
 #include <linux/audit.h>
 #include <elf.h>
@@ -335,6 +336,19 @@ static int shown(int64_t *sec, int64_t *ns) {
 // In a cage a file that was there before has the day before for every date but its mtime: when it was put on this machine says nothing about it.
 // git goes by those dates to know its own index again, and is left alone; it tells nobody.
 static int put_here(int64_t *sec, int64_t *ns) { *sec = world_starts - 86400; *ns = 0; return 1; }
+// Whole seconds alone would hide an edit right after a look. So in a cage the n-th date a file is seen to have is n ms into its second, whatever the
+// clock said (the kernel gives a change after a look another date, always). Which of two files is the newer within one second is not told.
+static int64_t nth_date(uint64_t dev, uint64_t ino, int which, int64_t at) {
+  enum { ROOM = 1 << 20 }; static struct { uint64_t dev, ino; int64_t last; int which, n; } seen[ROOM];
+  size_t i = (size_t)(((ino * 2 + (uint64_t)which) * 0x9E3779B97F4A7C15ULL ^ dev * 0x2545F4914F6CDD1DULL) >> 40) % ROOM;
+  for (size_t k = 0; k < ROOM; k++, i = (i + 1) % ROOM) {
+    if (!seen[i].n) { seen[i].dev = dev; seen[i].ino = ino; seen[i].which = which; seen[i].last = at; seen[i].n = 1; return 1000000; }
+    if (seen[i].dev != dev || seen[i].ino != ino || seen[i].which != which) continue;
+    if (seen[i].last != at && seen[i].n < 999) { seen[i].last = at; seen[i].n++; }
+    return seen[i].n * 1000000LL;
+  }
+  return 0;
+}
 static int dates(const struct seccomp_notif *ask) {
   const struct seccomp_data *c = &ask->data; const __u64 *a = c->args; pid_t pid = (pid_t)ask->pid; char path[PATH_MAX] = "", at[PATH_MAX + 64];
   if (!world || c->arch != AUDIT_ARCH_X86_64) return 0;
@@ -354,13 +368,13 @@ static int dates(const struct seccomp_notif *ask) {
     struct statx v; if (statx(AT_FDCWD, at, flags, (unsigned)a[3], &v)) return 0;
     struct statx_timestamp *all[] = { &v.stx_atime, &v.stx_btime, &v.stx_ctime, &v.stx_mtime };
     s = v.stx_ctime.tv_sec; n = v.stx_ctime.tv_nsec; int old = fixed && !shown(&s, &n);
-    for (int i = 0; i < 4; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (old && i < 3 ? put_here(&s, &n) : shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = (__u32)n; } }
+    for (int i = 0; i < 4; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (old && i < 3 ? put_here(&s, &n) : shown(&s, &n)) { if (cage_us && !old && i > 1) n = nth_date((uint64_t)v.stx_dev_major << 32 | v.stx_dev_minor, v.stx_ino, i, all[i]->tv_sec * 1000000000LL + all[i]->tv_nsec); any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = (__u32)n; } }
     return any && put(pid, to, &v, sizeof v);
   }
   struct stat v; if (fstatat(AT_FDCWD, at, &v, flags)) return 0;
   struct timespec *all[] = { &v.st_atim, &v.st_ctim, &v.st_mtim };
   s = v.st_ctim.tv_sec; n = v.st_ctim.tv_nsec; int old = fixed && !shown(&s, &n);
-  for (int i = 0; i < 3; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (old && i < 2 ? put_here(&s, &n) : shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = n; } }
+  for (int i = 0; i < 3; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (old && i < 2 ? put_here(&s, &n) : shown(&s, &n)) { if (cage_us && !old && i > 0) n = nth_date((uint64_t)major(v.st_dev) << 32 | minor(v.st_dev), v.st_ino, i + 1, all[i]->tv_sec * 1000000000LL + all[i]->tv_nsec); any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = n; } }
   return any && put(pid, to, &v, sizeof v);
 }
 
@@ -513,7 +527,7 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
       const char *who = exe_of(of, b, sizeof b);
       // These files also say when it started and what it used, and a cage fixes neither. pgrep reads them for the name, unless asked for an age.
       int name_only = (!strcmp(who, "pgrep") || !strcmp(who, "pkill")) && !asks_age(of);
-      if (cage_us && fares && !name_only) untold("process-state", who); else numbered(of, who);
+      if (cage_us && fares && !name_only) { snprintf(base, sizeof base, "%.100s (%.10s)", who, t); untold("process-state", base); } else numbered(of, who);
     }
   }
   line(kind, whole);
