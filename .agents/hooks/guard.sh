@@ -13,11 +13,12 @@ fail() {
   exit 2
 }
 node_bin=${SISO_NODE:-}
+# SISO_NODE may name the install itself. One that cannot run, a link that hangs, is no install: this checkout's own copy judges.
 installed=${HOME:-}/.local/share/siso-bedrock/guard/node
-if [ -z "$node_bin" ] && [ -x "$installed" ]; then node_bin=$installed; fi
+if [ "${node_bin:-$installed}" = "$installed" ]; then if [ -x "$installed" ]; then node_bin=$installed; else node_bin=''; fi; fi
 if [ -z "$node_bin" ]; then node_bin=$(command -v node 2>/dev/null) || node_bin=''; fi
 if [ -z "$node_bin" ] || [ ! -x "$node_bin" ]; then
-  fail 'node was not found' 'install Node >= 22.18 (it runs the TypeScript guard directly), or set SISO_NODE to its path.'
+  fail "${node_bin:-node} was not found" 'install Node >= 22.18 (it runs the TypeScript guard directly), or set SISO_NODE to its path.'
 fi
 [ -f "$here/command-guard.ts" ] || fail "$here/command-guard.ts is missing" 'restore .agents/hooks from the kit (siso-kit sync).'
 # The preload compiles Node's TypeScript stripper with Liftoff only: a guard is a short process, so this halves its CPU.

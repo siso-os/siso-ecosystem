@@ -2,8 +2,11 @@
 // runs the copy installed here instead. `siso deliver --machine` installs it, and every later `siso deliver` of a release keeps it
 // current. Undo: take SISO_NODE out of the login's settings if it is there, then delete ~/.local/share/siso-bedrock/guard*.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { withPidLock } from '../contract/contract.api.ts';
 
 const FILES = ['command-guard.ts', 'shell-normalize.ts'] as const, TAG = /^v(\d+\.\d+\.\d+)$/m;
 const git = (cwd: string, ...args: string[]): { readonly ok: boolean; readonly out: string; readonly raw: string } => {
@@ -28,20 +31,27 @@ function trial(dir: string, home: string): string | null {
 }
 
 /** Install the guard of a release: a commit of `kitRoot` on origin/main that carries a version tag, the newest one unless a
- *  delivery names its own (`renew`, which only renews an install that exists). It never moves back. The switch is one rename,
- *  and the copy it replaces stays for calls under way. */
+ *  delivery names its own (`renew`, which only renews an install that exists, one whose link hangs too). It never moves back.
+ *  One at a time, from the look at what is there to the cleaning up: two at once left a link to a folder the other had deleted,
+ *  and every chat on the machine was blocked (25 Dec 2026). */
 export function installMachineGuard(kitRoot: string, home: string, opts: { readonly renew?: string } = {}): MachineGuard {
   const link = machineGuardDir(home), parent = dirname(link);
+  if (opts.renew !== undefined && lstatSync(link, { throwIfNoEntry: false }) === undefined) return { ok: true, reason: 'NOT_INSTALLED' };
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  return withPidLock(`${link}.lock`, 24_000, () => installAlone(kitRoot, home, opts.renew)); // two minutes: a trial is slow on a busy machine
+}
+
+/** The switch is one rename, and the copy it replaces stays for calls under way. */
+function installAlone(kitRoot: string, home: string, renew: string | undefined): MachineGuard {
+  const link = machineGuardDir(home), parent = dirname(link);
   const now = existsSync(join(link, 'VERSION')) ? readFileSync(join(link, 'VERSION'), 'utf8').trim() : null;
-  if (opts.renew !== undefined && now === null) return { ok: true, reason: 'NOT_INSTALLED' };
-  const ref = opts.renew ?? git(kitRoot, 'describe', '--tags', '--abbrev=0', '--match', 'v*', 'refs/remotes/origin/main').out;
+  const ref = renew ?? git(kitRoot, 'describe', '--tags', '--abbrev=0', '--match', 'v*', 'refs/remotes/origin/main').out;
   const sha = git(kitRoot, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).out;
   const version = TAG.exec(git(kitRoot, 'tag', '--points-at', sha).out)?.[1];
   if (sha === '' || version === undefined || !git(kitRoot, 'merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main').ok) {
     return { ok: false, reason: `NOT_A_RELEASE: ${ref} is not a tagged commit on origin/main` };
   }
   if (now !== null && now.localeCompare(version, 'en', { numeric: true }) > 0) return { ok: true, reason: 'AHEAD', version: now };
-  mkdirSync(parent, { recursive: true, mode: 0o700 });
   const dir = mkdtempSync(join(parent, `guard-${version}-`));
   const fail = (reason: string): MachineGuard => { rmSync(dir, { recursive: true, force: true }); return { ok: false, reason, version }; };
   for (const f of FILES) {

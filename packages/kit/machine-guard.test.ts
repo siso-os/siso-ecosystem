@@ -1,13 +1,16 @@
 // One installed guard for every checkout: which copy runs, what a broken or missing install does, and what may be installed.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { KIT_ROOT } from './kit.ts';
 import { installMachineGuard, machineGuardDir } from './machine-guard.ts';
 
+const INSTALLER = pathToFileURL(join(import.meta.dirname, 'machine-guard.ts')).href;
 const HOOKS = join(KIT_ROOT, '.agents/hooks'), NAMES = ['guard.sh', 'command-guard.ts', 'shell-normalize.ts', 'bash-guard.sh', 'stop-verify.sh'];
 /** A guard that says which copy ran, and stops `cat .env` so that it passes the installer's trial. Like the real one, it finds
  *  `~` through HOME and cannot judge a call without it. */
@@ -126,6 +129,46 @@ test('only the newest tagged release on main that passes its trial is installed;
   assert.equal(said(), 'own bash-guard');
   assert.equal(installMachineGuard(kitWith(t, '3.99.0'), home).reason, 'INSTALLED');
   assert.equal(said(), 'release-3.99.0 bash-guard');
+});
+
+// On 25 Dec 2026 two deliveries ended together: one cleaned up the folder the other had just tried, and the other put the link on it. Every
+// chat on that machine was blocked until somebody mended the link by hand.
+for (const [first, second] of [['3.20.0', '3.21.0'], ['3.21.0', '3.20.0']] as const) {
+  test(`a delivery of ${second} that starts while ${first} is being tried leaves the newer one installed, whole`, async (t) => {
+    const home = tmp(t, 'machine-home'), old = checkout(t, '1.0.0'), kit = kitWith(t, first), done = join(home, 'second');
+    assert.ok(installMachineGuard(kitWith(t, '3.19.0'), home).ok);
+    const other = `import { writeFileSync } from 'node:fs'; import { installMachineGuard as go } from ${JSON.stringify(INSTALLER)};
+      const got = go(${JSON.stringify(kitWith(t, second))}, ${JSON.stringify(home)}); writeFileSync(${JSON.stringify(done)}, got.reason);`;
+    // The guard under trial starts the other delivery at its last question, and gives it three seconds to do harm.
+    put(kit, '.agents/hooks/command-guard.ts', `import { spawn } from 'node:child_process';\nimport { existsSync } from 'node:fs';\n${says(`release-${first}`)}
+      if (bad) {
+        spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(other)}], { detached: true, stdio: 'ignore' }).unref();
+        const clock = new Int32Array(new SharedArrayBuffer(4));
+        for (const end = Date.now() + 3_000; Date.now() < end && !existsSync(${JSON.stringify(done)});) Atomics.wait(clock, 0, 0, 20);
+      }`);
+    git(kit, 'commit', '-qam', 'starts another');
+    git(kit, 'tag', '-f', `v${first}`);
+    git(kit, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    assert.equal(installMachineGuard(kit, home).reason, 'INSTALLED');
+    for (const end = Date.now() + 30_000; Date.now() < end && !existsSync(done);) await sleep(20);
+    assert.equal(readFileSync(done, 'utf8'), second > first ? 'INSTALLED' : 'AHEAD');
+    assert.equal(hook(old, home).said, 'release-3.21.0 bash-guard');
+    assert.ok(readdirSync(dirname(machineGuardDir(home))).length <= 3, 'the copy in use, the one before it and the link');
+  });
+}
+
+test('a login that names an install whose link hangs gets its checkout\'s own guard; any other SISO_NODE that is gone blocks, by name', (t) => {
+  const home = tmp(t, 'machine-home'), old = checkout(t, '1.0.0'), link = machineGuardDir(home), node = { SISO_NODE: join(link, 'node') };
+  assert.ok(installMachineGuard(kitWith(t, '3.20.0'), home).ok);
+  assert.equal(hook(old, home, 'bash-guard', node).said, 'release-3.20.0 bash-guard');
+  rmSync(realpathSync(link), { recursive: true });
+  assert.match(hook(old, home, 'bash-guard', node, 'cat .env').said, /^own bash-guard/);
+  assert.equal(hook(old, home, 'bash-guard', node, 'cat .env').status, 2);
+  assert.equal(installMachineGuard(kitWith(t, '3.20.0'), home, { renew: 'v3.20.0' }).reason, 'INSTALLED', 'and the next delivery mends it');
+  assert.equal(hook(old, home, 'bash-guard', node).said, 'release-3.20.0 bash-guard');
+  const gone = hook(old, home, 'bash-guard', { SISO_NODE: join(home, 'no-node') });
+  assert.equal(gone.status, 2);
+  assert.ok(gone.said.includes(`${join(home, 'no-node')} was not found`), gone.said);
 });
 
 test('the real guard, installed, stops a secret read and passes a plain command in an old checkout', (t) => {
