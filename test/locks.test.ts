@@ -645,7 +645,8 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     PLAN_REASON: 'plane changed', PLAN_FIX: '', DRAFT: '',
     FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', FORMAL_RESULT: 'success',
     CORES_RESULT: 'success', CORES_TOUCHED: '[{"core":"a","crate":"b"}]',
-    QUEUE_MUTANTS_RESULT: 'success', SHARES_RESULT: 'skipped', TREE_TESTS_RESULT: 'skipped', TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
+    QUEUE_MUTANTS_RESULT: 'success', SHARES_RESULT: 'skipped', TREE_TESTS_RESULT: 'skipped',
+    TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
   const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'FORMAL_RESULT', 'CORES_RESULT', 'QUEUE_MUTANTS_RESULT'];
