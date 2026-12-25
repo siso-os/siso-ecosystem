@@ -241,3 +241,12 @@ test('shutdown mid-refill: no ring clone outlives stop, the postmaster and PGDAT
   assert.doesNotMatch(log, /stop primary:/, 'fast or immediate stop succeeded')
   assert.ok(lease.database.length > 0)
 })
+
+test('a client that finds a live process holding the spawn lock starts no second daemon', async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'pg-pool-held-'))
+  t.after(() => { rmSync(stateDir, { recursive: true, force: true }) })
+  writeFileSync(join(stateDir, 'spawn.lock'), `${process.pid}\n`)
+  await assert.rejects(PgPoolClient.open({ stateDir, startTimeoutMs: 300, idleMs: 1_000 }), /pg-pool: daemon did not answer/)
+  assert.equal(existsSync(join(stateDir, 'daemon.log')), false, 'it waited for the holder instead of spawning')
+  assert.equal(readFileSync(join(stateDir, 'spawn.lock'), 'utf8'), `${process.pid}\n`, 'and left its lock alone')
+})
