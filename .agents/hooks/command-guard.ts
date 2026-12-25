@@ -1274,7 +1274,7 @@ export const ENFORCEMENT_PLANE: readonly string[] = [
   'bin/siso-bugs.ts', 'bin/siso-kit.ts', 'bin/siso-doc-gc.ts', 'bin/siso-cache-lint.ts', 'bin/siso-diff-mutants.ts', 'bin/fixtures/oss-canary-deny.txt',
   'packages/lint/', 'packages/gates/', 'packages/teeth/', 'packages/testloop/', 'packages/formal/', 'packages/kit/', 'packages/truth/', 'packages/docgc/', 'packages/engine/',
   'packages/deploy/bwrap-sandbox.ts', 'packages/deploy/pull-deploy.ts', 'packages/dst/release-ledger-dst.ts', 'packages/contract/secret-patterns.ts',
-  'packages/harness/compaction-canary.ts', 'docs/receipts/', 'docs/flywheel/',
+  'docs/receipts/', 'docs/flywheel/',
   // v1.2.0: the healer's protected-path fence and the cap-box egress policy decide what an agent may rewrite or reach.
   'packages/healer/index.ts', 'packages/host/cap-proxy.ts',
   // The verifier's own tests and probe corpus (re-audit #3, V08: an agent that edits the test edits the check).

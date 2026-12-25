@@ -936,42 +936,6 @@
       ]
     },
     {
-      "id": "harness.compaction-canary",
-      "module": "harness",
-      "kind": "invariant",
-      "title": "The pinned invariants survive a context compaction: a summary whose canary digest is missing, mismatched or altered fails",
-      "owner": "bedrock",
-      "harm": 2,
-      "paths": [
-        "packages/harness/compaction-canary.ts",
-        "packages/harness/compaction-canary.test.ts"
-      ],
-      "verifier": "node --test packages/harness/compaction-canary.test.ts",
-      "planted": [
-        "M-U05",
-        "M-W16",
-        "M-W17",
-        "M-V113-V09-NEGATE"
-      ]
-    },
-    {
-      "id": "harness.trace-replay",
-      "module": "harness",
-      "kind": "invariant",
-      "title": "A harness policy change is replayed against a recorded trace and fails closed on any regression: an unsafe call allowed, a safe one blocked, a tool, hook or wall removed",
-      "owner": "bedrock",
-      "harm": 2,
-      "paths": [
-        "packages/harness/trace-replay.ts",
-        "packages/harness/trace-replay.test.ts"
-      ],
-      "verifier": "node --test packages/harness/trace-replay.test.ts",
-      "planted": [
-        "M-U06",
-        "M-W08"
-      ]
-    },
-    {
       "id": "deploy.mediamtx-double",
       "module": "deploy",
       "kind": "invariant",

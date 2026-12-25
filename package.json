@@ -30,7 +30,6 @@
     "./fleet": "./packages/fleet/index.ts",
     "./formal": "./packages/formal/index.ts",
     "./gates": "./packages/gates/index.ts",
-    "./harness": "./packages/harness/index.ts",
     "./healer": "./packages/healer/index.ts",
     "./host": "./packages/host/index.ts",
     "./kernel": "./packages/contract/kernel.api.ts",

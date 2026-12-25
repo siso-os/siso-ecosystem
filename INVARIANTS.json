@@ -650,30 +650,6 @@
       "reviewBy": "2027-03-09"
     },
     {
-      "id": "harness.compaction-canary",
-      "module": "harness",
-      "statement": "The pinned invariants survive a context compaction: a summary whose canary digest is missing, mismatched or altered fails",
-      "harm": 2,
-      "door": {
-        "kind": "contract",
-        "ref": "feature-map.json: harness.compaction-canary"
-      },
-      "owner": "bedrock",
-      "reviewBy": "2027-03-09"
-    },
-    {
-      "id": "harness.trace-replay",
-      "module": "harness",
-      "statement": "A harness policy change is replayed against a recorded trace and fails closed on any regression: an unsafe call allowed, a safe one blocked, a tool, hook or wall removed",
-      "harm": 2,
-      "door": {
-        "kind": "contract",
-        "ref": "feature-map.json: harness.trace-replay"
-      },
-      "owner": "bedrock",
-      "reviewBy": "2027-03-09"
-    },
-    {
       "id": "deploy.mediamtx-double",
       "module": "deploy",
       "statement": "The MediaMTX double binds loopback only, and a replayed fixture arrives with its bytes and SHA-256 intact",

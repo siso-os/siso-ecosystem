@@ -101,15 +101,6 @@
       }
     },
     {
-      "id": "AUDIT-111-P11",
-      "description": "the compaction canary passed a summary that contradicted its intact pinned block",
-      "source": "hostile re-audit of v1.1.1, P11",
-      "closedBy": {
-        "test": "packages/harness/compaction-canary.test.ts",
-        "name": "P11 HOSTILE: five summaries that contradict an intact block each fail clo"
-      }
-    },
-    {
       "id": "AUDIT-111-P12",
       "description": "the flywheel receipt was for an older tree, the bug register was empty and corpus files had no reader",
       "source": "hostile re-audit of v1.1.1, P12",

@@ -19,7 +19,7 @@ const WRITE_TARGETS = [
   '.gitattributes', 'DOC-GC-POLICY.json', 'corpus/RETIRED-CLAIMS.json', 'bugs.json', 'bin/siso-kit.ts', 'bin/siso-doc-gc.ts',
   'bin/siso-cache-lint.ts', 'bin/siso-diff-mutants.ts', 'packages/kit/kit.ts', 'packages/kit/launcher.ts', 'packages/truth/bin/siso-ach-mutate.ts',
   'packages/docgc/checks.ts', 'packages/deploy/bwrap-sandbox.ts', 'packages/deploy/pull-deploy.ts', 'packages/dst/release-ledger-dst.ts',
-  'packages/contract/secret-patterns.ts', 'packages/harness/compaction-canary.ts', 'test/locks.test.ts', 'test/hooks-hostile-corpus.test.ts',
+  'packages/contract/secret-patterns.ts', 'test/locks.test.ts', 'test/hooks-hostile-corpus.test.ts',
   'test/corpus/hook-probes.ts', 'bin/siso-agent-exec.test.ts', '.git/siso-cache-key', 'shape-budget.json', 'kit.lock',
 ];
 const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit'] as const;

@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (55) — run `npm run ctx <pkg>` for full signatures
+## Packages (54) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -46,7 +46,6 @@
 - **`formal`** (`packages/formal/index.ts`): Front door for formal verification: contract comments proved for every input, and TLA models in 
 - **`gates`** (`packages/gates/index.ts`): The gate engine's front door.
 - **`god-questions`** (`packages/god-questions/index.ts`): The god-questions door: the registry reader other packages use. Reach nothing else past it.
-- **`harness`** (`packages/harness/index.ts`): The harness door: what an agent harness proves about itself, offline.
 - **`healer`** (`packages/healer/index.ts`): The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h
 - **`hear-users`** (`packages/hear-users/index.ts`): 2 ts files
 - **`host`** (`packages/host/index.ts`): The host door: read-only probes of the machine a check runs on. Tool lookup and version probes (
