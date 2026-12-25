@@ -14,6 +14,8 @@
 // `life.node(args, options)`: a whole program in a process of its own, really killed. Its acts are what it writes, renames and
 //   removes with node:fs, the programs it runs and its `fetch`: the program itself is not changed. A lock that names its
 //   holder's pid can only be tried this way.
+// It accuses nobody by itself: an author calls it on their own program and says what must hold, and a limit the program states has its
+// place there. It never becomes a check that goes over code by itself.
 // `start` is called again after a break until a life ends well, so it says what happens at a restart: read what is owed, ask again.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

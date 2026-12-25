@@ -398,6 +398,22 @@ test('rule 4: whatever an apply was stopped after, `recover` puts back every byt
   }, { breaks: 1, atOnce: 4, skip: (act) => act.includes(' tmp/siso-sync-plan-') });
 });
 
+test('rule 4: while a backup lies there nothing is applied over it, and `recover` with nothing left to put back is exit 1', (t) => {
+  const kit = makeKit(t, V2), repo = makeClient(t, { branch: 'chore/kit-upgrade' }), before = bytesOnly(snapshot(repo));
+  takeBackup(repo, ['AGENTS.md']);
+  put(repo, { 'AGENTS.md': 'half' });
+  const again = run([repo, '--kit', kit, '--apply', '--verify-cmd', OK_VERIFY], repo);
+  assert.equal(again.code, 1);
+  assert.match(again.out, /^REFUSED: .*an earlier apply was interrupted\. Run `siso-kit-sync-safe\.ts recover/);
+  assert.throws(() => { takeBackup(repo, ['AGENTS.md']); }, /a previous apply was interrupted/, 'a half-made repo is never kept as the good one');
+  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), 'half');
+  assert.equal(run(['recover', repo], repo).code, 0);
+  assert.deepEqual(bytesOnly(snapshot(repo)), before);
+  const none = run(['recover', repo], repo);
+  assert.equal(none.code, 1);
+  assert.match(none.out, /nothing to restore/);
+});
+
 test('rule 4: a `recover` that is stopped, and stopped again, is finished by the next one', async (t) => {
   const client = makeClient(t, { branch: 'chore/kit-upgrade' }), before = bytesOnly(snapshot(client));
   await everyStop({
