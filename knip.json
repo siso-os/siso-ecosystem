@@ -23,7 +23,7 @@
     "packages/rewrite-gates/v22/kit/index.ts!",
     "packages/deploy/toxiproxy-chaos.ts!",
     "packages/ui-verify/openapi-export.ts!",
-    "packages/live-types/race/{door,random}.ts!",
+    "packages/live-types/race/{door,lint,random}.ts!",
     "test-support/*.ts"
   ],
   "project": [

@@ -19,6 +19,8 @@ export interface Ways {
 }
 export type Binary = { readonly bin: string } | { readonly why: string };
 export type Said = { readonly status: number } | { readonly why: string };
+/** The files that ast-grep has an error for, and one line about the state it looked at when there are none. */
+export type Linted = { readonly files: readonly string[]; readonly line: string } | { readonly why: string };
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 /** What the resident program says when it has no answer. */
@@ -88,14 +90,30 @@ export async function liveBinary(ways: Ways = {}): Promise<Binary> {
   return { bin };
 }
 
-/** Asks the resident program in the folder `cwd`: the errors go to stdout as tsc prints them, and the status is tsc's (0 or 2).
- *  Not inside a test (mayAskMemory). */
-export async function askLive(args: readonly string[], cwd: string, ways: Ways = {}, env: NodeJS.ProcessEnv = process.env): Promise<Said> {
+type Heard = { readonly status: 0 | 2; readonly out: string } | { readonly why: string };
+async function ask(args: readonly string[], cwd: string, ways: Ways, env: NodeJS.ProcessEnv, out: 'inherit' | 'pipe'): Promise<Heard> {
   if (!mayAskMemory(env)) return { why: 'a test asks, and its pass is kept by the files it opens' };
   const got = await liveBinary(ways);
   if ('why' in got) return got;
-  const r = spawnSync(got.bin, args, { cwd, stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8' });
-  if (r.status === 0 || r.status === 2) return { status: r.status };
+  const r = spawnSync(got.bin, args, { cwd, stdio: ['ignore', out, 'pipe'], encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (r.status === 0 || r.status === 2) return { status: r.status, out: out === 'pipe' ? r.stdout : '' };
   const why = r.stderr.trim().replace(/^live-types: /, '');
   return { why: r.status === CANNOT && why ? why : `it failed (${r.error?.message ?? r.signal ?? `exit ${String(r.status)}`})` };
+}
+
+/** Asks the resident program in the folder `cwd`: the errors go to stdout as tsc prints them, and the status is tsc's (0 or 2).
+ *  Not inside a test (mayAskMemory). */
+export async function askLive(args: readonly string[], cwd: string, ways: Ways = {}, env: NodeJS.ProcessEnv = process.env): Promise<Said> {
+  const said = await ask(args, cwd, ways, env, 'inherit');
+  return 'why' in said ? said : { status: said.status };
+}
+
+/** What ast-grep says of the folders in `args`, from verdicts that are kept by rules, path and bytes (crate/src/lint.rs). */
+export async function askLint(args: readonly string[], cwd: string, ways: Ways = {}, env: NodeJS.ProcessEnv = process.env): Promise<Linted> {
+  const said = await ask(['lint', ...args], cwd, ways, env, 'pipe');
+  if ('why' in said) return said;
+  const lines = said.out.split('\n').filter(Boolean), [line = ''] = lines;
+  if (said.status === 0 && lines.length === 1 && /^\d+ files, state [0-9a-f]{32}$/.test(line)) return { files: [], line };
+  if (said.status === 0) return { why: 'it did not say what it read' };
+  return lines.length > 0 ? { files: lines, line: '' } : { why: 'it named no file' };
 }
