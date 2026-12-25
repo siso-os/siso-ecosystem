@@ -1,0 +1,312 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// What a relay knows of its one upstream socket. `verdict`: 0 connecting, 1 open, 2 refused, 3 dropped; below 2 there is a socket, and it is
+/// the one of `epoch`. `refused`: how often the key was refused, `held`: too often, so nobody dials. `key`: the version that the next dial uses,
+/// `dialed`: the one that this socket used. `waits`: bytes that the remote did not take yet. `since`: when it last got on. `delivered`: the
+/// remote took bytes on this very socket, the last ones `at` that time.
+#[derive(Clone, Copy)]
+pub struct Relay {
+    pub verdict: u64,
+    pub epoch: u64,
+    pub refused: u64,
+    pub held: bool,
+    pub key: u64,
+    pub dialed: u64,
+    pub waits: u64,
+    pub since: u64,
+    pub delivered: bool,
+    pub at: u64,
+}
+
+/// `kind`: 0 dial, then four that speak of the socket of epoch `of`: 1 accepted, 2 refused, 3 closed, 4 the remote took `n` bytes. 5 `n` bytes
+/// came from the source, which is this machine itself. 6 time went by. 7 there are credentials, of version `n`. Any other: nothing happened.
+#[derive(Clone, Copy)]
+pub struct Event {
+    pub kind: u64,
+    pub of: u64,
+    pub n: u64,
+    pub now: u64,
+}
+
+/// The most bytes that may wait, the longest that a socket may get nowhere, and the refusals after which the relay holds.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub most: u64,
+    pub stall: u64,
+    pub refusals: u64,
+}
+
+/// What to do now, to the socket of `epoch`. `word`: 0 nothing, 1 hold: ask for new credentials, 2 open it, 3 write the bytes to it, 4 throw the
+/// bytes away. 5 to 8 end it: 5 too many bytes wait, 6 it got nowhere, 7 it was refused, 8 it is an old one.
+#[derive(Clone, Copy)]
+pub struct Did {
+    pub word: u64,
+    pub epoch: u64,
+    pub s: Relay,
+}
+
+/// The remote took bytes on this very socket, and lately. The only thing that a status page may call live.
+#[total]
+pub fn flowing(s: Relay, now: u64, stall: u64) -> bool
+    requires { (s.at < 72057594037927936) × (stall < 72057594037927936) }
+    ensures only_what_the_remote_took { result ≡ true → (s.verdict ≡ 1) × (s.delivered ≡ true) × (now < s.at + stall) }
+    ensures and_all_of_it { s.verdict ≡ 1 → s.delivered ≡ true → now < s.at + stall → result ≡ true }
+{
+    s.verdict == 1 && s.delivered && now < s.at + stall
+}
+
+/// One event. The socket of another epoch, and bytes from this machine, say nothing about the remote.
+#[total]
+pub fn step(s: Relay, e: Event, c: Limits) -> Did
+    requires { (s.epoch < 72057594037927936) × (s.refused < 72057594037927936) × (s.waits < 72057594037927936) × (s.since < 72057594037927936) }
+    requires { (e.n < 72057594037927936) × (c.stall < 72057594037927936) }
+    ensures a_word { result.word ≤ 8 }
+    ensures loopback_disarms_nothing { e.kind ≡ 5 → (result.s.held ≡ s.held) × (result.s.refused ≡ s.refused) × (result.s.key ≡ s.key) × (result.s.epoch ≡ s.epoch) }
+    ensures only_a_new_key_ends_a_hold { 2 ≤ s.verdict → s.held ≡ true → result.s.held ≡ false → (e.kind ≡ 7) × (s.key < e.n) }
+    ensures only_the_remote_clears_refusals { result.s.refused < s.refused → ((e.kind ≡ 7) × (s.key < e.n)) ⊎ ((e.kind ≡ 4) × (e.of ≡ s.epoch) × (s.verdict ≡ 1) × (1 ≤ e.n) × (1 ≤ s.waits)) }
+    ensures flows_by_what_the_remote_took { result.s.delivered ≡ true → (s.delivered ≡ true) ⊎ ((e.kind ≡ 4) × (e.of ≡ s.epoch) × (s.verdict ≡ 1) × (1 ≤ e.n) × (result.s.waits < s.waits)) }
+    ensures bounded { s.waits ≤ c.most → result.s.waits ≤ c.most }
+    ensures too_much_ends_it { e.kind ≡ 5 → s.verdict ≡ 1 → 1 ≤ e.n → c.most < s.waits + e.n → (5 ≤ result.word) × (result.word ≤ 6) }
+    ensures a_stall_ends_it { (e.kind ≡ 5) ⊎ (e.kind ≡ 6) → (s.verdict ≡ 0) ⊎ ((s.verdict ≡ 1) × (1 ≤ s.waits)) → s.since + c.stall ≤ e.now → result.word ≡ 6 }
+    ensures nothing_is_left_of_it { 5 ≤ result.word → result.word ≤ 7 → (result.epoch ≡ s.epoch) × (2 ≤ result.s.verdict) × (result.s.waits ≡ 0) × (result.s.delivered ≡ false) }
+    ensures none_is_let_go { s.verdict < 2 → 2 ≤ result.s.verdict → (e.kind ≡ 3) ⊎ ((5 ≤ result.word) × (result.word ≤ 7)) }
+    ensures an_old_socket_changes_nothing { 1 ≤ e.kind → e.kind ≤ 4 → e.of ≢ s.epoch → result.s ≡ s }
+    ensures an_old_socket_is_ended { result.word ≡ 8 → (result.epoch ≡ e.of) × ((e.of ≢ s.epoch) ⊎ (2 ≤ s.verdict)) }
+    ensures one_socket { result.word ≡ 2 → (2 ≤ s.verdict) × (s.held ≡ false) × (result.epoch ≡ s.epoch + 1) × (result.s.epoch ≡ s.epoch + 1) × (result.s.verdict ≡ 0) × (result.s.delivered ≡ false) }
+    ensures an_epoch_for_each_dial { result.word ≢ 2 → result.s.epoch ≡ s.epoch }
+    ensures bytes_go_to_the_open_one { result.word ≡ 3 → (s.verdict ≡ 1) × (result.epoch ≡ s.epoch) × (result.s.waits ≡ s.waits + e.n) }
+    ensures more_bytes_buy_no_time { result.word ≡ 3 → 1 ≤ s.waits → result.s.since ≡ s.since }
+    ensures refusals_count { result.word ≡ 7 → s.dialed ≡ s.key → result.s.refused ≡ s.refused + 1 }
+    ensures holds_at_the_limit { result.word ≡ 7 → c.refusals ≤ result.s.refused → result.s.held ≡ true }
+    ensures no_socket_on_hold { (s.verdict < 2 → s.held ≡ false) → result.s.verdict < 2 → result.s.held ≡ false }
+{
+    let none = Did { word: 0, epoch: s.epoch, s: s };
+    if e.kind == 0 {
+        if s.held {
+            return Did { word: 1, ..none };
+        }
+        if s.verdict < 2 {
+            return none;
+        }
+        let next = s.epoch + 1;
+        return Did { word: 2, epoch: next, s: Relay { verdict: 0, epoch: next, dialed: s.key, waits: 0, since: e.now, delivered: false, ..s } };
+    }
+    if e.kind > 7 {
+        return none;
+    }
+    if e.kind == 7 {
+        if e.n <= s.key {
+            return none;
+        }
+        return Did { s: Relay { key: e.n, refused: 0, held: false, ..s }, ..none };
+    }
+    let dropped = Relay { verdict: 3, waits: 0, delivered: false, ..s };
+    if e.kind >= 5 {
+        if s.verdict < 2 && (s.verdict == 0 || s.waits > 0) && e.now >= s.since + c.stall {
+            return Did { word: 6, epoch: s.epoch, s: dropped };
+        }
+        if e.kind == 6 {
+            return none;
+        }
+        if s.verdict != 1 || e.n == 0 {
+            return Did { word: 4, ..none };
+        }
+        if s.waits + e.n > c.most {
+            return Did { word: 5, epoch: s.epoch, s: dropped };
+        }
+        return Did { word: 3, epoch: s.epoch, s: Relay { waits: s.waits + e.n, since: if s.waits == 0 { e.now } else { s.since }, ..s } };
+    }
+    if s.verdict >= 2 || e.of != s.epoch {
+        return if e.kind == 1 { Did { word: 8, epoch: e.of, s: s } } else { none };
+    }
+    if e.kind == 1 {
+        return if s.verdict == 0 { Did { s: Relay { verdict: 1, since: e.now, ..s }, ..none } } else { none };
+    }
+    if e.kind == 2 {
+        let refused = if s.dialed == s.key { s.refused + 1 } else { s.refused };
+        return Did { word: 7, epoch: s.epoch, s: Relay { verdict: 2, refused: refused, held: refused >= c.refusals, waits: 0, delivered: false, ..s } };
+    }
+    if e.kind == 3 {
+        return Did { s: dropped, ..none };
+    }
+    let took = if e.n < s.waits { e.n } else { s.waits };
+    if s.verdict != 1 || took == 0 {
+        return none;
+    }
+    Did { s: Relay { waits: s.waits - took, since: e.now, delivered: true, at: e.now, refused: 0, ..s }, ..none }
+}
+
+/// A number of 7 bytes, the low one first.
+#[total]
+pub fn number(q: &[u8], at: usize) -> u64
+    requires { at + 7 ≤ length q.now }
+    ensures seven_bytes { result < 72057594037927936 }
+{
+    let low = q[at] as u64 + 256 * q[at + 1] as u64 + 65536 * q[at + 2] as u64 + 16777216 * q[at + 3] as u64;
+    low + 4294967296 * q[at + 4] as u64 + 1099511627776 * q[at + 5] as u64 + 281474976710656 * q[at + 6] as u64
+}
+
+fn put(out: &mut Vec<u8>, n: u64) {
+    let mut left = n;
+    for _ in 0..7 {
+        out.push((left % 256) as u8);
+        left /= 256;
+    }
+}
+
+/// How long ago that was, and 3 at the most.
+fn ago(now: u64, at: u64) -> u64 {
+    if now <= at { 0 } else if now - at < 3 { now - at } else { 3 }
+}
+
+/// The small relay: 3 bytes may wait, 3 long, and 2 refusals hold it. Two of its states with the same number go on alike: epochs, versions and
+/// times count only against each other.
+fn packed(s: Relay, now: u64) -> u64 {
+    let idle = if s.verdict < 2 { ago(now, s.since) } else { 0 };
+    let dry = if s.delivered { ago(now, s.at) } else { 0 };
+    let low = s.verdict % 4 + 4 * (s.waits % 4) + 16 * (s.refused % 4) + if s.held { 64 } else { 0 };
+    low + if s.dialed == s.key { 128 } else { 0 } + if s.delivered { 256 } else { 0 } + 512 * (idle % 4) + 2048 * (dry % 4)
+}
+
+/// A state with that number, at the time 16.
+fn unpacked(n: u64) -> Relay
+    ensures small { (result.epoch ≡ 5) × (result.refused < 4) × (result.waits < 4) × (result.since ≤ 16) }
+{
+    Relay {
+        verdict: n % 4, waits: n / 4 % 4, refused: n / 16 % 4, held: n / 64 % 2 == 1, key: 5, dialed: if n / 128 % 2 == 1 { 5 } else { 4 },
+        delivered: n / 256 % 2 == 1, epoch: 5, since: 16 - n / 512 % 4, at: 16 - n / 2048 % 4,
+    }
+}
+
+/// Everything that can happen to the small relay, 0 to 77: 26 events, each at once, after 1 and after 3.
+fn event(n: u64) -> Event
+    ensures few { result.n ≤ 9 }
+{
+    let now = if n < 26 { 16 } else if n < 52 { 17 } else { 19 };
+    let k = n % 26;
+    if k == 0 {
+        return Event { kind: 0, of: 0, n: 0, now: now };
+    }
+    if k == 1 {
+        return Event { kind: 6, of: 0, n: 0, now: now };
+    }
+    if k < 6 {
+        return Event { kind: 5, of: 0, n: if k == 5 { 4 } else { k - 2 }, now: now };
+    }
+    if k >= 24 {
+        return Event { kind: 7, of: 0, n: k - 19, now: now };
+    }
+    let of = 4 + (k - 6) / 6;
+    let what = (k - 6) % 6;
+    if what < 3 {
+        return Event { kind: 1 + what, of: of, n: 0, now: now };
+    }
+    Event { kind: 4, of: of, n: if what == 5 { 9 } else { what - 3 }, now: now }
+}
+
+fn small(state: u64, n: u64) -> Did {
+    step(unpacked(state), event(n), Limits { most: 3, stall: 3, refusals: 2 })
+}
+
+fn place(seen: &[u64], state: u64) -> usize {
+    let mut i: usize = 0;
+    while i < seen.len() {
+        if seen[i] == state {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Every state that the small relay can reach from its start, in the order in which they are found.
+fn walk() -> Vec<u64> {
+    let mut seen: Vec<u64> = Vec::new();
+    seen.push(131);
+    let mut i: usize = 0;
+    while i < seen.len() {
+        let from = seen[i];
+        for n in 0..78u64 {
+            let to = packed(small(from, n).s, event(n).now);
+            if place(&seen, to) == seen.len() {
+                seen.push(to);
+            }
+        }
+        i += 1;
+    }
+    seen
+}
+
+/// Questions, one after another. By their first byte:
+///   0 a step, 92 bytes: verdict, 1 held + 2 delivered, then in 7 bytes each epoch, refused, key, dialed, waits, since, at, the three limits; the
+///     kind in 1 byte, then of, n, now. The answer, 59 bytes: word, its epoch, verdict, 1 held + 2 delivered + 4 flowing, and the same seven.
+///   2 a step of the small relay, 3 bytes: which state, in the order of `walk`, and which event. The answer: the state after it, word + 16 flowing.
+/// 255 for a word: there is no such question.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut seen: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < q.len() {
+        if q[at] == 2 && at + 3 <= q.len() {
+            if seen.len() == 0 {
+                seen = walk();
+            }
+            let which = q[at + 1] as usize;
+            let n = q[at + 2] as u64;
+            at += 3;
+            if which >= seen.len() || n > 77 {
+                out.push(255);
+                out.push(255);
+                continue;
+            }
+            let did = small(seen[which], n);
+            let now = event(n).now;
+            out.push((place(&seen, packed(did.s, now)) % 256) as u8);
+            out.push((did.word % 16 + if did.s.at < 72057594037927936 && flowing(did.s, now, 3) { 16 } else { 0 }) as u8);
+            continue;
+        }
+        if q[at] != 0 || at + 95 > q.len() {
+            out.push(255);
+            return out;
+        }
+        let s = Relay {
+            verdict: q[at + 1] as u64, held: q[at + 2] % 2 == 1, delivered: q[at + 2] / 2 % 2 == 1, epoch: number(q, at + 3), refused: number(q, at + 10),
+            key: number(q, at + 17), dialed: number(q, at + 24), waits: number(q, at + 31), since: number(q, at + 38), at: number(q, at + 45),
+        };
+        let c = Limits { most: number(q, at + 52), stall: number(q, at + 59), refusals: number(q, at + 66) };
+        let e = Event { kind: q[at + 73] as u64, of: number(q, at + 74), n: number(q, at + 81), now: number(q, at + 88) };
+        at += 95;
+        if s.verdict > 3 || c.most == 0 || c.stall == 0 || c.refusals == 0 {
+            out.push(255);
+            return out;
+        }
+        let did = step(s, e, c);
+        let flows = did.s.at < 72057594037927936 && flowing(did.s, e.now, c.stall);
+        out.push(did.word as u8);
+        put(&mut out, did.epoch);
+        out.push((did.s.verdict % 256) as u8);
+        out.push(if did.s.held { 1 } else { 0 } + if did.s.delivered { 2 } else { 0 } + if flows { 4 } else { 0 });
+        put(&mut out, did.s.epoch);
+        put(&mut out, did.s.refused);
+        put(&mut out, did.s.key);
+        put(&mut out, did.s.dialed);
+        put(&mut out, did.s.waits);
+        put(&mut out, did.s.since);
+        put(&mut out, did.s.at);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}

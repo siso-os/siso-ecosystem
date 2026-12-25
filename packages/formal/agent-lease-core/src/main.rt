@@ -1,0 +1,182 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// `word`: 0 it is so, and `which` is the lease; 1 no: the lease `which` of another owner runs, and holds a file that was asked for; 2 no: nobody
+/// has a running lease of that id under that name. `clock` and `epoch` are what the next question has to bring; the id of a new lease is `epoch`.
+#[derive(Clone, Copy)]
+pub struct Said {
+    pub word: u64,
+    pub which: usize,
+    pub clock: u64,
+    pub epoch: u64,
+}
+
+/// Is the path of `n` bytes at `b` the one of `m` bytes at `a`, or beneath it?
+#[total]
+pub fn under(q: &[u8], a: usize, m: usize, b: usize, n: usize) -> bool
+    requires { (a + m ≤ length q.now) × (b + n ≤ length q.now) }
+    ensures it_is { result ≡ true → specs.Under q.now a m b n }
+    ensures it_is_not { result ≡ false → specs.Under q.now a m b n → ⊥ }
+{
+    if m > n {
+        return false;
+    }
+    if m < n && q[b + m] != 47 {
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < m {
+        if q[a + k] != q[b + k] {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// The first lease that stands in the way of row `k`: of another owner, still running, and one path is the other or beneath it. When there is
+/// none, as many as there are.
+#[total]
+pub fn rival(q: &[u8], owner: &[u64], at: &[usize], size: &[usize], until: &[u64], now: u64, k: usize) -> usize
+    requires { specs.Rows q.now owner.now owner.now at.now size.now until.now × (k < length until.now) }
+    ensures it_runs_and_shares { result < length until.now → specs.Rival owner.now until.now now k result × specs.Meet q.now at.now size.now result k }
+    ensures none_is_overlooked { length until.now ≤ result → specs.Clear q.now owner.now at.now size.now until.now now k (length until.now) }
+{
+    let mut i: usize = 0;
+    while i < until.len() {
+        if until[i] > now && owner[i] != owner[k] && (under(q, at[i], size[i], at[k], size[k]) || under(q, at[k], size[k], at[i], size[i])) {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// The running lease of that id and that owner. When there is none, as many as there are.
+#[total]
+pub fn theirs(owner: &[u64], id: &[u64], until: &[u64], now: u64, me: u64, of: u64) -> usize
+    requires { (length owner.now ≡ length until.now) × (length id.now ≡ length until.now) }
+    ensures it_is_theirs { result < length until.now → specs.Is_theirs owner.now id.now until.now now me of result }
+    ensures none_is_overlooked { length until.now ≤ result → specs.Not_theirs owner.now id.now until.now now me of (length until.now) }
+{
+    let mut i: usize = 0;
+    while i < until.len() {
+        if until[i] > now && owner[i] == me && id[i] == of {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// `op`: 0 the last row is a path that its owner asks for, for `ttl` from now on. 1 `me` wants lease `of` to run for `ttl` from now on. 2 `me` gives
+/// lease `of` back. `last` and `epoch`: what the answer before this one said. A clock that went back is not believed.
+#[total]
+pub fn step(q: &[u8], owner: &[u64], id: &[u64], at: &[usize], size: &[usize], until: &mut [u64], op: u64, me: u64, of: u64, last: u64, now: u64, ttl: u64, epoch: u64) -> Said
+    requires { specs.Rows q.now owner.now id.now at.now size.now until.old × (op ≡ 0 → 1 ≤ length until.old) }
+    requires { (last < 72057594037927936) × (now < 72057594037927936) × (ttl < 72057594037927936) × (epoch < 72057594037927936) }
+    ensures no_file_has_two_owners { specs.Exclusive q.now owner.now at.now size.now until.old last → specs.Exclusive q.now owner.now at.now size.now until.new result.clock }
+    ensures only_a_running_one_is_in_the_way { result.word ≡ 1 → (op ≡ 0) × (result.which < length until.old) × specs.Rival owner.now until.old result.clock (length until.old - 1) result.which }
+    ensures refused_for_a_shared_path { result.word ≡ 1 → specs.Meet q.now at.now size.now result.which (length until.old - 1) }
+    ensures only_its_owner_with_its_id { 1 ≤ op → result.word ≡ 0 → (result.which < length until.old) × specs.Is_theirs owner.now id.now until.old result.clock me of result.which }
+    ensures its_owner_is_not_refused { result.word ≡ 2 → (1 ≤ op) × specs.Not_theirs owner.now id.now until.old result.clock me of (length until.old) }
+    ensures nothing_else_changes { specs.Only until.old until.new result.which }
+    ensures refused_changes_nothing { 1 ≤ result.word → until.new ≡ until.old }
+    ensures a_grant_runs { op ≡ 0 → result.word ≡ 0 → (result.which + 1 ≡ length until.old) × (specs.nth until.new result.which ≡ result.clock + ttl) }
+    ensures a_renewal_runs_no_shorter { op ≡ 1 → result.word ≡ 0 → (result.clock + ttl ≤ specs.nth until.new result.which) × (specs.nth until.old result.which ≤ specs.nth until.new result.which) }
+    ensures given_back_it_is_free { 2 ≤ op → result.word ≡ 0 → specs.nth until.new result.which ≡ 0 }
+    ensures the_clock_never_goes_back { (last ≤ result.clock) × (now ≤ result.clock) × ((result.clock ≡ last) ⊎ (result.clock ≡ now)) }
+    ensures an_epoch_for_each_grant { (op ≡ 0 → result.word ≡ 0 → result.epoch ≡ epoch + 1) × ((1 ≤ op) ⊎ (1 ≤ result.word) → result.epoch ≡ epoch) }
+{
+    let clock = if now < last { last } else { now };
+    if op == 0 {
+        let k = until.len() - 1;
+        let by = rival(q, owner, at, size, until, clock, k);
+        if by < until.len() {
+            return Said { word: 1, which: by, clock: clock, epoch: epoch };
+        }
+        until[k] = clock + ttl;
+        return Said { word: 0, which: k, clock: clock, epoch: epoch + 1 };
+    }
+    let k = theirs(owner, id, until, clock, me, of);
+    if k >= until.len() {
+        return Said { word: 2, which: k, clock: clock, epoch: epoch };
+    }
+    let end = clock + ttl;
+    until[k] = if op > 1 { 0 } else if until[k] < end { end } else { until[k] };
+    Said { word: 0, which: k, clock: clock, epoch: epoch }
+}
+
+/// A number of 7 bytes, the low one first.
+#[total]
+pub fn number(q: &[u8], at: usize) -> u64
+    requires { at + 7 ≤ length q.now }
+    ensures seven_bytes { result < 72057594037927936 }
+{
+    let low = q[at] as u64 + 256 * q[at + 1] as u64 + 65536 * q[at + 2] as u64 + 16777216 * q[at + 3] as u64;
+    low + 4294967296 * q[at + 4] as u64 + 1099511627776 * q[at + 5] as u64 + 281474976710656 * q[at + 6] as u64
+}
+
+fn put(out: &mut Vec<u8>, n: u64) {
+    let mut left = n;
+    for _ in 0..7 {
+        out.push((left % 256) as u8);
+        left /= 256;
+    }
+}
+
+/// The question: op, then in 7 bytes each me, of, last, now, ttl, epoch; how many rows in 2; and each row: owner, id and until in 7 bytes each, the
+/// size of its path in 2, its path. The answer: word, which in 2, clock and epoch in 7 each, and then the new until of each row in 7. 255: no question.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut owner: Vec<u64> = Vec::new();
+    let mut id: Vec<u64> = Vec::new();
+    let mut from: Vec<usize> = Vec::new();
+    let mut size: Vec<usize> = Vec::new();
+    let mut until: Vec<u64> = Vec::new();
+    if q.len() < 45 || q[0] > 2 {
+        out.push(255);
+        return out;
+    }
+    let rows = q[43] as usize + 256 * q[44] as usize;
+    let mut at: usize = 45;
+    while until.len() < rows && at + 23 <= q.len() {
+        let long = q[at + 21] as usize + 256 * q[at + 22] as usize;
+        if long == 0 || at + 23 + long > q.len() {
+            break;
+        }
+        owner.push(number(q, at));
+        id.push(number(q, at + 7));
+        until.push(number(q, at + 14));
+        from.push(at + 23);
+        size.push(long);
+        at += 23 + long;
+    }
+    if until.len() != rows || at != q.len() || (rows == 0 && q[0] == 0) {
+        out.push(255);
+        return out;
+    }
+    let said = step(q, &owner, &id, &from, &size, &mut until, q[0] as u64, number(q, 1), number(q, 8), number(q, 15), number(q, 22), number(q, 29), number(q, 36));
+    out.push((said.word % 256) as u8);
+    out.push((said.which % 256) as u8);
+    out.push((said.which / 256 % 256) as u8);
+    put(&mut out, said.clock);
+    put(&mut out, said.epoch);
+    for i in 0..until.len() {
+        put(&mut out, until[i]);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}
