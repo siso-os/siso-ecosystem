@@ -390,6 +390,12 @@ test("bin CLIs: ui-dna-extract, ui-hub-looks, ui-tournament, siso-ui-gate, laws,
     const tourBad = runNode(BIN_TOURNAMENT, [tourApp, join(ROOT, "examples/agency-ops/screens/engagements.spec.json"), badVotes]);
     assert.notEqual(tourBad.code, 0);
     assert.match(tourBad.stderr, /Expected an array of rounds/);
+    // The shipped examples name a UI Hub look. The ballot is read after the brand, so this error proves the look was understood.
+    const tourLook = runNode(BIN_TOURNAMENT, [join(ROOT, "examples/agency-ops"), join(ROOT, "examples/agency-ops/screens/engagements.spec.json"), badVotes]);
+    assert.match(tourLook.stderr, /Expected an array of rounds/);
+    writeFileSync(join(tourApp, "brand.json"), JSON.stringify({ look: "no-such-look" }));
+    const tourUnknown = runNode(BIN_TOURNAMENT, [tourApp, join(ROOT, "examples/agency-ops/screens/engagements.spec.json"), badVotes]);
+    assert.match(tourUnknown.stderr, /brand\.id: expected a slug/);
 
     const selfTest = runNode(BIN_UI_GATE, ["--self-test"]);
     assert.equal(selfTest.code, 0);
