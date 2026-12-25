@@ -7,9 +7,7 @@ on:
     paths:
       - 'packages/formal/*-core/**'
       - 'packages/formal/fixtures/pair-core/**'
-      - 'packages/proved-skip/core/**'
       - 'packages/formal/prove-core.sh'
-      - 'packages/formal/lut-core.sh'
       - 'packages/formal/wasm-core.sh'
       - '.github/workflows/proved-cores.yml'
   workflow_dispatch:
@@ -30,10 +28,6 @@ jobs:
           - { core: release, crate: gate }
           - { core: release-crash, crate: release_crash }
           - { core: ledger, crate: ledger }
-          - { core: secret-egress, crate: secret_egress }
-          - { core: cache-invalidation, crate: cache_invalidation }
-          - { core: scar-ratchet, crate: scar_ratchet }
-          - { core: holds, crate: holds, cores: packages/proved-skip, test: packages/proved-skip/core/holds-proof.test.ts }
           - { core: shard, crate: share }
           - { core: backoff, crate: backoff }
           - { core: approvals, crate: approvals }
@@ -49,9 +43,6 @@ jobs:
         with:
           node-version: 24.22.3
       - name: It is proved, the kept program is this source's, the TypeScript answers as it does, and every planted mistake is refused
-        env:
-          CORES: ${{ matrix.cores }}
-          TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
         run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}
       - name: Two promises that rest on each other alone are refused, by name
         if: matrix.core == 'backoff'

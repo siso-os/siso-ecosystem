@@ -1,0 +1,32 @@
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -600,7 +600,7 @@ jobs:
+           list=""
+           while read -r core crate twin; do
+             if [ -n "$base" ] && git diff --quiet "$base" HEAD -- "packages/formal/$core-core" "packages/formal/$core-proof.test.ts" "$twin" \
+-              packages/formal/prove-core.sh packages/formal/wasm-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
++              packages/formal/prove-core.sh packages/formal/wasm-core.sh packages/formal/lut-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
+               echo "$core: nothing of it changed since main at $base, which was proved"
+             else
+               echo "$core: to be proved"
+@@ -614,6 +614,9 @@ jobs:
+           backoff backoff packages/contract
+           approvals approvals packages/approvals
+           landing landing packages/ci/landing-line.ts
++          secret-egress secret_egress packages/formal/proved-table.ts
++          cache-invalidation cache_invalidation packages/formal/proved-table.ts
++          scar-ratchet scar_ratchet packages/contract/bounded.ts
+           CORES
+           echo "cores=[$list]" >> "$GITHUB_OUTPUT"
+   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on
+--- a/packages/teeth/workflow-pins.json
++++ b/packages/teeth/workflow-pins.json
+@@ -10,7 +10,7 @@
+   "tag": "52643023a0528223",
+   "judge-seeds": "ce424b065e57b7a4",
+   "tree-list": "9c6186d27df8ac89",
+-  "plan": "7591ba9f9a5534b0",
++  "plan": "2dfb98a3c6149f7d",
+   "tests": "86fcc50002181127",
+   "tree-tests": "527a472e70c73310",
+   "certify-pass-k": "6f97d7f3c4ac3d8f",

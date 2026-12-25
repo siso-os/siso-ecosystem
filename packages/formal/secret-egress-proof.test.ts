@@ -34,8 +34,9 @@ test('the kept table is what the proved program says, and it refuses every place
   const asked = Array.from({ length: 3 ** 7 }, (_, n) => clear.map((_fact, k) => Math.floor(n / 3 ** (6 - k)) % 3))
   const beyond = clear.flatMap((_, k) => [3, 7, 128, 255].map((odd) => clear.with(k, odd)))
   assert.equal(table.length, asked.length)
-  if (PROGRAM === null) return
-  const { status, stdout } = spawnSync(PROGRAM, { input: Uint8Array.from([...asked, ...beyond].flat()), timeout: 20_000 })
-  assert.equal(status, 0)
-  assert.deepEqual([...stdout], [...table, ...beyond.map(() => 0)])
+  if (PROGRAM !== null) {
+    const { status, stdout } = spawnSync(PROGRAM, { input: Uint8Array.from([...asked, ...beyond].flat()), timeout: 20_000 })
+    assert.equal(status, 0)
+    assert.deepEqual([...stdout], [...table, ...beyond.map(() => 0)])
+  }
 })

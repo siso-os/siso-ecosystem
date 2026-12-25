@@ -54,12 +54,13 @@ test('5,000 changes one after another: each is measured from what the one before
   assert.equal(new Set(LONG.verdicts).size, 3)
   assert.ok(LONG.held < START)
   assert.deepEqual(scarRatchet(START, LONG.line), { verdicts: LONG.verdicts, held: LONG.held })
-  if (PROGRAM === null) return
-  const numbers = [START, ...LONG.line.flatMap((c) => [c.held, c.skippedRequired, c.waivedGuards, c.waiverBudget, c.today, c.waivedUntil])]
-  const { status, stdout } = spawnSync(PROGRAM, { input: Uint8Array.from(numbers.flatMap((n) => lowFirst(n, 7))), timeout: 20_000 })
-  assert.equal(status, 0)
-  const words = LONG.verdicts.map((v) => ['REJECT', 'ACCEPT', 'ACCEPT_WAIVED'].indexOf(v))
-  assert.deepEqual([...stdout], [...words, ...lowFirst(LONG.held, 7)])
+  if (PROGRAM !== null) {
+    const numbers = [START, ...LONG.line.flatMap((c) => [c.held, c.skippedRequired, c.waivedGuards, c.waiverBudget, c.today, c.waivedUntil])]
+    const { status, stdout } = spawnSync(PROGRAM, { input: Uint8Array.from(numbers.flatMap((n) => lowFirst(n, 7))), timeout: 20_000 })
+    assert.equal(status, 0)
+    const words = LONG.verdicts.map((v) => ['REJECT', 'ACCEPT', 'ACCEPT_WAIVED'].indexOf(v))
+    assert.deepEqual([...stdout], [...words, ...lowFirst(LONG.held, 7)])
+  }
 })
 
 test('what is no count is no question: it throws, and nothing lands', () => {

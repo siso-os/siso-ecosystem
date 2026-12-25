@@ -19,7 +19,7 @@ jobs:
           - { core: secret-egress, crate: secret_egress }
           - { core: cache-invalidation, crate: cache_invalidation }
           - { core: scar-ratchet, crate: scar_ratchet }
-          - { core: holds, crate: holds, cores: packages/proved-skip, test: packages/proved-skip/core/holds-proof.test.ts }
+          - { core: holds, crate: holds, cores: packages/proved-skip }
     env:
       TZ: UTC
     steps:
@@ -33,7 +33,6 @@ jobs:
         env:
           KEEP: '1'
           CORES: ${{ matrix.cores }}
-          TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
         run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -43,34 +42,32 @@ jobs:
             packages/formal/${{ matrix.core }}-core
             packages/proved-skip/core
           retention-days: 1
-  guard:
+  whole:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      SISO_TIME_SCALE: '4'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: The guard on every core
+      - name: The change as it lands, both patches in it
         run: |
-          mkdir "$RUNNER_TEMP/guard" && cd "$RUNNER_TEMP/guard"
-          curl --retry 4 --retry-all-errors -fsSLo g.tar.gz https://github.com/Krshs90/rattle-guard/releases/download/v0.7.0/rattle-guard-v0.7.0-x86_64-unknown-linux-gnu.tar.gz
-          echo "ae11fbe99abfe962b29dd7ab7f73c09b4c7773129b3e1221d0fa323230567a37  g.tar.gz" | sha256sum -c - && tar -xzf g.tar.gz || exit 2
-          bin=$(find "$PWD" -type f -name rattle-guard | head -1); "$bin" --version; cd "$GITHUB_WORKSPACE"; bad=0
-          for c in packages/formal/*-core packages/proved-skip/core; do
-            "$bin" scan "$c" --fail-on high >"$RUNNER_TEMP/log" 2>&1; n=$?; echo "== $c exit $n"; tail -n 12 "$RUNNER_TEMP/log"; [ $n = 0 ] || bad=1
-          done
-          exit $bad
-      - name: The three bugs in the words of holds
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP"
-          curl --retry 4 --retry-all-errors -fsSLo rattle.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
-          echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  rattle.tar.xz" | sha256sum -c - && tar -xf rattle.tar.xz || exit 2
-          export PATH="$RUNNER_TEMP/rattle-x86_64-linux:$PATH"
-          cargo-rattle new holds && cp -r "$GITHUB_WORKSPACE/packages/proved-skip/core/." holds/
-          bash holds/mutants.sh "$RUNNER_TEMP/holds"
+          git apply .proof/p0.patch .proof/p1.patch && rm -r .proof .github/workflows/proof-w5a.yml
+          git -c user.name=t -c user.email=t@t.test commit -qam whole && git status --short && git diff --stat origin/main HEAD
+      - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - run: bash .github/ci-tools.sh baseline
+      - run: bash .github/ci-tools.sh integration
+      - run: npm run typecheck
+      - run: npm run locks
+      - if: always()
+        run: npm run verify:ci
+      - if: always()
+        run: node packages/testloop/bin/siso-tree-tests.ts --base origin/main

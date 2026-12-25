@@ -1,0 +1,55 @@
+--- a/.github/workflows/proved-cores.yml
++++ b/.github/workflows/proved-cores.yml
+@@ -1,13 +1,16 @@
+ # The proved Rattle programs that Bedrock keeps. Rattle gives the same bytes for the same source, so whatever touches a core, or the program
+ # kept beside it, proves it again and compares: a kept program that is not made from a proved source is red. The prover must then refuse every
+ # mistake of the core's mistakes.txt, and the TypeScript must answer as the program does. A new core is one folder, one test and one row here.
++# A core that another slice owns stands in its core/ and names that slice's folder (`cores`) in its row; its test stands there too.
+ name: proved-cores
+ on:
+   pull_request:
+     paths:
+       - 'packages/formal/*-core/**'
+       - 'packages/formal/fixtures/pair-core/**'
++      - 'packages/proved-skip/core/**'
+       - 'packages/formal/prove-core.sh'
++      - 'packages/formal/lut-core.sh'
+       - 'packages/formal/wasm-core.sh'
+       - '.github/workflows/proved-cores.yml'
+   workflow_dispatch:
+@@ -28,6 +31,10 @@ jobs:
+           - { core: release, crate: gate }
+           - { core: release-crash, crate: release_crash }
+           - { core: ledger, crate: ledger }
++          - { core: secret-egress, crate: secret_egress }
++          - { core: cache-invalidation, crate: cache_invalidation }
++          - { core: scar-ratchet, crate: scar_ratchet }
++          - { core: holds, crate: holds, cores: packages/proved-skip }
+           - { core: shard, crate: share }
+           - { core: backoff, crate: backoff }
+           - { core: approvals, crate: approvals }
+@@ -43,6 +50,8 @@ jobs:
+         with:
+           node-version: 24.22.3
+       - name: It is proved, the kept program is this source's, the TypeScript answers as it does, and every planted mistake is refused
++        env:
++          CORES: ${{ matrix.cores }}
+         run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}
+       - name: Two promises that rest on each other alone are refused, by name
+         if: matrix.core == 'backoff'
+--- a/packages/teeth/enforcement-locks.ts
++++ b/packages/teeth/enforcement-locks.ts
+@@ -178,10 +178,13 @@ function scriptFindings(repo: string): Finding[] {
+ const PROMISE_PINS: Readonly<Record<string, string>> = {
+   'approvals-core': '7a7f259a72c5f45a',
+   'backoff-core': '1a5a99ac50acaea6',
++  'cache-invalidation-core': '366035c48e5cbbd6',
+   'landing-core': 'a92e2dab4921ea40',
+   'ledger-core': 'c12e435c97678b05',
+   'release-core': 'aae8d9960be269c2',
+   'release-crash-core': 'e7639af91ff9df76',
++  'scar-ratchet-core': '17dc8b53892ef0f2',
++  'secret-egress-core': '87f7dff873a684e7',
+   'shard-core': '67fdbfdc2262c973',
+ };
+ const CORES = 'packages/formal';

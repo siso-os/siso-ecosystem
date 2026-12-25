@@ -5,10 +5,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { questions } from '../fixtures/questions.ts'
-import { holds } from '../holds.core.ts'
+import { questions } from './fixtures/questions.ts'
+import { holds } from './holds.core.ts'
 
-const PROGRAM = process.env['PROGRAM'] ?? (process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'holds-linux-x64') : null)
+const PROGRAM = process.env['PROGRAM'] ?? (process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'core', 'holds-linux-x64') : null)
 const sized = (record: Uint8Array): Uint8Array[] => {
   const size = Buffer.alloc(4)
   size.writeUInt32LE(record.length)
@@ -18,12 +18,13 @@ const sized = (record: Uint8Array): Uint8Array[] => {
 test('4,000 kept records: the program skips where the plain code does, and gives no answer to a question that ends in the middle', () => {
   const asked = questions(4000), plain = asked.map(([kept, now]) => holds(kept, now) ? '1' : '0').join('')
   assert.match(plain, /^(?=.*1)(?=.*0)/)
-  if (PROGRAM === null) return
-  const input = Buffer.concat(asked.flatMap(([kept, now]) => [...sized(kept), ...sized(now)]))
-  const run = (bytes: Uint8Array): [number | null, string] => {
-    const { status, stdout } = spawnSync(PROGRAM, { input: bytes, encoding: 'utf8', timeout: 20_000 })
-    return [status, stdout.trim()]
+  if (PROGRAM !== null) {
+    const input = Buffer.concat(asked.flatMap(([kept, now]) => [...sized(kept), ...sized(now)]))
+    const run = (bytes: Uint8Array): [number | null, string] => {
+      const { status, stdout } = spawnSync(PROGRAM, { input: bytes, encoding: 'utf8', timeout: 20_000 })
+      return [status, stdout.trim()]
+    }
+    assert.deepEqual(run(input), [0, plain])
+    for (const less of [1, 3]) assert.deepEqual(run(input.subarray(0, input.length - less)), [2, ''])
   }
-  assert.deepEqual(run(input), [0, plain])
-  for (const less of [1, 3]) assert.deepEqual(run(input.subarray(0, input.length - less)), [2, ''])
 })
