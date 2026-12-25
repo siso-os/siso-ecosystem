@@ -425,10 +425,11 @@ jobs:
       - *install-nm
       - run: node packages/testloop/bin/siso-tree-tests.ts --base HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
   # The same in the merge queue, on every line that main does not have yet, for all of it lands when this run is green: `plan` names
-  # the commit to measure from, once for all the shares, because main can move while they wait for a machine.
+  # the commit to measure from, once for all the shares, because main can move while they wait for a machine. Not when `plan` found the
+  # pull request's own green run on exactly this content, for each change of the run: landed-mutants.yml then measures it on main.
   queue-mutants:
     needs: [plan]
-    if: github.event_name == 'merge_group'
+    if: github.event_name == 'merge_group' && needs.plan.outputs.measured == ''
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -626,8 +627,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read # the runs that built a pinned program
+      actions: read # the runs that built a pinned program, or measured a change already
       contents: read
+      pull-requests: read # the commit a pull request stands at
     outputs:
       certify: ${{ steps.decide.outputs.certify }}
       blocked: ${{ steps.decide.outputs.blocked }}
@@ -638,6 +640,7 @@ jobs:
       releases_ahead: ${{ steps.decide.outputs.releases_ahead }}
       rule: ${{ steps.decide.outputs.rule }}
       shares: ${{ steps.shares.outputs.shares }}
+      measured: ${{ steps.standing.outputs.measured }}
     env:
       TZ: UTC
       DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
@@ -672,6 +675,13 @@ jobs:
         run: node bin/siso-diff-mutants.ts --shares --base "$MEASURED_FROM" --merge-base >> "$GITHUB_OUTPUT"
         env:
           MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}
+      # The pull requests' own runs that stand for the queue's measuring, or nothing: a draft's run measured nothing, and does not. On a pull
+      # request no commit names one, so there it is always nothing.
+      - id: standing
+        run: node bin/siso-diff-mutants.ts --standing --base "$MEASURED_FROM" >> "$GITHUB_OUTPUT"
+        env:
+          MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}
+          GH_TOKEN: ${{ github.token }}
       # A pinned program lands only when a run of its own workflow built exactly it and was green in every job. That run starts by the paths
       # of a pull request and is no required check, so the queue asks for it here; without this answer `certified` is red.
       - if: github.event_name == 'merge_group'
@@ -1066,6 +1076,7 @@ jobs:
           SHARES_RESULT: ${{ needs.mutants.result }}
           TREE_TESTS_RESULT: ${{ needs.tree-tests.result }}
           QUEUE_MUTANTS_RESULT: ${{ needs.queue-mutants.result }}
+          MEASURED: ${{ needs.plan.outputs.measured }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
           VERIFY_RESULT: ${{ needs.certify-verify.result }}
           MUTANTS_RESULT: ${{ needs.certify-mutants.result }}
@@ -1111,9 +1122,15 @@ jobs:
             echo "certified: this change may stand in the merge queue, no more than that. Only the tests that read a folder it changed ran here, and no proof; the queue runs them all."
             exit 0
           fi
-          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
+          case "$MEASURED" in
+            '') want=success ;;
+            '#'*' by run '*) want=skipped; echo "certified: the mutants were not planted again. Measured already: $MEASURED" ;;
+            *) echo "FAIL certified: the plan did not say which runs measured the mutants ('$MEASURED')"; exit 1 ;;
+          esac
+          [ "queue-mutants:$QUEUE_MUTANTS_RESULT" = "queue-mutants:$want" ] || { echo "FAIL certified: queue-mutants is '$QUEUE_MUTANTS_RESULT', not $want"; exit 1; }
           case "$CORES_TOUCHED" in
             '[]') want=skipped ;;
             '[{"core":"'*'"}]') want=success ;;
@@ -1162,7 +1179,7 @@ jobs:
           pattern: mutants-*-${{ github.run_id }}
           merge-multiple: true
           path: .siso/mutants
-      - if: github.event.pull_request.draft != true
+      - if: github.event.pull_request.draft != true && (github.event_name == 'pull_request' || needs.plan.outputs.measured == '')
         run: |
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80

@@ -507,11 +507,12 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
   const notDraft = "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft\n";
   const mutants = `  mutants:\n${notDraft}`;
-  const queueMutants = "  queue-mutants:\n    needs: [plan]\n    if: github.event_name == 'merge_group'\n";
+  const queueMutants = "  queue-mutants:\n    needs: [plan]\n    if: github.event_name == 'merge_group' && needs.plan.outputs.measured == ''\n";
+  const from = "        env:\n          MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}\n";
   const list = '        shard: ${{ fromJSON(needs.plan.outputs.shares) }}\n';
   const bySize = /^ {8}shard: .*pull_request\.additions.*\n/m.exec(base)?.[0] ?? '?';
   const ahead = '      - if: github.event.pull_request.draft != true\n        env:\n          GH_TOKEN';
-  const score = '      - if: github.event.pull_request.draft != true\n        run: |\n          shares=';
+  const score = "      - if: github.event.pull_request.draft != true && (github.event_name == 'pull_request' || needs.plan.outputs.measured == '')\n        run: |\n          shares=";
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 4 --shard ${{ matrix.shard }}', ' --jobs 4 --only gates.engine --shard ${{ matrix.shard }}', 'workflow/certify-gate'],
     ['prove nothing in the merge queue', proofs, proofs.replace("'push'", "'merge_group'"), 'workflow/job-disabled'],
@@ -526,7 +527,11 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['never look again when a draft is ready', ', ready_for_review]', ']',
       'workflow/job-disabled workflow/job-disabled workflow/job-disabled workflow/job-disabled'],
     ['leave the mutants out of the queue', queueMutants, queueMutants.replace("== 'merge_group'", "== 'push'"), 'workflow/job-disabled'],
-    ['land with red mutants', ' "queue-mutants:$QUEUE_MUTANTS_RESULT"', '', 'workflow/certify-gate'],
+    ['land with red mutants', '[ "queue-mutants:$QUEUE_MUTANTS_RESULT" = "queue-mutants:$want" ] || ', 'true || ', 'workflow/certify-gate'],
+    ['take a word for what was measured that nobody looked up', '      - id: standing\n', '      - id: said\n', 'workflow/job-disabled workflow/job-disabled'],
+    ['say that all of it was measured', 'measured: ${{ steps.standing.outputs.measured }}', "measured: '#1 at a by run 2'",
+      'workflow/job-disabled workflow/job-disabled'],
+    ['certify without reading what was measured', 'case "$MEASURED" in', 'case "" in', 'workflow/certify-gate'],
     ['measure the last change of a group only', 'DIFF_BASE: ${{ needs.plan.outputs.base }}', 'DIFF_BASE: HEAD^1', 'workflow/fast-job'],
     ['measure something else in the queue', '      - *measure-share\n', '      - run: echo measured\n', 'workflow/fast-job'],
     ['leave a green to tests and count it nowhere', '        run: npm run greens -- .siso/greens\n', '        run: ls .siso/greens\n', 'workflow/certify-gate'],
@@ -575,7 +580,10 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
       'workflow/proof-shard workflow/proof-shard workflow/proof-shard'],
     ['write the list of shares by hand', /run: node bin\/siso-diff-mutants\.ts --shares .*/.exec(base)?.[0] ?? '?',
       `run: echo 'shares=["1/3"]' >> "$GITHUB_OUTPUT"`, 'workflow/proof-shard'],
-    ['count the shares of another change', "steps.decide.outputs.base || 'HEAD^1' }}", "steps.decide.outputs.base || 'HEAD' }}", 'workflow/proof-shard'],
+    ['count the shares of another change', `--merge-base >> "$GITHUB_OUTPUT"\n${from}`, `--merge-base >> "$GITHUB_OUTPUT"\n${from.replace('HEAD^1', 'HEAD')}`,
+      'workflow/proof-shard'],
+    ['look up the runs of a part of the queue', `--base "$MEASURED_FROM" >> "$GITHUB_OUTPUT"\n${from}`,
+      `--base "$MEASURED_FROM" >> "$GITHUB_OUTPUT"\n${from.replace('steps.decide.outputs.base', "'HEAD^1'")}`, 'workflow/job-disabled workflow/job-disabled'],
     ['test one share of the suite', 'test:cold -- --shard ${{ matrix.shard }}', 'test:cold -- --shard 1/3', 'workflow/certify-gate workflow/proof-shard'],
     ['write a verdict by hand', 'PROOFS_RESULT: ${{ needs.proofs.result }}', 'PROOFS_RESULT: success', 'workflow/certify-gate'],
     ['write the plan by hand', 'PLAN_CERTIFY: ${{ needs.plan.outputs.certify }}', "PLAN_CERTIFY: 'false'", 'workflow/certify-gate'],
@@ -636,7 +644,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', CORES_RESULT: 'success',
     CORES_TOUCHED: '[{"core":"a","crate":"b"}]',
     QUEUE_MUTANTS_RESULT: 'success', SHARES_RESULT: 'skipped', TREE_TESTS_RESULT: 'skipped',
-    TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
+    TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success', MEASURED: '',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
   const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'CORES_RESULT', 'QUEUE_MUTANTS_RESULT'];
@@ -684,6 +692,12 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   for (const list of ['', '[', '[{}]', 'null']) {
     for (const said of ['skipped', 'success']) assert.equal(run({ ...baseEnv, CORES_TOUCHED: list, CORES_RESULT: said }).status, 1, `${list} ${said}`);
   }
+  // Measured by the pull requests' own runs: the job is skipped, the runs are named, and nothing else will do.
+  const once = { ...plain, MEASURED: '#7 at aaaaaaaa by run 70, #8 at bbbbbbbb by run 80', QUEUE_MUTANTS_RESULT: 'skipped' };
+  assert.equal(run(once).status, 0);
+  assert.match(run(once).stdout, /Measured already: #7 at aaaaaaaa by run 70, #8 at bbbbbbbb by run 80\n/);
+  for (const bad of ['success', 'failure', 'cancelled', '']) assert.equal(run({ ...once, QUEUE_MUTANTS_RESULT: bad }).status, 1, `measured, yet ${bad}`);
+  for (const said of ['', 'true', '#7', 'yes by run 7']) assert.equal(run({ ...once, MEASURED: said }).status, 1, `'${said}' names no run`);
   assert.equal(run({ ...baseEnv, ROUTER_STATE: 'blocked' }).status, 1);
   assert.equal(run({ ...baseEnv, ROUTER_STATE: '' }).status, 1);
   assert.equal(run({ ...baseEnv, PLAN_RESULT: 'failure' }).status, 1);

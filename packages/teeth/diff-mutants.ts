@@ -372,7 +372,7 @@ export interface Report {
 }
 
 export class UsageError extends Error {}
-const CAUGHT: ReadonlySet<MutantStatus> = new Set(['killed', 'hung', 'crowded', 'bloated'])
+export const CAUGHT: ReadonlySet<MutantStatus> = new Set(['killed', 'hung', 'crowded', 'bloated'])
 const caughtIn = (c: Report['counts']): number => [...CAUGHT].reduce((n, s) => n + c[s], 0)
 /** The report of these results: the score is caught (killed, hung or ended by its ceiling) over all, and one share alone never fails it. The bar is for
  *  the whole change: a draw meets it by its bound, and never when a file had no line drawn. */
