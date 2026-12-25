@@ -293,8 +293,9 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
         const second = w.edit(), one = !/^the files|^an installed/.test(second);
         what += `, ${second} while it works`;
         // What a run over everything says of a tree that changes under it is what the old way says of it too.
-        const { got, fresh } = await early, after = await at();
-        if (one && fresh === '' && !same(got, before) && !same(got, after)) differs(`${String(n)} ${what}, a mix`, got, after);
+        // Nor of a config that is half written: then it says that it cannot tell, and whoever asked runs the old way.
+        const { got, fresh } = await early, after = await at(), answered = fresh === '' && !(got[0] ?? '').startsWith('cannot ');
+        if (one && answered && !same(got, before) && !same(got, after)) differs(`${String(n)} ${what}, a mix`, got, after);
       }
       const { got, ...spent } = await ask(), want = await at();
       us += spent.us;
