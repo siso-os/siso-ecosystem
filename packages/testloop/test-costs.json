@@ -85,7 +85,6 @@
   "packages/kit/skills.test.ts": 4907,
   "packages/lint/knip-cache.test.ts": 19875,
   "packages/lint/mock-ratchet.test.ts": 4625,
-  "packages/live-types/race/lint.test.ts": 25695,
   "packages/live-types/race/race.test.ts": 21918,
   "packages/packs/packs-births.test.ts": 21013,
   "packages/packs/universal-starter.test.ts": 2537,
