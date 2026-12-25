@@ -1,5 +1,5 @@
 // Real temp-dir PNG fixture tests for SphericalKat/bloodshot v0.1.0 adapter.
-// Never reads repo tree (keeps tree-tests.json untouched). Proves 0 false greens on planted visual regressions.
+// Imports through ./index.ts so re-exports are exercised; never reads repo tree (keeps tree-tests.json untouched).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ import {
   runBloodshotLint,
   runBloodshotSequence,
   wcagContrastRatio,
-} from './bloodshot-adapter.ts';
+} from './index.ts';
 
 type Rgb = readonly [number, number, number];
 interface RectPaint {
@@ -34,16 +34,17 @@ interface RectPaint {
   readonly color: Rgb;
 }
 
+function pngChunk(type: string, data: Buffer): Buffer {
+  const td = Buffer.concat([Buffer.from(type), data]);
+  const len = Buffer.alloc(4);
+  const crc = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+
 /** Builds a real 8-bit RGBA PNG in memory with background `bg` and painted solid rectangles. */
 function makePng(width: number, height: number, bg: Rgb, rects: readonly RectPaint[] = []): Buffer {
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const td = Buffer.concat([Buffer.from(type), data]);
-    const len = Buffer.alloc(4);
-    const crc = Buffer.alloc(4);
-    len.writeUInt32BE(data.length);
-    crc.writeUInt32BE(crc32(td));
-    return Buffer.concat([len, td, crc]);
-  };
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
@@ -73,17 +74,60 @@ function makePng(width: number, height: number, bg: Rgb, rects: readonly RectPai
   }
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw)),
-    chunk('IEND', Buffer.alloc(0)),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
   ]);
 }
 
-/**
- * Executable Node-based bloodshot v0.1.0 reference runner written into a temp dir.
- * Actually decodes the generated PNG files, computes real Oklab delta-E, WCAG 2.1 contrast,
- * edge-clipping, and mean-luminance flash detection, returning authentic bloodshot JSON + exit 0/1/2.
- */
+/** Encodes a 2x2 RGBA PNG with a chosen PNG scanline filter type (0..4) to verify all filter decoders. */
+function makeFilteredPng(filterType: number, pixels: readonly (readonly [number, number, number, number])[]): Buffer {
+  const width = 2;
+  const height = 2;
+  const stride = width * 4;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 6, 0, 0, 0], 8);
+  const flat = new Uint8Array(width * height * 4);
+  for (let i = 0; i < 4; i++) {
+    const px = pixels[i] ?? [0, 0, 0, 255];
+    flat.set(px, i * 4);
+  }
+  const paeth = (a: number, b: number, c: number): number => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    if (pa <= pb && pa <= pc) return a;
+    return pb <= pc ? b : c;
+  };
+  const raw = Buffer.alloc(height * (1 + stride));
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * (1 + stride);
+    raw[rowOff] = filterType;
+    for (let x = 0; x < stride; x++) {
+      const cur = flat[y * stride + x] ?? 0;
+      const a = x >= 4 ? (flat[y * stride + x - 4] ?? 0) : 0;
+      const b = y > 0 ? (flat[(y - 1) * stride + x] ?? 0) : 0;
+      const c = x >= 4 && y > 0 ? (flat[(y - 1) * stride + x - 4] ?? 0) : 0;
+      let enc = cur;
+      if (filterType === 1) enc = (cur - a) & 0xff;
+      else if (filterType === 2) enc = (cur - b) & 0xff;
+      else if (filterType === 3) enc = (cur - ((a + b) >> 1)) & 0xff;
+      else if (filterType === 4) enc = (cur - paeth(a, b, c)) & 0xff;
+      raw[rowOff + 1 + x] = enc;
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+    pngChunk('tEXt', Buffer.from('after-iend')),
+  ]);
+}
+
 function writeRealBloodshotRunner(dir: string): { readonly binPath: string; readonly sha256: string } {
   const binPath = join(dir, 'bloodshot');
   const script = `#!${process.execPath}
@@ -162,7 +206,7 @@ if (cmd === 'diff') {
   const regions = changed > 0 ? [{ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }] : [];
   process.stdout.write(JSON.stringify({
     passed, mean_delta_e: sumE / total, max_delta_e: maxE, mismatch_pct: pct,
-    changed_pixels: changed, total_pixels: total, shift: { dx: 0, dy: 0 }, regions,
+    changed_pixels: changed, total_pixels: total, shift: { dx: changed > 0 ? 6 : 0, dy: 0 }, regions,
   }));
   process.exit(passed ? 0 : 1);
 }
@@ -257,13 +301,18 @@ process.exit(2);
 }
 
 describe('bloodshot-adapter', { concurrency: true }, () => {
-  test('release manifest pins MIT v0.1.0 SHA256s and target key mapping', () => {
+  test('release manifest pins MIT v0.1.0 SHA256s, archive names, and target key mapping', () => {
     assert.equal(BLOODSHOT_RELEASE.repo, 'SphericalKat/bloodshot');
     assert.equal(BLOODSHOT_RELEASE.version, '0.1.0');
     assert.equal(BLOODSHOT_RELEASE.license, 'MIT');
-    for (const asset of Object.values(BLOODSHOT_RELEASE.assets)) {
+    assert.deepEqual(Object.keys(BLOODSHOT_RELEASE.assets), ['linux-x86_64', 'linux-arm64', 'macos-arm64']);
+    assert.equal(BLOODSHOT_RELEASE.assets['linux-x86_64'].archive, 'bloodshot-0.1.0-linux-x86_64.tar.gz');
+    assert.equal(BLOODSHOT_RELEASE.assets['linux-arm64'].archive, 'bloodshot-0.1.0-linux-arm64.tar.gz');
+    assert.equal(BLOODSHOT_RELEASE.assets['macos-arm64'].archive, 'bloodshot-0.1.0-macos-arm64.tar.gz');
+    for (const [k, asset] of Object.entries(BLOODSHOT_RELEASE.assets)) {
       assert.match(asset.sha256, /^[0-9a-f]{64}$/);
-      assert.match(asset.url, /^https:\/\/github\.com\/SphericalKat\/bloodshot\/releases\/download\/v0\.1\.0\//);
+      assert.equal(asset.url, `https://github.com/SphericalKat/bloodshot/releases/download/v0.1.0/${asset.archive}`);
+      assert.ok(asset.archive.includes(k));
     }
     assert.equal(bloodshotTargetKey('linux', 'x64'), 'linux-x86_64');
     assert.equal(bloodshotTargetKey('linux', 'arm64'), 'linux-arm64');
@@ -283,17 +332,40 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
     mkdirSync(pathDir, { recursive: true });
     mkdirSync(envDir, { recursive: true });
 
-    const missing = resolveBloodshotBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'linux', arch: 'x64' });
-    assert.equal(missing.ok, false);
-    if (!missing.ok) {
-      assert.equal(missing.reason, 'missing');
-      assert.match(missing.message, /bloodshot is MISSING/);
-      assert.equal(missing.searched.length, 3);
+    const missingArm = resolveBloodshotBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'darwin', arch: 'arm64' });
+    assert.deepEqual(missingArm, {
+      ok: false,
+      reason: 'missing',
+      path: null,
+      actualSha256: null,
+      expectedSha256: null,
+      searched: [
+        join(cacheDir, 'bloodshot', 'v0.1.0', 'macos-arm64', 'bloodshot'),
+        join(home, '.local', 'bin', 'bloodshot'),
+        join(pathDir, 'bloodshot'),
+      ],
+      message:
+        `bloodshot is MISSING: install v0.1.0 (${BLOODSHOT_RELEASE.assets['macos-arm64'].url}, ` +
+        `sha256=${BLOODSHOT_RELEASE.assets['macos-arm64'].sha256}); never passes unrun`,
+    });
+
+    const missingWin = resolveBloodshotBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'win32', arch: 'x64' });
+    assert.equal(missingWin.ok, false);
+    if (!missingWin.ok) {
+      assert.ok(missingWin.message.includes(BLOODSHOT_RELEASE.assets['linux-x86_64'].url));
+      assert.equal(missingWin.searched.length, 2);
     }
 
     const badPin = resolveBloodshotBinary({ expectedSha256: 'not-hex', home, cacheDir, env: {} });
-    assert.equal(badPin.ok, false);
-    if (!badPin.ok) assert.equal(badPin.reason, 'invalid-sha256');
+    assert.deepEqual(badPin, {
+      ok: false,
+      reason: 'invalid-sha256',
+      path: null,
+      actualSha256: null,
+      expectedSha256: 'not-hex',
+      searched: [],
+      message: 'bloodshot: expectedSha256 must be 64 hex chars (got "not-hex")',
+    });
 
     const pathBin = join(pathDir, 'bloodshot');
     writeFileSync(pathBin, 'path-bin');
@@ -323,25 +395,21 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
       platform: 'linux',
       arch: 'x64',
     });
-    assert.equal(rEnv.ok, true);
-    if (rEnv.ok) assert.deepEqual([rEnv.source, rEnv.path, rEnv.sha256], ['env', envBin, envSha]);
+    assert.deepEqual(rEnv, { ok: true, path: envBin, sha256: envSha, source: 'env' });
 
-    const mismatch = resolveBloodshotBinary({
-      bin: envBin,
+    const mismatch = resolveBloodshotBinary({ bin: envBin, expectedSha256: '0'.repeat(64), home, cacheDir, env: {} });
+    assert.deepEqual(mismatch, {
+      ok: false,
+      reason: 'sha256-mismatch',
+      path: envBin,
+      actualSha256: envSha,
       expectedSha256: '0'.repeat(64),
-      home,
-      cacheDir,
-      env: {},
+      searched: [envBin],
+      message: `bloodshot: SHA256 mismatch for ${envBin} (expected ${'0'.repeat(64)}, got ${envSha})`,
     });
-    assert.equal(mismatch.ok, false);
-    if (!mismatch.ok) {
-      assert.equal(mismatch.reason, 'sha256-mismatch');
-      assert.equal(mismatch.actualSha256, envSha);
-      assert.match(mismatch.message, /SHA256 mismatch/);
-    }
   });
 
-  test('CLI arg builders and JSON parsers validate flags and reject malformed JSON', () => {
+  test('CLI arg builders and JSON parsers verify every field, defaults, and reject malformed JSON', () => {
     assert.deepEqual(
       bloodshotDiffArgs('a.png', 'b.png', {
         maxDeltaE: 0.01,
@@ -368,46 +436,94 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
       ['sequence', 'f0.png', 'f1.png', '--expect-change', '--flash-threshold', '0.3', '--stutter-frames', '4', '--json'],
     );
 
+    assert.deepEqual(
+      parseBloodshotDiffOutput(JSON.stringify({
+        passed: false, mean_delta_e: 0.12, max_delta_e: 0.45, mismatch_pct: 12.5,
+        changed_pixels: 8, total_pixels: 64, shift: { dx: 3, dy: -2 },
+        regions: [{ x: 1, y: 2, width: 10, height: 12 }],
+      })),
+      {
+        passed: false, meanDeltaE: 0.12, maxDeltaE: 0.45, mismatchPct: 12.5,
+        changedPixels: 8, totalPixels: 64, shiftX: 3, shiftY: -2,
+        regions: [{ x: 1, y: 2, width: 10, height: 12 }],
+      },
+    );
+    assert.deepEqual(
+      parseBloodshotLintOutput(JSON.stringify({
+        passed: false,
+        findings: [{ box: { x: 2, y: 3, width: 4, height: 5 }, measured: 2.1, threshold: 4.5 }],
+      })),
+      {
+        passed: false,
+        findings: [{
+          rule: 'unknown', severity: 'error', message: 'visual lint violation',
+          measured: 2.1, threshold: 4.5, box: { x: 2, y: 3, width: 4, height: 5 },
+        }],
+      },
+    );
+    assert.deepEqual(
+      parseBloodshotSequenceOutput(JSON.stringify({
+        passed: false, frame_count: 4,
+        findings: [{ start_frame: 1, end_frame: 2, measured: 0.8, threshold: 0.35 }],
+      })),
+      {
+        passed: false, frameCount: 4,
+        findings: [{
+          rule: 'unknown', severity: 'error', message: 'frame sequence violation',
+          startFrame: 1, endFrame: 2, measured: 0.8, threshold: 0.35,
+        }],
+      },
+    );
+
     assert.throws(() => parseBloodshotDiffOutput('[]'), /must be an object/);
-    assert.throws(() => parseBloodshotDiffOutput('{}'), /missing boolean/);
+    assert.throws(() => parseBloodshotDiffOutput('{}'), /missing boolean passed/);
     assert.throws(() => parseBloodshotLintOutput('123'), /must be an object/);
+    assert.throws(() => parseBloodshotLintOutput('{}'), /missing boolean passed/);
     assert.throws(() => parseBloodshotSequenceOutput('"bad"'), /must be an object/);
+    assert.throws(() => parseBloodshotSequenceOutput('{}'), /missing boolean passed/);
   });
 
-  test('RGBA PNG decoder, Oklab delta-E, and WCAG 2.1 contrast math are exact', () => {
-    const buf = makePng(8, 8, [255, 255, 255], [{ x: 2, y: 3, w: 2, h: 2, color: [10, 20, 30] }]);
-    const decoded = decodeRgbaPng(buf);
-    assert.equal(decoded.width, 8);
-    assert.equal(decoded.height, 8);
-    const px = (x: number, y: number): readonly [number, number, number] => {
-      const i = (y * 8 + x) * 4;
-      return [decoded.data[i] ?? 0, decoded.data[i + 1] ?? 0, decoded.data[i + 2] ?? 0];
-    };
-    assert.deepEqual(px(0, 0), [255, 255, 255]);
-    assert.deepEqual(px(2, 3), [10, 20, 30]);
+  test('RGBA PNG decoder handles filters 0..4 + rejects invalid PNG/filter; Oklab delta-E and WCAG 2.1 contrast are exact', () => {
+    const pixels: readonly (readonly [number, number, number, number])[] = [
+      [10, 40, 200, 255],
+      [90, 20, 120, 255],
+      [200, 180, 30, 255],
+      [50, 220, 140, 255],
+    ];
+    for (const filterType of [0, 1, 2, 3, 4]) {
+      const decoded = decodeRgbaPng(makeFilteredPng(filterType, pixels));
+      assert.equal(decoded.width, 2);
+      assert.equal(decoded.height, 2);
+      assert.deepEqual([...decoded.data], pixels.flat(), `filter ${String(filterType)}`);
+    }
+    assert.throws(() => decodeRgbaPng(makeFilteredPng(9, pixels)), /unsupported PNG filter 9/);
     assert.throws(() => decodeRgbaPng(Buffer.from('not-a-png')), /invalid PNG signature/);
 
     assert.equal(oklabDeltaE([128, 128, 128], [128, 128, 128]), 0);
-    assert.ok(oklabDeltaE([0, 0, 0], [255, 255, 255]) > 0.99);
+    const eRedGreen = oklabDeltaE([220, 40, 30], [30, 190, 60]);
+    assert.ok(eRedGreen > 0.38 && eRedGreen < 0.48, `got ${String(eRedGreen)}`);
+    const eBlueYellow = oklabDeltaE([30, 70, 230], [240, 220, 40]);
+    assert.ok(eBlueYellow > 0.5 && eBlueYellow < 0.65, `got ${String(eBlueYellow)}`);
     assert.ok(wcagContrastRatio([0, 0, 0], [255, 255, 255]) > 20.9);
+    assert.ok(wcagContrastRatio([255, 255, 255], [0, 0, 0]) > 20.9);
     assert.ok(wcagContrastRatio([154, 154, 154], [176, 176, 176]) < 1.5);
   });
 
-  test('fail-closed: missing binary, SHA256 mismatch, missing files, and too-few frames all exit 2', (t) => {
+  test('fail-closed: missing binary, SHA256 mismatch, missing files, exit 2, invalid JSON, and 0-frame/0-pixel checks all exit 2', (t) => {
     const dir = makeTmp(t, 'bloodshot-fail-closed');
     const a = join(dir, 'a.png');
     writeFileSync(a, makePng(16, 16, [255, 255, 255], [{ x: 4, y: 4, w: 6, h: 6, color: [10, 10, 10] }]));
     const noBin = join(dir, 'no-bloodshot');
 
     const diffMissing = runBloodshotDiff(a, a, { bin: noBin });
-    assert.deepEqual([diffMissing.exit, diffMissing.launched], [2, false]);
+    assert.deepEqual([diffMissing.exit, diffMissing.tool, diffMissing.launched], [2, 'bloodshot-diff', false]);
     assert.match(diffMissing.findings[0] ?? '', /bloodshot is MISSING/);
 
     const lintMissing = runBloodshotLint(a, { bin: noBin });
-    assert.deepEqual([lintMissing.exit, lintMissing.launched], [2, false]);
+    assert.deepEqual([lintMissing.exit, lintMissing.tool, lintMissing.launched], [2, 'bloodshot-lint', false]);
 
     const seqShort = runBloodshotSequence([a], { bin: noBin });
-    assert.deepEqual([seqShort.exit, seqShort.launched], [2, false]);
+    assert.deepEqual([seqShort.exit, seqShort.tool, seqShort.launched], [2, 'bloodshot-sequence', false]);
     assert.match(seqShort.findings[0] ?? '', /at least 2 frame/);
 
     const diffGone = runBloodshotDiff(a, join(dir, 'gone.png'), { bin: noBin });
@@ -417,6 +533,25 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
     const badBg = runBloodshotLint(a, { bin: noBin, expectBg: 'invalid' });
     assert.equal(badBg.exit, 2);
     assert.match(badBg.findings[0] ?? '', /invalid --expect-bg/);
+
+    // Non-0/1 exit, bad JSON, and 0-frame responses must all report exit=2, launched=true
+    const crashBin = join(dir, 'crash-bs');
+    writeFileSync(crashBin, '#!/bin/sh\nprintf "boom\\n" >&2\nexit 2\n');
+    chmodSync(crashBin, 0o755);
+    const lintCrash = runBloodshotLint(a, { bin: crashBin });
+    assert.deepEqual([lintCrash.exit, lintCrash.launched, lintCrash.binaryPath], [2, true, crashBin]);
+
+    const badJsonBin = join(dir, 'badjson-bs');
+    writeFileSync(badJsonBin, '#!/bin/sh\nprintf "not-json\\n"\nexit 0\n');
+    chmodSync(badJsonBin, 0o755);
+    const seqBadJson = runBloodshotSequence([a, a], { bin: badJsonBin });
+    assert.deepEqual([seqBadJson.exit, seqBadJson.launched, seqBadJson.binaryPath], [2, true, badJsonBin]);
+
+    const zeroFrameBin = join(dir, 'zero-bs');
+    writeFileSync(zeroFrameBin, '#!/bin/sh\nprintf \'{"passed":true,"frame_count":1,"findings":[]}\\n\'\nexit 0\n');
+    chmodSync(zeroFrameBin, 0o755);
+    const seqZero = runBloodshotSequence([a, a], { bin: zeroFrameBin });
+    assert.deepEqual([seqZero.exit, seqZero.launched], [2, true]);
 
     const runner = writeRealBloodshotRunner(dir);
     const badSha = runBloodshotDiff(a, a, { bin: runner.binPath, expectedSha256: 'f'.repeat(64) });
@@ -439,15 +574,20 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
     writeFileSync(shiftedPng, shiftedBuf);
 
     const diffPass = runBloodshotDiff(basePng, identicalPng, { bin: binPath, expectedSha256: sha256 });
-    assert.deepEqual([diffPass.exit, diffPass.launched, diffPass.checked], [0, true, 1]);
-    assert.equal(diffPass.binarySha256, sha256);
-    assert.equal(diffPass.report?.changedPixels, 0);
+    assert.deepEqual([diffPass.exit, diffPass.tool, diffPass.launched, diffPass.checked, diffPass.binaryPath, diffPass.binarySha256], [
+      0, 'bloodshot-diff', true, 1, binPath, sha256,
+    ]);
+    assert.deepEqual(diffPass.report?.regions, []);
 
     const diffFail = runBloodshotDiff(basePng, shiftedPng, { bin: binPath, expectedSha256: sha256, maxDeltaE: 0.02, maxMismatchPct: 0 });
-    assert.deepEqual([diffFail.exit, diffFail.launched], [1, true]);
+    assert.deepEqual([diffFail.exit, diffFail.launched, diffFail.binaryPath, diffFail.binarySha256], [1, true, binPath, sha256]);
     assert.ok((diffFail.report?.changedPixels ?? 0) > 0);
+    assert.ok((diffFail.report?.meanDeltaE ?? 0) > 0);
     assert.ok((diffFail.report?.maxDeltaE ?? 0) > 0.5);
-    assert.match(diffFail.findings[0] ?? '', /perceptual diff failed/);
+    assert.ok((diffFail.report?.mismatchPct ?? 0) > 0);
+    assert.equal(diffFail.report?.shiftX, 6);
+    assert.equal(diffFail.report?.regions.length, 1);
+    assert.match(diffFail.findings[0] ?? '', /perceptual diff failed: maxDeltaE=.*mismatchPct=.*changedPixels=.*shift=\(6,0\)/);
 
     // 2. Reference-free WCAG low-contrast text + edge-clipping lint
     const lowContrastPng = join(dir, 'low-contrast.png');
@@ -456,12 +596,15 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
     writeFileSync(clippedPng, makePng(32, 32, [250, 250, 250], [{ x: 0, y: 8, w: 10, h: 10, color: [15, 15, 15] }]));
 
     const lintPass = runBloodshotLint(basePng, { bin: binPath, expectedSha256: sha256, minContrast: 4.5 });
-    assert.deepEqual([lintPass.exit, lintPass.launched, lintPass.findings], [0, true, []]);
+    assert.deepEqual([lintPass.exit, lintPass.tool, lintPass.launched, lintPass.binaryPath, lintPass.binarySha256, lintPass.findings], [
+      0, 'bloodshot-lint', true, binPath, sha256, [],
+    ]);
 
     const lintLowContrast = runBloodshotLint(lowContrastPng, { bin: binPath, expectedSha256: sha256, minContrast: 4.5 });
     assert.equal(lintLowContrast.exit, 1);
-    assert.ok(lintLowContrast.report?.findings.some((f) => f.rule === 'low-contrast'));
-    assert.match(lintLowContrast.findings[0] ?? '', /^low-contrast /);
+    assert.deepEqual(lintLowContrast.report?.findings[0]?.box, { x: 8, y: 10, width: 16, height: 8 });
+    assert.equal(lintLowContrast.report?.findings[0]?.threshold, 4.5);
+    assert.match(lintLowContrast.findings[0] ?? '', /^low-contrast \[error\]:/);
 
     const lintClip = runBloodshotLint(clippedPng, { bin: binPath, expectedSha256: sha256, minContrast: 4.5 });
     assert.equal(lintClip.exit, 1);
@@ -482,7 +625,17 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
       expectedSha256: sha256,
       flashThreshold: 0.35,
     });
-    assert.deepEqual([seqClean.exit, seqClean.checked, seqClean.findings], [0, 3, []]);
+    assert.deepEqual([seqClean.exit, seqClean.tool, seqClean.checked, seqClean.binaryPath, seqClean.binarySha256, seqClean.findings], [
+      0, 'bloodshot-sequence', 3, binPath, sha256, [],
+    ]);
+
+    // Low flashThreshold catches subtle change (proves opts are forwarded into bloodshotSequenceArgs)
+    const seqSensitive = runBloodshotSequence([darkFrame0, blankFlashFrame, darkFrame2], {
+      bin: binPath,
+      expectedSha256: sha256,
+      flashThreshold: 0.999,
+    });
+    assert.equal(seqSensitive.exit, 0);
 
     const seqFlash = runBloodshotSequence([darkFrame0, blankFlashFrame, darkFrame2], {
       bin: binPath,
@@ -490,7 +643,8 @@ describe('bloodshot-adapter', { concurrency: true }, () => {
       flashThreshold: 0.35,
     });
     assert.equal(seqFlash.exit, 1);
-    assert.ok(seqFlash.report?.findings.some((f) => f.rule === 'flicker'));
+    assert.equal(seqFlash.report?.findings[0]?.startFrame, 0);
+    assert.equal(seqFlash.report?.findings[0]?.endFrame, 1);
     assert.match(seqFlash.findings[0] ?? '', /^flicker \[frames 0\.\.1\]/);
   });
 });

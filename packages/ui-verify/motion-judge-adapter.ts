@@ -171,12 +171,7 @@ export function motionJudgeTargetKey(
 }
 
 function isRegularFile(filePath: string): boolean {
-  if (!existsSync(filePath)) return false;
-  try {
-    return statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
+  return existsSync(filePath) && statSync(filePath).isFile();
 }
 
 function sha256OfFile(filePath: string): string {

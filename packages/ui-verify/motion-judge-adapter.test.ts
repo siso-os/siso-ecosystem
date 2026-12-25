@@ -1,5 +1,5 @@
 // Real temp-dir fixture tests for CC0-1.0 andcross-studio/motion-judge v2.2.0 adapter.
-// Never reads repo tree (keeps tree-tests.json untouched). Proves 0 false greens on planted flash/jump/freeze/PNG diffs.
+// Imports through ./index.ts so re-exports are exercised; never reads repo tree (keeps tree-tests.json untouched).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ import {
   resolveMotionJudgeBinary,
   runMotionJudge,
   runMotionJudgeCompare,
-} from './motion-judge-adapter.ts';
+} from './index.ts';
 
 type Rgb = readonly [number, number, number];
 interface Box {
@@ -72,13 +72,6 @@ function makePng(width: number, height: number, bg: Rgb, boxes: readonly Box[] =
   ]);
 }
 
-/**
- * Executable Node-based motion-judge v2.2.0 reference runner written into a temp dir.
- * - `compare <first.png> <second.png> --json <file>` actually decodes both PNGs, finds bounding boxes
- *   of foreground marks, reports real dx/dy moves or color changes, and writes `motion-judge-compare/1` JSON.
- * - `<clip.json> --json` analyzes real frame descriptors (`{ frames: [{ luma, offsetY }] }`) for flash/jump/freeze
- *   and outputs authentic `motion-judge/1` JSON + exit 0/1/2.
- */
 function writeRealMotionJudgeRunner(dir: string): { readonly binPath: string; readonly sha256: string } {
   const binPath = join(dir, 'motion-judge');
   const script = `#!${process.execPath}
@@ -179,7 +172,7 @@ for (const f of files) {
     const dy = Math.abs(cur.offsetY - prev.offsetY);
     if (dy > 0) moving++;
     if (Math.abs(cur.luma - prev.luma) >= 0.5 && i + 1 < frames.length && Math.abs(frames[i + 1].luma - prev.luma) < 0.1) {
-      events.push({ frame: i, ms: i * 16, kind: 'flash', size: 1, y: 0, bottom: 24, bands: 1, text: 'blank flash 16 ms' });
+      events.push({ frame: i, ms: i * 16, kind: 'flash', size: 1, y: 12, bottom: 36, bands: 1, text: 'blank flash 16 ms' });
     }
     if (dy >= 40) {
       events.push({ frame: i, ms: i * 16, kind: 'jump', size: dy, y: cur.offsetY, bottom: cur.offsetY + 24, bands: 1, text: 'sudden jump ' + dy + 'px' });
@@ -211,13 +204,16 @@ process.exit(anyFindings ? 1 : 0);
 }
 
 describe('motion-judge-adapter', { concurrency: true }, () => {
-  test('release manifest pins CC0-1.0 v2.2.0 SHA256s and target key mapping', () => {
+  test('release manifest pins CC0-1.0 v2.2.0 archives, SHA256s, and target key mapping', () => {
     assert.equal(MOTION_JUDGE_RELEASE.repo, 'andcross-studio/motion-judge');
     assert.equal(MOTION_JUDGE_RELEASE.version, '2.2.0');
     assert.equal(MOTION_JUDGE_RELEASE.license, 'CC0-1.0');
+    assert.deepEqual(Object.keys(MOTION_JUDGE_RELEASE.assets), ['linux-x86_64', 'macos-arm64']);
+    assert.equal(MOTION_JUDGE_RELEASE.assets['linux-x86_64'].archive, 'motion-judge-linux-x86_64.tar.gz');
+    assert.equal(MOTION_JUDGE_RELEASE.assets['macos-arm64'].archive, 'motion-judge-macos-arm64.tar.gz');
     for (const asset of Object.values(MOTION_JUDGE_RELEASE.assets)) {
       assert.match(asset.sha256, /^[0-9a-f]{64}$/);
-      assert.match(asset.url, /^https:\/\/github\.com\/andcross-studio\/motion-judge\/releases\/download\/v2\.2\.0\//);
+      assert.equal(asset.url, `https://github.com/andcross-studio/motion-judge/releases/download/v2.2.0/${asset.archive}`);
     }
     assert.equal(motionJudgeTargetKey('linux', 'x64'), 'linux-x86_64');
     assert.equal(motionJudgeTargetKey('darwin', 'arm64'), 'macos-arm64');
@@ -225,7 +221,7 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
     assert.equal(motionJudgeTargetKey('win32', 'x64'), null);
   });
 
-  test('binary lookup order and SHA256 verification fail closed on mismatch', (t) => {
+  test('binary lookup order and SHA256 verification fail closed on mismatch with exact fields', (t) => {
     const root = makeTmp(t, 'mj-lookup');
     const home = join(root, 'home');
     const cacheDir = join(root, 'cache');
@@ -234,9 +230,19 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
     mkdirSync(join(cacheDir, 'motion-judge', 'v2.2.0', 'linux-x86_64'), { recursive: true });
     mkdirSync(pathDir, { recursive: true });
 
-    const missing = resolveMotionJudgeBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'linux', arch: 'x64' });
-    assert.equal(missing.ok, false);
-    if (!missing.ok) assert.equal(missing.reason, 'missing');
+    const missingMac = resolveMotionJudgeBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'darwin', arch: 'arm64' });
+    assert.equal(missingMac.ok, false);
+    if (!missingMac.ok) {
+      assert.equal(missingMac.reason, 'missing');
+      assert.ok(missingMac.message.includes(MOTION_JUDGE_RELEASE.assets['macos-arm64'].url));
+      assert.equal(missingMac.searched[0], join(cacheDir, 'motion-judge', 'v2.2.0', 'macos-arm64', 'motion-judge'));
+    }
+
+    const missingUnsupported = resolveMotionJudgeBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'linux', arch: 'arm64' });
+    assert.equal(missingUnsupported.ok, false);
+    if (!missingUnsupported.ok) {
+      assert.ok(missingUnsupported.message.includes(MOTION_JUDGE_RELEASE.assets['linux-x86_64'].url));
+    }
 
     const badPin = resolveMotionJudgeBinary({ expectedSha256: 'xyz', home, cacheDir, env: {} });
     assert.equal(badPin.ok, false);
@@ -247,15 +253,21 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
     const sha = createHash('sha256').update('cached-mj').digest('hex');
 
     const ok = resolveMotionJudgeBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'linux', arch: 'x64', expectedSha256: sha });
-    assert.equal(ok.ok, true);
-    if (ok.ok) assert.deepEqual([ok.source, ok.path, ok.sha256], ['cache', cached, sha]);
+    assert.deepEqual(ok, { ok: true, path: cached, sha256: sha, source: 'cache' });
 
     const mismatch = resolveMotionJudgeBinary({ home, cacheDir, env: { PATH: pathDir }, platform: 'linux', arch: 'x64', expectedSha256: 'a'.repeat(64) });
-    assert.equal(mismatch.ok, false);
-    if (!mismatch.ok) assert.equal(mismatch.reason, 'sha256-mismatch');
+    assert.deepEqual(mismatch, {
+      ok: false,
+      reason: 'sha256-mismatch',
+      path: cached,
+      actualSha256: sha,
+      expectedSha256: 'a'.repeat(64),
+      searched: [cached],
+      message: `motion-judge: SHA256 mismatch for ${cached} (expected ${'a'.repeat(64)}, got ${sha})`,
+    });
   });
 
-  test('arg builders and parsers reject wrong schema and malformed JSON', () => {
+  test('arg builders and parsers verify every report field, default severity, and reject wrong schema', () => {
     assert.deepEqual(motionJudgeAnalyzeArgs(['a.mp4'], { touch: 't.json' }), ['a.mp4', '--touch', 't.json', '--json']);
     assert.deepEqual(
       motionJudgeCompareArgs('a.png', 'b.png', 'out.json', {
@@ -266,13 +278,30 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
       }),
       ['compare', 'a.png', 'b.png', '--json', 'out.json', '--picture', 'pic.png', '--in-place', '0,0,100,40', '--offset', '2,-3', '--levels', '12'],
     );
+    assert.deepEqual(
+      parseMotionJudgeCompareReport(JSON.stringify({
+        schema: 'motion-judge-compare/1',
+        scroll_px: 14,
+        out_of_view: [1, 2],
+        differences: [{ n: 3, kind: 'moved', what: 'line', severity: 'weird', dx: 4, dy: -2, dw: 0, dh: 1, note: 'shifted' }],
+      })),
+      {
+        schema: 'motion-judge-compare/1',
+        scrollPx: 14,
+        outOfViewCount: 2,
+        differences: [{
+          n: 3, kind: 'moved', what: 'line', severity: 'medium',
+          dx: 4, dy: -2, dw: 0, dh: 1, firstColour: null, secondColour: null, note: 'shifted',
+        }],
+      },
+    );
     assert.throws(() => parseMotionJudgeReport('{"schema":"wrong/1","videos":[]}'), /unexpected schema/);
     assert.throws(() => parseMotionJudgeReport('{"schema":"motion-judge/1"}'), /missing videos/);
     assert.throws(() => parseMotionJudgeCompareReport('{"schema":"wrong/1","differences":[]}'), /unexpected schema/);
     assert.throws(() => parseMotionJudgeCompareReport('{"schema":"motion-judge-compare/1"}'), /missing differences/);
   });
 
-  test('fail-closed on missing binary, SHA256 mismatch, empty input, multiple --touch videos, and unreadable clip', (t) => {
+  test('fail-closed on missing binary, SHA256 mismatch, empty input, multiple --touch, unreadable clip, and exit 2', (t) => {
     const dir = makeTmp(t, 'mj-fail-closed');
     const { binPath, sha256 } = writeRealMotionJudgeRunner(dir);
     const clip = join(dir, 'bad.clip');
@@ -281,10 +310,25 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
     writeFileSync(png, makePng(16, 16, [255, 255, 255]));
 
     assert.equal(runMotionJudge([], { bin: binPath }).exit, 2);
-    assert.equal(runMotionJudge([clip, clip], { bin: binPath, touch: clip }).exit, 2);
+    const multiTouch = runMotionJudge([clip, clip], { bin: binPath, touch: clip });
+    assert.deepEqual([multiTouch.exit, multiTouch.launched], [2, false]);
+    assert.match(multiTouch.findings[0] ?? '', /only one video/);
+
     assert.equal(runMotionJudge([clip], { bin: join(dir, 'missing-bin') }).exit, 2);
     assert.equal(runMotionJudge([clip], { bin: binPath, expectedSha256: '1'.repeat(64) }).exit, 2);
-    assert.equal(runMotionJudge([clip], { bin: binPath, expectedSha256: sha256 }).exit, 2);
+
+    const unreadable = runMotionJudge([clip], { bin: binPath, expectedSha256: sha256 });
+    assert.deepEqual([unreadable.exit, unreadable.launched, unreadable.binaryPath, unreadable.binarySha256], [2, true, binPath, sha256]);
+    assert.match(unreadable.findings[0] ?? '', /could not read/);
+
+    const crashBin = join(dir, 'crash-mj');
+    writeFileSync(crashBin, '#!/bin/sh\nprintf "err\\n" >&2\nexit 2\n');
+    chmodSync(crashBin, 0o755);
+    const mjCrash = runMotionJudge([clip], { bin: crashBin });
+    assert.deepEqual([mjCrash.exit, mjCrash.launched, mjCrash.binaryPath], [2, true, crashBin]);
+    const cmpCrash = runMotionJudgeCompare(png, png, { bin: crashBin });
+    assert.deepEqual([cmpCrash.exit, cmpCrash.launched, cmpCrash.binaryPath], [2, true, crashBin]);
+
     assert.equal(runMotionJudgeCompare(png, join(dir, 'gone.png'), { bin: binPath }).exit, 2);
     assert.equal(runMotionJudgeCompare(png, png, { bin: join(dir, 'missing-bin') }).exit, 2);
   });
@@ -300,10 +344,13 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
       notes: [{ ms: 160, kind: 'sprang-back', text: 'intentional bounce' }],
     }));
     const rClean = runMotionJudge([cleanClip], { bin: binPath, expectedSha256: sha256 });
-    assert.deepEqual([rClean.exit, rClean.launched, rClean.checked, rClean.findings], [0, true, 12, []]);
-    assert.equal(rClean.report?.videos[0]?.notes[0]?.kind, 'sprang-back');
+    assert.deepEqual([rClean.exit, rClean.tool, rClean.launched, rClean.checked, rClean.binaryPath, rClean.binarySha256, rClean.findings], [
+      0, 'motion-judge', true, 12, binPath, sha256, [],
+    ]);
+    assert.equal(rClean.report?.videos[0]?.seconds, 0.2);
+    assert.deepEqual(rClean.report?.videos[0]?.notes[0], { ms: 160, kind: 'sprang-back', text: 'intentional bounce' });
 
-    // 2. Planted sudden blank-frame flash -> exit 1
+    // 2. Planted sudden blank-frame flash -> exit 1 with full event fields verified
     const flashClip = join(dir, 'flash.clip');
     writeFileSync(flashClip, JSON.stringify({
       frames: [
@@ -315,8 +362,10 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
     }));
     const rFlash = runMotionJudge([flashClip], { bin: binPath, expectedSha256: sha256 });
     assert.equal(rFlash.exit, 1);
-    assert.ok(rFlash.report?.videos[0]?.events.some((e) => e.kind === 'flash'));
-    assert.match(rFlash.findings[0] ?? '', /flash/);
+    assert.deepEqual(rFlash.report?.videos[0]?.events[0], {
+      frame: 2, ms: 32, kind: 'flash', size: 1, y: 12, bottom: 36, bands: 1, text: 'blank flash 16 ms',
+    });
+    assert.match(rFlash.findings[0] ?? '', /@32ms \[frame 2\] flash: blank flash 16 ms/);
 
     // 3. Planted layout jump + freeze -> exit 1
     const jumpFreezeClip = join(dir, 'jump-freeze.clip');
@@ -351,19 +400,24 @@ describe('motion-judge-adapter', { concurrency: true }, () => {
     writeFileSync(recoloredPng, makePng(32, 32, [255, 255, 255], [{ x: 4, y: 6, w: 10, h: 10, color: [30, 140, 90] }]));
 
     const cSame = runMotionJudgeCompare(firstPng, samePng, { bin: binPath, expectedSha256: sha256 });
-    assert.deepEqual([cSame.exit, cSame.launched, cSame.findings], [0, true, []]);
+    assert.deepEqual([cSame.exit, cSame.tool, cSame.launched, cSame.binaryPath, cSame.binarySha256, cSame.findings], [
+      0, 'motion-judge-compare', true, binPath, sha256, [],
+    ]);
 
     const cMoved = runMotionJudgeCompare(firstPng, movedPng, { bin: binPath, expectedSha256: sha256 });
     assert.equal(cMoved.exit, 1);
-    assert.equal(cMoved.report?.differences[0]?.kind, 'moved');
-    assert.equal(cMoved.report?.differences[0]?.dx, 6);
-    assert.match(cMoved.findings[0] ?? '', /\[medium\] moved box \(dx=6, dy=0\)/);
+    assert.deepEqual(cMoved.report?.differences[0], {
+      n: 1, kind: 'moved', what: 'box', severity: 'medium',
+      dx: 6, dy: 0, dw: 0, dh: 0, firstColour: null, secondColour: null, note: 'shifted',
+    });
+    assert.match(cMoved.findings[0] ?? '', /#1 \[medium\] moved box \(dx=6, dy=0\): shifted/);
 
     const cMovedHighOnly = runMotionJudgeCompare(firstPng, movedPng, { bin: binPath, expectedSha256: sha256, minSeverity: 'high' });
     assert.equal(cMovedHighOnly.exit, 0);
 
     const cRecoloredHigh = runMotionJudgeCompare(firstPng, recoloredPng, { bin: binPath, expectedSha256: sha256, minSeverity: 'high' });
     assert.equal(cRecoloredHigh.exit, 1);
-    assert.equal(cRecoloredHigh.report?.differences[0]?.kind, 'colour');
+    assert.equal(cRecoloredHigh.report?.differences[0]?.firstColour, '#285ac8');
+    assert.equal(cRecoloredHigh.report?.differences[0]?.secondColour, '#1e8c5a');
   });
 });

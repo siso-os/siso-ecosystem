@@ -346,14 +346,9 @@ const CDP_BASE_FLAGS = [
   '--remote-debugging-pipe',
   '--no-first-run',
   '--no-default-browser-check',
-  '--disable-extensions',
-  '--disable-sync',
   '--mute-audio',
-  '--disable-background-networking',
-  '--disable-component-update',
   '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding',
-  '--disable-site-isolation-trials',
 ];
 
 async function launchCdpPipeSession(
@@ -374,7 +369,7 @@ async function launchCdpPipeSession(
   if (!(write instanceof Writable && read instanceof Readable)) {
     child.kill('SIGKILL');
     rmSync(profileDir, { recursive: true, force: true });
-    throw new Error(`chrome-pool(${driverKind}): browser process has no CDP pipe`);
+    throw new Error(`chrome-pool(${driverKind}): no CDP pipe`);
   }
   const wire = openCdpWire(write, read, limitMs);
   let lastStderr = '';
@@ -718,11 +713,7 @@ export class ChromePoolDaemon {
       await assertCleanContextIsolation(context, this.#activeContextIds);
     } catch (e) {
       this.#isolationViolations++;
-      try {
-        await session.disposeContext(context.contextId);
-      } catch (disposeErr) {
-        if (!(disposeErr instanceof Error)) throw disposeErr;
-      }
+      await Promise.allSettled([session.disposeContext(context.contextId)]);
       throw e;
     }
 
@@ -794,13 +785,7 @@ export class ChromePoolDaemon {
     if (this.#closed) return;
     this.#closed = true;
     const leaseIds = [...this.#activeLeases.keys()];
-    for (const id of leaseIds) {
-      try {
-        await this.release(id);
-      } catch (err) {
-        if (!(err instanceof Error)) throw err;
-      }
-    }
+    for (const id of leaseIds) await Promise.allSettled([this.release(id)]);
     const session = this.#session;
     this.#session = null;
     if (session !== null) {

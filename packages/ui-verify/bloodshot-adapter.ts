@@ -190,21 +190,11 @@ export function bloodshotTargetKey(
 }
 
 function isRegularFile(filePath: string): boolean {
-  if (!existsSync(filePath)) return false;
-  try {
-    return statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
+  return existsSync(filePath) && statSync(filePath).isFile();
 }
 
 function sha256OfFile(filePath: string): string {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
-}
-
-function installHintFor(target: BloodshotTarget | null): string {
-  const asset = target === null ? BLOODSHOT_RELEASE.assets['linux-x86_64'] : BLOODSHOT_RELEASE.assets[target];
-  return `install bloodshot v${BLOODSHOT_RELEASE.version} (${asset.url}, sha256=${asset.sha256}) into ~/.local/bin/bloodshot`;
 }
 
 /**
@@ -214,9 +204,7 @@ function installHintFor(target: BloodshotTarget | null): string {
 export function resolveBloodshotBinary(opts: BloodshotLookupOptions = {}): BloodshotBinaryLookup {
   const env = opts.env ?? process.env;
   const home = opts.home ?? homedir();
-  const platform = opts.platform ?? process.platform;
-  const arch = opts.arch ?? process.arch;
-  const target = bloodshotTargetKey(platform, arch);
+  const target = bloodshotTargetKey(opts.platform ?? process.platform, opts.arch ?? process.arch);
   const rawExpected = opts.expectedSha256 ?? env['SISO_BLOODSHOT_SHA256'];
   const expected = rawExpected !== undefined && rawExpected.trim() !== '' ? rawExpected.trim().toLowerCase() : null;
   if (expected !== null && !SHA256_RE.test(expected)) {
@@ -266,6 +254,7 @@ export function resolveBloodshotBinary(opts: BloodshotLookupOptions = {}): Blood
     return { ok: true, path: cand.path, sha256: actualSha256, source: cand.source };
   }
 
+  const asset = BLOODSHOT_RELEASE.assets[target ?? 'linux-x86_64'];
   return {
     ok: false,
     reason: 'missing',
@@ -273,7 +262,7 @@ export function resolveBloodshotBinary(opts: BloodshotLookupOptions = {}): Blood
     actualSha256: null,
     expectedSha256: expected,
     searched,
-    message: `bloodshot is MISSING: ${installHintFor(target)}; this gate never passes unrun`,
+    message: `bloodshot is MISSING: install v${BLOODSHOT_RELEASE.version} (${asset.url}, sha256=${asset.sha256}); never passes unrun`,
   };
 }
 
@@ -324,36 +313,27 @@ export function bloodshotSequenceArgs(framePaths: readonly string[], opts: Blood
   return args;
 }
 
-const numField = (rec: Readonly<Record<string, unknown>>, keys: readonly string[], fallback = 0): number => {
-  for (const k of keys) {
-    const v = rec[k];
-    if (typeof v === 'number' && Number.isFinite(v)) return v;
-  }
-  return fallback;
+const numOrZero = (rec: Readonly<Record<string, unknown>>, key: string): number => {
+  const v = rec[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
 };
 
-const optNumField = (rec: Readonly<Record<string, unknown>>, keys: readonly string[]): number | null => {
-  for (const k of keys) {
-    const v = rec[k];
-    if (typeof v === 'number' && Number.isFinite(v)) return v;
-  }
-  return null;
+const numOrNull = (rec: Readonly<Record<string, unknown>>, key: string): number | null => {
+  const v = rec[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 };
 
-const strField = (rec: Readonly<Record<string, unknown>>, keys: readonly string[], fallback = ''): string => {
-  for (const k of keys) {
-    const v = rec[k];
-    if (typeof v === 'string') return v;
-  }
-  return fallback;
+const strOr = (rec: Readonly<Record<string, unknown>>, key: string, fallback: string): string => {
+  const v = rec[key];
+  return typeof v === 'string' ? v : fallback;
 };
 
 function parseBox(raw: unknown): BloodshotBox | null {
   if (!isRecord(raw)) return null;
-  const x = optNumField(raw, ['x', 'x0']);
-  const y = optNumField(raw, ['y', 'y0']);
-  const width = optNumField(raw, ['width', 'w']);
-  const height = optNumField(raw, ['height', 'h']);
+  const x = numOrNull(raw, 'x');
+  const y = numOrNull(raw, 'y');
+  const width = numOrNull(raw, 'width');
+  const height = numOrNull(raw, 'height');
   if (x === null || y === null || width === null || height === null) return null;
   return { x, y, width, height };
 }
@@ -362,8 +342,7 @@ function parseBox(raw: unknown): BloodshotBox | null {
 export function parseBloodshotDiffOutput(stdout: string): BloodshotDiffReport {
   const parsed: unknown = parseJson(stdout.trim());
   if (!isRecord(parsed)) throw new Error('bloodshot diff: JSON output must be an object');
-  const passedRaw = parsed['passed'] ?? parsed['ok'];
-  if (typeof passedRaw !== 'boolean') throw new Error('bloodshot diff: missing boolean passed/ok field');
+  if (typeof parsed['passed'] !== 'boolean') throw new Error('bloodshot diff: missing boolean passed field');
   const shiftObj = isRecord(parsed['shift']) ? parsed['shift'] : {};
   const regionsRaw = Array.isArray(parsed['regions']) ? parsed['regions'] : [];
   const regions: BloodshotBox[] = [];
@@ -372,14 +351,14 @@ export function parseBloodshotDiffOutput(stdout: string): BloodshotDiffReport {
     if (b !== null) regions.push(b);
   }
   return {
-    passed: passedRaw,
-    meanDeltaE: numField(parsed, ['mean_delta_e', 'meanDeltaE']),
-    maxDeltaE: numField(parsed, ['max_delta_e', 'maxDeltaE']),
-    mismatchPct: numField(parsed, ['mismatch_pct', 'mismatchPct']),
-    changedPixels: numField(parsed, ['changed_pixels', 'changedPixels']),
-    totalPixels: numField(parsed, ['total_pixels', 'totalPixels']),
-    shiftX: numField(shiftObj, ['dx', 'x'], numField(parsed, ['shift_x', 'shiftX'])),
-    shiftY: numField(shiftObj, ['dy', 'y'], numField(parsed, ['shift_y', 'shiftY'])),
+    passed: parsed['passed'],
+    meanDeltaE: numOrZero(parsed, 'mean_delta_e'),
+    maxDeltaE: numOrZero(parsed, 'max_delta_e'),
+    mismatchPct: numOrZero(parsed, 'mismatch_pct'),
+    changedPixels: numOrZero(parsed, 'changed_pixels'),
+    totalPixels: numOrZero(parsed, 'total_pixels'),
+    shiftX: numOrZero(shiftObj, 'dx'),
+    shiftY: numOrZero(shiftObj, 'dy'),
     regions,
   };
 }
@@ -388,46 +367,47 @@ export function parseBloodshotDiffOutput(stdout: string): BloodshotDiffReport {
 export function parseBloodshotLintOutput(stdout: string): BloodshotLintReport {
   const parsed: unknown = parseJson(stdout.trim());
   if (!isRecord(parsed)) throw new Error('bloodshot lint: JSON output must be an object');
+  if (typeof parsed['passed'] !== 'boolean') throw new Error('bloodshot lint: missing boolean passed field');
   const findingsRaw = Array.isArray(parsed['findings']) ? parsed['findings'] : [];
   const findings: BloodshotLintFinding[] = [];
   for (const item of findingsRaw) {
     if (!isRecord(item)) continue;
     findings.push({
-      rule: strField(item, ['rule', 'kind'], 'unknown'),
-      severity: strField(item, ['severity'], 'error'),
-      message: strField(item, ['message', 'detail'], 'visual lint violation'),
-      measured: optNumField(item, ['measured', 'value']),
-      threshold: optNumField(item, ['threshold', 'limit']),
-      box: parseBox(item['box'] ?? item['bbox'] ?? item['rect']),
+      rule: strOr(item, 'rule', 'unknown'),
+      severity: strOr(item, 'severity', 'error'),
+      message: strOr(item, 'message', 'visual lint violation'),
+      measured: numOrNull(item, 'measured'),
+      threshold: numOrNull(item, 'threshold'),
+      box: parseBox(item['box']),
     });
   }
-  const passedRaw = parsed['passed'] ?? parsed['ok'];
-  const passed = typeof passedRaw === 'boolean' ? passedRaw : findings.length === 0;
-  return { passed, findings };
+  return { passed: parsed['passed'], findings };
 }
 
 /** Parses `bloodshot sequence --json` output without unsafe casts. */
 export function parseBloodshotSequenceOutput(stdout: string): BloodshotSequenceReport {
   const parsed: unknown = parseJson(stdout.trim());
   if (!isRecord(parsed)) throw new Error('bloodshot sequence: JSON output must be an object');
+  if (typeof parsed['passed'] !== 'boolean') throw new Error('bloodshot sequence: missing boolean passed field');
   const findingsRaw = Array.isArray(parsed['findings']) ? parsed['findings'] : [];
   const findings: BloodshotSequenceFinding[] = [];
   for (const item of findingsRaw) {
     if (!isRecord(item)) continue;
     findings.push({
-      rule: strField(item, ['rule', 'kind'], 'unknown'),
-      severity: strField(item, ['severity'], 'error'),
-      message: strField(item, ['message', 'detail'], 'frame sequence violation'),
-      startFrame: numField(item, ['start_frame', 'startFrame', 'frame']),
-      endFrame: numField(item, ['end_frame', 'endFrame', 'frame']),
-      measured: optNumField(item, ['measured', 'value']),
-      threshold: optNumField(item, ['threshold', 'limit']),
+      rule: strOr(item, 'rule', 'unknown'),
+      severity: strOr(item, 'severity', 'error'),
+      message: strOr(item, 'message', 'frame sequence violation'),
+      startFrame: numOrZero(item, 'start_frame'),
+      endFrame: numOrZero(item, 'end_frame'),
+      measured: numOrNull(item, 'measured'),
+      threshold: numOrNull(item, 'threshold'),
     });
   }
-  const frameCount = numField(parsed, ['frame_count', 'frameCount', 'frames']);
-  const passedRaw = parsed['passed'] ?? parsed['ok'];
-  const passed = typeof passedRaw === 'boolean' ? passedRaw : findings.length === 0;
-  return { passed, frameCount, findings };
+  return {
+    passed: parsed['passed'],
+    frameCount: numOrZero(parsed, 'frame_count'),
+    findings,
+  };
 }
 
 function failResult<TReport>(
@@ -591,11 +571,10 @@ function paethPredictor(a: number, b: number, c: number): number {
   const pb = Math.abs(p - b);
   const pc = Math.abs(p - c);
   if (pa <= pb && pa <= pc) return a;
-  if (pb <= pc) return b;
-  return c;
+  return pb <= pc ? b : c;
 }
 
-/** Decodes an uncompressed/filtered 8-bit RGBA PNG buffer into raw `[R, G, B, A, ...]` bytes. */
+/** Decodes an 8-bit RGBA PNG buffer (filters 0..4) into raw `[R, G, B, A, ...]` bytes. */
 export function decodeRgbaPng(buf: Buffer): DecodedRgbaPng {
   if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_MAGIC)) {
     throw new Error('decodeRgbaPng: invalid PNG signature');
@@ -640,7 +619,7 @@ export function decodeRgbaPng(buf: Buffer): DecodedRgbaPng {
       const left = x >= 4 ? (out[dstRow + x - 4] ?? 0) : 0;
       const up = y > 0 ? (out[dstRow - stride + x] ?? 0) : 0;
       const upLeft = x >= 4 && y > 0 ? (out[dstRow - stride + x - 4] ?? 0) : 0;
-      let val = raw;
+      let val: number;
       switch (filter) {
         case 0:
           val = raw;

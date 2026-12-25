@@ -178,9 +178,6 @@ export function templateNameForHash(prefix: string, migrationSha256: string): st
     throw new Error('pg16-template-pool: migrationSha256 must be 64 lowercase hex chars');
   }
   const name = `tmpl_${prefix}_${hex.slice(0, 16)}`;
-  if (!TEMPLATE_IDENT_RE.test(name)) {
-    throw new Error(`pg16-template-pool: derived template name "${name}" failed identifier validation`);
-  }
   return name;
 }
 
@@ -207,9 +204,6 @@ export function buildPg16CloneSql(
   }
   if (!TEMPLATE_IDENT_RE.test(templateName)) {
     throw new Error(`pg16-template-pool: invalid template identifier "${templateName}"`);
-  }
-  if (strategy !== 'FILE_COPY' && strategy !== 'WAL_LOG') {
-    throw new Error(`pg16-template-pool: unsupported PG16 clone strategy "${String(strategy)}"`);
   }
   const sql = `CREATE DATABASE ${cloneDb} TEMPLATE ${templateName} STRATEGY ${strategy};`;
   assertPg16CloneSql(sql);
@@ -338,8 +332,6 @@ function runPgBinary(binDir: string, tool: 'initdb' | 'pg_ctl' | 'psql', args: r
       ...stdin,
       encoding: 'utf8',
       timeout: 120_000,
-      stdio: 'pipe',
-      maxBuffer: 16 << 20,
     });
   } catch (e) {
     const stderr = e instanceof Error && 'stderr' in e ? String(e.stderr).trim().slice(-400) : '';
@@ -367,14 +359,18 @@ function startLocalPg16BinDir(
     superuser: opts.superuser,
     execSql(database: string, sql: string): Promise<string> {
       if (stopped) return Promise.reject(new Error('pg16-template-pool: driver session is stopped'));
-      assertPg16CloneSql(sql);
-      const out = runPgBinary(
-        binDir,
-        'psql',
-        ['-XAtq', '-v', 'ON_ERROR_STOP=1', '-h', opts.socketDir, '-p', String(opts.port), '-U', opts.superuser, '-d', database, '-f', '-'],
-        sql,
-      );
-      return Promise.resolve(out);
+      try {
+        assertPg16CloneSql(sql);
+        const out = runPgBinary(
+          binDir,
+          'psql',
+          ['-XAtq', '-v', 'ON_ERROR_STOP=1', '-h', opts.socketDir, '-p', String(opts.port), '-U', opts.superuser, '-d', database, '-f', '-'],
+          sql,
+        );
+        return Promise.resolve(out);
+      } catch (e) {
+        return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+      }
     },
     stop(): Promise<void> {
       if (stopped) return Promise.resolve();
@@ -411,12 +407,10 @@ export function findSystemPg16BinDir(opts: SystemPg16DriverOptions = {}): { read
   const pgBin = env['PG_BIN']?.trim() ?? '';
   if (pgBin !== '') candidates.push(pgBin);
   const miseRoot = join(home, '.local', 'share', 'mise', 'installs', 'postgres');
-  if (there(miseRoot)) {
-    const vers = safeReadDir(miseRoot)
-      .filter((v) => /^16(?:\.|$)/.test(v))
-      .toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }));
-    for (const v of vers) candidates.push(join(miseRoot, v, 'bin'));
-  }
+  const vers = safeReadDir(miseRoot)
+    .filter((v) => /^16(?:\.|$)/.test(v))
+    .toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+  for (const v of vers) candidates.push(join(miseRoot, v, 'bin'));
   for (const dir of SYSTEM_PG16_DIRS[platform] ?? []) candidates.push(dir);
   for (const dir of (env['PATH'] ?? '').split(delimiter)) {
     if (dir !== '') candidates.push(dir);
@@ -535,9 +529,6 @@ export class Pg16TemplatePool {
       throw new Error(`pg16-template-pool: invalid templatePrefix "${prefix}"`);
     }
     const strategy = opts.strategy ?? 'FILE_COPY';
-    if (strategy !== 'FILE_COPY' && strategy !== 'WAL_LOG') {
-      throw new Error(`pg16-template-pool: unsupported PG16 strategy "${String(strategy)}"`);
-    }
     this.#driver = opts.driver;
     this.#templatePrefix = prefix;
     this.#strategy = strategy;
@@ -697,13 +688,7 @@ export class Pg16TemplatePool {
     if (this.#closed) return;
     this.#closed = true;
     const leaseIds = [...this.#activeLeases.keys()];
-    for (const id of leaseIds) {
-      try {
-        await this.release(id);
-      } catch (err) {
-        if (!(err instanceof Error)) throw err;
-      }
-    }
+    for (const id of leaseIds) await Promise.allSettled([this.release(id)]);
     const session = this.#session;
     const storage = this.#storage;
     this.#session = null;
