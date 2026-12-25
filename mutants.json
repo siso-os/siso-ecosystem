@@ -1101,6 +1101,16 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-WALL-TEST-UNNAMED",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-wall.ts",
+      "search": "if (free.code !== 0) return",
+      "replace": "if (free.code !== 1) return",
+      "test": "node --test packages/teeth/wall-tests.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-BLIND-COUNT",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",

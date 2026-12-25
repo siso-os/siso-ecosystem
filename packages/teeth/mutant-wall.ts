@@ -84,3 +84,18 @@ export async function walled<R>(kind: WallKind, argv: readonly string[], cwd: st
 }
 /** Are the files of a copy all there? A mistake that deleted some must not be judged against by the next one. */
 export const allThere = (tree: string, files: readonly string[]): boolean => files.every((f) => existsSync(join(tree, f)))
+
+export const WALL_RULE = 'Behind the wall a test writes only to its own copy, its temp folder and $XDG_CACHE_HOME. Give it a folder or a HOME of '
+  + 'its own there.'
+interface Ran { readonly code: number | null; readonly timedOut: boolean; readonly tail: string; readonly failure?: string; readonly why?: string }
+type Said = 'green' | 'the wall breaks it' | 'red without the wall too' | 'green the second time'
+export interface Behind { readonly file: string; readonly said: Said; readonly why: string }
+/** Red behind the wall is the wall's only when the file is green without it and red behind it once more. */
+export async function judge(file: string, on: () => Promise<Ran>, off: () => Promise<Ran>): Promise<Behind> {
+  if ((await on()).code === 0) return { file, said: 'green', why: '' }
+  const free = await off()
+  if (free.code !== 0) return { file, said: 'red without the wall too', why: free.failure ?? '' }
+  const again = await on()
+  if (again.code === 0) return { file, said: 'green the second time', why: '' }
+  return { file, said: 'the wall breaks it', why: `${again.failure ?? (again.timedOut ? 'timed out' : '')}\n${again.why || again.tail.slice(-600)}` }
+}
