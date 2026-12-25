@@ -1,0 +1,137 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "invoicing",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "currency": "USD",
+  "nextSequence": 3,
+  "invoices": [
+    {
+      "id": "inv-1001",
+      "invoiceNumber": "INV-0001",
+      "customerRef": "customer-synthetic-01",
+      "status": "paid",
+      "currency": "USD",
+      "lines": [
+        {
+          "id": "line-1",
+          "description": "Quarterly retainer service",
+          "quantity": 2,
+          "unitPrice": { "amountMinor": "12500", "currency": "USD" },
+          "taxRateBps": 1000,
+          "subtotalMinor": "25000",
+          "taxMinor": "2500",
+          "totalMinor": "27500"
+        },
+        {
+          "id": "line-2",
+          "description": "Onboarding checklist setup",
+          "quantity": 1,
+          "unitPrice": { "amountMinor": "5000", "currency": "USD" },
+          "taxRateBps": 0,
+          "subtotalMinor": "5000",
+          "taxMinor": "0",
+          "totalMinor": "5000"
+        }
+      ],
+      "subtotalMinor": "30000",
+      "taxMinor": "2500",
+      "totalMinor": "32500",
+      "paidMinor": "32500",
+      "creditedMinor": "0",
+      "balanceDueMinor": "0",
+      "payments": [
+        {
+          "id": "pay-1001",
+          "invoiceId": "inv-1001",
+          "amount": { "amountMinor": "32500", "currency": "USD" },
+          "method": "bank_transfer",
+          "idempotencyKey": "idem-seed-pay-1001",
+          "receivedAt": "2026-12-05T10:00:00Z"
+        }
+      ],
+      "creditNotes": [],
+      "createdAt": "2026-12-01T09:00:00Z",
+      "issuedAt": "2026-12-01T09:15:00Z",
+      "dueDate": "2026-12-15",
+      "voidedAt": null,
+      "voidReason": null,
+      "memo": "Synthetic settled invoice"
+    },
+    {
+      "id": "inv-1002",
+      "invoiceNumber": "INV-0002",
+      "customerRef": "customer-synthetic-02",
+      "status": "issued",
+      "currency": "USD",
+      "lines": [
+        {
+          "id": "line-1",
+          "description": "Standard support hours",
+          "quantity": 10,
+          "unitPrice": { "amountMinor": "4500", "currency": "USD" },
+          "taxRateBps": 825,
+          "subtotalMinor": "45000",
+          "taxMinor": "3713",
+          "totalMinor": "48713"
+        }
+      ],
+      "subtotalMinor": "45000",
+      "taxMinor": "3713",
+      "totalMinor": "48713",
+      "paidMinor": "15000",
+      "creditedMinor": "0",
+      "balanceDueMinor": "33713",
+      "payments": [
+        {
+          "id": "pay-1002",
+          "invoiceId": "inv-1002",
+          "amount": { "amountMinor": "15000", "currency": "USD" },
+          "method": "card",
+          "idempotencyKey": "idem-seed-pay-1002",
+          "receivedAt": "2026-12-12T14:30:00Z"
+        }
+      ],
+      "creditNotes": [],
+      "createdAt": "2026-12-10T08:00:00Z",
+      "issuedAt": "2026-12-10T08:30:00Z",
+      "dueDate": "2026-12-30",
+      "voidedAt": null,
+      "voidReason": null,
+      "memo": "Synthetic partially paid invoice"
+    },
+    {
+      "id": "inv-1003",
+      "invoiceNumber": null,
+      "customerRef": "customer-synthetic-03",
+      "status": "draft",
+      "currency": "USD",
+      "lines": [
+        {
+          "id": "line-1",
+          "description": "Scheduled maintenance kit",
+          "quantity": 3,
+          "unitPrice": { "amountMinor": "1999", "currency": "USD" },
+          "taxRateBps": 2000,
+          "subtotalMinor": "5997",
+          "taxMinor": "1199",
+          "totalMinor": "7196"
+        }
+      ],
+      "subtotalMinor": "5997",
+      "taxMinor": "1199",
+      "totalMinor": "7196",
+      "paidMinor": "0",
+      "creditedMinor": "0",
+      "balanceDueMinor": "7196",
+      "payments": [],
+      "creditNotes": [],
+      "createdAt": "2026-12-20T11:00:00Z",
+      "issuedAt": null,
+      "dueDate": "2027-01-10",
+      "voidedAt": null,
+      "voidReason": null,
+      "memo": "Synthetic draft invoice"
+    }
+  ]
+}
