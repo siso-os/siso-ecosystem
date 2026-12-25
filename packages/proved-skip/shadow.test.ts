@@ -3,7 +3,7 @@
 // shadow that hides the exit code of what it runs, and one that never finds anything to skip. The recorder is Linux only.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -35,6 +35,14 @@ test('a pass is kept, stands while its file stays the same, and not when it chan
   }
   writeFileSync(f, 'evil');
   expect([first, again, run(...ask)], ['run 0 kept', 'skip 0 kept', 'run 1']);
+});
+
+test('a pass that another recorder kept is no skip, though nothing else changed', () => {
+  const other = join(dir, 'ftrace'), by = (rec: string): Shadow | null => recorder === null ? null : shadow(join(dir, 'store'), rec, ['echo'], env);
+  if (recorder !== null) { copyFileSync(recorder, other); appendFileSync(other, '\0'); }
+  const got = [by(recorder ?? ''), by(recorder ?? ''), by(other), by(other)];
+  expect(got, ['run 0 kept', 'skip 0 kept', 'run 0 kept', 'skip 0 kept']);
+  if (provedHere() !== null) assert.deepEqual(got[2]?.why, ['kept by another rule or toolchain']);
 });
 
 test('the proved program answers here, and what it does not say, or says against the plain code, is no skip', () => {

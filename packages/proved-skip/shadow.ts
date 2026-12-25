@@ -10,7 +10,7 @@ import { writeFileWhole } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
 import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
 import type { RunShape } from './inputs.ts';
-import { keep, keptIn, notAdmitted, recordOf, takeBack } from './kept.ts';
+import { keep, keptIn, notAdmitted, recordOf, stands, takeBack, toolchainOf } from './kept.ts';
 
 export interface Shadow {
   /** What a real skip would have done: `skip`, or `run` and why. */
@@ -132,9 +132,10 @@ export function shadow(store: string, recorder: string, command: readonly string
     command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
   const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'kept.ts', 'worlds.ts', 'worlds.core.ts', 'holds.core.ts',
-    'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+    'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo',
+    '../formal/cache-invalidation-core/holds.bin'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const key = sha256(JSON.stringify([rule, world, cage, takenOver(), run.command])), kept = keptIn(store, key);
-  const why: string[] = [];
+  const by = { rule: sha256(rule), toolchain: toolchainOf(recorder) }, why: string[] = [];
   let apart = false;
   if (kept === null) why.push('no pass is kept');
   else {
@@ -147,7 +148,8 @@ export function shadow(store: string, recorder: string, command: readonly string
       const row = (r: string, i: number): string => r.slice(2 + i * 128, 130 + i * 128);
       why.push(...kept.inputs.filter((_, i) => row(now, i) !== row(kept.record, i)).map((i) => i.join(' ')));
       if (why.length === 0) why.push('the kept record is not whole');
-    } else if (world !== '') why.push(...notAdmitted(store, key, kept, run));
+    } else if (!stands(kept, now, by)) why.push('kept by another rule or toolchain');
+    else if (world !== '') why.push(...notAdmitted(store, key, kept, run));
   }
   const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
   const given = { ...run.env, REC_WORLD: world === '' ? undefined : world, REC_CAGE: cage === '' ? undefined : cage };
@@ -160,7 +162,7 @@ export function shadow(store: string, recorder: string, command: readonly string
     ...changedMeanwhile(seen, run).map((p) => `changed while it ran: ${p}`),
     ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
-  if (lost.length === 0) keep(store, key, seen.inputs, states);
+  if (lost.length === 0) keep(store, key, seen.inputs, states, by);
   const kinds: Record<string, number> = {};
   for (const [kind] of seen.inputs) kinds[kind] = (kinds[kind] ?? 0) + 1;
   const would = why.length === 0 ? 'skip' : 'run', wrong = would === 'skip' && exit !== 0;

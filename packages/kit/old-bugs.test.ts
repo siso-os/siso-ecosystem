@@ -102,6 +102,21 @@ test('at a desk only the bugs a change can reach are put back, and a repo with n
   });
 });
 
+test('the proved ratchet decides: each way a row can owe something keeps the change from landing, and a clean list lands', () => {
+  const lands = (dir: string, only?: readonly string[]): boolean =>
+    oldBugs(dir, AT_A_DESK, { ...(only === undefined ? { all: true } : { only }), replant: once }).lands;
+  const good = row('GOOD', 'src/good.test.ts'), bare = row('BARE', 'src/good.test.ts', {}), hollow = row('HOLLOW', 'src/hollow.test.ts');
+  withRepo([good, bare, hollow, row('LOST', 'src/none.test.ts')], (dir) => {
+    asTrunk(dir);
+    assert.deepEqual(['GOOD', 'BARE', 'HOLLOW', 'LOST', 'NOPE'].map((id) => lands(dir, [id])), [true, false, false, false, false]);
+    save(dir, { scars: [] });
+    assert.equal(lands(dir), false, 'every row is gone');
+    const why = 'the bill is a type of its own now';
+    save(dir, { scars: [], retired: { GOOD: why, HOLLOW: why, LOST: why } });
+    assert.equal(lands(dir), true, 'each says why');
+  });
+});
+
 test('a bug that leaves the list is named, at a desk and in CI, until the list says why it cannot come back', () => {
   for (const trunk of ['origin/HEAD', 'origin/main', 'origin/master']) {
     withRepo([row('GOOD', 'src/good.test.ts'), row('BARE', 'src/good.test.ts', {})], (dir) => {
