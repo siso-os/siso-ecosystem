@@ -259,10 +259,10 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
       add("UIB-12", tag.start, "blocked data selection");
     }
     // UIB-28: Missing <img> alt text or unlabelled icon-only <button> (deterministic a11y).
-    const roleVal = (parsed.values.get("role") ?? "").toLowerCase();
+    const imgSemantics = (parsed.values.get("role") ?? "").toLowerCase();
     const ariaHidden = (parsed.values.get("aria-hidden") ?? "").toLowerCase();
     if (/^img$/i.test(name) && !parsed.values.has("alt") && !parsed.hasSpread &&
-      ariaHidden !== "true" && roleVal !== "presentation" && roleVal !== "none") {
+      ariaHidden !== "true" && imgSemantics !== "presentation" && imgSemantics !== "none") {
       add("UIB-28", tag.start, "image missing alt attribute");
     }
     if (/^button$/i.test(name) && !tag.selfClosing && !parsed.hasSpread &&
