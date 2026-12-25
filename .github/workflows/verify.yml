@@ -1,9 +1,9 @@
 # verify: two clocks. A pull request runs what is cheap and tells an author most: `plan`, `fast` (typecheck, oxlint, ast-grep, gates T3,
 # the locks and the other walls that need no scanner) and `mutants` (a planted mistake on each changed line); a draft leaves the mutants
 # for later. A merge group runs all of that again and everything else, on the commit main then gets: `tests` (the whole suite), `proofs`
-# (every feature proven live), `heavy` (the tree cold: PG16, bwrap, pinned gitleaks and actionlint), `formal` (the
-# JDK-backed `quint verify` of both specs), `cores` (the rules proved in Rattle) and `rehearsal` (a real deploy: Caddy, kamal-proxy,
-# PG16, restic). `plan` checks whether a merge group changed the enforcement plane or version, `certify-*` fans out release
+# (every feature proven live), `heavy` (the tree cold: PG16, bwrap, pinned gitleaks and actionlint; then a real deploy: Caddy,
+# kamal-proxy, PG16, restic), `formal` (the JDK-backed `quint verify` of both specs) and `cores` (the rules proved in
+# Rattle). `plan` checks whether a merge group changed the enforcement plane or version, `certify-*` fans out release
 # certification on those merge groups
 # (and on workflow_dispatch with certify=true), and `certified` always reports on pull_request and merge_group and scores the mutants at
 # 80%. On a pull request it means "may stand in the queue", never "proven": only the queue lands, and main's rules let nobody past it. Every
@@ -269,6 +269,12 @@ jobs:
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (the tests jobs run them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
       - run: npm run verify:ci
+      # A real deploy rehearsal: a real Caddy in front of a real kamal-proxy switching two real app versions, a real PG16
+      # and a real restic repo. 9 s of work, and this job has the tools: as a job of its own it took a machine for 31 to 61 s.
+      - run: node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts
+      # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
+      - if: github.event_name == 'schedule'
+        run: node packages/dst/release-ledger-dst.ts --samples 100000
       # Seed the default-branch cache that new PR refs can restore. Scanner checks rule and deny digests.
       - id: oss_history
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -647,67 +653,6 @@ jobs:
           assets+=("$RUNNER_TEMP/feature-receipts-$v.tar.gz")
           gh release create "v$v" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$v" \
             --notes "Certified by merge_group run $run_id ($RELEASE_SHA)." "${assets[@]}"
-  rehearsal:
-    if: github.event_name != 'push' && github.event_name != 'pull_request'
-    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
-    timeout-minutes: 15
-    env:
-      TZ: UTC
-      PG_BIN: /usr/lib/postgresql/16/bin
-      SISO_PG_TMP: /dev/shm
-    steps:
-      - *trusted-compile-cache
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24.22.3
-      - *nm-key
-      - *nm-cache
-      # Restored only: this job installs two of the tools, and a cache saved by it would lack the rest for everyone.
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            ~/.cache/siso-ci-tools
-            ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1-ei27203902-z34.15.4
-      # A real deploy rehearsal: a real Caddy in front of a real kamal-proxy switching two real app versions, a real PG16
-      # and a real restic repo.
-      - run: |
-          if [ ! -x /usr/lib/postgresql/16/bin/initdb ] || ! command -v restic >/dev/null; then
-            sudo apt-get update -q && sudo apt-get install -y -q postgresql-16 restic
-          fi
-      - run: |
-          set -eu
-          CACHE="$HOME/.cache/siso-ci-tools"
-          mkdir -p "$CACHE/bin"
-          if [ ! -x "$CACHE/bin/caddy" ] || [ ! -x "$CACHE/bin/kamal-proxy" ]; then
-            cd "$RUNNER_TEMP"
-            case "$(uname -m)" in
-              aarch64|arm64) arch=arm64 ;;
-              x86_64|amd64) arch=amd64 ;;
-              *) echo "Unsupported runner architecture" >&2; exit 1 ;;
-            esac
-            if [ "$arch" = arm64 ]; then
-                curl --retry 4 --retry-all-errors -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz
-                echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -
-            else
-                curl --retry 4 --retry-all-errors -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz
-                echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -
-            fi
-            tar -xzf caddy.tgz -C "$CACHE/bin" caddy
-            # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
-            GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$CACHE/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
-          fi
-          echo "$CACHE/bin" >> "$GITHUB_PATH"
-          if [ -n "${JAVA_HOME_21_X64:-}" ]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
-      - if: steps.nm_cache.outputs.cache-hit != 'true'
-        run: npm ci --ignore-scripts
-      - run: node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts
-      # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
-      - if: github.event_name == 'schedule'
-        run: node packages/dst/release-ledger-dst.ts --samples 100000
   # Decides whether a merge is a release, and so needs certification: only one that sets a new version does. A version whose
   # tag is already out is red here, on the pull request, before the queue would refuse it.
   plan:
@@ -1073,7 +1018,7 @@ jobs:
   # The one check that waits for all the others. On a pull request it says "may stand in the queue": the walls hold and the mutants of
   # its lines are caught. In the queue every test and every feature ran too, on the commit main gets, and what a release needs.
   certified:
-    needs: [fast, plan, proofs, heavy, formal, cores, rehearsal, tests, mutants, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, heavy, formal, cores, tests, mutants, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 30 # a change behind a release waits for that release's own answer
@@ -1096,7 +1041,6 @@ jobs:
           FORMAL_RESULT: ${{ needs.formal.result }}
           CORES_RESULT: ${{ needs.cores.result }}
           CORES_TOUCHED: ${{ needs.plan.outputs.cores }}
-          REHEARSAL_RESULT: ${{ needs.rehearsal.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
           SHARES_RESULT: ${{ needs.mutants.result }}
           QUEUE_MUTANTS_RESULT: ${{ needs.queue-mutants.result }}
@@ -1141,7 +1085,7 @@ jobs:
             echo "certified: this change may stand in the merge queue, no more than that. No test suite and no proof ran here; the queue runs them all."
             exit 0
           fi
-          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "rehearsal:$REHEARSAL_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
           case "$CORES_TOUCHED" in
