@@ -5,5 +5,5 @@
   "harness": { "reviewBy": "2026-12-30" },
   "hear-users": { "reviewBy": "2027-01-05" },
   "scar-promote": { "reviewBy": "2027-01-08" },
-  "trace-compile": { "reviewBy": "2026-12-30" }
+  "trace-compile": { "consumer": "siso-os/siso-agent-stack:src/cantrips/trace-to-cantrip-bridge.ts" }
 }

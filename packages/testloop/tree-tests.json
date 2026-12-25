@@ -166,6 +166,7 @@
 "packs/agent-stack/test/spells-mcp.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/*"],
 "packs/agent-stack/test/spells-v2.test.ts": ["packs/agent-stack/bin/**","packs/agent-stack/grimoires/**","packs/agent-stack/spells/**","packs/agent-stack/src/*","packs/agent-stack/test/*"],
 "packs/agent-stack/test/spells.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/**"],
+"packs/agent-stack/test/trace-to-cantrip-bridge.test.ts": ["packs/agent-stack/src/*","packs/agent-stack/test/*","packs/agent-stack/test/fixtures/*"],
 "packs/agent-stack/test/uadp-autonomy.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
 "packs/ui-bank/test/cli-tools.test.ts": ["packs/ui-bank/**"],
 "packs/ui-bank/test/crucible-v2.test.ts": ["packs/ui-bank/examples/*","packs/ui-bank/examples/agency-ops/screens/**","packs/ui-bank/examples/atelier-os/screens/**","packs/ui-bank/examples/clinic-portal/screens/**"],

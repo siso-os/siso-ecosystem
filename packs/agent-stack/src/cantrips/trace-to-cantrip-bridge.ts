@@ -1,5 +1,6 @@
 // trace-to-cantrip-bridge.ts — Compile recurring passing agent TraceStep runs into a $0 T0-cantrip ES module.
-// Zero external dependencies. Node 22+ native TypeScript. Fail-closed membrane on shell interpolation & secret paths.
+// Bedrock's trace-lock (copied to ops/graft by `siso adopt`) seals the steps and refuses secrets. No packages, Node 22+ native TypeScript.
+// Fail-closed membrane on shell interpolation & secret paths.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -7,6 +8,7 @@ import { join, posix, resolve } from 'node:path'
 import { must } from '../must.ts'
 import { asRecord, parseJson } from '../parse-json.ts'
 import { emitCantripModule, emitNegControlTest } from './trace-emit.ts'
+import { lockTrace, replaySpell, type SpellManifest } from '../../ops/graft/trace-lock/index.ts'
 
 export interface TraceStep {
   readonly runId: string; readonly spell: string; readonly seq: number
@@ -15,6 +17,7 @@ export interface TraceStep {
   readonly exitCode: number; readonly passed: boolean; readonly wallMs?: number | undefined; readonly tokens?: number | undefined
 }
 export interface CompiledStep { readonly cmd: string; readonly args: readonly string[]; readonly params: readonly string[] }
+export interface RecordedRun { readonly params: Readonly<Record<string, string>>; readonly argv: readonly (readonly string[])[] }
 export interface CompileOptions {
   readonly spell?: string | undefined; readonly minRuns?: number
   readonly allowedBins?: ReadonlySet<string>; readonly cantripImportPath?: string
@@ -25,6 +28,8 @@ export interface CompileResult {
   readonly sampleParams: Readonly<Record<string, string>>
   readonly rejectedSteps: readonly { readonly runId: string; readonly seq: number; readonly reason: string }[]
   readonly cantripSource: string; readonly negativeControlTestSource: string
+  /** The same steps sealed by Bedrock's trace-lock, and each recorded run as it was, for `replayRecorded`. */
+  readonly lockedSpell: SpellManifest; readonly recordedRuns: readonly RecordedRun[]
   readonly baselineStats: { readonly meanWallMs: number; readonly meanTokens: number }
 }
 
@@ -123,7 +128,8 @@ function alignRuns(runs: readonly (readonly string[][])[]): string[][][] {
 }
 
 function parameterizeAligned(aligned: readonly string[][][]) {
-  const paramValues = new Map<string, string>(), params: string[] = [], sampleParams: Record<string, string> = {}, steps: CompiledStep[] = []
+  const paramValues = new Map<string, string>(), params: string[] = [], steps: CompiledStep[] = []
+  const runParams = must(aligned[0]).map((): Record<string, string> => ({}))
   for (const col of aligned) {
     const cmd = must(col[0])[0] ?? '', args: string[] = [], used = new Set<string>()
     for (let k = 1; k < must(col[0]).length; k++) {
@@ -131,12 +137,39 @@ function parameterizeAligned(aligned: readonly string[][][]) {
       if (vals.every((v) => v === vals[0])) { args.push(vals[0] ?? ''); continue }
       const key = vals.join('\0')
       let name = paramValues.get(key)
-      if (!name) { name = `p${params.length}`; paramValues.set(key, name); params.push(name); sampleParams[name] = (vals[0] ?? '') }
+      if (!name) { name = `p${params.length}`; paramValues.set(key, name); params.push(name)
+        for (const [run, value] of vals.entries()) must(runParams[run])[name] = value }
       args.push(`{{${name}}}`); used.add(name)
     }
     steps.push({ cmd, args, params: [...used] })
   }
-  return { steps, params, sampleParams }
+  const recordedRuns: RecordedRun[] = runParams.map((run, i) => ({ params: run, argv: aligned.map((col) => must(col[i])) }))
+  return { steps, params, sampleParams: must(runParams[0]), recordedRuns }
+}
+
+/** Seal the steps with Bedrock's trace-lock. It refuses a secret in any argument, which the path and shell checks above do not look for.
+ *  Each slot is its own input, so a constant that happens to contain a recorded value stays a constant. Every step counts as an
+ *  effect: its exit code is the result, so trace-lock may not drop one as unread. */
+function lockSteps(spell: string, steps: readonly CompiledStep[], params: readonly string[], traceSha256: string): SpellManifest {
+  const locked = lockTrace(
+    steps.map((s, step) => ({ step, tool: s.cmd, args: { argv: s.args }, output: null, sideEffect: 'reversible' as const })),
+    { name: spell, inputs: Object.fromEntries(params.map((p) => [p, `{{${p}}}`])), inputTreeDigest: traceSha256 },
+  )
+  if (!locked.ok) throw new Error(`trace-lock refused "${spell}": ${locked.reason}: ${locked.detail}`)
+  return locked.spell
+}
+
+/** Replay the sealed spell with each recorded run's own values: it must ask for exactly the commands that run recorded. Runs nothing. */
+export async function replayRecorded(spell: SpellManifest, runs: readonly RecordedRun[], traceSha256: string): Promise<void> {
+  for (const [i, run] of runs.entries()) {
+    const asked: (readonly unknown[])[] = []
+    const res = await replaySpell(spell, {
+      inputs: run.params, currentTreeDigest: traceSha256,
+      runner: ({ tool, args }) => { asked.push([tool, ...(Array.isArray(args['argv']) ? args['argv'] : [])]); return { exitCode: 0, output: null } },
+    })
+    if (!res.ok) throw new Error(`replay of run ${i + 1} failed: ${res.reason}: ${res.detail}`)
+    if (JSON.stringify(asked) !== JSON.stringify(run.argv)) throw new Error(`replay of run ${i + 1} differs from its recording`)
+  }
 }
 
 /** Compile >= minRuns passing casts of a recurring spell from traces.jsonl into a $0 T0-cantrip + negative control test. */
@@ -163,30 +196,36 @@ export function compileTraces(jsonl: string, opts: CompileOptions = {}): Compile
   if (passingArgvRuns.length < minRuns) throw new Error(`need >= ${minRuns} passing runs for spell "${spell}", got ${passingArgvRuns.length}`)
   const aligned = alignRuns(passingArgvRuns)
   if (aligned.length === 0) throw new Error(`no invariant safe deterministic command sequence found for "${spell}"`)
-  const { steps, params, sampleParams } = parameterizeAligned(aligned)
+  const { steps, params, sampleParams, recordedRuns } = parameterizeAligned(aligned)
   const traceSha256 = createHash('sha256').update(jsonl).digest('hex')
   return {
     spell, runsAnalyzed: passingArgvRuns.length, traceSha256, steps, params, sampleParams, rejectedSteps,
+    recordedRuns, lockedSpell: lockSteps(spell, steps, params, traceSha256),
     cantripSource: emitCantripModule(spell, steps, params, traceSha256),
     negativeControlTestSource: emitNegControlTest(spell, opts.cantripImportPath ?? './generated-cantrip.ts', params, sampleParams),
     baselineStats: { meanWallMs: Number((sumWall / passingArgvRuns.length).toFixed(2)), meanTokens: Math.round(sumTok / passingArgvRuns.length) },
   }
 }
 
-/** Emit cantrip + negative control test to outDir, run node --test with NODE_TEST_CONTEXT scrubbed, and return strict receipt. */
-export function promoteTracesToDisk(tracesPath: string, outDir: string, opts: CompileOptions = {}) {
+/** Replay every recorded run, then emit cantrip, sealed spell + negative control test to outDir, run node --test with NODE_TEST_CONTEXT
+ *  scrubbed, and return strict receipt. */
+export async function promoteTracesToDisk(tracesPath: string, outDir: string, opts: CompileOptions = {}) {
   const t0 = performance.now(), raw = readFileSync(resolve(tracesPath), 'utf8')
   const slug = (opts.spell ?? 'cantrip').replace(/[^a-z0-9-]+/gi, '-').toLowerCase()
   const cantripFile = `./${slug}.cantrip.ts`, emittedCantripPath = join(resolve(outDir), `${slug}.cantrip.ts`)
   const emittedTestPath = join(resolve(outDir), `${slug}.cantrip.test.ts`)
   const res = compileTraces(raw, { ...opts, cantripImportPath: cantripFile })
+  await replayRecorded(res.lockedSpell, res.recordedRuns, res.traceSha256)
+  const lockedSpellPath = join(resolve(outDir), `${slug}.spell.json`)
   mkdirSync(resolve(outDir), { recursive: true })
+  writeFileSync(lockedSpellPath, `${JSON.stringify(res.lockedSpell, null, 2)}\n`)
   writeFileSync(emittedCantripPath, res.cantripSource); writeFileSync(emittedTestPath, res.negativeControlTestSource)
   const env = { ...process.env }; delete env['NODE_TEST_CONTEXT']
   let negControlPassed = false
   try { execFileSync('node', ['--test', emittedTestPath], { env, stdio: 'pipe', timeout: 30_000 }); negControlPassed = true } catch { negControlPassed = false }
   return {
     ok: negControlPassed, spell: res.spell, runsAnalyzed: res.runsAnalyzed, traceSha256: res.traceSha256,
-    compileMs: Number((performance.now() - t0).toFixed(3)), negControlPassed, emittedCantripPath, emittedTestPath, tokens: 0, costUsd: 0,
+    compileMs: Number((performance.now() - t0).toFixed(3)), negControlPassed, runsReplayed: res.recordedRuns.length,
+    spellDigest: res.lockedSpell.spellDigest, lockedSpellPath, emittedCantripPath, emittedTestPath, tokens: 0, costUsd: 0,
   }
 }
