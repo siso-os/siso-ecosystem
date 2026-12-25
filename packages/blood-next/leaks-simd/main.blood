@@ -1,0 +1,83 @@
+/// `scan <rules.toml> <config.toml|-> <tree> [--time]` prints `rule file line` for every leak and exits 1 when there is one.
+/// `torture <rules.toml> <new dir> <seed>` writes files full of made-up secrets for every rule, to hold two scanners to
+/// each other. It exits 2 on anything it could not read: a file nobody looked at is not a clean file.
+namespace leaks
+
+struct Job { path: str, name: str }
+
+struct Done { found: Vec<(u32, u64)>, bytes: u64, unread: bool }
+
+/// What it calls an archive by name, and does not open.
+fn archive(name: str) -> bool {
+    let n = lowered(name)
+    for e in [".zip", ".tar", ".gz", ".br", ".bz2", ".lz4", ".sz", ".s2", ".xz", ".zz", ".zst", ".rar", ".7z"] { if n.ends_with(e) { return true } }
+    false
+}
+
+/// Every file of the tree that the allowlists leave. A directory they name is left out with all that is in it.
+fn jobs_in(k: RuleSet, root: str) -> Vec<Job> needs { std.sys.Fs } fails { Bad } {
+    let o: walk.Options = walk.Options.new([root.clone()])
+    o.hidden = true
+    o.no_ignore = true
+    o.gitignore = walk.GitIgnorePolicy.Never
+    o.enter_git = true
+    let w = walk.Walk.new(o)
+    let out: Vec<Job> = []
+    let shut = ""
+    while w.next() is .Some(e) {
+        if shut != "" && e.rel.starts_with(shut) { continue }
+        let name = if root == "." { e.rel.clone() } else { "$root/${e.rel}" }
+        if e.kind is .Dir { if e.rel != "" && !path_ok(k, name) { shut = "${e.rel}/" }; continue }
+        if e.kind is .File && !archive(e.name) && path_ok(k, name) { out.push(Job { path: e.path.clone(), name: move name }) }
+    }
+    for why in w.all_errors() { fail Bad { why: "cannot walk: $why" } }
+    out
+}
+
+fn one(j: Job, k: RuleSet) -> Done needs { std.sys.Fs } {
+    try {
+        let d = std.sys.Fs.read(j.path)?
+        Done { found: leaks_in(k, j.name, d), bytes: d.len(), unread: false }
+    } catch { std.sys.IoError { .. } => Done { found: [], bytes: 0, unread: true } }
+}
+
+fn scan(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    if a.len() < 4 { fail Bad { why: "scan takes a rule file, a config or -, and a tree" } }
+    let t0 = std.perf.now_ns()
+    let config: Option<Vec<u8>> = if a[2] == "-" { .None } else { .Some(std.sys.Fs.read(a[2])?) }
+    let k = new_rules(std.sys.Fs.read(a[1])?, config)?
+    let t1 = std.perf.now_ns()
+    let jobs = jobs_in(k, a[3])?
+    let t2 = std.perf.now_ns()
+    let done = std.tasks.par_map_dynamic(jobs, 4) { j => one(j, k) }
+    let t3 = std.perf.now_ns()
+    let lines: Vec<str> = []
+    let bytes: u64 = 0
+    for i in 0..jobs.len() {
+        if done[i].unread { fail Bad { why: "cannot read ${jobs[i].name}" } }
+        bytes += done[i].bytes
+        for (rule, line) in done[i].found { lines.push("${k.rules[rule.to_u64()].id} ${jobs[i].name} $line") }
+    }
+    lines.sort()
+    let text = std.bytes.Bytes.new()
+    for l in lines { text.push_str(l); text.push_byte('\n') }
+    if lines.len() > 0 { std.sys.Stdio.write_out(std.text.from_utf8_lossy(text))? }
+    if a.len() > 4 && a[4] == "--time" {
+        std.sys.Stdio.eprintln("leaks: ${jobs.len()} files $bytes bytes ${lines.len()} leaks, rules_us ${(t1 - t0) / 1000} walk_us ${(t2 - t1) / 1000} scan_us ${(t3 - t2) / 1000}")
+    }
+    if lines.len() == 0 { 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            let a = std.os.args()
+            if a.len() > 0 && a[0] == "scan" { return scan(a)? }
+            if a.len() == 4 && a[0] == "torture" { torture(std.sys.Fs.read(a[1])?, a[2], std.num.parse_u64(a[3]) ?? 1)?; return 0 }
+            fail Bad { why: "say scan or torture" }
+        } catch {
+            Bad { why } => { std.sys.Stdio.eprintln("leaks: $why"); 2 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("leaks: cannot use $path"); 2 }
+        }
+    }
+}

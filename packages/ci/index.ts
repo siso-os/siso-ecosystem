@@ -53,3 +53,7 @@ export type {
   EarlyRedExecOutcome, EarlyRedExecutor, EarlyRedOptions, EarlyRedSummary,
   EarlyRedTask, EarlyRedTaskResult, EarlyRedTaskStatus, ParsedEarlyRedArgs,
 } from './early-red.ts';
+export { canonicalJson, generatePassportKeypair, issuePassport, MAX_PASSPORT_BYTES } from './proof-passport.ts';
+export { PROOF_PASSPORT_SCHEMA, proofPassportMain, REQUIRED_PROOF_SLOTS, verifyPassport } from './proof-passport.ts';
+export type { IssuedPassport, IssuePassportInput, PassportFailReason, PassportKeypair, ProofPassport } from './proof-passport.ts';
+export type { ProofPassportCliDeps, ProofPassportPayload, ProofSlots, VerifyPassportOptions, VerifyPassportResult } from './proof-passport.ts';

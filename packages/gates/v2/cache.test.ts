@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BATTERY_BASE, variants } from '../../../test/corpus/bypass-variants.ts';
 import { onePass } from '../../engine/index.ts';
+import { fastInitGitRepo } from '../../testloop/fast-git-template.api.ts';
 import { openContents, tidy, type cachePathOf } from './cache.ts';
 import { openPacks } from './packs.ts';
 import { runV2 } from './engine.ts';
@@ -185,9 +186,7 @@ function makeRepo(root: string): string {
   writeFileSync(join(repo, 'gates.config.json'), '{"exemptions":{"max":2},"exclude":[]}\n');
   writeFileSync(join(repo, 'src/ok.ts'), 'export const add = (a: number, b: number): number => a + b;\n');
   writeFileSync(join(repo, 'src/index.ts'), 'export { add } from "./ok.ts";\n');
-  execFileSync('git', ['init', '-q'], { cwd: repo });
-  execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: repo });
-  execFileSync('git', ['config', 'user.name', 't'], { cwd: repo });
+  fastInitGitRepo(repo, { config: { 'user.email': 't@example.com', 'user.name': 't' } });
   execFileSync('git', ['add', '-A'], { cwd: repo });
   execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repo });
   return repo;
@@ -326,7 +325,7 @@ test('a second lane: every mistake planted after the first lane filled the cache
       mkdirSync(dirname(join(dir, f)), { recursive: true });
       writeFileSync(join(dir, f), text);
     }
-    execFileSync('git', ['init', '-q'], { cwd: dir });
+    fastInitGitRepo(dir);
     execFileSync('git', ['add', '-A', '-f'], { cwd: dir });
     return dir;
   };

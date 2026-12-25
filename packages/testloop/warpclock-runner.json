@@ -1,0 +1,7 @@
+{
+  "files": [
+    "packages/db/pg-pool.test.ts",
+    "packages/deploy/mediamtx-loopback.test.ts",
+    "packages/hear-users/hear-users.test.ts"
+  ]
+}

@@ -1,0 +1,11 @@
+--- a/kernel.blood
++++ b/kernel.blood
+@@ -104,7 +104,7 @@
+     left = left & ~sl
+     let second = gate(p, SECOND_SLASH, s.flag)
+     let to_line = at_slash & second
+-    let to_block = left & gate(p, AFTER_SLASH, s.flag) & gate_or(p, OPEN_BLOCK, star, slash)
++    let to_block = left & s.flag & gate_or(p, OPEN_BLOCK, star, slash)
+     let code_flag = at_slash & ~second
+     let code_stays = s.code & ~(to_single | to_double | to_line | to_block)
+ 

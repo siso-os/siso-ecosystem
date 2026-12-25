@@ -16,12 +16,13 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (54) — run `npm run ctx <pkg>` for full signatures
+## Packages (55) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
 - **`archive`** (`packages/archive/index.ts`): archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
 - **`bench`** (`packages/bench/index.ts`): The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.
+- **`blood-next`** (`packages/blood-next/`): 0 ts files
 - **`boundary-contract`** (`packages/boundary-contract/index.ts`): The door of boundary-contract: the server's alert kinds against what the screen says about them.
 - **`cachelint`** (`packages/cachelint/index.ts`): The cache lint's door: everything bin/siso-cache-lint.ts and its tests import.
 - **`ci`** (`packages/ci/index.ts`): SISO CI front door: signed proof-store (F05), volatility policy (S12-005), compact telemetry, wo
@@ -73,7 +74,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 48)
+## CLIs (`bin/`, 50)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
@@ -110,6 +111,7 @@
 - `bin/siso-pin-proof.ts` — siso-pin-proof: a pinned program lands only when its own workflow built it from its source and e
 - `bin/siso-pre-push.ts` — siso-pre-push: git pre-push gate that scans commits being pushed for private deny-list terms
 - `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-promote-gate.ts.
+- `bin/siso-proof-passport.ts` — siso-proof-passport: compact (<) Ed25519-signed Proof Passport CLI (siso.proof-passport/1).
 - `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on any machine, however bus
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: stamps a vertical slice tha
 - `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/compound/scar-to-rule.api.ts.
@@ -119,6 +121,7 @@
 - `bin/siso-sync-meta.ts` — siso-sync-meta: regenerates BEDROCK-STATUS.json, corpus/corpus-index.json and REPO-MAP.md so non
 - `bin/siso-test.ts` — siso-test: verdict-cached test runner (packages/testloop). Exit: 0 green, 1 red, 2 usage.
 - `bin/siso-trace-compile.ts` — Compile a JSON {trace, inputs?} from stdin. Coverage must come from the trusted
+- `bin/siso-trace-lock.ts` — siso-trace-lock: 0-LLM-token sealed spells over packages/trace-compile (siso.trace-lock/1).
 - `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in memory (packages/live-typ
 - `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed bound or a percentage mu
 - `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts.
