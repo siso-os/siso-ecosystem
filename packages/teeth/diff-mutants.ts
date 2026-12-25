@@ -150,10 +150,13 @@ function furtherChange(code: string, text: string, runs: (line: string) => boole
   return null
 }
 
+/** As many mutants as a run measures: what the job's time holds, by mutant-shares.ts. A line past it is `capped`, and that is never green. */
+export const LARGEST = 800
+
 /** One mutant per non-arid changed line of a non-test .ts file, read from `read` (the tree being measured). */
 export function planMutants(lines: readonly DiffLine[], read: (file: string) => string | null,
   opts: { readonly maxMutants?: number; readonly rules?: readonly AridRule[] } = {}): Plan {
-  const rules = opts.rules ?? ARID_RULES, max = opts.maxMutants ?? 200, suppressed: Record<string, number> = {}, mutants: PlannedMutant[] = []
+  const rules = opts.rules ?? ARID_RULES, max = opts.maxMutants ?? LARGEST, suppressed: Record<string, number> = {}, mutants: PlannedMutant[] = []
   const stale: DiffLine[] = [], unsafe = new Set<string>()
   const files = new Map<string, { lines: string[]; code: string[]; runtime: string | null; open: () => string[] } | null>()
   const structure: DiffLine[] = []
@@ -326,14 +329,15 @@ export interface Report {
 }
 
 export class UsageError extends Error {}
-/** The report of these results: the score is caught (killed or hung) over all, and one share alone never fails it. */
+/** The report of these results: the score is caught (killed or hung) over all, and one share alone never fails it. A change with a line
+ *  that was not measured is never green, whatever the others score. */
 export function scored(
   about: Omit<Report, 'score' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
 ): Report {
   const counts: Record<MutantStatus, number> = { killed: 0, hung: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
   for (const m of mutants) counts[m.status]++
   const score = mutants.length === 0 ? null : Math.round(((counts.killed + counts.hung) / mutants.length) * 1000) / 10
-  return { ...about, score, counts, baseline, mutants, ok: about.shard !== null || score === null || score >= about.threshold }
+  return { ...about, score, counts, baseline, mutants, ok: about.shard !== null || (about.plan.capped === 0 && (score === null || score >= about.threshold)) }
 }
 /** Slow is not red: the baseline gets a generous limit; a mutant gets mutantTimeout() of its own tests' baseline, as
  *  Stryker (exported as SISO_DIFF_MUTANT_TIMEOUT_MS). */
@@ -474,10 +478,10 @@ function sourceIndex(files: readonly string[]): readonly { readonly f: string; r
 export const defaultJobs = (env: NodeJS.ProcessEnv, testCmd: readonly string[] | null, cpus = availableParallelism()): number =>
   Number(/^[1-9]\d?$/.exec(env['SISO_MUTANT_JOBS'] ?? '')?.[0]) || (testCmd === null ? Math.min(Math.max(2, cpus - 1), 6) : 1)
 
-/** Measure the change. Throws UsageError for anything that must not be half-measured (exit 2). */
-export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env): Promise<Report> {
+interface Change { readonly base: string | null; readonly head: string; readonly live: ReturnType<typeof gitView>; readonly plan: Plan }
+/** The change and its plan, before anything runs: git and this file are all it needs. Throws UsageError as `measure` does. */
+export function planChange(o: Pick<Options, 'repo' | 'base' | 'diffFile' | 'mergeBase' | 'maxMutants'>): Change {
   const repo = resolve(o.repo)
-  const group = o.group ?? runGroup
   if (!existsSync(repo) || !statSync(repo).isDirectory()) throw new UsageError(`${repo} is not a directory`)
   let diff: string, base: string | null = null, head: string
   if (o.diffFile !== null) {
@@ -502,13 +506,19 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
   // Plan from the measured tree as it stands (git objects for --base, the working tree for --diff-file): a change with
   // nothing to mutate never copies a tree or runs git init, nor does a --base change whose every verdict is cached.
   const live = o.diffFile === null ? gitView(repo, head) : workingView(repo, true)
-  const whole = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants }), shard = o.shard ?? null
-  const plan = shard === null ? whole : { ...whole, mutants: inShard(whole.mutants, shard) }
+  const plan = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants })
   if (plan.unsafe.length > 0) throw new UsageError(`the diff names paths outside the tree: ${plan.unsafe.slice(0, 3).join(', ')}`)
   const firstStale = plan.stale[0]
   if (firstStale !== undefined) {
     throw new UsageError(`the diff does not describe this tree: ${plan.stale.length} changed line(s) differ, first ${firstStale.file}:${firstStale.line}`)
   }
+  return { base, head, live, plan }
+}
+
+/** Measure the change. Throws UsageError for anything that must not be half-measured (exit 2). */
+export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env): Promise<Report> {
+  const repo = resolve(o.repo), group = o.group ?? runGroup, { base, head, live, plan: whole } = planChange(o), shard = o.shard ?? null
+  const plan = shard === null ? whole : { ...whole, mutants: inShard(whole.mutants, shard) }
   const report = (results: readonly MutantResult[], baseline: Report['baseline']): Report => {
     const { mutants: _planned, stale, ...rest } = plan
     return scored({
@@ -738,6 +748,9 @@ function initGit(ws: string, repo: string, head: string | null): void {
 }
 
 // --- CLI
+/** Why a change of `lines` lines to break is refused when a run measures `most`, and what to do. */
+export const tooLarge = (lines: number, most: number): string => `${lines - most} of ${lines} changed lines would not be measured, for a run `
+  + `takes ${most} at most: split the change into ${Math.ceil(lines / most)} or more. In the merge queue several changes count together: land them one by one`
 export function formatReport(r: Report): string[] {
   const p = r.plan
   const arid = Object.entries(p.suppressed).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'
@@ -763,9 +776,11 @@ export function formatReport(r: Report): string[] {
     out.push(`${share}: ${killed} of ${r.mutants.length} killed (${r.shard.mutants} in all); --merge scores the shares together`)
   } else if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, structure, or a test)')
   else {
-    out.push(`score: ${r.score.toFixed(1)}% (${killed} of ${r.mutants.length} killed) ${r.ok ? 'meets' : 'is below'} the ${r.threshold}% threshold`
-      + (r.ok ? '' : ': inspect survivors, missing coverage and execution failures'))
+    const meets = r.score >= r.threshold
+    out.push(`score: ${r.score.toFixed(1)}% (${killed} of ${r.mutants.length} killed) ${meets ? 'meets' : 'is below'} the ${r.threshold}% threshold`
+      + (meets ? '' : ': inspect survivors, missing coverage and execution failures'))
   }
+  if (r.shard === null && p.capped > 0) out.push(`NOT GREEN: ${tooLarge(r.mutants.length + p.capped, r.mutants.length)}`)
   return out
 }
 
@@ -774,11 +789,12 @@ const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s)
 const USAGE = `usage: siso-diff-mutants.ts (--base REF [--merge-base] | --diff-file FILE) [--repo DIR] [--threshold PCT]
        [--timeout-ms N] [--max-mutants N] [--test-cmd "CMD {tests}"] [--all-tests | --direct] [--no-node-modules] [--json]
        [--jobs N] [--cache-dir DIR | --no-cache] [--shard I/N]
-       siso-diff-mutants.ts --merge REPORT,REPORT,... [--threshold PCT] [--json]   (the --json report of every share)`
+       siso-diff-mutants.ts --merge REPORT,REPORT,... [--threshold PCT] [--json]   (the --json report of every share)
+       siso-diff-mutants.ts --shares --base REF [--merge-base] [--repo DIR]   (shares=["1/2","2/2"]: how many this change takes)`
 
 export function parseArgs(argv: readonly string[]): Options & { readonly json: boolean } {
   let repo = '.', base: string | null = null, diffFile: string | null = null, mergeBase = false, threshold = 80
-  let timeoutMs: number | null = null, maxMutants = 200, testCmd: string[] | null = null, allTests = false, linkNodeModules = true, json = false
+  let timeoutMs: number | null = null, maxMutants = LARGEST, testCmd: string[] | null = null, allTests = false, linkNodeModules = true, json = false
   let direct = false, jobs: number | null = null, cacheDir: string | null = null, shard: Shard | null = null
   const num = (flag: string, v: string | undefined, min: number, max: number): number => {
     const n = Number(v)

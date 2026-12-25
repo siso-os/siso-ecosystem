@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { err, ok, type Parsed } from '../contract/index.ts'
 import { isRecord, parseJson } from '../contract/contract.api.ts'
-import { formatReport, scored, type CliIo, type Report } from './diff-mutants.ts'
+import { formatReport, LARGEST, parseArgs as measureArgs, planChange, scored, tooLarge, type CliIo, type Report } from './diff-mutants.ts'
 
 const STATUSES: ReadonlySet<unknown> = new Set(['killed', 'hung', 'timeout', 'infra', 'survived', 'no-coverage', 'no-operator'])
 const isShare = (r: unknown): r is Report => isRecord(r) && r['schema'] === 'siso.diff-mutants/1' && isRecord(r['shard']) && isRecord(r['plan'])
@@ -34,6 +34,16 @@ export function mergeShares(files: readonly string[], threshold: number): Parsed
   return ok(scored({ schema: first.schema, mode: first.mode, base: first.base, head: first.head, threshold, shard: null, plan: first.plan }, mutants, baseline))
 }
 
+/** Up to 40 mutants to a share, and 8 shares at most: beside a queue run's other 12 jobs that is every machine we have. Past 320 the shares
+ *  grow, up to the 100 of LARGEST. Measured on 233 green runs of 22 to 25 Dec 2026: from 110 mutants on, the slowest share took 2 to 3 s a
+ *  mutant, the worst of all 10.3 s. So 100 take 1030 s at worst, and with the 72 s of the slowest setup that fits the job's 20 minutes. */
+const PER_SHARE = 40, MOST_SHARES = 8
+/** The shares of a change with this many mutants, each `i/n` once: what the CI matrix runs. */
+export const sharesFor = (mutants: number): readonly string[] => {
+  const n = Math.min(MOST_SHARES, Math.max(1, Math.ceil(mutants / PER_SHARE)))
+  return Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)
+}
+
 const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
 /** `--merge A,B,.. [--threshold PCT] [--json]`: 0 when the whole change meets the bar, 1 below it, 2 when the shares are not one change. */
 export function mergeMain(argv: readonly string[], io: CliIo = realIo): number {
@@ -47,4 +57,16 @@ export function mergeMain(argv: readonly string[], io: CliIo = realIo): number {
   if (!whole.ok) { io.err(`diff-mutants: ${whole.error}`); return 2 }
   for (const l of v.json ? [JSON.stringify(whole.value, null, 2)] : formatReport(whole.value)) io.out(l)
   return whole.value.ok ? 0 : 1
+}
+
+/** `--shares --base REF [--merge-base] [--repo DIR]`: `shares=[..]` as $GITHUB_OUTPUT takes it. A change that no run can measure whole is 1
+ *  here, before a machine is spent on it. */
+export function sharesMain(argv: readonly string[], io: CliIo = realIo): number {
+  try {
+    const { plan } = planChange({ ...measureArgs(argv.filter((a) => a !== '--shares')), maxMutants: Infinity }), n = plan.mutants.length
+    if (n > LARGEST) { io.err(`diff-mutants: ${tooLarge(n, LARGEST)}`); return 1 }
+    io.err(`diff-mutants: ${plan.changedTsLines} changed .ts line(s), ${n} to break`)
+    io.out(`shares=${JSON.stringify(sharesFor(n))}`)
+    return 0
+  } catch (e) { io.err(`diff-mutants: ${e instanceof Error ? e.message : String(e)}`); return 2 }
 }
