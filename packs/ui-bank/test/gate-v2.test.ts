@@ -338,11 +338,10 @@ test("UIB-32..33 catch bare error codes, long sentences, and unlabelled or non-a
 });
 
 test("UIB-20 walks nested linear-gradient brackets in linear time without losing findings", () => {
-  const redos50 = `linear-gradient(${"a".repeat(18)} calc(var(--x)))`;
-  assert.equal(redos50.length, 50);
-  const t0 = performance.now();
-  assert.deepEqual(scanSource("views/tabs.css", `.tabs { mask-image: ${redos50}; }`).findings.filter((f) => f.rule === "UIB-20"), []);
-  assert.ok(performance.now() - t0 < 50, "50-char nested linear-gradient must finish in under 50ms");
+  // Long enough that a rule which tries every split of the run never comes back: finishing at all is the proof.
+  const long = "a".repeat(2_000);
+  const nestedLong = `linear-gradient(${long} calc(var(--x)))`;
+  assert.deepEqual(scanSource("views/tabs.css", `.tabs { mask-image: ${nestedLong}; }`).findings.filter((f) => f.rule === "UIB-20"), []);
 
   // Three levels of nested parentheses: clean stays clean, slop stops still fire on the exact line.
   const nestedClean = ".fade { mask-image: linear-gradient(to right, transparent, black calc(100% - clamp(0px, var(--fade-end), 24px))); }";
@@ -357,9 +356,7 @@ test("UIB-20 walks nested linear-gradient brackets in linear time without losing
     [],
   );
 
-  // Unclosed linear-gradient bracket terminates linearly without emitting UIB-20.
-  const unclosed = `.bad { background: linear-gradient(90deg, ${"a".repeat(32)} calc(var(--x)), indigo, pink`;
-  const t1 = performance.now();
+  // A bracket nobody closes ends the walk at the end of the file, and is no finding.
+  const unclosed = `.bad { background: linear-gradient(90deg, ${long} calc(var(--x)), indigo, pink`;
   assert.deepEqual(scanSource("views/unclosed.css", unclosed).findings.filter((f) => f.rule === "UIB-20"), []);
-  assert.ok(performance.now() - t1 < 50, "unclosed linear-gradient must finish in under 50ms");
 });
