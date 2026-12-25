@@ -154,14 +154,8 @@ export const CACHE_KEY_FILE = 'siso-cache-key';
 /** Shared repo HMAC cache key from <git common dir>/siso-cache-key (0600, 32 random bytes); null outside git. */
 export function cacheKey(repo: string): Buffer | null {
   const common = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: repo, encoding: 'utf8', timeout: 15_000 });
-  const raw = common.status === 0 ? common.stdout.trim() : '';
-  let dir = raw !== '' ? resolve(repo, raw) : '';
-  if (dir === '') {
-    const abs = spawnSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: repo, encoding: 'utf8', timeout: 15_000 });
-    dir = abs.status === 0 ? abs.stdout.trim() : '';
-  }
-  if (dir === '') return null;
-  const file = join(dir, CACHE_KEY_FILE);
+  if (common.status !== 0) return null;
+  const file = resolve(repo, common.stdout.trim(), CACHE_KEY_FILE);
   try { writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' }); } catch (e) {
     if (!(e instanceof Error && 'code' in e && e.code === 'EEXIST')) return null;
   }

@@ -1,157 +1,184 @@
-// Unit, integration, and planted-red tests for deterministic early-red runner wrapper.
+// Real child processes throughout: what early-red promises is about processes that fail, hang and refuse to die.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
-import {
-  earlyRedMain,
-  formatEarlyRedReport,
-  parseEarlyRedArgs,
-  runEarlyRed,
-  type EarlyRedExecutor,
-  type EarlyRedTask,
-} from './early-red.ts';
+import { earlyRedMain, runEarlyRed } from './early-red.ts';
 
-const NODE = process.execPath;
+interface Result { readonly id: string; readonly status: string; readonly code: number | null; readonly signal: string | null; readonly ms: number; readonly output: string; readonly eigPerMs: number }
+interface Report { readonly schema: string; readonly ok: boolean; readonly firstRedId: string | null; readonly firstRedMs: number | null; readonly wallMs: number; readonly savedEstimatedMs: number; readonly results: readonly Result[] }
+interface Row { readonly id: string; readonly js: string; readonly durationMs?: number; readonly failures?: number; readonly runs?: number; readonly touchedFiles?: readonly string[] }
 
-test('runEarlyRed executes high-EIG/ms planted-red first, skips remaining expensive shards, and NEVER returns ok', async () => {
-  const executed: string[] = [];
-  const tasks: readonly EarlyRedTask[] = [
-    { id: 'slow-shard-1', argv: [NODE, '-e', 'process.exit(0)'], durationMs: 60_000, failures: 0, runs: 50 },
-    { id: 'slow-shard-2', argv: [NODE, '-e', 'process.exit(0)'], durationMs: 50_000, failures: 0, runs: 50 },
-    { id: 'fast-planted-red', argv: [NODE, '-e', 'process.exit(1)'], durationMs: 200, failures: 5, runs: 10 },
-  ];
+const HANGS = 'setInterval(() => {}, 60000);';
+const waitFor = (file: string, then: string): string =>
+  `const t = setInterval(() => { if (require('fs').existsSync('${file}')) { clearInterval(t); ${then} } }, 5);`;
+const touch = (file: string): string => `require('fs').writeFileSync('${file}', '');`;
 
-  const runner: EarlyRedExecutor = async (task) => {
-    executed.push(task.id);
-    if (task.id === 'fast-planted-red') {
-      return { ok: false, code: 1, signal: null, error: null, output: 'PLANTED_RED_DIAGNOSTIC: assertion failed at line 42\n' };
-    }
-    return { ok: true, code: 0, signal: null, error: null, output: 'ok\n' };
+function setup(t: TestContext): { readonly dir: string; readonly spec: (rows: readonly Row[]) => void; readonly run: (...args: string[]) => Promise<{ exit: number; out: string; err: string }>; readonly json: (...args: string[]) => Promise<Report> } {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'siso-early-red-')));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const run = async (...args: string[]): Promise<{ exit: number; out: string; err: string }> => {
+    let out = '', err = '';
+    const exit = await earlyRedMain(args, dir, (s) => { out += s; }, (s) => { err += s; });
+    return { exit, out, err };
   };
+  return {
+    dir, run,
+    spec: (rows) => {
+      for (const r of rows) writeFileSync(join(dir, `${r.id}.cjs`), r.js);
+      writeFileSync(join(dir, 'tasks.json'), JSON.stringify(rows.map((r) => ({ ...r, js: undefined, cmd: `"${process.execPath}" ${r.id}.cjs` }))));
+    },
+    json: async (...args) => {
+      const r = await run('--json', ...args);
+      const report = parseJson(r.out) as Report;
+      assert.equal(r.err, '');
+      assert.equal(r.exit, report.ok ? 0 : 1, 'the exit code and the report agree');
+      return report;
+    },
+  };
+}
+const by = (report: { readonly results: readonly Result[] }, id: string): Result => {
+  const r = report.results.find((x) => x.id === id);
+  assert.ok(r, `no result for ${id}`);
+  return r;
+};
 
-  const summary = await runEarlyRed(tasks, { concurrency: 1, failFastBudgetMs: 0, runner });
-  assert.equal(summary.ok, false, 'planted-red MUST fail and NEVER return ok=true');
-  assert.equal(summary.shortCircuited, true);
-  assert.equal(summary.firstRedId, 'fast-planted-red');
-  assert.deepEqual(executed, ['fast-planted-red'], 'expensive shards must be skipped once hard red is proved');
-  assert.equal(summary.savedEstimatedMs, 110_000);
-
-  const failed = summary.results.find((r) => r.id === 'fast-planted-red');
-  assert.ok(failed);
-  assert.equal(failed.status, 'fail');
-  assert.match(failed.output, /PLANTED_RED_DIAGNOSTIC/);
-
-  const skipped = summary.results.filter((r) => r.status === 'skipped');
-  assert.equal(skipped.length, 2);
-  assert.ok(skipped.every((r) => r.ok === false));
-
-  const report = formatEarlyRedReport(summary);
-  assert.match(report, /PLANTED_RED_DIAGNOSTIC/);
-  assert.match(report, /RED first=fast-planted-red/);
+test('the likeliest failure runs first and everything after it is skipped, never passed', async (t) => {
+  const { spec, json } = setup(t);
+  spec([
+    { id: 'slow', js: '', durationMs: 60_000, runs: 50 },
+    { id: 'red', js: 'console.log("to stdout"); console.error("to stderr"); process.exitCode = 3;', durationMs: 200, failures: 5, runs: 10 },
+    { id: 'unknown', js: '' },
+  ]);
+  const started = performance.now();
+  const r = await json('--spec', 'tasks.json');
+  assert.equal(r.schema, 'siso.early-red/1');
+  assert.equal(r.ok, false);
+  assert.equal(r.firstRedId, 'red');
+  assert.deepEqual(r.results.map((x) => [x.id, x.status, x.code]), [['red', 'fail', 3], ['unknown', 'skipped', null], ['slow', 'skipped', null]]);
+  assert.match(by(r, 'red').output, /to stdout/);
+  assert.match(by(r, 'red').output, /to stderr/);
+  assert.equal(r.savedEstimatedMs, 61_000, 'a check without a duration counts as a second');
+  assert.equal(by(r, 'red').eigPerMs, 6 / 21 / 200);
+  assert.ok(r.firstRedMs !== null && r.firstRedMs > 0 && r.firstRedMs <= r.wallMs && r.wallMs <= performance.now() - started + 1);
+  assert.ok(by(r, 'red').ms > 0 && by(r, 'red').ms <= r.wallMs);
 });
 
-test('runEarlyRed cancels in-flight expensive real child process when concurrent planted-red fails', async () => {
-  // Real child processes: one fails immediately with diagnostic stderr; another blocks waiting on stdin until SIGTERM.
-  const tasks: readonly EarlyRedTask[] = [
-    {
-      id: 'packages/ci/fast-red.test.ts',
-      argv: [NODE, '-e', 'process.stderr.write("HARD_RED_FAILURE: broken invariant\\n"); process.exit(1);'],
-      durationMs: 100,
-      failures: 4,
-      runs: 10,
-    },
-    {
-      id: 'packages/formal/slow-expensive.test.ts',
-      argv: [NODE, '-e', 'process.on("SIGTERM", () => process.exit(143)); setInterval(() => {}, 60000);'],
-      durationMs: 70_000,
-      failures: 0,
-      runs: 100,
-    },
-    {
-      id: 'packages/db/queued-expensive.test.ts',
-      argv: [NODE, '-e', 'process.exit(0)'],
-      durationMs: 90_000,
-      failures: 0,
-      runs: 100,
-    },
+test('all green: exit 0, nothing saved, and each check ran in the given folder on UTC', async (t) => {
+  const { dir, spec, json, run } = setup(t);
+  spec([{ id: 'a', js: 'console.log(process.cwd(), process.env.TZ)' }, { id: 'b', js: 'process.stdin.resume()' }]);
+  const r = await json('--spec', 'tasks.json', '--concurrency', '2');
+  assert.deepEqual([r.ok, r.firstRedId, r.firstRedMs, r.savedEstimatedMs], [true, null, null, 0]);
+  assert.equal(by(r, 'a').output, `${dir} UTC\n`);
+  const text = await run('--spec=tasks.json');
+  assert.equal(text.exit, 0);
+  assert.match(text.out, /^early-red: pass +\d+ ms {2}a\nearly-red: pass +\d+ ms {2}b\nearly-red: GREEN \(2 passed in \d+ ms\)\n$/);
+});
+
+test('--concurrency N runs N at once: two checks that wait for each other both pass', async (t) => {
+  const { spec, json } = setup(t);
+  spec([{ id: 'a', js: touch('a') + waitFor('b', '') }, { id: 'b', js: touch('b') + waitFor('a', '') }]);
+  assert.equal((await json('--spec', 'tasks.json', '--concurrency', '2')).ok, true);
+});
+
+test('a failure stops the checks already running, with SIGKILL for one that ignores SIGTERM', async (t) => {
+  const { spec, json } = setup(t);
+  spec([
+    { id: 'red', js: waitFor('polite', waitFor('deaf', 'process.exit(1)')), durationMs: 1 },
+    { id: 'polite', js: touch('polite') + HANGS, durationMs: 70_000 },
+    { id: 'deaf', js: `process.on('SIGTERM', () => {}); ${touch('deaf')}${HANGS}`, durationMs: 80_000 },
+  ]);
+  const r = await json('--spec', 'tasks.json', '--concurrency', '3');
+  assert.deepEqual([by(r, 'red').status, by(r, 'polite').status, by(r, 'deaf').status], ['fail', 'cancelled', 'cancelled']);
+  assert.deepEqual([by(r, 'polite').signal, by(r, 'deaf').signal], ['SIGTERM', 'SIGKILL']);
+  assert.equal(r.savedEstimatedMs, 150_000 - by(r, 'polite').ms - by(r, 'deaf').ms, 'the time they did run is not saved');
+});
+
+test('--fail-fast-budget lets running checks finish inside it and stops the rest at its end', async (t) => {
+  const { spec, json } = setup(t);
+  spec([
+    { id: 'red', js: waitFor('up', 'process.exit(1)'), durationMs: 1 },
+    { id: 'finishes', js: touch('up') + waitFor('up', 'setTimeout(() => {}, 300)'), durationMs: 2 },
+    { id: 'queued', js: '', durationMs: 90_000 },
+  ]);
+  const inside = await json('--spec', 'tasks.json', '--concurrency', '2', '--fail-fast-budget', '60000');
+  assert.deepEqual(inside.results.map((x) => x.status), ['fail', 'pass', 'skipped']);
+  assert.equal(inside.ok, false);
+
+  spec([{ id: 'red', js: 'process.exit(1)', durationMs: 1 }, { id: 'hangs', js: HANGS }]);
+  const over = await json('--spec', 'tasks.json', '--concurrency', '2', '--fail-fast-budget', '400');
+  assert.equal(by(over, 'hangs').status, 'cancelled');
+  assert.ok(over.firstRedMs !== null && over.wallMs - over.firstRedMs >= 390, `stopped ${over.wallMs} ms in, red at ${over.firstRedMs}`);
+});
+
+test('neither an unspent budget nor a program that does not exist keeps the process alive', (t) => {
+  const { dir } = setup(t);
+  const js = `import { earlyRedMain } from ${JSON.stringify(import.meta.resolve('./early-red.ts'))};
+    process.exitCode = await earlyRedMain(['--cmd', 'no-such-program-anywhere', '--fail-fast-budget', '60000'], '.', () => {}, () => {});`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', js], { cwd: dir, timeout: 30_000, encoding: 'utf8' });
+  assert.deepEqual([r.status, r.signal], [1, null], r.stderr);
+});
+
+test('a check that outlives its time limit is killed and fails', async (t) => {
+  const { dir } = setup(t);
+  const r = await runEarlyRed(
+    [{ id: 'hangs', argv: [process.execPath, '-e', HANGS], durationMs: 1 }],
+    { concurrency: 1, cwd: dir, failFastBudgetMs: 0, changedFiles: [], taskTimeoutMs: 100 },
+  );
+  assert.deepEqual([r.ok, r.results[0]?.status, r.results[0]?.signal], [false, 'fail', 'SIGKILL']);
+});
+
+test('the report for people names each failure and why', async (t) => {
+  const { spec, run } = setup(t);
+  spec([{ id: 'exits', js: 'console.log("broken invariant"); process.exitCode = 3;' }]);
+  const exits = await run('--spec', 'tasks.json');
+  assert.equal(exits.exit, 1);
+  assert.match(exits.out, /^::error::early-red: exits FAILED \(exit 3, \d+ ms\)\nbroken invariant\nearly-red: fail +\d+ ms {2}exits\nearly-red: RED first=exits at \d+ ms \(about 0 ms not run\)\n$/);
+  spec([{ id: 'dies', js: 'process.kill(process.pid, "SIGKILL"); setInterval(() => {}, 1000);' }]);
+  assert.match((await run('--spec', 'tasks.json')).out, /dies FAILED \(killed by SIGKILL,/);
+  const missing = await run('--cmd', 'no-such-program-anywhere');
+  assert.equal(missing.exit, 1);
+  assert.match(missing.out, /FAILED \(spawn no-such-program-anywhere ENOENT,/);
+});
+
+test('--changed and touchedFiles move a check to the front', async (t) => {
+  const { spec, json } = setup(t);
+  spec([{ id: 'other', js: '', durationMs: 900 }, { id: 'touches', js: '', touchedFiles: ['src/a.ts'] }]);
+  assert.deepEqual((await json('--spec', 'tasks.json')).results.map((x) => x.id), ['other', 'touches']);
+  assert.deepEqual((await json('--spec', 'tasks.json', '--changed', 'src/a.ts')).results.map((x) => x.id), ['touches', 'other']);
+});
+
+test('bad usage exits 2, says why on stderr, and runs nothing', async (t) => {
+  const { dir, run } = setup(t);
+  const specs: Record<string, string> = {
+    'object.json': '{}', 'empty.json': '[]', 'no-cmd.json': '[{"id":"a"}]', 'no-id.json': '[{"cmd":"true"}]', 'text.json': '["true"]',
+  };
+  for (const [name, text] of Object.entries(specs)) writeFileSync(join(dir, name), text);
+  const bad: readonly (readonly [readonly string[], RegExp])[] = [
+    [[], /provide at least one --cmd/],
+    [['--cmd', 'true || true'], /unquoted shell operator/],
+    [['--cmd', 'true', '--concurrency', '0'], /--concurrency must be a positive integer/],
+    [['--cmd', 'true', '--fail-fast-budget', 'x'], /--fail-fast-budget must be a non-negative integer/],
+    [['--cmd', 'true', '--fail-fst-budget', '5'], /Unknown option '--fail-fst-budget'/],
+    [['--spec', 'absent.json'], /ENOENT/],
+    [['--spec', 'object.json'], /spec must be a JSON array/],
+    [['--spec', 'empty.json'], /provide at least one --cmd/],
+    [['--spec', 'no-cmd.json'], /require a string id and cmd/],
+    [['--spec', 'no-id.json'], /require a string id and cmd/],
+    [['--spec', 'text.json'], /require a string id and cmd/],
   ];
-
-  const summary = await runEarlyRed(tasks, { concurrency: 2, failFastBudgetMs: 0, taskTimeoutMs: 15_000 });
-  assert.equal(summary.ok, false, 'planted-red child MUST never exit green');
-  assert.equal(summary.shortCircuited, true);
-  assert.equal(summary.firstRedId, 'packages/ci/fast-red.test.ts');
-  assert.ok(summary.savedEstimatedMs >= 80_000, `expected >= 80s estimated savings, got ${summary.savedEstimatedMs} ms`);
-
-  const redRes = summary.results.find((r) => r.id === 'packages/ci/fast-red.test.ts');
-  assert.ok(redRes);
-  assert.equal(redRes.status, 'fail');
-  assert.equal(redRes.code, 1);
-  assert.match(redRes.output, /HARD_RED_FAILURE: broken invariant/);
-
-  const slowRes = summary.results.find((r) => r.id === 'packages/formal/slow-expensive.test.ts');
-  assert.ok(slowRes);
-  assert.equal(slowRes.status, 'cancelled');
-  assert.equal(slowRes.ok, false);
-
-  const queuedRes = summary.results.find((r) => r.id === 'packages/db/queued-expensive.test.ts');
-  assert.ok(queuedRes);
-  assert.equal(queuedRes.status, 'skipped');
-  assert.equal(queuedRes.ok, false);
-});
-
-test('runEarlyRed passes all tasks cleanly on green run with zero short-circuit', async () => {
-  const tasks: readonly EarlyRedTask[] = [
-    { id: 'green-a', argv: [NODE, '-e', 'process.stdout.write("a-ok\\n")'], durationMs: 500 },
-    { id: 'green-b', argv: [NODE, '-e', 'process.stdout.write("b-ok\\n")'], durationMs: 200 },
-  ];
-  const summary = await runEarlyRed(tasks, { concurrency: 2, failFastBudgetMs: 0 });
-  assert.equal(summary.ok, true);
-  assert.equal(summary.shortCircuited, false);
-  assert.equal(summary.firstRedId, null);
-  assert.equal(summary.savedEstimatedMs, 0);
-  assert.equal(summary.results.length, 2);
-  assert.ok(summary.results.every((r) => r.status === 'pass' && r.ok === true));
-});
-
-test('earlyRedMain CLI parses --spec, --fail-fast-budget, emits JSON, and exits 1 on planted red', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-early-red-'));
-  try {
-    const specFile = join(dir, 'tasks.json');
-    writeFileSync(
-      specFile,
-      JSON.stringify([
-        { id: 'expensive-ok', cmd: `${NODE} -e "process.exit(0)"`, durationMs: 60_000, failures: 0, runs: 80 },
-        { id: 'planted-fail', cmd: `${NODE} -e "process.exit(1)"`, durationMs: 150, failures: 3, runs: 5 },
-      ]),
-    );
-    const parsed = parseEarlyRedArgs(['--spec', specFile, '--fail-fast-budget', '0', '--concurrency', '1', '--json'], dir);
-    assert.equal(parsed.tasks.length, 2);
-    assert.equal(parsed.failFastBudgetMs, 0);
-
-    let stdout = '';
-    let stderr = '';
-    const exit = await earlyRedMain(
-      ['--spec', specFile, '--fail-fast-budget', '0', '--concurrency', '1', '--json'],
-      dir,
-      (s) => { stdout += s; },
-      (s) => { stderr += s; },
-    );
-    assert.equal(stderr, '');
-    assert.equal(exit, 1, 'CLI MUST exit 1 on planted red, NEVER 0');
-    const parsedOut = parseJson(stdout) as { ok: boolean; firstRedId: string; shortCircuited: boolean };
-    assert.equal(parsedOut.ok, false);
-    assert.equal(parsedOut.firstRedId, 'planted-fail');
-    assert.equal(parsedOut.shortCircuited, true);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  for (const [args, why] of bad) {
+    const r = await run(...args);
+    assert.deepEqual([r.exit, r.out], [2, ''], args.join(' '));
+    assert.match(r.err, why);
+    assert.match(r.err, /usage: siso ci early-red/);
   }
-});
-
-test('parseEarlyRedArgs rejects shell operators and invalid --fail-fast-budget', () => {
-  assert.throws(() => parseEarlyRedArgs(['--cmd', 'node -e "1" || true']), /unquoted shell operator/);
-  assert.throws(() => parseEarlyRedArgs(['--cmd', 'node -v', '--fail-fast-budget', '-5']), /non-negative integer/);
-  assert.throws(() => parseEarlyRedArgs([]), /provide at least one/);
+  for (const flag of ['--help', '-h']) {
+    const r = await run(flag);
+    assert.deepEqual([r.exit, r.err], [0, '']);
+    assert.match(r.out, /^usage: siso ci early-red .*--spec tasks\.json/);
+  }
 });

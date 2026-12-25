@@ -60,6 +60,10 @@ test('cacheKey shares HMAC key across git worktrees via --git-common-dir and rej
 
     writeFileSync(keyFile, 'not-valid-hex\n', { mode: 0o600 });
     assert.equal(cacheKey(wt2), null, 'malformed key file must fail closed to null');
+    const outside = join(root, 'outside');
+    mkdirSync(outside);
+    assert.equal(cacheKey(outside), null, 'no key outside git');
+    assert.equal(existsSync(join(outside, CACHE_KEY_FILE)), false, 'and no key file left behind');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
