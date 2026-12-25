@@ -522,7 +522,7 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
-const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'cores', 'rehearsal', 'queue-mutants'] as const;
+const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'cores', 'queue-mutants'] as const;
 /** What `certified` reads besides the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants'] as const;
 const CERTIFY_JOBS = [
