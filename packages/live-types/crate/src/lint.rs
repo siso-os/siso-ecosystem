@@ -159,7 +159,7 @@ pub(crate) struct Tree {
     pub wanted: fn(&str) -> bool,
     pub dirs: FxHashMap<String, Dir>,
     /// The index and the root's ignore file when git was asked last.
-    pub git: Option<[Option<Stamp>; 2]>,
+    pub git: Option<[Option<Stamp>; 3]>,
     pub index: Option<PathBuf>,
     pub stop: Arc<AtomicBool>,
 }
@@ -639,7 +639,7 @@ impl Tree {
             self.index = Some(self.root.join(at.trim_end()));
         }
         let index = self.index.clone().unwrap_or_default();
-        let seen = [look(&index), look(&self.root.join(".gitignore"))];
+        let seen = [look(&index), look(&self.root.join(".gitignore")), look(&self.root.join("node_modules"))];
         if self.git == Some(seen) {
             return Ok(true);
         }
@@ -652,6 +652,10 @@ impl Tree {
         }
         for s in SKIPPED.iter().filter(|s| **s != ".git") {
             for r in &self.roots {
+                // Nobody judges what lies at the top beside the folders, and git does not look behind a link.
+                if r.is_empty() && *s == "node_modules" && self.root.join(s).is_symlink() {
+                    continue;
+                }
                 if git(&["check-ignore", "-q", &join(r, &format!("{s}/a.ts"))]).is_none() {
                     return Err(format!("git does not ignore {r}/{s}"));
                 }

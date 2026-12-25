@@ -430,6 +430,8 @@ const CASES: Readonly<Record<string, Case>> = {
     { [A]: takes('x', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
     { 'tsconfig.json': paths('./apps/*', './nowhere.ts') }, { 'tsconfig.json': paths('./packages/*', './nowhere.ts') }] },
   'an installed package is another': { steps: [{ [A]: takes('x', 'ext') }, { 'node_modules/ext': 'less' }, { 'node_modules/ext': 'whole' }] },
+  'an installed package is another, and all of them are behind a link': {
+    steps: [{ [A]: takes('x', 'ext'), node_modules: 'link' }, { 'node_modules/ext': 'less' }, { 'node_modules/ext': 'whole' }] },
   'a look that breaks off at a file that cannot be read': {
     steps: [{ [A]: takes('x', './b.ts'), [B]: DEFAULT, [C]: DEFAULT }, { [C]: DEFAULT }, { [B]: DEFAULT }], heard: { [B]: NO_DEFAULT, [C]: SHUT } },
   'what is left out has a fault': { steps: [{ [A]: DEFAULT, 'apps/off/o.ts': 'debugger;\n' }, { [A]: 'debugger;\n' }] },
@@ -447,6 +449,11 @@ async function tryOne({ steps, during, heard }: Case, read: boolean, bin: string
   const put = (all: Step): void => {
     for (const [f, text] of Object.entries(all)) {
       if (f === 'node_modules/ext') w.install(text === 'whole');
+      else if (f === 'node_modules') {
+        mkdirSync(join(w.root, '.out'));
+        renameSync(join(w.root, f), join(w.root, '.out/kept'));
+        symlinkSync('.out/kept', join(w.root, f));
+      }
       else if (text === SHUT) chmodSync(join(w.root, f), 0);
       else if (typeof text === 'string') { if (existsSync(join(w.root, f))) chmodSync(join(w.root, f), 0o644); w.put(f, text); }
       else removeIn(w.root, f);
@@ -612,6 +619,16 @@ async function door(program: string, tool: string, seed: number, edits: number):
           if (g.got !== want[kind]) tell(`${String(n)} ${whats[i] ?? ''}, tree ${String(i + 1)}, ${kind}: it said ${said}`);
         }
       }
+    }
+    // Another build is there already, as when one worktree has an older pin: it makes room.
+    const [w] = trees, other = join(home, 'other');
+    if (w) {
+      await run(program, ['stop'], home, env);
+      cpSync(program, other);
+      await run(other, ['check'], w.root, env);
+      const pids = [(await residentsOf(`${other} serve`)).length], got = await lint(w), want = (await cold(w, tool.split(','))).join('\n');
+      pids.push((await residentsOf(`${other} serve`)).length, (await residentsOf(`${program} serve`)).length);
+      if (got !== want || pids.join(' ') !== '1 0 1') tell(`another build is there: programs ${pids.join(' ')}, it said ${String(got).slice(0, 200)}`);
     }
     if (few * 2 < all) tell(`only ${String(few)} of ${String(all)} from memory`);
   } finally {

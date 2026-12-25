@@ -68,7 +68,7 @@ describe('the oxlint race', { concurrency: true }, () => {
 
   test('cases: each edit shows something, a right program has them all right, and one that never looks again is told', async (t) => {
     const [good, bad] = await Promise.all([race(t, 'honest', 'cases'), race(t, 'first', 'cases')]);
-    assert.match(good.out, /^(?:ok {4}[a-z ,]+\n){54}27 cases, each twice, 0 wrong\n$/, good.err);
+    assert.match(good.out, /^(?:ok {4}[a-z ,]+\n){56}28 cases, each twice, 0 wrong\n$/, good.err);
     assert.equal(good.code, 0);
     assert.doesNotMatch(bad.out, /^ok/m);
     assert.equal(bad.code, 1);
@@ -93,7 +93,8 @@ describe('the oxlint race', { concurrency: true }, () => {
     const r = await run(process.execPath, [OX, 'door', program, TOOL, '4', '3'], box, { TMPDIR: box });
     assert.match(r.out, /^WRONG 0 at first, tree 1, lint: it said ; alone: packages\//, r.err);
     assert.match(r.out, /\nWRONG 3: 0 programs that stay, not one\n/);
-    assert.match(r.out, /\n3 edits in each of two trees, 20 answers, 20 from memory, \d+ wrong\n$/);
+    assert.match(r.out, /\nWRONG another build is there: programs 0 0 0, it said /);
+    assert.match(r.out, /\n3 edits in each of two trees, 21 answers, 21 from memory, \d+ wrong\n$/);
     assert.deepEqual(readdirSync(box), ['mute'], 'what it made is gone');
     assert.equal(r.code, 1);
   });

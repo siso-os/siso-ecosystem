@@ -133,9 +133,11 @@ pub fn client(args: &[String]) -> i32 {
         Some("stop") => {
             ask("stop");
         }
-        Some("check") => return put("check", project(&args[1..])),
-        Some("lint") => return put("lint", lint_project(&args[1..], &["--program"])),
-        Some("oxlint") => return put("oxlint", lint_project(&args[1..], &["--node", "--script", "--library"])),
+        Some("check") => return put("check", CHECK, project(&args[1..])),
+        Some("lint") => return put("lint", LINT, lint_project(&args[1..], &["--program"])),
+        // By the word that older builds know: one that is asked with it sees
+        // that this is another build, and ends for it.
+        Some("oxlint") => return put("lint", OXLINT, lint_project(&args[1..], &["--node", "--script", "--library"])),
         _ => {
             eprintln!("use: {CHECK} | {LINT} | {OXLINT} | status | stop | version");
             return 64;
@@ -167,13 +169,9 @@ const LINT: &str = "lint --program <ast-grep> --config <file> [--ignore <name>] 
 const OXLINT: &str = "oxlint --node <node> --script <oxlint> --library <file> --config <file> [--ignore-pattern <pattern>] <folder>...";
 
 /// Asks the resident program, and starts one when there is none.
-fn put(what: &str, project: Option<String>) -> i32 {
+fn put(what: &str, usage: &str, project: Option<String>) -> i32 {
     let Some(project) = project else {
-        return cannot(&format!("use: {}", match what {
-            "lint" => LINT,
-            "oxlint" => OXLINT,
-            _ => CHECK,
-        }));
+        return cannot(&format!("use: {usage}"));
     };
     let question = format!("{what}\n{project}");
     let mut own: Option<Child> = None;
@@ -453,7 +451,7 @@ pub fn serve(args: &[String]) {
                 continue;
             }
             // Another build of this program.
-            let of = question.strip_prefix("check\n").or_else(|| question.strip_prefix("lint\n")).or_else(|| question.strip_prefix("oxlint\n"));
+            let of = question.strip_prefix("check\n").or_else(|| question.strip_prefix("lint\n"));
             let other = of.is_some_and(|p| !p.starts_with(&build));
             if other || question == "stop" {
                 let _ = std::fs::remove_file(&gone);
@@ -530,7 +528,7 @@ pub fn serve(args: &[String]) {
                 }
                 answer(s, 0, &text);
             }
-            Event::Ask(s, q) if q.starts_with("lint\n") || q.starts_with("oxlint\n") => {
+            Event::Ask(s, q) if q.starts_with("lint\n") => {
                 let of = q.splitn(3, '\n').nth(2).unwrap_or_default();
                 let at = linted.iter().position(|l| l.of == of);
                 let at = at.or_else(|| {
