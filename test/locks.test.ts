@@ -180,6 +180,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['a promise is dropped', (d) => edit(d, CORE, /^ *ensures flag_parity .*\n/m, ''), 'formal/property-changed'],
     ['a promise only for the inputs that keep it', (d) => edit(d, 'packages/formal/ledger-core/src/main.rt', 'requires { s.n ≤ 2 }', 'requires { s.n ≤ 1 }'),
       'formal/property-changed'],
+    ['a function may panic or never end', (d) => edit(d, CORE, /#\[total\]\n/, ''), 'formal/property-changed'],
     ['a word the promises use means less', (d) => edit(d, 'packages/formal/shard-core/specs/Lib.antt', /$/, '\n-- weaker\n'), 'formal/property-changed'],
     // R-W4 P1-2: step-level keys are read over the whole step item, in any order and across blank lines.
     ['continue-on-error on the dash line before run:', (d) => edit(d, WF, '      - run: npm run locks\n',

@@ -169,20 +169,21 @@ function scriptFindings(repo: string): Finding[] {
 }
 
 /**
- * What each proved core promises: every `ensures` and `requires` in its main.rt and the words they use (specs/Lib.antt), whitespace
- * collapsed. The prover says a promise holds, never that it was made weaker or dropped, so changing one means changing its pin here,
- * in the same reviewed change: CODEOWNERS and the flywheel stamp cover this file.
+ * What each proved core promises: every `ensures`, `requires` and mark (`#[total]`: it ends and does not panic) in its main.rt and the
+ * words they use (specs/Lib.antt), whitespace collapsed. The prover says a promise holds, never that it was made weaker or dropped, so
+ * changing one means changing its pin here, in the same reviewed change: CODEOWNERS and the flywheel stamp cover this file. The proofs
+ * need no pin: the prover refuses a hole and an axiom, also one that nothing uses.
  */
 const PROMISE_PINS: Readonly<Record<string, string>> = {
-  'approvals-core': '1e8f09949693d80d',
-  'backoff-core': 'd5cb41bafe74c183',
-  'ledger-core': '639c74f784bf6041',
-  'release-core': '1e6ef9066c916d89',
-  'shard-core': '33d12b1176be65cd',
+  'approvals-core': '7a7f259a72c5f45a',
+  'backoff-core': '1a5a99ac50acaea6',
+  'ledger-core': 'c12e435c97678b05',
+  'release-core': 'aae8d9960be269c2',
+  'shard-core': '67fdbfdc2262c973',
 };
 const CORES = 'packages/formal';
 const promises = (repo: string, core: string): string => {
-  const said = (read(repo, `${CORES}/${core}/src/main.rt`) ?? '').split('\n').filter((l) => /^\s*(?:pub )?(?:fn|ensures|requires)\b/.test(l));
+  const said = (read(repo, `${CORES}/${core}/src/main.rt`) ?? '').split('\n').filter((l) => /^\s*(?:#!?\[|(?:pub )?(?:fn|ensures|requires)\b)/.test(l));
   return sha256([...said, read(repo, `${CORES}/${core}/specs/Lib.antt`) ?? ''].join('\n').replace(/\s+/g, ' ')).slice(0, 16);
 };
 function promiseFindings(repo: string): Finding[] {
