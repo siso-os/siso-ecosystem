@@ -35,7 +35,8 @@ test('a mistake that deletes two folders above its own reaches nothing outside, 
   })
   const r = spawnSync(process.execPath, [CLI, '--repo', repo, '--base', 'HEAD~1', '--jobs', '1', '--json'],
     { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp } })
-  assert.equal(r.status, 1, r.stderr)
+  // Its stderr stays out of the message: a tool that writes into a copy that is gone says ENOENT, which reads as a broken machine.
+  assert.equal(r.status, 1, 'the tool ends with a report, one survivor in it')
   const report: Report = JSON.parse(r.stdout), said = new Map(report.mutants.map((m) => [m.line, m.status]))
   assert.deepEqual([said.get(4), said.get(8), said.get(11)], ['killed', 'killed', 'survived'], r.stdout)
   assert.ok(existsSync(join(tmp, 'kept', 'file')), 'the file outside is still there')
