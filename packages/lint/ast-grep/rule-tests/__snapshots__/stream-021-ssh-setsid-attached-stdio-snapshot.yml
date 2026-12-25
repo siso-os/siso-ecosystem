@@ -1,0 +1,48 @@
+id: stream-021-ssh-setsid-attached-stdio
+snapshots:
+  execSync('ssh host "setsid ./run.sh &"');:
+    labels:
+    - source: "'ssh host \"setsid ./run.sh &\"'"
+      style: primary
+      start: 9
+      end: 39
+  execSync('ssh host "setsid ./run.sh </dev/null &"');:
+    labels:
+    - source: "'ssh host \"setsid ./run.sh </dev/null &\"'"
+      style: primary
+      start: 9
+      end: 50
+  execSync('ssh host "setsid ./run.sh >/tmp/run.log 2>&1 &"');:
+    labels:
+    - source: "'ssh host \"setsid ./run.sh >/tmp/run.log 2>&1 &\"'"
+      style: primary
+      start: 9
+      end: 58
+  "spawn('ssh', ['-n', host, 'setsid ./run.sh &']);":
+    labels:
+    - source: spawn('ssh', ['-n', host, 'setsid ./run.sh &'])
+      style: primary
+      start: 0
+      end: 47
+    - source: "'setsid ./run.sh &'"
+      style: secondary
+      start: 26
+      end: 45
+    - source: "'setsid ./run.sh &'"
+      style: secondary
+      start: 26
+      end: 45
+  "spawn('ssh', [host, 'setsid ./run.sh &']);":
+    labels:
+    - source: spawn('ssh', [host, 'setsid ./run.sh &'])
+      style: primary
+      start: 0
+      end: 41
+    - source: "'setsid ./run.sh &'"
+      style: secondary
+      start: 20
+      end: 39
+    - source: "'setsid ./run.sh &'"
+      style: secondary
+      start: 20
+      end: 39

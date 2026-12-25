@@ -1,0 +1,14 @@
+id: scar-037-chmod-unreadable-zero
+valid:
+  - "chmodSync(dir, 0o700);"
+  - "chmod(file, 0o600, cb);"
+  - "fchmodSync(0, 0o600);"
+  - "execSync('chmod 700 /tmp/dir');"
+invalid:
+  - "chmodSync(dir, 0);"
+  - "chmodSync(dir, 0o000);"
+  - "fs.chmod(dir, 0, cb);"
+  - "chmodSync(dir, '000');"
+  - "fchmodSync(fd, 0o000);"
+  - "execSync('chmod 000 /tmp/dir');"
+  - "execSync('chmod a-rwx /tmp/dir');"

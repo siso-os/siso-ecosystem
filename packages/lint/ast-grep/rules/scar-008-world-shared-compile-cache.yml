@@ -1,0 +1,39 @@
+id: scar-008-world-shared-compile-cache
+language: typescript
+severity: error
+message: "NODE_COMPILE_CACHE points to a world-shared /tmp path, letting untrusted processes poison V8 compile caches."
+note: "SCAR-008. Fix: isolate NODE_COMPILE_CACHE under runner.temp / a private mkdtempSync directory or workspace-local path instead of hardcoded /tmp/."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    - all:
+        - kind: pair
+        - has:
+            field: key
+            regex: "^['\"]?NODE_COMPILE_CACHE['\"]?$"
+        - has:
+            field: value
+            any:
+              - kind: string
+              - kind: template_string
+            regex: "^['\"`]/tmp(?:/|['\"`])"
+    - all:
+        - kind: assignment_expression
+        - has:
+            field: left
+            regex: "(?:\\.NODE_COMPILE_CACHE|\\[['\"]NODE_COMPILE_CACHE['\"]\\])$"
+        - has:
+            field: right
+            any:
+              - kind: string
+              - kind: template_string
+            regex: "^['\"`]/tmp(?:/|['\"`])"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "\\bNODE_COMPILE_CACHE=['\"]?/tmp(?:/|['\"`\\s;&|]|$)"

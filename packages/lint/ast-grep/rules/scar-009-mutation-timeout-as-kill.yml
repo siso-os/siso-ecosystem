@@ -1,0 +1,33 @@
+id: scar-009-mutation-timeout-as-kill
+language: typescript
+severity: error
+message: "A mutation timeout or exit code 124 is counted as 'killed', inflating mutation kill scores with infra timeouts."
+note: "SCAR-009. Fix: return a distinct 'timeout' (or 'infra-error') verdict when timedOut is true or exit code is 124, never 'killed'."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  kind: if_statement
+  all:
+    - has:
+        field: condition
+        any:
+          - all:
+              - regex: "(?i)\\b(?:timedout|etimedout)\\b"
+              - not:
+                  regex: "![\\s(]*[A-Za-z0-9_.$\\[\\]'\"]*timed[Oo]ut"
+          - regex: "\\b(?:code|exitCode|status)\\s*===?\\s*124\\b|\\b124\\s*===?\\s*(?:code|exitCode|status)\\b"
+    - has:
+        field: consequence
+        stopBy: end
+        any:
+          - pattern: return 'killed'
+          - pattern: return 'kill'
+          - pattern: "return { $$$A, status: 'killed', $$$B }"
+          - pattern: "return { $$$A, verdict: 'killed', $$$B }"
+          - pattern: "return { $$$A, status: 'kill', $$$B }"
+          - pattern: "return { $$$A, verdict: 'kill', $$$B }"
+          - pattern: $X.status = 'killed'
+          - pattern: $X.verdict = 'killed'

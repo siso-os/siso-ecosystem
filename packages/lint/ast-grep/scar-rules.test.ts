@@ -16,11 +16,16 @@ const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Promoted SCARS.json entries linked to default cross-repo ast-grep floor rules. */
 export const PROMOTED_SCAR_RULES: Readonly<Record<string, string>> = {
+  'SCAR-008': 'scar-008-world-shared-compile-cache',
+  'SCAR-009': 'scar-009-mutation-timeout-as-kill',
   'BOS-015': 'bos-015-newest-ascending-sort',
   'BOS-017': 'bos-017-sheet-wide-clear',
+  'STREAM-021': 'stream-021-ssh-setsid-attached-stdio',
   'SCAR-029': 'scar-029-in-place-log-truncation',
   'SCAR-030': 'scar-030-shell-source-dotenv',
   'SCAR-032': 'scar-032-lima-docker-sock',
+  'SCAR-034': 'scar-034-ignored-git-push-failure',
+  'SCAR-037': 'scar-037-chmod-unreadable-zero',
 };
 
 const RULE_IDS = Object.values(PROMOTED_SCAR_RULES);
@@ -43,13 +48,15 @@ function caseCounts(yml: string): { readonly valid: number; readonly invalid: nu
 }
 
 describe('promoted SCARS.json ast-grep rules', () => {
-  test('all 5 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
+  test('all 10 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
     const raw = parseJson(readFileSync(join(repoRoot, 'SCARS.json'), 'utf8'));
     assert.ok(isRecord(raw) && Array.isArray(raw['scars']), 'SCARS.json has a scars array');
     const byId = new Map<string, Record<string, unknown>>();
     for (const item of raw['scars']) {
       if (isRecord(item) && typeof item['id'] === 'string') byId.set(item['id'], item);
     }
+    const declaredCount = [...byId.values()].filter((s) => typeof s['astGrepRule'] === 'string').length;
+    assert.equal(declaredCount, RULE_IDS.length, 'every SCARS.json astGrepRule must be registered in PROMOTED_SCAR_RULES');
     for (const [scarId, ruleId] of Object.entries(PROMOTED_SCAR_RULES)) {
       const scar = byId.get(scarId);
       assert.ok(scar !== undefined, `SCARS.json missing ${scarId}`);
@@ -85,7 +92,7 @@ describe('promoted SCARS.json ast-grep rules', () => {
     const r = spawnSync(bin, ['test', '-c', 'sgconfig.yml', '--filter', filter], { cwd: packRoot, encoding: 'utf8' });
     const out = `${r.stdout}${r.stderr}`;
     assert.equal(r.status, 0, out);
-    assert.match(out, /5 passed; 0 failed/);
+    assert.match(out, new RegExp(`${RULE_IDS.length} passed; 0 failed`));
     for (const ruleId of RULE_IDS) assert.match(out, new RegExp(`PASS ${escapeRe(ruleId)} `));
   });
 
@@ -96,17 +103,46 @@ describe('promoted SCARS.json ast-grep rules', () => {
       mkdirSync(dirname(join(dir, rel)), { recursive: true });
       writeFileSync(join(dir, rel), text);
     };
+    plant('src/bad-cache.ts', "export const env = { NODE_COMPILE_CACHE: '/tmp/node-compile-cache' };\n");
+    plant('src/good-cache.ts', "export const env = { NODE_COMPILE_CACHE: '/var/cache/node-compile-cache' };\n");
+    plant(
+      'src/bad-mutant.ts',
+      "export const judge = (r: { timedOut: boolean; code: number }): string => { if (r.timedOut || r.code === 124) return 'killed'; return 'ok'; };\n",
+    );
+    plant(
+      'src/good-mutant.ts',
+      "export const judge = (r: { timedOut: boolean; code: number }): string => { if (r.timedOut || r.code === 124) return 'timeout'; return 'ok'; };\n",
+    );
     plant('src/bad-sort.ts', 'export const newest = polls.toSorted((a, b) => a.timestamp - b.timestamp)[0];\n');
     plant('src/good-sort.ts', 'export const newest = polls.toSorted((a, b) => b.timestamp - a.timestamp)[0];\n');
     plant('src/bad-sheet.ts', "sheets.spreadsheets.values.clear({ spreadsheetId: 'id', range: 'A:Z' });\n");
     plant('src/good-sheet.ts', 'state.values.clear();\n');
+    plant('src/bad-ssh.ts', 'execSync(\'ssh host "setsid ./run.sh &"\');\n');
+    plant('src/good-ssh.ts', 'execSync(\'ssh host "setsid ./run.sh </dev/null >/tmp/run.log 2>&1 &"\');\n');
     plant('src/bad-trunc.ts', "truncateSync('daemon.log', 0);\n");
     plant('src/good-trunc.ts', "truncateSync('data.bin', 0);\nexecSync('echo line >> daemon.log');\n");
     plant('src/bad-env.ts', "execSync('set -a; source ./prod.env; set +a');\n");
     plant('src/good-env.ts', "execSync('env-exec --env-file app.env -- node dist/server.js');\n");
     plant('src/bad-lima.ts', "const sock = 'unix://$HOME/.lima/example-vm/sock/docker.sock';\n");
     plant('src/good-lima.ts', "const carriers = new Set(['docker', 'limactl']);\n");
-    plant('src/sample.test.ts', "execSync('truncate -s 0 daemon.log');\nexecSync('source ./prod.env');\nspawn('limactl', ['list']);\n");
+    plant('src/bad-push.ts', "execSync('git push origin HEAD:main || true');\n");
+    plant('src/good-push.ts', "execSync('git push origin HEAD:main && notify || true');\n");
+    plant('src/bad-chmod.ts', "chmodSync('locked', 0o000);\n");
+    plant('src/good-chmod.ts', "chmodSync('private', 0o700);\n");
+    plant(
+      'src/sample.test.ts',
+      [
+        "export const env = { NODE_COMPILE_CACHE: '/tmp/node-compile-cache' };",
+        "if (r.timedOut) return 'killed';",
+        'execSync(\'ssh host "setsid ./run.sh &"\');',
+        "execSync('truncate -s 0 daemon.log');",
+        "execSync('source ./prod.env');",
+        "spawn('limactl', ['list']);",
+        "execSync('git push origin main || true');",
+        "chmodSync('locked', 0);",
+      ].join('\n') + '\n',
+    );
+    plant('packages/live-types/race/lint.ts', "chmodSync('fixture.ts', 0);\nchmodSync('fixture.ts', 0o644);\n");
     plant(
       'packages/vaccines/host-scars.ts',
       "export const f = { a: 'truncate -s 0 ha.stderr.log', b: 'set -a; source ./prod.env; set +a', c: '.lima/example-vm/sock/docker.sock' };\n",
@@ -123,9 +159,14 @@ describe('promoted SCARS.json ast-grep rules', () => {
     assert.deepEqual(hits, [
       'bos-015-newest-ascending-sort src/bad-sort.ts',
       'bos-017-sheet-wide-clear src/bad-sheet.ts',
+      'scar-008-world-shared-compile-cache src/bad-cache.ts',
+      'scar-009-mutation-timeout-as-kill src/bad-mutant.ts',
       'scar-029-in-place-log-truncation src/bad-trunc.ts',
       'scar-030-shell-source-dotenv src/bad-env.ts',
       'scar-032-lima-docker-sock src/bad-lima.ts',
+      'scar-034-ignored-git-push-failure src/bad-push.ts',
+      'scar-037-chmod-unreadable-zero src/bad-chmod.ts',
+      'stream-021-ssh-setsid-attached-stdio src/bad-ssh.ts',
     ]);
   });
 });

@@ -1,0 +1,14 @@
+id: stream-021-ssh-setsid-attached-stdio
+valid:
+  - "execSync('ssh host \"setsid ./run.sh </dev/null >/tmp/run.log 2>&1 &\"');"
+  - "execSync('ssh -n host \"setsid ./run.sh >/dev/null 2>&1 &\"');"
+  - "spawn('ssh', [host, 'setsid ./run.sh </dev/null >/tmp/run.log 2>&1 &']);"
+  - "spawn('ssh', ['-n', host, 'setsid ./run.sh &>/tmp/run.log &']);"
+  - "execSync('ssh host \"echo ok\"');"
+  - "execSync('setsid ./run.sh &');"
+invalid:
+  - "execSync('ssh host \"setsid ./run.sh &\"');"
+  - "execSync('ssh host \"setsid ./run.sh >/tmp/run.log 2>&1 &\"');"
+  - "execSync('ssh host \"setsid ./run.sh </dev/null &\"');"
+  - "spawn('ssh', [host, 'setsid ./run.sh &']);"
+  - "spawn('ssh', ['-n', host, 'setsid ./run.sh &']);"

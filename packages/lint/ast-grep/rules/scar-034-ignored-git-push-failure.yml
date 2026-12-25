@@ -1,0 +1,16 @@
+id: scar-034-ignored-git-push-failure
+language: typescript
+severity: error
+message: "Shell command swallows git push failure with || true, || :, or || exit 0, letting release/land gates continue after a rejected push."
+note: "SCAR-034. Fix: fail closed on non-zero git push exit codes instead of suppressing them with || true, || :, or || exit 0."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  all:
+    - any:
+        - kind: string
+        - kind: template_string
+    - regex: "\\bgit\\s+push\\b[^;&|\\n]*\\|\\|\\s*(?:true\\b|:(?:[\\s'\"`;|&]|$)|exit\\s+0\\b)"
