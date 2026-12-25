@@ -1,0 +1,10 @@
+// Preloaded in every node a test starts: what it reads of the repo through node:fs, which folders it lists, which programs it starts there.
+import fs from 'node:fs'; import cp from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module'; import { resolve, relative } from 'node:path'; import { fileURLToPath } from 'node:url';
+const R = process.env.ZZ_ROOT, out = process.env.ZZ_OUT, seen = new Set(), app = fs.appendFileSync.bind(fs);
+const rec = (k, p, x = '') => { try { const s = typeof p === 'string' ? p : p instanceof URL ? fileURLToPath(p) : Buffer.isBuffer(p) ? String(p) : null; if (s === null) return;
+  const r = relative(R, resolve(s)); if (r.startsWith('..') || r.includes('node_modules') || r.startsWith('.git/')) return; seen.add(`${k} ${r || '.'}${x}`); } catch { /* not a path */ } };
+for (const [o, k, names] of [[fs, 'O', ['readFileSync', 'readFile', 'openSync', 'open', 'createReadStream']], [fs, 'D', ['readdirSync', 'readdir', 'opendirSync', 'opendir', 'globSync', 'glob']], [fs.promises, 'O', ['readFile', 'open']], [fs.promises, 'D', ['readdir', 'opendir', 'glob']]])
+  for (const n of names) { const f = o[n]; if (typeof f !== 'function') continue; o[n] = Object.assign(function (...a) { const g = n.startsWith('glob'); rec(k, g ? a[1]?.cwd ?? '.' : a[0], k === 'D' && (g || a[1]?.recursive) ? ' R' : ''); return f.apply(this, a); }, f); }
+for (const n of ['spawnSync', 'spawn', 'execFileSync', 'execFile']) { const f = cp[n]; cp[n] = Object.assign(function (c, a, o) { const opt = Array.isArray(a) ? o : a, args = Array.isArray(a) ? a : [], d = resolve(String(opt?.cwd ?? process.cwd()));
+  const at = args.indexOf('-C'), where = at >= 0 ? resolve(d, String(args[at + 1])) : d; if (where === R) seen.add(`X ${String(c).split('/').pop()} ${args.slice(0, 5).join(' ').slice(0, 140).replaceAll('\n', ' ')}`); return f.apply(this, arguments); }, f); }
+syncBuiltinESMExports(); process.on('exit', () => { try { app(out, [...seen].join('\n') + '\n'); } catch { /* the folder is gone */ } });
