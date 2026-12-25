@@ -12,7 +12,7 @@
 // Verify mode: node bin/run-crucible.ts --verify <crucible-receipt.json> [--require-hmac]  (exit 0 valid, 1 invalid).
 // Without $SISO_CRUCIBLE_KEY the seal is plain sha256: tamper-evident, not authentic. --require-hmac refuses it.
 import { createServer } from "node:http";
-import type { Server } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,8 +43,7 @@ const TYPES: Readonly<Record<string, string>> = {
 /** Static loopback server rooted at `dir`; refuses anything that resolves outside it. */
 export async function serveDir(dir: string): Promise<{ origin: string; close: () => Promise<void> }> {
   const root = resolve(dir);
-  const handle = async (req: Parameters<NonNullable<Parameters<typeof createServer>[0]>>[0],
-    res: Parameters<NonNullable<Parameters<typeof createServer>[0]>>[1]): Promise<void> => {
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     let path: string;
     try {
       path = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
