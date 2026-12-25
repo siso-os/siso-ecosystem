@@ -10,7 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { SeededRng } from '../dst/index.ts';
 import { field, mapBounded, parseJson } from '../contract/contract.api.ts';
 import { fastCloneSync, writeMutatedFile } from '../truth/index.ts';
-import { endGroup, run, sawAll, work } from './count.ts';
+import { endGroup, groupLives, run, sawAll, work } from './count.ts';
 import { leftBehind, look } from './left.ts';
 import { decide, differs, gain, leftDiffers, linesOf, maskOf, median, NO_MASK, plant, repeats } from './race.core.ts';
 import type { Ran } from './count.ts';
@@ -262,6 +262,8 @@ async function start(cmd: readonly string[], ready: string, cwd: string, log: st
     endGroup(child.pid, 'SIGTERM');
     await Promise.race([ended, wait(1000, undefined, { ref: false })]);
     endGroup(child.pid, 'SIGKILL');
+    // The signal is only sent here: on a busy machine the next server starts before this one is gone.
+    for (const late = AbortSignal.timeout(10_000); groupLives(child.pid); await wait(5)) late.throwIfAborted();
   };
   const until = performance.now() + 30_000;
   for (let last = false; !last; await wait(10)) {

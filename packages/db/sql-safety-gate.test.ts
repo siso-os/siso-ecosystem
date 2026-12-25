@@ -4,7 +4,7 @@
 //   TZ=UTC node --test packages/db/sql-safety-gate.test.ts
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -78,6 +78,25 @@ describe('sql-safety-gate', () => {
     const c = cli(['--repo', repo, '--migrations', 'db/migrations'])
     assert.equal(c.status, 0, c.out)
     assert.match(c.out, /PASS sql-safety-gate: 1 migration file\(s\), 4 statement\(s\), pgfence \+ squawk \+ guard clean/)
+  })
+
+  test('PLANTED: what the real two said is kept, and falls with an edited, a new and a renamed migration, and with their settings', (t) => {
+    const home = repoWith(t, {}), repo = repoWith(t, { 'db/migrations/0238_add_epoch.sql': CLEAN })
+    const env = { ...process.env, SISO_LIVE: '1', XDG_CACHE_HOME: home }, ask = (): SqlSafetyReport => checkSqlSafety({ repo, env })
+    const kept = (): number => readdirSync(join(home, 'siso/kept-runs')).length
+    const first = ask()
+    assert.deepEqual([first.exit, kept()], [0, 2])
+    writeFileSync(join(repo, 'notes.md'), 'none of their business\n')
+    assert.deepEqual([ask(), kept()], [first, 2])
+    writeFileSync(join(repo, 'db/migrations/0239_index.sql'), 'CREATE INDEX made ON sessions (epoch);\n')
+    const index = ask()
+    assert.deepEqual([index.exit, [...new Set(index.findings.map((f) => f.file))]], [1, ['db/migrations/0239_index.sql']])
+    assert.deepEqual([ask(), kept()], [index, 4])
+    renameSync(join(repo, 'db/migrations/0239_index.sql'), join(repo, 'db/migrations/0240_index.sql'))
+    assert.deepEqual([...new Set(ask().findings.map((f) => f.file))], ['db/migrations/0240_index.sql'])
+    writeFileSync(join(repo, '.squawk.toml'), 'no such setting [')
+    assert.equal(ask().exit, 2, 'its settings are heard at once')
+    assert.equal(kept(), 6)
   })
 
   test('a lock squawk catches is red too (CREATE INDEX without CONCURRENTLY, no lock_timeout)', (t) => {

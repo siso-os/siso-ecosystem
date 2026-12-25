@@ -15,7 +15,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isRecord, parseJson } from '../contract/contract.api.ts'
-import { findOnPath } from '../host/index.ts'
+import { findOnPath, keptRun, upwards } from '../host/index.ts'
 
 export interface SqlFinding {
   readonly tool: 'pgfence' | 'squawk' | 'guard'; readonly rule: string; readonly file: string; readonly line: number; readonly message: string
@@ -257,8 +257,14 @@ export function checkSqlSafety(o: SqlSafetyOptions): SqlSafetyReport {
   const statements = sources.reduce((n, s) => n + splitSql(s.sql).length, 0)
   const findings: SqlFinding[] = sources.flatMap((s) => guardMigration(s.sql, s.f, o.protect ?? []))
   const problems: string[] = []
+  const settings = upwards(repo, ['.squawk.toml', '.pgfence.toml', '.pgfence.json'])
   const run = (bin: string, args: readonly string[]): { out: string; err: string; status: number | null } => {
+    // Settings can name more files to read (a baseline, a plugin): with any of them there, the tools run each time.
+    const kept = settings.some((p) => existsSync(p)) ? null
+      : keptRun({ bin, args, cwd: repo, env, reads: [...settings, ...files.map((f) => join(repo, f))], hears: /^(?:PGFENCE|SQUAWK|NODE_|LANG$|LC_)/ })
+    if (kept?.said) return { out: kept.said.stdout, err: kept.said.stderr, status: kept.said.status }
     const r = spawnSync(bin, args, { cwd: repo, env: toolEnv(env), encoding: 'utf8', maxBuffer: 64 << 20, timeout: 300_000 })
+    if (!r.error && (r.status === 0 || r.status === 1) && r.stdout.trim() !== '') kept?.keep(r)
     return { out: r.stdout ?? '', err: `${r.error?.message ?? ''}${r.stderr ?? ''}`, status: r.status }
   }
   const pg = run(pgfence, ['analyze', '--output', 'json', '--format', 'sql', ...files])
