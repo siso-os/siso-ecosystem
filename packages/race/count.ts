@@ -41,6 +41,11 @@ export function endGroup(pid: number | undefined, signal: 'SIGTERM' | 'SIGKILL')
   try { process.kill(-pid, signal); } catch (e) { if (field(e, 'code') !== 'ESRCH' && field(e, 'code') !== 'EPERM') throw e; }
 }
 
+/** Is any of that group still there? One that is gone answers ESRCH, one that is dead but not yet cleared away EPERM on a Mac. */
+export function groupLives(pid: number | undefined): boolean {
+  try { return process.kill(-(pid ?? NaN), 0); } catch (e) { return field(e, 'code') === 'EPERM'; }
+}
+
 /** Runs one program to its end and says what it cost. Its output is read whole; a run past the limit is killed and has no code. */
 export async function run(cmd: readonly string[], opts: RunOptions): Promise<Ran> {
   const t0 = performance.now(), [first = '', ...rest] = [...STOPWATCH, ...cmd];

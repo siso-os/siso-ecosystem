@@ -427,3 +427,56 @@ test('releases-ahead: 0 for none and for green ones, 1 behind a red one or under
   assert.equal(await main(empty, green, 'merge_group'), 2, 'a queue run that names no branch is not a pull request');
   assert.equal(await main(empty, green, 'pull_request'), 0);
 });
+
+test('only a good answer of GitHub is believed: an error whose body reads like one is no answer', async (t) => {
+  const sha = 'a'.repeat(40), ref = 'refs/heads/main', asked: string[] = [], said: string[] = [], waited: unknown[] = [];
+  let answers: (Response | Error)[] = [];
+  const env = { GH_TOKEN: process.env['GH_TOKEN'], GITHUB_REPOSITORY: process.env['GITHUB_REPOSITORY'] };
+  t.after(() => { for (const [k, v] of Object.entries(env)) if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; });
+  process.env['GITHUB_REPOSITORY'] = 'o/r';
+  t.mock.method(globalThis, 'fetch', (url: string, o: { headers: Record<string, string>; signal: AbortSignal }) => {
+    assert.ok(o.signal instanceof AbortSignal, 'a question ends by itself');
+    asked.push(`${url} ${o.headers['authorization'] ?? 'no token'}`);
+    const next = answers.shift() ?? new Error('nobody there');
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+  });
+  t.mock.method(globalThis, 'setTimeout', (then: () => void, ms: unknown) => { waited.push(ms); queueMicrotask(then); });
+  t.mock.method(process.stderr, 'write', (text: string) => { said.push(text); return true; });
+  const good = JSON.stringify({ check_runs: [{ name: 'certified', head_sha: sha, app: { id: 15368 }, status: 'completed', conclusion: 'success' }] });
+  const rule = JSON.stringify([{ type: 'merge_queue', parameters: { grouping_strategy: 'ALLGREEN' } }]);
+  const run = (planned: string, shas: string, ...then: (Response | Error)[]): Promise<number> => {
+    answers = then; asked.length = 0; said.length = 0; waited.length = 0;
+    return main(['releases-ahead', '--shas', shas, '--rule', planned, '--group-ref', ref], undefined, 'merge_group');
+  };
+  const url = `https://api.github.com/repos/o/r/commits/${sha}/check-runs?check_name=certified&per_page=100`;
+
+  Reflect.deleteProperty(process.env, 'GH_TOKEN');
+  assert.equal(await run('HEADGREEN', sha, new Response(good, { status: 500 }), new Response(good, { status: 403 }), new Error('cut'), new Response(good)), 0);
+  assert.deepEqual(asked, Array(4).fill(`${url} no token`), 'three that are no answer, then the good one');
+  assert.deepEqual(waited, [30_000, 30_000, 30_000]);
+  for (const word of [/answers 500 to commits/, /answers 403 to commits/, /does not answer commits.*cut/]) assert.match(said.join(''), word);
+
+  process.env['GH_TOKEN'] = 'tok';
+  assert.equal(await run('HEADGREEN', sha, ...Array.from({ length: 60 }, () => new Response(good, { status: 500 }))), 1, 'never a yes');
+  assert.equal(asked.length, 50);
+  assert.equal(asked[0], `${url} Bearer tok`);
+
+  assert.equal(await run('ALLGREEN', '', new Response(rule)), 0);
+  assert.deepEqual(asked, ['https://api.github.com/repos/o/r/rules/branches/main Bearer tok']);
+  const refusals = Array.from({ length: 4 }, () => new Response(rule, { status: 403 }));
+  assert.equal(await run('ALLGREEN', '', ...refusals), 1, 'a rule nobody named does not stand');
+
+  assert.equal(await main(['releases-ahead', '--shas', sha], undefined, 'merge_group'), 2);
+  assert.match(said.join(''), /--shas, --rule, --group-ref required/);
+});
+
+test('a base that is not a commit this tool can name is refused', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'fresh-sha256-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  git(dir, 'init', '-q', '--object-format=sha256');
+  write(dir, 'package.json', { version: '1.0.0' });
+  const { sha } = commit(dir, 'one');
+  assert.equal(sha.length, 64);
+  assert.throws(() => planGroup(dir, sha, '', ''), /have no commit in common/, 'git says yes, but with no commit of ours');
+  assert.throws(() => planGroup(dir, 'nowhere', '', ''), /have no commit in common/);
+});

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { makeTmp, put, ROOT } from '../../test-support/harness.ts';
-import { runSuite } from './suite.ts';
+import { runSuite, sharesProcess } from './suite.ts';
 
 const run = async (root: string): Promise<Record<string, string>> => {
   const { files } = await runSuite({
@@ -62,4 +62,11 @@ test('a file broken during a run is not green: the test had read it before', asy
 });
 test('a file mended during a run and broken again after is not green: the test read the mended one', async (t) => {
   await editedMidRun(t, (began, go) => held(began, go, '', READS_ONE), 'two', 'one', 'two');
+});
+
+test('a traced file shares a process only when it may and reads nothing; an untraced one always does', () => {
+  assert.equal(sharesProcess('none', null, true), true);
+  assert.equal(sharesProcess('process', null, true), false);
+  assert.equal(sharesProcess('none', 'src/a.ts:1 reads', true), false);
+  assert.equal(sharesProcess('process', 'src/a.ts:1 reads', false), true);
 });

@@ -71,7 +71,7 @@ function hookScripts(repo: string): string[] {
 
 const LINT = 'packages/lint/typeaware-and-deadcode.ts';
 const OX = ['--ignore-pattern', '**/fixtures/**', '.', '.agents'];
-/** Every gate's suite but multistream-gate: that one guards scars, so scar-guards runs it, and fails on a skip as well. */
+/** Every gate's suite but multistream-gate: that one guards scars, so old-bugs runs it, and fails on a skip as well. */
 const GOLD = ['packages/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts'];
 export function steps(repo: string): Step[] {
   const tsc = typecheckTool(repo);
@@ -110,10 +110,10 @@ export function steps(repo: string): Step[] {
     // Every `@requires` / `@ensures` comment, proved for every input; a file unchanged since its proof costs nothing.
     { name: 'every-input', cmd: [NODE, 'packages/formal/every-input.ts'] },
     { name: 'every-test-runs', cmd: [NODE, 'packages/truth/bin/siso-every-test-runs.ts', '--repo', '.'] },
-    // A repo with SCARS.json executes each `.test.ts` machineGuard it names (every-test-runs only proves something runs it).
-    ...(existsSync(join(repo, 'SCARS.json')) ? [{ name: 'scar-guards', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--repo', '.'] },
-      // Each of those guards again, with its own old bug put back: it must go red. A new row has to bring its bug.
-      { name: 'old-bugs', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--base', 'last-release'] }] : []),
+    // A repo with SCARS.json executes each `.test.ts` machineGuard it names (every-test-runs only proves something runs it), and each
+    // again with its own old bug put back: then it must go red. A new row has to bring its bug.
+    ...(existsSync(join(repo, 'SCARS.json'))
+      ? [{ name: 'old-bugs', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--guards', '--base', 'last-release'] }] : []),
     { name: 'fixtures-immutability', cmd: [NODE, '.agents/hooks/fixtures-immutability.ts', '--', NODE, '--test', 'packages/gates/gate-fixtures.test.ts'] },
     { name: 'unsourced-numbers', cmd: [NODE, 'bin/siso-unsourced-numbers.ts', '--check', '--retired',
       'corpus/RETIRED-CLAIMS.json', 'AGENTS.md', 'GOALS', 'GOD-QUESTIONS', 'FIRST-PRINCIPLES-OS.md'] },
@@ -139,7 +139,7 @@ export function steps(repo: string): Step[] {
 interface Cache { tree: TreeKey | null; green: Record<string, string> }
 /** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
 export const NEVER_CACHED: ReadonlySet<string> = new Set([
-  'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards', 'old-bugs', 'one-pass',
+  'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'old-bugs', 'one-pass',
 ]);
 
 function readCache(file: string): Cache {
@@ -204,7 +204,7 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
 const HEAVY = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
 /** The longest first: begun last, one of them ends the run alone. */
 export function startOrder(list: readonly Step[]): Step[] {
-  const first = ['gold-suites', 'old-bugs', 'scar-guards', ...HEAVY];
+  const first = ['gold-suites', 'old-bugs', ...HEAVY];
   const rank = (s: Step): number => (first.includes(s.name) ? first.indexOf(s.name) : first.length);
   return list.filter((s) => s.name !== 'bench').toSorted((a, b) => rank(a) - rank(b));
 }
