@@ -230,7 +230,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['replace the actionlint install with a comment naming it', (d) => edit(d, '.github/ci-tools.sh', /^.*actionlint.*\n/gm, '  # actionlint comes with the runner image\n'), 'workflow/tool-not-installed'],
     ['fetch the quint evaluator from a moving monorepo tag',
       (d) => edit(d, '.github/ci-tools.sh', 'download/evaluator/v0.8.0/', 'download/evaluator/nightly/'), 'workflow/unpinned-download'],
-    ['build kamal-proxy @latest', (d) => edit(d, '.github/workflows/verify.yml', /kamal-proxy@v0\.10\.4/g, 'kamal-proxy@latest'), 'workflow/unpinned-download'],
+    ['build kamal-proxy @latest', (d) => edit(d, '.github/ci-tools.sh', /kamal-proxy@v0\.10\.4/g, 'kamal-proxy@latest'), 'workflow/unpinned-download'],
     ['diff mutants at --threshold 0', (d) => edit(d, '.github/workflows/verify.yml', '")" --threshold 80', '")" --threshold 79'), 'workflow/mutant-threshold'],
     ['model-check a tautology by name',
       (d) => edit(d, '.github/workflows/verify.yml', '--main=live_promotion --invariant=inv', '--main=live_promotion --invariant=alwaysTrue'),

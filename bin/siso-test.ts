@@ -4,7 +4,7 @@ import { availableParallelism } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { formatSuiteTelemetry } from '../packages/testloop/index.ts';
-import { formatCompactTestResult, formatHuman, isCompactMode, runSuite, slowest, UsageError } from '../packages/testloop/index.ts';
+import { formatCompactTestResult, formatHuman, isCompactMode, oldTools, runSuite, slowest, UsageError } from '../packages/testloop/index.ts';
 import type { SuiteOptions, SuiteResult } from '../packages/testloop/index.ts';
 import { greensFile, treeSha } from '../packages/truth/index.ts';
 import type { CleanRun } from '../packages/truth/index.ts';
@@ -74,6 +74,8 @@ async function main(argv: string[]): Promise<number> {
     process.stderr.write(`siso-test: ${e instanceof Error ? e.message : String(e)}\n${USAGE}\n`);
     return 2;
   }
+  const old = oldTools(o.root);
+  if (old !== null) process.stderr.write(`siso-test: ${old}\n`);
   try {
     const tree = o.greens === undefined ? '' : treeSha(o.root), r = await runSuite(o);
     if (o.greens !== undefined) {

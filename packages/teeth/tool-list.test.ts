@@ -42,7 +42,8 @@ test('no pin excuses a file without its sum, a version that moves, or a list who
   ];
   for (const [from, to] of unchecked) assert.deepEqual(pinned(edit(from, to)), ['workflow/unchecked-download'], to);
   const moving = [['squawk-cli@2.75.0', 'squawk-cli'], ['wrangler@4.158.0', 'wrangler@latest'], ['schemathesis==4.35.3', 'schemathesis'],
-    ['kamal-proxy@v0.10.4', 'kamal-proxy@main'], ['download/v2.7.1/', 'download/nightly/'], ['releases/download/v2.7.1/', 'releases/latest/download/']] as const;
+    ['kamal-proxy@v0.10.4', 'kamal-proxy@main'], ['download/v2.7.1/', 'download/nightly/'],
+    ['releases/download/v2.7.1/', 'releases/latest/download/']] as const;
   for (const [from, to] of moving) {
     assert.deepEqual(pinned(edit(from, to)), ['workflow/unpinned-download'], to);
   }
