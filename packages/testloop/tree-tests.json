@@ -31,6 +31,8 @@
 "packages/code-grader/signals/caps.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
 "packages/code-grader/signals/false-positives.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
 "packages/code-grader/signals/signals.test.ts": ["packages/code-grader/fixtures/clean-repo/**"],
+"packages/compiler/brc-guard.test.ts": ["packages/compiler/fixtures/react/**"],
+"packages/compiler/fast-typecheck.test.ts": ["packages/compiler/fixtures/types/**"],
 "packages/contract/contract.test.ts": ["packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**"],
 "packages/contract/write-file-callers.test.ts": ["bin/**","packages/**"],
 "packages/db/stop-when-gone.test.ts": ["packages/contract/**"],
