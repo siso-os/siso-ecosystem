@@ -178,6 +178,14 @@ pub fn path_ok(k: RuleSet, path: str) -> bool {
 /// An allowlist of the whole run that `targetRules` keeps for some rules.
 fn aimed(a: Allow, id: str) -> bool { for x in a.only { if x == id { return true } }; false }
 
+/// Where the name that ends at `end` begins, at most `back` bytes before and not before `from`. A pattern that starts with a
+/// name cannot start earlier.
+fn name_start(d: [u8], from: u64, end: u64, back: u64) -> u64 {
+    let i = end
+    while i > from && i + back > end && (word_like(d[i - 1]) || d[i - 1] == '.' || d[i - 1] == '-') { i -= 1 }
+    i
+}
+
 /// One rule over one text. `ends` are the ends of its keywords in order; without any, its pattern reads the whole text.
 fn rule_in(k: RuleSet, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, ends: Vec<u64>, mut hits: Vec<Hit>) {
     let r = k.rules[i]
@@ -196,7 +204,7 @@ fn rule_in(k: RuleSet, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<
             while n < ends.len() && ends[n] <= from { n += 1 }
             if n == ends.len() { return }
             // its longest way in before the word is 50 and the longest word 10
-            if ends[n] > from + 61 { from = ends[n] - 61 }
+            from = name_start(cur, from, ends[n], 61)
             if m.find_bytes_at(cur[0..may(cur, ends[n])], from) is .Some(s) {
                 one_match(k, i, path, m, src, cur, levels, s.lo, s.hi, mut hits)
                 from = if s.hi > s.lo { s.hi } else { s.hi + 1 }
@@ -218,7 +226,8 @@ fn rule_in(k: RuleSet, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<
     while true {
         while n < ends.len() && ends[n] <= from { n += 1 }
         if n == ends.len() { return }
-        if ends[n] > from + near.back { from = ends[n] - near.back }
+        if r.signs > 0 { from = name_start(cur, from, ends[n], near.back) }
+        else if ends[n] > from + near.back { from = ends[n] - near.back }
         let last = ends[n]
         let far = n + 1
         while far < ends.len() && ends[far] <= last + near.back + near.wide { last = ends[far]; far += 1 }

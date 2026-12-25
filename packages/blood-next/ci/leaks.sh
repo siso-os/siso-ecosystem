@@ -23,17 +23,6 @@ awk '/^\[/ { quiet = ($0 ~ /allowlist/) } !quiet && !/^[ \t]*entropy *=/' "$RULE
 # shellcheck disable=SC2016
 echo '{{range .}}{{.RuleID}} {{.File}} {{.StartLine}}{{"\n"}}{{end}}' > "$WORK/lines.tmpl"
 
-# PROFILE (temporary)
-sudo apt-get install -y -q "linux-tools-$(uname -r)" linux-tools-azure > /dev/null 2>&1 || true
-sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-built . leaks.main leaks-symbols --symbols
-cd "$REPO"
-for t in "$CONFIG ." "- $WORK/src"; do
-  # shellcheck disable=SC2086
-  perf record -q -e cpu-clock -F 1999 -o "$WORK/perf.data" leaks-symbols scan "$RULES" $t --time > /dev/null || true
-  perf report -i "$WORK/perf.data" --stdio --no-children -s symbol 2>/dev/null | grep -v '^#' | sed '/^$/d' > "$WORK/perf.txt" || true
-  sed -n 1,45p "$WORK/perf.txt"
-done
 # theirs <config> <tree> <out>; ours <binary> <rules> <config or -> <tree> <out>
 theirs() {
   gitleaks dir "$2" --config "$1" --no-banner --log-level error --exit-code 0 --report-format template --report-template "$WORK/lines.tmpl" --report-path "$3.raw"
@@ -97,9 +86,9 @@ for bug in short-tail half-the-groups no-base64 narrow-window; do
   red "$bug" same_as_gitleaks "leaks-$bug"
 done
 
-bbench -w 1 -r 5 --json "$OUT/leaks-repo.json" --markdown "$OUT/leaks-repo.md" \
+bbench -w 1 -r 12 --json "$OUT/leaks-repo.json" --markdown "$OUT/leaks-repo.md" \
   -n gitleaks "gitleaks dir . --config $CONFIG --no-banner --log-level error" -n leaks-simd "leaks scan $RULES $CONFIG ."
-bbench -w 1 -r 5 --ignore-failure --no-verify --json "$OUT/leaks-source.json" --markdown "$OUT/leaks-source.md" \
+bbench -w 1 -r 12 --ignore-failure --no-verify --json "$OUT/leaks-source.json" --markdown "$OUT/leaks-source.md" \
   -n gitleaks "gitleaks dir $WORK/src --config $RULES --no-banner --log-level error" -n leaks-simd "leaks scan $RULES - $WORK/src"
 measured 'this repo' "$OUT/leaks-repo.json" "0 missed, 0 extra"
 measured "Blood's own source" "$OUT/leaks-source.json" "0 missed, 0 extra"
