@@ -1,0 +1,42 @@
+name: node22-trial
+on:
+  push:
+    branches: [scratch/le3-node22]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        ref: [eb0b86e6, 8669fe5e]
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_TIME_SCALE: '4'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git checkout -q ${{ matrix.ref }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.5
+      - id: k
+        run: echo "key=$(jq -cS 'del(.version, .packages[""].version)' package-lock.json | tr -d '\n' | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - id: nm
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ steps.k.outputs.key }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - name: plain, no tools
+        run: |
+          s=$(date +%s); node bin/siso-test.ts --mode=cold --trace=off $(git ls-files 'packages/testloop/*.test.ts' 'packages/truth/*.test.ts' 'packages/teeth/*.test.ts') > plain.txt 2>&1; echo "SAY exit $? in $(( $(date +%s) - s )) s"
+          grep -aE '^(FAIL|  x |NOT)' plain.txt | cut -c1-300 | sed 's/^/SAY /'; tail -5 plain.txt | cut -c1-300 | sed 's/^/SAY end /'
+          grep -aE '^(PASS|FAIL) ' plain.txt | grep -oE '(packages\S+) +[0-9]+ ms' | sort -k2 -rn | head -12 | sed 's/^/SAY slow /'
