@@ -71,6 +71,25 @@ test('no list and an empty list say nothing; a list that cannot be read is not a
   withRepo('{"scars":', (dir) => assert.deepEqual(said(dir, IN_CI), ['scars/unreadable SCARS.json']));
 });
 
+test('in CI a row counts as gone when any change that lands with this run dropped it, not the last one alone', () => {
+  withRepo([row('GOOD', 'src/good.test.ts')], (dir) => {
+    asTrunk(dir, 'origin/main');
+    save(dir, { scars: [] });
+    git(dir, 'commit', '-qam', 'the first change drops the row');
+    writeFileSync(join(dir, 'note'), 'x');
+    for (const args of [['add', '.'], ['commit', '-qm', 'the second is about something else']]) git(dir, ...args);
+    assert.deepEqual(said(dir, IN_CI), ['scars/gone GOOD']);
+    git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    assert.deepEqual(said(dir, IN_CI), [], 'on the trunk itself it is the commit before');
+    git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD~2');
+    git(dir, 'checkout', '-q', 'refs/remotes/origin/main');
+    writeFileSync(join(dir, 'note'), 'y');
+    for (const args of [['add', '.'], ['commit', '-qm', 'the trunk went on'], ['update-ref', 'refs/remotes/origin/main', 'HEAD'],
+      ['checkout', '-q', 'HEAD@{2}']]) git(dir, ...args);
+    assert.deepEqual(said(dir, IN_CI), [], 'a trunk that went elsewhere says nothing of this commit: the commit before');
+  });
+});
+
 test('at a desk only the bugs a change can reach are put back, and a repo with no trunk to compare with runs them all', () => {
   withRepo([row('HOLLOW', 'src/hollow.test.ts')], (dir) => {
     assert.deepEqual(said(dir, AT_A_DESK), ['scars/missed HOLLOW'], 'no git history');

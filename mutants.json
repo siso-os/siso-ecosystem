@@ -1061,6 +1061,56 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
+      "id": "M-BLIND-STRUCTURE",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-lines.ts",
+      "search": "STRUCTURE.some((re) => re.test(runtime.trim()))",
+      "replace": "/[{[]$/.test(runtime.trim())",
+      "test": "node --test packages/teeth/mutant-lines.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-BLIND-COUNT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "if (hit === null && judged) hit = furtherChange(",
+      "replace": "if (hit === null && !judged) hit = furtherChange(",
+      "test": "node --test packages/teeth/mutant-lines.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-HANG-ALONE",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "beside.code === 0 && !beside.timedOut ? 'hung'",
+      "replace": "true ? 'hung'",
+      "test": "node --test packages/teeth/mutant-lines.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-HANG-SHORT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "first * 4 + 20_000",
+      "replace": "first",
+      "test": "node --test packages/teeth/mutant-lines.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-REACH-NEAREST",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-reach.ts",
+      "search": "if (tests.length > 0) return tests",
+      "replace": "return tests",
+      "test": "node --test packages/teeth/mutant-reach.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-ENDED-EARLY-STRICT",
       "invariant": "teeth.locks",
       "file": "packages/teeth/strict-test-assert.ts",
@@ -1081,15 +1131,15 @@
       "author": "live-engine-3"
     },
     {
-      "id": "M-V113-N03",
-      "invariant": "teeth.locks",
-      "file": "packages/teeth/prove-anti-forge.ts",
-      "search": "if (s?.tests !== recorded?.summary?.tests || testsWitness(live.out) !== recorded?.testsSha256) {",
-      "replace": "if (s?.tests !== recorded?.summary?.tests) {",
-      "test": "node --test --test-name-pattern=N03 test/survivors-and-locks.test.ts",
-      "tier": "unit",
-      "author": "re-audit #3 planter (V02; the killing test is a separate family)"
-    },
+    "id": "M-V113-N03",
+    "invariant": "teeth.locks",
+    "file": "packages/teeth/prove-anti-forge.ts",
+    "search": "if (s?.tests !== recorded?.summary?.tests || testsWitness(live.out) !== recorded?.testsSha256) {",
+    "replace": "if (s?.tests !== recorded?.summary?.tests) {",
+    "test": "node --test --test-name-pattern=N03 test/survivors-and-locks.test.ts",
+    "tier": "unit",
+    "author": "re-audit #3 planter (V02; the killing test is a separate family)"
+  },
     {
       "id": "M-V113-N19",
       "invariant": "hooks.guards",

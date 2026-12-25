@@ -11,3 +11,4 @@ path = "src/main.rs"
 [dependencies]
 ts_goport = { path = "../ts_goport" }
 rustc-hash = "=2.1.2"
+xxhash-rust = { version = "=0.8.15", features = ["xxh3"] }

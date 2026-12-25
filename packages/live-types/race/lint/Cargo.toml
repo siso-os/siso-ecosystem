@@ -1,0 +1,16 @@
+# lint.rs alone, without the compiler around it: it builds in seconds, so each planted mistake can have a build of its own.
+[package]
+name = "lint-race"
+version = "0.1.0"
+edition = "2024"
+license = "MIT AND Apache-2.0"
+
+[dependencies]
+rustc-hash = "=2.1.2"
+xxhash-rust = { version = "=0.8.15", features = ["xxh3"] }
+
+[workspace]
+
+[[bin]]
+name = "lint-race"
+path = "main.rs"

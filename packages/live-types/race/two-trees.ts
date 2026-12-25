@@ -7,7 +7,7 @@ export interface Door {
   readonly ask: (tree: string) => Promise<Run>; readonly same: (name: string, tree: string) => Promise<void>;
   readonly check: (ok: boolean, line: string) => void; readonly told: (name: string, r: Run) => string;
   readonly put: (f: string, text: string, tree: string) => void; readonly gone: (f: string, tree: string) => void;
-  readonly rename: (from: string, to: string) => void; readonly residents: () => Promise<string[]>;
+  readonly rename: (from: string, to: string) => void; readonly residents: () => Promise<number[]>;
 }
 /** The program cannot tell: the caller asks Microsoft's compiler. */
 export const CANNOT = 75;
@@ -16,7 +16,7 @@ export const CANNOT = 75;
 export async function twoTrees(d: Door, tree: string, second: string): Promise<void> {
   const both = async (name: string): Promise<void> => { await d.same(`${name}: tree 1`, tree); await d.same(`${name}: tree 2`, second); };
   await both('two trees');
-  const [pid = ''] = await d.residents();
+  const [pid] = await d.residents();
   d.put('live-e/x.ts', "export const x = 'text';\n", tree);
   d.put('live-e/y.ts', "import { x } from './x.ts';\nexport const y: number = x;\n", tree);
   d.put('live-e/x.ts', 'export const x = 1;\n', second);
@@ -43,5 +43,5 @@ export async function twoTrees(d: Door, tree: string, second: string): Promise<v
   await both('it comes back');
   for (const it of [tree, second]) for (const f of ['live-e', 'live-f']) d.gone(f, it);
   await both('and all of it goes');
-  d.check((await d.residents())[0] === pid, 'all in one program');
+  d.check(pid !== undefined && (await d.residents())[0] === pid, 'all in one program');
 }

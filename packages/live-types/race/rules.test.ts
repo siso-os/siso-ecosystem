@@ -252,7 +252,7 @@ describe('the kinds of edit', () => {
 });
 
 /** The door of a program that is right about each tree, on a disk that is a map; `other` says which tree is asked instead, `pids` who answers. */
-async function door(other = (tree: string): string => tree, pids = ['7', '7'], cannot = false): Promise<{ said: string[]; left: string[] }> {
+async function door(other = (tree: string): string => tree, pids = [7, 7], cannot = false): Promise<{ said: string[]; left: string[] }> {
   const disk: Files = new Map([['b/rest.ts', "export const r: number = 'x';\n"]]), said: string[] = [];
   const now = (tree: string): Files => new Map([...disk].filter(([p]) => p.startsWith(`${tree}/`)).map(([p, text]) => [p.slice(2), text]));
   const answer = (tree: string): Run => {
@@ -266,7 +266,7 @@ async function door(other = (tree: string): string => tree, pids = ['7', '7'], c
     put: (f, text, tree) => { disk.set(`${tree}/${f}`, text); },
     gone: (f, tree) => { for (const p of disk.keys()) if (p.startsWith(`${tree}/${f}/`)) disk.delete(p); },
     rename: (from, to) => { for (const [p, text] of disk) if (p.startsWith(`${from}/`)) { disk.delete(p); disk.set(to + p.slice(from.length), text); } },
-    residents: () => Promise.resolve([pids.shift() ?? '']),
+    residents: () => Promise.resolve([pids.shift() ?? 0]),
   }, 'a', 'b');
   return { said, left: [...disk.keys()] };
 }
@@ -305,7 +305,7 @@ describe('the door with two trees', () => {
   });
   test('one that cannot tell is not right, and a second program is noticed', async () => {
     assert.deepEqual(await bad(undefined, undefined, true), [TWELVE]);
-    assert.deepEqual(await bad(undefined, ['7', '8']), [SAME]);
+    assert.deepEqual(await bad(undefined, [7, 8]), [SAME]);
   });
 });
 

@@ -436,7 +436,7 @@ const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
 const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-core\.sh\b|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-core\.sh\b|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|\bnpm\s+run\s+greens\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
 /** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
 const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
 /** A draft is not on its way to main: its mutants wait until it is ready, and ready_for_review must then start a run. */
@@ -541,7 +541,7 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
-const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal', 'queue-mutants'] as const;
+const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'queue-mutants'] as const;
 /** What `certified` reads besides the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants'] as const;
 const CERTIFY_JOBS = [
@@ -555,7 +555,11 @@ const QUEUE_BASE = /^ +DIFF_BASE: \$\{\{ needs\.plan\.outputs\.base \}\}$/m, QUE
 /** A green run lands what stands before it, so it asks for the answer of each release among that, and whether the rule still stands. */
 const ASKS_RELEASES = /^node bin\/siso-flywheel-fresh\.ts releases-ahead --shas "\$RELEASES_AHEAD" --rule "\$PLANNED_RULE" --group-ref "\$GROUP_REF"$/m;
 const RELEASES_READ = /^ +RELEASES_AHEAD: \$\{\{ needs\.plan\.outputs\.releases_ahead \}\}\n +PLANNED_RULE: \$\{\{ needs\.plan\.outputs\.rule \}\}$/m;
-const PROVES_ALL = /\bprove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\}$/m;
+const PROVES_SHARE = /^npm run prove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\} --greens (.*)$/m;
+const PROVES_ALL = (run: string): boolean => PROVES_SHARE.exec(run)?.[1] === '".siso/greens/proofs-${{ strategy.job-index }}.json" "${opts[@]}"';
+const TESTS_ALL = /^npm run test:cold -- --shard \$\{\{ matrix\.shard \}\} --greens \.siso\/greens\/tests-\$\{\{ strategy\.job-index \}\}\.json$/m;
+/** `proofs` leaves a verifier's first green to `tests`, so somebody must count the two: `certified`, for every change in the queue. */
+const JOINS_GREENS = /^npm run greens -- \.siso\/greens$/m, IN_QUEUE = "github.event_name == 'merge_group'";
 const PROVE_CHECK = /^node packages\/truth\/bin\/siso-prove\.ts --repo \. --check$/m;
 /** A tag comes only after the certify artifact, then every feature receipt in it, was checked against this tree. */
 const CHECKED_TAG = /siso-flywheel-fresh\.ts\s+verify-artifact\b[\s\S]*\nnode packages\/truth\/bin\/siso-prove\.ts --repo \. --check\n[\s\S]*\/git\/refs"/;
@@ -569,7 +573,7 @@ function unreadVerdicts(body: string, verdict: string): string[] {
     return name === undefined || !(verdict.includes(`"$${name}" != success`) || verdict.includes(`"${job}:$${name}"`));
   });
   const decisions = [['plan.outputs.blocked', '"$PLAN_BLOCKED:$'], ['plan.outputs.certify', ':$PLAN_CERTIFY" in'],
-    ['certify-assemble.outputs.state', 'case "$ROUTER_STATE" in']] as const;
+    ['certify-assemble.outputs.state', 'case "$ROUTER_STATE" in'], ['plan.outputs.cores', 'case "$CORES_TOUCHED" in']] as const;
   return [...jobs, ...decisions.filter(([ref, use]) => variable(ref) === undefined || !verdict.includes(use)).map(([ref]) => ref)];
 }
 
@@ -594,7 +598,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (cond === null) continue;
     if (j.name !== 'queue-mutants' && QUEUE_JOBS.some((n) => n === j.name)) {
       // The merge queue checks the commit that main then gets; without a queue the push is the only check of it.
-      const allowed = "github.event_name != 'push' && github.event_name != 'pull_request'";
+      const allowed = `${j.name === 'cores' ? "needs.plan.outputs.cores != '[]' && " : ''}github.event_name != 'push' && github.event_name != 'pull_request'`;
       if (queued && cond === allowed) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
         `job ${j.name} runs only \`if: ${cond}\`: some change reaches main without it.`,
@@ -624,7 +628,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
     const last = (run: string): boolean => SCORES_ALL.test(run) || ASKS_RELEASES.test(run);
     const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => last(uncommented(r.text)));
-    if (cond !== null && cond !== '${{ !cancelled() }}' && !planning && !scoring) {
+    const joining = queued && cond === IN_QUEUE && step.runs.some((r) => JOINS_GREENS.test(uncommented(r.text)));
+    if (cond !== null && cond !== '${{ !cancelled() }}' && !planning && !scoring && !joining) {
       off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
     }
     if (coe !== null && coe !== 'false') {
@@ -698,13 +703,13 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       add('workflow/certify-gate', plan?.line ?? 1, 'merge_group has no plan job running siso-flywheel-fresh.ts plan.',
         'add a `plan` job running `node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE"`.');
     }
-    if (!jobs.some((j) => j.name === 'proofs' && j.runs.some((r) => PROVES_ALL.test(uncommented(r.text))))) {
+    if (!jobs.some((j) => j.name === 'proofs' && j.runs.some((r) => PROVES_ALL(uncommented(r.text))))) {
       add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with a feature unproven.',
-        'add a `proofs` job that runs `npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}`, nothing narrower.');
+        'add a `proofs` job that runs `npm run prove:verify-live -- --jobs 4 --shard ${{ matrix.shard }} --greens <its file>`, nothing narrower.');
     }
-    if (!/^npm run test:cold -- --shard \$\{\{ matrix\.shard \}\}$/m.test(ran('tests'))) {
+    if (!TESTS_ALL.test(ran('tests'))) {
       add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with a test nobody ran.',
-        'add a `tests` job whose matrix runs `npm run test:cold -- --shard ${{ matrix.shard }}`, nothing narrower.');
+        'add a `tests` job whose matrix runs `npm run test:cold -- --shard ${{ matrix.shard }} --greens <its file>`, nothing narrower.');
     }
     const assemble = jobs.find((j) => j.name === 'certify-assemble');
     if (!assemble || !assemble.runs.some((r) => /siso-flywheel-fresh\.ts\s+record\b/.test(uncommented(r.text)))) {
@@ -722,6 +727,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     const verdict = certified ? certified.runs.map((r) => uncommented(r.text)).join('\n') : '';
     const unread = certified ? unreadVerdicts(certified.body, verdict) : [];
     if (!ASKS_RELEASES.test(verdict) || !RELEASES_READ.test(certified?.body ?? '')) unread.push('plan.outputs.releases_ahead');
+      if (!JOINS_GREENS.test(verdict)) unread.push('a feature that was green only once');
     if (!certified || missNeeds.length > 0 || unread.length > 0) {
       const why = !certified ? 'no `certified` job reports on pull_request and merge_group.'
         : missNeeds.length > 0 ? `job certified is missing needs: ${missNeeds.join(', ')}.`

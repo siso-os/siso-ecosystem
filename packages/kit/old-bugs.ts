@@ -17,16 +17,20 @@ const told = (rule: string, key: string, guard: string, why: string): V2Finding 
   rule === 'missed' ? 'make that test fail while the bug is in, then take the bug out again' : HOW);
 
 const inCi = (env: NodeJS.ProcessEnv): boolean => !/^(?:0|false|no)?$/i.test(env['CI'] ?? '');
-/** What this change is compared with: at a desk where the branch left the trunk, in CI the commit before the one it checked out,
- *  which for a pull request is the trunk. null with no history to ask. */
+/** What this change is compared with: the trunk where the branch left it. In CI that is the trunk's tip when it stands before the commit that is
+ *  checked, for a merge queue may land several changes with one run and each may drop a row; else the commit before. null with no history to ask. */
 function before(dir: string, env: NodeJS.ProcessEnv): string | null {
-  const asks = inCi(env) ? [['rev-parse', '--verify', '--quiet', 'HEAD^1^{commit}']]
-    : ['origin/HEAD', 'origin/main', 'origin/master'].map((trunk) => ['merge-base', 'HEAD', trunk]);
-  for (const ask of asks) {
-    const r = spawnSync('git', ['-C', dir, ...ask], { encoding: 'utf8' });
-    if (r.status === 0) return r.stdout.trim();
+  const ask = (...args: readonly string[]): string | null => {
+    const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  const commit = (ref: string): string | null => ask('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  const ci = inCi(env), head = commit('HEAD');
+  for (const trunk of ['origin/HEAD', 'origin/main', 'origin/master']) {
+    const base = ask('merge-base', 'HEAD', trunk);
+    if (base !== null && (!ci || (base !== head && base === commit(trunk)))) return base;
   }
-  return null;
+  return ci ? commit('HEAD^1') : null;
 }
 
 interface OldBugs { readonly ran: number; readonly findings: readonly V2Finding[] }
