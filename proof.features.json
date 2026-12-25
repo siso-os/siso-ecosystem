@@ -3022,6 +3022,77 @@
      "to": ""
     }
    ]
+  },
+  {
+   "id": "llm-fence.strangers",
+   "paths": [
+    "packages/llm-fence/words.core.ts",
+    "packages/llm-fence/fence.core.ts",
+    "packages/llm-fence/gate.core.ts",
+    "packages/llm-fence/index.ts",
+    "packages/llm-fence/hostile.fixture.ts",
+    "packages/llm-fence/fence.test.ts",
+    "packages/llm-fence/gate.test.ts",
+    "packages/llm-fence/bin/siso-fence.ts",
+    "packages/llm-fence/bin/siso-fence.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/llm-fence/fence.test.ts",
+    "packages/llm-fence/gate.test.ts",
+    "packages/llm-fence/bin/siso-fence.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-FENCE-FORGE",
+     "file": "packages/llm-fence/fence.core.ts",
+     "from": ".replace(/[⟦[]/g, '(')",
+     "to": ""
+    },
+    {
+     "id": "M-FENCE-SYSTEM",
+     "file": "packages/llm-fence/fence.core.ts",
+     "from": "fenceRules(input.nonce)}`",
+     "to": "fenceRules(input.nonce)}${input.untrusted.length}`"
+    },
+    {
+     "id": "M-FENCE-DISGUISE",
+     "file": "packages/llm-fence/words.core.ts",
+     "from": "(c === '1' ? one : DIGIT[c] ?? c)",
+     "to": "c"
+    },
+    {
+     "id": "M-GATE-REVERSED",
+     "file": "packages/llm-fence/gate.core.ts",
+     "from": "[Array.from(text).toReversed().join('')]",
+     "to": "['']"
+    },
+    {
+     "id": "M-GATE-PART",
+     "file": "packages/llm-fence/gate.core.ts",
+     "from": "key.length <= STRETCH",
+     "to": "key.length <= 999"
+    },
+    {
+     "id": "M-GATE-USERINFO",
+     "file": "packages/llm-fence/gate.core.ts",
+     "from": "!all.has((host ?? bare ?? '')",
+     "to": "![...all].some((h) => (host ?? '').includes(h)) && !all.has((host ?? bare ?? '')"
+    },
+    {
+     "id": "M-GATE-CLAIMS",
+     "file": "packages/llm-fence/gate.core.ts",
+     "from": "if (key !== TYPED) visit(item)",
+     "to": "visit(item)"
+    },
+    {
+     "id": "M-GATE-SHOWN",
+     "file": "packages/llm-fence/gate.core.ts",
+     "from": "verdict.ok ? answer : instead",
+     "to": "answer.length > 0 ? answer : instead"
+    }
+   ]
   }
  ]
 }

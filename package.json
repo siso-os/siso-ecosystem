@@ -35,6 +35,7 @@
     "./kernel": "./packages/contract/kernel.api.ts",
     "./kit": "./packages/kit/index.ts",
     "./knowledge": "./packages/knowledge/index.ts",
+    "./llm-fence": "./packages/llm-fence/index.ts",
     "./proved-skip": "./packages/proved-skip/index.ts",
     "./packs": "./packs/business-starter/packs/index.ts",
     "./resilience": "./packages/contract/resilience/index.ts",

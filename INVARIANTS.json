@@ -1104,6 +1104,18 @@
       },
       "owner": "bedrock",
       "reviewBy": "2027-03-24"
+    },
+    {
+      "id": "llm-fence.strangers",
+      "module": "llm-fence",
+      "statement": "A stranger's words cannot leave their fence or reach the system message, and an answer that tells a secret, obeys them or links elsewhere is never shown",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: llm-fence.strangers"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-24"
     }
   ]
 }
