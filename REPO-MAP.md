@@ -74,7 +74,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 50)
+## CLIs (`bin/`, 49)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
@@ -95,7 +95,6 @@
 - `bin/siso-disk.ts` — siso-bedrock-disk: root shim; the CLI lives in packages/host/bin/siso-disk.ts.
 - `bin/siso-doc-gc.ts` — siso-doc-gc: DOC-GC-POLICY.json as a gate. Every check the policy names runs here:
 - `bin/siso-evolve.ts` — siso-evolve: Impossible-Goal ratchet CLI shim. Lives at bin/siso-evolve.ts; the logic is package
-- `bin/siso-fast-land.ts` — siso-fast-land: fail-closed siso.ci-proof/2 CI fast-path gate verifying Ed25519 receipts against
 - `bin/siso-flywheel-fresh.ts` — siso-flywheel-fresh: release certification planner, RUN record writer and artifact verifier.
 - `bin/siso-format-check.ts` — siso-format-check: two shape rules with a shrink-only baseline (shape-budget.json), the size gua
 - `bin/siso-grade.ts` — siso-grade: the one canonical 100-signal, 7-layer zero-AI grader lives in packages/code-grader; 
