@@ -1,0 +1,66 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "staff-sso",
+  "syntheticOnly": true,
+  "upstreamOss": "goauthentik/authentik",
+  "generatedAt": "2026-12-25T00:00:00Z",
+  "seats": [
+    {
+      "seatId": "seat-sso-01",
+      "email": "ops-lead@example.com",
+      "displayName": "Alex Example",
+      "role": "ops-lead",
+      "groups": ["ops-lead", "siso-staff"],
+      "status": "active",
+      "upstreamUserId": "101",
+      "createdAt": "2026-12-01T09:00:00Z",
+      "updatedAt": "2026-12-01T09:00:00Z",
+      "revokedAt": null,
+      "revokedReason": null
+    },
+    {
+      "seatId": "seat-sso-02",
+      "email": "desk-agent@example.com",
+      "displayName": "Blair Example",
+      "role": "support-agent",
+      "groups": ["siso-staff", "support-agent"],
+      "status": "active",
+      "upstreamUserId": "102",
+      "createdAt": "2026-12-02T09:00:00Z",
+      "updatedAt": "2026-12-02T09:00:00Z",
+      "revokedAt": null,
+      "revokedReason": null
+    },
+    {
+      "seatId": "seat-sso-03",
+      "email": "former-clerk@example.com",
+      "displayName": "Casey Example",
+      "role": "clerk",
+      "groups": [],
+      "status": "revoked",
+      "upstreamUserId": "103",
+      "createdAt": "2026-11-15T09:00:00Z",
+      "updatedAt": "2026-12-10T17:30:00Z",
+      "revokedAt": "2026-12-10T17:30:00Z",
+      "revokedReason": "offboarded"
+    }
+  ],
+  "sessions": [
+    {
+      "sessionId": "sess-sso-01",
+      "seatId": "seat-sso-01",
+      "status": "active",
+      "issuedAt": "2026-12-24T08:00:00Z",
+      "expiresAt": "2026-12-26T08:00:00Z",
+      "revokedAt": null
+    },
+    {
+      "sessionId": "sess-sso-02",
+      "seatId": "seat-sso-02",
+      "status": "active",
+      "issuedAt": "2026-12-24T09:00:00Z",
+      "expiresAt": "2026-12-26T09:00:00Z",
+      "revokedAt": null
+    }
+  ]
+}
