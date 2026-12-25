@@ -424,6 +424,34 @@ jobs:
       - *tools-save
       - *install-nm
       - run: node packages/testloop/bin/siso-tree-tests.ts --base HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
+  # Every other job runs on Node 24, while repos that install Bedrock and our own Google box run on 22, where Node loads TypeScript
+  # another way. There a mistake planted as TypeScript was a syntax error, and that counted as caught (#382). So the tests of the
+  # tools that read or plant code run on 22 too: 84 s for 72 files, beside `tree-tests`, which takes as long.
+  node22:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      SISO_TIME_SCALE: '4'
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.5
+      - *nm-key
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *install-nm
+      - run: git ls-files 'packages/testloop/*.test.ts' 'packages/truth/*.test.ts' 'packages/teeth/*.test.ts' | xargs npm run -s test:cold --
   # The same in the merge queue, on every line that main does not have yet, for all of it lands when this run is green: `plan` names
   # the commit to measure from, once for all the shares, because main can move while they wait for a machine. Not when `plan` found the
   # pull request's own green run on exactly this content, for each change of the run: landed-mutants.yml then measures it on main.

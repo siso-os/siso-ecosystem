@@ -549,6 +549,8 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'cores', 'queue-mutants'] as const;
 /** What `certified` reads besides the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants', 'tree-tests'] as const;
+/** Jobs a draft may leave out: setting it ready starts them. */
+const REVIEW_JOBS = new Set(['mutants', 'tree-tests', 'node22']);
 const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
@@ -623,7 +625,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
       }
       continue;
     }
-    const forReview = j.name === 'mutants' || j.name === 'tree-tests', gating = j.name === fastName || forReview;
+    const forReview = REVIEW_JOBS.has(j.name), gating = j.name === fastName || forReview;
     const pr = gating ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
     const queue = gating ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
     const want = queued ? pr + queue : pr;
