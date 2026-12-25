@@ -50,6 +50,7 @@ test('the weekly seeds run by the clock and by nothing narrower, and no other jo
   const weekly = "github.event_name == 'schedule'";
   assert.deepEqual(job('judge-seeds', weekly), []);
   assert.deepEqual(job('judge-seeds', 'false'), [`use \`if: ${weekly}\`.`]);
+  assert.deepEqual(job('tree-list', 'false'), [`use \`if: ${weekly}\`.`]);
   assert.equal(job('another', weekly).length, 1);
   assert.deepEqual(job('weekly-red', `always() && ${weekly}`), []);
   assert.deepEqual(job('weekly-red', weekly), [`use \`if: always() && ${weekly}\`.`], 'it would be skipped on just the red run');
