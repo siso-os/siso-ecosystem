@@ -8,14 +8,17 @@ checked
 blood --db "$WORK/db-test" test hotswap
 built . hotswap.main hotswap --export-rt
 
-image() { (cd "$1" && blood --db "$WORK/db-image" build hotswap.rule_image --emit dylib --state-type hotswap.Slab -o "$2"); }
-image . "$WORK/v1.so"
-planted . v2
+image() { (cd "$WORK/$1" && blood --db "$WORK/db-$1" build hotswap.rule_image --emit dylib --state-type hotswap.Slab -o "$2"); }
+mkdir "$WORK/live"
+cp -R . "$WORK/live/"
+image live "$WORK/v1.so"
+# the live edit: the rule changes where it lies, and only it is built again
+patch -s -d "$WORK/live" -p1 < edits/v2.patch
 start=$(date +%s%N)
-image "$WORK/v2" "$WORK/v2.so"
+image live "$WORK/v2.so"
 built_ms=$((($(date +%s%N) - start) / 1000000))
 planted . drift
-image "$WORK/drift" "$WORK/drift.so"
+image drift "$WORK/drift.so"
 cat "$WORK"/v1.so.state-abi.json "$WORK"/v2.so.state-abi.json "$WORK"/drift.so.state-abi.json
 copies=()
 for n in $(seq 20); do

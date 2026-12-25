@@ -192,7 +192,7 @@ pub fn new_rules(rules: [u8], config: Option<Vec<u8>>) -> RuleSet needs { std.ta
         if !known { fail Bad { why: "targetRules names $id, which is no rule" } }
     } }
     let rx: Vec<regex.Matcher> = []
-    let made = par_map_dynamic(r.patterns, 4) { p => compile_one(p) }
+    let made = std.tasks.par_map_dynamic(r.patterns, 4) { p => compile_one(p) }
     for m in move made {
         match move m {
             .Ok(x) => { rx.push(move x) }

@@ -49,7 +49,7 @@ fn scan(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.s
     let t1 = std.perf.now_ns()
     let jobs = jobs_in(k, a[3])?
     let t2 = std.perf.now_ns()
-    let done = par_map_dynamic(jobs, 4) { j => one(j, k) }
+    let done = std.tasks.par_map_dynamic(jobs, 4) { j => one(j, k) }
     let t3 = std.perf.now_ns()
     let lines: Vec<str> = []
     let bytes: u64 = 0

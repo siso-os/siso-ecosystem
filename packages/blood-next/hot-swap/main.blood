@@ -123,7 +123,7 @@ fn swap_word(a: Vec<str>) -> u8 needs { std.sys.Host, Loader } fails { std.sys.I
     must(mut l, v2.says[SAYS_NONCE] == nonce && v2.says[SAYS_NODES] == v1.says[SAYS_NODES], "v2 judged the same slab")?
     must(mut l, print_of(raw) == before, "slab bytes, nodes and address did not change, at ${std.text.fmt_hex_u64(before.0, 12)}")?
     must(mut l, t3 - t2 < 50_000_000, "swap to first verdict under 50 ms")?
-    std.sys.Stdio.write_out("swap first_us ${(t3 - t2) / 1000} rss_before ${r0} rss_after ${r1}\n")?
+    std.sys.Stdio.write_out("swap first_us ${(t3 - t2) / 1000} rss_before ${r0 ?? 0} rss_after ${r1 ?? 0}\n")?
 
     // An image built for another state layout: stopped by its sidecar, and by the tag on the box if the sidecar lies.
     let refused = try { swap_in(mut now, a[4], raw)?; "" } catch { Bad { why } => why, std.sys.IoError { path, .. } => "no $path" }
