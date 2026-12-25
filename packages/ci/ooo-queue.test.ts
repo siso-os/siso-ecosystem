@@ -128,7 +128,7 @@ test('two changes in different packages, each green, red together: caught by the
     assert.equal(said.falseGreens, 0);
     assert.equal(said.landed.size, 2);
     assert.ok(said.landed.has('C'));
-    const [out] = said.settled.filter((s) => s.fate !== 'landed');
+    const out = said.settled.find((s) => s.fate !== 'landed');
     assert.ok(out?.beside.includes(out.id === 'A' ? 'B' : 'A'), 'it names who it broke on');
   }
 });

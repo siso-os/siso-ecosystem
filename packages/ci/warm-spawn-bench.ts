@@ -17,11 +17,9 @@ import { WarmPool } from './warm-spawn.ts';
 /** Programs that read this repo and answer; six of them refuse their arguments, as the suites often ask for. What needs a npm package (siso-ctx,
  *  siso-connected) would get a real process from the pool and is not here. */
 const COMMANDS = `
-bin/siso-agents-md-congruence-lint.ts
 bin/siso-bugs.ts --check
 bin/siso-bugs.ts --list
 bin/siso-cache-lint.ts
-bin/siso-ci-preflight.ts
 bin/siso-ci.ts migrations --base HEAD
 bin/siso-ci.ts physics
 bin/siso-ci.ts status
@@ -30,13 +28,13 @@ bin/siso-evolve.ts next
 bin/siso-evolve.ts status
 bin/siso-evolve.ts tombstones
 bin/siso-format-check.ts
-bin/siso-kb.ts query cache
-bin/siso-kb.ts query merge queue
 bin/siso-kb.ts status
 bin/siso-kit.ts
 bin/siso-kit.ts laws .
 bin/siso-promote-gate.ts packages/ci
+bin/siso-promote-gate.ts packages/contract
 bin/siso-scaffold-slice.ts
+bin/siso-spell.ts cast god-questions
 bin/siso-spell.ts cast superintelligence general
 bin/siso-spell.ts steward-check god-questions
 bin/siso-spell.ts validate
@@ -44,10 +42,12 @@ bin/siso-stack.ts check
 bin/siso-stack.ts list
 bin/siso-stack.ts show D01
 bin/siso-stack.ts show D02
+bin/siso-stack.ts show D03
 bin/siso-trace-compile.ts
 bin/siso-unsourced-numbers.ts --check --retired corpus/RETIRED-CLAIMS.json AGENTS.md GOALS GOD-QUESTIONS FIRST-PRINCIPLES-OS.md
 bin/siso-vault.ts check
 bin/siso.ts
+bin/siso.ts map
 bin/siso.ts spell validate
 evals/verify-skills.ts
 packages/code-grader/bin/siso-grade.ts --help
@@ -71,6 +71,7 @@ packages/truth/bin/siso-truth-score.ts
 
 interface Answer { readonly status: number | null; readonly stdout: Buffer; readonly stderr: Buffer }
 const alike = (a: Answer, b: Answer): boolean => a.status === b.status && a.stdout.equals(b.stdout) && a.stderr.equals(b.stderr);
+const print = (line: string): void => { process.stdout.write(`${line}\n`); };
 const TICK = 10; // milliseconds, on every Linux of today
 /** CPU milliseconds of a process (0: only of what it started and has seen end). */
 function used(pid: number | 'self'): number {
@@ -88,120 +89,129 @@ const sum = (all: readonly number[]): number => all.reduce((a, b) => a + b, 0);
 const middle = (all: readonly number[]): number => all.toSorted((a, b) => a - b)[Math.floor(all.length / 2)] ?? 0;
 const round = (x: number, digits = 2): number => Number(x.toFixed(digits));
 
-const { values } = parseArgs({ options: {
-  rounds: { type: 'string', default: '30' }, size: { type: 'string', default: '2' }, floor: { type: 'string', default: '0' }, out: { type: 'string' },
-} });
-const rounds = Number(values.rounds), floor = Number(values.floor), repo = join(import.meta.dirname, '../..');
-const scratch = mkdtempSync(join(tmpdir(), 'siso-warm-bench-'));
-const env = { PATH: process.env['PATH'], HOME: process.env['HOME'], LANG: 'C.UTF-8', TZ: 'UTC', NODE_COMPILE_CACHE: join(scratch, 'compiled') };
-
 interface Side { wall: number; cpu: number }
 interface Row {
   readonly command: string; readonly cold: number[]; readonly warm: number[]; different: number; readonly how: Set<string>; readonly ended: Set<string>;
 }
-const rows: Row[] = COMMANDS.map((command) => ({ command, cold: [], warm: [], different: 0, how: new Set(), ended: new Set() }));
-const each: { readonly cold: Side; readonly warm: Side }[] = [];
-let real = 0;
-
-function runCold(command: string, side: Side): Answer {
-  const before = used('self') + own(), at = performance.now();
-  const answer = spawnSync(process.execPath, command.split(' '), { cwd: repo, env, maxBuffer: Infinity });
-  side.wall += performance.now() - at;
-  const cpu = used('self') + own() - before;
-  side.cpu += cpu;
-  real += cpu;
-  return answer;
+interface Round { readonly cold: Side; readonly warm: Side }
+interface Measured {
+  readonly rows: readonly Row[]; readonly each: readonly Round[]; readonly boot: Side;
+  /** Edits that the next call saw. */
+  readonly fresh: number;
+  /** CPU time of the whole pool, from its first process to the end of its last. */
+  readonly cpu: number; readonly processes: number;
 }
-/** Not the same twice in a real process either (a time in its words): no program to compare with. */
-const none: Side = { wall: 0, cpu: 0 };
-const restless = COMMANDS.filter((command) => !alike(runCold(command, none), runCold(command, none)));
-if (restless.length > 0) throw new Error(`not the same in two real processes: ${restless.join(', ')}`);
 
-const word = join(scratch, 'word.ts'), says = join(scratch, 'says.ts');
-writeFileSync(join(scratch, 'package.json'), '{"type":"module"}');
-writeFileSync(says, `import { word } from './word.ts'; console.log(word);`);
-writeFileSync(word, `export const word: string = 'round 000';`);
-const date = statSync(word);
-let fresh = 0;
+async function measure(rounds: number, size: number, scratch: string): Promise<Measured> {
+  const repo = join(import.meta.dirname, '../..');
+  const env = { PATH: process.env['PATH'], HOME: process.env['HOME'], LANG: 'C.UTF-8', TZ: 'UTC', NODE_COMPILE_CACHE: join(scratch, 'compiled') };
+  let real = 0;
+  const runCold = (command: string, side: Side): Answer => {
+    const before = used('self') + own(), at = performance.now();
+    const answer = spawnSync(process.execPath, command.split(' '), { cwd: repo, env, maxBuffer: Infinity });
+    side.wall += performance.now() - at;
+    const cpu = used('self') + own() - before;
+    side.cpu += cpu;
+    real += cpu;
+    return answer;
+  };
+  // This fills the compile cache. It also finds programs that never say the same twice (a time in their words): nothing to compare with.
+  const none: Side = { wall: 0, cpu: 0 }, restless = COMMANDS.filter((command) => !alike(runCold(command, none), runCold(command, none)));
+  if (restless.length > 0) throw new Error(`not the same in two real processes: ${restless.join(', ')}`);
 
-real = 0;
-const begin = used('self') + own(), clock = performance.now();
-const pool = new WarmPool(Number(values.size), env);
-pool.ready(60_000);
-const boot = { wall: performance.now() - clock, cpu: 0 };
-/** All CPU time since the start that no real process of the other side has used. */
-const pooled = (): number => used('self') + own() + sum(pool.pids.map(used)) - begin - real;
-boot.cpu = pooled();
+  const word = join(scratch, 'word.ts'), says = join(scratch, 'says.ts');
+  const write = (n: number): string => {
+    const now = `round ${String(n).padStart(3, '0')}`;
+    writeFileSync(word, `export const word: string = '${now}';`);
+    return now;
+  };
+  writeFileSync(join(scratch, 'package.json'), '{"type":"module"}');
+  writeFileSync(says, `import { word } from './word.ts'; console.log(word);`);
+  write(0);
+  const date = statSync(word);
 
-function runPooled(row: Row, side: Side): Answer {
-  const [file = '', ...args] = row.command.split(' '), at = performance.now();
-  const { how, ended, ...answer } = pool.run(file, args, { cwd: repo, env }), wall = performance.now() - at;
-  side.wall += wall;
-  row.warm.push(wall);
-  row.how.add(how);
-  if (ended !== null) row.ended.add(ended.why);
-  return answer;
-}
-for (let n = 1; n <= rounds; n++) {
-  const cold: Side = { wall: 0, cpu: 0 }, warm: Side = { wall: 0, cpu: 0 }, before = pooled();
-  for (const [i, row] of rows.entries()) {
-    const once = (): Answer => {
-      const was = cold.wall, answer = runCold(row.command, cold);
-      row.cold.push(cold.wall - was);
-      return answer;
-    };
-    const first = (i + n) % 2 === 0 ? once() : null, answer = runPooled(row, warm);
-    if (!alike(first ?? once(), answer)) row.different++;
-    await turn(); // so that Node sees which processes have ended
+  real = 0;
+  const begin = used('self') + own(), clock = performance.now(), pool = new WarmPool(size, env);
+  /** All CPU time since the start that no real process of the other side has used. */
+  const pooled = (): number => used('self') + own() + sum(pool.pids.map(used)) - begin - real;
+  pool.ready(60_000);
+  const boot = { wall: performance.now() - clock, cpu: pooled() }, each: Round[] = [];
+  const rows: Row[] = COMMANDS.map((command) => ({ command, cold: [], warm: [], different: 0, how: new Set(), ended: new Set() }));
+  const runPooled = (row: Row, side: Side): Answer => {
+    const [file = '', ...args] = row.command.split(' '), at = performance.now();
+    const { how, ended, ...answer } = pool.run(file, args, { cwd: repo, env }), wall = performance.now() - at;
+    side.wall += wall;
+    row.warm.push(wall);
+    row.how.add(how);
+    if (ended !== null) row.ended.add(ended.why);
+    return answer;
+  };
+  let fresh = 0;
+  for (let n = 1; n <= rounds; n++) {
+    const cold: Side = { wall: 0, cpu: 0 }, warm: Side = { wall: 0, cpu: 0 }, before = pooled();
+    for (const [i, row] of rows.entries()) {
+      const once = (): Answer => {
+        const was = cold.wall, answer = runCold(row.command, cold);
+        row.cold.push(cold.wall - was);
+        return answer;
+      };
+      const first = (i + n) % 2 === 0 ? once() : null, answer = runPooled(row, warm);
+      if (!alike(first ?? once(), answer)) row.different++;
+      await turn(); // so that Node sees which processes have ended
+    }
+    warm.cpu = pooled() - before;
+    each.push({ cold, warm });
+    const now = write(n);
+    utimesSync(word, date.atime, date.mtime);
+    const { how, stdout } = pool.run(says, [], { cwd: scratch, env });
+    if (how === 'warm' && String(stdout) === `${now}\n` && statSync(word).size === date.size) fresh++;
   }
-  warm.cpu = pooled() - before;
-  each.push({ cold, warm });
+  const processes = pool.started;
+  await pool.close();
+  return { rows, each, boot, fresh, cpu: pooled(), processes };
+}
 
-  const now = `round ${String(n).padStart(3, '0')}`;
-  writeFileSync(word, `export const word: string = '${now}';`);
-  utimesSync(word, date.atime, date.mtime);
-  const said = pool.run(says, [], { cwd: scratch, env });
-  if (String(said.stdout) === `${now}\n` && said.how === 'warm' && statSync(word).size === date.size) fresh++;
+interface Report {
+  readonly different: number; readonly edits: number; readonly fresh: number; readonly gain: Side; readonly rows: readonly Record<string, unknown>[];
 }
-const beforeClose = pooled(), started = pool.started;
-await pool.close();
-const whole = pooled();
+function report({ rows, each, boot, fresh, cpu, processes }: Measured): Report & Readonly<Record<string, unknown>> {
+  const [first] = each, later = each.slice(1), pairs = rows.length * each.length;
+  if (first === undefined) throw new Error('--rounds: at least 1');
+  const total = (of: readonly Round[], side: keyof Round, what: keyof Side): number => sum(of.map((r) => r[side][what]));
+  const cold = { wall: total(each, 'cold', 'wall'), cpu: total(each, 'cold', 'cpu') }, warm = { wall: total(each, 'warm', 'wall') + boot.wall, cpu };
+  const gain = (what: keyof Side): number => round(total(later, 'cold', what) / total(later, 'warm', what));
+  return {
+    node: process.version, processors: cpus().length, model: cpus()[0]?.model ?? '', rounds: each.length, commands: rows.length, pairs,
+    different: sum(rows.map((row) => row.different)), edits: each.length, fresh,
+    /** With everything: first processes, replacements, and calls that were handed to a real one. */
+    gain: { wall: round(cold.wall / warm.wall), cpu: round(cold.cpu / warm.cpu) },
+    firstRoundWithBoot: { wall: round(first.cold.wall / (first.warm.wall + boot.wall)), cpu: round(first.cold.cpu / (first.warm.cpu + boot.cpu)) },
+    laterRounds: { wall: gain('wall'), cpu: gain('cpu') },
+    perCall: { coldWall: round(cold.wall / pairs), warmWall: round(warm.wall / pairs), coldCpu: round(cold.cpu / pairs), warmCpu: round(warm.cpu / pairs) },
+    processes, boot: { wall: round(boot.wall), cpu: round(boot.cpu) },
+    rows: rows.map((row) => ({
+      command: row.command, cold: round(middle(row.cold), 1), warm: round(middle(row.warm), 1), gain: round(middle(row.cold) / middle(row.warm), 1),
+      different: row.different, notes: [...[...row.how].filter((how) => how !== 'warm'), ...row.ended].join('; '),
+    })),
+  };
+}
 
-const cold = { wall: sum(each.map((e) => e.cold.wall)), cpu: sum(each.map((e) => e.cold.cpu)) };
-const warm = { wall: sum(each.map((e) => e.warm.wall)) + boot.wall, cpu: whole };
-const later = each.slice(1), gain = { wall: cold.wall / warm.wall, cpu: cold.cpu / warm.cpu };
-const [one] = each;
-if (one === undefined) throw new Error('--rounds: at least 1');
-const report = {
-  node: process.version, processors: cpus().length, model: cpus()[0]?.model ?? '', rounds, commands: rows.length, pairs: rows.length * rounds,
-  different: sum(rows.map((row) => row.different)), edits: rounds, fresh,
-  /** Everything: boots, replacements, handed on. */
-  gain: { wall: round(gain.wall), cpu: round(gain.cpu) },
-  firstRoundWithBoot: { wall: round(one.cold.wall / (one.warm.wall + boot.wall)), cpu: round(one.cold.cpu / (one.warm.cpu + boot.cpu)) },
-  laterRounds: {
-    wall: round(sum(later.map((e) => e.cold.wall)) / sum(later.map((e) => e.warm.wall))),
-    cpu: round(sum(later.map((e) => e.cold.cpu)) / sum(later.map((e) => e.warm.cpu))),
-  },
-  perCall: {
-    coldWall: round(cold.wall / rows.length / rounds), warmWall: round(warm.wall / rows.length / rounds),
-    coldCpu: round(cold.cpu / rows.length / rounds), warmCpu: round(warm.cpu / rows.length / rounds),
-  },
-  processes: started, boot: { wall: round(boot.wall), cpu: round(boot.cpu) }, closing: round(whole - beforeClose),
-  rows: rows.map((row) => ({
-    command: row.command, cold: round(middle(row.cold), 1), warm: round(middle(row.warm), 1), gain: round(middle(row.cold) / middle(row.warm), 1),
-    different: row.different, how: [...row.how], ended: [...row.ended],
-  })),
-};
-console.log('| command | node, ms | pool, ms | gain | different | not warm, or ended |\n|---|--:|--:|--:|--:|---|');
-for (const { command, cold: a, warm: b, gain: g, different, how, ended } of report.rows) {
-  console.log(`| ${[command, a, b, g, different, [...how.filter((x) => x !== 'warm'), ...ended].join('; ')].map(String).join(' | ')} |`);
+export async function warmSpawnBench(argv: readonly string[]): Promise<number> {
+  const text = { type: 'string' } as const, { values } = parseArgs({ args: [...argv], options: {
+    rounds: { ...text, default: '30' }, size: { ...text, default: '2' }, floor: { ...text, default: '0' }, out: text,
+  } });
+  const scratch = mkdtempSync(join(tmpdir(), 'siso-warm-bench-')), floor = Number(values.floor);
+  try {
+    const all = report(await measure(Number(values.rounds), Number(values.size), scratch)), { rows, ...short } = all;
+    print('| command | node, ms | pool, ms | gain | different | not warm, or ended |\n|---|--:|--:|--:|--:|---|');
+    for (const row of rows) print(`| ${Object.values(row).map(String).join(' | ')} |`);
+    print(`\n${JSON.stringify(short)}`);
+    if (values.out !== undefined) writeFileSync(values.out, JSON.stringify(all, null, 1));
+    if (all.different === 0 && all.fresh === all.edits && all.gain.wall >= floor && all.gain.cpu >= floor) return 0;
+    print(`\nRED: ${String(all.different)} different, ${String(all.fresh)} of ${String(all.edits)} edits seen, floor ${String(floor)}`);
+    return 1;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
-const { rows: _rows, ...short } = report;
-console.log(`\n${JSON.stringify(short)}`);
-if (values.out !== undefined) writeFileSync(values.out, JSON.stringify(report, null, 1));
-rmSync(scratch, { recursive: true, force: true });
-if (report.different > 0 || fresh !== rounds || gain.wall < floor || gain.cpu < floor) {
-  const { different, gain: reached } = report;
-  console.log(`RED: ${String(different)} different, ${String(fresh)} of ${String(rounds)} edits seen, gain ${JSON.stringify(reached)}, floor ${String(floor)}`);
-  process.exitCode = 1;
-}
+if (import.meta.main) process.exitCode = await warmSpawnBench(process.argv.slice(2));

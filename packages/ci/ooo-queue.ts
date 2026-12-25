@@ -137,7 +137,7 @@ export class WaveQueue {
     return likely;
   }
   #pick(): readonly string[] | null {
-    for (const e of [...this.#line.values()]) { // red on this very main, and by now all before it are settled
+    for (const e of this.#line.values()) { // red on this very main, and by now all before it are settled
       if (e.redOn === this.#main && e.green === null && this.#before(e.id).length === 0) this.#out(e);
     }
     const likely = this.#suspicion(), free = this.#slots - this.#running.size;
@@ -270,6 +270,14 @@ export async function runTomasuloQueue(changes: readonly LaneChange[], driver: Q
   const queue = new WaveQueue(await driver.main(), changes, options);
   const ended: { readonly id: number; readonly verdict: Verdict }[] = [], broken: unknown[] = [];
   let running = 0, wake = (): void => undefined;
+  const follow = async (job: QueueJob): Promise<void> => {
+    try {
+      ended.push({ id: job.id, verdict: await driver.check(job) });
+    } catch (error) {
+      broken.push(error);
+    }
+    wake();
+  };
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     for (let landing = queue.landing(); landing !== null; landing = queue.landing()) {
       const main = await driver.main();
@@ -278,7 +286,7 @@ export async function runTomasuloQueue(changes: readonly LaneChange[], driver: Q
     }
     for (const job of queue.start()) {
       running++;
-      void driver.check(job).then((verdict) => ended.push({ id: job.id, verdict }), (error: unknown) => broken.push(error)).then(() => { wake(); });
+      void follow(job);
     }
     if (running === 0) break;
     if (ended.length + broken.length === 0) await new Promise<void>((resolve) => { wake = resolve; });

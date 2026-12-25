@@ -133,7 +133,7 @@ export function runWarm(pool: string, file: string, args: readonly string[], opt
   };
   if (stays) renameSync(busy, `${at}.idle`);
   else rmSync(busy, { force: true });
-  if (word === 'refused') throw new Refused(name, `warm-spawn: ${file} called ${why.join(' ')} after it had begun. Start it with spawnSync`);
+  if (word === 'refused') throw new Refused(name, `warm-spawn: ${file} asked for ${why.join(' ')} after it had begun. Start it with spawnSync`);
   return word === 'cold' ? cold(job, `needs its own: ${why.join(' ')}`, options) : result;
 }
 /** Wake it. False when it is gone: then nothing of the job has run. */
@@ -221,7 +221,7 @@ export class WarmPool {
       if (!this.#booted(name)) child.kill('SIGKILL');
       closeSync(bell);
     }
-    await Promise.all(gone);
+    for (const one of gone) await one;
     rmSync(this.folder, { recursive: true, force: true });
   }
 }

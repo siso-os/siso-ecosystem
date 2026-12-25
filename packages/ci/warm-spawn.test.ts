@@ -197,6 +197,25 @@ test('a program that needs a process of its own gets one before anything of it h
   }
 });
 
+test('import() of a package, a missing file or a file with a slip: all modules stay one of a kind, and the words are the same', () => {
+  put('node_modules/box/package.json', '{"name":"box","main":"main.js"}');
+  put('node_modules/box/main.js', `let n = 0; exports.next = () => ++n;`);
+  put('shared.ts', `let n = 0; export const up = (): number => ++n;`);
+  put('uses-box.ts', `import { next } from 'box'; import { up } from './shared.ts'; next(); up(); export const seen = (): number => up() * 10 + next();`);
+  put('slip.ts', `import { nothing } from './shared.ts'; console.log('ran', nothing);`);
+  const file = put('imports.ts', `
+    import { up } from './shared.ts';
+    up();
+    console.log((await import('./uses-box.ts')).seen(), up(), (await import('box')).next(), (await import('./data.json', { with: { type: 'json' } })).default);
+    for (const name of ['./missing.ts', 'no-such-package', './slip.ts']) {
+      try { await import(name); } catch (e) { console.log(name, e.name, e.code, e.message); }
+    }`);
+  put('data.json', '{"n":3}');
+  for (let i = 0; i < 2; i++) assert.match(same(file).ended?.why ?? '', /^import\(box\)$/);
+  assert.match(String(same(file).stdout), /^32 4 3 \{ n: 3 \}\n/);
+  stays(PROBE);
+});
+
 test('hooks that are set after the program has begun: an error, not an answer', () => {
   assert.ok(pool.ready(60_000));
   const file = put('late.ts', `import { registerHooks } from 'node:module'; if (Date.now() > 0) { registerHooks({}); }`);
