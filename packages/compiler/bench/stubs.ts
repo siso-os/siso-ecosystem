@@ -26,6 +26,8 @@ const isMade = (value: unknown): value is Made => typeof value === 'function';
 function property(path: string, key: string): unknown {
   if (key === 'length' || key === 'size') return 2;
   if (key === 'then' || key === 'prototype' || key === '$$typeof' || key === 'toJSON' || key === 'nodeType' || key === 'current') return undefined;
+  // React hands this name to performance.measure when it draws a component again, and stops half way if it is not text.
+  if (key === 'displayName') return path;
   if (key === 'toString' || key === 'valueOf') return () => path;
   const items = [stub(`${path}[0]`), stub(`${path}[1]`)];
   const list: unknown = Reflect.get(Array.prototype, key);

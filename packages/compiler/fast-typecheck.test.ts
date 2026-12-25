@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -73,6 +73,46 @@ test('a checker that gives a reason to doubt it is not heard', async () => {
   assert.equal(bloodyTsc(other), `${other} is not the bloody-tsc 0.2.2 that was measured`);
   assert.equal(bloodyTsc(join(box, 'nowhere')), `there is no ${join(box, 'nowhere')}`);
   await assert.rejects(fastTypecheck({ cwd: bad, fast: 'no', slow: pretend('dies', sees, 'kill -9 $$') }), /dies did not finish/);
+});
+
+test('what the measured checker learnt is kept for each project, in a file no other checker is given', async () => {
+  assert.ok(typeof fast !== 'string' && fast.keeps === 'tsc-rs');
+  const says = { ...pretend('says', sees, 'echo "error TS1: $*"; exit 1'), keeps: 'tsc-rs' };
+  const plain = '--noEmit --pretty false -p';
+  const told = async (given: Partial<Parameters<typeof fastTypecheck>[0]>): Promise<string> =>
+    (await fastTypecheck({ cwd: good, fast: says, slow: real, ...given })).output.trim();
+  const kept = (name: string): string => ` --incremental --tsBuildInfoFile .out/tsc-rs/${name}.tsbuildinfo`;
+  assert.equal(await told({}), `error TS1: ${plain} tsconfig.json${kept('tsconfig.json')}`);
+  assert.equal(await told({ project: './web/tsconfig.json' }), `error TS1: ${plain} ./web/tsconfig.json${kept('web%2Ftsconfig.json')}`);
+  assert.equal(await told({ incremental: false }), `error TS1: ${plain} tsconfig.json`);
+  // The one behind it, and a port whose notes were never measured, are not told to keep any.
+  assert.equal(await told({ fast: 'no' }), `asked: ${plain} tsconfig.json`);
+  assert.equal(await told({ fast: { name: 'other', exe: says.exe, args: [] } }), `error TS1: ${plain} tsconfig.json`);
+});
+
+test('a mistake is found, found again and gone again when the checker starts from what it learnt', async () => {
+  assert.ok(typeof fast !== 'string');
+  const cwd = project('kept', { 'a.ts': 'export const a: number = 1;\n', 'b.ts': "import { a } from './a.ts';\nexport const b: number = a;\n",
+    'tsconfig.json': '{ "compilerOptions": { "strict": true, "types": [], "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true } }' });
+  const notes = join(cwd, '.out/tsc-rs/tsconfig.json.tsbuildinfo');
+  const ask = async (incremental = true): Promise<Checked> => fastTypecheck({ cwd, fast, slow: real, incremental });
+  const fine = { code: 0, output: '', by: fast.name, why: null };
+  const inB = { ...fine, code: 2, output: "b.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.\n" };
+  assert.deepEqual(await ask(false), fine);
+  assert.equal(existsSync(notes), false);
+  assert.deepEqual(await ask(), fine);
+  assert.equal(existsSync(notes), true);
+  // The mistake shows in a file that was not touched.
+  writeFileSync(join(cwd, 'a.ts'), "export const a: string = 'x';\n");
+  for (const _ of [1, 2]) assert.deepEqual(await ask(), inB);
+  writeFileSync(notes, readFileSync(notes, 'utf8').slice(0, 200));
+  assert.deepEqual(await ask(), inB);
+  writeFileSync(join(cwd, 'a.ts'), 'export const a: number = 2;\n');
+  assert.deepEqual(await ask(), fine);
+  // Notes it cannot write are its own trouble, not a mistake in the project.
+  chmodSync(notes, 0o444);
+  writeFileSync(join(cwd, 'a.ts'), 'export const a: number = 3 + 1;\nexport const more = a;\n');
+  assert.equal((await ask()).why, 'it could not write its build info');
 });
 
 test('the hard cases: each is what it says it is, for the measured checker and for the one behind it', async () => {
