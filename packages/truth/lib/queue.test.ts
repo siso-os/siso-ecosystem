@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../../test-support/support.ts';
-import { commandCosts, coresToUse, startQueue } from './queue.ts';
+import { commandCosts, jobsAtOnce, startQueue } from './queue.ts';
 
 const COST: Record<string, number> = { short: 10, long: 90, locks: 1, memory: 500 };
 const order = (work: Partial<Parameters<typeof startQueue>[0]>): string[] =>
@@ -30,7 +30,13 @@ test('a command costs what its test files cost together, and one without any cos
 });
 
 test('on a machine others work on too it takes only the free cores, and two at least; a CI machine is its own', () => {
-  const at = (cores: number, load: number, env = {}): number => coresToUse(cores, load, env);
+  const at = (cores: number, load: number, env = {}): number => jobsAtOnce(undefined, env, cores, [load]);
   assert.deepEqual([at(10, 0), at(10, 3.2), at(10, 8), at(10, 83), at(1, 0)], [10, 6, 2, 2, 1]);
   assert.equal(at(4, 83, { CI: 'true' }), 4);
+});
+
+test('--jobs wins over SISO_INNER_JOBS, which wins over the free cores; nonsense in either never stops the run', () => {
+  const at = (flag: string | undefined, inner?: string): number => jobsAtOnce(flag, { SISO_INNER_JOBS: inner }, 10, [0]);
+  assert.deepEqual([at('3', '5'), at('2.7'), at('0'), at('-4'), at('many')], [3, 2, 1, 1, 1]);
+  assert.deepEqual([at(undefined, '5'), at(undefined, '0'), at(undefined, 'many'), at(undefined, '')], [5, 10, 10, 10]);
 });
