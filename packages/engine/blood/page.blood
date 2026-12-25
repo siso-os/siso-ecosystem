@@ -1,0 +1,238 @@
+namespace op
+
+// An answer laid down before anybody asks, in a page: a file that the server and every asker map. With it lies the name of the tree
+// it was worked out for: every name, kind and stamp in it, and all else that was read. The asker looks at the tree himself, and the
+// answer counts only when his look has that very name and nothing was laid down while he looked. So a page is never believed for what
+// it says about time: a save nobody heard of, a server that died or a page torn in half make him ask elsewhere, and never make him wrong.
+
+const PAGE_MAGIC: u64 = 0x3130454741504f53
+/// The numbers, then the words: what else was looked at, and the answer.
+const PAGE_BODY: u64 = 4096
+const PAGE_SIZE: u64 = 1052672
+/// Odd while the page is being written, another even number after every time.
+const PAGE_EPOCH: u64 = 8
+const PAGE_NAME: u64 = 16
+const PAGE_CODE: u64 = 32
+const PAGE_HEAD: u64 = 40
+const PAGE_LEN: u64 = 48
+/// How many asked here. Two at once may count as one: it only says when to compare, and that somebody still asks.
+const PAGE_ASKED: u64 = 56
+
+/// One page a question. Another program version has other pages, as it has another socket.
+fn page_path(d: str, q: Request) -> str {
+    let asked = std.bytes.of_str("${q.root}\n${q.home}\n${opts_of(q)}")
+    "$d/${PROGRAM[0..16]}-${hex_of(key_bytes(key_of(asked)))}.page"
+}
+
+fn page_map(at: str) -> std.SharedReadWriteMap needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(at, std.sys.OpenHow.ReadWrite)?
+    defer std.sys.close_quiet(move fd)
+    std.sys.mmap_shm_rw_fd(fd)?
+}
+
+fn page_unmap(move m: std.SharedReadWriteMap) { std.SharedReadWriteMap.close(move m) ?? {} }
+
+fn page_pin(m: std.SharedReadWriteMap) -> std.SharedRwPin fails { Bad } {
+    match m.handle().try_pin() { .Some(p) => move p, .None => { fail Bad { why: "the page is closed" } } }
+}
+
+/// Takes pages away: all of this program version, or only what lies there from before today for any version.
+fn drop_pages(d: str) needs { std.sys.Fs, std.sys.Clock } {
+    let old = wall() - 86400000000000
+    let all: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(d)? } catch { std.sys.IoError { .. } => [] }
+    for e in all {
+        if !e.name.ends_with(".page") && !e.name.ends_with(".page.new") { continue }
+        let mine = e.name.starts_with("${PROGRAM[0..16]}-")
+        if mine || (stamp_at("$d/${e.name}") ?? NO_STAMP).mtime < old { std.sys.Fs.remove("$d/${e.name}") ?? {} }
+    }
+}
+
+// ---------- the name of a tree ----------
+
+fn put_stamp(mut b: std.bytes.Bytes, s: Stamp) { b.push_u64_le(s.ino); b.push_u64_le(s.size); b.push_u64_le(s.mtime); b.push_u64_le(s.ctime) }
+
+/// What the disk says now about one thing that the look does not show: `s` a file's stamp, `e` is it there, `k` its kind, `l` a folder's names,
+/// `d` a folder the look goes into only when told. False when it was written so short a time ago that its stamp says nothing.
+fn put_extra(root: str, x: str, now: u64, mut b: std.bytes.Bytes) -> bool needs { std.sys.Fs, std.os.Libc, System } {
+    let at = at_root(root, "${x[2..x.len()]}")
+    b.push_str(x)
+    b.push_byte(0)
+    if x.starts_with("l ") {
+        let k = try { names_of(list_dir(at)?) } catch { std.os.Errno { .. } => yes_no(false) }
+        b.push_bytes(key_bytes(k))
+        return true
+    }
+    let s: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(at)?) } catch { std.sys.IoError { .. } => .None }
+    let quiet = true
+    if s is .Some(v) {
+        b.push_byte(kind_no(v.kind))
+        if x.starts_with("s ") {
+            let own = stamp_of(v)
+            let far = if v.kind == std.sys.FileKind.Symlink { stamp_at(at) ?? NO_STAMP } else { NO_STAMP }
+            put_stamp(mut b, own)
+            put_stamp(mut b, far)
+            quiet = settled(own, now) && settled(far, now)
+        }
+    } else { b.push_byte(0) }
+    quiet
+}
+
+/// One name for everything an answer depends on: names, kinds and stamps of the tree, the rest that was read, git's refs, the day and
+/// the program. .None when git's refs cannot be told by their files, or when something in it could be written again and look the same.
+fn tree_name(root: str, look: Vec<Listed>, looked: u64, extras: Vec<str>, day: str) -> Option<Key> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    let refs = refs_key(root) ?? { return .None }
+    let b = std.bytes.Bytes.with_capacity(400000)
+    b.push_str(PROGRAM)
+    b.push_byte(0)
+    b.push_str(day)
+    b.push_byte(0)
+    b.push_bytes(key_bytes(refs))
+    let quiet = true
+    for l in look {
+        b.push_str(l.dir)
+        b.push_byte(0)
+        b.push_u32_le(l.bad.to_u32())
+        for e in l.items {
+            b.push_byte(e.kind)
+            b.push_str(e.name)
+            b.push_byte(0)
+            if e.kind == 2 { continue }
+            let s = Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime }
+            put_stamp(mut b, s)
+            quiet = quiet && settled(s, looked)
+            if e.kind == 1 { continue }
+            // a link stands for what it leads to
+            let far = stamp_at(at_root(root, if l.dir == "" { e.name.clone() } else { "${l.dir}/${e.name}" })) ?? NO_STAMP
+            put_stamp(mut b, far)
+            quiet = quiet && settled(far, looked)
+        }
+        b.push_byte(0xff)
+    }
+    for x in extras { quiet = put_extra(root, x, looked, mut b) && quiet }
+    if quiet { .Some(key_of(b)) } else { .None }
+}
+
+/// The questions of these that the look does not answer: all that was not asked of a folder which it lists.
+fn more_extras(mut out: Vec<str>, mut had: std.Set<str>, dirs: std.Map<str, u64>, l: Vec<Probe>) {
+    for p in l {
+        let path = if p.path == "." { "" } else { p.path.clone() }
+        let word = match p.op { .Read => "s", .Never => "s", .Exists => "e", .Kind => "k", .List => "l" }
+        let above = dir_of(path)
+        let inside = if word == "l" { path } else if above == "." { "" } else { above }
+        if !path.starts_with("/") && dirs.lookup(inside) is .Some(_) { continue }
+        let x = "$word $path"
+        if had.insert(x.clone()) { out.push(x.clone()) }
+    }
+}
+
+fn extras_of(look: Vec<Listed>, c: Checkout) -> Vec<str> {
+    let dirs: std.Map<str, u64> = std.Map.new()
+    for i in 0..look.len() { dirs.insert(look[i].dir.clone(), i) }
+    let out: Vec<str> = []
+    let had: std.Set<str> = std.Set.new()
+    for e in c.entered { let x = "d $e"; if had.insert(x.clone()) { out.push(x.clone()) } }
+    more_extras(mut out, mut had, dirs, c.walk_from)
+    more_extras(mut out, mut had, dirs, c.rules_from)
+    more_extras(mut out, mut had, dirs, c.join_from)
+    out
+}
+
+/// The folders that the look goes into beyond its own.
+fn entered_of(extras: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in extras { if x.starts_with("d ") { out.push("${x[2..x.len()]}") } }
+    out
+}
+
+// ---------- laying down and reading ----------
+
+/// The answer and the tree it is for. Only whoever holds the checkout writes its page, so there is one writer at a time.
+fn lay_down(at: str, name: Key, extras: Vec<str>, code: u8, out: [u8]) needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let body = std.bytes.Bytes.new()
+    for x in extras { body.push_str(x); body.push_byte(0) }
+    let head = body.len()
+    body.push_bytes(out)
+    if body.len() + 8 > PAGE_SIZE - PAGE_BODY { std.sys.Fs.remove(at) ?? {}; return }
+    if !std.sys.Fs.exists(at)? {
+        // whole before anybody can find it
+        let fd = std.sys.Fs.open("$at.new", std.sys.OpenHow.ReadWriteCreate)?
+        defer std.sys.close_quiet(move fd)
+        std.sys.Fs.truncate(fd, PAGE_SIZE)?
+        std.sys.Fs.rename("$at.new", at)?
+    }
+    let map = page_map(at)?
+    defer page_unmap(move map)
+    let p = page_pin(map)?
+    defer std.SharedRwPin.release(move p)
+    if p.len() < PAGE_SIZE { fail Bad { why: "somebody else's page" } }
+    // whoever wrote last may have died half way, with an odd number
+    let epoch = (p.load_u64_le(PAGE_EPOCH) + 1) / 2 * 2 + 2
+    let _ = p.store_u64_le(PAGE_EPOCH, epoch - 1)
+    p.fence_seq_cst()
+    let _ = p.store_u64_le(0, PAGE_MAGIC)
+    let _ = p.store_u64_le(PAGE_NAME, name.a)
+    let _ = p.store_u64_le(PAGE_NAME + 8, name.b)
+    let _ = p.store_u64_le(PAGE_CODE, code.to_u64())
+    let _ = p.store_u64_le(PAGE_HEAD, head)
+    let _ = p.store_u64_le(PAGE_LEN, out.len())
+    let raw: [u8] = body
+    let i: u64 = 0
+    while i < raw.len() {
+        let w: u64 = 0
+        let k: u64 = 0
+        while k < 8 && i + k < raw.len() { w = w | (raw[i + k].to_u64() << (k * 8)); k += 1 }
+        let _ = p.store_u64_le(PAGE_BODY + i, w)
+        i += 8
+    }
+    p.fence_seq_cst()
+    let _ = p.store_u64_le(PAGE_EPOCH, epoch)
+}
+
+/// How many asked at this page so far.
+fn asked_at(at: str) -> u64 needs { std.sys.Fs } {
+    try {
+        if !std.sys.Fs.exists(at)? { return 0 }
+        let map = page_map(at)?
+        defer page_unmap(move map)
+        let p = page_pin(map)?
+        defer std.SharedRwPin.release(move p)
+        if p.len() < PAGE_SIZE { 0 } else { p.load_u64_le(PAGE_ASKED) }
+    } catch { std.sys.IoError { .. } | Bad { .. } => 0 }
+}
+
+/// The answer on the page, when the tree as it is now has the name that the answer was laid down for: how ("page", or "compare" once in
+/// a while), the exit code, the words and what it cost. .None sends the asker to the server.
+fn from_page(q: Request, again: bool) -> Option<(str, u8, Vec<u8>, str)> needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } {
+    try {
+        let t = std.perf.now_ns()
+        let at = page_path(live_dir()?, q)
+        if !std.sys.Fs.exists(at)? { return .None }
+        let map = page_map(at)?
+        defer page_unmap(move map)
+        let p = page_pin(map)?
+        defer std.SharedRwPin.release(move p)
+        if p.len() < PAGE_SIZE || p.load_u64_le(0) != PAGE_MAGIC { return .None }
+        let epoch = p.load_u64_le(PAGE_EPOCH)
+        let name = Key { a: p.load_u64_le(PAGE_NAME), b: p.load_u64_le(PAGE_NAME + 8) }
+        let code = p.load_u64_le(PAGE_CODE)
+        let head = p.load_u64_le(PAGE_HEAD)
+        let len = p.load_u64_le(PAGE_LEN)
+        if epoch == 0 || epoch % 2 != 0 || code > 1 || head > PAGE_SIZE - PAGE_BODY || len > PAGE_SIZE - PAGE_BODY - head { return .None }
+        let body: Vec<u8> = Vec.zeroed_u8(head + len)
+        let _ = p.copy_out(PAGE_BODY, mut body)
+        p.fence_seq_cst()
+        if p.load_u64_le(PAGE_EPOCH) != epoch { return .None }
+        let extras: Vec<str> = []
+        let from: u64 = 0
+        for i in 0..head { if body[i] == 0 { extras.push(std.text.from_utf8_lossy(body[from..i])); from = i + 1 } }
+        let looked = wall()
+        let look = list_all(q.root, entered_of(extras))
+        let seen = tree_name(q.root, look, looked, extras, q.day) ?? { return .None }
+        if seen != name { return .None } // the guard: this tree is not the one the answer is for
+        p.fence_seq_cst()
+        if p.load_u64_le(PAGE_EPOCH) != epoch { return .None }
+        let n = p.load_u64_le(PAGE_ASKED) + 1
+        let _ = p.store_u64_le(PAGE_ASKED, n)
+        .Some((if !again && n % EVERY == 0 { "compare" } else { "page" }, code.to_u8(), body[head..head + len].to_vec(), "look and name ${(std.perf.now_ns() - t) / 1000} us, number ${epoch / 2}"))
+    } catch { std.sys.IoError { .. } | Bad { .. } => .None }
+}

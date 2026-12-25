@@ -1,4 +1,4 @@
-# A proof on a branch of its own, not for landing: the engine as it is, under other build flags.
+# A proof on a branch of its own, not for landing: a new engine against the pinned one.
 name: one-pass
 on:
   push:
@@ -9,14 +9,11 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         include:
           - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b }
-          - { on: ubuntu-24.04-arm, machine: linux-arm64, blood: linux-arm64, sum: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468 }
-          - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4 }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       TZ: UTC
       BLOOD: ${{ matrix.blood }}
@@ -29,7 +26,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: Build each way, twice
+      - name: Build
         run: |
           set -eu
           cd "$RUNNER_TEMP"
@@ -40,44 +37,28 @@ jobs:
           bin="$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)"
           export PATH="$(dirname "$bin"):$PATH"
           if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
-          blood build --help 2>&1 | grep -iE -A1 -- '--(opt|lto|release|cpu|pgo)' || true
           cd "$GITHUB_WORKSPACE"
+          pinned="$(git show 595b2dcf:packages/engine/pin.json 2>/dev/null || cat packages/engine/pin.json)"
+          rel="$(echo "$pinned" | node -p 'JSON.parse(require("fs").readFileSync(0)).release')"
+          curl --retry 4 -fsSLo "$RUNNER_TEMP/out/pinned" "https://github.com/siso-os/siso-ecosystem/releases/download/$rel/onepass-$MACHINE"
+          chmod +x "$RUNNER_TEMP/out/pinned"; "$RUNNER_TEMP/out/pinned" version
           node bin/siso-one-pass.ts ready "$MACHINE"
           cd packages/engine/blood
           blood pkg fetch
-          O="$RUNNER_TEMP/out"
-          one() { # name flags...
-            n="$1"; shift
-            for turn in 1 2; do
-              s=$(date +%s)
-              if blood --db "$RUNNER_TEMP/db-$n-$turn" build op.main "$@" -o "$O/$n-$turn" > "$O/$n-$turn.log" 2>&1; then
-                echo "BUILT $n turn $turn in $(($(date +%s) - s)) s, $(wc -c < "$O/$n-$turn") bytes, $(shasum -a 256 "$O/$n-$turn" | cut -c1-64)" | tee -a "$O/builds.txt"
-              else echo "FAILED $n turn $turn" | tee -a "$O/builds.txt"; head -c 2000 "$O/$n-$turn.log"; fi
-            done
-          }
-          one plain
-          one o3 --opt 3
-          one lto --lto thin
-          one o3lto --opt 3 --lto thin
-          node -p 'require(process.env.GITHUB_WORKSPACE + "/packages/engine/pin.json").binaries[process.env.MACHINE]' | sed 's/^/PINNED /' | tee -a "$O/builds.txt"
+          blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/new"
+          "$RUNNER_TEMP/out/new" version
+      - name: Judges
+        if: always()
+        run: ONEPASS_BIN="$RUNNER_TEMP/out/new" node --test packages/engine/judge.test.ts packages/engine/judge-live.test.ts 2>&1 | tail -150
       - name: Race
         run: |
           set -eu
           O="$RUNNER_TEMP/out"
           git clone -q --single-branch --branch main https://github.com/siso-os/siso-ecosystem "$RUNNER_TEMP/tree"
-          set --
-          for n in plain o3 lto o3lto; do if [ -x "$O/$n-1" ]; then set -- "$@" "$n=$O/$n-1"; fi; done
-          node packages/engine/proof/bench.mjs "$RUNNER_TEMP/tree" "$O/report.json" "$@"
-      - name: Say it
-        if: always()
-        run: |
-          O="$RUNNER_TEMP/out"
-          { echo '```'; cat "$O/builds.txt" "$O/report.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+          node packages/engine/proof/race.mjs "$RUNNER_TEMP/tree" "$O/report.json" "pinned=$O/pinned" "new=$O/new" "nopage=$O/new+nopage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: flags-${{ matrix.machine }}
-          path: |
-            ${{ runner.temp }}/out/builds.txt
-            ${{ runner.temp }}/out/report.json
+          name: race-${{ matrix.machine }}
+          path: ${{ runner.temp }}/out/report.json
           retention-days: 7
