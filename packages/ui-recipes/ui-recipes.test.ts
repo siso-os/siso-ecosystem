@@ -166,6 +166,9 @@ describe("ui-recipes: compiled UI / auth / sync bundle", () => {
     }
     assert.equal(show("OrderList", { rows: [] }), "No orders yet.");
     assert.match(show("OrderBoard", { rows: [] }), /\(0\)/, "an empty board is a true zero, so its lanes may say so");
+    const lanes = show("OrderBoard", { rows: [{ id: "o1", status: "ready" }, { id: "o2", status: null }, { id: "o3" }] });
+    assert.match(lanes, /ready \(1\).*\(none\) \(2\)/, "a row without a status, or with one this tier may not read, still stands somewhere");
+    assert.doesNotMatch(show("OrderBoard", { rows: [{ id: "o1", status: "ready" }] }), /none/);
     assert.match(show("OrderList", { rows: [{ id: "o1", status: "ready", total_minor: 780, currency: "GBP" }] }), /ready.*7\.80 GBP/);
 
     const sent: unknown[] = [];

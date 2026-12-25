@@ -85,12 +85,14 @@ export function EntityBoard(props: AnyList): ReactElement {
   const { entity, rows, tier } = props;
   if (typeof rows === "string") return <NoRows {...props} />; // no lanes: a lane would say (0)
   const by = ENTITIES[entity].board;
-  const lanes = by === null ? [] : FIELDS[entity][by]?.values ?? [];
+  const known = by === null ? [] : FIELDS[entity][by]?.values ?? [];
+  const laneOf = (r: unknown): string => known.find((lane) => by !== null && get(r, by) === lane) ?? "(none)";
+  const lanes = rows.some((r) => laneOf(r) === "(none)") ? [...known, "(none)"] : known; // a row in no lane would be nowhere
   const pk = ENTITIES[entity].primaryKey;
   return (
     <div role="group" aria-label={`${ENTITIES[entity].plural} board`} className={cx("grid gap-4 md:grid-cols-3", props.className ?? "")}>
       {lanes.map((lane) => {
-        const laneRows = rows.filter((r) => by !== null && get(r, by) === lane);
+        const laneRows = rows.filter((r) => laneOf(r) === lane);
         const headingId = `${entity}-lane-${lane}`;
         return (
           <section key={lane} aria-labelledby={headingId} className="rounded-lg border bg-card p-3 text-card-foreground">
