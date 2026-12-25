@@ -150,7 +150,7 @@ jobs:
           key: ${{ steps.main_warm.outputs.cache-primary-key }}
   fast:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       TZ: UTC
@@ -189,21 +189,22 @@ jobs:
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
       - run: npm run locks
-      # Every wall of a certification that needs no scanner; the tests and the mutants run beside this job.
-      - name: Parallel PR checks (typecheck, lint, gates, the other certification walls, oss-check)
+      # Every wall of a certification that needs no scanner; early-red stops paying for slow walls once a fast one turns red.
+      - name: Parallel PR checks (EIG early-red: typecheck, lint, gates, certification walls, oss-check)
         run: |
           set -eu
           printf '%s\n' "$SISO_OSS_DENY" > "$RUNNER_TEMP/oss-deny.txt"
-          pids=()
-          npm run typecheck & pids+=($!)
-          npm run lint & pids+=($!)
-          # A pull request may reuse the answers for files that did not change; the merge queue asks again.
-          SISO_GATES_CACHE_DIR=.out/siso-v2-cache SISO_GATES_NO_CACHE=${{ github.event_name == 'merge_group' && '1' || '0' }} npm run gates & pids+=($!)
-          node bin/siso-check.ts --pr & pids+=($!)
-          SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . & pids+=($!)
-          fail=0
-          for p in "${pids[@]}"; do wait "$p" || fail=1; done
-          exit "$fail"
+          export SISO_GATES_CACHE_DIR=.out/siso-v2-cache
+          export SISO_GATES_NO_CACHE=${{ github.event_name == 'merge_group' && '1' || '0' }}
+          export SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt"
+          node bin/siso-ci.ts early-red \
+            --concurrency 5 \
+            --fail-fast-budget 0 \
+            --cmd ' npm run typecheck ' \
+            --cmd ' npm run lint ' \
+            --cmd ' npm run gates ' \
+            --cmd ' node bin/siso-check.ts --pr ' \
+            --cmd ' node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . '
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
   # Would the tests notice a mistake on each line this change touched? One planted mistake per line, on one, three or eight
@@ -629,12 +630,12 @@ jobs:
   # times more (certify-pass-k). The whole run by hand: `gh workflow run verify.yml --ref <branch>`.
   tests:
     if: github.event_name != 'push' && github.event_name != 'pull_request'
-    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
