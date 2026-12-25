@@ -47,13 +47,31 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           node bin/siso-one-pass.ts ready "$MACHINE"
           cd packages/engine/blood
-          blood pkg fetch # regex and yaml, at the commit and hash in package.lock
+          blood pkg fetch # regex, yaml and watch with its walk, at the commit and hash in package.lock
+          # Measured in run 51765720250: --opt 3 gives the same bytes as no flag. --lto thin is 4% larger and takes 4 s more to build,
+          # for 0 to 2% from zero and 2% after an edit. Neither is used.
           blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/onepass"
           "$RUNNER_TEMP/out/onepass" version
           cp "$RUNNER_TEMP/out/onepass" "$RUNNER_TEMP/onepass-$MACHINE"
           shasum -a 256 "$RUNNER_TEMP/onepass-$MACHINE"
       - name: Planted mistakes, against this build
         run: ONEPASS_BIN="$RUNNER_TEMP/out/onepass" node --test packages/engine/judge.test.ts packages/engine/judge-live.test.ts
+      # An answer that lies ready is given only for the tree it was made from. This build has no such guard, and the judge must say so.
+      - name: The same build without its guard is caught
+        if: matrix.machine == 'linux-x64'
+        run: |
+          set -eu
+          cd packages/engine/blood
+          sed -i 's/^    seen == r\.name$/    true || seen == r.name/' ready.blood
+          git diff --quiet -- ready.blood && { echo 'the guard is not where it was: nothing was taken out'; exit 1; }
+          blood_bin="$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)"
+          "$blood_bin" --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/blind"
+          git checkout -q -- ready.blood
+          cd "$GITHUB_WORKSPACE"
+          if ONEPASS_BIN="$RUNNER_TEMP/out/blind" node --test --test-name-pattern='lay ready' packages/engine/judge-live.test.ts > "$RUNNER_TEMP/blind.txt" 2>&1; then
+            cat "$RUNNER_TEMP/blind.txt"; echo 'a build without its guard passed the judge'; exit 1
+          fi
+          grep -m1 'WRONG ready, then a save, long ago: an answer from before the change' "$RUNNER_TEMP/blind.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: onepass-${{ matrix.machine }}

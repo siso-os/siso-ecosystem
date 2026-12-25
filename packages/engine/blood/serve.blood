@@ -82,7 +82,7 @@ fn log_line(d: str, s: str) needs { std.sys.Fs, std.sys.Clock } {
 }
 
 /// Answers one client. False when the server was asked to stop.
-fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, g: std.sync.Mutex<GraphMemory>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError } {
+fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, g: std.sync.Mutex<GraphMemory>, tally: std.sync.Mutex<Tally>, desk: std.sync.Mutex<Desk>, d: str, me: u32, home: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError } {
     give_up_after(fd, 5)?
     if !mine(fd, me) { return true }
     let p = recv_parts(fd, 40000000)? ?? { return true }
@@ -92,7 +92,8 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
     if verb == "status" {
         let (c, f, b) = m.with { mut x => (x.checkouts.len(), x.facts.len(), weight(x)) }
         let (n, z, k) = tally.with { mut t => (t.asked, t.differed, t.broken) }
-        send_parts(fd, [bytes("ok"), bytes("$n questions, $k handed back, $z different; $c checkouts, $f facts, about ${b / 1000000} MB\n")])?
+        let ears = desk.with { mut x => "listening to ${x.kept}: ${x.heard} saves heard, ${x.lost} queues lost, ${x.made} times worked ahead, ${x.laid} answers laid ready" }
+        send_parts(fd, [bytes("ok"), bytes("$n questions, $k handed back, $z different; $c checkouts, $f facts, about ${b / 1000000} MB; $ears\n")])?
         return true
     }
     if verb == "differs" && p.len() > 3 {
@@ -131,19 +132,22 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
     for i in 9..p.len() { q.extra.push(as_text(p[i])) }
     let n = tally.with { mut t => { if !again { t.asked += 1 }; t.last = wall(); t.asked } }
     let r: Option<Reply> = try { .Some(ask(m, q, LIMIT)?) } catch { Bad { .. } | std.sys.IoError { .. } => .None }
-    if r is .Some(x) { send_parts(fd, [bytes(if !again && n % EVERY == 0 { "compare" } else { "ok" }), [x.code], x.out.clone(), bytes(show_cost(x.cost))])? }
+    if r is .Some(x) {
+        send_parts(fd, [bytes(if !again && n % EVERY == 0 { "compare" } else { "ok" }), [x.code], x.out.clone(), bytes("${if x.ready { "ready " } else { "" }}${show_cost(x.cost)}")])?
+        if q.day == today() { desk.with { mut y => tell_desk(mut y, q, x.ready) } }
+    }
     else { tally.with { mut t => { t.broken += 1 } }; send_parts(fd, [bytes("yourself")])? }
     true
 }
 
 fn show_cost(c: Cost) -> str { "look ${c.us[5]} walk ${c.us[0]} rules ${c.us[1]} stamps ${c.us[2]} files ${c.us[3]} answer ${c.us[4]} us; walked ${c.walked} from index ${c.indexed} read ${c.read} parsed ${c.parsed} joined ${c.joined}" }
 
-fn acceptor(listener: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, g: std.sync.Mutex<GraphMemory>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } {
+fn acceptor(listener: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, g: std.sync.Mutex<GraphMemory>, tally: std.sync.Mutex<Tally>, desk: std.sync.Mutex<Desk>, d: str, me: u32, home: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } {
     while true {
         let go = try {
             let fd = std.sys.Unix.accept(listener)?
             defer std.sys.close_quiet(move fd)
-            serve_one(fd, m, a, g, tally, d, me, home)?
+            serve_one(fd, m, a, g, tally, desk, d, me, home)?
         } catch { std.sys.IoError { .. } => { nap(1); true } }
         if !go { end_server(d, "asked to stop") }
     }
@@ -156,7 +160,7 @@ fn end_server(d: str, why: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Proce
 }
 
 /// Ends the server when its own file changed or nobody asked for half an hour.
-fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>) needs { std.sys.Host, std.tasks.Tasks } {
+fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     while true {
         nap(500)
         if stamp_at(own) != was { nap(2000); end_server(d, "its program changed") }
@@ -186,14 +190,18 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     defer drop_graphs(std.sync.Mutex.into_inner(move g))
     let tally = std.sync.Mutex.new(Tally { asked: 0, differed: 0, broken: 0, last: wall() })
     defer drop_tally(std.sync.Mutex.into_inner(move tally))
+    let desk = std.sync.Mutex.new(new_desk())
+    defer drop_desk(std.sync.Mutex.into_inner(move desk))
     log_line(d, "starts ${PROGRAM[0..16]}")
     std.sys.Stdio.eprintln("ready")
     let home = std.sys.Env.var("HOME") ?? ""
     let me = std.os.current_euid() ?? { fail Bad { why: "no user" } }
     scope {
         let hands = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
-        for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, g, tally, d, me, home) }) }
-        watch_self(tally, d, own, was)
+        for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, g, tally, desk, d, me, home) }) }
+        hands.push_linear(fork { watch_self(tally, d, own, was) })
+        // whoever listens does not lend his place while he waits: here it costs none of those who answer
+        listen_on(m, desk)
         hands.drain_with { move t => std.tasks.Task.join_ok(move t) }
     }
     0
