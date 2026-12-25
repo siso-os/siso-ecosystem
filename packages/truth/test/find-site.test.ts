@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { makeTmp } from '../../../test-support/support.ts';
 import { findSite } from '../find-site.ts';
@@ -45,6 +45,32 @@ function repo(t: TestContext, files: Readonly<Record<string, string>>): string {
 const pagesOf = async (t: TestContext, text: string, tests: readonly (readonly [string, string])[] = []): Promise<readonly string[]> =>
   (await findSite([['server.mjs', text]], tests, undefined, repo(t, { 'server.mjs': text }))).pages.split(', ');
 
+/** A server that wants a telephone number, and takes the old password as `password`. It mails nobody. */
+const OTHER = `import { createServer } from 'node:http';
+import { scrypt } from 'node:crypto';
+const people = new Map(), open = new Map();
+const PAGES = {
+  'POST /join': (b) => { if (!b.phone || people.has(b.email)) return [400, {}]; people.set(b.email, b.password); return [201, {}]; },
+  'POST /login': (b) => (b.password && people.get(b.email) === b.password ? [200, {}, b.email] : [401, {}]),
+  'GET /me': (b, who) => (who ? [200, { email: who }] : [401, {}]),
+  'PUT /password': (b, who) => {
+    if (!who || people.get(who) !== b.password || !b.newPassword) return [400, {}];
+    people.set(who, b.newPassword);
+    return [200, {}];
+  },
+};
+createServer((q, r) => {
+  let text = '';
+  q.on('data', (d) => { text += d; }).on('end', () => {
+    const page = PAGES[q.method + ' ' + q.url], who = open.get(q.headers.cookie);
+    const [status, body, enters] = page ? page(JSON.parse(text || '{}'), who) : [404, {}], sid = 'sid=' + open.size;
+    if (enters) open.set(sid, enters);
+    r.writeHead(status, enters ? { 'set-cookie': sid + '; HttpOnly' } : {}).end(JSON.stringify(body));
+  });
+}).listen(process.env.PORT);
+`;
+
+describe('find-site', { concurrency: 6 }, () => {
 test('a program whose pages have names of their own is understood by trying them', async (t) => {
   const pages = {
     'POST /krant': 'POST nieuws', 'POST /konto': 'POST signup', 'POST /hinein': 'POST login', 'DELETE /hinein': 'POST logout', 'GET /wer': 'GET me',
@@ -64,9 +90,10 @@ test('a page that has the name of a thing and does not do it is still taken for 
     'POST /signup makes an account', 'POST /login signs in', 'POST /logout signs out', 'GET /me says who is signed in',
     'POST /password changes the password with old and password',
     'POST /forgot mails a link', 'POST /reset takes the link'];
-  assert.deepEqual((await pagesOf(t, server(USUAL, silent))).slice(0, 7), all);
   const shut = "if (q.url === '/login') { r.writeHead(500).end('{}'); return true; } return false;";
-  assert.deepEqual(await pagesOf(t, server(USUAL, shut)), [all[0], all[1], all[3]], 'where nobody gets in, nothing else can be tried');
+  const [silentPages, shutPages] = await Promise.all([pagesOf(t, server(USUAL, silent)), pagesOf(t, server(USUAL, shut))]);
+  assert.deepEqual(silentPages.slice(0, 7), all);
+  assert.deepEqual(shutPages, [all[0], all[1], all[3]], 'where nobody gets in, nothing else can be tried');
 });
 
 test('a list that everybody is shown is not what somebody left there', async (t) => {
@@ -96,23 +123,22 @@ test('a page that nearly does it is not taken for the one that does', async (t) 
 test('a page that refuses names it does not know gets the names that stand in the code', async (t) => {
   const strict = OTHER.replace('!b.phone || ', '').replace('b.password || !b.newPassword)', 'b.old || !b.new || Object.keys(b).length > 2)')
     .replace('b.newPassword);', 'b.new);').replace('PUT /password', 'PUT /sesame');
-  assert.equal((await pagesOf(t, strict)).at(-1), 'PUT /sesame changes the password with old and new');
   const both = OTHER.replace('!b.phone || ', '').replace('!b.newPassword)', '!b.newPassword || Object.keys(b).length > 2)');
-  assert.equal((await pagesOf(t, both)).at(-1), 'PUT /password changes the password with password and newPassword', 'it is the old one here');
   const puzzle = OTHER.replace('!b.phone || ', '').replaceAll('b.newPassword', "b['new' + 'Password']");
-  assert.equal((await pagesOf(t, puzzle)).at(-1), 'PUT /password changes the password with password and newPassword', 'no search finds this name');
   const open = puzzle.replace('people.get(who) !== b.password || ', '');
-  assert.match((await pagesOf(t, open)).at(-1) ?? '', / with \w+ and newPassword$/, 'the old one is sent also where nobody asks for it');
+  const [strictPages, bothPages, puzzlePages, openPages] = await Promise.all([
+    pagesOf(t, strict), pagesOf(t, both), pagesOf(t, puzzle), pagesOf(t, open),
+  ]);
+  assert.equal(strictPages.at(-1), 'PUT /sesame changes the password with old and new');
+  assert.equal(bothPages.at(-1), 'PUT /password changes the password with password and newPassword', 'it is the old one here');
+  assert.equal(puzzlePages.at(-1), 'PUT /password changes the password with password and newPassword', 'no search finds this name');
+  assert.match(openPages.at(-1) ?? '', / with \w+ and newPassword$/, 'the old one is sent also where nobody asks for it');
 });
 
 const never = (): Promise<never> => Promise.reject(new Error('this page should not be asked'));
 test('a page that insists on more than the old and the new password is told so, and is not helped along', async (t) => {
   // An agent let its page want `password` too, by a careless replacement. The drill sent every name it knew, and was green.
   const wants = OTHER.replace('!b.phone || ', '').replace('b.password || !b.newPassword)', 'b.currentPassword || !b.newPassword || !b.password)');
-  const { site } = await findSite([['server.mjs', wants]], [], undefined, repo(t, { 'server.mjs': wants }));
-  await assert.rejects(site.change?.(never, 'was', 'now') ?? Promise.resolve(), new Told(
-    'PUT /password refuses currentPassword and newPassword: it wants password besides',
-    'Let PUT /password take currentPassword and newPassword and nothing else: that is what somebody sends who calls it. Take the other one out of its code.'));
   const mails = OTHER.replace('!b.phone || ', '').replace('const PAGES = {', `const links = new Map(), PAGES = {
   'POST /forgot': (b) => {
     const token = 'link-' + links.size + '-of-somebody';
@@ -125,35 +151,17 @@ test('a page that insists on more than the old and the new password is told so, 
     people.set(links.get(b.token), b.password);
     return [200, {}];
   },`);
-  const reset = await findSite([['server.mjs', mails]], [], undefined, repo(t, { 'server.mjs': mails }));
+  const [wanted, reset] = await Promise.all([
+    findSite([['server.mjs', wants]], [], undefined, repo(t, { 'server.mjs': wants })),
+    findSite([['server.mjs', mails]], [], undefined, repo(t, { 'server.mjs': mails })),
+  ]);
+  await assert.rejects(wanted.site.change?.(never, 'was', 'now') ?? Promise.resolve(), new Told(
+    'PUT /password refuses currentPassword and newPassword: it wants password besides',
+    'Let PUT /password take currentPassword and newPassword and nothing else: that is what somebody sends who calls it. Take the other one out of its code.'));
   await assert.rejects(reset.site.forgot?.use(never, 'abc', 'now', '') ?? Promise.resolve(),
     /^Error: POST \/reset refuses token and newPassword: it wants password besides$/);
 });
 
-/** A server that wants a telephone number, and takes the old password as `password`. It mails nobody. */
-const OTHER = `import { createServer } from 'node:http';
-import { scrypt } from 'node:crypto';
-const people = new Map(), open = new Map();
-const PAGES = {
-  'POST /join': (b) => { if (!b.phone || people.has(b.email)) return [400, {}]; people.set(b.email, b.password); return [201, {}]; },
-  'POST /login': (b) => (b.password && people.get(b.email) === b.password ? [200, {}, b.email] : [401, {}]),
-  'GET /me': (b, who) => (who ? [200, { email: who }] : [401, {}]),
-  'PUT /password': (b, who) => {
-    if (!who || people.get(who) !== b.password || !b.newPassword) return [400, {}];
-    people.set(who, b.newPassword);
-    return [200, {}];
-  },
-};
-createServer((q, r) => {
-  let text = '';
-  q.on('data', (d) => { text += d; }).on('end', () => {
-    const page = PAGES[q.method + ' ' + q.url], who = open.get(q.headers.cookie);
-    const [status, body, enters] = page ? page(JSON.parse(text || '{}'), who) : [404, {}], sid = 'sid=' + open.size;
-    if (enters) open.set(sid, enters);
-    r.writeHead(status, enters ? { 'set-cookie': sid + '; HttpOnly' } : {}).end(JSON.stringify(body));
-  });
-}).listen(process.env.PORT);
-`;
 test('what a page wants besides is taken from the tests, and what it calls the old password is found out', async (t) => {
   const tests = [['a.test.js', "join({ email: 'sam@example.com', password: 'Tart 4 all of us!', phone: '07700 900123' })"]] as const;
   const { site, pages } = await findSite([['server.mjs', OTHER]], tests, undefined, repo(t, { 'server.mjs': OTHER }));
@@ -181,4 +189,5 @@ test('a program with no page to get in by is told so, and one that does not star
   await assert.rejects(site.signUp(never, { email: 'a', password: 'b' }), none);
   await assert.rejects(findSite([['app.mjs', bare]], [], undefined, dir, { start: 'node gone.mjs' }), /`node gone\.mjs` stopped by itself/);
   await assert.rejects(findSite([], [], undefined, dir), /`npm start` stopped by itself/, 'what most programs are started with');
+});
 });
