@@ -45,7 +45,7 @@ fn scan(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.s
     if a.len() < 4 { fail Bad { why: "scan takes a rule file, a config or -, and a tree" } }
     let t0 = std.perf.now_ns()
     let config: Option<Vec<u8>> = if a[2] == "-" { .None } else { .Some(std.sys.Fs.read(a[2])?) }
-    let k = new_rules(std.sys.Fs.read(a[1])?, move config)?
+    let k = new_rules(std.sys.Fs.read(a[1])?, config)?
     let t1 = std.perf.now_ns()
     let jobs = jobs_in(k, a[3])?
     let t2 = std.perf.now_ns()

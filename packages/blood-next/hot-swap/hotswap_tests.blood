@@ -28,6 +28,14 @@ test "a rule sees calls, not mentions" {
     assert hits_in("const a = Date.now(); // Date.now()\nconst b = 'Date.now()'; /* Date.now() */ x.Date.now; /Date.now()/") == 1
 }
 
+test "the second file of a slab is read like the first" {
+    let s = slab_with("let a = 1\n")
+    add_file(mut s, "b.ts", "x = /'/; Date.now(); y = (a) / 2 / Date.now()")
+    let out: [u64; 6] = [0; 6]
+    judge(s, mut out[..])
+    assert out[SAYS_FILES] == 2 && out[SAYS_HITS] == 2
+}
+
 test "a box answers only to its own state layout and handle" {
     let raw = std.hot.box_new<Slab>(slab_with("Date.now()"))
     let out: [u64; 6] = [0; 6]

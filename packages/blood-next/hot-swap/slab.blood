@@ -74,11 +74,14 @@ fn regex_end(b: [u8], i: u64) -> u64 {
     i + 1
 }
 
-/// A slash opens a regex where a value may start: at the beginning, or after a mark that cannot end one.
-fn regex_may_start(b: [u8], nodes: Vec<Node>, first: u64) -> bool {
+/// A slash opens a regex where a value may start: at the beginning, or after a mark that cannot end one. The file whose
+/// text is `b` starts at `base`, its nodes at `first`.
+fn regex_may_start(b: [u8], base: u64, nodes: Vec<Node>, first: u64) -> bool {
     if nodes.len() == first { return true }
     let last = nodes[nodes.len() - 1]
-    last.kind == HOLE || last.kind == MARK && b[last.start.to_u64()] != ')' && b[last.start.to_u64()] != ']' && b[last.start.to_u64()] != '}' || last.kind == GROUP && last.end == 0
+    if last.kind == HOLE || last.kind == GROUP && last.end == 0 { return true }
+    let c = b[last.start.to_u64() - base]
+    last.kind == MARK && c != ')' && c != ']' && c != '}'
 }
 
 /// Reads one file into the slab.
@@ -108,7 +111,7 @@ pub fn add_file(mut s: Slab, name: str, text: [u8]) {
         } else if b == '"' || b == '\'' {
             i = std.num.min(quoted_end(text, i), text.len)
             kind = TEXT
-        } else if b == '/' && regex_may_start(text, s.nodes, first) {
+        } else if b == '/' && regex_may_start(text, base, s.nodes, first) {
             i = std.num.min(regex_end(text, i), text.len)
             if i > from + 1 { kind = TEXT }
         } else if b == '`' || b == '}' && up != NO_NODE && s.nodes[up.to_u64()].kind == HOLE {
