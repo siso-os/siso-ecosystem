@@ -292,7 +292,7 @@ dataset text, labels or weights (several are CC-BY-NC-SA), so the pack stays com
 
 `UIB-21..27` are gate rules (`npm run gate`). In Chrome, `bin/run-crucible.ts` runs the in-page collector at every
 viewport and records the UIC and saliency findings in the receipt as advisory `uicrit~` / `saliency~` counts; they do not
-change pass or fail. `test/chrome/uicrit.chrome.ts` proves they bite on `test-support/uicrit-slop.html` and stay silent on
+change pass or fail. `test/chrome/uicrit.chrome.spec.ts` proves they bite on `test-support/uicrit-slop.html` and stay silent on
 the clean control. The compact density (30px controls) and table-row primary buttons in the shipped examples are known
 advisory findings.
 

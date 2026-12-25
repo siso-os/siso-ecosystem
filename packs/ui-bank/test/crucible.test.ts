@@ -1,6 +1,6 @@
 // The crucible's pure half (no browser): WCAG maths, judgement, overflow, AX reading, sealed receipts, the
 // loopback server and the page matrix. The real-Chrome half runs in `npm run crucible:examples`
-// (test/chrome/*.chrome.ts + bin/run-crucible.ts).
+// (test/chrome/*.chrome.spec.ts + bin/run-crucible.ts).
 import assert from "node:assert/strict";
 import { checkProbeSyntax } from "../test-support/probe.ts";
 import { existsSync } from "node:fs";

@@ -61,7 +61,7 @@ describe("laws: planted violations are caught", () => {
   });
   it("imports that skip a package door", () => {
     assert.ok(lawsIn("packages/compiler/a.core.ts", 'import { x } from "../organs/record-table/table.core.ts";').includes("door-import"));
-    assert.ok(lawsIn("test/a.test.ts", 'import { x } from "../packages/dna/brand.core.ts";').includes("door-import"));
+    assert.ok(lawsIn("test/a.test.ts", 'import { x } from "../packages/dna/palette.core.ts";').includes("door-import"));
     assert.deepEqual(lawsIn("packages/compiler/a.core.ts", 'import { x } from "../organs/index.ts";'), []);
     assert.deepEqual(lawsIn("packages/organs/a/b.core.ts", 'import { x } from "../shared.core.ts";'), [], "inside a package is free");
   });

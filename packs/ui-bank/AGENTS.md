@@ -39,4 +39,4 @@ Node >= 22.18 runs `.ts`. Zero runtime deps; dev tools exact-pinned.
 - `mcp`: catalog from the organ registry; <=180-token query; real-compiler validation.
 - `gate`: UIB-01..31. `crucible`: probe, judgement, receipt, UICrit, saliency (driver `bin/run-crucible.ts`).
 - `examples/<app>`: edg, brand, data, modules, genome.lock, `screens/*.spec.json`.
-- `test/`: one suite per package; `test/chrome/*.chrome.ts` runs only under `crucible:examples`.
+- `test/`: one suite per package; `test/chrome/*.chrome.spec.ts` runs only under `crucible:examples`.

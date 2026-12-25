@@ -32,7 +32,7 @@
     "genome": "TZ=UTC node bin/genome.ts check",
     "gate": "TZ=UTC node bin/siso-ui-gate.ts",
     "mcp": "node bin/siso-ui-bank-mcp.ts",
-    "crucible:examples": "TZ=UTC node --test --test-reporter=spec \"test/chrome/*.chrome.ts\" && TZ=UTC node bin/run-crucible.ts"
+    "crucible:examples": "TZ=UTC node --test --test-reporter=spec \"test/chrome/*.chrome.spec.ts\" && TZ=UTC node bin/run-crucible.ts"
   },
   "dependencies": {},
   "devDependencies": {
