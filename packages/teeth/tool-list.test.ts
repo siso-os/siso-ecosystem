@@ -77,7 +77,7 @@ function run(t: Parameters<typeof makeTmp>[0], sums: string, ...args: string[]):
   fakeBin(bin, 'uname', 'echo x86_64');
   fakeBin(bin, 'readlink', 'echo "$2"');
   fakeBin(bin, 'sha256sum', `case "$1" in -c) ${sums} ;; *) shasum -a 256 "$@" ;; esac`);
-  const env = { ...process.env, HOME: dir, RUNNER_TEMP: dir, GITHUB_PATH: path, PATH: `${bin}:${process.env['PATH'] ?? ''}` };
+  const env = { ...process.env, HOME: dir, RUNNER_TEMP: dir, GITHUB_PATH: path, SISO_CI_TOOLS_NO_GHCR: '1', PATH: `${bin}:${process.env['PATH'] ?? ''}` };
   const script = fileURLToPath(new URL(`../../${TOOL_LIST}`, import.meta.url));
   const once = (): number | null => spawnSync('bash', [script, ...args], { env, encoding: 'utf8' }).status;
   const status = once();
@@ -98,4 +98,58 @@ test('a file with another sum stops it before it is unpacked; so does a word it 
   assert.notEqual(status, 0);
   assert.deepEqual(asked.map((l) => l.split(' ')[0]), ['curl']);
   assert.equal(run(t, 'exit 1', 'everything').status, 2);
+});
+
+test('hydrate pulls the pinned ghcr.io/siso-os/ci-tools:$id image when available and falls back to curl on miss', (t) => {
+  const script = fileURLToPath(new URL(`../../${TOOL_LIST}`, import.meta.url));
+  const dir = makeTmp(t, 'ci-tools-ghcr'), bin = join(dir, 'bin'), asked = join(dir, 'asked'), path = join(dir, 'path');
+  const stage = join(dir, 'stage'), archive = join(dir, 'ci-tools.tar');
+  mkdirSync(bin);
+  mkdirSync(join(stage, 'bin'), { recursive: true });
+  writeFileSync(asked, '');
+  writeFileSync(path, '');
+  fakeBin(bin, 'uname', 'echo x86_64');
+  fakeBin(bin, 'readlink', 'echo "$2"');
+  fakeBin(bin, 'sha256sum', 'case "$1" in -c) cat > /dev/null ;; *) shasum -a 256 "$@" ;; esac');
+  const baseEnv = { ...process.env, HOME: dir, RUNNER_TEMP: dir, GITHUB_PATH: path, PATH: `${bin}:${process.env['PATH'] ?? ''}` };
+  delete baseEnv['SISO_CI_TOOLS_NO_GHCR'];
+  const idRes = spawnSync('bash', [script, 'id'], { env: baseEnv, encoding: 'utf8' });
+  assert.equal(idRes.status, 0);
+  const id = idRes.stdout.trim();
+  assert.match(id, /^[0-9a-f]{16}$/);
+  writeFileSync(join(stage, `.baseline-${id}`), '');
+  writeFileSync(join(stage, 'bin', 'gitleaks'), 'ok');
+  assert.equal(spawnSync('tar', ['-cf', archive, '-C', stage, '.'], { encoding: 'utf8' }).status, 0);
+  for (const name of ['curl', 'npm']) fakeBin(bin, name, `echo "${name} $*" >> '${asked}'`);
+  fakeBin(bin, 'docker', [
+    `echo "docker $*" >> '${asked}'`,
+    'case "$1" in',
+    '  pull) exit 0 ;;',
+    '  create) echo "cid-123" ;;',
+    `  cp) cp '${archive}' "$3" ;;`,
+    '  rm) exit 0 ;;',
+    '  *) exit 1 ;;',
+    'esac',
+  ].join('\n'));
+  const hit = spawnSync('bash', [script, 'baseline'], { env: baseEnv, encoding: 'utf8' });
+  assert.equal(hit.status, 0, hit.stderr);
+  const log = readFileSync(asked, 'utf8').split('\n').filter(Boolean);
+  assert.ok(log.includes(`docker pull -q ghcr.io/siso-os/ci-tools:${id}`), log.join('\n'));
+  assert.ok(log.includes(`docker create ghcr.io/siso-os/ci-tools:${id} /`), log.join('\n'));
+  assert.equal(log.filter((l) => l.startsWith('curl') || l.startsWith('npm')).length, 0);
+
+  const missDir = makeTmp(t, 'ci-tools-ghcr-miss'), missAsked = join(missDir, 'asked'), missBin = join(missDir, 'bin');
+  mkdirSync(missBin);
+  writeFileSync(missAsked, '');
+  fakeBin(missBin, 'uname', 'echo x86_64');
+  fakeBin(missBin, 'readlink', 'echo "$2"');
+  fakeBin(missBin, 'sha256sum', 'case "$1" in -c) cat > /dev/null ;; *) shasum -a 256 "$@" ;; esac');
+  for (const name of ['curl', 'tar', 'npm']) fakeBin(missBin, name, `echo "${name} $*" >> '${missAsked}'`);
+  fakeBin(missBin, 'docker', `echo "docker $*" >> '${missAsked}'; exit 1`);
+  const missEnv = { ...process.env, HOME: missDir, RUNNER_TEMP: missDir, GITHUB_PATH: join(missDir, 'path'), PATH: `${missBin}:${process.env['PATH'] ?? ''}` };
+  delete missEnv['SISO_CI_TOOLS_NO_GHCR'];
+  const miss = spawnSync('bash', [script, 'baseline'], { env: missEnv, encoding: 'utf8' });
+  assert.equal(miss.status, 0, miss.stderr);
+  const missLog = readFileSync(missAsked, 'utf8').split('\n').filter(Boolean);
+  assert.equal(missLog.filter((l) => l.startsWith('curl')).length, 4);
 });
