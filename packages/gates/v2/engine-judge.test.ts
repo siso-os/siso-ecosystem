@@ -145,6 +145,8 @@ const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: strin
 };
 /** A file ast-grep's parser is lost in from end to end, for a name: no other tool can judge the engine there, so the plant itself does. */
 const LOST = 'export function f(using?: string): object {\n  return { ...(using === undefined ? {} : { using }) };\n}\n';
+/** Files whose last line ast-grep reads on from, for want of a semicolon, and marks no ERROR: it does not see a plant that starts with `[`. */
+const OPEN = ['export const f = (a: string): string[] => { return [a] }\n', 'export const x = { a: 1 } as const\n', 'let i = 0\ni++\n'];
 const blank = (host: string): string => host.replaceAll(/[^\r\n]+/g, '//');
 
 test('this tree: plain ast-grep and oxlint over every file say what the engine says', async (t) => {
@@ -183,6 +185,8 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   }
   for (const m of all) plant(LOST, 'at the end', m, 0, true);
   for (const place of Object.keys(PLACES)) plant(LOST, place, { rule: 'v2-raw-use-effect-tsx', text: 'React.useEffect(() => {});' }, 0, true);
+  const roles = { rule: 'v2-role-list', text: "['admin', 'staff'].includes(u.role);" };
+  for (const host of OPEN) for (const place of ['at the end', 'with CRLF']) plant(host, place, roles, 0, true);
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['add', '-A'], { cwd: repo });
   // The door for any `ast-grep scan` says the same as ast-grep by itself, on all of it.
@@ -190,7 +194,7 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   const big = { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 } as const;
   const itself = spawnSync(resolveBin(kit, 'ast-grep'), scan, big);
   const door = spawnSync(process.execPath, [join(kit, 'packages/gates/bin/siso-ast-grep.ts'), ...scan], big);
-  const own = / \(found by the engine: ast-grep's parser fails in this file\)$/, lines = (s: string): string[] => s.split('\n').toSorted();
+  const own = / \(found by the engine: ast-grep's parser misreads this file\)$/, lines = (s: string): string[] => s.split('\n').toSorted();
   assert.match(door.stderr, /^siso-ast-grep: \d+ of \d+ file\(s\) for ast-grep to read\n/);
   assert.deepEqual([door.status, lines(door.stdout).filter((l) => !own.test(l))], [1, lines(itself.stdout)]);
   const { plain, unread, ox, alone, engine } = await both(repo);
