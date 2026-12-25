@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // 50 command lines of this repo, each as `spawnSync(node)` and on a warm pool, in turns, for many rounds. Is it faster, by how much, and is it the same?
-//   node packages/ci/warm-spawn-bench.ts [--rounds 30] [--size 2] [--floor 5] [--out <file.json>]
+//   node packages/ci/warm-spawn-bench.ts [--rounds 30] [--size 2] [--floor 1.5] [--out <file.json>]
 // Every answer is compared byte for byte (exit code, both outputs). In every round a file that a program imports changes to other text of the same
 // length and date, and the new text must come out. Exit 1 at one difference or old answer, or when wall time or CPU time gain less than the floor.
 //

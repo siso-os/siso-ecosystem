@@ -7,6 +7,11 @@
 //   <n>/jobs, <n>/said    pipes: a bell for a new job, and the answer
 //   <n>/pid, job.json, in, out, err
 //   kept/                 stripped text and compiled code of the files that ran, each beside its full text
+//
+// What it gains (GitHub Actions, run 51781430323, 50 command lines of this repo, 30 rounds): 5.4 times where the real process takes under 50 ms, which
+// is mostly the start of Node; 1.8 times where it takes over 100 ms, which is mostly the program's own work; 2.5 times in wall time and 2.2 in CPU time
+// over all. The program's own work gains nothing, on purpose: to keep it quick from call to call is to keep its state. See warm-spawn-bench.ts.
+//
 // Never a wait for a free one, never a guess: nobody free, another start-up environment or a program that needs a process of its own means a real one.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
