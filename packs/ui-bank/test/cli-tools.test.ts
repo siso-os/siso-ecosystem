@@ -2,25 +2,31 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Cdp, CHROME_FLAGS } from "../bin/cdp.ts";
+import { Cdp, CHROME_FLAGS, launchChrome } from "../bin/cdp.ts";
 import type { Browser } from "../bin/cdp.ts";
 import { describeReport, readGenome } from "../bin/genome.ts";
-import { checkRepo } from "../bin/laws.ts";
-import { checkControls, listHtml, parseCrucibleArgs, runPage, serveDir } from "../bin/run-crucible.ts";
+import { checkRepo, codeOnly } from "../bin/laws.ts";
+import { checkControls, listHtml, parseCrucibleArgs, runPage, runPages, serveDir } from "../bin/run-crucible.ts";
 import { makeDeps } from "../bin/siso-ui-bank-mcp.ts";
 import { buildReceipt, judge, VIEWPORTS } from "../packages/crucible/index.ts";
 import type { PageRun } from "../packages/crucible/index.ts";
 import { checkGenome } from "../packages/genome/index.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const BIN_DNA_EXTRACT = fileURLToPath(new URL("../bin/ui-dna-extract.ts", import.meta.url));
+const BIN_HUB_LOOKS = fileURLToPath(new URL("../bin/ui-hub-looks.ts", import.meta.url));
+const BIN_TOURNAMENT = fileURLToPath(new URL("../bin/ui-tournament.ts", import.meta.url));
+const BIN_UI_GATE = fileURLToPath(new URL("../bin/siso-ui-gate.ts", import.meta.url));
+const BIN_RUN_CRUCIBLE = fileURLToPath(new URL("../bin/run-crucible.ts", import.meta.url));
+const BIN_GENOME = fileURLToPath(new URL("../bin/genome.ts", import.meta.url));
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 const ONE_BY_ONE_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
@@ -101,9 +107,22 @@ function rfc6455Accept(key: string): string {
 
 type MockCdpReply = (msg: { id?: number; method?: string; params?: Record<string, unknown>; sessionId?: string }, send: (obj: unknown) => void) => void;
 
-async function startMockWs(onMsg: MockCdpReply): Promise<{ url: string; close: () => Promise<void> }> {
+async function startMockWs(onMsg: MockCdpReply): Promise<{ url: string; port: number; releaseHold: () => void; close: () => Promise<void> }> {
   const sockets = new Set<Duplex>();
-  const server = createServer((_req, res) => { res.writeHead(426).end(); });
+  const holds = new Set<ServerResponse>();
+  const server = createServer((req, res) => {
+    if (req.url === "/hold") {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      holds.add(res);
+      res.on("close", () => { holds.delete(res); });
+      return;
+    }
+    res.writeHead(426).end();
+  });
+  const releaseHold = (): void => {
+    for (const r of holds) r.end("done\n");
+    holds.clear();
+  };
   server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
     sockets.add(socket);
     const key = req.headers["sec-websocket-key"];
@@ -130,16 +149,19 @@ async function startMockWs(onMsg: MockCdpReply): Promise<{ url: string; close: (
   assert.ok(addr !== null && typeof addr !== "string");
   return {
     url: `ws://127.0.0.1:${addr.port}/devtools/browser/test`,
+    port: addr.port,
+    releaseHold,
     close: async () => {
+      releaseHold();
       for (const s of sockets) s.destroy();
       await new Promise<void>((done) => { server.close(() => done()); });
     },
   };
 }
 
-function runNode(scriptRel: string, args: readonly string[], envExtra: Readonly<Record<string, string>> = {}): { code: number; stdout: string;
+function runNode(scriptPath: string, args: readonly string[], envExtra: Readonly<Record<string, string>> = {}): { code: number; stdout: string;
   stderr: string } {
-  const script = join(ROOT, scriptRel);
+  const script = scriptPath.startsWith("/") ? scriptPath : join(ROOT, scriptPath);
   try {
     const stdout = execFileSync(process.execPath, [script, ...args], {
       cwd: ROOT,
@@ -200,13 +222,22 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
   assert.deepEqual(listed, ["a.html", "b.html", "sub/c.html"]);
 
   const srv = await serveDir(pagesDir);
+  let releaseHoldFn: () => void = () => undefined;
+  let injectErrors = false;
   const ws = await startMockWs((msg, send) => {
     const id = msg.id;
+    if (msg.method === "Browser.getVersion") return send({ id, result: { product: "Chrome/mock" } });
+    if (msg.method === "Browser.close") { send({ id, result: {} }); releaseHoldFn(); return; }
     if (msg.method === "Target.createBrowserContext") return send({ id, result: { browserContextId: "ctx-1" } });
     if (msg.method === "Target.createTarget") return send({ id, result: { targetId: "tgt-1" } });
     if (msg.method === "Target.attachToTarget") return send({ id, result: { sessionId: "s-1" } });
     if (msg.method === "Page.navigate") {
       send({ id, result: {} });
+      if (injectErrors) {
+        send({ method: "Runtime.consoleAPICalled", sessionId: "s-1", params: { type: "error", args: [{ value: "console-boom" }] } });
+        send({ method: "Log.entryAdded", sessionId: "s-1", params: { entry: { level: "error", source: "net", text: "500" } } });
+        send({ method: "Runtime.exceptionThrown", sessionId: "s-1", params: { exceptionDetails: { text: "uncaught" } } });
+      }
       send({ method: "Page.loadEventFired", sessionId: "s-1", params: {} });
       return;
     }
@@ -214,7 +245,7 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
       const expr = typeof msg.params?.["expression"] === "string" ? msg.params["expression"] : "";
       if (expr.includes("brokenImageItems")) {
         return send({ id, result: { result: { value: {
-          scrollWidth: 390, innerWidth: 390, viewportWidth: 390, interactiveCount: 1, brokenImages: 0, brokenImageItems: [],
+          scrollWidth: injectErrors ? 420 : 390, innerWidth: 390, viewportWidth: 390, interactiveCount: 1, brokenImages: 0, brokenImageItems: [],
           clipped: [], contrast: [], fcp: 12, load: 20, verticalRails: 1, inkRatio: 0, quadrantBalance: 1, apcaFailures: 0,
           tabularFailures: 0, copyFailures: 0, apca: [], tabular: [], copy: [],
         } } } });
@@ -230,6 +261,7 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
     send({ id, result: {} });
   });
   try {
+    releaseHoldFn = ws.releaseHold;
     const cdp = await Cdp.connect(ws.url);
     const fakeBrowser = { cdp, process: {} as Browser["process"], version: "Chrome/mock", close: async () => { cdp.close(); } };
     const vp = VIEWPORTS[0];
@@ -237,30 +269,68 @@ test("runPage, listHtml, serveDir, checkControls and run-crucible --verify work 
     const run = await runPage(fakeBrowser, srv.origin, "a.html", vp, outDir, "light");
     assert.equal(run.evidence.loadError, null);
     assert.equal(run.metrics.contrastFailures, 0);
+    assert.equal(run.metrics.horizontalOverflowPx, 0);
+    assert.equal(run.metrics.consoleErrors, 0);
     assert.equal(run.metrics.keyboardReachableCount, 1);
     assert.ok(run.screenshot !== null && run.screenshot.bytes > 0);
+
+    injectErrors = true;
+    const errRun = await runPage(fakeBrowser, srv.origin, "a.html", vp, outDir, "dark");
+    assert.equal(errRun.metrics.consoleErrors, 2);
+    assert.equal(errRun.metrics.pageErrors, 1);
+    assert.equal(errRun.metrics.horizontalOverflowPx, 30);
+    injectErrors = false;
     cdp.close();
+
+    // End-to-end launchChrome + runPages via a loopback fake-chrome script (no real Chrome, no sleeps).
+    const fakeChrome = join(dir, "fake-chrome.sh");
+    writeFileSync(fakeChrome, [
+      "#!/bin/sh",
+      `exec "${process.execPath}" -e '`,
+      'const fs = require("node:fs");',
+      'const http = require("node:http");',
+      'const arg = process.argv.find((a) => a.startsWith("--user-data-dir="));',
+      'const prof = arg ? arg.slice("--user-data-dir=".length) : "";',
+      `fs.writeFileSync(prof + "/DevToolsActivePort", "${ws.port}\\n/devtools/browser/test\\n");`,
+      `http.get("http://127.0.0.1:${ws.port}/hold", (res) => { res.resume(); res.on("end", () => process.exit(0)); });`,
+      `' -- "$@"`,
+      "",
+    ].join("\n"));
+    chmodSync(fakeChrome, 0o755);
+    const pagesOut = join(dir, "pages-out");
+    const ran = await runPages(pagesDir, ["a.html"], pagesOut, { chromePath: fakeChrome, viewports: [vp], themes: ["light"] });
+    assert.equal(ran.receipt.browser, "Chrome/mock");
+    assert.equal(ran.runs.length, 1);
+    const savedReceipt = readFileSync(ran.receiptPath, "utf8");
+    assert.ok(savedReceipt.includes('\n  "browser": "Chrome/mock"'));
+
+    const failChrome = join(dir, "fail-chrome.sh");
+    writeFileSync(failChrome, "#!/bin/sh\nexit 7\n");
+    chmodSync(failChrome, 0o755);
+    await assert.rejects(() => launchChrome({ chromePath: failChrome, timeoutMs: 2000 }), /CHROME_EXITED: 7/);
 
     const brokenZero: PageRun = {
       page: "broken.html",
       viewport: "390",
       theme: "light",
       metrics: { brokenImages: 0, consoleErrors: 1, pageErrors: 1, horizontalOverflowPx: 10, clippedInteractiveCount: 1, ariaMissingLabels: 1,
-        contrastFailures: 1, interactiveCount: 1, keyboardReachableCount: 1, renderMs: 5 },
+        contrastFailures: 0, interactiveCount: 1, keyboardReachableCount: 1, renderMs: 5 },
       evidence: { brokenImages: [], consoleErrors: ["e"], pageErrors: ["p"], clipped: ["inside visually-hidden", "clipped by box"],
         ariaMissing: ["a"], contrast: ["c"], loadError: null },
       screenshot: { file: "x.png", sha256: "0".repeat(64), bytes: 1 },
     };
-    assert.ok(checkControls([judge(brokenZero)]).some((p) => p.includes("brokenImages")));
+    const ctrlProblems = checkControls([judge(brokenZero)]);
+    assert.ok(ctrlProblems.some((p) => p.includes("brokenImages")));
+    assert.ok(ctrlProblems.some((p) => p.includes("contrastFailures")));
     assert.deepEqual(parseCrucibleArgs(["--themes", "light,dark", "--viewports", "390"]).themes, ["light", "dark"]);
 
     const receipt = buildReceipt([judge(run)], "Chrome/mock", "2026-12-25T00:00:00Z");
     const receiptFile = join(dir, "receipt.json");
     writeFileSync(receiptFile, JSON.stringify(receipt, null, 2));
-    assert.equal(runNode("bin/run-crucible.ts", ["--verify", receiptFile]).code, 0);
-    assert.equal(runNode("bin/run-crucible.ts", ["--verify"]).code, 2);
-    assert.equal(runNode("bin/run-crucible.ts", ["--verify", receiptFile, "extra"]).code, 2);
-    const needKey = runNode("bin/run-crucible.ts", ["--require-hmac"], { SISO_CRUCIBLE_KEY: "" });
+    assert.equal(runNode(BIN_RUN_CRUCIBLE, ["--verify", receiptFile]).code, 0);
+    assert.equal(runNode(BIN_RUN_CRUCIBLE, ["--verify"]).code, 2);
+    assert.equal(runNode(BIN_RUN_CRUCIBLE, ["--verify", receiptFile, "extra"]).code, 2);
+    const needKey = runNode(BIN_RUN_CRUCIBLE, ["--require-hmac"], { SISO_CRUCIBLE_KEY: "" });
     assert.equal(needKey.code, 2);
     assert.match(needKey.stderr, /--require-hmac needs \$SISO_CRUCIBLE_KEY/);
   } finally {
@@ -278,14 +348,14 @@ test("bin CLIs: ui-dna-extract, ui-hub-looks, ui-tournament, siso-ui-gate, laws,
       { tag: "body", area: 900_000, style: { color: "#111111", backgroundColor: "#ffffff", fontSize: "16px", fontFamily: "Inter" } },
       { tag: "button", height: 40, borderRadius: "8px", style: { backgroundColor: "#1d4ed8", color: "#ffffff" } },
     ]));
-    const extracted = runNode("bin/ui-dna-extract.ts", [sampleFile]);
+    const extracted = runNode(BIN_DNA_EXTRACT, [sampleFile]);
     assert.equal(extracted.code, 0);
     assert.ok(extracted.stdout.includes('"polarity": "light"'));
-    assert.notEqual(runNode("bin/ui-dna-extract.ts", []).code, 0);
+    assert.notEqual(runNode(BIN_DNA_EXTRACT, []).code, 0);
 
     const badLooks = join(dir, "bad-looks.json");
     writeFileSync(badLooks, "{}");
-    const looksRun = runNode("bin/ui-hub-looks.ts", [badLooks]);
+    const looksRun = runNode(BIN_HUB_LOOKS, [badLooks]);
     assert.notEqual(looksRun.code, 0);
 
     const tourApp = join(dir, "tour-app");
@@ -294,37 +364,45 @@ test("bin CLIs: ui-dna-extract, ui-hub-looks, ui-tournament, siso-ui-gate, laws,
     writeFileSync(join(tourApp, "brand.json"), JSON.stringify({ preset: "signal-commerce" }));
     const badVotes = join(dir, "votes.json");
     writeFileSync(badVotes, "{}");
-    const tourBad = runNode("bin/ui-tournament.ts", [tourApp, join(ROOT, "examples/agency-ops/screens/engagements.spec.json"), badVotes]);
+    const tourBad = runNode(BIN_TOURNAMENT, [tourApp, join(ROOT, "examples/agency-ops/screens/engagements.spec.json"), badVotes]);
     assert.notEqual(tourBad.code, 0);
     assert.match(tourBad.stderr, /Expected an array of rounds/);
 
-    const selfTest = runNode("bin/siso-ui-gate.ts", ["--self-test"]);
+    const selfTest = runNode(BIN_UI_GATE, ["--self-test"]);
     assert.equal(selfTest.code, 0);
     assert.equal((JSON.parse(selfTest.stdout) as { ok?: unknown }).ok, true);
     const signedFixture = join(ROOT, "packages/gate/fixtures/clean-signed-exception.tsx.txt");
     const tsxCopy = join(dir, "signed.tsx");
     writeFileSync(tsxCopy, readFileSync(signedFixture, "utf8"));
     const dryRoot = join(dir, "dry");
-    assert.equal(runNode("bin/siso-ui-gate.ts", [tsxCopy, "--dry-run", "--emit-gaps", dryRoot]).code, 0);
+    assert.equal(runNode(BIN_UI_GATE, ["--emit-gaps", dryRoot, "--dry-run", tsxCopy]).code, 0);
     assert.equal(existsSync(join(dryRoot, ".siso", "ui-bank-gaps.jsonl")), false);
     const liveRoot = join(dir, "live");
-    assert.equal(runNode("bin/siso-ui-gate.ts", [tsxCopy, "--emit-gaps", liveRoot]).code, 0);
+    assert.equal(runNode(BIN_UI_GATE, ["--emit-gaps", liveRoot, tsxCopy]).code, 0);
     assert.equal(existsSync(join(liveRoot, ".siso", "ui-bank-gaps.jsonl")), true);
-    const badGate = runNode("bin/siso-ui-gate.ts", [join(dir, "does-not-exist.tsx")]);
+    const badGate = runNode(BIN_UI_GATE, [join(dir, "does-not-exist.tsx")]);
     assert.equal(badGate.code, 2);
     assert.match(badGate.stderr, /siso-ui-gate:/);
 
+    assert.equal(codeOnly("a/*xy*/b"), "a      b");
     const depRepo = join(dir, "dep-repo");
     mkdirSync(depRepo, { recursive: true });
-    writeFileSync(join(depRepo, "AGENTS.md"), "# tiny\n");
+    writeFileSync(join(depRepo, "AGENTS.md"), "a".repeat(3072));
+    writeFileSync(join(depRepo, "exact.bin"), Buffer.alloc(256 * 1024));
+    writeFileSync(join(depRepo, "package.json"), JSON.stringify({ name: "ok" }));
+    assert.equal(checkRepo(depRepo).length, 0);
+    writeFileSync(join(depRepo, "AGENTS.md"), "a".repeat(3073));
+    writeFileSync(join(depRepo, "over.bin"), Buffer.alloc(256 * 1024 + 1));
     writeFileSync(join(depRepo, "package.json"), JSON.stringify({ name: "bad", dependencies: { "left-pad": "1.0.0" } }));
     const depFindings = checkRepo(depRepo);
     assert.ok(depFindings.some((f) => f.law === "no-runtime-deps" && f.issue === "runtime dependencies are banned"));
+    assert.ok(depFindings.some((f) => f.law === "blob-size"));
+    assert.ok(depFindings.some((f) => f.law === "boot-bytes"));
 
     const agDir = join(ROOT, "examples/agency-ops");
     const desc = describeReport(agDir, checkGenome(readGenome(agDir)));
     assert.match(desc, /engagements\s+record-table/);
-    const badGenome = runNode("bin/genome.ts", ["unknown-cmd"]);
+    const badGenome = runNode(BIN_GENOME, ["unknown-cmd"]);
     assert.equal(badGenome.code, 2);
     assert.match(badGenome.stderr, /usage: node bin\/genome\.ts/);
 

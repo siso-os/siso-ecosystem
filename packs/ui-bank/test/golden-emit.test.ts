@@ -9,17 +9,20 @@ import { fileURLToPath } from "node:url";
 import { EXAMPLE_APPS, loadExample } from "../bin/build-examples.ts";
 import { compileApp, compileScreenToHtml, compileScreenToReact, Issues, parseDataset, parseEdg, parseScreenSpec, ScreenSpecError, SHELL_IDS,
   validateScreen } from "../packages/compiler/index.ts";
-import { assertNever, compareCells, defineField, FieldError, formatMinor, formatPeriod, parseCell, parseCurrency, ParseError,
+import { assertNever, compareCells, defineField, FIELD_KINDS, FieldError, formatMinor, formatPeriod, isSlug, parseCell, parseCurrency, ParseError,
   parseJson, toMinor } from "../packages/contract/index.ts";
-import { auditLayout, crowdedTargets, cull, layoutExpression, measureExpression, missingAxLabels, orphanedRails, readLayout, tortureFixtures,
-  validateCalibration, variants, verifySaliency } from "../packages/crucible/index.ts";
+import type { Row } from "../packages/contract/index.ts";
+import { attentionGrid, auditLayout, crowdedTargets, cull, GRID, layoutExpression, measureExpression, MIN_TARGET_PX, missingAxLabels, orphanedRails,
+  readLayout, tortureFixtures, validateCalibration, variants, verifySaliency } from "../packages/crucible/index.ts";
 import type { Entry, Target } from "../packages/crucible/index.ts";
-import { BORDERS, brandFromLook, compileDna, concentricRadius, DENSITIES, DnaError, ELEVATIONS, emitCss, emitTokens, extractDna, MOTIONS, parseBrandDna,
-  parseHex, parseLooks, POLARITIES, preset, PRESET_IDS, presetSpec, RADII, SCALE_RATIOS } from "../packages/dna/index.ts";
+import { BORDERS, brandFromLook, compileDna, concentricRadius, contrastRatio, DENSITIES, DnaError, ELEVATIONS, emitCss, emitTokens, extractDna,
+  fromOklch, MOTIONS, parseBrandDna, parseHex, parseLooks, POLARITIES, preset, PRESET_IDS, presetSpec, RADII, SCALE_RATIOS,
+  toOklch } from "../packages/dna/index.ts";
 import { scanSource } from "../packages/gate/index.ts";
-import { checkGenome } from "../packages/genome/index.ts";
-import { buildCatalog, fitBudget, queryBank, starterSpec, TOOLS, validateSpec } from "../packages/mcp/index.ts";
-import { barsOf, isStatusField, ORGAN_IDS, renderApprovalQueue } from "../packages/organs/index.ts";
+import { BLOCK_TIERS, checkGenome, lockGenome, MODULES_SCHEMA, MODULES_SCHEMAS } from "../packages/genome/index.ts";
+import { buildCatalog, fitBudget, handleMessage, queryBank, RPC, starterSpec, TOOLS, validateSpec } from "../packages/mcp/index.ts";
+import { barsOf, createDrawer, createQueue, createTable, isStatusField, ORGAN_IDS, reduceQueue, reduceTable, renderApprovalQueue,
+  renderLedger, sparkline, visibleRows } from "../packages/organs/index.ts";
 import type { OrganInput } from "../packages/organs/index.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -374,4 +377,221 @@ test("compiler schema/validation, contract, organs, MCP, gate and genome boundar
   const compiledNoData = compileApp({ edg: agEdgRaw, brand: readJson("examples/agency-ops/brand.json"), screens: [readJson(
     "examples/agency-ops/screens/engagements.spec.json")] });
   assert.ok(Object.keys(compiledNoData.files).includes("engagements.html"));
+});
+
+test("targeted survivor kills: brand physics, compiler errors, genome, mcp, gate, extract, organs and crucible", async () => {
+  // 1. brand.core.ts (8 survivors)
+  const baseLight = presetSpec("signal-commerce");
+  const customBrandRaw = {
+    ...baseLight,
+    id: "custom-brand",
+    motion: "smooth",
+    elevation: "deep",
+    radius: { control: 6, card: 12 },
+    typeScale: { basePx: 15, ratio: "golden" },
+  };
+  const parsedBrand = parseBrandDna(customBrandRaw);
+  assert.deepEqual(parsedBrand.radius, { control: 6, card: 12 });
+  const noFocus = parseBrandDna({ ...customBrandRaw, seeds: { ...baseLight.seeds, focus: undefined } });
+  assert.equal(noFocus.seeds.focus, baseLight.seeds.accent);
+  assert.throws(() => parseBrandDna({ ...customBrandRaw, seeds: { ...baseLight.seeds, positive: "nope" } }), /brand\.seeds\.positive/);
+  const compiledLight = compileDna(parsedBrand);
+  assert.equal(compiledLight.motion.duration, "260ms");
+  assert.equal(compiledLight.motion.easing, "cubic-bezier(0.16, 1, 0.3, 1)");
+  assert.ok(compiledLight.shadow.card.includes("/ 10%)") && compiledLight.shadow.card.includes("/ 14%)"));
+  assert.ok(compiledLight.shadow.overlay.includes("/ 28%)"));
+  assert.equal(compiledLight.type[0], "0.75rem");
+  assert.equal(compiledLight.type[2], "1.5169rem");
+  assert.ok(contrastRatio(compiledLight.colors.focus, compiledLight.colors.canvas) >= 3);
+  const darkDeep = compileDna({ ...presetSpec("obsidian-studio"), elevation: "deep", motion: "smooth" });
+  assert.ok(darkDeep.shadow.card.includes("0 0 0 / 40%)") && darkDeep.shadow.card.includes("0 0 0 / 45%)"));
+  assert.ok(darkDeep.shadow.overlay.includes("0 0 0 / 60%)"));
+  // Raw positive #15803d passes WCAG AA (5.1:1) on #ffffff canvas & #f8fafc surface, but misses APCA 75 until tuned.
+  const rawBorderline = compileDna({
+    ...baseLight,
+    seeds: { ...baseLight.seeds, canvas: parseHex("#ffffff", "c"), surface: parseHex("#f8fafc", "s"), positive: parseHex("#15803d", "p") },
+  });
+  assert.notEqual(rawBorderline.colors.positive, parseHex("#15803d", "p"));
+
+  // 2. contrast.core.ts (sRGB linear boundary + OKLCH round-trip)
+  assert.equal(fromOklch(toOklch(parseHex("#010101", "d"))), "#010101");
+  assert.equal(fromOklch(toOklch(parseHex("#0c0c0c", "m"))), "#0c0c0c");
+
+  // 3. extract.core.ts (near-color merge, plane-only fg fallback, radius != 0 filter)
+  const extractedNear = extractDna([
+    { tag: "body", area: 500_000, style: { color: "#111111", backgroundColor: "#ffffff", borderRadius: "0px", fontSize: "16px", fontFamily: "Inter" } },
+    { tag: "main", area: 400_000, style: { color: "#1d4ed8", backgroundColor: "#fefefe", borderRadius: "0px", fontSize: "16px" } },
+    { tag: "div", area: 50_000, style: { color: "#111111", backgroundColor: "#f3f4f6", borderRadius: "10px" } },
+  ]);
+  assert.equal(extractedNear.brand.seeds.accent, "#1d4ed8");
+  assert.notEqual(extractedNear.brand.radius, "sharp");
+
+  // 4. compiler/schema.core.ts + validate.core.ts
+  const catchIssues = (fn: () => unknown) => {
+    try {
+      fn();
+      assert.fail("expected ScreenSpecError");
+    } catch (err) {
+      assert.ok(err instanceof ScreenSpecError);
+      return err.issues;
+    }
+  };
+  const schemaIssues = catchIssues(() => parseEdg({
+    edg: 2,
+    name: "bad-edg",
+    schema: "app",
+    tenant: "org_id",
+    idempotency: false,
+    audit: true,
+    cursorPagination: true,
+    tiers: { member: "" },
+    entities: {
+      item: {
+        path: "/items",
+        table: "items",
+        primaryKey: "id",
+        scopes: {},
+        rules: [],
+        fields: {
+          id: "uuid public generated",
+          qty: "int public required min=1.5",
+          price: "bigint minor_money required",
+          blob: "blob public required",
+        },
+      },
+    },
+  }));
+  assert.ok(schemaIssues.some((i) => i.path.includes("qty.min") && i.message.includes("min/max must be integers")));
+  assert.ok(schemaIssues.some((i) => i.message.includes('minor_money needs a "currency" text field')));
+  assert.ok(schemaIssues.some((i) => i.message.includes("Idempotency-Key")));
+  assert.ok(schemaIssues.some((i) => i.code === "unsupported-kind"));
+
+  const agEdg = parseEdg(readJson("examples/agency-ops/edg.json"));
+  const badEditable = catchIssues(() => validateScreen({
+    id: "bad-ed", title: "Bad", entity: "engagement", organ: "record-table", capability: "engagement:list",
+    columns: ["client"], editable: ["nonexistent"], actions: [],
+  }, agEdg));
+  assert.ok(badEditable.some((i) => i.path === "screen.editable[0]"));
+  const badMetrics = catchIssues(() => validateScreen({
+    id: "bad-met", title: "Bad", entity: "engagement", organ: "kpi-telemetry-strip", capability: "engagement:list",
+    metrics: [{ field: "nonexistent", label: "M" }], actions: [],
+  }, agEdg));
+  assert.ok(badMetrics.some((i) => i.path === "screen.metrics[0].field"));
+
+  // 5. genome.core.ts + genome/index.ts
+  assert.deepEqual(MODULES_SCHEMAS, ["siso.modules/1", "siso.modules/2"]);
+  assert.deepEqual(BLOCK_TIERS, ["native", "adapter", "strangle"]);
+  const v1Files: Record<string, string> = {
+    "edg.json": readFileSync(join(ROOT, "examples/agency-ops/edg.json"), "utf8"),
+    "brand.json": readFileSync(join(ROOT, "examples/agency-ops/brand.json"), "utf8"),
+    "screens/engagements.spec.json": readFileSync(join(ROOT, "examples/agency-ops/screens/engagements.spec.json"), "utf8"),
+    "modules.json": JSON.stringify({
+      $schema: MODULES_SCHEMA,
+      mode: "live",
+      modules: [{ id: "eng", screens: ["engagements"], source: "/engagements" }],
+      screens: { engagements: { claim: "bank-screen", escapeSlotLoc: 0, estimatedRawLoc: 0 } },
+    }),
+  };
+  const lockedText = lockGenome(v1Files);
+  const v1Ok = checkGenome({ ...v1Files, "genome.lock": lockedText });
+  assert.equal(v1Ok.ok, true, JSON.stringify(v1Ok.issues));
+  const v1BadLoc = checkGenome({
+    ...v1Files,
+    "modules.json": JSON.stringify({
+      $schema: MODULES_SCHEMA,
+      mode: "live",
+      modules: [{ id: "eng", screens: ["engagements"], source: "/engagements" }],
+      screens: { engagements: { claim: "bank-screen", escapeSlotLoc: -1, estimatedRawLoc: 0 } },
+    }),
+  });
+  assert.ok(v1BadLoc.issues.some((i) => i.code === "bad-modules" && i.message.includes("0..1000000")));
+  const lockedObj = parseJson(lockedText, "genome.lock");
+  assert.ok(typeof lockedObj === "object" && lockedObj !== null);
+  const badLock = checkGenome({ ...v1Files, "genome.lock": JSON.stringify({ ...lockedObj, genome: "0".repeat(64) }) });
+  assert.ok(badLock.issues.some((i) => i.code === "lock-mismatch"));
+
+  // 6. mcp/protocol.core.ts + mcp/query.core.ts
+  for (const t of TOOLS) {
+    assert.ok(t.description.length > 10);
+    assert.equal(t.inputSchema["additionalProperties"], false);
+  }
+  const catalog = buildCatalog();
+  const badRpc = await handleMessage({ jsonrpc: "1.0", id: 7, method: "ping" }, {
+    catalog, readGapLog: () => Promise.resolve(""), appendGapLine: () => Promise.resolve(), now: () => "2026-12-25T00:00:00Z",
+  });
+  assert.deepEqual(badRpc, { jsonrpc: "2.0", id: 7, error: { code: RPC.invalidRequest, message: "not a JSON-RPC 2.0 request" } });
+  const wizardOrgan = catalog.find((o) => o.id === "form-wizard");
+  assert.ok(wizardOrgan !== undefined);
+  const wizardStarter = starterSpec(wizardOrgan, "account", ["name", "email", "tier", "status"]);
+  assert.equal(wizardStarter.sections?.length, 2);
+  assert.equal(wizardStarter.sections?.[0]?.fields.length, 2);
+  assert.equal(wizardStarter.sections?.[1]?.fields.length, 2);
+
+  // 7. gate/craft.core.ts (nested parens in gradient, duration-650 boundary, closing tag continue)
+  const slopGrad = scanSource("src/g.css", ".x { background: linear-gradient(rgb(139, 92, 246), rgb(236, 72, 153)); }", "test");
+  assert.equal(slopGrad.findings.some((f) => f.rule === "UIB-08"), true);
+  assert.equal(scanSource("src/d.tsx", '<div className="duration-650">ok</div>', "test").findings.some((f) => f.rule === "UIB-22"), false);
+  assert.equal(scanSource("src/d.tsx", '<div className="duration-651">slow</div>', "test").findings.some((f) => f.rule === "UIB-22"), true);
+  const closeTag = scanSource("src/t.tsx", '<div className="select-none"><span /></div>', "test");
+  assert.equal(closeTag.findings.some((f) => f.rule === "UIB-12"), false);
+
+  // 8. contract/field.core.ts + text.core.ts
+  assert.deepEqual(FIELD_KINDS, ["string", "int", "money_minor", "date", "enum", "boolean", "ref"]);
+  assert.equal(new FieldError("bad").name, "FieldError");
+  assert.equal(isSlug("ok-1"), true);
+  assert.equal(isSlug(123), false);
+
+  // 9. organs: ledger-money-view, record-table, approval-queue, entity-detail-drawer, kpi-telemetry-strip
+  const usd = parseCurrency("USD");
+  const amtField = defineField("amount", "money_minor", { label: "Amount", currency: usd });
+  const stField = defineField("status", "enum", { label: "Status", values: ["posted"] });
+  const dtField = defineField("posted_on", "date", { label: "Date" });
+  const txnField = defineField("txn", "string", { label: "Txn" });
+  const mkLedger = (rows: readonly Row[]): string => renderLedger({
+    screenId: "led", entityLabel: "Ledger", fields: [amtField, stField, dtField, txnField],
+    columns: [amtField, stField, dtField, txnField], sections: [], editable: [],
+    bind: { amount: amtField, status: stField, date: dtField, txn: txnField },
+    metrics: [], relations: [], actions: [], rows, grants: new Set(),
+  });
+  const balancedHtml = mkLedger([
+    { id: "r0", values: { amount: toMinor(0), status: "posted", posted_on: "2026-01-01", txn: "T1" } },
+    { id: "r1", values: { amount: toMinor(500), status: "posted", posted_on: "2026-01-01", txn: "T2" } },
+    { id: "r2", values: { amount: toMinor(-500), status: "posted", posted_on: "2026-01-01", txn: "T2" } },
+  ]);
+  assert.ok(balancedHtml.includes('data-minor="0"') && !balancedHtml.includes('class="ui-num ui-tone-positive" data-minor="0"'));
+  assert.ok(balancedHtml.includes('data-balanced="true"') && !balancedHtml.includes("</strong> by "));
+  const unbalHtml = mkLedger([
+    { id: "r1", values: { amount: toMinor(500), status: "posted", posted_on: "2026-01-01", txn: "T2" } },
+  ]);
+  assert.ok(unbalHtml.includes('data-balanced="false"') && unbalHtml.includes("</strong> by "));
+
+  const tblCols = [defineField("a", "string", { label: "A" }), defineField("b", "string", { label: "B" })];
+  const tblRows = [{ id: "1", values: { a: "x", b: "y" } }];
+  let tbl = createTable(tblCols, tblRows);
+  tbl = reduceTable(tbl, { type: "filter", key: "a", values: [] });
+  assert.equal(visibleRows(tbl).length, 1);
+  tbl = reduceTable(tbl, { type: "focus", row: 0, col: 99 });
+  assert.equal(tbl.cursor.col, 1);
+
+  const q0 = createQueue([{ id: "i1", title: "Approve", reversibility: "reversible", before: "a", after: "b" }]);
+  const q1 = reduceQueue(q0, { type: "approve", itemId: "i1", confirmed: false });
+  assert.equal(q1.decisions[0]?.verdict, "approve");
+
+  assert.deepEqual(createDrawer([]).tabs, ["fields"]);
+  assert.deepEqual(createDrawer(["summary", "log"]).tabs, ["summary", "log"]);
+
+  assert.equal(sparkline([], null).path, "");
+  assert.notEqual(sparkline([1n, 2n, 3n], null).path, "");
+
+  // 10. crucible/saliency.core.ts + uicrit.core.ts
+  const grid = attentionGrid([{ id: "tr", kind: "cta", left: 800, top: 0, right: 1000, bottom: 200, fontPx: 20, lc: 90, focus: true }], 1000, 1000);
+  const rightPeak = Math.max(...grid.filter((_, idx) => (idx % GRID) >= 48));
+  const leftPeak = Math.max(...grid.filter((_, idx) => (idx % GRID) < 16));
+  assert.ok(rightPeak > 0 && leftPeak === 0);
+
+  const mkTarget = (w: number, h: number): Target => ({ id: "btn", group: "g", tier: "primary", emphasis: 2, left: 0, top: 0, right: w, bottom: h });
+  const exactTarget = auditLayout({ width: 1440, height: 900, targets: [mkTarget(MIN_TARGET_PX, MIN_TARGET_PX)], blocks: [], rails: [] });
+  assert.equal(exactTarget.some((f) => f.rule === "UIC-01"), false);
+  const smallTarget = auditLayout({ width: 1440, height: 900, targets: [mkTarget(MIN_TARGET_PX - 1, MIN_TARGET_PX)], blocks: [], rails: [] });
+  assert.equal(smallTarget.some((f) => f.rule === "UIC-01"), true);
 });
