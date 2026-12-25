@@ -4,7 +4,7 @@
 //   siso-ui.ts smoke      --url <page> [--routes /a,/b] [--viewports 1280x800,390x844] [--max-clicks 3] [--json]
 //   siso-ui.ts aria-click --url <page> --name <label> [--role r] [--nth n]  click one control + diff snapshot
 //   siso-ui.ts screenshot --url <page> --out <file.png>  needs --driver agent-browser or --driver playwright
-//   siso-ui.ts cut-off    --url <page> [--routes /a,/b] [<page>...] [--json]  opens it with its data refused: does it admit it? (cut-off.ts)
+//   siso-ui.ts cut-off    --url <page> [--routes /a,/b] [<page>...] [--aside <css>] [--json]  opens it with its data refused: does it admit it? (cut-off.ts)
 //   siso-ui.ts api-get    <path> --url <origin>          GET <origin><path>, same-origin only, status + body
 // Safety: dev-fuzz-guard runs BEFORE any driver starts and on every redirect hop / sub-request. No bypass flag.
 // Drivers: http (zero-dep fetch + HTML->ARIA), agent-browser (real Chromium + @e refs), or playwright.
@@ -360,11 +360,11 @@ export interface CliDeps {
   fetch: FetchFn;
   openBrowser?: () => Promise<Browser>;
 }
-async function cutOff(url: string, routes: string | undefined, more: readonly string[], json: boolean, deps: CliDeps): Promise<number> {
+async function cutOff(url: string, v: { routes?: string | undefined; aside?: string | undefined; json: boolean }, more: readonly string[], deps: CliDeps): Promise<number> {
   try {
-    const urls = [...parseRoutes(routes).map((r) => (r === '' ? url : new URL(r, url).toString())), ...more];
-    const report = await runCutOff({ urls, ...(deps.openBrowser && { openBrowser: deps.openBrowser }) });
-    deps.out(json ? `${JSON.stringify(report, null, 2)}\n` : formatCutReport(report));
+    const urls = [...parseRoutes(v.routes).map((r) => (r === '' ? url : new URL(r, url).toString())), ...more];
+    const report = await runCutOff({ urls, aside: v.aside ?? '', ...(deps.openBrowser && { openBrowser: deps.openBrowser }) });
+    deps.out(v.json ? `${JSON.stringify(report, null, 2)}\n` : formatCutReport(report));
     return report.ok ? 0 : 1;
   } catch (e) {
     deps.err(`${e instanceof Error ? e.message : String(e)}\n`);
@@ -397,7 +397,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     const cliOptions = {
       url: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' }, nth: { type: 'string' },
       out: { type: 'string' }, repo: { type: 'string' }, trace: { type: 'string' },
-      routes: { type: 'string' }, viewports: { type: 'string' }, 'max-clicks': { type: 'string' },
+      routes: { type: 'string' }, aside: { type: 'string' }, viewports: { type: 'string' }, 'max-clicks': { type: 'string' },
       header: { type: 'string', multiple: true }, 'cookie-file': { type: 'string' }, 'expect-status': { type: 'string' },
       driver: { type: 'string' }, json: { type: 'boolean', default: false },
       html: { type: 'boolean', default: false }, full: { type: 'boolean', default: false },
@@ -429,7 +429,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     deps.err(`${SISO_UI_USAGE}\n`);
     return 2;
   }
-  if (cmd === 'cut-off') return cutOff(url, values.routes, positionals.slice(1), values.json, deps);
+  if (cmd === 'cut-off') return cutOff(url, values, positionals.slice(1), deps);
   const driverName = values.driver ?? (cmd === 'smoke' ? 'agent-browser' : 'http');
   let authHeaders: Record<string, string> = {};
   try {
