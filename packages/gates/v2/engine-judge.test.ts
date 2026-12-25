@@ -199,8 +199,10 @@ test('PLANTED: one new file takes a handful of the cases for itself, and no othe
     taken.push(moved.length);
   }
   assert.ok(taken.some((n) => n > 0), 'a new file is a host too');
-  const most = Math.max(...Map.groupBy(before, (f) => f).values().map((list) => list.length));
-  const used = new Set(before).size;
+  const each = new Map<string, number>();
+  for (const f of before) each.set(f, (each.get(f) ?? 0) + 1);
+  const most = Math.max(...each.values());
+  const used = each.size;
   assert.ok(used > hosts.length / 2 && most <= 16, `${String(used)} of ${String(hosts.length)} hosts, one with ${String(most)}`);
 });
 
