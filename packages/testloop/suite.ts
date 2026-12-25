@@ -92,6 +92,10 @@ async function startService(root: string, daemon: string, envName?: string): Pro
 }
 interface Job { readonly inv: Invocation; readonly traced: 'ftrace' | 'js' | null }
 interface Ran { readonly run: Invoked; readonly traced: 'ftrace' | 'js' | null; readonly nested: string | null }
+/** The pure tier (shareable and zero-I/O: `io` null) is keyed exactly by its import closure, so it never needs the tracer:
+ *  it runs in LPT shards with isolation none even under ftrace. Every other traced file runs alone. */
+export const sharesProcess = (isolation: Isolation, io: string | null, traced: boolean): boolean => !traced || (isolation === 'none' && io === null);
+
 export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const t0 = performance.now();
   let root: string;
@@ -191,10 +195,8 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     }
     const byFile = new Map(rows.map((r) => [r.file, r]));
     const committed = testCosts(root), expected = (f: string): number => memory.timings.get(f) ?? byFile.get(f)?.found.entry?.ms ?? committed(f);
-    // The pure tier (shareable and zero-I/O: closure.io null) is keyed exactly by its import closure, so it never
-    // needs the tracer: it runs in LPT shards with isolation none even under ftrace. Every other file runs alone.
     const canJs = (r: (typeof rows)[number]): boolean => Boolean(jsTrace && r.closure.io !== null && !r.closure.spawns);
-    const sharded = o.collectTrace ? [] : toRun.filter((r) => (!tracer && !canJs(r)) || (r.cls.isolation === 'none' && r.closure.io === null));
+    const sharded = o.collectTrace ? [] : toRun.filter((r) => sharesProcess(r.cls.isolation, r.closure.io, tracer !== null || canJs(r)));
     const cost = (j: Job): number => j.inv.files.reduce((n, f) => n + expected(f), 0);
     const jobs: Job[] = [
       ...plan(sharded.map((r) => ({ file: r.file, isolation: r.cls.isolation })), expected, Math.max(1, o.concurrency))

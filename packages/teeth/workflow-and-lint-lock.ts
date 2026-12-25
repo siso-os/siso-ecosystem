@@ -440,7 +440,8 @@ const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|t
 /** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
 const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
 /** A draft is not on its way to main: its mutants wait until it is ready, and ready_for_review must then start a run. */
-const NOT_A_DRAFT = "github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)";
+const QUEUED = /^on:\n  merge_group:$/m;
+const NOT_A_DRAFT = "github.event_name == 'pull_request' && !github.event.pull_request.draft";
 const READY_RUNS = /^  pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review\](?: #.*)?$/m;
 /** Every share of the mutants scored as one change, by the job nothing merges without. */
 const SCORES_ALL = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m;
@@ -487,8 +488,7 @@ function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
 /** The mutants alone may take one share or all three, by the size of the pull request: these two whole lists and no others. */
-const SHARES_BY_SIZE = "shard: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.additions <= 150"
-  + ` && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
+const SHARES_BY_SIZE = `shard: \${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const out: Finding[] = [];
@@ -541,7 +541,7 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
-const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal'] as const;
+const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal', 'queue-mutants'] as const;
 /** What `certified` reads besides the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants'] as const;
 const CERTIFY_JOBS = [
@@ -550,6 +550,11 @@ const CERTIFY_JOBS = [
 
 /** This job's share of a mutant on every changed line: no cap, no chosen base. */
 const MEASURES_ALL = /^node bin\/siso-diff-mutants\.ts --base "\$DIFF_BASE" --merge-base --direct --json --shard \$\{\{ matrix\.shard \}\} "\$\{opts\[@\]\}" > /m;
+/** The queue measures with the same step, from the commit the plan named for all its shares. */
+const QUEUE_BASE = /^ +DIFF_BASE: \$\{\{ needs\.plan\.outputs\.base \}\}$/m, QUEUE_MEASURES = /^ +- \*measure-share$/m;
+/** A green run lands what stands before it, so it asks for the answer of each release among that, and whether the rule still stands. */
+const ASKS_RELEASES = /^node bin\/siso-flywheel-fresh\.ts releases-ahead --shas "\$RELEASES_AHEAD" --rule "\$PLANNED_RULE" --group-ref "\$GROUP_REF"$/m;
+const RELEASES_READ = /^ +RELEASES_AHEAD: \$\{\{ needs\.plan\.outputs\.releases_ahead \}\}\n +PLANNED_RULE: \$\{\{ needs\.plan\.outputs\.rule \}\}$/m;
 const PROVES_ALL = /\bprove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\}$/m;
 const PROVE_CHECK = /^node packages\/truth\/bin\/siso-prove\.ts --repo \. --check$/m;
 /** A tag comes only after the certify artifact, then every feature receipt in it, was checked against this tree. */
@@ -577,16 +582,17 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true') }}";
+    if (name === 'queue-mutants') return "github.event_name == 'merge_group'";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
-  const queued = /^on:\n  merge_group:$/m.test(text);
+  const queued = QUEUED.test(text);
   /** Only where setting a draft ready starts a run may a draft's run leave something out. */
   const drafts = queued && READY_RUNS.test(text);
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
-    if (QUEUE_JOBS.some((n) => n === j.name)) {
+    if (j.name !== 'queue-mutants' && QUEUE_JOBS.some((n) => n === j.name)) {
       // The merge queue checks the commit that main then gets; without a queue the push is the only check of it.
       const allowed = "github.event_name != 'push' && github.event_name != 'pull_request'";
       if (queued && cond === allowed) continue;
@@ -616,7 +622,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
     const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
-    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => SCORES_ALL.test(uncommented(r.text)));
+    const last = (run: string): boolean => SCORES_ALL.test(run) || ASKS_RELEASES.test(run);
+    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => last(uncommented(r.text)));
     if (cond !== null && cond !== '${{ !cancelled() }}' && !planning && !scoring) {
       off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
     }
@@ -676,7 +683,9 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
   const ran = (name: string): string => jobs.filter((j) => j.name === name).flatMap((j) => j.runs.map((r) => uncommented(r.text))).join('\n');
   const bar = SCORES_ALL.exec(ran('certified'))?.[1];
   const scoring = jobs.find((j) => j.name === 'certified')?.line ?? fast?.line ?? 1;
-  if (!MEASURES_ALL.test(ran('mutants')) || bar === undefined) {
+  const inQueue = jobs.find((j) => j.name === 'queue-mutants')?.body ?? '';
+  const queueMeasures = !QUEUED.test(text) || (QUEUE_BASE.test(inQueue) && QUEUE_MEASURES.test(inQueue));
+  if (!MEASURES_ALL.test(ran('mutants')) || !queueMeasures || bar === undefined) {
     add('workflow/fast-job', scoring, 'a pull request measures no mutants of its change, or scores no share of them: a changed line no test pins merges.',
       'run `siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }}` in `mutants` and `--merge <shares> --threshold 80` in `certified`.');
   } else if (Number(bar) < MIN_MUTANT_THRESHOLD) {
@@ -712,6 +721,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     const missNeeds = [...GATING_JOBS, ...CERTIFY_JOBS].filter((n) => !waits.includes(n));
     const verdict = certified ? certified.runs.map((r) => uncommented(r.text)).join('\n') : '';
     const unread = certified ? unreadVerdicts(certified.body, verdict) : [];
+    if (!ASKS_RELEASES.test(verdict) || !RELEASES_READ.test(certified?.body ?? '')) unread.push('plan.outputs.releases_ahead');
     if (!certified || missNeeds.length > 0 || unread.length > 0) {
       const why = !certified ? 'no `certified` job reports on pull_request and merge_group.'
         : missNeeds.length > 0 ? `job certified is missing needs: ${missNeeds.join(', ')}.`
