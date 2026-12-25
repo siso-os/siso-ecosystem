@@ -1,0 +1,57 @@
+{
+  "edg": 2, "name": "atelier-os", "schema": "atelier", "tenant": "atelier_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 50,
+  "tiers": { "owner": "privileged", "staff": "" },
+  "entities": {
+    "patron": {
+      "path": "/patrons", "table": "patrons", "primaryKey": "id",
+      "fields": {
+        "id":             "uuid public generated",
+        "name":           "text internal required max=120",
+        "email":          "text pii nullable max=160",
+        "city":           "text internal nullable max=80",
+        "tier":           "enum internal nullable values=studio|collector|trade",
+        "since":          "timestamptz internal nullable",
+        "lifetime_spend": "bigint minor_money nullable",
+        "currency":       "text internal default=EUR min=3 max=3"
+      },
+      "scopes": { "atelier": "" },
+      "rules": ["allow owner * * @atelier", "allow staff list,get * @atelier"]
+    },
+    "commission": {
+      "path": "/commissions", "table": "commissions", "primaryKey": "id",
+      "fields": {
+        "id":       "uuid public generated",
+        "title":    "text internal required max=120",
+        "patron":   "uuid internal nullable ref=patron",
+        "piece":    "enum internal nullable values=ring|necklace|bracelet|earrings|bespoke",
+        "stage":    "enum internal required values=sketch|casting|setting|polishing|delivered",
+        "quote":    "bigint minor_money nullable min=0",
+        "deposit":  "bigint minor_money nullable min=0",
+        "due_on":   "timestamptz internal nullable",
+        "rush":     "bool internal default=false",
+        "currency": "text internal default=EUR min=3 max=3"
+      },
+      "scopes": { "atelier": "" },
+      "rules": ["allow owner * * @atelier", "allow staff list,get * @atelier"]
+    },
+    "intake": {
+      "path": "/intakes", "table": "intakes", "primaryKey": "id",
+      "fields": {
+        "id":          "uuid public generated",
+        "patron_name": "text pii required max=80",
+        "email":       "text pii required max=160",
+        "piece":       "enum internal required values=ring|necklace|bracelet|earrings|bespoke",
+        "metal":       "enum internal required values=gold|platinum|silver",
+        "stones":      "int internal nullable min=0 max=40",
+        "budget":      "bigint minor_money required min=10000",
+        "due_on":      "timestamptz internal required",
+        "rush":        "bool internal default=false",
+        "notes":       "text internal nullable max=500",
+        "currency":    "text internal default=EUR min=3 max=3"
+      },
+      "scopes": { "atelier": "" },
+      "rules": ["allow owner * * @atelier", "allow staff create * @atelier"]
+    }
+  }
+}

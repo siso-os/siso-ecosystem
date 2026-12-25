@@ -1,0 +1,13 @@
+{
+  "$schema": "siso.modules/1",
+  "mode": "twin",
+  "modules": [
+    { "id": "patrons", "screens": ["patrons"], "source": "/api/patrons" },
+    { "id": "studio", "screens": ["commissions", "intake"], "source": "/api/studio" }
+  ],
+  "screens": {
+    "patrons": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 420 },
+    "commissions": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 600 },
+    "intake": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 480 }
+  }
+}

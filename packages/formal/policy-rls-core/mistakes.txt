@@ -1,0 +1,21 @@
+otherTenant~if home != tenant || ~if 
+approvesTheirOwn~    } else if actor == owner {\n        false\n    } else if action == 4 {\n        (role~    } else if actor == owner && action == 5 {\n        false\n    } else if action == 4 {\n        (role
+paysThemselves~    } else if actor == owner {~    } else if actor == owner && action == 4 {
+adminMayDoAll~    } else if actor == owner {~    } else if actor == owner && role != 4 {
+readerWrites~(role == 1 || role == 4)~(role <= 1 || role == 4)
+approverWrites~(role == 1 || role == 4)~(role == 1 || role == 2 || role == 4)
+payerApproves~(role == 2 || role == 4)~(role >= 2)
+approverPays~(role == 3 || role == 4)~(role >= 2)
+readerPays~(role == 3 || role == 4)~(role != 1 && role != 2)
+writesForAnother~ && actor == owner && !approved~ && !approved
+changesWhatWasApproved~ && actor == owner && !approved~ && actor == owner
+approvesTwice~        (role == 2 || role == 4) && !approved~        role == 2 || role == 4
+paysBeforeApproval~        (role == 3 || role == 4) && approved~        role == 3 || role == 4
+unknownRoleReads~role > 4 || ~
+unknownActionPays~ || action > 5~
+nobodyReads~        true\n~        false\n
+nobodyDeletes~action <= 3 {~action <= 2 {
+adminDoesNotWrite~(role == 1 || role == 4)~(role == 1)
+adminDoesNotApprove~(role == 2 || role == 4)~(role == 2)
+adminDoesNotPay~(role == 3 || role == 4)~(role == 3)
+nobodyMayDoAnything~if home != tenant ||~if true ||

@@ -1,0 +1,122 @@
+namespace op
+
+// An answer that is ready before anybody asks, and the name of the tree it is for: one number for every name, kind and stamp in the tree
+// and for all else that was read to make it. Whoever asks has the tree looked at after his question, and the answer that lies ready is
+// his only when his look has that very name. So a save that nobody heard of costs time, and never gives an answer from before it.
+
+/// `whose`: the checkout and the words it was asked with.
+pub struct Ready { whose: str, name: Key, extras: Vec<str>, code: u8, out: Vec<u8> }
+
+/// The guard. Without its last line an answer from before the last save is given as if it were this tree's.
+fn is_for(r: Ready, q: Request, look: Vec<Listed>, looked: u64) -> bool needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    let seen = tree_name(q.root, look, looked, r.extras, q.day) ?? { return false }
+    seen == r.name
+}
+
+fn ready_for(m: Memory, whose: str) -> Option<Ready> { for r in m.ready { if r.whose == whose { return .Some(r.clone()) } }; .None }
+
+/// Laid ready in the place of what was there for the same question.
+fn lay_ready(mut m: Memory, move r: Ready) {
+    m.ready.retain { x => x.whose != r.whose }
+    if m.ready.len() >= EARS { m.ready.clear() }
+    m.ready.push(move r)
+}
+
+// ---------- the name of a tree ----------
+
+fn put_stamp(mut b: std.bytes.Bytes, s: Stamp) { b.push_u64_le(s.ino); b.push_u64_le(s.size); b.push_u64_le(s.mtime); b.push_u64_le(s.ctime) }
+
+/// What the disk says now about one thing that the look does not show: `s` a file's stamp, `e` is it there, `k` its kind, `l` a folder's names,
+/// `d` a folder the look goes into only when told. False when it was written so short a time ago that its stamp says nothing.
+fn put_extra(root: str, x: str, looked: u64, mut b: std.bytes.Bytes) -> bool needs { std.sys.Fs, std.os.Libc, System } {
+    let at = at_root(root, "${x[2..x.len()]}")
+    b.push_str(x)
+    b.push_byte(0)
+    if x.starts_with("l ") {
+        b.push_bytes(key_bytes(try { names_of(list_dir(at)?) } catch { std.os.Errno { .. } => yes_no(false) }))
+        return true
+    }
+    let s: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(at)?) } catch { std.sys.IoError { .. } => .None }
+    if s is .Some(v) {
+        b.push_byte(kind_no(v.kind))
+        if x.starts_with("s ") {
+            let own = stamp_of(v)
+            let far = if v.kind == std.sys.FileKind.Symlink { stamp_at(at) ?? NO_STAMP } else { NO_STAMP }
+            put_stamp(mut b, own)
+            put_stamp(mut b, far)
+            return settled(own, looked) && settled(far, looked)
+        }
+    } else { b.push_byte(0) }
+    true
+}
+
+/// One name for everything an answer depends on: names, kinds and stamps of the tree, the rest that was read, git's refs, the day and
+/// the program. .None when git's refs cannot be told by their files, or when something could be written again and look the same.
+fn tree_name(root: str, look: Vec<Listed>, looked: u64, extras: Vec<str>, day: str) -> Option<Key> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    for l in look { for e in l.items { if e.kind != 2 && !settled(Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime }, looked) { return .None } } }
+    let refs = refs_key(root) ?? { return .None }
+    let b = std.bytes.Bytes.with_capacity(400000)
+    b.push_str(PROGRAM)
+    b.push_byte(0)
+    b.push_str(day)
+    b.push_byte(0)
+    b.push_bytes(key_bytes(refs))
+    for x in extras { if !put_extra(root, x, looked, mut b) { return .None } }
+    for l in look {
+        b.push_str(l.dir)
+        b.push_byte(0)
+        b.push_u32_le(l.bad.to_u32())
+        for e in l.items {
+            b.push_byte(e.kind)
+            b.push_str(e.name)
+            b.push_byte(0)
+            if e.kind == 2 { continue }
+            put_stamp(mut b, Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime })
+            if e.kind == 1 { continue }
+            // a link stands for what it leads to
+            let far = stamp_at(at_root(root, if l.dir == "" { e.name.clone() } else { "${l.dir}/${e.name}" })) ?? NO_STAMP
+            if !settled(far, looked) { return .None }
+            put_stamp(mut b, far)
+        }
+        b.push_byte(0xff)
+    }
+    .Some(key_of(b))
+}
+
+/// The questions of these that the look does not answer: all that was not asked of a folder which it lists.
+fn more_extras(mut out: Vec<str>, mut had: std.Set<str>, dirs: std.Map<str, u64>, l: Vec<Probe>) {
+    for p in l {
+        let path = if p.path == "." { "" } else { p.path.clone() }
+        let word = match p.op { .Read => "s", .Never => "s", .Exists => "e", .Kind => "k", .List => "l" }
+        let above = dir_of(path)
+        let folder = if word == "l" { path } else if above == "." { "" } else { above }
+        if !path.starts_with("/") && dirs.lookup(folder) is .Some(_) { continue }
+        let x = "$word $path"
+        if had.insert(x.clone()) { out.push(x.clone()) }
+    }
+}
+
+fn extras_of(look: Vec<Listed>, c: Checkout) -> Vec<str> {
+    let dirs: std.Map<str, u64> = std.Map.new()
+    for i in 0..look.len() { dirs.insert(look[i].dir.clone(), i) }
+    let out: Vec<str> = []
+    let had: std.Set<str> = std.Set.new()
+    for e in c.entered { let x = "d $e"; if had.insert(x.clone()) { out.push(x.clone()) } }
+    more_extras(mut out, mut had, dirs, c.walk_from)
+    more_extras(mut out, mut had, dirs, c.rules_from)
+    more_extras(mut out, mut had, dirs, c.join_from)
+    out
+}
+
+/// The folders that the look goes into beyond its own.
+fn entered_of(extras: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in extras { if x.starts_with("d ") { out.push("${x[2..x.len()]}") } }
+    out
+}
+
+fn same_lines(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}

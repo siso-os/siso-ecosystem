@@ -1,6 +1,7 @@
 namespace op
 
-// Linux has no call that lists a folder with sizes and times: here it is a listing and one lstat an entry.
+// Linux has no call that lists a folder with sizes and times: here it is a listing and one stat an entry, both from the open folder, so
+// that the kernel finds the way to it once and not once an entry.
 
 pub shareable extern service System {
     fn setsockopt(fd: i32, level: i32, name: i32, value: [u8]) -> i32 fails { std.os.Errno } = "setsockopt";
@@ -9,10 +10,12 @@ pub shareable extern service System {
 
 /// Everything in one folder. An entry that is gone again before it could be looked at is not there.
 fn list_dir(path: str) -> Vec<Seen> needs { std.sys.Fs, std.os.Libc, System } fails { std.os.Errno } {
+    let d = std.os.DirFd.open_dir(path)?
+    defer std.os.DirFd.close_quiet(move d)
     let out: Vec<Seen> = []
-    let names = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => { fail std.os.Errno { code: 5 } } }
-    for e in names {
-        let s: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat("$path/${e.name}")?) } catch { std.sys.IoError { .. } => .None }
+    for e in d.list_dir()? {
+        let name: [u8] = e.name
+        let s: Option<std.sys.Stat> = try { .Some(std.sys.stat_meta(d.fstatat_bytes(name, std.os.AT_SYMLINK_NOFOLLOW)?)) } catch { std.os.Errno { .. } => .None }
         if s is .Some(x) {
             let kind: u8 = if x.kind == std.sys.FileKind.Dir { 2 } else { if x.kind == std.sys.FileKind.File { 1 } else { 5 } }
             out.push(Seen { name: e.name.clone(), kind, ino: x.inode, size: x.len, mtime: x.modified.ns.to_u64(), ctime: x.changed.ns.to_u64() })

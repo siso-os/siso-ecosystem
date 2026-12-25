@@ -162,30 +162,39 @@ fn walk_again(m: std.sync.Mutex<Memory>, mut c: Checkout, q: Request, look: Vec<
 
 /// One file read and named. Its facts come from the memory if anyone had these bytes at this path under these rules, from
 /// whoever is checking them right now, or from checking them here.
-fn meet(t: Todo, root: str, m: std.sync.Mutex<Memory>, s: Rules2) -> Done needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
-    let j = Job { f: fi_of(t.path, t.bits), whole: bit(t.bits, B_EXTRA), code: wants(t.bits, t.path) }
+fn meet(t: Todo, root: str, m: std.sync.Mutex<Memory>, flights: std.sync.SingleFlight<FactKey, u32, u32>, s: Rules2) -> Done needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let gone = false
     let none: Vec<u8> = []
     let (d, stamp, sure) = try { read_stamped(at_root(root, t.path))? } catch { std.sys.IoError { .. } => { gone = true; (none, NO_STAMP, false) } }
     let sha = git_sha(d)
     let content = if gone { GONE } else { m.with { mut x => sha_id(mut x, sha) } }
     let key = FactKey { content, path: t.id, rules: s.id, bits: t.bits & 0x7f }
-    let waited: u64 = 0
-    while true {
-        let (f, mine) = m.with { mut x => if x.fact_ids.lookup(key) is .Some(f) { (f, false) } else { (NONE, x.doing.insert(key)) } }
-        if f != NONE { return Done { rec: t.rec, content, fact: f, stamp, sure, parsed: false } }
-        // somebody who takes this long is not waited for
-        if mine || waited > 2000 { break }
-        nap(1)
-        waited += 1
-    }
-    let r = if gone { provide { GoneFs } { one(j, s.r, s.x, s.budget.length, s.secrets) } } else { provide { HeldFs(move d) } { one(j, s.r, s.x, s.budget.length, s.secrets) } }
+    let known = fact_of(m, key)
+    if known != NONE { return Done { rec: t.rec, content, fact: known, stamp, sure, parsed: false } }
+    let parsed = false
+    let got: Result<u32, u32> = try {
+        flights.run_cloned(key) {
+            // it may have landed between the question above and this turn
+            let now = fact_of(m, key)
+            if now == NONE { parsed = true; now = work_out(t, gone, d, key, m, s) }
+            .Ok(now)
+        }?
+    } catch { std.tasks.Cancelled { .. } => .Err(0) }
+    let fact = match got { .Ok(f) => f, .Err(_) => work_out(t, gone, d, key, m, s) }
+    Done { rec: t.rec, content, fact, stamp, sure, parsed }
+}
+
+fn fact_of(m: std.sync.Mutex<Memory>, key: FactKey) -> u32 { m.with { mut x => x.fact_ids.lookup(key) ?? NONE } }
+
+/// The checks over one file's bytes, kept under everything they were made from.
+fn work_out(t: Todo, gone: bool, d: Vec<u8>, key: FactKey, m: std.sync.Mutex<Memory>, s: Rules2) -> u32 needs { std.sys.Fs } {
+    let j = Job { f: fi_of(t.path, t.bits), whole: bit(t.bits, B_EXTRA), code: wants(t.bits, t.path) }
+    let r = if gone { provide { GoneFs } { one(j, s.r, s.x, s.budget.length, s.secrets) } } else { provide { HeldFs(d.clone()) } { one(j, s.r, s.x, s.budget.length, s.secrets) } }
     let lines: Vec<str> = []
     if j.code { file_lines(s.r, s.own, r.facts, mut lines) }
     leak_lines(t.path, r.leaks, mut lines)
     let kept: Option<Facts> = if j.code && !s.bare { .Some(r.facts.clone()) } else { .None }
-    let f = m.with { mut x => {
-        x.doing.remove(key)
+    m.with { mut x => {
         if x.fact_ids.lookup(key) is .Some(f) { f } else {
             let i = x.facts.len().to_u32()
             x.facts.push(Fact { key, lines: std.mem.take(mut lines), facts: std.mem.replace(mut kept, .None) })
@@ -193,7 +202,6 @@ fn meet(t: Todo, root: str, m: std.sync.Mutex<Memory>, s: Rules2) -> Done needs 
             i
         }
     } }
-    Done { rec: t.rec, content, fact: f, stamp, sure, parsed: true }
 }
 
 layer GoneFs: std.sys.Fs needs { std.sys.Fs } {
@@ -229,7 +237,9 @@ fn settle(m: std.sync.Mutex<Memory>, mut c: Checkout, q: Request, look: Vec<List
     let (todo, moved) = m.with { mut x => unknown(x, mut c) }
     if moved { same = false }
     cost.read = todo.len()
-    let done = set.with { s => std.tasks.par_map_dynamic(todo, 4) { x => meet(x, q.root, m, s) } }
+    let flights = m.with { mut x => x.flights.share() }
+    defer std.sync.SingleFlight.release(move flights)
+    let done = set.with { s => std.tasks.par_map_dynamic(todo, 4) { x => meet(x, q.root, m, flights, s) } }
     for d in done {
         let r = c.recs[d.rec]
         if d.parsed { cost.parsed += 1 }
@@ -393,35 +403,47 @@ fn all_joins(s: Rules2, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, base:
 
 // ---------- one at a time a checkout, and a bound on all of it ----------
 
-/// The checkout taken out of the memory, or .None while somebody else has it or the memory is waiting to be cut down.
-fn take(mut m: Memory, q: Request, opts: str, limit: u64) -> Option<Checkout> {
-    let name = "${q.root}\n$opts"
-    if m.busy.contains(name) { return .None }
+/// The checkout taken out of the memory into `c`, and then it is `mine`. Else what tells when whoever has it is done with it, or .None
+/// while the memory is waiting to be cut down.
+fn take(mut m: Memory, q: Request, limit: u64, mut c: Checkout, mut mine: bool) -> Option<std.sync.Shared<std.sync.WaitFlag>> {
+    let opts = opts_of(q)
+    let name = whose_of(q)
+    for i in 0..m.busy.len() { if m.busy[i] == name { return .Some(m.free[i].share()) } }
     if weight(m) > limit { if m.busy.len() > 0 { return .None }; cut(mut m, limit / 4 * 3) }
     m.busy.push(name)
+    m.free.push_linear(std.sync.Shared.new(std.sync.WaitFlag.new()))
     m.clock += 1
-    let c = new_checkout(q.root, opts)
+    c = new_checkout(q.root, opts)
     if find_checkout(m, q.root, opts) is .Some(i) { c = m.checkouts.swap_remove(i) ?? new_checkout(q.root, opts) }
     c.used = m.clock
-    .Some(move c)
+    mine = true
+    .None
 }
 
 fn give_back(mut m: Memory, name: str, move c: Option<Checkout>) {
+    let free = std.mem.replace(mut m.free, Vec.new_linear<std.sync.Shared<std.sync.WaitFlag>>())
+    let i: u64 = 0
+    free.drain_with { move f => { if m.busy[i] == name { f.with { w => w.notify_all() }; std.sync.Shared.release(move f) } else { m.free.push_linear(move f) }; i += 1 } }
     m.busy.retain { x => x != name }
     // taken before everything was let go: what it knows is not believed any more either
     if c is .Some(x) { if x.used < m.dropped { return }; m.clock += 1; let y = x.clone(); y.used = m.clock; m.checkouts.push(move y) }
 }
+
+/// The folders this checkout's last look had to go into beyond its own.
+fn entered_by(m: Memory, q: Request) -> Vec<str> { if find_checkout(m, q.root, opts_of(q)) is .Some(i) { m.checkouts[i].entered.clone() } else { [] } }
 
 /// Bytes held, near enough: measured against what the kernel says in tools/kill.mjs.
 fn weight(m: Memory) -> u64 {
     let n = m.paths.len() * 200 + m.shas.len() * 72 + m.facts.len() * 120
     for f in m.facts { for l in f.lines { n += l.len() + 24 }; if f.facts is .Some(x) { n += 200 + x.long.len() * 4 + x.hits.len() * 16 + x.imports.len() * 48 + x.prompt.len() * 200 } }
     for c in m.checkouts { n += c.recs.len() * 48 + c.pos.len() * 4 + c.dirs.len() * 4 + c.out.len() + 2000 }
+    for r in m.ready { n += r.out.len() + r.extras.len() * 60 }
     n + m.sets.len() * 4000000
 }
 
 /// Checkouts nobody asked about for longest go first, then everything no checkout left uses.
 fn cut(mut m: Memory, to: u64) {
+    m.ready = []
     m.checkouts.sort_by { a, b => b.used.cmp(a.used) }
     let hold: u64 = 0
     let keep: u64 = 0
@@ -458,35 +480,52 @@ fn cut(mut m: Memory, to: u64) {
 
 /// One question. Fails when a fresh process should answer instead.
 pub fn ask(m: std.sync.Mutex<Memory>, q: Request, limit: u64) -> Reply needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
-    let opts = opts_of(q)
-    let name = "${q.root}\n$opts"
+    let name = whose_of(q)
+    // The look begins after the question and does not wait for anybody. Whoever holds the checkout may have begun before the question, so
+    // his answer is not given to this asker: only what he learned is used, held against this look.
+    let (lies, into) = m.with { mut x => { let r = ready_for(x, name); let e = if r is .Some(y) { entered_of(y.extras) } else { entered_by(x, q) }; (r, e) } }
+    let t = std.perf.now_ns()
+    let looked = wall()
+    let look = list_all(q.root, into)
+    let us = (std.perf.now_ns() - t) / 1000
+    if lies is .Some(r) { if is_for(r, q, look, looked) {
+        let cost = Cost {}
+        cost.us[5] = us
+        cost.us[4] = (std.perf.now_ns() - t) / 1000 - us
+        return Reply { code: r.code, out: r.out.clone(), cost, ready: true }
+    } }
     let c = new_checkout("", "")
-    let waited: u64 = 0
+    let mine = false
     while true {
-        let got = m.with({ mut x => take(mut x, q, opts, limit) })
-        if got is .Some(g) { c = g.clone(); break }
-        waited += 1
-        if waited > 20000 { fail Bad { why: "this checkout is still being answered for somebody else" } }
-        nap(1)
+        let before = m.with({ mut x => take(mut x, q, limit, mut c, mut mine) })
+        let gone = std.perf.now_ns() - t
+        match move before {
+            .Some(f) => { if gone < WAIT_FOR { let _ = f.with { w => w.wait_timeout(WAIT_FOR - gone) } }; std.sync.Shared.release(move f) }
+            .None => { if !mine { nap(1) } }
+        }
+        if mine { break }
+        if gone >= WAIT_FOR { fail Bad { why: "this checkout is still being answered for somebody else" } }
     }
     let ok = false
     // whatever happens the checkout is free again, and forgotten if this did not end well
     defer { let back: Option<Checkout> = if ok { .Some(std.mem.replace(mut c, new_checkout("", ""))) } else { .None }; m.with { mut x => give_back(mut x, name, std.mem.replace(mut back, .None)) } }
-    let t = std.perf.now_ns()
-    let looked = wall()
-    let look = list_all(q.root, c.entered)
-    let us = (std.perf.now_ns() - t) / 1000
+    // whoever had it learned meanwhile that a folder more is needed
+    if !same_lines(c.entered, into) { looked = wall(); look = list_all(q.root, c.entered) }
     let cost = settle(m, mut c, q, look, looked)?
     cost.us[5] = us
     ok = true
-    Reply { code: c.code, out: c.out.clone(), cost }
+    Reply { code: c.code, out: c.out.clone(), cost, ready: false }
 }
+
+/// How long to wait for whoever is answering for the same checkout.
+const WAIT_FOR: u64 = 20000000000
 
 /// Everything kept is let go; questions being answered now finish on their own.
 fn forget(mut m: Memory) {
     m.clock += 1
     m.dropped = m.clock
     m.checkouts = []
+    m.ready = []
     m.bases = []
     // facts stay in place for whoever holds their number, but nobody finds them again
     m.fact_ids = std.Map.new()

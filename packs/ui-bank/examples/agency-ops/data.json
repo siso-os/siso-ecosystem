@@ -1,0 +1,36 @@
+{
+  "engagement": [
+    { "id": "eng-101", "name": "Rebrand sprint", "client": "Northwind Studio", "lead": "R. Okafor", "stage": "active", "retainer": 1850000, "hours_budget": 320, "starts_on": "2026-09-01", "billable": true },
+    { "id": "eng-102", "name": "Checkout rebuild", "client": "Roastery Co", "lead": "M. Lindqvist", "stage": "active", "retainer": 2400000, "hours_budget": 480, "starts_on": "2026-10-14", "billable": true },
+    { "id": "eng-103", "name": "Annual report", "client": "Harbor Trust", "lead": "J. Tanaka", "stage": "pitch", "retainer": 950000, "hours_budget": 140, "starts_on": "2027-01-06", "billable": true },
+    { "id": "eng-104", "name": "Brand audit", "client": "Atelier North", "lead": "R. Okafor", "stage": "paused", "retainer": 400000, "hours_budget": 60, "starts_on": "2026-07-20", "billable": false },
+    { "id": "eng-105", "name": "=HYPERLINK(\"x\")", "client": "Formula Test Ltd", "lead": "QA", "stage": "closed", "retainer": 0, "hours_budget": 0, "starts_on": "2026-03-02", "billable": false },
+    { "id": "eng-106", "name": "Motion system", "client": "Signal Labs", "lead": "A. Mensah", "stage": "active", "retainer": 3125050, "hours_budget": 610, "starts_on": "2026-08-11", "billable": true },
+    { "id": "eng-107", "name": "Retail fit-out", "client": "Clinic Partners", "lead": "M. Lindqvist", "stage": "pitch", "retainer": 1200000, "hours_budget": 200, "starts_on": "2027-02-01", "billable": true }
+  ],
+  "ledger_line": [
+    { "id": "l-01", "txn": "tx-1001", "date": "2026-10-03", "memo": "Retainer invoice paid", "account": "operating", "amount": 1850000, "status": "cleared", "receipt": "rcpt-7f3a" },
+    { "id": "l-02", "txn": "tx-1001", "date": "2026-10-03", "memo": "Retainer invoice paid", "account": "receivables", "amount": -1850000, "status": "cleared", "receipt": "rcpt-7f3a" },
+    { "id": "l-03", "txn": "tx-1002", "date": "2026-10-17", "memo": "Freelancer payout", "account": "payouts", "amount": 640000, "status": "cleared", "receipt": "rcpt-81c0" },
+    { "id": "l-04", "txn": "tx-1002", "date": "2026-10-17", "memo": "Freelancer payout", "account": "operating", "amount": -640000, "status": "cleared", "receipt": "rcpt-81c0" },
+    { "id": "l-05", "txn": "tx-1003", "date": "2026-11-04", "memo": "Checkout milestone", "account": "operating", "amount": 2400000, "status": "pending" },
+    { "id": "l-06", "txn": "tx-1003", "date": "2026-11-04", "memo": "Checkout milestone", "account": "receivables", "amount": -2400000, "status": "pending" },
+    { "id": "l-07", "txn": "tx-1004", "date": "2026-11-21", "memo": "Card processing fee", "account": "fees", "amount": 7155, "status": "cleared", "receipt": "rcpt-9d22" },
+    { "id": "l-08", "txn": "tx-1004", "date": "2026-11-21", "memo": "Card processing fee", "account": "operating", "amount": -7155, "status": "cleared", "receipt": "rcpt-9d22" },
+    { "id": "l-09", "txn": "tx-1005", "date": "2026-12-02", "memo": "Refund (partial)", "account": "operating", "amount": -125000, "status": "reversed" },
+    { "id": "l-10", "txn": "tx-1005", "date": "2026-12-02", "memo": "Refund (partial)", "account": "receivables", "amount": 123750, "status": "reversed" }
+  ],
+  "approval": [
+    { "id": "ap-1", "subject": "Raise retainer for Motion system", "reversibility": "money", "amount": 450000, "requested_by": "A. Mensah", "before": "Retainer: $31,250.50 / month\nHours: 610", "after": "Retainer: $35,750.50 / month\nHours: 700" },
+    { "id": "ap-2", "subject": "Rename shared drive folders", "reversibility": "reversible", "requested_by": "J. Tanaka", "before": "/clients/harbor\n/clients/northwind", "after": "/clients/harbor-trust\n/clients/northwind" },
+    { "id": "ap-3", "subject": "Delete closed client archive", "reversibility": "one_way_door", "requested_by": "Ops bot", "before": "Archive: 14 projects, 2.1 GB", "after": "Archive: deleted" }
+  ],
+  "week_stat": [
+    { "id": "w-1", "week": "2026-10-26", "revenue": 4420000, "utilisation_bp": 7850, "active_projects": 9, "response_minutes": 42 },
+    { "id": "w-2", "week": "2026-11-02", "revenue": 4610000, "utilisation_bp": 8010, "active_projects": 10, "response_minutes": 38 },
+    { "id": "w-3", "week": "2026-11-09", "revenue": 4380000, "utilisation_bp": 7720, "active_projects": 10, "response_minutes": 51 },
+    { "id": "w-4", "week": "2026-11-16", "revenue": 4790000, "utilisation_bp": 8240, "active_projects": 11, "response_minutes": 35 },
+    { "id": "w-5", "week": "2026-11-23", "revenue": 4925000, "utilisation_bp": 8380, "active_projects": 11, "response_minutes": 33 },
+    { "id": "w-6", "week": "2026-11-30", "revenue": 3410000, "utilisation_bp": 6650, "active_projects": 12, "response_minutes": 74 }
+  ]
+}

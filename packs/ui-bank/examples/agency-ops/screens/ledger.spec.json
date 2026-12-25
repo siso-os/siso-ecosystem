@@ -1,0 +1,13 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "ledger",
+  "title": "Operating ledger",
+  "organ": "ledger-money-view",
+  "entity": "ledger_line",
+  "capability": "ledger_line:list",
+  "columns": ["date", "txn", "memo", "account", "amount", "status", "receipt"],
+  "bind": { "amount": "amount", "status": "status", "date": "date", "txn": "txn", "receipt": "receipt" },
+  "actions": [
+    { "id": "export", "label": "Export statement", "kind": "read", "capability": "ledger_line:list" }
+  ]
+}

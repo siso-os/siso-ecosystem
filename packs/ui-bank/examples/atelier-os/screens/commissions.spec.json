@@ -1,0 +1,13 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "commissions",
+  "title": "Commissions on the bench",
+  "organ": "record-table",
+  "entity": "commission",
+  "capability": "commission:list",
+  "columns": ["title", "patron", "piece", "stage", "quote", "deposit", "due_on", "rush"],
+  "editable": ["stage", "quote", "due_on"],
+  "actions": [
+    { "id": "save", "label": "Save", "kind": "write", "capability": "commission:update", "idempotent": true, "reversibility": "reversible" }
+  ]
+}

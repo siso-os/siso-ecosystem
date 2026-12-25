@@ -1,0 +1,72 @@
+namespace mutants
+
+/// One text as a whole suite: the text, then spaces, in test 0 of 8.
+fn suite_with(text: str) -> Suite {
+    let texts: Vec<u8> = []
+    texts.push_str(text)
+    while texts.len() < 8 * LEN { texts.push(' ') }
+    let want: Vec<u8> = []
+    for j in 0..8u64 {
+        let s = new_lexer()
+        for i in 0..LEN { want.push(if lex_step(mut s, texts[j * LEN + i], unchanged()) { 1 } else { 0 }) }
+    }
+    Suite { texts: move texts, want: move want }
+}
+
+fn killed_by(text: str, site: u64, change: Change) -> bool {
+    let set = all_mutants()
+    let s = suite_with(text)
+    let a = scalar_mask(set, s)
+    let b = simd_mask(plan_of(set), class_table(), s)
+    for k in 0..64u64 { if set[k] == (Mutant { site, change }) { return a == b && (a >> k) & 1 == 1 } }
+    false
+}
+
+test "there are 64 mutants and no two are the same" {
+    let set = all_mutants()
+    assert set.len() == 64
+    for i in 0..64u64 { for j in 0..i { assert set[i] != set[j] } }
+}
+
+test "the unchanged lexer knows strings, escapes and comments" {
+    let s = suite_with("a'\\'b'c//d\ne/*f*/g")
+    let marks = std.bytes.Bytes.new()
+    for i in 0..18u64 { marks.push_byte(if s.want[i] == 1 { 'x' } else { '.' }) }
+    assert std.text.from_utf8_lossy(marks) == "x....xxx..xxx...xx"
+}
+
+test "a planted mutant dies on the text made for it, in both runners" {
+    assert killed_by("'a'b", OPEN_SINGLE, .Never)
+    assert killed_by("'a'b", OPEN_SINGLE, .OtherChar)
+    assert killed_by("a", OPEN_DOUBLE, .Always)
+    assert killed_by("// x\ny", SECOND_SLASH, .Negate)
+    assert killed_by("'\\'b' ", SINGLE_ESCAPED, .Never)
+    assert killed_by("\"a\nb", DOUBLE_NEWLINE, .Never)
+    assert killed_by("/* a / b */ c", AFTER_STAR, .Always)
+    assert killed_by("/* a */ c", CLOSE_BLOCK, .OtherChar)
+    assert killed_by("a", PLAIN, .Negate)
+}
+
+test "a text that never reaches a condition leaves its mutants alive" {
+    assert !killed_by("a + b", SINGLE_ESCAPED, .Never)
+    assert !killed_by("a + b", STAR, .Never)
+}
+
+test "a random suite kills all 64 and a tidy one does not" {
+    let set = all_mutants()
+    assert scalar_mask(set, new_suite(false, 512, 3)) == ~0u64
+    let tidy = scalar_mask(set, new_suite(true, 512, 3))
+    assert tidy != ~0u64 && tidy != 0
+}
+
+test "both runners fill the same matrix and give every answer alike" {
+    let set = all_mutants()
+    let plan = plan_of(set)
+    let classes = class_table()
+    for seed in 0..6u64 {
+        let s = new_suite(seed % 2 == 0, 96, seed)
+        assert scalar_matrix(set, s) == simd_matrix(plan, classes, s)
+        assert mask_of(scalar_matrix(set, s)) == simd_mask(plan, classes, s)
+        assert lanes_that_differ(set, plan, classes, s) == 0
+    }
+}

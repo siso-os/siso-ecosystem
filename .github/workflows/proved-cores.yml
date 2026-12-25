@@ -35,6 +35,8 @@ jobs:
           - { core: backoff, crate: backoff }
           - { core: approvals, crate: approvals }
           - { core: landing, crate: landing }
+          - { core: money, crate: money, test: packages/contract/money-rattle.test.ts }
+          - { core: policy-rls, crate: policy_rls, test: packages/contract/policy-rls.test.ts }
     env:
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       TZ: UTC
@@ -46,6 +48,8 @@ jobs:
         with:
           node-version: 24.22.3
       - name: It is proved, the kept program is this source's, the TypeScript answers as it does, and every planted mistake is refused
+        env:
+          TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
         run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}
       - name: Two promises that rest on each other alone are refused, by name
         if: matrix.core == 'backoff'

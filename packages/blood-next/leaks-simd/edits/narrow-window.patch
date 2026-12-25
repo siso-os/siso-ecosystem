@@ -1,0 +1,11 @@
+--- a/detect.blood
++++ b/detect.blood
+@@ -231,7 +231,7 @@
+         let last = ends[n]
+         let far = n + 1
+         while far < ends.len() && ends[far] <= last + near.back + near.wide { last = ends[far]; far += 1 }
+-        let to = std.num.min(last + near.wide + 5, cur.len)
++        let to = std.num.min(last + near.wide / 2, cur.len)
+         while true {
+             if from > to { return }
+             let hit = m.find_bytes_at(cur[0..to], from)

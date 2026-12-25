@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.money.crate.given use together-given, wholes-given, rests-given, largest-given, split-given, answer-given, main-given
+from Rattle.money.specs use at, total, largest_of, first_of, whole_of, rest_of, largest_rest_first
+from native.List use drop
+from RattleGenerated.Prelude use length, ℕ, ◌-◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ⊤
+
+abbrev pub together {𝓁} : together-given {𝓁, _}
+together = record {
+  loop-i = λ now. (now.i ≤ length now.parts.now) × (now.sum ≤ 9007199254740991) × (now.sum ≡ total (drop now.i now.parts.now));
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub wholes {𝓁} : wholes-given {𝓁, _}
+wholes = record {
+  loop-i = λ now. (now.i ≤ length now.weights.now) × (length now.out ≡ now.i)
+    × ((k : ℕ) → k < now.i → at now.out k ≡ now.total * at now.weights.now k / now.all);
+  loop-i-measure = λ now. length now.weights - now.i;
+}
+
+abbrev pub rests {𝓁} : rests-given {𝓁, _}
+rests = record {
+  loop-i = λ now. (now.i ≤ length now.weights.now) × (length now.out ≡ now.i)
+    × ((k : ℕ) → k < now.i → at now.out k ≡ now.total * at now.weights.now k % now.all);
+  loop-i-measure = λ now. length now.weights - now.i;
+}
+
+abbrev pub largest {𝓁} : largest-given {𝓁, _}
+largest = record {
+  loop-i = λ now. (now.best < length now.of.now) × (now.i ≤ length now.of.now) × (now.best < now.i)
+    × largest_of now.of.now now.i now.best × first_of now.of.now now.best;
+  loop-i-measure = λ now. length now.of - now.i;
+}
+
+-- A place still has its rest and its whole cents, or it got a cent more and its rest is gone.
+abbrev pub split {𝓁} : split-given {𝓁, _}
+split = record {
+  loop-over = λ now. (length now.shares ≡ length now.weights.now) × (length now.lost ≡ length now.weights.now)
+    × (total now.shares + now.over ≡ now.total)
+    × (now.over * total now.weights.now ≤ total now.lost)
+    × ((k : ℕ) → k < length now.weights.now
+        → ((at now.lost k ≡ rest_of now.total now.weights.now k) × (at now.shares k ≡ whole_of now.total now.weights.now k))
+        ⊎ ((at now.lost k ≡ 0) × (0 < rest_of now.total now.weights.now k) × (at now.shares k ≡ whole_of now.total now.weights.now k + 1)))
+    × largest_rest_first now.total now.weights.now now.shares;
+  loop-over-measure = λ now. now.over;
+}
+
+abbrev pub answer {𝓁} : answer-given {𝓁, _}
+answer = record {
+  loop-from = λ now. now.from ≤ length now.q.now + 9;
+  loop-share = λ now. ⊤;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-at = λ now. now.at ≤ length now.bytes;
+  loop-k = λ now. ⊤;
+  loop-b = λ now. ⊤;
+}

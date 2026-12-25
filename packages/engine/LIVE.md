@@ -43,6 +43,18 @@ Inside a test (`NODE_TEST_CONTEXT`) the server is not asked, so a recorder of wh
 records. The program knows no rule about the graph: who may import whom is the asking repo's. Who only wants the sizes of a few files asks
 `size <files>` (`moduleSizes`).
 
+## Before anybody asks
+
+The server listens to the six checkouts it was asked about last, for ten minutes after the last question (`pkg/watch` of Blood: inotify,
+FSEvents). After a save it reads the changed file and runs the whole-repo checks, so the next question finds that done. When the tree
+has been left alone for 50 ms the whole answer is laid ready under the tree's name: one hash over every name, kind and stamp in it, all
+else that was read, git's refs, the day and the program.
+
+What is heard is never a reason to believe anything. Every question has the tree looked at after it was asked, and the answer that lies
+ready is given only when that look has the same name (`is_for` in `ready.blood`). A lost event costs time. `judge-live.test.ts` lets the
+queue run over and changes files while the server stands still; `one-pass.yml` also builds the engine without that one line and is red
+when the judge does not notice. `live status` counts saves heard, queues lost and answers laid ready.
+
 ## What it trusts
 
 A file is not read again while its inode, size and both times are the same, and only if it had been left alone for 50 ms when it was

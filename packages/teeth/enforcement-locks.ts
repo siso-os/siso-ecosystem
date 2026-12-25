@@ -183,6 +183,8 @@ const PROMISE_PINS: Readonly<Record<string, string>> = {
   'external-write-core': '3e86842e01dd1935',
   'landing-core': 'a92e2dab4921ea40',
   'ledger-core': 'c12e435c97678b05',
+  'money-core': '1982f20533e7cffd',
+  'policy-rls-core': '83c66459f5397153',
   'release-core': 'aae8d9960be269c2',
   'release-crash-core': 'e7639af91ff9df76',
   'shard-core': '67fdbfdc2262c973',

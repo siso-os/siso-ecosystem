@@ -1,0 +1,16 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "visit-intake",
+  "title": "Request a visit",
+  "organ": "form-wizard",
+  "entity": "intake",
+  "capability": "intake:create",
+  "sections": [
+    { "id": "identity", "title": "Who is the visit for", "fields": ["full_name", "date_of_birth", "email"] },
+    { "id": "visit", "title": "Visit", "fields": ["visit_type", "preferred_date", "symptoms"] },
+    { "id": "coverage", "title": "Coverage and consent", "fields": ["insured", "copay", "consent"] }
+  ],
+  "actions": [
+    { "id": "submit", "label": "Request visit", "kind": "write", "capability": "intake:create", "idempotent": true, "reversibility": "reversible" }
+  ]
+}

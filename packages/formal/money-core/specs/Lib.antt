@@ -1,0 +1,44 @@
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use get_or
+from RattleGenerated.Prelude use List, [], length, ℕ, ◌<◌, ◌≤◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≡◌, ◌⊎◌, ◌∷◌
+
+-- What stands at place k; 0 past the end.
+abbrev pub at : List ℕ → ℕ → ℕ
+at l k = get_or l k 0
+
+-- All of them together.
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ xs) = x + total xs
+
+abbrev pub none_above : ℕ → List ℕ → Type 0
+none_above most l = (k : ℕ) → k < length l → at l k ≤ most
+
+-- Among the first n none is larger than the one at `best`.
+abbrev pub largest_of : List ℕ → ℕ → ℕ → Type 0
+largest_of l n best = (k : ℕ) → k < n → at l k ≤ at l best
+
+-- Every one before `best` is smaller.
+abbrev pub first_of : List ℕ → ℕ → Type 0
+first_of l best = (k : ℕ) → k < best → at l k < at l best
+
+-- The whole cents that weight k has a right to, and what the cut to whole cents takes from it, in parts of the total weight.
+abbrev pub whole_of : ℕ → List ℕ → ℕ → ℕ
+whole_of cents weights k = cents * at weights k / total weights
+
+abbrev pub rest_of : ℕ → List ℕ → ℕ → ℕ
+rest_of cents weights k = cents * at weights k % total weights
+
+-- Nobody is further than one cent from their exact part.
+abbrev pub whole_or_one_more : ℕ → List ℕ → List ℕ → Type 0
+whole_or_one_more cents weights shares = (k : ℕ) → k < length weights
+  → (at shares k ≡ whole_of cents weights k) ⊎ (at shares k ≡ whole_of cents weights k + 1)
+
+-- Who got a cent more lost more by the cut than who got none, or as much and stands earlier. With the sum this leaves one answer.
+abbrev pub largest_rest_first : ℕ → List ℕ → List ℕ → Type 0
+largest_rest_first cents weights shares = (i j : ℕ) → i < length weights → j < length weights
+  → at shares i ≡ whole_of cents weights i + 1 → at shares j ≡ whole_of cents weights j
+  → (rest_of cents weights j < rest_of cents weights i) ⊎ ((rest_of cents weights j ≡ rest_of cents weights i) × (i < j))
+
+abbrev pub nothing_for_nothing : List ℕ → List ℕ → Type 0
+nothing_for_nothing weights shares = (k : ℕ) → k < length weights → at weights k ≡ 0 → at shares k ≡ 0

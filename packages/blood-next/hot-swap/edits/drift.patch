@@ -1,0 +1,10 @@
+--- a/slab.blood
++++ b/slab.blood
+@@ -21,6 +21,7 @@
+ pub struct Slab {
+     /// Drawn when the tree was read. Reading it again would draw another.
+     nonce: u64
++    era: u32 = 0
+     names: Vec<str>
+     bytes: Vec<u8>
+     starts: Vec<u64>

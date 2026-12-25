@@ -1,0 +1,7 @@
+/// 64 mutants of one lexer, run at once in the 64 byte lanes of a SIMD register, checked against running each alone.
+Package {
+    name: "mutants"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "mutants.main"
+}
