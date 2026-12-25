@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -133,8 +133,14 @@ test('planted: a kept file torn half way costs its proofs again, once; two runs 
     writeFileSync(cache, damaged);
     const both = await mapBounded(files, files.length, (f) => everyInput(repo, [f]));
     assert.deepEqual(both.map((r) => [r.kept, r.verdicts[0]?.status]), [[0, 'proved'], [0, 'proved']]);
+    const written = statSync(cache).ino;
     assert.equal((await everyInput(repo, files)).kept, 2);
+    assert.equal(statSync(cache).ino, written, 'nothing new was proved, so nothing is written');
   }
+  rmSync(cache);
+  mkdirSync(cache); // what cannot be read at all is said, not taken for empty
+  await assert.rejects(everyInput(repo, files), /EISDIR.* read/);
+  rmSync(cache, { recursive: true });
 });
 
 test('four processes that keep proofs at the same moment lose none, and nobody ever reads half a file', async () => {
