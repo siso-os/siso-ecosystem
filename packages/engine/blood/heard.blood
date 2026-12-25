@@ -99,7 +99,7 @@ fn make_ready(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, mut h: Hear
     if !still(q.root, c.walk_from) || !still(q.root, c.rules_from) || !still(q.root, c.join_from) { return .Some(QUIET) }
     if q.dir == "" && (c.base.a == 0 || refs_key(q.root) != .Some(c.base)) { return .Some(QUIET) }
     if tree_name(q.root, look, looked, h.extras, q.day) != .Some(k) { return .Some(QUIET) }
-    let r = Ready { whose, name: k, extras, code: c.code, out: c.out.clone() }
+    let r = Ready { whose: whose.clone(), name: k, extras, code: c.code, out: c.out.clone() }
     m.with { mut x => { if c.used >= x.dropped { lay_ready(mut x, r.clone()) } } }
     desk.with { mut x => { x.laid += 1 } }
     .None
