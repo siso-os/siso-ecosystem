@@ -321,3 +321,15 @@ test('rich multi-column tables emit metadata, shard records safely, enforce clea
     timeline: Array.from({ length: 4000 }, (_, i) => ({ year: '2026', name: 'Site ' + i, event: 'Event ' + 'x'.repeat(50) })),
   }]), /table metadata too large/u);
 });
+
+test('reader HTML enforces 44px tap targets and mobile overflow guards without breaking controls', () => {
+  const out = projectWorld(profile, [item], [table]);
+  assert.match(out.standalone, /\.icon-btn\{[^}]*min-height:44px;min-width:44px\}/u);
+  assert.match(out.standalone, /\.close\{[^}]*min-width:44px;min-height:44px/u);
+  assert.match(out.standalone, /\.wt-step\{[^}]*minmax\(0,1fr\)/u);
+  assert.match(out.standalone, /\.bullet-list\{[^}]*overflow-wrap:anywhere\}/u);
+  assert.match(out.standalone, /@media \(max-width:640px\)\{[\s\S]*?\.top-nav button,[\s\S]*?min-height:44px;min-width:44px;/u);
+  assert.match(out.standalone, /@media \(max-width:640px\)\{[\s\S]*?font-size:16px/u);
+  assert.match(out.standalone, /id="cmdBtn"/u);
+  assert.match(out.standalone, /id="themeBtn"/u);
+});

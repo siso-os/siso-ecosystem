@@ -62,43 +62,59 @@ export function renderStorefrontHtml(doc: StorefrontDoc): string {
   --accent:#1d4ed8;--good:#047857;--warn:#b45309;--bad:#b91c1c;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-wrap:anywhere}
 header{
   padding:28px 24px 16px;border-bottom:1px solid var(--border);
   display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;
 }
+header>*{min-width:0;max-width:100%}
 h1{margin:0;font-size:24px;letter-spacing:-0.02em}p.sub{margin:4px 0 0;color:var(--muted)}
-.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:0;max-width:100%}
 input[type="search"]{
   background:var(--surface);color:var(--fg);border:1px solid var(--border);
-  border-radius:8px;padding:8px 12px;min-width:220px;
+  border-radius:8px;padding:8px 12px;min-width:0;width:min(280px,100%);min-height:44px;font:inherit;
 }
 button{
   cursor:pointer;border:1px solid var(--border);background:var(--surface);
-  color:var(--fg);border-radius:8px;padding:7px 12px;font:inherit;
+  color:var(--fg);border-radius:8px;padding:8px 14px;font:inherit;
+  min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;
+  max-width:100%;overflow-wrap:anywhere;text-align:center;
 }
 button.active,button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
-main{max-width:1280px;margin:0 auto;padding:20px 24px;display:grid;grid-template-columns:1fr 340px;gap:24px}
-@media(max-width:920px){main{grid-template-columns:1fr}}
-.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+main{max-width:1280px;margin:0 auto;padding:20px 24px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px}
+main>*{min-width:0;max-width:100%}
+.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));gap:14px;min-width:0}
 .card{
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:16px;display:flex;flex-direction:column;gap:8px;
+  padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0;overflow-wrap:anywhere;
 }
-.card h3{margin:0;font-size:16px}.meta{display:flex;gap:6px;flex-wrap:wrap;font-size:12px}
-.pill{padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
+.card h3{margin:0;font-size:16px}.meta{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;min-width:0}
+.pill{padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted);max-width:100%;overflow-wrap:anywhere}
 .pill.native{color:var(--good);border-color:var(--good)}
 .pill.adapter{color:var(--accent);border-color:var(--accent)}
 .pill.warn{color:var(--warn);border-color:var(--warn)}
 .cart{
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:16px;position:sticky;top:16px;height:fit-content;
+  padding:16px;position:sticky;top:16px;height:fit-content;min-width:0;max-width:100%;
 }
-pre{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;overflow:auto;font-size:12px;max-height:240px}
-.rej-wrap{margin-top:28px;border-top:1px solid var(--border);padding-top:18px}
-.rej-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
-.rej-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13px}
+pre{
+  background:var(--bg);border:1px solid var(--border);border-radius:8px;
+  padding:10px;overflow:auto;font-size:12px;max-height:240px;max-width:100%;overflow-wrap:normal;
+}
+.rej-wrap{margin-top:28px;border-top:1px solid var(--border);padding-top:18px;min-width:0}
+.rej-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:12px;min-width:0}
+.rej-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13px;min-width:0;overflow-wrap:anywhere}
+@media(max-width:920px){
+  main{grid-template-columns:minmax(0,1fr)}
+  .cart{position:static}
+}
+@media(max-width:640px){
+  header,main{padding-left:16px;padding-right:16px}
+  .controls{width:100%}
+  input[type="search"]{width:100%;flex:1 1 100%;font-size:16px}
+  #themeBtn{width:100%}
+}
 </style>
 </head>
 <body>
