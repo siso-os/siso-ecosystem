@@ -26,6 +26,9 @@ jobs:
       max-parallel: 2 # landings wait for the same machines
       matrix:
         include:
+          - { core: egress-relay, crate: egress_relay }
+          - { core: external-write, crate: external_write }
+          - { core: agent-lease, crate: agent_lease }
           - { core: release, crate: gate }
           - { core: release-crash, crate: release_crash }
           - { core: ledger, crate: ledger }
