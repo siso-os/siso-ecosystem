@@ -3,13 +3,13 @@
 // is in warm-spawn-worker.ts). The answer is that of `spawnSync`: exit code, standard output, standard error.
 //
 // Any process may use a pool whose folder it knows; the one that made it starts the warm ones and ends them. A folder holds for each of them:
-//   <n>.idle | <n>.busy   free or taken. Taking it is a rename, so only one caller can.
+//   <n>.idle | <n>.busy   free or taken, and taken for good when it ended with its job. Taking it is a rename, so only one caller can.
 //   <n>/jobs, <n>/said    pipes: a bell for a new job, and the answer
 //   <n>/pid, job.json, in, out, err
 //   kept/                 stripped text and compiled code of the files that ran, each beside its full text
 //
-// What it gains (GitHub Actions, run 51781430323, 50 command lines of this repo, 30 rounds): 5.4 times where the real process takes under 50 ms, which
-// is mostly the start of Node; 1.8 times where it takes over 100 ms, which is mostly the program's own work; 2.5 times in wall time and 2.2 in CPU time
+// What it gains (GitHub Actions, run 51791671064, 50 command lines of this repo, 30 rounds): 5.4 times where the real process takes under 50 ms, which
+// is mostly the start of Node; 1.8 times where it takes over 100 ms, which is mostly the program's own work; 2.4 times in wall time and 2.2 in CPU time
 // over all. The program's own work gains nothing, on purpose: to keep it quick from call to call is to keep its state. See warm-spawn-bench.ts.
 //
 // Never a wait for a free one, never a guess: nobody free, another start-up environment or a program that needs a process of its own means a real one.
@@ -118,11 +118,8 @@ export function runWarm(pool: string, file: string, args: readonly string[], opt
   if (startUp(env) !== readFileSync(join(pool, 'start-up'), 'utf8')) return cold(job, 'other environment', options);
   const name = take(pool);
   if (name === null) return cold(job, 'nobody free', options);
-  const at = join(pool, name), busy = `${at}.busy`;
-  if (!isThere(join(at, 'said'))) {
-    rmSync(busy);
-    return { ...cold(job, 'nobody free', options), ended: { name, why: 'it was gone' } };
-  }
+  const at = join(pool, name);
+  if (!isThere(join(at, 'said'))) return { ...cold(job, 'nobody free', options), ended: { name, why: 'it was gone' } };
   writeFileSync(join(at, 'job.json'), JSON.stringify(job));
   writeFileSync(join(at, 'in'), options.input ?? '');
   const said = openSync(join(at, 'said'), constants.O_RDONLY | constants.O_NONBLOCK);
@@ -139,8 +136,7 @@ export function runWarm(pool: string, file: string, args: readonly string[], opt
     status: code === undefined || word === 'cold' ? null : Number(code), stdout: readFileSync(join(at, 'out')), stderr: readFileSync(join(at, 'err')),
     how: 'warm', ended: stays ? null : { name, why: answer === null ? 'timeout' : why.join(' ') || 'it was killed' },
   };
-  if (stays) renameSync(busy, `${at}.idle`);
-  else rmSync(busy);
+  if (stays) renameSync(`${at}.busy`, `${at}.idle`);
   if (word === 'refused') throw new Refused(name, `warm-spawn: ${file} asked for ${why.join(' ')} after it had begun. Start it with spawnSync`);
   return word === 'cold' ? cold(job, `needs its own: ${why.join(' ')}`, options) : result;
 }

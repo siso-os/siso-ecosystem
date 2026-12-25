@@ -432,6 +432,6 @@ test('the worker by itself: it hands back what is no job, and leaves with the wh
 test('a job is a job only when every part of it is there', () => {
   const job = { file: '/a.ts', args: ['b'], cwd: '/', env: { C: 'd' }, ppid: 1 };
   assert.equal(isWarmJob(job), true);
-  const wrong: readonly unknown[] = [null, { file: 1 }, { args: 'b' }, { args: [1] }, { cwd: null }, { env: null }, { env: { C: 1 } }, { ppid: '1' }];
-  assert.deepEqual(wrong.filter((part) => isWarmJob(part === null ? null : { ...job, ...part as object })), []);
+  const wrong = [{ file: 1 }, { args: 'b' }, { args: [1] }, { cwd: null }, { env: null }, { env: { C: 1 } }, { ppid: '1' }];
+  assert.deepEqual([null, ...wrong.map((part) => ({ ...job, ...part }))].filter(isWarmJob), []);
 });
