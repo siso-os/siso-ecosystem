@@ -121,7 +121,9 @@ export async function askLint(args: readonly string[], cwd: string, ways: Ways =
 /** One finding of oxlint: its file, and its line as `--format unix` prints it. */
 export interface Finding { readonly file: string; readonly text: string }
 function finding(json: string): Finding | null {
-  const d = parseJson(json), labels = field(d, 'labels'), span = field(Array.isArray(labels) ? labels[0] : null, 'span');
+  let d: unknown;
+  try { d = parseJson(json); } catch { return null; }
+  const labels = field(d, 'labels'), span = field(Array.isArray(labels) ? labels[0] : null, 'span');
   const [file, message, severity, code] = ['filename', 'message', 'severity', 'code'].map((k) => field(d, k));
   const at = ['line', 'column'].map((k) => field(span, k));
   if (typeof file !== 'string' || typeof message !== 'string' || at.some((n) => typeof n !== 'number')) return null;

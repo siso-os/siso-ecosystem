@@ -1,5 +1,7 @@
 // lint_ox.rs against oxlint run cold over the same folders: the way a check runs it today.
 //   node ox.ts random <program> <node,script,library> <seed> <edits>   random edits of a small tree full of imports; exit 1 when an answer differed
+//   node ox.ts tree <program> <node,script,library> <seed> <edits> <worktree> <config> <folder,...> <pattern,...>   the same in a real
+//                                                                      worktree that is there to be written in; it is put back at the end
 //   node ox.ts plants <build folder> <node,script,library> <share, as 0/4> <edits>   each mistake planted in lint_ox.rs has to give a wrong answer
 // The tree is small so that nearly every edit reaches another file: a ring opens or closes, a name stops or starts to be exported, a file
 // takes another's place, a setting or an installed package changes. Two in ten edits are made while the lane is still at work: what it says
@@ -73,8 +75,17 @@ const EXPORTS = (d: Dice, from: string): string[] => {
 };
 const file = (d: Dice, f: string): string[] => [...Array.from({ length: Math.floor(d.rnd() * 3) }, (_, i) => statement(d, f, i)), ...EXPORTS(d, f)];
 
-/** The tree, and every edit of it that there is. */
-class World {
+/** What is raced: a tree, how it is judged, and one more edit of it. */
+interface Raced {
+  readonly root: string;
+  readonly args: readonly [config: string, roots: string, leftOut: string];
+  readonly edit: () => string;
+  readonly done: () => void;
+}
+
+/** The small tree, and every edit of it that there is. */
+class World implements Raced {
+  readonly args = ['oxlint.json', ROOTS, LEFT_OUT] as const;
   readonly root = throwaway('lint-race-');
   readonly said = new Map<string, string[]>();
   #i = 100;
@@ -101,6 +112,7 @@ class World {
   git(...a: string[]): void {
     execFileSync('git', ['-C', this.root, '-c', 'user.name=r', '-c', 'user.email=r@localhost', ...a]);
   }
+  done(): void { clear(this.root); }
   put(f: string, text: string): void {
     mkdirSync(dirname(join(this.root, f)), { recursive: true });
     writeFileSync(join(this.root, f), text);
@@ -138,7 +150,7 @@ class World {
     }
     if (n < 0.14) {
       this.git('checkout', '-qf', 'HEAD', '--', 'packages', 'apps');
-      for (const [f, said] of this.#first) if (!f.startsWith('tools')) this.said.set(f, said);
+      for (const [name, said] of this.#first) if (!name.startsWith('tools')) this.said.set(name, said);
       return 'the files of the commit';
     }
     if (was === undefined) { this.write(f, file(d, f)); return `new ${f}`; }
@@ -160,21 +172,60 @@ class World {
   }
 }
 
+/** A real worktree: imports of its own files come and go, between files that are far from each other. */
+function real(d: Dice, root: string, args: Raced['args']): Raced {
+  const git = (...a: string[]): string => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (git('status', '--porcelain') !== '') throw new Error(`${root} has changes of its own`);
+  const files = git('ls-files', '-z').split('\0').filter((f) => /\.[cm]?[jt]sx?$/.test(f)), touched = new Set<string>();
+  const done = (): void => {
+    for (const t of touched) if (!files.includes(t) && existsSync(join(root, t))) removeIn(root, t);
+    if (touched.size > 0) git('checkout', '-q', 'HEAD', '--', '.');
+    touched.clear();
+  };
+  let n = 0;
+  const edit = (): string => {
+    if (touched.size > 8) { done(); return 'as in the commit'; }
+    const there = files.filter((x) => existsSync(join(root, x))), f = d.pick(there), at = join(root, f), was = readFileSync(at, 'utf8'), to = d.pick(there);
+    const way = relative(dirname(f), to), s = way.startsWith('.') ? way : `./${way}`, a = `raced${String(n++)}`;
+    const imports = [...was.matchAll(/^import .* from .*$/gm)].map((m) => m[0]), one = imports.length > 0 ? d.pick(imports) : '';
+    const more: readonly (readonly [string, string])[] = [
+      ['a comment', `${was}\n// ${a}\n`], ['a default import', `import ${a} from '${s}';\n${was}\nvoid ${a}.default;\n`],
+      ['a named import', `import { ${a} } from '${s}';\n${was}\nvoid ${a};\n`], ['a side effect', `import '${s}';\n${was}`],
+      ['a whole module', `import * as ${a} from '${s}';\n${was}\nvoid ${a}.gone;\n`], ['a re-export', `${was}\nexport * from '${s}';\n`],
+      ['a default export', `${was}\nexport default 1;\n`], ['an import less', was.replace(one, '')],
+      ['type or not', was.replace(one, one.includes('import type') ? one.replace('import type', 'import') : one.replace('import', 'import type'))],
+    ];
+    touched.add(f);
+    if (d.rnd() < 0.08) { removeIn(root, f); return `gone ${f}`; }
+    if (d.rnd() < 0.08) {
+      const other = f.replace(/(\.\w+)$/, `-${a}$1`);
+      touched.add(other);
+      renameSync(at, join(root, other));
+      return `moved ${f}`;
+    }
+    const [what, text] = d.pick(more);
+    writeFileSync(at, text);
+    return `${what} ${f} ${what === 'an import less' || what === 'type or not' ? one : to}`;
+  };
+  return { root, args, edit, done };
+}
+
 const show = (x: unknown): string =>
   `${['filename', 'code', 'message'].map((k) => String(field(x, k))).join(' ')} ${JSON.stringify(field(x, 'labels'))}`;
 const list = (json: unknown): string[] => { if (!Array.isArray(json)) throw new Error('no list of findings'); return json.map(show).toSorted(); };
-async function cold(root: string, [node = '', script = '']: readonly string[]): Promise<string[]> {
-  const left = LEFT_OUT.split(',').flatMap((i) => ['--ignore-pattern', i]);
-  const r = await run(node, [script, '-c', 'oxlint.json', '--format', 'json', ...left, ...ROOTS.split(',')], root);
+async function cold({ root, args: [config, roots, leftOut] }: Raced, [node = '', script = '']: readonly string[]): Promise<string[]> {
+  const left = leftOut.split(',').filter(Boolean).flatMap((i) => ['--ignore-pattern', i]);
+  const r = await run(node, [script, '-c', config, '--format', 'json', ...left, ...roots.split(',')], root);
   return list(field(parseJson(r.out), 'diagnostics'));
 }
 
+const small = (d: Dice): Raced => new World(d, readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'));
 interface Sum { readonly wrong: string[]; readonly line: string }
 /** `quiet`: a mistake is planted, and the first wrong answer is enough. */
-async function random(bin: string, tool: string, seed: number, edits: number, quiet = false): Promise<Sum> {
-  const d = throws(seed), w = new World(d, readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8')), wrong: string[] = [];
-  const p = spawn(bin, [tool, 'oxlint.json', ROOTS, LEFT_OUT, w.root], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const waits: ((line: string) => void)[] = [], mine = /^(?:packages|apps)\/(?!.*left|off|.*min)/;
+async function random(bin: string, tool: string, seed: number, edits: number, quiet = false, make = small): Promise<Sum> {
+  const d = throws(seed), w = make(d), wrong: string[] = [];
+  const p = spawn(bin, [tool, ...w.args, w.root], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const waits: ((line: string) => void)[] = [];
   let have = '', judged = 0, rings = 0, red = 0, us = 0, few = 0;
   p.stdout.setEncoding('utf8').on('data', (text: string) => {
     const lines = (have + text).split('\n');
@@ -182,12 +233,12 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
     for (const line of lines) waits.shift()?.(line);
   });
   p.on('exit', () => { for (const ok of waits) ok('0 0 0 ended'); });
-  const ask = async (): Promise<{ us: number; judged: number; got: string[] }> => {
-    const said = /^0 (\d+) (\d+) (\w+) (?:\w{32} \d+ )?(.*)$/.exec(await new Promise<string>((ok) => { waits.push(ok); p.stdin.write('ask 0\n'); }));
-    const got = said?.[3] === 'listed' ? list(parseJson(said[4] ?? '')) : [`${said?.[3] ?? 'nothing'} ${said?.[4] ?? ''}`];
-    return { us: Number(said?.[1]), judged: Number(said?.[2]), got };
+  const ask = async (): Promise<{ us: number; judged: number; of: number; got: string[] }> => {
+    const said = /^0 (\d+) (\d+) (\w+) (?:\w{32} (\d+) )?(.*)$/.exec(await new Promise<string>((ok) => { waits.push(ok); p.stdin.write('ask 0\n'); }));
+    const got = said?.[3] === 'listed' ? list(parseJson(said[5] ?? '')) : [`${said?.[3] ?? 'nothing'} ${said?.[5] ?? ''}`];
+    return { us: Number(said?.[1]), judged: Number(said?.[2]), of: Number(said?.[4]), got };
   };
-  const at = (): Promise<string[]> => cold(w.root, tool.split(','));
+  const at = (): Promise<string[]> => cold(w, tool.split(','));
   const same = (x: readonly string[], y: readonly string[]): boolean => x.join('\n') === y.join('\n');
   const differs = (what: string, got: readonly string[], want: readonly string[]): void => {
     const more = got.filter((l) => !want.includes(l)), less = want.filter((l) => !got.includes(l));
@@ -195,7 +246,8 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
     if (!quiet) say(`WRONG ${wrong.at(-1) ?? ''}`);
   };
   try {
-    for (let n = 0; n <= edits && (!quiet || wrong.length === 0); n++) {
+    for (let n = 0; n <= edits; n++) {
+      if (quiet && wrong.length > 0) break;
       let what = n === 0 ? 'at first' : w.edit();
       if (d.rnd() < 0.2) {
         const before = await at(), early = ask();
@@ -208,14 +260,14 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
       const { got, ...spent } = await ask(), want = await at();
       us += spent.us;
       judged += spent.judged;
-      if (spent.judged < [...w.said.keys()].filter((f) => mine.test(f)).length) few++;
+      if (spent.judged < spent.of) few++;
       rings += want.filter((l) => l.includes('no-cycle')).length;
       red += want.filter((l) => /import\((?!no-cycle)/.test(l)).length;
       if (!same(got, want)) differs(`${String(n)} ${what}`, got, want);
     }
   } finally {
     p.stdin.end();
-    clear(w.root);
+    w.done();
   }
   const each = (x: number): string => (x / (edits + 1)).toFixed(1);
   return { wrong, line: `seed ${String(seed)}: ${String(edits)} edits, ${String(wrong.length)} different; at each ${each(judged)} files judged ` +
@@ -272,9 +324,9 @@ async function plants(work: string, tool: string, share: string, edits: number):
   return lived;
 }
 
-const [verb = '', program = '', tool = '', a = '', b = ''] = process.argv.slice(2);
-if (verb === 'random') {
-  const r = await random(program, tool, Number(a), Number(b));
+const [verb = '', program = '', tool = '', a = '', b = '', tree = '', config = '', roots = '', leftOut = ''] = process.argv.slice(2);
+if (verb === 'random' || verb === 'tree') {
+  const r = await random(program, tool, Number(a), Number(b), false, verb === 'tree' ? (d) => real(d, tree, [config, roots, leftOut]) : small);
   say(r.line);
   process.exitCode = r.wrong.length > 0 ? 1 : 0;
 } else if (verb === 'plants') {
@@ -282,6 +334,6 @@ if (verb === 'random') {
   say(`share ${a} of ${String(PLANTS.length)} mistakes planted, ${String(lived)} not caught`);
   process.exitCode = lived > 0 ? 1 : 0;
 } else {
-  process.stderr.write('use: ox.ts random|plants ...\n');
+  process.stderr.write('use: ox.ts random|tree|plants ...\n');
   process.exitCode = 64;
 }

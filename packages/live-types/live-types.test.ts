@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { askLint, askLive, liveBinary, makePin, sameAsPinned, sourceHash } from './index.ts';
+import { askLint, askLive, askOxlint, liveBinary, makePin, sameAsPinned, sourceHash } from './index.ts';
 import type { Ways } from './index.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -49,6 +49,25 @@ test('lint: green only with the line that says what was read; the wrong files by
   assert.deepEqual(await lint('left', 'echo "live-types: no room" >&2; exit 75'), { why: 'no room' });
   assert.deepEqual(await askLint([], box, pinned('lint-test', 'exit 0'), { NODE_TEST_CONTEXT: 'child' }),
     { why: 'a test asks, and its pass is kept by the files it opens' });
+});
+
+test('oxlint: each finding as `--format unix` prints it, and a reason when one line of the answer is anything else', async () => {
+  const state = '0123456789abcdef'.repeat(2), head = `3 files, state ${state}`;
+  const lint = (name: string, ...lines: unknown[]): Promise<unknown> => {
+    const text = [head, ...lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l)))].join('\n');
+    return askOxlint(['src'], box, pinned(name, `[ "$*" = "oxlint src" ] || exit 70\ncat <<'END'\n${text}\nEND`), {});
+  };
+  const at = { labels: [{ span: { offset: 9, length: 1, line: 2, column: 7 } }, { span: { line: 9, column: 9 } }], filename: 'src/b.ts' };
+  assert.deepEqual(await lint('ox-green'), { findings: [], line: head });
+  assert.deepEqual(await lint('ox-red', { ...at, message: 'a\nb', code: 'eslint(x)', severity: 'error' }, { ...at, message: 'c', severity: 'warning' }), {
+    findings: [{ file: 'src/b.ts', text: 'src/b.ts:2:7: a\nb [Error/eslint(x)]' }, { file: 'src/b.ts', text: 'src/b.ts:2:7: c [Warning]' }], line: head });
+  const odd = { why: 'it said something that is no finding' }, good = { ...at, message: 'c', severity: 'error' };
+  for (const [i, bad] of [{ ...good, filename: 1 }, { ...good, message: null }, { ...good, severity: 'advice' }, { ...good, labels: [] }, '{ "message": "c'].entries())
+    assert.deepEqual(await lint(`ox-odd-${String(i)}`, good, bad), odd, String(i));
+  const unsaid = { why: 'it did not say what it read' };
+  assert.deepEqual(await askOxlint([], box, pinned('ox-mute', 'exit 0'), {}), unsaid);
+  assert.deepEqual(await askOxlint([], box, pinned('ox-two', `echo "${head}"; exit 2`), {}), unsaid);
+  assert.deepEqual(await askOxlint([], box, pinned('ox-left', 'echo "live-types: no room" >&2; exit 75'), {}), { why: 'no room' });
 });
 
 test('it is fetched once, and again when somebody changed it', async () => {

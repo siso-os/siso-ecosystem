@@ -13,5 +13,8 @@ four() { # <command...>: four at once, {} is the number; each line as it comes
   for p in "${pids[@]}"; do wait "$p" || bad=1; done
 }
 time four random "$work/build/release/lint-race" "$tool" "$seed{}" "$((edits / 4))"
+for i in 0 1 2 3; do git worktree add -q --detach "$work/t$i" HEAD || exit 3; done
+time four tree "$work/build/release/lint-race" "$tool" "$seed{}" "$((edits / 12))" "$work/t{}" packages/lint/oxlint.json packages,bin,test '**/fixtures/bad/**'
+for i in 0 1 2 3; do git worktree remove "$work/t$i" || bad=1; done
 time four plants "$work/plants{}" "$tool" '{}/4' 400
 exit $bad
