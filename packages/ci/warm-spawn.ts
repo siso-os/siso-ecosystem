@@ -20,6 +20,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isRecord } from '../contract/contract.api.ts';
 
@@ -69,36 +70,36 @@ export class Refused extends Error {
   }
 }
 
+/** Did it work? For what fails when another process was faster, or is gone. */
+function did(work: () => void): boolean {
+  try {
+    work();
+    return true;
+  } catch {
+    return false;
+  }
+}
 /** Take a free warm process, for this caller alone. */
 function take(pool: string): string | null {
-  for (const name of readdirSync(pool)) {
-    if (!name.endsWith('.idle')) continue;
-    try {
-      renameSync(join(pool, name), join(pool, name.replace('.idle', '.busy')));
-      return name.slice(0, -'.idle'.length);
-    } catch (error) { // someone else was faster
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
-    }
-  }
-  return null;
+  const free = readdirSync(pool).filter((name) => name.endsWith('.idle')).map((name) => name.slice(0, -'.idle'.length));
+  return free.find((name) => did(() => { renameSync(join(pool, `${name}.idle`), join(pool, `${name}.busy`)); })) ?? null;
 }
 const PAUSE = new Int32Array(new SharedArrayBuffer(4));
 /** All that is said until a line is full, or, for the last job of a process, until it is gone. Null when the time is over. */
 function listen(said: number, timeout: number): string | null {
   const until = performance.now() + timeout, buffer = Buffer.alloc(4096);
-  let text = '', pause = 0.05;
+  let text = '', wait = 0.05;
   while (performance.now() < until) {
-    let read = -1;
     try {
-      read = readSync(said, buffer);
+      const read = readSync(said, buffer);
+      if (read === 0) return text;
+      text += String(buffer.subarray(0, read));
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'EAGAIN')) throw error;
     }
-    if (read === 0) return text;
-    if (read > 0) text += buffer.toString('latin1', 0, read);
     if (text.endsWith('\n') && !text.startsWith('last')) return text;
-    Atomics.wait(PAUSE, 0, 0, pause);
-    pause = Math.min(1, pause * 1.3);
+    Atomics.wait(PAUSE, 0, 0, wait);
+    wait = Math.min(1, wait * 1.3);
   }
   return null;
 }
@@ -118,15 +119,16 @@ export function runWarm(pool: string, file: string, args: readonly string[], opt
   const name = take(pool);
   if (name === null) return cold(job, 'nobody free', options);
   const at = join(pool, name), busy = `${at}.busy`;
+  if (!isThere(join(at, 'said'))) {
+    rmSync(busy);
+    return { ...cold(job, 'nobody free', options), ended: { name, why: 'it was gone' } };
+  }
   writeFileSync(join(at, 'job.json'), JSON.stringify(job));
   writeFileSync(join(at, 'in'), options.input ?? '');
   const said = openSync(join(at, 'said'), constants.O_RDONLY | constants.O_NONBLOCK);
   let answer: string | null = null;
   try {
-    if (!ring(join(at, 'jobs'))) {
-      rmSync(busy, { force: true });
-      return { ...cold(job, 'nobody free', options), ended: { name, why: 'it was gone' } };
-    }
+    ring(join(at, 'jobs'));
     answer = listen(said, options.timeout ?? Infinity);
     if (answer === null) process.kill(Number(readFileSync(join(at, 'pid'), 'utf8')), 'SIGKILL');
   } finally {
@@ -138,27 +140,21 @@ export function runWarm(pool: string, file: string, args: readonly string[], opt
     how: 'warm', ended: stays ? null : { name, why: answer === null ? 'timeout' : why.join(' ') || 'it was killed' },
   };
   if (stays) renameSync(busy, `${at}.idle`);
-  else rmSync(busy, { force: true });
+  else rmSync(busy);
   if (word === 'refused') throw new Refused(name, `warm-spawn: ${file} asked for ${why.join(' ')} after it had begun. Start it with spawnSync`);
   return word === 'cold' ? cold(job, `needs its own: ${why.join(' ')}`, options) : result;
 }
-/** Wake it. False when it is gone: then nothing of the job has run. */
-function ring(jobs: string): boolean {
-  let bell: number;
-  try {
-    bell = openSync(jobs, constants.O_WRONLY | constants.O_NONBLOCK);
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENXIO') return false;
-    throw error;
-  }
+/** Nobody but the warm process has this pipe open between two jobs, so nobody else can answer for one that was killed. */
+const isThere = (said: string): boolean => did(() => { closeSync(openSync(said, constants.O_WRONLY | constants.O_NONBLOCK)); });
+function ring(jobs: string): void {
+  const bell = openSync(jobs, constants.O_RDWR); // to write only would be to wait for a reader, and there may be none since a moment ago
   writeSync(bell, '!');
   closeSync(bell);
-  return true;
 }
 
 const FLAGS = ['--experimental-vm-modules', '--experimental-import-meta-resolve'], WORKER = fileURLToPath(new URL('./warm-spawn-worker.ts', import.meta.url));
 export class WarmPool {
-  readonly folder: string = mkdtempSync(join(tmpdir(), 'siso-warm-'));
+  readonly folder: string;
   /** How many warm processes were started. More than the size: that many ended with a job. */
   started = 0;
   readonly #env: Readonly<Record<string, string>>;
@@ -168,6 +164,7 @@ export class WarmPool {
     this.#env = setOnly(env);
     const read = startUp(this.#env);
     if (read === null) throw new Error('warm-spawn: with NODE_OPTIONS or NODE_V8_COVERAGE every program needs a process of its own');
+    this.folder = mkdtempSync(join(tmpdir(), 'siso-warm-'));
     writeFileSync(join(this.folder, 'start-up'), read);
     mkdirSync(join(this.folder, 'kept'));
     for (let i = 0; i < size; i++) this.#start();
@@ -192,21 +189,17 @@ export class WarmPool {
     this.#alive.delete(name);
     closeSync(one.bell);
     rmSync(join(this.folder, `${name}.idle`), { force: true });
-    if (this.#booted(name)) this.#start(); // one that never got ready would not the next time either
+    if (existsSync(join(this.folder, name, 'pid'))) this.#start(); // one that never got ready would not the next time either
     else process.stderr.write(`warm-spawn: a warm process did not start\n${readFileSync(join(this.folder, name, 'err'), 'utf8')}`);
   }
-  #booted(name: string): boolean {
-    return existsSync(join(this.folder, name, 'pid'));
-  }
-  /** The process numbers of those that are there now. */
-  get pids(): number[] {
-    return [...this.#alive.values()].flatMap(({ child }) => child.pid ?? []);
-  }
-  /** Wait until someone is free, at most this long. No call needs it: with nobody free a real process is started. */
-  ready(timeout: number): boolean {
-    const until = performance.now() + timeout, free = (): boolean => readdirSync(this.folder).some((name) => name.endsWith('.idle'));
-    while (!free() && performance.now() < until) Atomics.wait(PAUSE, 0, 0, 2);
-    return free();
+  /** Is someone free, now or within this time? No call needs it: with nobody free a real process is started. */
+  async ready(timeout: number): Promise<boolean> {
+    const until = performance.now() + timeout;
+    while (!readdirSync(this.folder).some((name) => name.endsWith('.idle'))) {
+      if (this.#alive.size === 0 || performance.now() > until) return false;
+      await pause(2);
+    }
+    return true;
   }
   run(file: string, args: readonly string[] = [], options: WarmOptions = {}): WarmResult {
     try {
@@ -220,14 +213,12 @@ export class WarmPool {
   }
   /** Send them all home. Resolves when they are gone. */
   async close(): Promise<void> {
-    const all = [...this.#alive], gone: Promise<unknown>[] = [];
-    this.#alive.clear();
-    for (const [name, { child, bell }] of all) {
+    const gone = [...this.#alive.values()].map(({ child, bell }) => {
       child.ref();
-      if (child.exitCode === null && child.signalCode === null) gone.push(once(child, 'exit'));
-      if (!this.#booted(name)) child.kill('SIGKILL');
       closeSync(bell);
-    }
+      return once(child, 'exit');
+    });
+    this.#alive.clear();
     for (const one of gone) await one;
     rmSync(this.folder, { recursive: true, force: true });
   }

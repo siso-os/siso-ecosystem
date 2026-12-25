@@ -110,7 +110,7 @@ export class WaveQueue {
     while (this.#running.size < this.#slots && this.landing() === null) {
       const changes = this.#mainKnown ? this.#pick() : [];
       if (changes === null || (changes.length === 0 && this.#runs([]))) break;
-      const job = { id: this.started.length + 1, on: this.#main, changes }, [one] = changes;
+      const job = { id: this.started.length, on: this.#main, changes }, [one] = changes;
       this.started.push(job);
       this.#running.set(job.id, { job, seen: this.#landed.length, moves: this.#moves, first: one !== undefined && this.#before(one).length === 0 });
       out.push(job);
@@ -264,7 +264,7 @@ export function mayLand(main: string, { on, makes, changes }: Landing): boolean 
   return said?.word === 'land' && said.files === makes;
 }
 
-const MAX_TURNS = 100_000;
+const MAX_TURNS = 10_000;
 /** Run the queue until everyone is settled. Call it under the one lock of all doors. */
 export async function runTomasuloQueue(changes: readonly LaneChange[], driver: QueueDriver, options: QueueOptions): Promise<QueueReport> {
   const queue = new WaveQueue(await driver.main(), changes, options);

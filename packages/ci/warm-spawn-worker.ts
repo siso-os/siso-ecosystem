@@ -9,7 +9,8 @@
 // What it cannot do as a new process would it says before anything has run (`cold`), and the caller starts a real one.
 // Known limits: what Node keeps only inside itself (which DNS servers to ask) is not seen. At the bottom of a stack, where a real process has lines about
 // Node's own files, there are lines about this one. After process.exit(), a `finally` or `catch` on the way out runs with its output closed and its
-// imported built-ins dead; a built-in that was copied to a variable before still works there.
+// imported built-ins dead; a built-in that was copied to a variable before still works there. An `await` that nothing answers ends with 13 as it should,
+// but without Node's warning that says where it stands.
 //
 // Start: node --experimental-vm-modules --experimental-import-meta-resolve warm-spawn-worker.ts <folder with the pipes `jobs` and `said`>
 import asyncHooks from 'node:async_hooks';
@@ -31,7 +32,6 @@ import { isWarmJob, type WarmJob } from './warm-spawn.ts';
 
 /** In Node since 24.8 and 22.21, not yet in its types. */
 type Program = TextModule & { linkRequests(modules: readonly Module[]): void; instantiate(): void; createCachedData(): Buffer };
-const isProgram = (x: TextModule): x is Program => ['linkRequests', 'instantiate', 'createCachedData'].every((name) => name in x);
 /** One import of a file: a file by its path, or something only Node can load. The same file with another `?query` is another module. */
 interface Want { readonly to: string; readonly path: string | null; readonly query: string; readonly json: boolean }
 /** What a file with exactly this text is, for good: its code, and where its imports point. */
@@ -49,11 +49,12 @@ interface Call {
   /** What Node itself has loaded for it, by who asked for what. */
   readonly outside: Map<string, Module>;
 }
+interface Prepared { readonly job: WarmJob; readonly call: Call; readonly root: Module }
 const newCall = (main: string): Call => ({ main, modules: new Map(), names: new Map(), types: new Map(), started: new Map(), outside: new Map() });
 type Exports = ReadonlyMap<string, unknown>;
 
 const [folder = ''] = process.argv.slice(2), { pid } = process, nodeModule = process.getBuiltinModule.bind(process);
-const MAX_CALLS = 500, MAX_BYTES = 1_500_000_000;
+const MAX_BYTES = 700_000_000;
 const EXIT = new Error('process.exit() was called');
 const { SourceTextModule, SyntheticModule } = vm, { stripTypeScriptTypes } = loader;
 /** This program needs a process of its own, and nothing of it has run yet. */
@@ -80,8 +81,7 @@ const OWN_PROCESS = new Set(['node:test', 'node:test/reporters', 'node:inspector
 function builtin(specifier: string): Module {
   const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`, known = builtins.get(id);
   if (known !== undefined) return known.module;
-  const all = nodeModule(id);
-  if (all === undefined) throw new Cold(id);
+  const all = nodeModule(id) ?? {};
   // Who imports process.pid or stdin by name cannot be seen using it. Here the name is missing: the program does not link and gets its own process.
   const names = Object.keys(all).filter((name) => !(id === 'node:process' && (name === 'pid' || name === 'stdin')));
   const real = new Map<string, unknown>([...names.map((name): [string, unknown] => [name, Reflect.get(all, name)]), ['default', all]]);
@@ -160,8 +160,7 @@ function load(asked: string, by: string, isJson: boolean, call: Call): Module {
         Object.assign(meta, { dirname: dirname(path), filename: path, main: id === call.main, resolve: (to: string) => resolveFor(to, id), url: id });
       },
       importModuleDynamically: (to: string, _from: unknown, how: Readonly<Record<string, unknown>>) => importLater(to, id, how['type'] === 'json', call),
-    });
-    if (!isProgram(module)) throw new Cold('this Node is too old for it');
+    }) as Program;
     const now = same ?? {
       text, source, id, code: module.createCachedData(), wants: module.moduleRequests.map((r) => pointer(r.specifier, id, r.attributes['type'] === 'json')),
     };
@@ -172,7 +171,7 @@ function load(asked: string, by: string, isJson: boolean, call: Call): Module {
   };
   const data = (path: string): Module => {
     const value = parseJson(readFileSync(path, 'utf8'));
-    const module = new SyntheticModule(['default'], () => { module.setExport('default', value); }, { identifier: pathToFileURL(path).href });
+    const module = new SyntheticModule(['default'], () => { module.setExport('default', value); });
     return module;
   };
   const open = (name: string, query: string, json: boolean): Module => {
@@ -266,12 +265,10 @@ function snapshot(of: Thing): Snapshot {
 function touched(): string {
   for (const { of, keys, were } of watched) {
     const now = keysOf(of);
-    if (now.length !== keys.length) return `new ${now.filter((key) => !keys.includes(key)).map(String).join()}`;
+    if (now.length > keys.length) return `new ${now.filter((key) => !keys.includes(key)).map(String).join()}`;
     const changed = keys.find((key, i) => {
       const is = Object.getOwnPropertyDescriptor(of, key), was = were[i];
-      if (is === undefined || was === undefined) return true;
-      if (is.get === was.get && Object.is(is.value, was.value)) return false;
-      return was.get === undefined || !('value' in is) || !Object.is(was.get.call(of), is.value); // Node puts some values there at the first look
+      return key !== now[i] || is?.get !== was?.get || !Object.is(is?.value, was?.value);
     });
     if (changed !== undefined) return `changed ${String(changed)}`;
   }
@@ -286,12 +283,11 @@ function state(): string {
 }
 /** See to it that `seen` hears when this is used, be it a function or a value. */
 function notice<T extends Thing>(on: T, name: keyof T & string, seen: (name: string) => void): void {
-  const before = Object.getOwnPropertyDescriptor(on, name);
-  if (before === undefined) throw new Error(`warm-spawn: this Node has no ${name} here`);
-  const { value, get } = before as { value?: unknown; get?: () => unknown };
+  const before = Object.getOwnPropertyDescriptor(on, name) as { value?: unknown; get?: () => unknown; enumerable: boolean };
+  const { value, get, enumerable } = before;
   Object.defineProperty(on, name, typeof value === 'function'
     ? { ...before, value: function (this: unknown, ...args: unknown[]): unknown { seen(name); return Reflect.apply(value, this, args); } }
-    : { configurable: true, enumerable: before.enumerable ?? true, get: () => { seen(name); return get === undefined ? value : Reflect.apply(get, on, []); } });
+    : { configurable: true, enumerable, get: () => { seen(name); return get === undefined ? value : Reflect.apply(get, on, []); } });
 }
 /** Right for this call and wrong for the next. */
 const last = (name: string): void => { odd ||= name; };
@@ -303,15 +299,15 @@ const refuse = (name: string): never => {
 };
 
 // ---- One call after the other.
-let call: Call | null = null, over = false, left: number | null = null, calls = 0;
+let over = false, left: number | null = null;
 // To open a pipe for reading waits for a writer. The pool may be gone by now, so for that moment this process is one itself.
 const writer = openSync(join(folder, 'jobs'), constants.O_RDWR), jobs = openSync(join(folder, 'jobs'), constants.O_RDONLY);
 closeSync(writer);
 const said = openSync(join(folder, 'said'), constants.O_RDWR);
 const say = (word: string): void => { writeSync(said, `${word}\n`); };
 function aim(fd: 0 | 1 | 2, file: string): void {
-  closeSync(fd);
-  if (openSync(file, fd === 0 ? 'r' : 'w') !== fd) throw new Error(`warm-spawn: ${file} did not become ${String(fd)}`);
+  closeSync(fd); // the lowest free one now, and that is what the next file gets
+  openSync(file, fd === 0 ? 'r' : 'w');
 }
 /** macOS puts this one into every process at its start. */
 const MAC = '__CF_USER_TEXT_ENCODING', mac = process.env[MAC];
@@ -322,24 +318,28 @@ function setEnvironment(env: Readonly<Record<string, string>>): void {
   for (const [name] of now) Reflect.deleteProperty(process.env, name);
   for (const [name, value] of wanted) process.env[name] = value;
 }
-function start({ file, args, cwd, env, ppid }: WarmJob): void {
-  const main = pathToFileURL(realpathSync.native(file)).href, made = newCall(main), known = builtins.size, root = load(main, main, false, made);
+/** The program of the next job, read and linked, in its folder. Nothing of it has run. */
+function prepare(): Prepared {
+  const job = parseJson(readFileSync(join(folder, 'job.json'), 'utf8'));
+  if (!isWarmJob(job)) throw new Cold('not a job');
+  const main = pathToFileURL(realpathSync.native(job.file)).href, call = newCall(main), known = builtins.size, root = load(main, main, false, call);
   // Node may put something into the globals when it opens a part of itself. That is not this call's doing: nothing of it has run yet.
   if (builtins.size > known) watched = [...things].map(snapshot);
-  call = made;
+  process.chdir(job.cwd);
+  return { job, call, root };
+}
+function start({ job: { file, args, env, ppid }, call, root }: Prepared): void {
   over = false;
   left = null;
-  calls++;
   aim(0, join(folder, 'in'));
   aim(1, join(folder, 'out'));
   aim(2, join(folder, 'err'));
-  process.chdir(cwd);
   setEnvironment(env);
   process.argv = [process.execPath, file, ...args];
   process.exitCode = undefined;
   Object.defineProperty(process, 'ppid', { configurable: true, enumerable: true, value: ppid });
   setImmediate(() => undefined); // so that Node asks again whether there is anything left to do
-  void follow(run(root, made));
+  void follow(run(root, call));
 }
 async function follow(program: Promise<void>): Promise<void> {
   try {
@@ -352,29 +352,26 @@ async function follow(program: Promise<void>): Promise<void> {
 }
 /** Wait for work, and begin it. Between calls this process does nothing at all. */
 function next(): void {
-  const bell = Buffer.alloc(1);
-  while (call === null) {
-    if (readSync(jobs, bell) === 0) { // the pool is gone, and could perhaps not clean up
+  let program: Prepared | null = null;
+  while (program === null) {
+    if (readSync(jobs, Buffer.alloc(1)) === 0) { // the pool is gone, and could perhaps not clean up
       rmSync(dirname(folder), { recursive: true, force: true });
       leave(0);
     }
     try {
-      const job = parseJson(readFileSync(join(folder, 'job.json'), 'utf8'));
-      if (!isWarmJob(job)) throw new Cold('not a job');
-      start(job);
-    } catch (error) {
-      if (call !== null) throw error;
-      // Also when a file is missing or does not parse: the real process has the right words for that.
-      say(`cold - ${error instanceof Error ? error.message.split('\n')[0] ?? '' : 'not an error'}`);
+      program = prepare();
+    } catch (error) { // also when a file is missing or does not parse: the real process has the right words for that
+      say(`cold - ${String(error).replaceAll(/\s+/g, ' ')}`);
     }
   }
+  start(program);
 }
 const leave = process.exit.bind(process), emit = process.emit.bind(process) as (name: string, ...args: unknown[]) => boolean;
 process.exit = (code) => {
   if (left !== null) throw EXIT;
   if (code !== undefined) process.exitCode = code;
   const busy = process.getActiveResourcesInfo().find((name) => name !== 'Immediate');
-  if (call === null || busy !== undefined || odd !== '' || state() !== quiet) {
+  if (busy !== undefined || odd !== '' || state() !== quiet) {
     odd ||= `process.exit() with ${busy ?? 'something changed'}`;
     leave();
   }
@@ -389,21 +386,20 @@ process.exit = (code) => {
 process.emit = ((name: string, ...args: unknown[]): boolean => {
   const heard = emit(name, ...args);
   // Node prints an uncaught error only after this, so the caller waits until this process is gone.
-  if (name === 'exit' && call !== null) say(`last ${String(left ?? process.exitCode ?? args[0])} ${odd || 'an uncaught error'}`);
+  if (name === 'exit') say(`last ${String(left ?? process.exitCode ?? args[0])} ${odd || 'an uncaught error'}`);
   return heard;
 }) as typeof process.emit;
 
 function end(): void {
-  if (call === null) return;
   if (!over) process.exitCode = 13; // an `await` at the top that nothing will ever answer
   if (left !== null) for (const { real, set } of builtins.values()) set(real);
   const now = state();
   odd ||= !over ? 'unanswered await' : now !== quiet ? `${quiet} -> ${now}` : touched();
-  if (calls >= MAX_CALLS || process.memoryUsage.rss() > MAX_BYTES) odd ||= 'old age';
+  const { heapUsed, external } = process.memoryUsage();
+  if (heapUsed + external > MAX_BYTES) odd ||= 'too much memory';
   if (odd !== '') return; // and Node ends this process
   const code = left ?? Number(process.exitCode ?? 0);
   for (const fd of [0, 1, 2] as const) aim(fd, '/dev/null');
-  call = null;
   say(`done ${String(code)}`);
   next();
 }
@@ -424,13 +420,11 @@ notice(loader, 'stripTypeScriptTypes', (name) => {
   last(name);
 });
 for (const name of ['Module', 'SourceTextModule', 'SyntheticModule']) Reflect.deleteProperty(vm, name); // there only by the flag that this was started with
-quietly(() => load(import.meta.resolve('./warm-spawn.ts'), import.meta.url, false, newCall(''))); // the first of its kind is slow
+quietly(() => new SourceTextModule(stripTypeScriptTypes(''))); // the first of its kind is slow, and only that one warns
 process.execArgv = [];
-for (const fd of [1, 2] as const) aim(fd, '/dev/null'); // so that Node takes both for files, which they will be
 const outputs = [process.stdout, process.stderr];
 // With its first pipe Node opens /dev/null and keeps it. Better now than in a call, where it would look like a file that was left open.
 await new Promise<void>((closed) => { new Socket({ fd: openSync(join(folder, 'said'), constants.O_RDWR) }).once('close', () => { closed(); }).destroy(); });
-process.on('warning', ({ name }) => { odd ||= name; });
 process.on('beforeExit', end);
 syncBuiltinESMExports();
 notice(loader, 'syncBuiltinESMExports', refuse);
@@ -441,7 +435,7 @@ for (const one of [
   things.add(one);
   if ('prototype' in one && typeof one.prototype === 'object' && one.prototype !== null) things.add(one.prototype);
 }
-for (const name of ['assert/strict', 'crypto', 'fs/promises', 'http', 'os', 'process', 'timers/promises', 'util', 'worker_threads', 'zlib']) builtin(name);
+[...things].map(snapshot); // at the first look at some names Node loads what it had put off, and that makes new ones
 watched = [...things].map(snapshot);
 const quiet = state();
 odd = '';

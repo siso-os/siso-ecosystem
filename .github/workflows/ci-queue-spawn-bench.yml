@@ -57,14 +57,15 @@ jobs:
       - name: Every program twice, in a real process and in a warm one
         run: |
           set -o pipefail
-          node --test --test-reporter=tap packages/ci/warm-spawn.test.ts | tee "$RUNNER_TEMP/warm-spawn.tap"
+          node --test --test-reporter=tap packages/ci/warm-spawn.test.ts packages/ci/warm-spawn-bench.test.ts | tee "$RUNNER_TEMP/warm-spawn.tap"
       - name: 50 command lines, real and warm in turns # red: one byte that differs, one old answer, or a gain under 1.5 in wall or CPU time
         env:
           ROUNDS: ${{ inputs.rounds || '30' }}
         run: |
           set -o pipefail
           echo '### Warm Node processes' >> "$GITHUB_STEP_SUMMARY"
-          node packages/ci/warm-spawn-bench.ts --rounds "$ROUNDS" --floor 1.5 --out "$RUNNER_TEMP/warm-spawn.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          node packages/ci/warm-spawn-bench.ts packages/ci/warm-spawn-commands.txt --rounds "$ROUNDS" --floor 1.5 \
+            --out "$RUNNER_TEMP/warm-spawn.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
