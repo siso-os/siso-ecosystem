@@ -4,7 +4,6 @@
 . "$(dirname "$0")/blood.sh"
 export LC_ALL=C
 cd "$HERE/leaks-simd"
-[ -f package.lock ] || { blood pkg lock || true; cat package.lock; }
 blood pkg fetch
 
 if [ ! -x "$WORK/bin/gitleaks" ]; then
@@ -91,3 +90,5 @@ bbench -w 1 -r 5 --json "$OUT/leaks-repo.json" --markdown "$OUT/leaks-repo.md" \
   -n gitleaks "gitleaks dir . --config $CONFIG --no-banner --log-level error" -n leaks-simd "leaks scan $RULES $CONFIG ."
 bbench -w 1 -r 5 --ignore-failure --no-verify --json "$OUT/leaks-source.json" --markdown "$OUT/leaks-source.md" \
   -n gitleaks "gitleaks dir $WORK/src --config $RULES --no-banner --log-level error" -n leaks-simd "leaks scan $RULES - $WORK/src"
+measured 'this repo' "$OUT/leaks-repo.json" "0 missed, 0 extra"
+measured "Blood's own source" "$OUT/leaks-source.json" "0 missed, 0 extra"

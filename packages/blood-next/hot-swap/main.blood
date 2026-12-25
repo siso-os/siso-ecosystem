@@ -169,17 +169,24 @@ fn once_word(a: Vec<str>, how: u64) -> u8 needs { std.sys.Host, Loader } fails {
     if v.status == JUDGED { 0 } else { 1 }
 }
 
+fn run(a: Vec<str>) -> u8 needs { std.sys.Host, Loader } fails { std.sys.IoError, Bad } {
+    if a.len() == 0 { fail Bad { why: "say swap, once or trap" } }
+    match a[0] {
+        "swap" => swap_word(a)?,
+        "once" => once_word(a, LEASE)?,
+        "trap" => once_word(a, TRAP)?,
+        _ => { fail Bad { why: "say swap, once or trap" } }
+    }
+}
+
+/// Calling an address out of a loaded image is unsafe, and only what is in this block may do it.
 pub fn main() -> u8 {
-    provide { std.sys.Host, Loader } {
-        try {
-            let a = std.os.args()
-            if a.len() > 0 && a[0] == "swap" { return swap_word(a)? }
-            if a.len() > 0 && a[0] == "once" { return once_word(a, LEASE)? }
-            if a.len() > 0 && a[0] == "trap" { return once_word(a, TRAP)? }
-            fail Bad { why: "say swap, once or trap" }
-        } catch {
-            Bad { why } => { std.sys.Stdio.eprintln("hotswap: $why"); 2 }
-            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("hotswap: cannot read $path"); 2 }
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Loader } {
+            try { run(std.os.args())? } catch {
+                Bad { why } => { std.sys.Stdio.eprintln("hotswap: $why"); 2 }
+                std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("hotswap: cannot read $path"); 2 }
+            }
         }
     }
 }

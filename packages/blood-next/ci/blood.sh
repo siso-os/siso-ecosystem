@@ -11,8 +11,15 @@ BLOOD_SUM=f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
 BLOOD_COMMIT=0d07ddcf89721ce27cff19f8a346029fc0f28937
 GITLEAKS_SUM=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 
+# One line and one table row a measurement: before and after of a bbench report whose first command is the old way.
+measured() {
+  local line
+  line="$(jq -r '.results as [$a, $b] | def ms: . * 1000 | . * 10 | round / 10; def cpu: .resources | .user_median_ms + .sys_median_ms;
+    "\($a.stats.median_s | ms) ms | \($b.stats.median_s | ms) ms | \($a.stats.median_s / $b.stats.median_s * 10 | round / 10)x | \(($a | cpu) / ([($b | cpu), 0.001] | max) * 10 | round / 10)x"' "$2")"
+  say "[M] $1: $line (wall before, wall after, wall speedup, CPU speedup)"
+  printf '| %s | %s | %s |\n' "$1" "$line" "$3" >> "$OUT/table.md"
+}
 say() { printf '%s\n' "$*" | tee -a "$OUT/numbers.txt"; }
-row() { printf '%s\n' "$*" | tee -a "$OUT/table.md"; }
 die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # fetch <url> <sha256> <file>

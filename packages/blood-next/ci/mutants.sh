@@ -19,5 +19,6 @@ done
 mutants time 16384 5 | tee "$OUT/mutants-time.txt"
 bbench -w 1 -r 5 --json "$OUT/mutants-bbench.json" --markdown "$OUT/mutants-bbench.md" \
   -n 'one by one' "mutants scalar tidy 16384 4" -n '64 at once' "mutants simd tidy 16384 4"
+measured '64 mutants on 16,384 tests' "$OUT/mutants-bbench.json" "0/64 kill-mask diffs"
 bbench --hw -w 1 -r 5 --json "$OUT/mutants-hw.json" -n 'one by one' "mutants scalar tidy 16384 4" -n '64 at once' "mutants simd tidy 16384 4" ||
   say "mutants: this machine has no hardware counters, so the numbers are wall and CPU time"

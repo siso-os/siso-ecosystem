@@ -2,7 +2,6 @@
 # hot-swap: a rule rebuilt and swapped into a running process that keeps its files and nodes.
 . "$(dirname "$0")/blood.sh"
 cd "$HERE/hot-swap"
-[ -f package.lock ] || { blood pkg lock || true; cat package.lock; }
 blood pkg fetch
 
 checked
@@ -51,4 +50,8 @@ grep -q hot_ "$WORK/red-drifted-layout-trap.log" || die "it died of something el
 hotswap trap "$WORK/tree" "$WORK/v2.so"
 
 bbench -w 1 -r 10 --json "$OUT/hotswap-bbench.json" -n 'cold restart with v2' "hotswap once $REPO $WORK/v2.so"
-say "hot-swap: rebuilding the edited rule took $built_ms ms"
+cold_ms="$(jq -r '.results[0].stats.median_s * 1000 | round' "$OUT/hotswap-bbench.json")"
+swap_us="$(awk '/^swaps / { print $4 }' "$OUT/hotswap-repo.txt")"
+worst_us="$(awk '/^swaps / { print $6 }' "$OUT/hotswap-repo.txt")"
+say "[M] hot-swap: a swap to its first verdict takes $swap_us us (worst $worst_us us), a cold restart $cold_ms ms; the edited rule rebuilds in $built_ms ms"
+printf '| a new rule, live | %s ms | %s us | %sx | | slab unchanged, drifted layouts refused |\n' "$cold_ms" "$swap_us" "$((cold_ms * 1000 / swap_us))" >> "$OUT/table.md"
