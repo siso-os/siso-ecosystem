@@ -179,6 +179,7 @@ const PROMISE_PINS: Readonly<Record<string, string>> = {
   'agent-lease-core': '84c420329cdfef12',
   'approvals-core': '7a7f259a72c5f45a',
   'backoff-core': '1a5a99ac50acaea6',
+  'cache-invalidation-core': '366035c48e5cbbd6',
   'egress-relay-core': '07ac2dae55e6d638',
   'external-write-core': '3e86842e01dd1935',
   'landing-core': 'a92e2dab4921ea40',
@@ -187,6 +188,8 @@ const PROMISE_PINS: Readonly<Record<string, string>> = {
   'policy-rls-core': '83c66459f5397153',
   'release-core': 'aae8d9960be269c2',
   'release-crash-core': 'e7639af91ff9df76',
+  'scar-ratchet-core': '17dc8b53892ef0f2',
+  'secret-egress-core': '87f7dff873a684e7',
   'shard-core': '67fdbfdc2262c973',
 };
 const CORES = 'packages/formal';
