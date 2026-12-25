@@ -2,7 +2,7 @@
 # the locks and the other walls that need no scanner), `mutants` (a planted mistake on each changed line) and `tree-tests` (the tests that
 # read a folder it changed); a draft leaves those two for later. A merge group runs all of that but the last again and everything else, on
 # the commit main then gets: `tests` (the whole suite), `proofs` (every feature proven live), `heavy` (the tree cold: PG16, bwrap, pinned
-# gitleaks and actionlint; then a real deploy: Caddy, kamal-proxy, PG16, restic), `formal` (the JDK-backed `quint verify` of both specs)
+# gitleaks and actionlint; then a real deploy: Caddy, kamal-proxy, PG16, restic)
 # and `cores` (the rules proved in Rattle). `plan` checks whether a merge group changed the enforcement plane or version, `certify-*` fans
 # out release certification on those merge groups (and on workflow_dispatch with certify=true), and `certified` always reports on
 # pull_request and merge_group and scores the mutants at 80%. On a pull request it means "may stand in the queue", never "proven": only
@@ -83,8 +83,7 @@ jobs:
         with:
           path: |
             ~/.cache/siso-ci-tools
-            ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1-ei27203902-z34.15.4
+          key: siso-tools-v5-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1-ei27203902-z34.15.4
       # Both jobs run the gold gate. Keep its pinned tools and checksums in one place; warm runners reuse tools_cache.
       - &baseline-tools
         name: Install tools for the mutation baseline
@@ -154,7 +153,7 @@ jobs:
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
           fi
-          if [ ! -f "$CACHE/.integration-v3" ] || [ ! -x "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" ]; then
+          if [ ! -f "$CACHE/.integration-v3" ]; then
             cd "$RUNNER_TEMP"
             case "$(uname -m)" in
               aarch64|arm64) arch=arm64 ;;
@@ -215,19 +214,6 @@ jobs:
                 echo '5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f  bombadil' | sha256sum -c -
             fi
             install -m 0755 bombadil "$CACHE/bin/bombadil"
-            # quint's Rust evaluator, placed where quint looks: else every parallel quint process fetches it on first use
-            # through the unauthenticated GitHub API, and the cold race failed prove and quint-verify-gate on main.
-            if [ "$arch" = arm64 ]; then
-                curl --retry 4 --retry-all-errors -fsSLo quint-evaluator.tgz \
-                https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-aarch64-unknown-linux-gnu.tar.gz
-                echo 'bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef  quint-evaluator.tgz' | sha256sum -c -
-            else
-                curl --retry 4 --retry-all-errors -fsSLo quint-evaluator.tgz \
-                https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
-                echo '774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51  quint-evaluator.tgz' | sha256sum -c -
-            fi
-            mkdir -p "$HOME/.quint/rust-evaluator-v0.8.0"
-            tar -xzf quint-evaluator.tgz -C "$HOME/.quint/rust-evaluator-v0.8.0" quint_evaluator
             # uv (kept off PATH) builds the schemathesis venv in ~2 s; pip's serial resolve and install took ~24 s of every job.
             if [ "$arch" = arm64 ]; then
                 curl --retry 4 --retry-all-errors -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz
@@ -257,13 +243,10 @@ jobs:
         with:
           path: |
             ~/.cache/siso-ci-tools
-            ~/.quint/rust-evaluator-v0.8.0
           key: ${{ steps.tools_cache.outputs.cache-primary-key }}
       - &install-nm
         if: steps.nm_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
-      # A quint bump that pins another evaluator turns this red, never back into the cold fetch race.
-      - run: test "$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")" = v0.8.0
       - run: npm run typecheck
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (the tests jobs run them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
@@ -539,59 +522,6 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 1
-  # Model checks: they need only the pinned quint and the runner's JDK 21 (Apalache), so they run beside heavy rather
-  # than after its suite.
-  formal:
-    if: github.event_name != 'push' && github.event_name != 'pull_request'
-    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
-    timeout-minutes: 20
-    env:
-      TZ: UTC
-    steps:
-      - *trusted-compile-cache
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24.22.3
-      - *nm-key
-      - *nm-cache
-      - id: apalache_cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ~/.quint/apalache-dist-0.62.4
-          key: apalache-v0.62.4-${{ runner.os }}
-      - if: steps.nm_cache.outputs.cache-hit != 'true'
-        run: npm ci --ignore-scripts
-      # Both specs typecheck in seconds, so a broken spec is red before the minutes-long proofs start.
-      - run: npm run formal:typecheck
-      # Apalache's launcher runs the `java` on PATH (the runner's default is 17; Apalache 0.62.4 needs 21).
-      - run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-      # The pinned Apalache, checked like every tool: the gate never lets quint download one, so a missing prover is red.
-      - run: |
-          set -eu
-          if [ ! -d "$HOME/.quint/apalache-dist-0.62.4/apalache" ]; then
-            cd "$RUNNER_TEMP"
-            curl --retry 4 --retry-all-errors -fsSLo apalache.tgz https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz
-            echo '8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2  apalache.tgz' | sha256sum -c -
-            mkdir -p "$HOME/.quint/apalache-dist-0.62.4" && tar -xzf apalache.tgz -C "$HOME/.quint/apalache-dist-0.62.4"
-          fi
-      # The checker's own fail-closed controls (zero targets, silent skips, polarity, deadlock) bite before any proof
-      # is trusted; a self-test that does not pass exits 2 and the proofs below never run.
-      - run: node packages/formal/bin/siso-formal.ts self-test --json
-      # Each check through quint-verify-gate: VERIFIED only on quint's "[ok] No violation found", never on exit 0 alone.
-      # Both specs' inv at every depth, by induction (seconds each; depth 8 for the ledger took 349 s, depth 12 for the
-      # release machine about 270 s): the initial state satisfies indInv, and from any state indInv admits inv holds and
-      # every step keeps indInv. An indInit that builds no state deadlocks, which is red.
-      - run: >-
-          node packages/formal/quint-verify-gate.ts --main=idempotency_ledger --invariant=inv --require-proof
-          --inductive=indInv,indInit packages/formal/idempotency-ledger.qnt
-      - run: >-
-          node packages/formal/quint-verify-gate.ts --main=live_promotion --invariant=inv --require-proof
-          --inductive=indInv,indInit packages/formal/live-promotion.qnt
-      # releaseEnds (nothing hangs in `watching`) is checked by nothing yet, and says so (bugs.json AUDIT-111-P06b): Apalache
-      # refuses its fairness, and the old bare step here was green only because quint's y/N prompt exits 0 on a closed stdin.
   # The rules proved in Rattle (packages/formal/*-core). A landing waits for them: `plan` names the cores that something touched, each of those
   # is proved again and every mistake planted, and `certified` takes no result when one was named. A manual or weekly run proves them all.
   cores:
@@ -1100,7 +1030,7 @@ jobs:
   # The one check that waits for all the others. On a pull request it says "may stand in the queue": the walls hold and the mutants of
   # its lines are caught. In the queue every test and every feature ran too, on the commit main gets, and what a release needs.
   certified:
-    needs: [fast, plan, proofs, heavy, formal, cores, tests, mutants, tree-tests, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, heavy, cores, tests, mutants, tree-tests, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 30 # a change behind a release waits for that release's own answer
@@ -1120,7 +1050,6 @@ jobs:
           FAST_RESULT: ${{ needs.fast.result }}
           PROOFS_RESULT: ${{ needs.proofs.result }}
           HEAVY_RESULT: ${{ needs.heavy.result }}
-          FORMAL_RESULT: ${{ needs.formal.result }}
           CORES_RESULT: ${{ needs.cores.result }}
           CORES_TOUCHED: ${{ needs.plan.outputs.cores }}
           TESTS_RESULT: ${{ needs.tests.result }}
@@ -1172,7 +1101,7 @@ jobs:
             echo "certified: this change may stand in the merge queue, no more than that. Only the tests that read a folder it changed ran here, and no proof; the queue runs them all."
             exit 0
           fi
-          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
           case "$CORES_TOUCHED" in
@@ -1248,7 +1177,7 @@ jobs:
   # Nobody looks at a run nobody started: a red weekly run opens one issue, the next red writes into it and a green one closes it. This job
   # holds a token that writes issues, so it checks nothing out and runs no code of ours; what the logs say reaches GitHub in a file.
   weekly-red:
-    needs: [heavy, proofs, formal, cores, tag, judge-seeds, tree-list, plan, tests]
+    needs: [heavy, proofs, cores, tag, judge-seeds, tree-list, plan, tests]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

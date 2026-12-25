@@ -49,6 +49,7 @@ pub fn begin(k: u64, s: State) -> Said
     ensures stored1 { (1 ≤ result.s.n) × (result.s.done1 ≡ true) → (1 ≤ result.s.v1) × (result.s.v1 ≤ result.s.version) }
     ensures stored2 { (2 ≤ result.s.n) × (result.s.done2 ≡ true) → (1 ≤ result.s.v2) × (result.s.v2 ≤ result.s.version) }
     ensures budget { result.s.tokens ≤ 20 }
+    ensures held_is_found { ((1 ≤ s.n) × (s.k1 ≡ k)) ⊎ ((2 ≤ s.n) × (s.k2 ≡ k)) → (result.word ≡ 1) ⊎ (result.word ≡ 3) }
     ensures never_started_twice { result.word ≡ 0 → ((s.n ≡ 0) ⊎ (s.k1 ≢ k)) × ((s.n < 2) ⊎ (s.k2 ≢ k)) }
     ensures started_runs { result.word ≡ 0 → ((1 ≤ result.s.n) × (result.s.k1 ≡ k) × (result.s.done1 ≡ false)) ⊎ ((2 ≤ result.s.n) × (result.s.k2 ≡ k) × (result.s.done2 ≡ false)) }
     ensures running_stays { ((1 ≤ s.n) × (s.k1 ≡ s.g) × (s.done1 ≡ false)) ⊎ ((2 ≤ s.n) × (s.k2 ≡ s.g) × (s.done2 ≡ false)) → ((1 ≤ result.s.n) × (result.s.k1 ≡ s.g) × (result.s.done1 ≡ false)) ⊎ ((2 ≤ result.s.n) × (result.s.k2 ≡ s.g) × (result.s.done2 ≡ false)) }
