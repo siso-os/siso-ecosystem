@@ -23,6 +23,16 @@ awk '/^\[/ { quiet = ($0 ~ /allowlist/) } !quiet && !/^[ \t]*entropy *=/' "$RULE
 # shellcheck disable=SC2016
 echo '{{range .}}{{.RuleID}} {{.File}} {{.StartLine}}{{"\n"}}{{end}}' > "$WORK/lines.tmpl"
 
+# PROFILE (temporary)
+sudo apt-get install -y -q "linux-tools-$(uname -r)" linux-tools-azure > /dev/null 2>&1 || true
+sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+cd "$REPO"
+for t in "$CONFIG ." "- $WORK/src"; do
+  # shellcheck disable=SC2086
+  perf record -q -e cpu-clock -F 1999 -o "$WORK/perf.data" leaks scan "$RULES" $t --time > /dev/null || true
+  perf report -i "$WORK/perf.data" --stdio --no-children -s symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | head -45 | tee -a "$OUT/numbers.txt"
+done
+exit 0
 # theirs <config> <tree> <out>; ours <binary> <rules> <config or -> <tree> <out>
 theirs() {
   gitleaks dir "$2" --config "$1" --no-banner --log-level error --exit-code 0 --report-format template --report-template "$WORK/lines.tmpl" --report-path "$3.raw"

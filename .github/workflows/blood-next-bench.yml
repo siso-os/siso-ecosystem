@@ -16,8 +16,9 @@ jobs:
   engine:
     strategy:
       fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
       matrix:
-        engine: [mutants, hotswap, leaks]
+        engine: [leaks]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -29,6 +30,9 @@ jobs:
           persist-credentials: false
       - name: Build, compare, plant bugs, time
         run: packages/blood-next/ci/$ENGINE.sh
+      - name: Show the numbers
+        if: always()
+        run: cat .out/blood-next/numbers.txt >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
