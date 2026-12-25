@@ -1,0 +1,33 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Setup Worktree",
+      "command": "sh -c 'set -e; root=\"${T3CODE_PROJECT_ROOT:-}\"; here=\"$(pwd -P)\"; cow() { [ -e \"$1\" ] && [ ! -e \"$2\" ] && [ ! -L \"$2\" ] || return 0; mkdir -p \"$(dirname \"$2\")\"; case \"$(uname -s)\" in Darwin) w=\"$HOME/.local/share/siso-os-live/bin/siso-wt-cow\"; [ -x \"$w\" ] || w=\"$(command -v siso-wt-cow 2>/dev/null || true)\"; if [ -n \"$w\" ] && \"$w\" --path-only \"$1\" \"$2\" >/dev/null 2>&1; then :; else rm -rf \"$2\"; cp -cR \"$1\" \"$2\" 2>/dev/null || cp -R \"$1\" \"$2\"; fi ;; Linux) cp -a --reflink=auto \"$1\" \"$2\" ;; *) cp -R \"$1\" \"$2\" ;; esac; }; link_dir() { [ -e \"$1\" ] && [ ! -e \"$2\" ] && [ ! -L \"$2\" ] && ln -s \"$1\" \"$2\" || true; }; link_file() { [ -f \"$1\" ] && [ ! -L \"$1\" ] && [ ! -e \"$2\" ] && [ ! -L \"$2\" ] && ln -s \"$1\" \"$2\" || true; }; if [ -n \"$root\" ]; then root_real=\"$(cd \"$root\" 2>/dev/null && pwd -P || printf %s \"$root\")\"; if [ \"$root_real\" != \"$here\" ]; then cow \"$root/node_modules\" \"./node_modules\"; cow \"$root/.out\" \"./.out\"; link_dir \"$root/.bedrock\" \"./.bedrock\"; link_file \"$root/.env\" \"./.env\"; link_file \"$root/.env.local\" \"./.env.local\"; fi; fi; git rev-parse --is-inside-work-tree >/dev/null; if command -v siso-orient >/dev/null 2>&1; then siso-orient || true; fi'",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    },
+    {
+      "name": "Verify (Fast)",
+      "command": "sh -c 'if command -v quiet-pass >/dev/null 2>&1; then exec quiet-pass -- npm run check:fast; else exec npm run check:fast; fi'",
+      "icon": "test"
+    },
+    {
+      "name": "Verify (Full)",
+      "command": "sh -c 'if command -v quiet-pass >/dev/null 2>&1; then exec quiet-pass -- npm run verify; else exec npm run verify; fi'",
+      "icon": "build"
+    },
+    {
+      "name": "Typecheck",
+      "command": "sh -c 'if command -v quiet-pass >/dev/null 2>&1; then exec quiet-pass -- npm run typecheck; else exec npm run typecheck; fi'",
+      "icon": "lint"
+    },
+    {
+      "name": "Capacity Check",
+      "command": "sh -c 'siso-room status || agent-room'",
+      "icon": "debug"
+    }
+  ]
+}

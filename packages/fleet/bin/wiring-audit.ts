@@ -4,6 +4,7 @@ import { dirname, join, normalize } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseJson } from '../../contract/contract.api.ts';
+import { unwired } from './wiring-audit-modules.ts';
 
 type Finding = { code: string; file: string; detail: string; line: number };
 const ignored = new Set(['.git', 'node_modules', '.out', 'scratch', 'coverage']);
@@ -84,8 +85,10 @@ export function audit(root: string, day = new Date().toISOString().slice(0, 10),
   const lineAt = (source: string, pos: number) => source.slice(0, pos).split('\n').length;
   const allowFile = 'wiring-allowlist.json';
   const allow = (existsSync(join(root, allowFile)) ? parseJson(read(allowFile)) : {}) as Record<string, Entry>;
+  const sources = new Map(globSync('packages/*/{workspace,*/package}.blood', { cwd: root }).map(file => [file, read(file)]));
   for (const file of files(root)) {
     const source = read(file);
+    if (testFile.test(file) === false) sources.set(file, mask(source, true));
     if (testFile.test(file) === false && /import|export|require/.test(source)) {
       const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"](\.[^'"]+)['"]/g;
       for (const m of source.matchAll(imports)) {
@@ -116,13 +119,22 @@ export function audit(root: string, day = new Date().toISOString().slice(0, 10),
   for (const node of live) for (const next of imported.get(node) ?? []) live.add(next);
   const packages = dirs('packages');
   for (const [name, entry] of Object.entries(allow)) {
-    const wrong = packages.includes(name) ? wrongWith(entry, day, consumers) : 'no such package';
+    const there = name.includes('/') ? packages.includes(name.split('/')[0] ?? '') && existsSync(join(root, 'packages', name)) : packages.includes(name);
+    const wrong = there ? wrongWith(entry, day, consumers) : 'no such ' + (name.includes('/') ? 'module' : 'package');
     if (wrong) add('ALLOWANCE', allowFile, name + ': ' + wrong);
   }
   for (const name of packages) {
     if (live.has('packages/' + name + '/') || Object.hasOwn(allow, name)) continue;
     add('ORPHAN_PACKAGE', 'packages/' + name,
       'nothing that runs imports it (an export is no caller): wire it, or name its consumer or reviewBy in ' + allowFile);
+  }
+  // A package that is unwired, or allowed to be, answers for its modules.
+  const starts = [...Object.values(manifest.scripts), ...Object.values(manifest.bin ?? {}),
+    ...globSync([flows + '/*.yml', 'skills/*/SKILL.md'], { cwd: root }).map(file => read(file).replace(/^\s*#.*$/gm, ''))];
+  for (const file of unwired(sources, starts)) {
+    const [, name = ''] = file.split('/');
+    if (live.has('packages/' + name + '/') === false || Object.hasOwn(allow, name) || Object.hasOwn(allow, file.slice('packages/'.length))) continue;
+    add('ORPHAN_MODULE', file, 'its package is wired, but nothing that runs calls this: wire it, delete it, or name its consumer or reviewBy in ' + allowFile);
   }
   const dispatch = mask(read('bin/siso.ts'), true);
   const verbs = new Set(Array.from(dispatch.matchAll(/\bcase\s+['"]([\w-]+)['"]\s*:/g), m => m[1]));
