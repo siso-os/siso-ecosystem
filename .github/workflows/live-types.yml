@@ -52,6 +52,7 @@ jobs:
           export MS
           T="$RUNNER_TEMP" && for d in door door2 random random2; do cp -R . "$T/$d"; done
           git -C "$T/door2" checkout -q --detach HEAD~12 && git -C "$T/random2" checkout -q --detach HEAD~12
+          node packages/live-types/race/names.ts "$T/live-types-$MACHINE"
           node packages/live-types/race/door.ts "$T/live-types-$MACHINE" "$T/door" "$T/door2"
           node packages/live-types/race/random.ts "$T/live-types-$MACHINE" "$T/random,$T/random2" "$GITHUB_RUN_ID" 40
       - name: ast-grep's answers from the same program

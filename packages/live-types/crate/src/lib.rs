@@ -45,6 +45,11 @@ fn errors_of(diagnostics: Vec<Diagnostic>) -> Errors {
     )
 }
 
+/// Errors about a name that is not there. Their words also depend on the names
+/// that are: "did you mean", or that there is a default export.
+const MISSING: [i32; 14] =
+    [1192, 2304, 2305, 2339, 2503, 2551, 2552, 2613, 2614, 2693, 2694, 2724, 2749, 2833];
+
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
@@ -449,8 +454,12 @@ impl Engine {
         }
         let statements = work.file.statements();
         let units: Vec<Node> = hit.iter().map(|&i| statements.get(i)).collect();
-        // The errors of an export or a directive can lie elsewhere.
-        let alone = source_file_info(work.file).comment_directives.is_empty()
+        // The errors of an export or a directive can lie elsewhere, and most of
+        // those in a script are only said when somebody asks for them.
+        let script = [".js", ".jsx", ".mjs", ".cjs"];
+        let path: &str = &self.paths[id as usize];
+        let alone = !script.iter().any(|end| path.ends_with(end))
+            && source_file_info(work.file).comment_directives.is_empty()
             && !units.iter().any(|u| u.kind() == SyntaxKind::ExportDeclaration)
             && !self.whole_files;
         if alone && let Some(errors) = self.semantic.get(&id) {
@@ -751,10 +760,18 @@ impl Engine {
                     }
                 }
             }
+            // Other names in reach: other words for the one that is missing.
+            let astray: FxHashSet<FileId> = if diffs.iter().any(|(_, d)| !d.exports.is_empty()) {
+                let is_missing = |e: &Errors| e.0.iter().any(|e| MISSING.contains(&e.2));
+                self.semantic.iter().filter(|(id, e)| !skip.contains(*id) && is_missing(e)).map(|(id, _)| *id).collect()
+            } else {
+                FxHashSet::default()
+            };
             reached
                 .iter()
-                .filter(|(id, _)| !skip.contains(*id))
+                .filter(|(id, _)| !skip.contains(*id) && !astray.contains(*id))
                 .filter_map(|(id, refs)| self.part(*id, refs))
+                .chain(astray.iter().map(|&id| self.whole(id)))
                 .collect()
         };
         steps.push(("reach", ms(start)));
