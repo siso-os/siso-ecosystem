@@ -8,6 +8,15 @@ export function commandCosts(repo: string): (cmd: string) => number {
   return (cmd) => (cmd.match(/\S+\.test\.[cm]?[jt]sx?/g) ?? []).reduce((ms, f) => ms + costOf(f), 0);
 }
 
+/** How many runs at once, each with its own copy of the repo: what --jobs says, else SISO_INNER_JOBS. Else every core of a CI machine, which is
+ *  ours alone; anywhere else others work too, so only the cores the last minute's load left free, and never fewer than two. */
+export function jobsAtOnce(flag: string | undefined, env: Readonly<Record<string, string | undefined>>, cores: number, [load = 0]: readonly number[]): number {
+  if (flag !== undefined) return Math.max(1, Math.floor(Number(flag)) || 1);
+  const inner = env['SISO_INNER_JOBS'] ?? '';
+  if (/^[1-9]\d*$/.test(inner)) return Number(inner);
+  return env['CI'] ? cores : Math.min(cores, Math.max(2, Math.floor(cores - load)));
+}
+
 /** Commands known to be heavy: they start before the rest, whatever their measured cost. */
 const HEAVY = ['pull-deploy', 'lint-and-diff', 'oss-check', 'locks', 'gates', 'sql-typegen', 'route-har', 'format-check',
   'wave2b', 'curator', 'kit-8of8', 'survivors-and-locks', 'siso-kit', 'siso-check', 'sql-safety-gate', 'siso-test'];
