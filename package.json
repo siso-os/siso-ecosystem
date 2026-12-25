@@ -13,6 +13,7 @@
     "./approvals": "./packages/approvals/index.ts",
     "./hear-users": "./packages/hear-users/index.ts",
     "./bench": "./packages/bench/index.ts",
+    "./blood-tools": "./packages/blood-tools/index.ts",
     "./boundary-contract": "./packages/boundary-contract/index.ts",
     "./cap-box": "./packages/host/cap.api.ts",
     "./ci": "./packages/ci/index.ts",
