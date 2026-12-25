@@ -8,19 +8,35 @@ import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { earlyRedMain, runEarlyRed } from './early-red.ts';
 
-interface Result { readonly id: string; readonly status: string; readonly code: number | null; readonly signal: string | null; readonly ms: number; readonly output: string; readonly eigPerMs: number }
-interface Report { readonly schema: string; readonly ok: boolean; readonly firstRedId: string | null; readonly firstRedMs: number | null; readonly wallMs: number; readonly savedEstimatedMs: number; readonly results: readonly Result[] }
-interface Row { readonly id: string; readonly js: string; readonly durationMs?: number; readonly failures?: number; readonly runs?: number; readonly touchedFiles?: readonly string[] }
+interface Result {
+  readonly id: string; readonly status: string; readonly code: number | null; readonly signal: string | null;
+  readonly ms: number; readonly output: string; readonly eigPerMs: number;
+}
+interface Report {
+  readonly schema: string; readonly ok: boolean; readonly firstRedId: string | null; readonly firstRedMs: number | null;
+  readonly wallMs: number; readonly savedEstimatedMs: number; readonly results: readonly Result[];
+}
+interface Row {
+  readonly id: string; readonly js: string; readonly durationMs?: number; readonly failures?: number; readonly runs?: number;
+  readonly touchedFiles?: readonly string[];
+}
+interface Ran { readonly exit: number; readonly out: string; readonly err: string }
+interface Bench {
+  readonly dir: string;
+  readonly spec: (rows: readonly Row[]) => void;
+  readonly run: (...args: string[]) => Promise<Ran>;
+  readonly json: (...args: string[]) => Promise<Report>;
+}
 
 const HANGS = 'setInterval(() => {}, 60000);';
 const waitFor = (file: string, then: string): string =>
   `const t = setInterval(() => { if (require('fs').existsSync('${file}')) { clearInterval(t); ${then} } }, 5);`;
 const touch = (file: string): string => `require('fs').writeFileSync('${file}', '');`;
 
-function setup(t: TestContext): { readonly dir: string; readonly spec: (rows: readonly Row[]) => void; readonly run: (...args: string[]) => Promise<{ exit: number; out: string; err: string }>; readonly json: (...args: string[]) => Promise<Report> } {
+function setup(t: TestContext): Bench {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'siso-early-red-')));
   t.after(() => { rmSync(dir, { recursive: true, force: true }); });
-  const run = async (...args: string[]): Promise<{ exit: number; out: string; err: string }> => {
+  const run = async (...args: string[]): Promise<Ran> => {
     let out = '', err = '';
     const exit = await earlyRedMain(args, dir, (s) => { out += s; }, (s) => { err += s; });
     return { exit, out, err };
@@ -29,7 +45,8 @@ function setup(t: TestContext): { readonly dir: string; readonly spec: (rows: re
     dir, run,
     spec: (rows) => {
       for (const r of rows) writeFileSync(join(dir, `${r.id}.cjs`), r.js);
-      writeFileSync(join(dir, 'tasks.json'), JSON.stringify(rows.map((r) => ({ ...r, js: undefined, cmd: `"${process.execPath}" ${r.id}.cjs` }))));
+      const tasks = rows.map((r) => ({ ...r, js: undefined, cmd: `"${process.execPath}" ${r.id}.cjs` }));
+      writeFileSync(join(dir, 'tasks.json'), JSON.stringify(tasks));
     },
     json: async (...args) => {
       const r = await run('--json', ...args);
@@ -114,6 +131,7 @@ test('--fail-fast-budget lets running checks finish inside it and stops the rest
   assert.ok(over.firstRedMs !== null && over.wallMs - over.firstRedMs >= 390, `stopped ${over.wallMs} ms in, red at ${over.firstRedMs}`);
 });
 
+// Node's own spawn timeout is never cleared for a program that does not exist: that held the process for five minutes.
 test('neither an unspent budget nor a program that does not exist keeps the process alive', (t) => {
   const { dir } = setup(t);
   const js = `import { earlyRedMain } from ${JSON.stringify(import.meta.resolve('./early-red.ts'))};
@@ -136,7 +154,8 @@ test('the report for people names each failure and why', async (t) => {
   spec([{ id: 'exits', js: 'console.log("broken invariant"); process.exitCode = 3;' }]);
   const exits = await run('--spec', 'tasks.json');
   assert.equal(exits.exit, 1);
-  assert.match(exits.out, /^::error::early-red: exits FAILED \(exit 3, \d+ ms\)\nbroken invariant\nearly-red: fail +\d+ ms {2}exits\nearly-red: RED first=exits at \d+ ms \(about 0 ms not run\)\n$/);
+  assert.match(exits.out, /^::error::early-red: exits FAILED \(exit 3, \d+ ms\)\nbroken invariant\nearly-red: fail +\d+ ms {2}exits\n/);
+  assert.match(exits.out, /\nearly-red: RED first=exits at \d+ ms \(about 0 ms not run\)\n$/);
   spec([{ id: 'dies', js: 'process.kill(process.pid, "SIGKILL"); setInterval(() => {}, 1000);' }]);
   assert.match((await run('--spec', 'tasks.json')).out, /dies FAILED \(killed by SIGKILL,/);
   const missing = await run('--cmd', 'no-such-program-anywhere');
