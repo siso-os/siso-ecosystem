@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { findSecrets, isRecord, parseJson, redact, SECRET_RULES, sha256 } from '../packages/contract/contract.api.ts'
+import { mayGrant, type Artifact } from '../packages/formal/cores.api.ts'
 import { LIMITS as KIT_LIMITS } from '../packages/kit/index.ts'
 import { isManifest, licenseFindings, licenseLines } from '../packages/radar/license-deny.api.ts'
 
@@ -14,6 +15,18 @@ export const RULES = ['secret', 'email', 'personal-path', 'r2-id', 'gitmodules',
   'large-file', 'total-size', 'unscanned', 'license', 'stale-accept'] as const
 export type Rule = (typeof RULES)[number]
 export interface Finding { readonly rule: Rule; readonly where: string; readonly line: number; readonly hint: string }
+/** What a finding of each rule says of the artifact. A new rule does not compile until it is named here. */
+const SAYS: Readonly<Record<Rule, keyof Artifact>> = {
+  'missing-license': 'publicOss', 'missing-readme': 'publicOss', license: 'publicOss', 'large-file': 'publicOss', 'total-size': 'publicOss',
+  'private-term': 'privateVault', 'personal-path': 'privateVault', 'r2-id': 'privateVault', 'ip-address': 'privateVault',
+  email: 'complianceFenced', phone: 'complianceFenced', secret: 'secretHit', gitmodules: 'unscanned', unscanned: 'unscanned', 'stale-accept': 'unscanned',
+}
+/** May what has these findings go out to the public? The proved rule (packages/formal/secret-egress-core) says so. No rule here looks for a live system. */
+export function mayLeave(findings: readonly Finding[]): boolean {
+  const said = new Set(findings.map((f) => SAYS[f.rule]))
+  return mayGrant('ALLOW_PUBLIC_EGRESS', { publicOss: !said.has('publicOss'), privateVault: said.has('privateVault'),
+    complianceFenced: said.has('complianceFenced'), liveFrozen: false, secretHit: said.has('secretHit'), unscanned: said.has('unscanned') })
+}
 export interface Limits { readonly maxFileBytes: number; readonly maxTotalBytes: number }
 export const LIMITS: Limits = { maxFileBytes: KIT_LIMITS.blobBytes, maxTotalBytes: KIT_LIMITS.repoBytes }
 
@@ -534,7 +547,7 @@ export function check(target: string, opts: Options = {}): Report {
   const counts: Partial<Record<Rule, number>> = {}
   for (const f of kept) counts[f.rule] = (counts[f.rule] ?? 0) + 1
   return { schema: 'siso.oss-check/1', mode, head, files: files.length, bytes: total, commitsScanned, commitsCached, findings: kept, counts,
-    manifests: lic.manifests, notes: lic.notes, accepted, ok: kept.length === 0 }
+    manifests: lic.manifests, notes: lic.notes, accepted, ok: mayLeave(kept) }
 }
 const isOldWord = (f: Finding, old?: ReadonlySet<string>): boolean => {
   const at = f.rule === 'private-term' ? /^commit ([0-9a-f]{12}) message$/.exec(f.where) : null

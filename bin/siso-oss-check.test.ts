@@ -89,6 +89,12 @@ test('PLANTED violations each fail closed (exit 1) with the right rule, and no s
   t.diagnostic(`${cases.length} planted violations, each exit 1: ${lines.join(', ')}`)
 })
 
+test('one finding of any rule keeps the artifact in, and none lets it out: the proved egress rule is asked', () => {
+  assert.equal(oss.mayLeave([]), true)
+  const out = oss.RULES.filter((rule) => oss.mayLeave([{ rule, where: '.', line: 0, hint: '' }]))
+  assert.deepEqual(out, [])
+})
+
 test('PLANTED total size over cap (every file under cap) fails; default LIMITS match kit laws and --max-total-mb moves the line', (t) => {
   assert.deepEqual(oss.LIMITS, { maxFileBytes: 2 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 })
   const files: Record<string, string> = {}

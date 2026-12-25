@@ -1,0 +1,19 @@
+{
+  "brc": {
+    "version": "0.4.0",
+    "url": "https://github.com/saadel/blood-react-compiler/releases/download/v0.4.0/brc.wasm",
+    "sha256": "76455b006741f29b4f94155a7b6b2b3540c8dcf543259548d55e8fcbc3fa21b7",
+    "license": "MIT"
+  },
+  "checker": {
+    "name": "tsc-rs",
+    "version": "0.9.0",
+    "args": []
+  },
+  "bloodyTsc": {
+    "version": "0.2.2",
+    "url": "https://github.com/smolcars/bloody-tsc/releases/download/v0.2.2/bloody-tsc-v0.2.2-linux-x64.tar.gz",
+    "sha256": "4b4273d31b5cbfb2f9da32ad78d959f159b135fbdc44413bec604fd7b3a32672",
+    "license": "MIT"
+  }
+}

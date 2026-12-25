@@ -1,0 +1,101 @@
+  10-exact-optional.ts.txt was written for TS2322 TS2375 TS2412 TS2532, and tsgo 7.1.2 says nothing
+
+  02-conditional-distributes.ts.txt was written for TS2322, and tsgo 7.1.2 says nothing
+
+  05-template-literals.ts.txt was written for TS2353 TS2741, and tsgo 7.1.2 says nothing
+
+  09-assertion-functions.ts.txt was written for TS2322 TS2775, and tsgo 7.1.2 says nothing
+
+  08-narrowing.ts.txt was written for TS18047 TS18048 TS2322 TS2339, and tsgo 7.1.2 says nothing
+
+  06-satisfies.ts.txt was written for TS2322 TS2339 TS1360, and tsgo 7.1.2 says nothing
+
+  01-generic-inference.ts.txt was written for TS2345 TS2322, and tsgo 7.1.2 says nothing
+
+  04-mapped-as-clause.ts.txt was written for TS2339 TS2322, and tsgo 7.1.2 says nothing
+
+  07-const-type-parameters.ts.txt was written for TS2322, and tsgo 7.1.2 says nothing
+
+  03-infer-tuples.ts.txt was written for TS2322, and tsgo 7.1.2 says nothing
+
+  16-cjs-from-esm.ts.txt was written for TS1471 TS1479 TS2339 TS2551, and tsgo 7.1.2 says nothing
+
+  15-node-exports.ts.txt was written for TS2307 TS2835 TS2322, and tsgo 7.1.2 says nothing
+
+  14-jsx-runtime.tsx.txt was written for TS2322 TS2741, and tsgo 7.1.2 says nothing
+
+  13-jsx-props.tsx.txt was written for TS2322 TS2339 TS2551 TS2604, and tsgo 7.1.2 says nothing
+
+  12-legacy-decorators.ts.txt was written for TS1241 TS1239, and tsgo 7.1.2 says nothing
+
+  11-decorators.ts.txt was written for TS1240 TS1270, and tsgo 7.1.2 says nothing
+
+  18-global-augmentation.ts.txt was written for TS2741 TS2322 TS2540 TS2532, and tsgo 7.1.2 says nothing
+
+  17-ambient-modules.ts.txt was written for TS2307 TS2309 TS2322, and tsgo 7.1.2 says nothing
+
+  20-overloads.ts.txt was written for TS2394 TS2769 TS2322, and tsgo 7.1.2 says nothing
+
+  19-variance.ts.txt was written for TS2322 TS2636, and tsgo 7.1.2 says nothing
+
+  23-enums.ts.txt was written for TS1061 TS2322 TS2365 TS2367, and tsgo 7.1.2 says nothing
+
+  21-classes.ts.txt was written for TS2515 TS4114 TS4113 TS18013 TS2511 TS2540 TS2564, and tsgo 7.1.2 says nothing
+
+  27-deep-recursion.ts.txt was written for TS2589 TS2322, and tsgo 7.1.2 says nothing
+
+  26-spread-and-rest.ts.txt was written for TS2322 TS2345 TS2555 TS2556, and tsgo 7.1.2 says nothing
+
+  25-symbols-and-index.ts.txt was written for TS4111 TS2411 TS2322 TS7053, and tsgo 7.1.2 says nothing
+
+  22-this-types.ts.txt was written for TS2684 TS2339 TS2683, and tsgo 7.1.2 says nothing
+
+  24-iterators-and-async.ts.txt was written for TS2322 TS2488 TS2504 TS2741, and tsgo 7.1.2 says nothing
+
+  30-checked-js.ts.txt was written for TS2322 TS2532, and tsgo 7.1.2 says nothing
+
+  29-unused-and-unreachable.ts.txt was written for TS6133 TS7030 TS7029 TS7027 TS7006 TS1294, and tsgo 7.1.2 says nothing
+
+  28-verbatim-imports.ts.txt was written for TS1484 TS1361 TS1205, and tsgo 7.1.2 says nothing
+
+  31-paths-and-json.ts.txt was written for TS2322 TS2307, and tsgo 7.1.2 says nothing
+
+  33-no-lib.ts.txt was written for TS2322 TS2583, and tsgo 7.1.2 says nothing
+
+  34-syntax-errors.ts.txt was written for TS1005 TS1109, and tsgo 7.1.2 says nothing
+
+
+== our hard cases: 34 programs, 0 with errors, 0 errors of 0 kinds
+| checker | same bytes | another order | other lines | false red | FALSE GREEN | stopped | not explained by 7.2 or by the referee changing its mind |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tsc-rs 0.9.0 | 34 | 0 | 0 | 0 | 0 | 0 | 0 (0 false green) |
+| tsc-rs 0.9.0 --fast | 34 | 0 | 0 | 0 | 0 | 0 | 0 (0 false green) |
+| tsrs 7.1.0 | 34 | 0 | 0 | 0 | 0 | 0 | 0 (0 false green) |
+| tsrs 7.1.0 --fast | 34 | 0 | 0 | 0 | 0 | 0 | 0 (0 false green) |
+| bloody-tsc 0.2.2 | 34 | 0 | 0 | 0 | 0 | 0 | 0 (0 false green) |
+
+== TypeScript's own cases, part 1 of 1: 10 programs, 8 with errors, 9 errors of 4 kinds; 1 left out because the referee crashed or gave up
+| checker | same bytes | another order | other lines | false red | FALSE GREEN | stopped | not explained by 7.2 or by the referee changing its mind |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tsc-rs 0.9.0 | 8 | 0 | 1 | 0 | 1 | 0 | 1 (1 false green) |
+| tsc-rs 0.9.0 --fast | 9 | 0 | 1 | 0 | 0 | 0 | 0 (0 false green) |
+| tsrs 7.1.0 | 9 | 1 | 0 | 0 | 0 | 0 | 1 (0 false green) |
+| tsrs 7.1.0 --fast | 9 | 0 | 0 | 1 | 0 | 0 | 1 (0 false green) |
+| bloody-tsc 0.2.2 | 8 | 0 | 1 | 0 | 0 | 1 | 1 (0 false green) |
+  [tsrs 7.1.0 --fast] false red: conformance/red.ts (); its own
+        + a.ts(1,1): error TS1: one
+  [tsc-rs 0.9.0] false green: compiler/green.ts (TS1); its own
+        - a.ts(1,1): error TS1: one
+  [tsc-rs 0.9.0] other lines: compiler/later.ts (TS1); exactly what TypeScript 7.2.0-dev says
+        - a.ts(1,1): error TS1: one
+        + a.ts(2,1): error TS2: two
+  [tsrs 7.1.0] another order: conformance/deep/order.tsx (TS1 TS2); its own
+        
+  [bloody-tsc 0.2.2] stopped: conformance/stopped.ts (TS1); its own
+        
+  [bloody-tsc 0.2.2] other lines: compiler/mind.ts (TS7); the referee itself changes its mind here
+        - a.ts(1,1): error TS7: 1
+        + a.ts(2,1): error TS2: two
+  [tsc-rs 0.9.0 --fast] other lines: compiler/later.ts (TS1); exactly what TypeScript 7.2.0-dev says
+        - a.ts(1,1): error TS1: one
+        + a.ts(2,1): error TS2: two

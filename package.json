@@ -18,6 +18,7 @@
     "./ci": "./packages/ci/index.ts",
     "./cockpit": "./packages/cockpit/index.ts",
     "./code-grader": "./packages/code-grader/index.ts",
+    "./compiler": "./packages/compiler/index.ts",
     "./compound": "./packages/compound/index.ts",
     "./contract": "./packages/contract/index.ts",
     "./contract-lock": "./packages/contract/lockfile.ts",
