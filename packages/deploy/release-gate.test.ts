@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { ROOT, must } from '../../test-support/harness.ts'
-import { checkBinding, SPEC, walk } from '../formal/release-trace-replay.ts'
-import { activeLevels, CONFIG_LIMITS, CONFIG_SCHEMA_V1, CONFIG_SCHEMA_V2, createGate, DEFAULT_CAPS, enabled, FORWARD, HB_LIMIT, initial, invariants, INVARIANTS, KILL_OFF, KINDS, killedFor, loadReleaseConfig, parseReleaseConfig, SAFE_CONFIG, SPEC_TARGET, step, syncKillSwitch, WAYS_BACK, type Context, type Event, type Fault, type KillSwitch, type Kind, type ReleaseConfig, type State } from './release-gate.ts'
+import { activeLevels, broken, CONFIG_LIMITS, CONFIG_SCHEMA_V1, CONFIG_SCHEMA_V2, createGate, DEFAULT_CAPS, enabled, FORWARD, initial, invariants, INVARIANTS, KILL_OFF, KINDS, killedFor, loadReleaseConfig, parseReleaseConfig, SAFE_CONFIG, SPEC_TARGET, step, syncKillSwitch, WAYS_BACK, type Context, type Event, type Fault, type Gate, type KillSwitch, type Kind, type ReleaseConfig, type State, type Target, } from './release-gate.ts'
 
 // ---- helpers -------------------------------------------------------------------------------------------------------
 const run = (s: State, ...evs: (Kind | Event)[]): State => evs.reduce((st, x) => {
@@ -206,7 +204,45 @@ test('differential vs v1: with the switch off v2 equals v1 step for step; with i
   console.log(`# v1 differential: 100,000 steps equal with the switch off; under it v2 additionally refuses ${JSON.stringify(Object.fromEntries(tightened))}`)
 })
 
-// ---- the formal spec, driven by Quint (read-only binary) --------------------------------------------------------------
+// ---- the invariants, on random walks ----
+/** A seeded random walk of the gate over every kind and every kill-switch shape. */
+function walk(gate: Gate, seed: number, steps: number, target: Target = SPEC_TARGET): { broken: Set<string>; reached: Set<string> } {
+  // mulberry32: a bare LCG's consecutive draws are correlated enough that some event never follows another
+  let x = seed >>> 0 || 1
+  const rnd = (n: number): number => {
+    x = (x + 0x6d2b79f5) >>> 0
+    let t = Math.imul(x ^ (x >>> 15), x | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) % n
+  }
+  // Half the switch changes clear it; the rest are one level alone, a level naming another target, or all at once.
+  const shapes: KillSwitch[] = [
+    { global: false, backends: [], brands: [] }, { global: false, backends: [], brands: [] }, { global: false, backends: [], brands: [] }, { global: false, backends: [], brands: [] },
+    { global: true, backends: [], brands: [] }, { global: false, backends: [target.backend], brands: [] }, { global: false, backends: [], brands: [target.brand] },
+    { global: false, backends: [`not-${target.backend}`], brands: [`not-${target.brand}`] },
+  ]
+  let s = initial(target)
+  const brokenSet = new Set<string>(), reached = new Set<string>()
+  for (let i = 0; i < steps; i++) {
+    // Many short walks, not one long one: SHAs only ever become proven, so a long walk runs out of unproven ones.
+    if (i % 500 === 0) s = initial(target)
+    // While a release is watched, time passes often (a third of the draws), so the heartbeat deadline is really tested.
+    const kind = s.watching && rnd(3) === 0 ? 'tick' : KINDS[rnd(KINDS.length)]
+    if (!kind) continue
+    // Kill-switch changes and the preflight events are rarer than the rest, so promotions still happen between them.
+    if (kind === 'setKillSwitch' && rnd(2) === 0) continue
+    // A stale plan and a diverging flag block every swap until cleared, so they are rarer still (drift clears on shipDev).
+    if ((kind === 'replayPlan' || kind === 'flagDiverge') && rnd(8) !== 0) continue
+    const ev: Event = kind === 'setKillSwitch' ? { kind, killSwitch: shapes[rnd(shapes.length)] ?? { global: true, backends: [], brands: [] } }
+      : { kind, sha: 1 + rnd(8) }
+    const r = gate(s, ev)
+    if (!r.ok) continue
+    s = r.state
+    reached.add(kind)
+    for (const b of broken(s, gate)) brokenSet.add(b)
+  }
+  return { broken: brokenSet, reached }
+}
 test('independent oracle: 5 x 40k random steps never break an invariant; each safety fault breaks the invariant it names', () => {
   const clean = [1, 2, 3, 4, 5].map((seed) => walk(step, seed, 40_000))
   assert.deepEqual(clean.flatMap((w) => [...w.broken]), [])
@@ -225,23 +261,11 @@ test('independent oracle: 5 x 40k random steps never break an invariant; each sa
     const hit = [1, 2, 3, 4, 5].some((seed) => walk(createGate({ faults: [fault as Fault] }), seed, 40_000).broken.has(inv))
     assert.ok(hit, `${fault} should break ${inv}`)
   }
-  // Over-blocking is not a safety violation, so no invariant names it: the `en` replay above is what catches it.
+  // Over-blocking is not a safety violation, so no invariant names it: the proved machine is what catches it (release-proof.test.ts).
   const over = createGate({ faults: ['killAnyBackend'] })
   const s = run(ready(), kill({ backends: ['worker'] }))
   assert.equal(over(s, { kind: 'beginSwap' }).ok, false); assert.ok(step(s, { kind: 'beginSwap' }).ok)
   assert.deepEqual(enabled(initial()).includes('setKillSwitch'), true)
-})
-
-test('binding: spec and code share HB_LIMIT, DRIFT_CAP, kinds, FORWARD, WAYS_BACK, TARGET and all thirteen invariants; planted drift is caught', () => {
-  const qnt = readFileSync(SPEC, 'utf8')
-  assert.deepEqual(checkBinding(qnt), [])
-  assert.match(must(checkBinding(qnt.replace('HB_LIMIT = 3', 'HB_LIMIT = 4'))[0]), new RegExp(`HB_LIMIT: spec 4, code ${HB_LIMIT}`))
-  assert.ok(checkBinding(qnt.replace('"abortSwap", "heartbeat"', '"heartbeat"')).some((p) => /event kinds differ/.test(p)))
-  assert.ok(checkBinding(qnt.replace('Set("migrate", "beginSwap", "completeSwap", "confirm")', 'Set("migrate", "beginSwap", "completeSwap")')).some((p) => /FORWARD differs/.test(p)))
-  assert.ok(checkBinding(qnt.replace('Set("rollback", "abortSwap")', 'Set("rollback")')).some((p) => /WAYS_BACK differs/.test(p)))
-  assert.ok(checkBinding(qnt.replace('{ backend: "api", brand: "acme" }', '{ backend: "web", brand: "acme" }')).some((p) => /TARGET differs/.test(p)))
-  assert.ok(checkBinding(qnt.replace(' and inv_killswitch_3level_never_blocks_rollback and', ' and')).some((p) => /inv_killswitch_3level_never_blocks_rollback is not part of `inv`/.test(p)))
-  assert.ok(checkBinding(qnt.replace('val backupBeforeMigrate =', 'val backupBeforeMigrateX =')).some((p) => /backupBeforeMigrate is not defined/.test(p)))
 })
 
 test('the ctx generation fence: a plan equal to or behind the applied generation is refused at beginSwap; one ahead passes', () => {

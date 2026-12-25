@@ -1,7 +1,4 @@
-// Front door for formal verification gates: bounded exhaustive Quint (Apalache) vs honest simulation-only labelling.
-export { APALACHE_VERSION, classifyQuintArgs, main as quintVerifyMain, runQuintVerify, simulateArgs, verifyArgs } from './quint-verify-gate.ts';
-export type { QuintResult, QuintStrength, QuintVerdict, QuintVerifyOptions } from './quint-verify-gate.ts';
-
+// Front door for formal verification: contract comments proved for every input, and TLA models in TypeScript.
 // Contract comments proved for every input (ts-prove + Z3).
 export { contractFiles, everyInput, everyInputMain, fetchTools, proveFile } from './every-input.ts';
 export type { Verdict } from './every-input.ts';

@@ -1,14 +1,13 @@
 // gold-gate: one front door for Wave-1 industry-gold gates across EVERY stamped client repo (doctor + siso-kit gold).
 // Clock 1 (always on in doctor, 0 external binaries): license deny-list (71 traps), protected-table migration DML guard,
 // and strangler seam-first (when rewrite.json exists). Real-binary gates (sql: pgfence+squawk, ci: actionlint+zizmor+
-// dotenv-linter+gitleaks/betterleaks, api: oasdiff+schemathesis, ui: bombadil+odiff+csp, formal: quint verify) run when
-// opted into via gates.config.json `gold` or invoked via `siso-kit gold <dir> [--sql|--ci|--api|--ui|--formal|--all]`.
+// dotenv-linter+gitleaks/betterleaks, api: oasdiff+schemathesis, ui: bombadil+odiff+csp) run when
+// opted into via gates.config.json `gold` or invoked via `siso-kit gold <dir> [--sql|--ci|--api|--ui|--all]`.
 // Fail closed: missing binary or 0 checked items -> exit 2 (never a silent pass). Pure MIT; zero client names.
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { isRecord, readJsonOrNull, strings } from '../contract/contract.api.ts';
 import { checkSqlSafety, guardMigration, migrationFiles } from '../db/index.ts';
-import { runQuintVerify } from '../formal/index.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
 import { isManifest, licenseFindings } from '../radar/license-deny.api.ts';
 import { checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
@@ -28,14 +27,10 @@ export interface GoldConfig {
   readonly csp?: readonly string[];
   readonly api?: { readonly baseSpec?: string; readonly headSpec?: string; readonly v2Url?: string; readonly v3Url?: string };
   readonly ui?: { readonly url?: string; readonly timeLimit?: string; readonly pairs?: ReadonlyArray<readonly [string, string]> };
-  readonly formal?: {
-    readonly specPath: string; readonly invariant: string; readonly maxSteps: number;
-    readonly requireProof?: boolean; readonly main?: string;
-  };
 }
 export interface GoldRunOptions {
   readonly sql?: boolean; readonly ci?: boolean; readonly license?: boolean; readonly strangler?: boolean;
-  readonly api?: boolean; readonly ui?: boolean; readonly formal?: boolean; readonly all?: boolean;
+  readonly api?: boolean; readonly ui?: boolean; readonly all?: boolean;
   readonly today?: string; readonly env?: NodeJS.ProcessEnv;
 }
 export interface GoldReport {
@@ -58,7 +53,7 @@ const goldBlock = (dir: string): Record<string, unknown> | null =>
 export function readGoldConfig(dir: string): GoldConfig {
   const g = goldBlock(dir);
   if (g === null) return {};
-  const sqlRaw = g['sql'], ciRaw = g['ci'], apiRaw = g['api'], uiRaw = g['ui'], fRaw = g['formal'];
+  const sqlRaw = g['sql'], ciRaw = g['ci'], apiRaw = g['api'], uiRaw = g['ui'];
   const sql = typeof sqlRaw === 'boolean' ? sqlRaw
     : isRecord(sqlRaw) ? { ...strFields(sqlRaw, ['migrations', 'from']), protect: strings(sqlRaw['protect']) }
     : undefined;
@@ -74,21 +69,12 @@ export function readGoldConfig(dir: string): GoldConfig {
       Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string')
     : [];
   const ui = isRecord(uiRaw) ? { ...strFields(uiRaw, ['url', 'timeLimit']), ...(pairs.length ? { pairs } : {}) } : undefined;
-  const fSpec = isRecord(fRaw) ? str(fRaw['specPath']) : undefined;
-  const fInv = isRecord(fRaw) ? str(fRaw['invariant']) : undefined;
-  const fSteps = isRecord(fRaw) && typeof fRaw['maxSteps'] === 'number' ? fRaw['maxSteps'] : undefined;
-  const formal = isRecord(fRaw) && fSpec && fInv && fSteps !== undefined ? {
-    specPath: fSpec, invariant: fInv, maxSteps: fSteps,
-    ...(typeof fRaw['requireProof'] === 'boolean' ? { requireProof: fRaw['requireProof'] } : {}),
-    ...strFields(fRaw, ['main']),
-  } : undefined;
   return {
     ...(sql !== undefined ? { sql } : {}),
     ...(ci !== undefined ? { ci } : {}),
     ...(Array.isArray(g['csp']) ? { csp: strings(g['csp']) } : {}),
     ...(api !== undefined ? { api } : {}),
     ...(ui !== undefined ? { ui } : {}),
-    ...(formal !== undefined ? { formal } : {}),
   };
 }
 
@@ -148,14 +134,13 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
   const problems: string[] = [];
   let checked = 0;
 
-  const explicit = Boolean(opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui || opts.formal);
+  const explicit = Boolean(opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui);
   const wantLicense = Boolean(opts.license || opts.all);
   const wantStrangler = Boolean(opts.strangler || opts.all);
   const wantSql = Boolean(opts.sql || opts.all || (!explicit && cfg.sql));
   const wantCi = Boolean(opts.ci || opts.all || (!explicit && cfg.ci));
   const wantApi = Boolean(opts.api || opts.all || (!explicit && cfg.api));
   const wantUi = Boolean(opts.ui || opts.all || (!explicit && (cfg.ui || (Array.isArray(cfg.csp) && cfg.csp.length > 0))));
-  const wantFormal = Boolean(opts.formal || opts.all || (!explicit && cfg.formal));
 
   if (wantLicense || wantStrangler) {
     const s = runStaticGoldChecks(dir, today);
@@ -216,15 +201,6 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
       if (r.exit === 2) for (const d of r.findings) problems.push(`ui/odiff: ${d}`);
       else for (const d of r.findings) findings.push(mk('gold/ui/odiff', '.', 1, d, 'resolve visual regression diff.'));
     }
-  }
-  if (wantFormal && cfg.formal) {
-    const r = runQuintVerify({
-      specPath: join(dir, cfg.formal.specPath), invariant: cfg.formal.invariant, maxSteps: cfg.formal.maxSteps,
-      requireProof: cfg.formal.requireProof, main: cfg.formal.main,
-    });
-    checked += r.checked;
-    if (r.exit === 2) problems.push(`formal/quint: ${r.detail}`);
-    else if (r.exit === 1) findings.push(mk('gold/formal/quint', cfg.formal.specPath, 1, r.detail, 'fix formal invariant violation.'));
   }
 
   const exit: 0 | 1 | 2 = problems.length > 0 ? 2 : findings.length > 0 ? 1 : checked === 0 ? 2 : 0;

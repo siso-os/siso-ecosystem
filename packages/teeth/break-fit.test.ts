@@ -29,3 +29,16 @@ test('a planted break whose line has moved, is there twice or lost its file is n
     assert.deepEqual(misfits(), [], 'a repo with none has nothing to misfit');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a test named for a mistake that is planted no more is named', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-break-fit-'));
+  try {
+    writeFileSync(join(dir, 'pay.ts'), 'return 100;\n');
+    writeFileSync(join(dir, 'mutants.json'), JSON.stringify({ mutants: [aims('HERE', 'return 100;')] }));
+    const left = (...ids: string[]): readonly string[] => {
+      writeFileSync(join(dir, 'mutants.killers.json'), JSON.stringify(ids.map((id) => ({ id, by: 'pays' }))));
+      return checkLocks(dir).filter((f) => f.rule === 'proof/killer-left-over').map((f) => f.message.split(' ')[0] ?? '');
+    };
+    assert.deepEqual([left('HERE'), left('GONE', 'HERE', 'GONE-TOO')], [[], ['GONE', 'GONE-TOO']]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

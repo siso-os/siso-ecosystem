@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { mapBounded } from '../contract/contract.api.ts'
@@ -128,11 +127,4 @@ test('a ledger with no guard for a key that runs, and one that forgets such a ke
     const got = await mapBounded(asked, 8, (r) => answers(r, planted(fault)).catch(() => []))
     assert.ok(got.some((g, i) => g.join() !== right[i]?.join()), fault)
   }
-})
-
-test('the Quint model that CI proves by induction has the numbers of the proved program', () => {
-  const model = readFileSync(join(import.meta.dirname, 'idempotency-ledger.qnt'), 'utf8')
-  const numbers = ['MAX_KEYS', 'CAPACITY', 'RETRY_COST', 'TIMEOUT_COST', 'SUCCESS_REFUND']
-    .map((name) => Number(new RegExp(`pure val ${name} = (\\d+)\\n`).exec(model)?.[1]))
-  assert.deepEqual(numbers, [ROOM, BUDGET.capacity, BUDGET.retryCost, BUDGET.timeoutCost, BUDGET.successRefund])
 })

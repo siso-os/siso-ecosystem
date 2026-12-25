@@ -36,3 +36,4 @@ uncountedMayBeAsked~if (done1 || done2) && s.applied != s.evicted + 1 {~if false
 overcountedMayBeAsked~if !done1 && !done2 && s.applied != s.evicted {~if false {
 wrongFirstValueMayBeAsked~if s.n >= 1 && s.done1 && (s.v1 < 1 || s.v1 > s.version) {~if false {
 wrongSecondValueMayBeAsked~    !(s.n >= 2 && s.done2 && (s.v2 < 1 || s.v2 > s.version))~    true
+fullBeforeHeld~    if s.n >= 2 && s.k2 == k {\n        return if s.done2~    if s.n >= 2 && !s.done1 && !s.done2 {\n        return Said { s: s, word: 2, value: 0 };\n    }\n    if s.n >= 2 && s.k2 == k {\n        return if s.done2
