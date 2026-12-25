@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (55) — run `npm run ctx <pkg>` for full signatures
+## Packages (56) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -28,6 +28,7 @@
 - **`ci`** (`packages/ci/index.ts`): SISO CI front door: signed proof-store (F05), volatility policy (S12-005), compact telemetry, wo
 - **`cockpit`** (`packages/cockpit/index.ts`): Door for @siso/platform/cockpit — client-owned roles.json -> real stock T3 policy.json, Claude m
 - **`code-grader`** (`packages/code-grader/index.ts`): code-grader's front door: grade a repo in 100 deterministic zero-AI signals, then render it as a
+- **`compiler`** (`packages/compiler/index.ts`): Fast compilers that are not trusted, behind something that is: React's through brc, TypeScript's
 - **`compound`** (`packages/compound/index.ts`): Front door for @siso/compound: library re-exports + a pure, testable CLI (`runCli` returns code/
 - **`contract`** (`packages/contract/index.ts`): The contract's front door (12 names, the T3 cap): parse untrusted input into branded types, mone
 - **`db`** (`packages/db/index.ts`): The db package's front door: the grants matrix (pure and live), the PG test harness, the PREPARE
