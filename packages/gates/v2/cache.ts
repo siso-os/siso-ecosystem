@@ -16,6 +16,7 @@ export interface CachedFile {
 const ROOT = join(import.meta.dirname, '../../..');
 const isStr = (v: unknown): v is string => typeof v === 'string', isNum = (v: unknown): v is number => typeof v === 'number';
 const HASH_MEMO = new Map<string, { readonly stamp: string; readonly hash: string }>();
+const RACY_NS = 2_000_000_000n; // a file touched this recently can change again without its times moving, so it is read every time
 function loadBinCache(file: string): Record<string, { stamp: string; hash: string }> {
   try {
     const raw = parseJson(readFileSync(file, 'utf8'));
@@ -27,28 +28,43 @@ function loadBinCache(file: string): Record<string, { stamp: string; hash: strin
     return out;
   } catch { return {}; }
 }
-function digest(path: string, binCache: Record<string, { stamp: string; hash: string }>, dirty: { v: boolean }): string {
-  const real = realpathSync(path), st = statSync(real);
+function digest(
+  path: string,
+  binCache: Record<string, { stamp: string; hash: string }>,
+  dirty: { v: boolean },
+  clock: () => number,
+): string {
+  const real = realpathSync(path), st = statSync(real, { bigint: true });
   if (st.isFile()) {
-    const { dev, ino, size, mtimeMs, ctimeMs } = st;
-    const stamp = `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
-    const hit = HASH_MEMO.get(real);
-    if (hit && hit.stamp === stamp) return hit.hash;
-    if (size >= 1_048_576) {
-      const disk = binCache[real];
-      if (disk && disk.stamp === stamp) { HASH_MEMO.set(real, disk); return disk.hash; }
+    const { dev, ino, size, mtimeNs, ctimeNs } = st;
+    const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+    const settled = BigInt(clock()) * 1_000_000n - ctimeNs > RACY_NS;
+    if (settled) {
+      const hit = HASH_MEMO.get(real);
+      if (hit && hit.stamp === stamp) return hit.hash;
+      if (size >= 1_048_576n) {
+        const disk = binCache[real];
+        if (disk && disk.stamp === stamp) { HASH_MEMO.set(real, disk); return disk.hash; }
+      }
     }
     const hash = sha256(readFileSync(real));
-    HASH_MEMO.set(real, { stamp, hash });
-    if (size >= 1_048_576) { binCache[real] = { stamp, hash }; dirty.v = true; }
+    if (settled) {
+      HASH_MEMO.set(real, { stamp, hash });
+      if (size >= 1_048_576n) { binCache[real] = { stamp, hash }; dirty.v = true; }
+    }
     return hash;
   }
-  return sha256(JSON.stringify(readdirSync(real).toSorted().map((name) => [name, digest(join(real, name), binCache, dirty)])));
+  return sha256(JSON.stringify(readdirSync(real).toSorted().map((name) => [name, digest(join(real, name), binCache, dirty, clock)])));
 }
 function saveBinCache(dir: string, file: string, data: unknown): boolean {
   try { mkdirSync(dir, { recursive: true }); writeFileSync(file, JSON.stringify(data)); return true; } catch { return false; }
 }
-export function cachePathOf(repo: string, env: Readonly<Record<string, string | undefined>>, config: string): string | null {
+export function cachePathOf(
+  repo: string,
+  env: Readonly<Record<string, string | undefined>>,
+  config: string,
+  clock: () => number = Date.now,
+): string | null {
   try {
     const ast = resolveBin(repo, 'ast-grep'), ox = resolveBin(repo, 'oxlint');
     if (ast === 'ast-grep' || ox === 'oxlint' || process.env['NAPI_RS_NATIVE_LIBRARY_PATH']) return null;
@@ -58,11 +74,13 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
     const inputs = ['sgconfig.yml', 'packages/engine/pin.json', 'packages/gates', 'packages/scan', 'packages/contract',
       'packages/lint/oxlint.json', 'packages/lint/ast-grep/rules'];
     const oxRoot = dirname(dirname(realpathSync(ox)));
-    const sgRoot = dirname(dirname(realpathSync(ast))), tools = [digest(ast, binCache, dirty), digest(ox, binCache, dirty)];
-    if (basename(sgRoot) === '@ast-grep') tools.push(digest(sgRoot, binCache, dirty)); // the launcher may start a binary beside it
-    if (basename(oxRoot) === 'oxlint') tools.push(digest(oxRoot, binCache, dirty), digest(join(dirname(oxRoot), '@oxlint'), binCache, dirty));
+    const sgRoot = dirname(dirname(realpathSync(ast))), tools = [digest(ast, binCache, dirty, clock), digest(ox, binCache, dirty, clock)];
+    if (basename(sgRoot) === '@ast-grep') tools.push(digest(sgRoot, binCache, dirty, clock)); // the launcher may start a binary beside it
+    if (basename(oxRoot) === 'oxlint') {
+      tools.push(digest(oxRoot, binCache, dirty, clock), digest(join(dirname(oxRoot), '@oxlint'), binCache, dirty, clock));
+    }
     const key = sha256(JSON.stringify([
-      process.version, process.platform, process.arch, config, tools, inputs.map((p) => digest(join(ROOT, p), binCache, dirty)),
+      process.version, process.platform, process.arch, config, tools, inputs.map((p) => digest(join(ROOT, p), binCache, dirty, clock)),
     ]));
     if (dirty.v) saveBinCache(baseDir, binFile, binCache);
     return join(baseDir, key);
@@ -85,7 +103,6 @@ export interface Contents {
   /** With what a listing at that moment saw of the file, it is not looked at again. */
   readonly of: (file: string, seen?: BigIntStats, at?: number) => string; readonly save: () => void;
 }
-const RACY_NS = 2_000_000_000n; // a file touched this recently can change again without its times moving, so it is read every time
 export function openContents(dir: string, repo: string, clock: () => number = Date.now): Contents {
   const path = join(dirname(dir), `.contents-${sha256(resolve(repo)).slice(0, 32)}`), known = loadBinCache(path);
   let fresh = false;

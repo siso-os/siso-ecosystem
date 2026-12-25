@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -372,4 +375,54 @@ test('contents: a settled file is not read again, and an edit that keeps its siz
   assert.equal(once(), two);
   writeFileSync(file, 'six'); utimesSync(file, 1000, 1000);
   assert.notEqual(once(), 'remembered');
+});
+
+test('digest: an unsettled >=1 MiB binary is neither persisted nor trusted from .bin-hashes; a settled one is', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-digest-racy-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kit = isolatedKit(root), cacheDir = join(root, 'cache'), binFile = join(cacheDir, '.bin-hashes');
+  const ast = join(kit, 'node_modules/.bin/ast-grep'), realAst = realpathSync(ast);
+  const env = { SISO_GATES_CACHE_DIR: cacheDir, XDG_CACHE_HOME: root };
+  const body = (ch: string): string => `#!/bin/sh\n#${ch.repeat(1_048_600)}\n`;
+  const { cachePathOf: key }: { cachePathOf: typeof cachePathOf } = await import(join(kit, 'packages/gates/v2/cache.ts'));
+
+  // 1. Freshly written (unsettled): must not persist to .bin-hashes.
+  writeFileSync(ast, body('a'), { mode: 0o755 });
+  utimesSync(ast, 1000, 1000);
+  const now = Date.now();
+  const unsettledA = key(kit, env, 'cfg', () => now);
+  assert.ok(unsettledA);
+  assert.equal(existsSync(binFile), false, 'unsettled >=1 MiB file must not write .bin-hashes');
+
+  // 2. Seed matching nanosecond stamp in .bin-hashes: unsettled read must ignore it (and HASH_MEMO) and see same-size edits.
+  const st = statSync(realAst, { bigint: true });
+  const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(binFile, JSON.stringify({ [realAst]: { stamp, hash: '0'.repeat(64) } }));
+  const unsettledSeeded = key(kit, env, 'cfg', () => now);
+  assert.equal(unsettledSeeded, unsettledA, 'unsettled file must not trust seeded .bin-hashes');
+  assert.equal(JSON.parse(readFileSync(binFile, 'utf8'))[realAst].hash, '0'.repeat(64), 'unsettled call must not overwrite .bin-hashes');
+
+  writeFileSync(ast, body('b'), { mode: 0o755 });
+  utimesSync(ast, 1000, 1000);
+  const unsettledB = key(kit, env, 'cfg', () => now);
+  assert.notEqual(unsettledB, unsettledA, 'unsettled same-size/same-mtime edit must not hit HASH_MEMO');
+
+  // 3. Settled (>2s past ctime): trusts matching .bin-hashes entry.
+  const stB = statSync(realAst, { bigint: true });
+  const stampB = `${stB.dev}:${stB.ino}:${stB.size}:${stB.mtimeNs}:${stB.ctimeNs}`;
+  writeFileSync(binFile, JSON.stringify({ [realAst]: { stamp: stampB, hash: 'f'.repeat(64) } }));
+  const settledSeeded = key(kit, env, 'cfg', () => Date.now() + 2_100);
+  assert.notEqual(settledSeeded, unsettledB, 'settled file must trust matching .bin-hashes entry');
+
+  // 4. Settled miss: persists exact bigint stamp to .bin-hashes on a fresh binary.
+  writeFileSync(ast, body('c'), { mode: 0o755 });
+  utimesSync(ast, 1000, 1000);
+  rmSync(binFile, { force: true });
+  const settledClock = () => Date.now() + 2_100;
+  const settledC = key(kit, env, 'cfg', settledClock);
+  assert.ok(settledC);
+  const saved = JSON.parse(readFileSync(binFile, 'utf8'));
+  const stC = statSync(realAst, { bigint: true });
+  assert.equal(saved[realAst]?.stamp, `${stC.dev}:${stC.ino}:${stC.size}:${stC.mtimeNs}:${stC.ctimeNs}`);
 });

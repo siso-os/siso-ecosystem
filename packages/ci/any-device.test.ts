@@ -154,27 +154,44 @@ test('doctor fails closed on missing tools, Node mismatch, old git, or unpinned 
   assert.equal(existsSync(freshCache), false);
   let spawns = 0;
   const spawnVer = (): string => { spawns += 1; return '2.45'; };
-  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
+  const now = Date.now(), settledClock = (): number => Date.now() + 2_100;
+  // An unsettled (just-modified within 2s) executable must neither persist nor hit cache.
+  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, () => now), '2.45');
   assert.equal(spawns, 1);
-  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
+  assert.equal(existsSync(cacheFile), false);
+  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, () => now), '2.45');
+  assert.equal(spawns, 2);
+  // Once settled (>2s past ctime), gitVersionCached persists and reuses the entry.
+  spawns = 0;
+  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, settledClock), '2.45');
+  assert.equal(spawns, 1);
+  assert.equal(existsSync(cacheFile), true);
+  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, settledClock), '2.45');
   assert.equal(spawns, 1);
   // A distinct executable path must NOT reuse execTool's cache entry.
   const execTool2 = join(binDir, 'mytool2');
   writeFileSync(execTool2, '#!/bin/sh\nexit 0\n');
   chmodSync(execTool2, 0o755);
-  assert.equal(gitVersionCached(execTool2, cacheFile, spawnVer), '2.45');
+  assert.equal(gitVersionCached(execTool2, cacheFile, spawnVer, settledClock), '2.45');
   assert.equal(spawns, 2);
+  // Touching execTool back inside the racy window bypasses even a matching cached entry.
+  const seeded = readFileSync(cacheFile, 'utf8');
+  writeFileSync(execTool, '#!/bin/sh\nexit 0\n');
+  chmodSync(execTool, 0o755);
+  writeFileSync(cacheFile, seeded);
+  assert.equal(gitVersionCached(execTool, cacheFile, () => '2.46', () => Date.now()), '2.46');
+  // Corrupt / wrong-key entries are misses once settled.
   writeFileSync(cacheFile, '{broken');
-  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
+  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, settledClock), '2.45');
   assert.equal(spawns, 3);
   writeFileSync(cacheFile, JSON.stringify('not-an-object'));
-  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
+  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, settledClock), '2.45');
   assert.equal(spawns, 4);
   writeFileSync(cacheFile, JSON.stringify({ key: 'wrong-key', version: '2.45' }));
-  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
+  assert.equal(gitVersionCached(execTool, cacheFile, spawnVer, settledClock), '2.45');
   assert.equal(spawns, 5);
   writeFileSync(cacheFile, JSON.stringify({ key: 'wrong-key', version: '2.45' }));
-  assert.equal(gitVersionCached(execTool, cacheFile, () => null), null);
+  assert.equal(gitVersionCached(execTool, cacheFile, () => null, settledClock), null);
 
   assert.equal(gitHeadOf(binDir), null);
   const repo = makeTempRepo(t, 'siso-ci-doc-repo-');
