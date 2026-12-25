@@ -44,7 +44,9 @@ function useReducer(reduce, first, init) {
   kept.reduce = reduce;
   return [kept.value, kept.send];
 }
-const useState = (first) => useReducer((old, next) => (typeof next === 'function' ? next(old) : next), first, (given) => (typeof given === 'function' ? given() : given));
+const useState = (first) => useReducer(
+  (old, next) => (typeof next === 'function' ? next(old) : next), first, (given) => (typeof given === 'function' ? given() : given),
+);
 const useRef = (current) => slot(() => ({ current }));
 function useMemo(make, deps) {
   const kept = slot(() => ({}));
@@ -114,16 +116,16 @@ function drawElement(value, old, parent) {
   mine = { slots: old?.slots ?? [], next: 0 };
   let made = null;
   // A component that sets its own state while it is drawn is drawn once more, at once.
-  for (let tries = 0; ; tries += 1) {
-    if (tries > 25) throw new Error('Too many re-renders.');
+  let again = true;
+  for (let tries = 0; again && tries <= 25; tries += 1) {
     const { stale: before, fresh } = root;
     root.stale = false;
     mine.next = 0;
     made = call(type, props);
-    const again = root.stale;
+    again = root.stale;
     Object.assign(root, { stale: before, fresh });
-    if (!again) break;
   }
+  if (again) throw new Error('Too many re-renders.');
   const { slots } = mine;
   mine = outer;
   const inner = draw(made, old?.inner, parent);

@@ -317,7 +317,8 @@ try {
   const kept = fileURLToPath(new URL('../fixtures/react/', import.meta.url));
   for (const file of filesIn(kept, /\.tsx\.txt$/)) writeFileSync(join(mine, basename(file, '.txt')), read(file));
   const own = filesIn(mine, /\.tsx$/);
-  wrong += await section('our cases', own.map((file) => ({ file, source: read(file), others: () => nothing, plan: fromEntrypoint })), lanesFor(mine, own), true);
+  const cases = own.map((file) => ({ file, source: read(file), others: () => nothing, plan: fromEntrypoint }));
+  wrong += await section('our cases', cases, lanesFor(mine, own), true);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

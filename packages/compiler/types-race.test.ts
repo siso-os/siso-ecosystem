@@ -74,7 +74,9 @@ write('repo/a.ts', 'export interface Row {\n  readonly id: string;\n  readonly n
 write('repo/b.ts', 'export const b = 1;\n');
 write('repo/node_modules/x/index.d.ts', '');
 write('repo/.gitignore', 'node_modules\n');
-for (const line of ['init -q', 'add .', '-c user.name=a -c user.email=a@example.com -c commit.gpgsign=false commit -qm one']) execFileSync('git', ['-C', repo, ...line.split(' ')]);
+for (const line of ['init -q', 'add .', '-c user.name=a -c user.email=a@example.com -c commit.gpgsign=false commit -qm one']) {
+  execFileSync('git', ['-C', repo, ...line.split(' ')]);
+}
 
 write('bad/a.ts', `// tsgo: ${ONE}\n`);
 const typescript = ['--typescript', join(box, 'typescript')];

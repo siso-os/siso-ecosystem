@@ -61,6 +61,14 @@ function declared(nodes: readonly Ast[]): Set<string> {
   return names;
 }
 
+/** What `[a, b.c = 1, ...d] = e` writes to: `a`, `b.c` and `d`. */
+function targets(pattern: Ast): readonly Ast[] {
+  const parts = pattern.type === 'ArrayPattern' ? kids(pattern, 'elements')
+    : pattern.type === 'ObjectPattern' ? present(kids(pattern, 'properties')).map((prop) => (prop.type === 'RestElement' ? prop : kid(prop, 'value')))
+      : [kid(pattern, pattern.type === 'AssignmentPattern' ? 'left' : 'argument')];
+  return present(parts).flatMap((part) => (/Pattern$|^RestElement$/.test(part.type) ? targets(part) : [part]));
+}
+
 class Reader implements Facts {
   readonly reads = new Map<string, Set<string>>();
   readonly captured = new Set<string>();
@@ -97,8 +105,9 @@ class Reader implements Facts {
       const prop = node['computed'] === true ? '' : nameOf(kid(node, 'property'));
       this.writes.push({ root, member: true, direct: steps === 1, prop, later: at.later, inner: this.inner(root, at) });
       this.walk(node, at);
-    } else for (const name of boundNames(node)) {
-      this.writes.push({ root: name, member: false, direct: true, prop: '', later: at.later, inner: this.inner(name, at) });
+    } else {
+      this.pattern(node, at);
+      for (const each of targets(node)) this.write(each, at);
     }
   }
 

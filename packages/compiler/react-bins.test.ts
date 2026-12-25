@@ -36,7 +36,8 @@ function run(bin: string, args: readonly string[]): Promise<Ran> {
 }
 
 const kept = parseJson(readFileSync(at('fixtures/react/brc-answers.json'), 'utf8'));
-const answers = (Array.isArray(kept) ? kept : []).map((pair: unknown): [string, string] => (Array.isArray(pair) ? [String(pair[0]), String(pair[1])] : ['', '']));
+const answers = (Array.isArray(kept) ? kept : [])
+  .map((pair: unknown): [string, string] => (Array.isArray(pair) ? [String(pair[0]), String(pair[1])] : ['', '']));
 
 /** What brc makes of a component that draws one thing from some of its props. */
 const memoized = (head: string, watch: readonly string[], drawn: string): string => `import { c as _c } from "react/compiler-runtime";
@@ -61,8 +62,12 @@ const SHOWN = brief('Shown({ value })', '<p>{describe(value)}</p>');
 const LOST = `import { useState } from 'react';\nexport ${HI}${entry('Hi', "params: [{ name: 'a' }]")}`;
 const REACTS: Readonly<Record<string, string>> = {
   'as-react.js': `// babel, oxc: hi => ho\nexport ${HI}${entry('Hi', "params: [{ name: 'a' }]")}`,
-  'broken.tsx': `// oxc: const word = => const word = missing +\nconst word = 'w';\nexport ${brief('Word()', '<p>{word}</p>')}${entry('Word', 'params: []')}`,
-  'differs.tsx': `// oxc: once => twice, and at some length\nexport function Far({ n }: { n: number }) { return <p title="${'far '.repeat(20)}">{n > 1 ? 'once' : 'none'}</p>; }${
+  'broken.tsx': `// oxc: const word = => const word = missing +\nconst word = 'w';\nexport ${brief('Word()', '<p>{word}</p>')}${
+    entry('Word', 'params: []')}`,
+  'differs.tsx': `// oxc: once => twice, and at some length
+export function Far({ n }: { n: number }) {
+  return <p title="${'far '.repeat(20)}">{n > 1 ? 'once' : 'none'}</p>;
+}${
     entry('Far', 'params: [], sequentialRenders: [{ n: 1 }, { n: 2 }]')}`,
   'folder/lost.tsx': LOST,
   'more.tsx': `// oxc: 2 => 3\nexport ${brief('More()', '<p />')}${entry('More', 'params: [], sequentialRenders: [{}, {}].slice(2 - 2)')}`,
@@ -71,11 +76,13 @@ const REACTS: Readonly<Record<string, string>> = {
   'refused.tsx': `// babel, oxc: refuse\nexport ${brief('Klass()', '<p>{class { }.name}</p>')}${entry('Klass', 'params: []')}`,
   'shared.js': `import { describe } from 'shared-runtime';\nexport ${SHOWN}${entry('Shown', 'params: [{ value: [1] }]')}`,
   'stranger.js': `import { gone } from 'elsewhere';\nexport ${HI}${entry('Hi', 'params: [gone]')}`,
-  'throws.tsx': `export function Bad({ n }) { if (n > 1) throw new Error('too many'); return <p>{n}</p>; }${entry('Bad', 'params: [], sequentialRenders: [{ n: 1 }, { n: 2 }]')}`,
+  'throws.tsx': `export function Bad({ n }) { if (n > 1) throw new Error('too many'); return <p>{n}</p>; }${
+    entry('Bad', 'params: [], sequentialRenders: [{ n: 1 }, { n: 2 }]')}`,
 };
 const REACT_ROOT = 'react/compiler/packages';
 for (const [name, text] of Object.entries(REACTS)) write(`${REACT_ROOT}/babel-plugin-react-compiler/src/__tests__/fixtures/compiler/${name}`, text);
-write(`${REACT_ROOT}/snap/src/sprout/shared-runtime.ts`, 'let asked = 0;\nexport const describe = (value: unknown): string => `${JSON.stringify(value)} ${asked += 1}`;\n');
+write(`${REACT_ROOT}/snap/src/sprout/shared-runtime.ts`,
+  'let asked = 0;\nexport const describe = (value: unknown): string => `${JSON.stringify(value)} ${asked += 1}`;\n');
 
 // Files of an app: nothing they import is there, and brc's own program stops on this folder.
 const CARD = 'Card({ title, onPick })';
@@ -88,7 +95,8 @@ const APP: Readonly<Record<string, string>> = {
   'huge.tsx': `// ${'x'.repeat(200_000)}\nexport const Huge = () => <p />;\n`,
   'last.tsx': `// oxc: before => after\nexport function Last(${PROPS} = {}) { return <p>{name === 'name2' ? \`before \${${TOLD}}\` : ''}</p>; }\n`,
   'names.tsx': `// oxc: before => after\nimport { Menu, cn } from './parts/menu';\nconst Icon = require('./parts/icon').default;
-export const Names = forwardRef((props, ref) => <Menu.Item kind={cn('a', props.className)} props={props}><Icon />before</Menu.Item>);\nimport { forwardRef, useState } from 'react';\nexport const useNames = () => useState(1);\n`,
+export const Names = forwardRef((props, ref) => <Menu.Item kind={cn('a', props.className)} props={props}><Icon />before</Menu.Item>);
+import { forwardRef, useState } from 'react';\nexport const useNames = () => useState(1);\n`,
   'nothing.tsx': 'export const sum = (a: number, b: number) => a + b;\n',
   'refused.tsx': `export function Rest({ size, ...rest }) { return <p {...rest}>{size}</p>; }\nexport default function Main() { return <p />; }\n`,
 };
@@ -98,9 +106,11 @@ for (const [name, text] of Object.entries(APP)) write(`app stops/${name}`, text)
 const LOOP = brief('Loop({ to })', '<p>{count(to)}</p>');
 const ENTRY = "params: [{ name: 'a' }]";
 const WRONG: Readonly<Record<string, string>> = {
-  'loops.tsx': `// oxc: n < to => true\nconst count = (to: number) => { let n = 0; while (n < to) n += 1; return n; };\nexport ${LOOP}${entry('Loop', 'params: [{ to: 3 }]')}`,
+  'loops.tsx': `// oxc: n < to => true\nconst count = (to: number) => { let n = 0; while (n < to) n += 1; return n; };
+export ${LOOP}${entry('Loop', 'params: [{ to: 3 }]')}`,
   'never-the-same.tsx': `globalThis.turn = (globalThis.turn ?? 0) + 1;\nexport ${HI}${entry('Hi', 'params: [{ name: `n${globalThis.turn}` }]')}`,
-  'normal.tsx': `queueMicrotask(() => { throw new Error('Should not already be working.'); });\nvoid Promise.reject(new Error('nobody waits'));\nexport ${HI}${entry('Hi', ENTRY)}`,
+  'normal.tsx': `queueMicrotask(() => { throw new Error('Should not already be working.'); });
+void Promise.reject(new Error('nobody waits'));\nexport ${HI}${entry('Hi', ENTRY)}`,
 };
 for (const [name, text] of Object.entries(WRONG)) write(`wrong/compiler/packages/babel-plugin-react-compiler/src/__tests__/fixtures/compiler/${name}`, text);
 write('wrong/compiler/packages/snap/src/sprout/shared-runtime.ts', '');
@@ -118,7 +128,10 @@ answers.push(
 const native = write('native', `#!/bin/sh
 if [ "$3" = --out ]; then
   case "$2" in *stops*) printf 'it stopped\\nhalf way\\n' >&2; exit 4;; esac
-  cd "$2" && for f in $(find . -name '*.[jt]s*'); do mkdir -p "$4/$(dirname "$f")"; cp "$f" "$4/$(echo "$f" | sed 's/differs.tsx$/differs.js/; s/more.tsx$/more.jsx/')"; done
+  cd "$2" && for f in $(find . -name '*.[jt]s*'); do
+    mkdir -p "$4/$(dirname "$f")"
+    cp "$f" "$4/$(echo "$f" | sed 's/differs.tsx$/differs.js/; s/more.tsx$/more.jsx/')"
+  done
   rm -f "$4/refused.tsx"
   exit 0
 fi

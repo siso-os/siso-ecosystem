@@ -19,7 +19,9 @@ let asked = 0;
 module.exports = {
   plugin,
   babel: (source, { filename, babelrc, configFile, plugins, parserOpts }) => {
-    if (plugins[0][0] !== plugin || babelrc || configFile || parserOpts.plugins.join() !== 'jsx,typescript') throw new Error(`${filename}: babel was asked another way`);
+    if (plugins[0][0] !== plugin || babelrc || configFile || parserOpts.plugins.join() !== 'jsx,typescript') {
+      throw new Error(`${filename}: babel was asked another way`);
+    }
     asked += 1;
     globalThis.spend?.(20 + asked);
     return { code: compiled('babel', source) };

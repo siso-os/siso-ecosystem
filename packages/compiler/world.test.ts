@@ -70,9 +70,13 @@ test('nothing outside the component moves: the same clock, the same chance, no t
 });
 
 test('an imported component shows what it is given, is counted, and has its handlers pressed', async () => {
-  const code = `import { Box } from 'x';\nexport const One = ({ n }) => <Box n={n} onPick={(event, i) => event + i + n} onNothing={1}>{(arg, i) => <Box.Item at={i}>{String(arg)}</Box.Item>}</Box>;`;
+  const code = `import { Box } from 'x';
+export const One = ({ n }) => <Box n={n} onPick={(event, i) => event + i + n} onNothing={1}>
+  {(arg, i) => <Box.Item at={i}>{String(arg)}</Box.Item>}
+</Box>;`;
   const others: Import = (name) => (name === 'x' ? { Box: world.part('Box') } : nobody(name));
-  const drawn = (n: number): string => `<x-stub name="Box" data-props="{n:${n},onPick:fn,onNothing:1}"><x-stub name="Box.Item" data-props="{at:0}">arg</x-stub></x-stub>`;
+  const drawn = (n: number): string => `<x-stub name="Box" data-props="{n:${n},onPick:fn,onNothing:1}">`
+    + `<x-stub name="Box.Item" data-props="{at:0}">arg</x-stub></x-stub>`;
   assert.deepEqual(await story(code, [[{ n: 1 }], [{ n: 2 }]], [], others), {
     threw: false, draws: 4, lines: [drawn(1), 'Box.onPick -> "event11"', drawn(1), drawn(2), 'Box.onPick -> "event12"', drawn(2)],
   });
@@ -84,7 +88,8 @@ test('an imported component shows what it is given, is counted, and has its hand
 
 test('a component nobody declared is a stand-in only in code that is said to be strange', async () => {
   const code = 'export const One = () => <Gone at={typeof gone} own={String([1])} />;';
-  assert.deepEqual((await story(code, [[]], [], nobody, true)).lines.slice(0, 1), ['<x-stub name="Gone" data-props="{at:&quot;undefined&quot;,own:&quot;1&quot;}"></x-stub>']);
+  assert.deepEqual((await story(code, [[]], [], nobody, true)).lines.slice(0, 1),
+    ['<x-stub name="Gone" data-props="{at:&quot;undefined&quot;,own:&quot;1&quot;}"></x-stub>']);
   assert.deepEqual((await story(code, [[]])).lines, ['render threw ReferenceError: Gone is not defined', '']);
   assert.throws(() => world.open('a.tsx', "import 'elsewhere';", nobody), /^Error: no elsewhere here$/);
   assert.throws(() => world.open('a.tsx', 'let a = ;', nobody), /a\.tsx:1:8: ERROR/);
@@ -104,7 +109,8 @@ test('a value is written down the same way every time, and never without end', (
   const circle: Record<string, unknown> = { recentlyCreatedOwnerStacks: 1 };
   circle['self'] = circle;
   for (const [value, said] of [
-    ['a"b', '"a\\"b"'], [1, '1'], [null, 'null'], [undefined, 'undefined'], [(): void => undefined, 'fn'], [[1, ['a']], '[1,["a"]]'], [new Map([[1, 2]]), 'Map[[1,2]]'],
+    ['a"b', '"a\\"b"'], [1, '1'], [null, 'null'], [undefined, 'undefined'], [(): void => undefined, 'fn'], [[1, ['a']], '[1,["a"]]'],
+    [new Map([[1, 2]]), 'Map[[1,2]]'],
     [new Set(['a']), 'Set["a"]'], [new Date(7), 'Date(7)'], [{ nodeType: 1 }, 'node'], [circle, '{self:{self:{self:{self:..}}}}'], [[[[[[1]]]]], '[[[[..]]]]'],
     [{ $$typeof: 1, type: 'p', props: { a: [[[1]]] } }, '<"p" {a:[[..]]}>'],
   ] as const) assert.equal(say(value), said);
