@@ -1,0 +1,6 @@
+Package {
+    name: "diet_fast"
+    version: "0.1.0"
+    entry: "diet_fast.main"
+    caps: [.Stdio]
+}

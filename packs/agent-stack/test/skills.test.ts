@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -170,12 +171,18 @@ test('code-search routes to rg, fd, ast-grep and git', () => {
 // ---- repo-wide budgets ----
 test('every source and test file is at most 250 lines', () => {
   const over: string[] = []
+  // A file `siso adopt` copied is kept short where it is written. Edited here, its hash no longer matches and the cap holds again.
+  const copied = JSON.parse(readFileSync(join(ROOT, '.upstream-graft.json'), 'utf8')).modules['trace-lock'].files
+  const isCopy = (rel: string, text: string) => copied[rel] === createHash('sha256').update(text).digest('hex')
   const walk = (dir: string) => {
     for (const n of readdirSync(dir)) {
       if (['.git', 'out', 'node_modules'].includes(n)) continue
       const p = join(dir, n)
       if (statSync(p).isDirectory()) walk(p)
-      else if (/\.(ts|md|json)$/.test(n) && readFileSync(p, 'utf8').trimEnd().split('\n').length > 250) over.push(p.slice(ROOT.length + 1))
+      else if (/\.(ts|md|json)$/.test(n)) {
+        const text = readFileSync(p, 'utf8'), rel = p.slice(ROOT.length + 1)
+        if (text.trimEnd().split('\n').length > 250 && !isCopy(rel, text)) over.push(rel)
+      }
     }
   }
   walk(ROOT)

@@ -298,7 +298,7 @@
     },
     {
      "says": "The motion-judge adapter fails closed on flashes, jumps, freezes and shifted layout frames in recorded UI video.",
-     "sure": "held",
+     "sure": "shown",
      "from": "packages/ui-verify/motion-judge-adapter.ts"
     }
    ],

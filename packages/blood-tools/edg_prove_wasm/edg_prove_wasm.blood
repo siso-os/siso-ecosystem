@@ -1,0 +1,15 @@
+/// edg_prove_fast as one function that any host with a wasm engine can call. It imports nothing.
+namespace edg_prove_wasm
+
+/// The exit code in the high half, the length of the answer in the low one. The answer is written when `out` has room for all of it, so
+/// a caller that does not know the length asks once with no room.
+@export("edg_prove")
+pub fn edg_prove(spec: [u8], mut out: [u8]) -> u64 {
+    let answer = std.bytes.Bytes.new()
+    let exit = edg_prove_fast.prove(spec, mut answer)
+    let size = answer.len()
+    if size <= out.len() {
+        for i in 0..size { out[i] = answer.view_of()[i] }
+    }
+    (exit.to_u64() << 32) | size
+}

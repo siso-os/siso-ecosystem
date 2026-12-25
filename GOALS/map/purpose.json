@@ -30,12 +30,12 @@
     {
      "says": "People who may do certain things, a record of what happened, money that adds up, messages, files and a way to find them.",
      "sure": "held",
-     "from": "packages/packs/pack-contract.ts"
+     "from": "packs/business-starter/packs/pack-contract.ts"
     },
     {
      "says": "Build these once and well, and give them to every new business on the first day.",
      "sure": "held",
-     "from": "packages/packs/day-zero.ts"
+     "from": "packs/business-starter/packs/day-zero.ts"
     },
     {
      "says": "Do not build what every business has and none is chosen for. Buy it or share it.",
@@ -64,7 +64,7 @@
     {
      "says": "Mostly the names, the steps, the rules and who may see what. Keep those as data and leave the code alone.",
      "sure": "held",
-     "from": "packages/packs/industries"
+     "from": "packs/business-starter/packs/industries"
     },
     {
      "says": "Find the one thing that customers choose this business for, and build only that by hand.",
@@ -328,8 +328,8 @@
    "today": [
     {
      "says": "Give every message its own key, so that a second try cannot reach the person twice. When nobody knows whether it went out, stop and say so.",
-     "sure": "held",
-     "from": "packages/store/whatsapp-inbox-adapter.ts"
+     "sure": "shown",
+     "from": "packs/business-starter/store/whatsapp-inbox-adapter.ts"
     },
     {
      "says": "Check that it arrives where the customer reads it. That the code said sent proves nothing.",

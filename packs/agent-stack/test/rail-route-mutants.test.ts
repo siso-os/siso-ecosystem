@@ -9,7 +9,7 @@ import { main as railMain } from '../bin/siso-rail-route.ts'
 import {
   checkSpellRailCompatibility, classifyModelRail, DEFAULT_POLICY_PATH, filterSpellsForModel, isSpellRoutingManifest, loadModelRailPolicy,
 } from '../src/cantrips/model-rail-routing.ts'
-import { capture, untimed } from './forge-capture.ts'
+import { capture, captureAsync, untimed } from './forge-capture.ts'
 import { mkTmp } from './helpers.ts'
 
 const rule = (over: Record<string, unknown> = {}) => ({ allowedTiers: ['T0', 'T1'], allowedPreferredModelClasses: ['none', 'cheap-rail'],
@@ -153,31 +153,31 @@ test('siso-trace-to-cantrip imports silently and answers usage, errors, a promot
     'siso-trace-to-cantrip --traces <traces.jsonl> --out <dir> [--spell <id>] [--min-runs 3] [--json]',
     'siso-trace-to-cantrip --self-test [--json]'] }
   for (const argv of [[], ['--help'], ['x', '-h']]) {
-    const r = capture(() => traceMain(argv))
+    const r = await captureAsync(() => traceMain(argv))
     assert.equal(r.code, 0)
     assert.deepEqual(JSON.parse(r.out), usage)
   }
-  assert.deepEqual(capture(() => traceMain(['--wat'])), { code: 2, out: '', err: 'siso-trace-to-cantrip: unknown arg --wat\n' })
+  assert.deepEqual(await captureAsync(() => traceMain(['--wat'])), { code: 2, out: '', err: 'siso-trace-to-cantrip: unknown arg --wat\n' })
   const dir = mkTmp('siso-t2c-'), traces = join(dir, 't.jsonl'), out = join(dir, 'out')
   writeFileSync(traces, [1, 2].map((r) => JSON.stringify({ runId: `r${r}`, spell: 'gate', seq: 0, kind: 'check', command: `node --check f${r}.mjs`,
     exitCode: 0, passed: true })).join('\n'))
   const required = { ok: false, exitCode: 2, reason: 'required: existing --traces <jsonl> and --out <dir>', tokens: 0, costUsd: 0 }
   for (const argv of [['--out', out], ['--traces', traces], ['--traces', join(dir, 'no.jsonl'), '--out', out], ['--traces'], ['--traces', traces, '--out']]) {
-    const r = capture(() => traceMain(argv))
+    const r = await captureAsync(() => traceMain(argv))
     assert.equal(r.code, 2, argv.join(' '))
     assert.deepEqual(JSON.parse(r.out), required)
   }
-  const short = capture(() => traceMain(['--traces', traces, '--out', out]))
+  const short = await captureAsync(() => traceMain(['--traces', traces, '--out', out]))
   assert.equal(short.code, 1)
   const refused = JSON.parse(short.out)
   assert.deepEqual({ ok: refused.ok, exitCode: refused.exitCode, tokens: refused.tokens, costUsd: refused.costUsd },
     { ok: false, exitCode: 1, tokens: 0, costUsd: 0 })
   assert.match(refused.reason, /2/)
-  const done = capture(() => traceMain(['--traces', traces, '--out', out, '--spell', 'gate', '--min-runs', '2', '--json']))
+  const done = await captureAsync(() => traceMain(['--traces', traces, '--out', out, '--spell', 'gate', '--min-runs', '2', '--json']))
   assert.equal(done.code, 0, done.out)
   assert.equal(JSON.parse(done.out).ok, true)
-  assert.equal(capture(() => traceMain(['--traces', traces, '--out', out, '--spell', 'other', '--min-runs', '2'])).code, 1)
-  const self = capture(() => traceMain(['--self-test']))
+  assert.equal((await captureAsync(() => traceMain(['--traces', traces, '--out', out, '--spell', 'other', '--min-runs', '2']))).code, 1)
+  const self = await captureAsync(() => traceMain(['--self-test']))
   assert.equal(self.code, 0, self.out)
   assert.deepEqual(untimed(self.out), { schema: 'siso.cast-abi/1', ok: true, exitCode: 0, negControlPassed: true, shortTraceRejected: true, tokens: 0,
     costUsd: 0 })
