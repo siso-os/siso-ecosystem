@@ -172,7 +172,7 @@ test('process.exit(): nothing after it happens, whatever stands in the way', asy
     if (how === 'swallowed') { try { process.exit(5); } catch { /* go on */ } never(); }
     if (how === 'later') { setImmediate(never); void Promise.resolve().then(never); process.exit(8); }
     if (how === 'awaited') process.exit(await Promise.resolve(9));
-    if (how === 'code') { process.exitCode = 3; process.exit(); }
+    if (how === 'code') { process.exitCode = 3; process.exit(); globalThis.mine = 1; }
     if (how === 'heard') { process.on('exit', (code) => { console.log('bye', code); process.exitCode = 11; }); process.exit(1); }
     if (how === 'heard at the end') process.on('exit', (code) => { console.log('bye', code); });
     if (how === 'in a timer') { setTimeout(() => { process.exit(12); }, 1); await pause(5000); }
@@ -184,6 +184,8 @@ test('process.exit(): nothing after it happens, whatever stands in the way', asy
   assert.match(await ends(file, ['heard at the end']), CHANGED_STATE);
   for (const how of ['later', 'in a timer']) await ends(file, [how]);
   assert.equal(existsSync(mark), false);
+  await stays(file, ['code']);
+  await stays(PROBE);
 });
 
 /** On the pool and in a real process, without `same`: for words that hold a process number, or a line about who started the program. */
@@ -209,8 +211,9 @@ test('an uncaught error, a rejection and an await that nothing answers: the exit
 test('warnings are heard once, also those that this pool itself has caused', async () => {
   const own = (text: string): string => text.replaceAll(/node:\d+/g, 'node:1');
   const strip = put('strip.ts', `import { stripTypeScriptTypes as strip } from 'node:module'; console.log(strip('let a: 1'), strip('let b: 2'));`);
-  for (let i = 0; i < 2; i++) { // the second time its text comes from the process before
-    const { stderr, ended } = await both(strip, own);
+  const once = put('once.ts', `import { stripTypeScriptTypes as strip } from 'node:module'; console.log(strip('let a: 1'));`);
+  for (const file of [strip, strip, once]) { // the second time its text comes from the process before
+    const { stderr, ended } = await both(file, own);
     assert.match(String(stderr), /ExperimentalWarning/);
     assert.equal(ended?.why, 'stripTypeScriptTypes');
   }
@@ -237,12 +240,24 @@ test('a program that needs a process of its own gets one before anything of it h
     assert.match((await same(put(name, code))).how, /^needs its own/, name);
     if (runs) assert.equal(readFileSync(mark, 'utf8'), 'xx', 'once in the real process that this test starts, and once more: not on the warm one too');
   }
-  const pipe = put('pipe.cjs', `process.stdin.pipe(process.stdout);`);
-  assert.equal((await same(pipe, [], { input: 'x'.repeat(1_500_000) })).stdout.length, 1_500_000);
+  const pipe = put('pipe.cjs', `process.stdout.write(process.argv.slice(2).join()); process.stdin.pipe(process.stdout);`);
+  assert.equal((await same(pipe, ['a', 'b'], { input: 'x'.repeat(1_500_000) })).stdout.length, 1_500_003);
+  // Without any package.json it is Node that finds out what kind of file this is.
+  const alone = realpathSync(mkdtempSync(join(tmpdir(), 'siso-warm-alone-')));
+  writeFileSync(join(alone, 'a.ts'), `console.log('alone');`);
+  const { how } = await same(join(alone, 'a.ts'));
+  rmSync(alone, { recursive: true });
+  assert.match(how, /is not a module$/);
   const slow = pool.run(put('slow.cjs', `while (Date.now() > 0);`), [], { cwd: home, env, timeout: 200 });
   assert.deepEqual([slow.how.slice(0, 9), slow.status, slow.ended], ['needs its', null, null]);
   assert.throws(() => pool.run(PROBE, [], { cwd: join(home, 'nowhere'), env }), /ENOENT/);
   await stays(PROBE);
+});
+test('to import a part of Node leaves nothing behind, though Node loads some of them only then', async () => {
+  assert.equal(await ends(put('number.ts', `if (process.pid < 0) console.log('never');`)), 'pid'); // so that a new one begins
+  const parts = `assert async_hooks buffer child_process crypto dgram dns events fs fs/promises http http2 https module net os path perf_hooks process
+    querystring readline stream string_decoder timers timers/promises tls tty url util v8 vm worker_threads zlib`.split(/\s+/);
+  await stays(put('parts.ts', `${parts.map((name, i) => `import * as p${String(i)} from '${name}';`).join('\n')}\nconsole.log(typeof p0, typeof p9);`));
 });
 test('what is a module, and one module under all its names', async () => {
   put('deep/er/count.mjs', `const a = 1, b = 2, c = 3; export const no = a<b>(c); // two comparisons here, and a call with a type in TypeScript`);
@@ -348,18 +363,21 @@ test('nobody free, and an environment that Node reads at its start: a real proce
   // Another process that knows the folder.
   const other = spawnSync(process.execPath, [inner, pool.folder], { cwd: home, env, encoding: 'utf8' });
   assert.equal(other.stdout, 'warm 0\n', other.stderr);
+  await stays(PROBE);
 });
 
 test('a program with a pool of its own: no open files are left, one that does not start is said once, and it can end or close', async () => {
   const file = put('own-pool.ts', `
-    import { existsSync, readdirSync, rmSync } from 'node:fs'; import { join } from 'node:path';
+    import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'; import { join } from 'node:path';
     import { WarmPool } from ${JSON.stringify(join(import.meta.dirname, 'warm-spawn.ts'))};
     const files = () => readdirSync('/dev/fd').length;
     await new WarmPool(1).close(); // what Node opens for its first child stays
     const none = files(), pool = new WarmPool(1), ready = await pool.ready(20_000), one = files();
     for (const file of ['probe.ts', 'global.js', 'probe.ts']) { pool.run(file); await pool.ready(20_000); }
     console.log(ready, one - none, files() - one, pool.started);
+    const pid = Number(readFileSync(join(pool.folder, '2', 'pid'), 'utf8'));
     await pool.close();
+    try { process.kill(pid, 0); } catch (error) { console.log(error.code); }
     console.log(files() - none, existsSync(pool.folder));
     const broken = new WarmPool(2);
     for (const name of ['1', '2']) rmSync(join(broken.folder, name, 'jobs'));
@@ -370,7 +388,7 @@ test('a program with a pool of its own: no open files are left, one that does no
   put('global.js', 'globalThis.mine = 1;');
   const { status, stdout, stderr } = spawnSync(process.execPath, [file], { cwd: home, env, encoding: 'utf8', timeout: 60_000 });
   assert.deepEqual([stdout.split('\n'), status], [[
-    'true 1 0 2', '0 false', 'false 2 0', 'warm-spawn: with NODE_OPTIONS or NODE_V8_COVERAGE every program needs a process of its own', '',
+    'true 1 0 2', 'ESRCH', '0 false', 'false 2 0', 'warm-spawn: with NODE_OPTIONS or NODE_V8_COVERAGE every program needs a process of its own', '',
   ], 0], stderr);
   assert.equal(stderr.match(/^warm-spawn: a warm process did not start\n[^]*?ENOENT/gm)?.length, 2, stderr);
 });

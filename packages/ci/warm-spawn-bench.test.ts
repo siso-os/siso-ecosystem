@@ -33,14 +33,16 @@ function bench(commands: readonly string[], ...options: readonly string[]): Said
 }
 
 test('the same answers: green, with what each command did on the pool, and every process of it counted', () => {
-  const { status, stdout, stderr, out } = bench([`${SAME} a b`, COMMON, LEAVES]);
+  const at = performance.now(), { status, stdout, stderr, out } = bench([`${SAME} a b`, COMMON, LEAVES]), all = performance.now() - at;
   assert.equal(status, 0, stdout + stderr);
+  assert.doesNotMatch(stdout, /RED/);
   const { pairs, different, edits, fresh, processes, rows, gain, boot } = out;
   assert.deepEqual({ pairs, different, edits, fresh, processes }, { pairs: 6, different: 0, edits: 2, fresh: 2, processes: 3 });
   assert.ok(Array.isArray(rows) && rows.every(isRecord) && isRecord(gain) && Number(boot) > 0 && Number(gain['wall']) > 0);
   assert.deepEqual(rows.map((row) => row['command']), [`${SAME} a b`, COMMON, LEAVES]);
   assert.deepEqual(rows.map((row) => String(row['notes']).split(':')[0]), ['', 'needs its own', 'new mine']);
   assert.ok(rows.every((row) => Number(row['node']) > 0 && Number(row['pool']) > 0));
+  assert.ok(rows.reduce((sum, row) => sum + Number(row['node']) + Number(row['pool']), 0) < all, 'the parts take no longer than the whole');
   assert.equal(typeof gain['cpu'], existsSync('/proc/self/stat') ? 'number' : 'object', 'only Linux says it');
   assert.match(stdout, /\| .*same\.ts a b \| [\d.]+ \| [\d.]+ \| [\d.]+ \| 0 \|  \|/);
 });

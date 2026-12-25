@@ -173,7 +173,7 @@ export class WarmPool {
     const name = String(++this.started), at = join(this.folder, name);
     mkdirSync(at);
     execFileSync('mkfifo', [join(at, 'jobs'), join(at, 'said')]);
-    for (const file of ['in', 'out', 'err']) writeFileSync(join(at, file), '');
+    writeFileSync(join(at, 'out'), ''); // for the answer of one that is gone before it has begun
     const bell = openSync(join(at, 'jobs'), constants.O_RDWR); // while this is open they wait for work, and they leave when this process is gone
     const args = [...FLAGS, WORKER, at];
     const err = openSync(join(at, 'err'), 'w'); // a file, as for every job: from a pipe Node would make something that stays

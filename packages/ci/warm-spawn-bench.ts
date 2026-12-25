@@ -13,7 +13,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setImmediate as turn } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { WarmPool } from './warm-spawn.ts';
 
@@ -72,7 +71,6 @@ async function measure(commands: readonly string[], rounds: number, size: number
     for (const [i, row] of rows.entries()) {
       const [first, second] = (i + n) % 2 === 0 ? [real, warm] : [warm, real];
       if (!alike(first(row), second(row))) row.different++;
-      await turn(); // so that Node sees which processes have ended
     }
     const now = `round ${String(n).padStart(3, '0')}`;
     write(now);

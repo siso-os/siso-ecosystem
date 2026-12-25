@@ -18,7 +18,7 @@ import { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { closeSync, constants, existsSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
-import loader, { isBuiltin, syncBuiltinESMExports } from 'node:module';
+import loader, { isBuiltin } from 'node:module';
 import { Server, Socket } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -87,7 +87,6 @@ function builtin(specifier: string): Module {
   const real = new Map<string, unknown>([...names.map((name): [string, unknown] => [name, Reflect.get(all, name)]), ['default', all]]);
   const module = new SyntheticModule([...real.keys()], () => { set(real); }, { identifier: id });
   const set = (values: Exports): void => { for (const [name, value] of values) module.setExport(name, value); };
-  things.add(all);
   watched.push(snapshot(all));
   builtins.set(id, { module, real, set });
   return module;
@@ -322,9 +321,7 @@ function setEnvironment(env: Readonly<Record<string, string>>): void {
 function prepare(): Prepared {
   const job = parseJson(readFileSync(join(folder, 'job.json'), 'utf8'));
   if (!isWarmJob(job)) throw new Cold('not a job');
-  const main = pathToFileURL(realpathSync.native(job.file)).href, call = newCall(main), known = builtins.size, root = load(main, main, false, call);
-  // Node may put something into the globals when it opens a part of itself. That is not this call's doing: nothing of it has run yet.
-  if (builtins.size > known) watched = [...things].map(snapshot);
+  const main = pathToFileURL(realpathSync.native(job.file)).href, call = newCall(main), root = load(main, main, false, call);
   process.chdir(job.cwd);
   return { job, call, root };
 }
@@ -404,7 +401,7 @@ function end(): void {
   next();
 }
 
-const timer = setTimeout(() => undefined, 0);
+const timer = setTimeout(() => undefined);
 clearTimeout(timer);
 for (const name of ['pid', 'stdin', 'getBuiltinModule', 'setUncaughtExceptionCaptureCallback'] as const) notice(process, name, last);
 notice(AbortSignal, 'timeout', last);
@@ -426,7 +423,6 @@ const outputs = [process.stdout, process.stderr];
 // With its first pipe Node opens /dev/null and keeps it. Better now than in a call, where it would look like a file that was left open.
 await new Promise<void>((closed) => { new Socket({ fd: openSync(join(folder, 'said'), constants.O_RDWR) }).once('close', () => { closed(); }).destroy(); });
 process.on('beforeExit', end);
-syncBuiltinESMExports();
 notice(loader, 'syncBuiltinESMExports', refuse);
 for (const one of [
   globalThis, process, console, Buffer, EventEmitter, Readable, inspect.defaultOptions, Math, JSON, Reflect, Object, Function, Array, String, Number, Boolean,
@@ -435,10 +431,11 @@ for (const one of [
   things.add(one);
   if ('prototype' in one && typeof one.prototype === 'object' && one.prototype !== null) things.add(one.prototype);
 }
-[...things].map(snapshot); // at the first look at some names Node loads what it had put off, and that makes new ones
+// At the first look at some names Node loads what it had put off, and that makes new ones: look now, not in a call.
+builtin('process');
+[...things].map(snapshot);
 watched = [...things].map(snapshot);
 const quiet = state();
-odd = '';
 writeFileSync(join(folder, 'pid'), String(pid));
 writeFileSync(`${folder}.idle`, '');
 next();
