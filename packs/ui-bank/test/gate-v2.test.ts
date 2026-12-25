@@ -336,3 +336,30 @@ test("UIB-32..33 catch bare error codes, long sentences, and unlabelled or non-a
   assert.deepEqual(scanSource("views/f.tsx", '<label>Note<input type="text" /></label>').findings, []);
   assert.deepEqual(scanSource("views/f.tsx", '<Input style={{ borderRadius: 4 }} />').findings, []);
 });
+
+test("UIB-20 walks nested linear-gradient brackets in linear time without losing findings", () => {
+  const redos50 = `linear-gradient(${"a".repeat(18)} calc(var(--x)))`;
+  assert.equal(redos50.length, 50);
+  const t0 = performance.now();
+  assert.deepEqual(scanSource("views/tabs.css", `.tabs { mask-image: ${redos50}; }`).findings.filter((f) => f.rule === "UIB-20"), []);
+  assert.ok(performance.now() - t0 < 50, "50-char nested linear-gradient must finish in under 50ms");
+
+  // Three levels of nested parentheses: clean stays clean, slop stops still fire on the exact line.
+  const nestedClean = ".fade { mask-image: linear-gradient(to right, transparent, black calc(100% - clamp(0px, var(--fade-end), 24px))); }";
+  assert.deepEqual(scanSource("views/fade.css", nestedClean).findings.filter((f) => f.rule === "UIB-20"), []);
+  const nestedSlop = "\n.hero { background: linear-gradient(90deg, color-mix(in oklch, rgb(var(--a, 0)), indigo), pink); }";
+  const slopHits = scanSource("views/hero.css", nestedSlop).findings.filter((f) => f.rule === "UIB-20");
+  assert.deepEqual(slopHits.map((f) => f.line), [2]);
+
+  // Stopping at the matching closing bracket must not bleed into a following token.
+  assert.deepEqual(
+    scanSource("views/two.css", ".x { background: linear-gradient(90deg, indigo, white), pink; }").findings.filter((f) => f.rule === "UIB-20"),
+    [],
+  );
+
+  // Unclosed linear-gradient bracket terminates linearly without emitting UIB-20.
+  const unclosed = `.bad { background: linear-gradient(90deg, ${"a".repeat(32)} calc(var(--x)), indigo, pink`;
+  const t1 = performance.now();
+  assert.deepEqual(scanSource("views/unclosed.css", unclosed).findings.filter((f) => f.rule === "UIB-20"), []);
+  assert.ok(performance.now() - t1 < 50, "unclosed linear-gradient must finish in under 50ms");
+});

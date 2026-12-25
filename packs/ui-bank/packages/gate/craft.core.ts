@@ -127,8 +127,16 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
     find("UIB-20",
       /\bto-(?:pink|purple|fuchsia|violet|rose)-\d{2,3}\b[^\x22\x27\x60\n]{0,120}?\bfrom-(?:purple|indigo|violet|fuchsia)-\d{2,3}\b/gi,
       "AI-slop purple/indigo-to-pink gradient");
-    for (const m of source.matchAll(/\blinear-gradient\s*\(((?:[^()]+|\([^()]*\))*)\)/gi)) {
-      if (hasSlopGradientStops(m[1] ?? "")) add("UIB-20", m.index, "AI-slop purple/indigo-to-pink linear-gradient");
+    for (const m of source.matchAll(/\blinear-gradient\s*\(/gi)) {
+      const start = m.index + m[0].length;
+      let depth = 1, i = start;
+      for (; i !== source.length && depth > 0; i++) {
+        if (source.charAt(i) === "(") depth += 1;
+        else if (source.charAt(i) === ")") depth -= 1;
+      }
+      if (depth === 0 && hasSlopGradientStops(source.slice(start, i - 1))) {
+        add("UIB-20", m.index, "AI-slop purple/indigo-to-pink linear-gradient");
+      }
     }
 
     // UIB-24: AI-slop placeholder Latin, cliché SaaS copy, or decorative emoji spam in UI markup.
