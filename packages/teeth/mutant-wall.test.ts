@@ -58,6 +58,7 @@ test('behind the wall: its copy and its temp folder can be written, a folder bes
   assert.equal(out.stdout, '11001\n', out.stderr)
   // The tool started in there finds no second wall, and may go on for it is behind this one: only when it was told so, and the home folder says so too.
   const again = `import { findWall } from ${JSON.stringify(join(import.meta.dirname, 'mutant-wall.ts'))}
+    delete process.env.RUNNER_ENVIRONMENT
     const none = () => false, { SISO_MUTANT_WALL: _told, ...untold } = process.env, said = [findWall(process.env, none), findWall(untold, none)]
     process.env.HOME = process.cwd()
     console.log(JSON.stringify([...said, findWall(process.env, none)]))`

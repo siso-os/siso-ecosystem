@@ -43,10 +43,11 @@ function stands(kind: WallKind): boolean {
     return r.status === 0 && existsSync(join(own, 'in')) && !existsSync(join(beside, 'out'))
   } finally { rmSync(top, { recursive: true, force: true }) }
 }
-/** Behind a wall already: it said so, and a new folder beside this tool or in the home folder is refused. */
-const inside = (env: NodeJS.ProcessEnv): boolean => env[BEHIND] !== undefined && [homedir(), dirname(TOOL)].every((d) => {
-  try { rmSync(mkdtempSync(join(d, '.siso-dm-try-')), { recursive: true }); return false } catch { return true }
-})
+/** Behind a wall already: it said so, and a new folder in the home folder is refused. */
+const inside = (env: NodeJS.ProcessEnv): boolean => {
+  if (env[BEHIND] === undefined) return false
+  try { rmSync(mkdtempSync(join(homedir(), '.siso-dm-try-')), { recursive: true }); return false } catch { return true }
+}
 
 const known = new Map<string, WallKind>()
 /** The wall of this machine. Without one, only a hosted runner may go on, for it is thrown away after the job; null anywhere else. */
