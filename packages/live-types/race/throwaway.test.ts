@@ -1,5 +1,7 @@
 // What the races may delete and kill. Nothing here deletes or kills anything but folders of this test: the refusals get a pretend one.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -77,6 +79,9 @@ test('end: one process, never a group or everything; residentsOf: only a whole p
   assert.equal(killed.length, 0);
   end(2, kill);
   assert.deepEqual(killed, [2]);
+  const child = spawn('sleep', ['30'], { stdio: 'ignore' }), gone = once(child, 'exit');
+  end(child.pid);
+  assert.deepEqual(await gone, [null, 'SIGKILL']);
   for (const c of ['', ' serve', 'serve', 'serve ', 'serve /', 'serve /tmp', 'serve tree/x']) await assert.rejects(residentsOf(c), /refused to look for/, c);
   assert.deepEqual(await residentsOf(join(TEMP, 'no-such-program serve')), []);
 });

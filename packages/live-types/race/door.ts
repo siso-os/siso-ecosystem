@@ -116,6 +116,7 @@ await declines('a folder without a project', {}, dirname(tree));
 if (second) await twoTrees({ ask: (of) => ask({}, of), same, check, told, put, gone, rename: renameSync, residents }, tree, second);
 const [pid] = await residents();
 end(pid);
+check(await ended(), 'it is killed');
 await same('after it was killed');
 await say('stop');
 check(await ended(), 'it stops when told');
