@@ -123,7 +123,8 @@ describe('api-parity-gate', { concurrency: true }, () => {
     const rawToken = randomBytes(12).toString('hex'), token = ['Bearer', rawToken].join(' ')
     const [v2, v3] = await Promise.all([twin(t, false, { token }), twin(t, true, { token })])
     let out = ''
-    const exit = await main(['fuzz', join(dir, 'v2.json'), v2, v3, '--max-examples=15', '--seed=1', `--header=Authorization:${token}`, `--crash-dir=${crash}`], (s) => { out += s })
+    const fuzzArgs = ['fuzz', join(dir, 'v2.json'), v2, v3, '--max-examples=15', '--seed=1', `--header=Authorization:${token}`, `--crash-dir=${crash}`]
+    const exit = await main(fuzzArgs, (s) => { out += s })
     assert.equal(exit, 1, out)
     assert.match(out, /^FAIL schemathesis: [1-9]\d* checked/)
     for (const kind of ['parity_status', 'parity_shape', 'parity_value']) assert.match(out, new RegExp(`Custom check failed: \`${kind}\``))

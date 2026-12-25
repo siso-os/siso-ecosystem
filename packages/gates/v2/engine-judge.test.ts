@@ -23,7 +23,8 @@ const CASES = join(kit, 'packages/lint/ast-grep/rule-tests');
 const codeOf = (repo: string): string[] => execFileSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 28 }).split('\0')
   .filter((f) => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(f) && existsSync(join(repo, f)));
 
-function spawnOut(cmd: string, args: readonly string[], cwd: string): Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }> {
+interface SpawnResult { readonly status: number | null; readonly stdout: string; readonly stderr: string }
+function spawnOut(cmd: string, args: readonly string[], cwd: string): Promise<SpawnResult> {
   return new Promise((res, rej) => {
     const child = spawn(cmd, [...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     const out: Buffer[] = [], err: Buffer[] = [];
