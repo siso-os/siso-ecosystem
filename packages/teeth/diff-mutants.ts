@@ -367,10 +367,9 @@ function settledResult(m: PlannedMutant, tests: readonly string[], cached: strin
   return hit === null ? null : { ...m, status: hit, tests, ms: 0 }
 }
 
-/** Where a mutant runs: `shared` is the pristine workspace (only I/O-free schemata runs use it, and they never write);
- *  `lease` hands out a tree no other run touches until `release`. */
 /** How long a mutant that passed its first limit gets on its second try. Of 27 that hung twice under the first limit, each given 120 s, 18 were
- *  still running, 6 went red and 3 ended green, after 18, 19 and 27 s: slow, not caught. Those three get 33, 33 and 76 s here. */
+ *  still running, 6 went red and 3 ended green, after 18, 19 and 27 s: slow, not caught. Those three get 33, 33 and 76 s here.
+ *  Those 18 ran once more with 600 s: 17 were still running, one went red by itself after 288 s, none ended green. */
 export const secondLimit = (first: number): number => first * 4 + 20_000
 /** What a run that passed its first limit came to. Beside its second try the same tests run without the mutant: only a hang while those
  *  finish is the mutant's. When they do not finish either, the machine is slow, and the timeout is a miss. */
@@ -380,6 +379,8 @@ export async function secondTry(mutated: (limit: number) => Promise<RunResult>, 
   return { status: status === 'timeout' && beside.code === 0 && !beside.timedOut ? 'hung' : status, ms: again.ms }
 }
 
+/** Where a mutant runs: `shared` is the pristine workspace (used by I/O-free schemata runs, which never write, and by the clean run beside a second try);
+ *  `lease` hands out a tree no other run touches until `release`. */
 interface Trees { readonly shared: string; readonly lease: () => Promise<string>; readonly release: (tree: string) => void }
 
 /** Test files run one at a time, the file's own test first; the first red one kills the mutant. A schemata mutant (every
