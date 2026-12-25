@@ -12,7 +12,7 @@ import { checkLaws, LIMITS } from './laws.ts';
 const params = { name: 'client', role: 'client', liveHosts: [], trunks: [], owners: ['@example-org/enforcement-owners'] } as const;
 const workflow = '.github/workflows/verify.yml';
 const pushOnly = { ...params, verifyTriggers: 'push-only' } as const;
-const repoSize = { bytes: 30_000_000, reason: 'Checked-in reference fixtures for the replay suite' };
+const repoSize = { bytes: 140_000_000, reason: 'Checked-in reference fixtures for the replay suite' };
 
 function lockOf(dir: string) {
   const lock = readLock(dir);
@@ -73,17 +73,17 @@ test('sync follows kit.lock trigger changes in both directions and keeps the siz
   assert.equal(readFileSync(join(dir, workflow), 'utf8'), original);
 });
 
-test('30 MB breaks the default cap, fits an explained cap exactly, and one more byte fails', t => {
+test('140 MB breaks the default cap, fits an explained cap exactly, and one more byte fails', t => {
   const dir = makeTmp(t, 'repo-size');
   init(dir, params, { git: false });
-  const sizes = new Map(Array.from({ length: 120 }, (_, i): [string, number] => [`data/${i}.txt`, 250_000]));
+  const sizes = new Map(Array.from({ length: 140 }, (_, i): [string, number] => [`data/${i}.txt`, 1_000_000]));
   sizes.set(workflow, 0);
   const findings = () => checkLaws(dir, [...sizes.keys()], sizes);
-  assert.deepEqual(findings(), [{ law: 'repo-size', message: `the tree is 30000000 bytes, over the ${LIMITS.repoBytes}-byte repo cap` }]);
+  assert.deepEqual(findings(), [{ law: 'repo-size', message: `the tree is 140000000 bytes, over the ${LIMITS.repoBytes}-byte repo cap` }]);
   put(dir, { 'kit.lock': { ...lockOf(dir), params: { ...params, repoSize } } });
   assert.deepEqual(findings(), []);
   sizes.set(workflow, 1);
-  assert.deepEqual(findings(), [{ law: 'repo-size', message: 'the tree is 30000001 bytes, over the 30000000-byte repo cap' }]);
+  assert.deepEqual(findings(), [{ law: 'repo-size', message: 'the tree is 140000001 bytes, over the 140000000-byte repo cap' }]);
   sizes.set('data/0.txt', LIMITS.blobBytes + 1);
   assert.deepEqual(findings().map(f => f.law), ['blob-size', 'repo-size']);
 });
