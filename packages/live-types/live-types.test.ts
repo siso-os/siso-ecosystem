@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { askLive, liveBinary, makePin, sameAsPinned, sourceHash } from './index.ts';
+import { askLint, askLive, liveBinary, makePin, sameAsPinned, sourceHash } from './index.ts';
 import type { Ways } from './index.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -34,6 +34,21 @@ test('its answer is passed on with the status of tsc, and a reason is not an ans
   assert.deepEqual(await askLive([], box, ways, inTest), { why: 'a test asks, and its pass is kept by the files it opens' });
   assert.deepEqual(await askLive([], box, ways), { why: 'a test asks, and its pass is kept by the files it opens' });
   assert.deepEqual(await askLive([], box, ways, { ...inTest, SISO_LIVE: '1' }), { status: 0 });
+});
+
+test('lint: green only with the line that says what was read; the wrong files by name; else a reason', async () => {
+  const state = '0123456789abcdef'.repeat(2), lint = (name: string, lines: string): Promise<unknown> => askLint(['src'], box, pinned(name, lines), {});
+  const asked = '[ "$*" = "lint src" ] || exit 70';
+  assert.deepEqual(await lint('green', `${asked}; echo "3 files, state ${state}"`), { files: [], line: `3 files, state ${state}` });
+  assert.deepEqual(await lint('red', `${asked}; echo src/b.ts; echo src/c.ts; exit 2`), { files: ['src/b.ts', 'src/c.ts'], line: '' });
+  const unsaid = { why: 'it did not say what it read' };
+  assert.deepEqual(await lint('mute', 'exit 0'), unsaid);
+  assert.deepEqual(await lint('short', 'echo "3 files, state 0f"'), unsaid);
+  assert.deepEqual(await lint('more', `echo "3 files, state ${state}"; echo src/b.ts`), unsaid);
+  assert.deepEqual(await lint('no-name', 'exit 2'), { why: 'it named no file' });
+  assert.deepEqual(await lint('left', 'echo "live-types: no room" >&2; exit 75'), { why: 'no room' });
+  assert.deepEqual(await askLint([], box, pinned('lint-test', 'exit 0'), { NODE_TEST_CONTEXT: 'child' }),
+    { why: 'a test asks, and its pass is kept by the files it opens' });
 });
 
 test('it is fetched once, and again when somebody changed it', async () => {
