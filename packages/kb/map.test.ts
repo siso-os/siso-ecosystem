@@ -125,7 +125,11 @@ describe('the map of problems', () => {
         const names = new Set(b.names);
         for (const [f, text] of texts) {
           if (exclude.has(f)) continue;
-          for (const m of text.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+['"](\.[^'"]+)['"]/g)) {
+          const importMatches = [
+            ...text.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+['"](\.[^'"]+)['"]/g),
+            ...text.matchAll(/\{([^}]+)\}\s*=\s*await\s+import\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g),
+          ];
+          for (const m of importMatches) {
             if (m[0].startsWith('import type') || norm(f, m[2] ?? '') !== b.file) continue;
             for (const part of (m[1] ?? '').split(',')) {
               const clean = part.trim();

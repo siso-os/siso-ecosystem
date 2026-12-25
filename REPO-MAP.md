@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (57) — run `npm run ctx <pkg>` for full signatures
+## Packages (55) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -56,7 +56,6 @@
 - **`labs-gen`** (`packages/labs-gen/`): 0 ts files
 - **`lint`** (`packages/lint/`): 4 ts files
 - **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
-- **`packs`** (`packages/packs/index.ts`): 7 ts files
 - **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
 - **`race`** (`packages/race/index.ts`): Race today's code against a rewrite in any language: is it right, does it follow edits, how much
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
@@ -65,7 +64,6 @@
 - **`scar-promote`** (`packages/scar-promote/index.ts`): The door of scar-promote: a scar one repo paid for becomes a guard every repo has.
 - **`shadow`** (`packages/shadow/index.ts`): The shadow door: the 3-way wire diff for shadow cutovers (baseline A, baseline B, candidate C), 
 - **`spells`** (`packages/spells/index.ts`): Sealed spell manifests, native skill projections, realm prompts and evidence-driven review.
-- **`store`** (`packages/store/index.ts`): 8 ts files
 - **`teeth`** (`packages/teeth/index.ts`): The teeth front door: the enforcement locks, the anti-forge proof and the strict test runner's c
 - **`testloop`** (`packages/testloop/index.ts`): The test loop's door: the names bin/siso-test.ts and the tests import. Reach nothing else past i
 - **`think`** (`packages/think/index.ts`): Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch Guard, Reasoning Protocol

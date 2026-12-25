@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   isFlowing, relayConfig, startRelay, stepRelay, type RelayAction, type RelayConfig, type RelayEvent, type RelayState,
-} from '../store/resilience/index.ts';
+} from './resilience/index.ts';
 import { InvariantError } from './assert.ts';
 import { askRelayCore, relayQuestion, stepProvedRelay } from './egress-relay-rattle.ts';
 

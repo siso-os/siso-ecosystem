@@ -210,7 +210,7 @@ test('edg_prove_fast: a graph that keeps its promises, and one planted mistake a
 });
 
 // ---- every build says what the rule says ----
-const PACKS = join(HERE, '../packs/industries');
+const PACKS = join(HERE, '../../packs/business-starter/packs/industries');
 const GRAPHS = [GRAPH, ...readdirSync(PACKS).map((name) => readFileSync(join(PACKS, name, 'edg.json'), 'latin1'))];
 /** Tags, actions, tiers, scopes, references, and any word at all. */
 const KINDS = [/\b(?:public|internal|pii|secret)\b/g, /\b(?:list|get|create|update|delete)\b/g, /(?<=")(?:privileged|anonymous|)(?=")/g,

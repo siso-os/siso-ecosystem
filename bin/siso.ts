@@ -20,9 +20,17 @@ function runNode(relScript: string, args: readonly string[]): number {
   return spawnSync(process.execPath, [target, ...args], { stdio: 'inherit', env: { ...process.env, TZ: 'UTC' } }).status ?? 1;
 }
 async function handleStore(rest: readonly string[]): Promise<number> {
+  const storeEntry = join(ROOT, 'packs/business-starter/store/index.ts');
+  if (!existsSync(storeEntry)) {
+    process.stderr.write(
+      'siso store: packs/business-starter is not present in this checkout'
+        + ' (the kit runtime tarball excludes packs/; run from a full siso-ecosystem checkout)\n',
+    );
+    return 2;
+  }
   const {
     hireBlock, loadCatalog, loadStorefrontDoc, renderStorefrontHtml, resolveCatalogPath, searchBlocks, validateRawCatalog,
-  } = await import('../packages/store/index.ts');
+  } = await import('../packs/business-starter/store/index.ts');
   const [sub, ...args] = rest, catPath = resolveCatalogPath(ROOT);
   if (!catPath) { process.stderr.write('siso store: catalog not found (place siso-corpus beside siso-bedrock or set SISO_CORPUS_DIR)\n'); return 2; }
   if (sub === 'verify') {

@@ -454,7 +454,7 @@
     {
      "says": "Set a limit on spending that stops by itself.",
      "sure": "held",
-     "from": "packages/packs/pack-contract.ts"
+     "from": "packs/business-starter/packs/pack-contract.ts"
     },
     {
      "says": "With agents, most of the bill is the same conversation being read again. Keep it short.",
@@ -661,7 +661,7 @@
     {
      "says": "Look at the bytes to see what a file is. Never believe its name, or what the sender calls it.",
      "sure": "shown",
-     "from": "packages/store/whatsapp-inbox-adapter.ts"
+     "from": "packs/business-starter/store/whatsapp-inbox-adapter.ts"
     },
     {
      "says": "Limit the size, give the file a new name yourself, and keep it on another server than the one that runs your code.",

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { must } from '../../test-support/support.ts';
-import { resolveCatalogPath } from '../store/index.ts';
-import { loadStorefrontDoc, renderStorefrontHtml } from '../store/storefront.ts';
+import { resolveCatalogPath } from '../../packs/business-starter/store/index.ts';
+import { loadStorefrontDoc, renderStorefrontHtml } from '../../packs/business-starter/store/storefront.ts';
 import { DEFAULT_MAP_PATH, loadFeatureMap, main, runStructureLock } from './bin/run-structure-lock.ts';
 import { controlsOf } from './ui-structure-lock.ts';
 

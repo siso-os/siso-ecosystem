@@ -26,7 +26,7 @@ except the final `--apply`.
 
 | You need | Use | How the client gets it |
 |---|---|---|
-| A new client product | `bin/siso-new.ts` with a pack from `packages/packs/industries` | Generated into its own repo |
+| A new client product | `bin/siso-new.ts` with a pack from `packs/business-starter/packs/industries` | Generated into its own repo |
 | Tables, access rules and typed handlers | `packages/edg`, compiled from one `graph.edg.json` | Generated into its own repo |
 | Quality checks, agent rules, CI | `bin/siso-kit.ts` | Stamped in, pinned by `kit.lock` |
 | Regression runner, anti-fake checks, parity ledger, database role guard | `bin/siso.ts adopt` | Copied in, pinned by `.upstream-graft.json` |

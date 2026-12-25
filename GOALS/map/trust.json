@@ -530,7 +530,7 @@
     {
      "says": "Write an amount with its row and never again. When it was wrong, a second row corrects it, and both stay. In our starting apps the database gives nobody the right to change or delete money that was posted.",
      "sure": "held",
-     "from": "packages/packs/universal-starter.test.ts"
+     "from": "packs/business-starter/packs/universal-starter.test.ts"
     },
     {
      "says": "Say which states are final, and let the database close the row. A paid sale or a billed hour can then not be changed or deleted by anybody, whatever their rights, and a draft stays open.",
@@ -799,7 +799,7 @@
     {
      "says": "A bill that was sent stays as it was. Send a second paper that names the first one and puts it right. The starting app gives nobody the right to change an amount or delete a bill.",
      "sure": "held",
-     "from": "packages/packs/universal-starter.test.ts"
+     "from": "packs/business-starter/packs/universal-starter.test.ts"
     },
     {
      "says": "Give each bill the next number in a row, and never the same one twice. Tax offices in the EU and the UK ask for it when there is VAT on the bill.",

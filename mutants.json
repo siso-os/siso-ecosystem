@@ -2155,40 +2155,40 @@
     {
       "id": "M-V150-PACK-CLOCK-BAN",
       "invariant": "packs.universal-birth",
-      "file": "packages/packs/pack-contract.ts",
+      "file": "packs/business-starter/packs/pack-contract.ts",
       "search": "if (CLOCK_WORD.test(t) || CRON_EXPR.test(t) || ISO_DURATION.test(t)) {",
       "replace": "if (false) {",
-      "test": "node --test packages/packs/packs.test.ts",
+      "test": "node --test packs/business-starter/packs/packs.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
     },
     {
       "id": "M-V150-PACK-LEDGER-BALANCE",
       "invariant": "packs.universal-birth",
-      "file": "packages/packs/horizontal-physics.ts",
+      "file": "packages/contract/horizontal-physics.ts",
       "search": "if (debits !== credits) throw new UnbalancedEntryError(",
       "replace": "if (debits < -1) throw new UnbalancedEntryError(",
-      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/contract/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
     },
     {
       "id": "M-V232-PACK-DENY-WINS",
       "invariant": "packs.universal-birth",
-      "file": "packages/packs/horizontal-physics.ts",
+      "file": "packages/contract/horizontal-physics.ts",
       "search": "if (defs.some((d) => (d.denies ?? []).some((p) => !CAP.test(p) || matches(p, capability)))) return false;",
       "replace": "if (defs.length < 0) return false;",
-      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/contract/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
     },
     {
       "id": "M-V232-PACK-NESTED-COMMIT",
       "invariant": "packs.universal-birth",
-      "file": "packages/packs/horizontal-physics.ts",
+      "file": "packages/contract/horizontal-physics.ts",
       "search": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
       "replace": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\"",
-      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/contract/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
     },

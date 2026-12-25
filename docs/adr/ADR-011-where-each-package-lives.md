@@ -11,16 +11,18 @@ new thing goes", in that order. The first yes decides:
 
 Machines (SISO OS, Disk OS), work (Task OS) and papers (Data OS) run the four and are none of them.
 
-## Answer: 51 stay, 4 leave or merge, 2 lose one piece
+## Answer: 52 stay (plus `cockpit` shim), 2 move to `packs/business-starter/`, 2 lose one piece
+
+Amended 2026-12-25 (T-365): `store` and `packs` became public pack `packs/business-starter/` instead of waiting on a move to private Business OS — the join already exists via hash-locked copies (`siso adopt`), and public code stays public. Generic `resilience` guards stayed in `packages/contract/resilience/` (used by `scar-promote` and `contract` tests) and `horizontal-physics.ts` moved to `packages/contract/` (used by `packages/kit/adopt.ts`, which ships in the kit runtime tarball without `packs/`).
 
 ### Leave or merge
 
-| Package | Where it goes | Why | What the move waits on |
+| Package | Where it goes | Why | Status |
 |---|---|---|---|
-| `store` | Business OS, next to `packages/siso-blocks` | CRM, invoicing, commerce, booking, storefront, e-sign, timesheets, staff SSO, WhatsApp and support inboxes: any business needs them, and no software team does (2) | It imports `contract` 28 times, and nothing in `siso` imports Bedrock yet. It moves after OVERLAPS.md step 2, "join `siso` to Bedrock", lands, or it takes `contract`'s money types with it. `bin/siso.ts` and three tests import it here. |
-| `packs` (industries) | `industries/cafe-ops`, `clinic-ops`, `law-firm-ops`, `retail-pos-ops` → `packages/siso-blocks/packs/<trade>` (3). `birth.ts`, `day-zero.ts`, `discovery-intake.ts` (`siso new --pack`) → Business OS beside `client-os` (2) | A trade's words, records and rules belong to that trade's pack. Starting a business system is Business OS | `pack-contract.ts` stays in Bedrock as the shared format, contract 2, made one on 23 Dec (OVERLAPS.md). Both sides check against it. `siso new` moves with `birth.ts`. |
-| `cockpit` | One copy, merged with `packs/agent-stack/src/cockpit.ts` | It is a tool for agents, so it stays in Bedrock (1), but there are two copies. OVERLAPS.md kept both because each repo had to work on its own. Since #459 both are in this repo | #459 landing. Then its 4 importers point at one copy. |
-| `knowledge` | To check: probably Data OS or World Graph | A compiled knowledge engine with world views. It answers "what do we know?", which is not how to build code | Its owner's word. Until then it stays. |
+| `store` | `packs/business-starter/store/` (public pack); `resilience/` stays in `packages/contract/resilience/` | CRM, invoicing, commerce, booking, storefront, e-sign, timesheets, staff SSO, WhatsApp and support inboxes are business starter code, not software-build tools (2). The two generic resilience guards (`egress-relay-guard`, `external-write-guard`) serve `scar-promote` and `contract`, so they stay in core | Moved 2026-12-25 (T-365). `bin/siso.ts` dynamically loads the pack and says plainly when `packs/` is absent. |
+| `packs` | `packs/business-starter/packs/` (public pack); `horizontal-physics.ts` stays in `packages/contract/` | Trade packs (`cafe-ops`, `clinic-ops`, `law-firm-ops`, `retail-pos-ops`, `universal-starter`) and client birth (`birth.ts`, `day-zero.ts`, `discovery-intake.ts`) belong in the business starter pack. `horizontal-physics.ts` is grafted by `packages/kit/adopt.ts` (`business-core`), which ships in the runtime tarball without `packs/` | Moved 2026-12-25 (T-365). `bin/siso-new.ts` dynamically loads the pack and says plainly when `packs/` is absent. |
+| `cockpit` | One copy, merged with `packs/agent-stack/src/cockpit.ts` | It is a tool for agents, so it stays in Bedrock (1), but there are two copies | Deduplicated 2026-12-25 (#487). |
+| `knowledge` | Stays in `packages/knowledge/` | `packages/kb/ask.ts` and `siso ask` run on its searcher, so it stays in core | Stays (T-365, 2026-12-25). |
 
 ### Stay, but lose one piece
 
@@ -34,13 +36,13 @@ Machines (SISO OS, Disk OS), work (Task OS) and papers (Data OS) run the four an
 - **Checks and gates:** `cachelint`, `ci`, `code-grader`, `docgc`, `engine`, `fix`, `gates`, `healer`, `lint`, `live-types`,
   `proved-skip`, `rewrite-gates`, `scan`, `scar-promote`, `teeth`, `testloop`, `truth`, `vaccines`
 - **Proof and testing:** `bench`, `dst`, `equiv`, `evolve`, `formal`, `harness`, `race`, `shadow`
-- **Rules for data and sign-in, small parts:** `approvals`, `archive`, `boundary-contract`, `contract`, `db`, `edg`,
+- **Rules for data and sign-in, small parts:** `approvals`, `archive`, `boundary-contract`, `contract` (includes `resilience/` and `horizontal-physics.ts`), `db`, `edg`,
   `hear-users`, `trace-compile`, `ui-recipes`, `ui-verify`
 - **Shipping code:** `deploy`, `kit`, `blood-next`, `compound`, `labs-gen`
-- **Tools for agents:** `agent-kit`, `flywheel`, `god-questions`, `kb`, `radar`, `spells`, `think`, `vault`
+- **Tools for agents:** `agent-kit`, `flywheel`, `god-questions`, `kb`, `knowledge`, `radar`, `spells`, `think`, `vault`
 - **Stay, minus one piece (above):** `fleet`, `host`
 
-That is 49 + 2 = 51 stay; `store`, `packs`, `cockpit` and `knowledge` are the 4.
+That is 52 stay in `packages/` (18 + 8 + 10 + 5 + 9 + 2 = 52, including `knowledge`), plus `cockpit` as a re-export shim to `packs/agent-stack/` (53 dirs total). `store` and `packs` live in `packs/business-starter/`.
 
 ## Rules that follow
 

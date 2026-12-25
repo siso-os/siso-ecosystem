@@ -260,7 +260,7 @@
     {
      "says": "Start from a kit that already has sign-in, data, checks and going live.",
      "sure": "held",
-     "from": "packages/packs/birth.ts"
+     "from": "packs/business-starter/packs/birth.ts"
     },
     {
      "says": "Keep that kit in step with everything that uses it, or each copy goes its own way.",
