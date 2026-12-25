@@ -1,10 +1,11 @@
-// pg-pool-client: connects to the warm PG16 pool daemon unix socket, auto-spawning once via O_CREAT|O_EXCL lock.
+// pg-pool-client: connects to the warm PG16 pool daemon unix socket, auto-spawning once behind contract/pid-lock.
 import { execFile, spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { takePidLock } from '../contract/contract.api.ts'
 import { encode, lineSplitter, parseRes, schemaManifest, sockFile, stampFile } from './pg-pool-protocol.ts'
 import type { HealthInfo, LeaseInfo, PoolReq, PoolRes, ReleaseInfo, Tier } from './pg-pool-protocol.ts'
 const DAEMON = fileURLToPath(new URL('./pg-pool-daemon.ts', import.meta.url))
@@ -45,13 +46,8 @@ async function connectOrSpawn(o: ClientOptions): Promise<Socket> {
   return waitWithDeadline<Socket>(timeoutMs, 25, async () => {
     try { return await connectOnce(path) } catch (e) { if (o.spawn === false) throw e }
     if (!spawned) {
-      let fd = -1
-      try { fd = openSync(lock, 'wx') } catch {
-        const owner = Number(readStampLike(lock))
-        if (owner > 0 && !pidAlive(owner)) rmSync(lock, { force: true })
-      }
-      if (fd >= 0) {
-        writeSync(fd, String(process.pid)); closeSync(fd)
+      // Another client spawning, or a dead one's lock being cleared: try again next turn. Up, the daemon's socket releases it.
+      if (takePidLock(lock).ok) {
         const log = openSync(join(o.stateDir, 'daemon.log'), 'a')
         const args = [DAEMON, '--state-dir', resolve(o.stateDir), '--idle-ms', String(o.idleMs ?? 900_000),
           '--ring', String(o.ringSize ?? 4), '--max-clusters', String(o.maxClusters ?? 2)]

@@ -55,8 +55,8 @@ test('each thing a proof rests on names its core, and what all of them rest on n
   for (const [file, want] of [
     ['packages/formal/shard-core/src/main.rt', ['shard']], ['packages/formal/shard-core/mistakes.txt', ['shard']], ['packages/formal/new.ts', []],
     ['packages/formal/shard-proof.test.ts', ['shard']], ['packages/approvals/index.ts', ['approvals']], ['packages/deploy/release-gate.ts', ['release']],
-    ['packages/ci/landing-line.ts', ['landing']],
-    ['packages/contract/a.ts', ['agent-lease', 'backoff', 'egress-relay', 'external-write', 'ledger', 'money', 'policy-rls', 'shard']],
+    ['packages/ci/landing-line.ts', ['landing']], ['packages/formal/cores.api.ts', ['cache-invalidation', 'secret-egress']],
+    ['packages/contract/a.ts', ['agent-lease', 'backoff', 'egress-relay', 'external-write', 'ledger', 'money', 'policy-rls', 'scar-ratchet', 'shard']],
     ['packages/formal/prove-core.sh', ALL],
     ['packages/formal/wasm-core.sh', ALL],
     ['packages/formal/fixtures/pair-core/src/main.rt', ALL], ['.github/workflows/proved-cores.yml', ALL],

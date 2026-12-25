@@ -1,0 +1,63 @@
+{
+  "schema": "siso.spell/1",
+  "id": "infra-colab-gpu",
+  "title": "Budget a Notebook GPU Batch",
+  "school": "conjuration",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "fit batch in notebook allowance",
+      "size a GPU job",
+      "embeddings batch",
+      "colab compute units"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 8000,
+    "targetCastMs": 60000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": [
+      "private-input-on-public-host",
+      "unreleased-runtime"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node bin/siso-spell.ts verify .",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "8257639b2a28d059d8c59dee5aa3450f07c3461d7c7ef00024081ee7885570d4"
+}

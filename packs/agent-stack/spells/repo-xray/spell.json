@@ -1,0 +1,66 @@
+{
+  "schema": "siso.spell/1",
+  "id": "repo-xray",
+  "title": "Zero-Cost Repo Orientation X-Ray",
+  "school": "cantrip",
+  "tier": "T0-cantrip",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "repo xray",
+      "orient repo",
+      "git status and log",
+      "inspect repository"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 0,
+    "targetCastMs": 50,
+    "preferredModelClass": "none"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "git"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node src/forge/buttons/repo-xray.ts --self-test",
+    "falsifierCmd": "node --test test/spells-mcp-t0-exec.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": false,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": "siso-agent-stack",
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "entrypoint": {
+    "bin": "src/forge/buttons/repo-xray.ts",
+    "kind": "t0-cantrip",
+    "timeoutMs": 15000
+  },
+  "compilesToCantrip": true,
+  "spellSha256": "b930fb0be28973d1f88a9b5536bfbaa0c3c3089070a6b38032265306bd201802"
+}

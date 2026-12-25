@@ -1,0 +1,75 @@
+{
+  "schema": "siso.spell/1",
+  "id": "ideas-lounge",
+  "title": "CRDT Ideas Lounge & Sub-Agent Reasoning Vault",
+  "school": "meta-magic",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "ideas lounge",
+      "lounge",
+      "save idea",
+      "skipped spell",
+      "persist reasoning"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 1200,
+    "targetCastMs": 1500,
+    "preferredModelClass": "cheap-rail",
+    "promptMaxTokens": 450
+  },
+  "reagents": {
+    "binaries": [
+      "python3",
+      "siso-lounge"
+    ],
+    "paths": [
+      "~/SISO_Workspace/_data/ideas-lounge/lounge.py"
+    ],
+    "schemas": [
+      "siso.lounge/1"
+    ],
+    "forbids": [
+      "secrets",
+      "client-pii",
+      "raw-transcript-dump"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/ideas-lounge/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 90,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "5b435a5318495d7e6d2624c009d5d88e14e542c9f6528c856410872a847cfe5f"
+}

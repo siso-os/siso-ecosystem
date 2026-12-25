@@ -1,0 +1,22 @@
+unlabelledLeaves~public_oss != 1 || ~
+vaultLeaves~ || private_vault != 0~
+fencedLeaves~ || compliance_fenced != 0~
+frozenLeaves~ || live_frozen != 0~
+secretLeaves~ || secret_hit != 0~
+unscannedLeaves~ || unscanned != 0~
+unknownLabelIsPublic~public_oss != 1~public_oss == 0
+unknownVaultIsNone~private_vault != 0~private_vault == 1
+unknownFenceIsNone~compliance_fenced != 0~compliance_fenced == 1
+unknownFreezeIsNone~live_frozen != 0~live_frozen == 1
+unknownFindingIsNone~secret_hit != 0~secret_hit == 1
+unknownScanIsDone~unscanned != 0~unscanned == 1
+labelOpensTheVault~public_oss != 1 || private_vault != 0~public_oss != 1 && private_vault != 0
+aScanClearsTheSecret~secret_hit != 0 || unscanned != 0~secret_hit != 0 && unscanned != 0
+twoFencesToHold~compliance_fenced != 0 || live_frozen != 0~compliance_fenced != 0 && live_frozen != 0
+ciGoesOutToAll~place == 1 {\n        1~place == 1 {\n        2
+egressIsCalledCi~place == 2 {\n        2~place == 2 {\n        1
+anyPlaceIsPublic~} else if place == 2 {~} else if place != 1 {
+anyPlaceIsCi~} else if place == 1 {~} else if place != 2 {
+nothingLeaves~if public_oss != 1 ||~if true ||
+ciIsRefused~} else if place == 1 {\n        1~} else if place == 1 {\n        0
+aWordNobodyKnows~    } else {\n        0~    } else {\n        3

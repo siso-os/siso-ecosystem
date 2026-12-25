@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./model-rail-routing": "./model-rail-routing.ts",
+    "./oracle-membrane-guard": "./oracle-membrane-guard.ts",
+    "./self-test-gate": "./self-test-gate.ts",
+    "./trace-to-cantrip-bridge": "./trace-to-cantrip-bridge.ts"
+  }
+}

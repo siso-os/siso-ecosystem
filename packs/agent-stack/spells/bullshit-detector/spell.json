@@ -1,0 +1,66 @@
+{
+  "schema": "siso.spell/1",
+  "id": "bullshit-detector",
+  "title": "Zero-Cost Static Scan for Unsourced Claims and Slop",
+  "school": "cantrip",
+  "tier": "T0-cantrip",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "bullshit detector",
+      "scan spec for hype",
+      "unsourced multiplier",
+      "review pr claims",
+      "slop check"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 0,
+    "targetCastMs": 50,
+    "preferredModelClass": "none"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node --test test/bullshit-detector.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "entrypoint": {
+    "bin": "bin/siso-bullshit-detector.ts",
+    "kind": "t0-cantrip",
+    "timeoutMs": 15000
+  },
+  "compilesToCantrip": true,
+  "spellSha256": "4704715209d25cddb79dcbdc58400b1e748debd7100046eb5f4e9d0f7791a1f9"
+}

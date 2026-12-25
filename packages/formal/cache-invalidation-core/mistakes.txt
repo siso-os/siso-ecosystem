@@ -1,0 +1,17 @@
+anotherInputHolds~input != 1 || ~
+anotherRuleHolds~rule != 1 || ~
+anotherToolchainHolds~toolchain != 1 || ~
+corruptHolds~corrupt != 0 || ~
+aRedRunHolds~ || passed != 1~
+unknownInputHolds~input != 1~input == 0
+unknownRuleHolds~rule != 1~rule == 0
+unknownToolchainHolds~toolchain != 1~toolchain == 0
+unknownDamageHolds~corrupt != 0~corrupt == 1
+unknownResultHolds~passed != 1~passed == 0
+oneDigestIsEnough~input != 1 || rule != 1~input != 1 && rule != 1
+midnightWipesAll~        true\n    }\n}\n\n/// One~        kept_on == today\n    }\n}\n\n/// One
+oldPassesAreWiped~        true\n    }\n}\n\n/// One~        today < kept_on || today - kept_on < 7\n    }\n}\n\n/// One
+todaysPassHoldsForAnyInput~input != 1 ||~(input != 1 && kept_on != today) ||
+nothingHolds~if input != 1 ||~if true ||
+theRuleIsForgottenNextDay~        holds(input, rule, toolchain, corrupt, passed, kept_on, other)\n    } else~        holds(input, input, toolchain, passed, passed, kept_on, other)\n    } else
+theInputIsForgottenNextDay~!holds(input, rule,~!holds(rule, rule,

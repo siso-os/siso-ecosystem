@@ -1,0 +1,235 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "2.0.0",
+  "role": "objective",
+  "bricks": [
+    {
+      "id": "obj-authz-red-team",
+      "role": "objective",
+      "title": "Red-Team Authorization on Writes",
+      "domains": [
+        "security",
+        "architecture"
+      ],
+      "summary": "Attack what a signed-in user can change, not only whether the login wall holds.",
+      "instruction": "Act as an attacker who already has a normal account. For every route, action and job that writes data or grants rights (add admin, change owner, delete, export), try to perform it as the wrong user, the wrong tenant and a logged-out caller. Treat an auth wall or a read-only scan as no proof of safety.",
+      "tags": [
+        "red-team",
+        "authorization",
+        "idor",
+        "privilege"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "obj-expand-contract-migration",
+      "role": "objective",
+      "title": "Expand-and-Contract Schema Migration",
+      "domains": [
+        "migration",
+        "data",
+        "infra"
+      ],
+      "summary": "Change the database only through steps that old and new code can both run against.",
+      "instruction": "Split the schema change into expand (add new column or table, dual-write), backfill, switch reads, then contract (drop old) in a later release. Every step must be safe for both the previous and the next app version, and the old path stays live long enough to roll back.",
+      "tags": [
+        "migration",
+        "expand-contract",
+        "dual-write",
+        "rollback"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "obj-web-vitals-network-first",
+      "role": "objective",
+      "title": "Web Vitals From the Network Tab First",
+      "domains": [
+        "frontend",
+        "perf",
+        "ui"
+      ],
+      "summary": "Fix slow pages by finding where request and download time goes before touching render code.",
+      "instruction": "Start each slow page in the network waterfall: count round trips, request chains, blocking scripts and bytes users download. Fix the largest share first (move fetches to the server component that needs them, cut waterfalls, split bundles per route) and only then look at the render profiler.",
+      "tags": [
+        "web-vitals",
+        "lcp",
+        "inp",
+        "network",
+        "bundle"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "obj-context-diet",
+      "role": "objective",
+      "title": "Always-Loaded Context Diet",
+      "domains": [
+        "dx",
+        "evals",
+        "cost"
+      ],
+      "summary": "Cut the start-of-session agent instructions down to what a strong model gets wrong without them.",
+      "instruction": "Inventory every file and tool schema an agent loads at session start, with its byte cost. Keep only house rules a strong model cannot guess (where work ships, what is off limits, when to act). Move how-to prose into on-demand skills or delete it; turn every must-always rule into a check.",
+      "tags": [
+        "context",
+        "prompt-tax",
+        "agents-md",
+        "tokens"
+      ],
+      "source": "siso-how"
+    },
+    {
+      "id": "obj-pr-review-council",
+      "role": "objective",
+      "title": "Multi-Lens PR Review Council",
+      "domains": [
+        "code-quality",
+        "security",
+        "testing"
+      ],
+      "summary": "Review one PR diff through independent lenses so each class of defect has an owner.",
+      "instruction": "Review the PR diff and the code it touches for real defects only: wrong behavior, missing authorization, data loss, unhandled failure, untested branches and needless complexity. Ignore style the formatter owns. Each finding names the line, the input that breaks it and the smallest fix.",
+      "tags": [
+        "review",
+        "pull-request",
+        "council",
+        "defects"
+      ],
+      "source": "andrej-karpathy"
+    },
+    {
+      "id": "obj-api-resilience",
+      "role": "objective",
+      "title": "API & Fetch-Layer Resilience Audit",
+      "domains": [
+        "infra",
+        "architecture",
+        "perf"
+      ],
+      "summary": "Find every outbound call that can hang, retry-storm or double-write when a dependency misbehaves.",
+      "instruction": "List every outbound call (HTTP, model API, queue, database). For each, check: an explicit timeout, retries only on safe or idempotent operations with backoff and jitter, an idempotency key on writes, a cap on concurrency, cached heavy reads, and a clear limit or error message shown to the user.",
+      "tags": [
+        "timeouts",
+        "retries",
+        "idempotency",
+        "backoff"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "obj-activation-friction-kill",
+      "role": "objective",
+      "title": "Activation Friction Kill",
+      "domains": [
+        "growth",
+        "ui",
+        "frontend"
+      ],
+      "summary": "Shorten the path from sign-up to the first real win by removing steps retained users never needed.",
+      "instruction": "Define the activation point from what retained users did early (not from what the team assumes), map every step between sign-up and that point, and remove or defer each step of friction, confusion or overwhelm. Target a first real win within the first session.",
+      "tags": [
+        "activation",
+        "onboarding",
+        "time-to-value",
+        "friction"
+      ],
+      "source": "alex-hormozi"
+    },
+    {
+      "id": "obj-failure-mode-drill",
+      "role": "objective",
+      "title": "Failure-Mode Drill",
+      "domains": [
+        "ops",
+        "infra",
+        "testing"
+      ],
+      "summary": "Break each dependency on purpose and prove the system degrades and recovers the way the docs claim.",
+      "instruction": "For each critical dependency (database, cache, queue, model API, disk, network), inject the failure on a non-production tier: kill it, slow it, fill it or return garbage. Record what users see, what the logs say, how fast it recovers and whether any data is lost or duplicated.",
+      "tags": [
+        "chaos",
+        "drill",
+        "degradation",
+        "recovery"
+      ],
+      "source": "armin-ronacher"
+    },
+    {
+      "id": "obj-dep-bloat-purge",
+      "role": "objective",
+      "title": "Dependency Bloat Purge",
+      "domains": [
+        "deps",
+        "perf",
+        "security"
+      ],
+      "summary": "Ask why each package exists and delete, replace or inline the ones that do not earn their bytes.",
+      "instruction": "List every direct dependency with who imports it, install size and the bytes it adds to what users download. Remove unused ones (run an unused-code finder such as knip), swap legacy packages for platform built-ins or smaller replacements, and collapse duplicate packages that do the same job.",
+      "tags": [
+        "dependencies",
+        "knip",
+        "bundle",
+        "supply-chain"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "obj-docs-truth-audit",
+      "role": "objective",
+      "title": "Docs Truth Audit",
+      "domains": [
+        "docs",
+        "dx",
+        "hygiene"
+      ],
+      "summary": "Treat every command, flag, path and claim in the docs as a test, and fix or delete the ones that fail.",
+      "instruction": "Extract every runnable claim from README, guides and agent instruction files: commands, flags, file paths, env vars, ports and stated behavior. Check each one against the current default branch, not a stale or sparse local checkout. Fix the doc or the code; delete sections nobody can make true.",
+      "tags": [
+        "docs",
+        "drift",
+        "readme",
+        "truth"
+      ],
+      "source": "siso-how"
+    },
+    {
+      "id": "obj-scar-to-rule",
+      "role": "objective",
+      "title": "Scar-to-Rule Lock",
+      "domains": [
+        "ops",
+        "testing",
+        "evals"
+      ],
+      "summary": "Turn a failure that happened more than once into a check that blocks it, not a sentence someone must remember.",
+      "instruction": "Pick failures that recurred (reverted PRs, repeated agent mistakes, incident repeats). For each, write the smallest automated check (test, lint rule, CI step or pre-commit hook) that fails on the original bad change, and add one short pointer line where agents read it.",
+      "tags": [
+        "postmortem",
+        "regression",
+        "guardrail",
+        "rule"
+      ],
+      "source": "andrej-karpathy"
+    },
+    {
+      "id": "obj-architecture-kill-test",
+      "role": "objective",
+      "title": "Architecture Kill Test",
+      "domains": [
+        "architecture",
+        "cost",
+        "perf"
+      ],
+      "summary": "Try to kill a proposed or current architecture with the cheapest experiment per load-bearing assumption.",
+      "instruction": "Write down the assumptions the architecture depends on (load, latency, data size, team size, vendor limits, cost). For each, design the cheapest experiment or calculation that would prove it false, run it, and record whether the design survives, needs a change or should be replaced by something simpler.",
+      "tags": [
+        "architecture",
+        "assumptions",
+        "premortem",
+        "kill-test"
+      ],
+      "source": "siso-stack"
+    }
+  ]
+}

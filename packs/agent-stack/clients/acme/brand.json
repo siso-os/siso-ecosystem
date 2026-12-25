@@ -1,0 +1,31 @@
+{
+  "slug": "acme",
+  "name": "Acme",
+  "theme": "dark",
+  "colors": {
+    "light": { "bg": "#f5efe4", "surface": "#fbf6ec", "fg": "#1d1813", "muted": "#62574a", "accent": "#94600f", "line": "#dccfba" },
+    "dark": { "bg": "#15120e", "surface": "#1f1a14", "fg": "#f2eadc", "muted": "#ab9e8a", "accent": "#e3ab4f", "line": "#3a3128" }
+  },
+  "fonts": {
+    "display": "\"Iowan Old Style\", \"Charter\", \"Palatino\", Georgia, serif",
+    "body": "\"Avenir Next\", \"Seravek\", \"Gill Sans\", \"Trebuchet MS\", sans-serif"
+  },
+  "radius": 6,
+  "audience": {
+    "partner": "Acme operator lead who owns the board and onboarding",
+    "context": "Reads on a phone between live shows, often late at night",
+    "locale": "en"
+  },
+  "tone": ["nocturnal", "exact", "unhurried"],
+  "do": [
+    "Lead with what changed for the operator tonight, then the number",
+    "Name creators as drill-creator or by role only",
+    "Show the baseline beside every after value, same unit"
+  ],
+  "dont": [
+    "Never show a real creator, earnings or a live room",
+    "No neon glow, no purple-to-blue gradients, no emoji icons",
+    "No claim without a source line"
+  ],
+  "contact": "Acme operator desk"
+}

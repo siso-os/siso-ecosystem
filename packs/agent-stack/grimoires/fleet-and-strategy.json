@@ -1,0 +1,14 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "fleet-and-strategy",
+  "title": "Fleet and strategy grimoire",
+  "spells": [
+    "superintelligence",
+    "familiar",
+    "playbook-fleet-velocity",
+    "playbook-god-prompting",
+    "playbook-repo-map-and-stack-loop",
+    "playbook-rob-github-and-distill",
+    "vision-founder-north-star"
+  ]
+}

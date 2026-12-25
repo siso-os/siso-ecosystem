@@ -1,0 +1,63 @@
+{
+  "schema": "siso.spell/1",
+  "id": "playbook-fleet-velocity",
+  "title": "One Owner per Change Across Concurrent Work",
+  "school": "conjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "resume interrupted work",
+      "split work across agents",
+      "land dependent branches",
+      "fleet coordination"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 12000,
+    "targetCastMs": 120000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "git"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": [
+      "duplicate-running-write",
+      "credential-exposure"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "git worktree list",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "1bf9bfd5ccab5030f0d3e61a0461ae758e1b99b711f44808614f966070bf004d"
+}

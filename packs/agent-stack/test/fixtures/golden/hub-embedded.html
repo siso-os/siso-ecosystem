@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A &lt;&amp;&gt; &quot;B&quot;</title>
+<style>
+
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font-sans, sans-serif); color: var(--foreground); line-height: 1.45; font-size: 13.5px; }
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 600px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stat { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px 13px; display: flex; flex-direction: column; gap: 2px; }
+.stat-k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted-foreground); }
+.stat-v { font-size: 20px; font-weight: 700; font-family: var(--font-mono, monospace); color: var(--foreground); }
+.stat-sub { font-size: 11px; color: var(--muted-foreground); }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.tab { border: 1px solid var(--border); background: var(--secondary); color: var(--secondary-foreground); border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.tab.active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.hidden { display: none !important; }
+.panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.panel-title { font-size: 14px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+.muted { color: var(--muted-foreground); font-size: 12px; }
+.pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.pill { border: 1px solid var(--border); background: var(--secondary); color: var(--secondary-foreground); border-radius: 999px; padding: 3px 9px; font-size: 11.5px; cursor: pointer; font-family: inherit; }
+.pill:hover { border-color: var(--primary); }
+.pill.active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; cursor: pointer; }
+.card:hover { border-color: var(--accent); }
+.card.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.card-title { font-weight: 650; font-size: 13px; color: var(--foreground); }
+.badge { display: inline-block; font-family: var(--font-mono, monospace); font-size: 10.5px; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); white-space: nowrap; }
+.badge.theo { border-color: var(--primary); color: var(--primary); }
+.badge.proven { border-color: var(--success); color: var(--success); }
+.badge.measured { border-color: var(--accent); color: var(--accent); }
+.brick-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.btag { font-family: var(--font-mono, monospace); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--card); color: var(--muted-foreground); border: 1px solid var(--border); }
+.composer-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 600px) { .composer-inputs { grid-template-columns: 1fr; } }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 11px; color: var(--muted-foreground); font-weight: 600; }
+.field input { background: var(--code-background); border: 1px solid var(--border); color: var(--foreground); border-radius: 6px; padding: 7px 9px; font-size: 12px; font-family: var(--font-mono, monospace); width: 100%; }
+.slots { display: flex; flex-direction: column; gap: 8px; }
+.slot-row { display: flex; flex-direction: column; gap: 4px; }
+.slot-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground); font-weight: 700; }
+.out-box { background: var(--code-background); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; font-family: var(--font-mono, monospace); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.btn { background: var(--primary); color: var(--primary-foreground); border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 650; cursor: pointer; font-family: inherit; }
+.btn.ghost { background: var(--secondary); color: var(--secondary-foreground); border: 1px solid var(--border); }
+.meter { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--muted-foreground); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground); }
+td.mono { font-family: var(--font-mono, monospace); font-size: 11.5px; }
+.cov-bar { height: 8px; border-radius: 999px; background: var(--secondary); border: 1px solid var(--border); overflow: hidden; }
+.cov-fill { height: 100%; background: linear-gradient(90deg, var(--primary), var(--success)); }
+.split-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 640px) { .split-2 { grid-template-columns: 1fr; } }
+.subcard { background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-k">Mission Coverage</div>
+      <div class="stat-v" id="st-coverage">1/2</div>
+      <div class="stat-sub">0 proven · 0 measured · 2 untested</div>
+    </div>
+    <div class="stat">
+      <div class="stat-k">Live Invocations</div>
+      <div class="stat-v" id="st-invocations">2</div>
+      <div class="stat-sub">CLI 1 · MCP 1</div>
+    </div>
+    <div class="stat">
+      <div class="stat-k">Shipped PRs</div>
+      <div class="stat-v" id="st-prs">0</div>
+      <div class="stat-sub">0 receipts · 0% win</div>
+    </div>
+    <div class="stat">
+      <div class="stat-k">Catalog Size</div>
+      <div class="stat-v" id="st-missions">2 / 2</div>
+      <div class="stat-sub">missions / bricks · 4 domains</div>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="usage" type="button">1. Live Usage &amp; Mission Proof (1/2)</button>
+    <button class="tab" data-tab="missions" type="button">2. Super-Missions (2)</button>
+    <button class="tab" data-tab="composer" id="tab-composer" type="button">3. Live Mashup Composer</button>
+    <button class="tab" data-tab="leaderboard" type="button">4. Proof Leaderboard (3)</button>
+  </div>
+
+  <div class="panel" id="view-usage">
+    <div class="panel-head">
+      <h2 class="panel-title">Live Usage &amp; Mission Proof (1 of 2 missions spawned)</h2>
+      <span class="muted">Live CLI/MCP log: <code>siso-prompt usage --json</code></span>
+    </div>
+    <div class="cov-bar"><div class="cov-fill" id="cov-fill" style="width:50%"></div></div>
+    <div class="split-2">
+      <div class="subcard"><div class="slot-label">Channels &amp; Top Repos</div><div id="usage-repos" class="pills"></div></div>
+      <div class="subcard"><div class="slot-label">Top Composed Bricks</div><div id="usage-bricks" class="pills"></div></div>
+    </div>
+    <div id="usage-history" class="muted"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Mission</th><th>Tier</th><th>Invocations</th><th>History</th><th>Runs / Win</th><th>PRs</th><th>Latest Proof Delta</th></tr></thead>
+        <tbody id="usage-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel hidden" id="view-missions">
+    <div class="panel-head">
+      <h2 class="panel-title">Domain Super-Missions (click 1 or mash multiple)</h2>
+      <div class="toolbar">
+        <span class="muted" id="sel-summary">1 selected</span>
+        <button class="btn" id="btn-go-compose" type="button">Compose Selected →</button>
+      </div>
+    </div>
+    <div class="pills" id="domain-pills"></div>
+    <div class="grid" id="mission-grid"></div>
+  </div>
+
+  <div class="panel hidden" id="view-composer">
+    <div class="panel-head">
+      <h2 class="panel-title">Live Mashup Composer (5-Slot Brick Mixer)</h2>
+      <div class="toolbar">
+        <span class="meter" id="budget-meter">0 / 3600 chars · ~0 tok</span>
+        <button class="btn ghost" id="btn-reset" type="button">Reset</button>
+        <button class="btn" id="btn-copy" type="button">Copy Super-Prompt</button>
+      </div>
+    </div>
+    <div class="composer-inputs">
+      <div class="field"><label for="in-repo">Target Repo / Scope</label><input id="in-repo" value="acme-app" placeholder="e.g. acme-app or siso-agent-stack" /></div>
+      <div class="field"><label for="in-goal">Concrete Mission Goal (optional)</label><input id="in-goal" placeholder="e.g. Cut startup latency and verify on DEV" /></div>
+      <div class="field"><label for="in-walls">Hard Walls (comma-separated)</label><input id="in-walls" value="DEV only (prod frozen), Heavy runs off-laptop" /></div>
+      <div class="field"><label for="in-cli">Equivalent CLI Command</label><input id="in-cli" readonly /></div>
+    </div>
+    <div class="slots" id="brick-slots"></div>
+    <div class="out-box" id="composed-out"></div>
+  </div>
+
+  <div class="panel hidden" id="view-leaderboard">
+    <div class="panel-head">
+      <h2 class="panel-title">Eval &amp; Proof Leaderboard (siso how 13)</h2>
+      <span class="muted">Log runs: <code>siso-prompt receipt --mission &lt;id&gt; --outcome win --delta "..." --baseline</code></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Mission</th><th>Status</th><th>Runs</th><th>Win Rate</th><th>PRs</th><th>Latest Delta</th></tr></thead>
+        <tbody id="lb-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+const DATA = {"domains":["alpha","beta","gamma","zeta"],"missions":[{"id":"perf-run","title":"M perf-run","domain":"alpha","domains":["alpha","beta"],"source":"here","effort":"high","prLabel":"pr-perf-run","summary":"about perf-run","bricks":["con-other","obj-zed","evi-old","gate-no-number-no-theory"],"playbook":["play perf-run","shared play"]},{"id":"lean-cut","title":"M lean-cut","domain":"alpha","domains":["alpha"],"source":"here","effort":"low","prLabel":"pr-lean-cut","summary":"<\/script><b>","bricks":["obj-zed"],"playbook":["play lean-cut","shared play"]}],"bricks":[{"id":"obj-zed","role":"objective","title":"T obj-zed","domains":["zeta"],"summary":"sum obj-zed","instruction":"do obj-zed.","tags":[],"source":"here"},{"id":"evi-log","role":"evidence","title":"T evi-log","domains":["gamma"],"summary":"sum evi-log","instruction":"do evi-log.","tags":["tagword"],"source":"here","conflictsWith":["evi-old"]}],"leaderboard":[{"id":"perf-run","kind":"mission","title":"M perf-run","runs":2,"wins":1,"neutral":0,"fails":1,"winRate":0.5,"prsMerged":2,"baselineRuns":1,"status":"proven","latestDelta":"d1"},{"id":"lean-cut","kind":"mission","title":"M lean-cut","runs":1,"wins":1,"neutral":0,"fails":0,"winRate":1,"prsMerged":1,"baselineRuns":0,"status":"measured","latestDelta":null}],"totalReceipts":3,"usage":{"schema":"siso.prompt-usage-report/1","totalInvocations":2,"totalCharsComposed":0,"byChannel":{"cli":1,"mcp":1},"byMission":[{"id":"perf-run","title":"M perf-run","count":1,"cli":0,"mcp":1,"lastUsedAt":"2026-01-01"}],"byBrick":[],"byRepo":[],"history":null,"coverage":{"totalMissions":2,"spawnedMissions":1,"unspawnedMissions":1,"provenMissions":0,"measuredMissions":0,"untestedMissions":2,"coverageLabel":"1 of 2 missions","totalReceipts":0,"totalPrsShipped":0,"overallWinRate":0},"missions":[{"id":"perf-run","title":"M perf-run","domain":"alpha","source":"here","invocations":1,"cliInvocations":0,"mcpInvocations":1,"historyMentions":0,"runs":0,"wins":0,"winRate":0,"prsMerged":0,"baselineRuns":0,"status":"untested","spawned":true,"latestDelta":null,"lastUsedAt":"2026-01-01"},{"id":"lean-cut","title":"M lean-cut","domain":"alpha","source":"here","invocations":0,"cliInvocations":0,"mcpInvocations":0,"historyMentions":0,"runs":0,"wins":0,"winRate":0,"prsMerged":0,"baselineRuns":0,"status":"untested","spawned":false,"latestDelta":null,"lastUsedAt":null}],"untestedMissionIds":["perf-run","lean-cut"],"recent":[{"timestamp":"2026-01-01","channel":"cli","repo":null,"missionIds":[],"brickCount":0,"charCount":0},{"timestamp":"2026-01-01","channel":"mcp","repo":null,"missionIds":["perf-run"],"brickCount":0,"charCount":0}]}};
+
+const ROLES = [
+  ['objective', 'Objective'], ['evidence', 'Evidence First'], ['topology', 'Execution Topology'],
+  ['gate', 'Verification & Falsifier Gate'], ['contract', 'Output & Autonomy Contract'],
+];
+const BT = String.fromCharCode(96);
+const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const brickMap = new Map(DATA.bricks.map(b => [b.id, b]));
+const missionMap = new Map(DATA.missions.map(m => [m.id, m]));
+const lbMap = new Map(DATA.leaderboard.map(r => [r.id, r]));
+let activeDomain = 'all', selectedMissions = new Set(['theo-10wh-runtime-perf']), extraBricks = new Set(), droppedBricks = new Set();
+
+function effectiveBrickIds() {
+  const ordered = [];
+  const push = id => { if (!droppedBricks.has(id) && brickMap.has(id) && !ordered.includes(id)) ordered.push(id); };
+  for (const mid of selectedMissions) { const m = missionMap.get(mid); if (m) m.bricks.forEach(push); }
+  for (const bid of extraBricks) push(bid);
+  const kept = [];
+  for (const bid of ordered) {
+    const b = brickMap.get(bid);
+    for (let i = kept.length - 1; i >= 0; i--) {
+      const prev = brickMap.get(kept[i]);
+      if ((b.conflictsWith || []).includes(prev.id) || (prev.conflictsWith || []).includes(bid)) kept.splice(i, 1);
+    }
+    kept.push(bid);
+  }
+  return kept;
+}
+function renderDomainPills() {
+  const el = document.getElementById('domain-pills'); el.innerHTML = '';
+  for (const d of ['all', ...DATA.domains]) {
+    const btn = document.createElement('button'); btn.type = 'button';
+    btn.className = 'pill' + (activeDomain === d ? ' active' : ''); btn.textContent = d;
+    btn.onclick = () => { activeDomain = d; renderDomainPills(); renderMissions(); }; el.appendChild(btn);
+  }
+}
+function renderMissions() {
+  const el = document.getElementById('mission-grid'); el.innerHTML = '';
+  const list = DATA.missions.filter(m => activeDomain === 'all' || m.domains.includes(activeDomain) || m.domain === activeDomain);
+  for (const m of list) {
+    const card = document.createElement('div'), lb = lbMap.get(m.id);
+    card.className = 'card' + (selectedMissions.has(m.id) ? ' selected' : '');
+    card.onclick = () => { selectedMissions.has(m.id) ? selectedMissions.delete(m.id) : selectedMissions.add(m.id); renderMissions(); renderBrickSlots(); renderComposed(); };
+    const srcCls = m.source.startsWith('theo') ? 'badge theo' : 'badge';
+    const stCls = lb && lb.status !== 'untested' ? 'badge ' + lb.status : 'badge';
+    card.innerHTML = '<div class="card-top"><div class="card-title">' + m.title + '</div><div style="display:flex;gap:4px"><span class="' + srcCls + '">' + (m.source.startsWith('theo') ? 'theo' : m.source) + '</span><span class="' + stCls + '">' + (lb ? lb.status : 'untested') + '</span></div></div><div class="muted">' + m.summary + '</div><div class="brick-tags">' + m.bricks.map(b => '<span class="btag">' + b + '</span>').join('') + '</div>';
+    el.appendChild(card);
+  }
+}
+function renderBrickSlots() {
+  const el = document.getElementById('brick-slots'), active = new Set(effectiveBrickIds()); el.innerHTML = '';
+  for (const [role, label] of ROLES) {
+    const row = document.createElement('div'); row.className = 'slot-row';
+    const lbl = document.createElement('div'); lbl.className = 'slot-label'; lbl.textContent = label;
+    const pills = document.createElement('div'); pills.className = 'pills';
+    for (const b of DATA.bricks.filter(x => x.role === role)) {
+      const btn = document.createElement('button'), isOn = active.has(b.id);
+      btn.type = 'button'; btn.className = 'pill' + (isOn ? ' active' : ''); btn.textContent = b.title; btn.title = b.id + ': ' + b.summary;
+      btn.onclick = () => { if (isOn) { extraBricks.delete(b.id); droppedBricks.add(b.id); } else { droppedBricks.delete(b.id); extraBricks.add(b.id); } renderBrickSlots(); renderComposed(); };
+      pills.appendChild(btn);
+    }
+    row.appendChild(lbl); row.appendChild(pills); el.appendChild(row);
+  }
+}
+function renderComposed() {
+  const repo = document.getElementById('in-repo').value.trim(), goal = document.getElementById('in-goal').value.trim();
+  const walls = document.getElementById('in-walls').value.split(',').map(s => s.trim()).filter(Boolean);
+  const mids = [...selectedMissions], ms = mids.map(id => missionMap.get(id)).filter(Boolean);
+  const bids = effectiveBrickIds(), bs = bids.map(id => brickMap.get(id)).filter(Boolean);
+  const label = ms.map(m => m.prLabel).join(' + ');
+  const title = goal ? (ms.length ? ms.map(m => m.title).join(' + ') + ' — ' + goal : goal) : (ms.length ? ms.map(m => m.title).join(' + ') : 'Custom Super-Task');
+  const out = ['# Super-Task Brief: ' + title], meta = [];
+  if (repo) meta.push('Repo: ' + BT + repo + BT);
+  meta.push('Effort: ' + BT + 'medium' + BT);
+  if (label) meta.push('PR Label: ' + BT + label + BT);
+  out.push(meta.join(' · '));
+  if (goal) out.push('', '**Mission Goal:** ' + goal);
+  if (walls.length) { out.push('', '## Hard Walls'); walls.forEach(w => out.push('- ' + w)); }
+  for (const [role, lbl] of ROLES) {
+    const grp = bs.filter(b => b.role === role); if (!grp.length) continue;
+    out.push('', '## ' + lbl); grp.forEach(b => out.push('- **' + b.title + '** (' + BT + b.id + BT + '): ' + b.instruction));
+  }
+  const pb = [...new Set(ms.flatMap(m => m.playbook))];
+  if (pb.length) { out.push('', '## Domain Playbook'); pb.forEach(p => out.push('- ' + p)); }
+  const text = out.join('\n');
+  document.getElementById('composed-out').textContent = text;
+  document.getElementById('budget-meter').textContent = text.length + ' / 3600 chars · ~' + Math.ceil(text.length / 4) + ' tok';
+  const cli = ['siso-prompt compose'];
+  if (mids.length) cli.push('--mission ' + mids.join(','));
+  if (extraBricks.size) cli.push('--bricks ' + [...extraBricks].join(','));
+  if (droppedBricks.size) cli.push('--drop ' + [...droppedBricks].join(','));
+  if (repo) cli.push('--repo ' + repo);
+  if (goal) cli.push('--goal "' + goal.replaceAll('"', '\\"') + '"');
+  document.getElementById('in-cli').value = cli.join(' ');
+  document.getElementById('sel-summary').textContent = mids.length + ' mission(s) · ' + bids.length + ' bricks armed';
+  document.getElementById('tab-composer').textContent = '3. Live Mashup Composer (' + bids.length + ' bricks)';
+}
+function renderUsage() {
+  const u = DATA.usage; if (!u) return;
+  const rEl = document.getElementById('usage-repos'); rEl.innerHTML = '';
+  const ch = [['CLI', u.byChannel.cli], ['MCP', u.byChannel.mcp], ...u.byRepo.slice(0, 5).map(r => [r.repo, r.count])];
+  ch.forEach(([k, v]) => { const s = document.createElement('span'); s.className = 'badge'; s.textContent = k + ': ' + v; rEl.appendChild(s); });
+  const bEl = document.getElementById('usage-bricks'); bEl.innerHTML = '';
+  const bricks = u.byBrick.slice(0, 6);
+  if (!bricks.length) bEl.innerHTML = '<span class="muted">No compose invocations logged yet.</span>';
+  else bricks.forEach(b => { const s = document.createElement('span'); s.className = 'btag'; s.textContent = b.id + ' ×' + b.count; bEl.appendChild(s); });
+  const hEl = document.getElementById('usage-history');
+  hEl.textContent = u.history ? 'History scan: ' + u.history.transcriptMatches + ' / ' + u.history.filesScanned + ' transcripts matched (prompts-os=' + u.history.bySignal.promptsOs + ', siso-prompt=' + u.history.bySignal.sisoPrompt + ', spell_exec=' + u.history.bySignal.spellExecCompose + ')' : '';
+  const body = document.getElementById('usage-body'); body.innerHTML = '';
+  for (const m of u.missions) {
+    const tr = document.createElement('tr');
+    const st = m.status !== 'untested' ? m.status : (m.spawned ? 'measured' : '');
+    const invTxt = m.invocations ? (m.invocations + ' (' + m.cliInvocations + 'c/' + m.mcpInvocations + 'm)') : '0';
+    const runTxt = m.runs ? (m.runs + ' · ' + Math.round(m.winRate * 100) + '%') : '—';
+    tr.innerHTML = '<td><strong>' + esc(m.title) + '</strong><div class="muted">' + esc(m.id) + '</div></td><td><span class="badge ' + st + '">' + esc(m.status) + '</span></td><td class="mono">' + invTxt + '</td><td class="mono">' + m.historyMentions + '</td><td class="mono">' + runTxt + '</td><td class="mono">' + m.prsMerged + '</td><td class="mono">' + esc(m.latestDelta || '—') + '</td>';
+    body.appendChild(tr);
+  }
+}
+function renderLeaderboard() {
+  const el = document.getElementById('lb-body'); el.innerHTML = '';
+  for (const r of DATA.leaderboard.slice(0, 16)) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td><strong>' + r.title + '</strong><div class="muted">' + r.id + '</div></td><td><span class="badge ' + (r.status !== 'untested' ? r.status : '') + '">' + r.status + '</span></td><td class="mono">' + r.runs + '</td><td class="mono">' + (r.runs ? Math.round(r.winRate * 100) + '%' : '—') + '</td><td class="mono">' + r.prsMerged + '</td><td class="mono">' + (r.latestDelta || '—') + '</td>';
+    el.appendChild(tr);
+  }
+}
+function setTab(name) {
+  ['usage', 'missions', 'composer', 'leaderboard'].forEach(t => document.getElementById('view-' + t).classList.toggle('hidden', t !== name));
+  document.querySelectorAll('.tab').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === name));
+}
+document.querySelectorAll('.tab').forEach(btn => { btn.onclick = () => setTab(btn.dataset.tab); });
+document.getElementById('btn-go-compose').onclick = () => setTab('composer');
+['in-repo', 'in-goal', 'in-walls'].forEach(id => document.getElementById(id).addEventListener('input', renderComposed));
+document.getElementById('btn-reset').onclick = () => { selectedMissions = new Set(['theo-10wh-runtime-perf']); extraBricks.clear(); droppedBricks.clear(); renderMissions(); renderBrickSlots(); renderComposed(); };
+document.getElementById('btn-copy').onclick = async () => { try { await navigator.clipboard.writeText(document.getElementById('composed-out').textContent); document.getElementById('btn-copy').textContent = 'Copied'; setTimeout(() => { document.getElementById('btn-copy').textContent = 'Copy Super-Prompt'; }, 1200); } catch {} };
+renderDomainPills(); renderMissions(); renderBrickSlots(); renderComposed(); renderUsage(); renderLeaderboard();
+</script>
+</body>
+</html>
