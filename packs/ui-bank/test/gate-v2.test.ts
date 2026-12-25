@@ -457,4 +457,8 @@ test("mask-image, tokenized gradients, data-* attribute selectors, reduced-motio
   );
   assert.deepEqual(scanSource("views/dialog.tsx", '<div data-slot="dialog-overlay" />').findings, []);
   assert.ok(scanSource("views/escape.tsx", '<div data-escape-slot="orders">empty</div>').findings.some((f) => f.rule === "UIB-14"));
+
+  // UIB-03 ignores template `${...}` interpolation on non-money coordinates while still catching `$${x.toFixed(2)}`.
+  assert.deepEqual(scanSource("views/dial.tsx", "const p = `M 60 ${(60 - 0.01).toFixed(2)}`;").findings, []);
+  assert.ok(scanSource("views/tag.tsx", "const p = `$${x.toFixed(2)}`;").findings.some((f) => f.rule === "UIB-03"));
 });

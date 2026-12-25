@@ -121,7 +121,7 @@ export function maskComments(source: string): string {
   return out;
 }
 
-const MONEY = /\$|price|amount|payout|total|balance|cost|fee|revenue|salary|wage|£|€/i;
+const MONEY = /\$(?!\{)|price|amount|payout|total|balance|cost|fee|revenue|salary|wage|£|€/i;
 const HEX = /(^|[\s:"'`([,=])#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/;
 const FUNC_COLOR = /\b(rgba?|hsla?)\(\s*\d/;
 /** Only inside a comment opener: a string that happens to contain the phrase is not a hatch. */
