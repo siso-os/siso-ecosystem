@@ -14,7 +14,7 @@ const USAGE = {
   ],
 }
 
-function runBuiltinSelfTest(): number {
+async function runBuiltinSelfTest(): Promise<number> {
   const t0 = performance.now()
   const dir = mkdtempSync(join(tmpdir(), 'siso-t2c-selftest-'))
   try {
@@ -24,13 +24,13 @@ function runBuiltinSelfTest(): number {
     })).join('\n') + '\n'
     const tp = join(dir, 'traces.jsonl')
     writeFileSync(tp, traces, 'utf8')
-    const res = promoteTracesToDisk(tp, join(dir, 'out'), { spell: 'js-syntax-gate' })
+    const res = await promoteTracesToDisk(tp, join(dir, 'out'), { spell: 'js-syntax-gate' })
     // Planted defect: < minRuns must throw
     const shortPath = join(dir, 'short.jsonl')
     writeFileSync(shortPath, `${JSON.stringify({ runId: 'r1', spell: 'js-syntax-gate', seq: 0, kind: 'check', argv: ['node', '--check', 'a.mjs'], exitCode: 0,
       passed: true })}\n`)
     let shortRejected = false
-    try { promoteTracesToDisk(shortPath, join(dir, 'out2'), { spell: 'js-syntax-gate', minRuns: 3 }) } catch { shortRejected = true }
+    try { await promoteTracesToDisk(shortPath, join(dir, 'out2'), { spell: 'js-syntax-gate', minRuns: 3 }) } catch { shortRejected = true }
     const ok = res.ok && res.negControlPassed && shortRejected
     process.stdout.write(`${JSON.stringify({ schema: 'siso.cast-abi/1', ok, exitCode: ok ? 0 : 1, compileMs: res.compileMs, negControlPassed: res
       .negControlPassed, shortTraceRejected: shortRejected, wallMs: Number((performance.now() - t0).toFixed(3)), tokens: 0, costUsd: 0 })}\n`)
@@ -38,7 +38,7 @@ function runBuiltinSelfTest(): number {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(`${JSON.stringify(USAGE)}\n`)
     return 0
@@ -60,7 +60,7 @@ export function main(argv: string[]): number {
     return 2
   }
   try {
-    const rep = promoteTracesToDisk(tracesPath, outDir, { spell, minRuns })
+    const rep = await promoteTracesToDisk(tracesPath, outDir, { spell, minRuns })
     process.stdout.write(`${JSON.stringify(rep)}\n`)
     return rep.ok ? 0 : 1
   } catch (e) {
@@ -69,4 +69,4 @@ export function main(argv: string[]): number {
   }
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)))
+if (import.meta.main) process.exit(await main(process.argv.slice(2)))

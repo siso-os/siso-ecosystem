@@ -1,1 +1,8 @@
-{ "blood-next": { "reviewBy": "2027-01-08" } }
+{
+  "blood-next": {
+    "reviewBy": "2027-01-08"
+  },
+  "trace-compile": {
+    "consumer": "siso-os/siso-agent-stack:src/cantrips/trace-to-cantrip-bridge.ts"
+  }
+}
