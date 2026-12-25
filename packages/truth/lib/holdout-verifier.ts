@@ -484,7 +484,7 @@ function makeReject(opts: {
 }
 
 /** Executes the full out-of-band verification workflow inside the verifier child process. */
-export async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number): Promise<HoldoutReport> {
+async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number): Promise<HoldoutReport> {
   const startedAt = performance.now();
   const seed = spec.seed !== undefined && Number.isInteger(spec.seed) ? spec.seed : randomBytes(4).readUInt32BE(0);
   const limits = resolveLimits(spec.limits);

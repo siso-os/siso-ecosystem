@@ -41,7 +41,7 @@ interface EffectSink {
 const effectStorage = new AsyncLocalStorage<EffectSink>();
 
 /** Deterministic canonical JSON projection preserving JS edge values (-0, NaN, Infinity, bigint, Date, Map, Set, Uint8Array). */
-export function canonicalize(value: unknown, seen: Set<object> = new Set()): CanonicalJson {
+export function canonicalize(value: unknown, seen: Set<unknown> = new Set()): CanonicalJson {
   if (value === null) return null;
   if (value === undefined) return { $t: 'undefined' };
   if (typeof value === 'boolean' || typeof value === 'string') return value;
