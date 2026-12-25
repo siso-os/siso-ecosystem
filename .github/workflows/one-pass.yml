@@ -1,28 +1,24 @@
-# The three builds of packages/engine. Blood gives the same bytes for the same source, so a pull request that touches the source or the
-# pin builds it again on each kind of machine and compares: a pinned binary nobody can make from the source is red. While the source
-# has moved on from the pin the builds are kept as artifacts, for the release that the next pin names.
+# A proof on a branch of its own, not for landing: the engine as it is, under other build flags.
 name: one-pass
 on:
-  pull_request:
-    paths: ['packages/engine/**', '.github/workflows/one-pass.yml']
-  workflow_dispatch:
+  push:
+    branches: ['proof/w2a-engine-flags-1225']
 permissions:
   contents: read
 jobs:
   build:
     strategy:
       fail-fast: false
-      max-parallel: 2 # landings wait for the same machines
+      max-parallel: 3
       matrix:
         include:
           - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b }
           - { on: ubuntu-24.04-arm, machine: linux-arm64, blood: linux-arm64, sum: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468 }
           - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4 }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       TZ: UTC
-      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       BLOOD: ${{ matrix.blood }}
       SUM: ${{ matrix.sum }}
       MACHINE: ${{ matrix.machine }}
@@ -33,7 +29,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: Build with the pinned Blood
+      - name: Build each way, twice
         run: |
           set -eu
           cd "$RUNNER_TEMP"
@@ -44,21 +40,44 @@ jobs:
           bin="$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)"
           export PATH="$(dirname "$bin"):$PATH"
           if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
+          blood build --help 2>&1 | grep -iE -A1 -- '--(opt|lto|release|cpu|pgo)' || true
           cd "$GITHUB_WORKSPACE"
           node bin/siso-one-pass.ts ready "$MACHINE"
           cd packages/engine/blood
-          blood pkg fetch # regex and yaml, at the commit and hash in package.lock
-          blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/onepass"
-          "$RUNNER_TEMP/out/onepass" version
-          cp "$RUNNER_TEMP/out/onepass" "$RUNNER_TEMP/onepass-$MACHINE"
-          shasum -a 256 "$RUNNER_TEMP/onepass-$MACHINE"
-      - name: Planted mistakes, against this build
-        run: ONEPASS_BIN="$RUNNER_TEMP/out/onepass" node --test packages/engine/judge.test.ts packages/engine/judge-live.test.ts
+          blood pkg fetch
+          O="$RUNNER_TEMP/out"
+          one() { # name flags...
+            n="$1"; shift
+            for turn in 1 2; do
+              s=$(date +%s)
+              if blood --db "$RUNNER_TEMP/db-$n-$turn" build op.main "$@" -o "$O/$n-$turn" > "$O/$n-$turn.log" 2>&1; then
+                echo "BUILT $n turn $turn in $(($(date +%s) - s)) s, $(wc -c < "$O/$n-$turn") bytes, $(shasum -a 256 "$O/$n-$turn" | cut -c1-64)" | tee -a "$O/builds.txt"
+              else echo "FAILED $n turn $turn" | tee -a "$O/builds.txt"; head -c 2000 "$O/$n-$turn.log"; fi
+            done
+          }
+          one plain
+          one o3 --opt 3
+          one lto --lto thin
+          one o3lto --opt 3 --lto thin
+          node -p 'require(process.env.GITHUB_WORKSPACE + "/packages/engine/pin.json").binaries[process.env.MACHINE]' | sed 's/^/PINNED /' | tee -a "$O/builds.txt"
+      - name: Race
+        run: |
+          set -eu
+          O="$RUNNER_TEMP/out"
+          git clone -q --single-branch --branch main https://github.com/siso-os/siso-ecosystem "$RUNNER_TEMP/tree"
+          set --
+          for n in plain o3 lto o3lto; do if [ -x "$O/$n-1" ]; then set -- "$@" "$n=$O/$n-1"; fi; done
+          node packages/engine/proof/bench.mjs "$RUNNER_TEMP/tree" "$O/report.json" "$@"
+      - name: Say it
+        if: always()
+        run: |
+          O="$RUNNER_TEMP/out"
+          { echo '```'; cat "$O/builds.txt" "$O/report.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
-          name: onepass-${{ matrix.machine }}
-          path: ${{ runner.temp }}/onepass-${{ matrix.machine }}
-          if-no-files-found: error
+          name: flags-${{ matrix.machine }}
+          path: |
+            ${{ runner.temp }}/out/builds.txt
+            ${{ runner.temp }}/out/report.json
           retention-days: 7
-      - name: The pinned binary is this build
-        run: node bin/siso-one-pass.ts same "$RUNNER_TEMP/onepass-$MACHINE" "$MACHINE"
