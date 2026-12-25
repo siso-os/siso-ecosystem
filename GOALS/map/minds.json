@@ -87,6 +87,11 @@
      "says": "Say what you could not check. Otherwise nothing found reads the same as nothing looked at.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=DxP5aW4VknQ&t=384s"
+    },
+    {
+     "says": "Our handoff check refuses missing or paraphrased owner requests, unfinished handovers without a next step, done statuses with no proof and done statuses that hide unchecked items.",
+     "sure": "held",
+     "from": "packages/agent-kit/handoff-check.ts"
     }
    ],
    "gap": "We do not know what a note adds to the owner's words when something was tried and failed, or when the one before was cut off without warning.",
@@ -274,6 +279,11 @@
      "says": "Make it answer at once. Agents had to wait up to 27 seconds for one of ours. It now takes 0.15 seconds.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-016"
+    },
+    {
+     "says": "Our tool-catalog lint refuses more than 10 eager tools without deferred lookup, duplicate names, empty descriptions, non-object schemas and tools with p95 latency over 2,000 ms; pruning unused commands still requires usage logs.",
+     "sure": "held",
+     "from": "packages/agent-kit/tool-catalog-lint.ts"
     }
    ],
    "gap": "We build more than gets used. In two weeks agents ran 170 of our 395 commands, and 68 of them regularly.",
