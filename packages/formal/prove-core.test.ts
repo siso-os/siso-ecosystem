@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Catches: a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and a proof that goes on without one, or with one that is not the pinned one.
+// Catches: a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and a proof that goes on without one,
+// or with one that is not the pinned one.
 // Also a promise that the prover named and prove-core.sh did not read, so that a refused mistake was said to be not refused.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -8,7 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeTmp, put } from '../../test-support/harness.ts'
 
-test('rattle-guard is asked before the proof, its no is a no, and where there is none only the pinned one will do; the only core of a slice stands in core/', (t) => {
+test('rattle-guard is asked before the proof, its no is a no, and only the pinned one is fetched; the only core of a slice stands in core/', (t) => {
   const named = { 'a-core/src/main.rt': '' }, only = { 'core/src/main.rt': '' }, says = 'echo "$@"; exit '
   const run = (cores: Readonly<Record<string, string>>, guard?: string, curl = 'exit 22', kept: readonly string[] = []): [number | null, string] => {
     const dir = makeTmp(t, 'prove'), bin = { 'cargo-rattle': 'echo "to be proved"; exit 1', curl, ...(guard === undefined ? {} : { 'rattle-guard': guard }) }
