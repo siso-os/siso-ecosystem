@@ -14,7 +14,8 @@ const args = [script, '-c', config, '--format', 'json', ...leftOut.split(',').fl
 const scan = () => new Promise((ok) => { execFile(node, args, { cwd: root, maxBuffer: 1 << 28 }, (_, out) => { ok(out); }); });
 
 let turn = Promise.resolve();
-require('node:readline').createInterface({ input: process.stdin }).on('line', () => {
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.startsWith('ask')) return;
   turn = turn.then(async () => {
     for (;;) {
       const before = look(), out = await scan();

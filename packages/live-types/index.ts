@@ -138,7 +138,7 @@ export async function askOxlint(args: readonly string[], cwd: string, ways: Ways
   const said = await ask(['oxlint', ...args], cwd, ways, env, 'pipe');
   if ('why' in said) return said;
   const [line = '', ...rest] = said.out.split('\n').filter(Boolean), findings = rest.map(finding);
-  if (said.status !== 0 || !/^\d+ files, state [0-9a-f]{32}$/.test(line)) return { why: 'it did not say what it read' };
+  if (said.status !== 0 || !/^\d+ files, (?:state [0-9a-f]{32}|read just now: .+)$/.test(line)) return { why: 'it did not say what it read' };
   const known = findings.filter((f) => f !== null);
   return known.length === findings.length ? { findings: known, line } : { why: 'it said something that is no finding' };
 }

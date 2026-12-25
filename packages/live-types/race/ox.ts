@@ -2,14 +2,14 @@
 //   node ox.ts random <program> <node,script,library> <seed> <edits>   random edits of a small tree full of imports; exit 1 when an answer differed
 //   node ox.ts tree <program> <node,script,library> <seed> <edits> <worktree> <config> <folder,...> <pattern,...>   the same in a real
 //                                                                      worktree that is there to be written in; it is put back at the end
-//   node ox.ts refuses <program> <node,script,library>   trees and configs that it does not know: it has to say so, and never what it finds
+//   node ox.ts refuses <program> <node,script,library>   trees and configs that it does not know: never an answer from memory
 //   node ox.ts cases <program> <node,script,library>   small trees, each edited so that one mistake would show
 //   node ox.ts plants <build folder> <node,script,library> <share, as 0/4> <edits>   each mistake planted in lint_ox.rs has to give a wrong answer
 // The tree is small so that nearly every edit reaches another file: a ring opens or closes, a name stops or starts to be exported, a file
 // takes another's place, a setting or an installed package changes. Two in ten edits are made while the lane is still at work: what it says
 // then has to be right for the tree before or after that edit, never for a mix of both.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -237,9 +237,10 @@ async function cold({ root, args: [config, roots, leftOut] }: Raced, [node = '',
 }
 
 const small = (d: Dice): Raced => new World(d, readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'));
-interface Said { readonly us: number; readonly judged: number; readonly of: number; readonly got: string[] }
+/** `fresh`: the tool was run over everything for this, and that is why. */
+interface Said { readonly fresh: string; readonly us: number; readonly judged: number; readonly of: number; readonly got: string[] }
 /** The program, and one lane in it. */
-function talk(bin: string, tool: string, w: Raced): { readonly ask: () => Promise<Said>; readonly quit: () => void } {
+function talk(bin: string, tool: string, w: Raced): { readonly ask: () => Promise<Said>; readonly hear: () => void; readonly quit: () => void } {
   const p = spawn(bin, [tool, ...w.args, w.root], { stdio: ['pipe', 'pipe', 'inherit'] });
   const waits: ((line: string) => void)[] = [];
   let have = '';
@@ -250,18 +251,20 @@ function talk(bin: string, tool: string, w: Raced): { readonly ask: () => Promis
   });
   p.on('exit', () => { for (const ok of waits) ok('0 0 0 ended'); });
   const ask = async (): Promise<Said> => {
-    const said = /^0 (\d+) (\d+) (\w+) (?:\w{32} (\d+) )?(.*)$/.exec(await new Promise<string>((ok) => { waits.push(ok); p.stdin.write('ask 0\n'); }));
-    const got = said?.[3] === 'listed' ? list(parseJson(said[5] ?? '')) : [`${said?.[3] ?? 'nothing'} ${said?.[5] ?? ''}`];
-    return { us: Number(said?.[1]), judged: Number(said?.[2]), of: Number(said?.[4]), got };
+    const line = await new Promise<string>((ok) => { waits.push(ok); p.stdin.write('ask 0\n'); });
+    const said = /^0 (\d+) (\d+) (\w+) (?:(?:\w{32}|(\S+)) (\d+) )?(.*)$/.exec(line);
+    const got = said?.[3] === 'listed' ? list(parseJson(said[6] ?? '')) : [`${said?.[3] ?? 'nothing'} ${said?.[6] ?? ''}`];
+    return { fresh: said?.[4] ?? '', us: Number(said?.[1]), judged: Number(said?.[2]), of: Number(said?.[5]), got };
   };
-  return { ask, quit: () => { p.stdin.end(); } };
+  return { ask, hear: () => { p.stdin.write('hear 0\n'); }, quit: () => { p.stdin.end(); } };
 }
 
 interface Sum { readonly wrong: string[]; readonly line: string }
 /** `quiet`: a mistake is planted, and the first wrong answer is enough. */
 async function random(bin: string, tool: string, seed: number, edits: number, quiet = false, make = small): Promise<Sum> {
   const d = throws(seed), w = make(d), wrong: string[] = [];
-  const { ask, quit } = talk(bin, tool, w);
+  const { ask, hear, quit } = talk(bin, tool, w);
+  const whole = new Map<string, number>();
   let ring = false, rings = 0, red = 0, us = 0, few = 0, judged = 0;
   const at = (): Promise<string[]> => cold(w, tool.split(','));
   const same = (x: readonly string[], y: readonly string[]): boolean => x.join('\n') === y.join('\n');
@@ -275,18 +278,22 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
       if (quiet && wrong.length > 0) break;
       // While a ring stands, all files are judged at each edit, and what is wrong with judging a few does not show. So it mostly goes at once.
       let what = n === 0 ? 'at first' : ring && w.back && d.rnd() < 0.8 ? w.back() : w.edit();
+      // As the server does at a save: the lane works ahead of the question.
+      if (d.rnd() < 0.4) hear();
       if (d.rnd() < 0.2) {
         const before = await at(), early = ask();
         await wait(d.rnd() * 90);
         const second = w.edit(), one = !/^the files|^an installed/.test(second);
         what += `, ${second} while it works`;
-        const { got } = await early, after = await at();
-        if (one && !same(got, before) && !same(got, after)) differs(`${String(n)} ${what}, a mix`, got, after);
+        // What a run over everything says of a tree that changes under it is what the old way says of it too.
+        const { got, fresh } = await early, after = await at();
+        if (one && fresh === '' && !same(got, before) && !same(got, after)) differs(`${String(n)} ${what}, a mix`, got, after);
       }
       const { got, ...spent } = await ask(), want = await at();
       us += spent.us;
       judged += spent.judged;
-      if (spent.judged < spent.of) few++;
+      if (spent.fresh === '') few++;
+      else whole.set(spent.fresh, (whole.get(spent.fresh) ?? 0) + 1);
       ring = want.some((l) => l.includes('no-cycle'));
       rings += want.filter((l) => l.includes('no-cycle')).length;
       red += want.filter((l) => /import\((?!no-cycle)/.test(l)).length;
@@ -298,24 +305,26 @@ async function random(bin: string, tool: string, seed: number, edits: number, qu
   }
   const each = (x: number): string => (x / (edits + 1)).toFixed(1);
   return { wrong, line: `seed ${String(seed)}: ${String(edits)} edits, ${String(wrong.length)} different; at each ${each(judged)} files judged ` +
-    `in ${each(us / 1000)} ms, ${each(rings)} rings and ${each(red)} other findings of the import rules; not all files judged ${String(few)} times` };
+    `in ${each(us / 1000)} ms, ${each(rings)} rings and ${each(red)} other findings of the import rules; from memory ${String(few)} times; ` +
+    `else ${[...whole].map(([why, n]) => `${String(n)} ${why.replaceAll('-', ' ')}`).join(', ')}` };
 }
 
 /** Each is one thing that nobody tried, put into the small tree. */
 const REFUSES: Readonly<Record<string, (w: World, config: string) => void>> = {
   'a link to a folder': (w) => { symlinkSync('../tools', join(w.root, 'packages/linked')); },
   'a link to a file': (w) => { symlinkSync('../tools/t0.ts', join(w.root, 'packages/linked.ts')); },
-  'a file that is no text': (w) => { writeFileSync(join(w.root, 'apps/bytes.ts'), Buffer.from([0xff, 0xfe, 0x00])); },
   'a kind of file that has imports too': (w) => { w.put('apps/one.vue', '<script>debugger;</script>'); },
   'a list of its own of what is left out': (w) => { w.put('.eslintignore', 'packages'); },
   'a config that leaves files out': (w, config) => { w.put('oxlint.json', config.replace('{', '{ "ignorePatterns": ["packages"],')); },
   'a config that goes on elsewhere': (w, config) => { w.put('oxlint.json', config.replace('{', '{ "extends": ["./more.json"],')); w.put('more.json', '{}'); },
   'a rule that looks at other files': (w, config) => { w.put('oxlint.json', config.replace('"import/no-self-import"', '"import/max-dependencies"')); },
+  'a repo that keeps what others leave out': (w) => { w.put('.gitignore', 'node_modules/\n'); },
   'a tsconfig with more than one root': (w) => { w.put('tsconfig.json', '{ "compilerOptions": { "rootDirs": ["packages", "apps"] } }'); },
   'a tsconfig that begins elsewhere': (w) => { w.put('tsconfig.json', '{ "compilerOptions": { "baseUrl": "./packages" } }'); },
   'a tsconfig that goes on elsewhere': (w) => { w.put('packages/tsconfig.json', '{ "extends": "../base.json" }'); w.put('base.json', '{}'); },
 };
-async function refuses(bin: string, tool: string): Promise<number> {
+/** None of these is ever answered from memory: the tool is run over everything each time. */
+async function refuses(bin: string, tool: string, quiet = false): Promise<number> {
   const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8');
   let wrong = 0;
   for (const [i, [name, put]] of Object.entries(REFUSES).entries()) {
@@ -323,10 +332,11 @@ async function refuses(bin: string, tool: string): Promise<number> {
     try {
       put(w, config);
       await wait(60);
-      const { ask, quit } = talk(bin, tool, w), [first = 'nothing'] = (await ask()).got, ok = first.startsWith('cannot ');
+      const { ask, quit } = talk(bin, tool, w), said = [await ask(), await ask(), await ask()], want = (await cold(w, tool.split(','))).join('\n');
       quit();
+      const ok = said.every((x) => x.fresh !== '' && x.got.join('\n') === want), why = (said[2]?.fresh ?? '').replaceAll('-', ' ');
       if (!ok) wrong++;
-      say(`${ok ? 'ok   ' : 'WRONG'} ${name}: ${first.slice(0, 120)}`);
+      if (!quiet) say(`${ok ? 'ok   ' : 'WRONG'} ${name}: ${why || 'an answer from memory'}`);
     } finally {
       w.done();
     }
@@ -334,12 +344,22 @@ async function refuses(bin: string, tool: string): Promise<number> {
   return wrong;
 }
 
+/** Whoever asks leaves out what git ignores. */
+function told(w: World, got: readonly string[]): readonly string[] {
+  const files = [...new Set(got.map((l) => l.split(' ')[0] ?? ''))];
+  if (files.length === 0) return got;
+  const all = new Set(spawnSync('git', ['-C', w.root, 'check-ignore', '--no-index', '--', ...files], { encoding: 'utf8' }).stdout.split('\n'));
+  return got.filter((l) => !all.has(l.split(' ')[0] ?? ''));
+}
 /** What is written over the tree, `null` for a file that goes; then it is asked. With `during`, that stands there only while the tool reads. */
 type Step = Readonly<Record<string, string | null>>;
-interface Case { readonly steps: readonly Step[]; readonly during?: Step }
+/** With `heard`, that is written before the second step, and the lane works ahead: nobody asks. */
+interface Case { readonly steps: readonly Step[]; readonly during?: Step; readonly heard?: Step }
 const A = 'packages/a/a.ts', B = 'packages/a/b.ts', C = 'packages/a/c.ts', T = 'tools/t.mjs';
 const takes = (what: string, from: string): string => `import ${what} from '${from}';\nuse(x);\n`;
 const NO_DEFAULT = 'export const v = 1;\n', DEFAULT = 'export default 1;\n';
+/** A file that nobody may open. */
+const SHUT = '\0';
 const paths = (all: string, odd: string): string => `{ "compilerOptions": { "allowJs": true, "paths": { "~/*": ["${all}"], "odd": ["${odd}"] } } }`;
 /** A default that goes, in a file that is taken by this name. */
 const goes = (name: string, f: string, more: Step = {}): Case =>
@@ -358,6 +378,12 @@ const CASES: Readonly<Record<string, Case>> = {
   'a ring that its own file does not tell of': { steps: [
     { [A]: NO_DEFAULT, [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT },
     { [A]: `// ${OFF} import/no-cycle\n${takes('{ v as x }', './b.ts')}${NO_DEFAULT}` }, { [A]: NO_DEFAULT }] },
+  'a comment for a ring that is no more': { steps: [
+    { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT, [B]: `// ${OFF} import/no-cycle\n${takes('{ v as x }', './a.ts')}${NO_DEFAULT}` },
+    { [A]: NO_DEFAULT }, { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT }] },
+  'a file that git ignored': { steps: [
+    { '.gitignore': 'node_modules/\n.out/\npackages/made/\n', 'packages/made/m.ts': 'debugger;\n', [A]: DEFAULT }, { [A]: 'debugger;\n' },
+    { '.gitignore': 'node_modules/\n.out/\n' }] },
   'a ring through a script that no project has': { steps: [
     { [A]: takes('{ v as x }', '../../tools/t.mjs') + NO_DEFAULT, [T]: NO_DEFAULT },
     { [T]: takes('{ v as x }', '../packages/a/a.ts') + NO_DEFAULT }, { [T]: NO_DEFAULT }] },
@@ -377,6 +403,8 @@ const CASES: Readonly<Record<string, Case>> = {
   'a default that goes from a script': goes('../../tools/t.mjs', T),
   'a default that goes, by an alias': goes('~/a/b.ts', B, { 'tsconfig.json': paths('./packages/*', './nowhere.ts') }),
   'a default that goes, by a name of the tsconfig': goes('odd', B, { 'tsconfig.json': paths('./nowhere/*', './packages/a/b.ts') }),
+  'a default that goes, by a name that stands after a comment on names':
+    goes('odd', B, { 'tsconfig.json': `// "paths": {}\n${paths('./nowhere/*', './packages/a/b.ts')}` }),
   'a default that goes from a package': goes('@w/b', 'packages/b/main.api.ts', {
     'packages/b/package.json': '{ "name": "@w/b", "main": "main.api.ts" }',
   }),
@@ -385,6 +413,8 @@ const CASES: Readonly<Record<string, Case>> = {
     { [A]: takes('x', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
     { 'tsconfig.json': paths('./apps/*', './nowhere.ts') }, { 'tsconfig.json': paths('./packages/*', './nowhere.ts') }] },
   'an installed package is another': { steps: [{ [A]: takes('x', 'ext') }, { 'node_modules/ext': 'less' }, { 'node_modules/ext': 'whole' }] },
+  'a look that breaks off at a file that cannot be read': {
+    steps: [{ [A]: takes('x', './b.ts'), [B]: DEFAULT, [C]: DEFAULT }, { [C]: DEFAULT }, { [B]: DEFAULT }], heard: { [B]: NO_DEFAULT, [C]: SHUT } },
   'what is left out has a fault': { steps: [{ [A]: DEFAULT, 'apps/off/o.ts': 'debugger;\n' }, { [A]: 'debugger;\n' }] },
   'a tsconfig is another while the tool reads': { during: { 'tsconfig.json': paths('./apps/*', './nowhere.ts') }, steps: [
     { [A]: takes('{ v as x }', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
@@ -392,13 +422,15 @@ const CASES: Readonly<Record<string, Case>> = {
   'a file is there only while the tool reads': { during: { [B]: NO_DEFAULT }, steps: [
     { [A]: DEFAULT, 'packages/a/b.js': DEFAULT }, { [A]: `${takes('x', './b')}debugger;\n` }] },
 };
-/** What went wrong in one case. */
-async function tryOne({ steps, during }: Case, bin: string, [node = '', script = '', library = '']: readonly string[], config: string): Promise<string[]> {
+/** What went wrong in one case. With `read`, the lane has read every file before the first edit; without, only the tool did. */
+async function tryOne({ steps, during, heard }: Case, read: boolean, bin: string, tool: string, config: string): Promise<string[]> {
+  const [node = '', script = '', library = ''] = tool.split(',');
   const w = new World(throws(1), config, []), wrong: string[] = [];
   const put = (all: Step): void => {
     for (const [f, text] of Object.entries(all)) {
       if (f === 'node_modules/ext') w.install(text === 'whole');
-      else if (typeof text === 'string') w.put(f, text);
+      else if (text === SHUT) chmodSync(join(w.root, f), 0);
+      else if (typeof text === 'string') { if (existsSync(join(w.root, f))) chmodSync(join(w.root, f), 0o644); w.put(f, text); }
       else removeIn(w.root, f);
     }
   };
@@ -411,9 +443,26 @@ async function tryOne({ steps, during }: Case, bin: string, [node = '', script =
   let last = 'nothing yet';
   try {
     for (const [i, step] of steps.entries()) {
+      if (heard && i === 1) {
+        put(heard);
+        await wait(80);
+        lane.hear();
+        await wait(400);
+      }
       put(step);
-      if (during && i > 0) writeFileSync(plan, JSON.stringify(during));
-      const { got } = await lane.ask(), want = (await cold(w, [node, script])).join('\n');
+      if (read) lane.hear();
+      const disturbed = during && (i > 0 || !read);
+      if (disturbed) writeFileSync(plan, JSON.stringify(during));
+      // What was written a moment ago is not kept, and the next step would have all judged.
+      if (i === 0) await wait(60);
+      let said = await lane.ask();
+      // A run over everything says what it read, as the old way does. What is kept of it has to be right.
+      if (disturbed && said.fresh !== '') said = await lane.ask();
+      if (read && i === 0) {
+        said = await lane.ask();
+        if (said.fresh !== '') wrong.push(`step 0: asked again, all was judged again: ${said.fresh}`);
+      }
+      const got = told(w, said.got), want = (await cold(w, [node, script])).join('\n');
       if (want === last) wrong.push(`step ${String(i)}: a cold run finds the same as before, so this shows nothing`);
       if (want !== got.join('\n')) wrong.push(`step ${String(i)}: it said ${got.join(' | ').slice(0, 160)}; cold: ${want.slice(0, 160)}`);
       if (during && existsSync(plan)) wrong.push(`step ${String(i)}: the tool was not asked`);
@@ -427,10 +476,12 @@ async function tryOne({ steps, during }: Case, bin: string, [node = '', script =
 }
 /** Every case, five at a time, and what went wrong, in the order of the list. */
 async function cases(bin: string, tool: string, quiet = false): Promise<string[]> {
-  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'), todo = [...Object.entries(CASES).entries()], wrong: string[][] = [];
+  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'), wrong: string[][] = [];
+  const all = Object.entries(CASES).flatMap(([name, it]) => [{ name, it, read: true }, { name: `${name}, not read yet`, it, read: false }]);
+  const todo = all.map((one, i) => ({ ...one, i }));
   await Promise.all(Array.from({ length: 5 }, async () => {
     for (let next = todo.shift(); next; next = todo.shift()) {
-      const [i, [name, it]] = next, said = await tryOne(it, bin, tool.split(','), config);
+      const { i, name, it, read } = next, said = await tryOne(it, read, bin, tool, config);
       wrong[i] = said.map((x) => `${name}, ${x}`);
       if (!quiet) say(said.length === 0 ? `ok    ${name}` : said.map((x) => `WRONG ${name}, ${x}`).join('\n'));
     }
@@ -443,18 +494,20 @@ const PLANTS: readonly (readonly string[])[] = [
   ['`import type` and `import` are the same', 'clause.as_bytes(), spec.as_bytes()', 'spec.as_bytes()'],
   ['a file that is no TypeScript is left out', "end.strip_prefix(['m', 'c']).unwrap_or(end)", 'end'],
   ['a file in between that gives it on is not followed', 'if e.gives {\n                    todo', 'if false {\n                    todo'],
-  ['a ring that opens is forgotten', '|| self.found.values().flatten().any(|l| is_ring(l))', ''],
-  ['a ring that closes is told of one file', 'let again = ring &&', 'let again = false && ring &&'],
-  ['a comment that hides a ring is not seen', '(self.files.values().any(|s| s.hides) ||', '(false ||'],
-  ['a file outside the folders is not read', 'let run: Vec<String> = if self.all {',
-    'self.stale.retain(|f| self.setup.roots.iter().any(|r| f.starts_with(r)));\n        let run: Vec<String> = if self.all {'],
-  ['who imports a file that is gone is not asked again', 'self.stale.extend(ix.leading_to(f, homes)',
-    'if false { break }\n            self.stale.extend(ix.leading_to(f, homes).into_iter().take(0)'],
+  ['a ring that opens is forgotten', '.filter(|(_, l)| l.iter().any(|l| is_ring(l)))', '.filter(|_| false)'],
+  ['a ring that closes is told of one file', 'ix.on_a_ring(&turned, homes).into_iter()', 'ix.on_a_ring(&turned, homes).into_iter().take(0)'],
+  ['a comment for a ring that is no more is not seen', 'is_some_and(|t| t.hides)', 'is_some_and(|_| false)'],
+  ['a file outside the folders is not read', 'else { code.push(f) }', 'else if self.setup.roots.iter().any(|r| f.starts_with(r)) { code.push(f) }'],
+  ['who imports a file that is gone is not asked again', 'for f in new.iter().chain(gone) {\n            turned', 'for f in new {\n            turned'],
   ['who takes a default is not asked again', 'if e.whole || e.gives || space {', 'if e.gives || space {'],
   ['who takes a module by its name is not asked again', 'if e.whole || e.gives || space {', 'if e.whole || e.gives {'],
   ['one that stops to give on a module is forgotten', 'before.contains(f) || ', ''],
+  ['one that nobody read before it changed said nothing', 'unread.contains(f) || ', ''],
+  ['one that nobody read before it changed had the same imports', 'was.is_none_or(|w| w.says.way', 'was.is_some_and(|w| w.says.way'],
   ['a setting changes nothing', 'self.all |= old.is_none_or(|c| c.key != new.key);', 'self.all |= old.is_none();'],
   ['an installed package changes nothing', 'if !same(&self.outside) {', 'if false {'],
+  ['a package that changed before its import was read', '!is_old(&self.outside, at)', 'false && !is_old(&self.outside, at)'],
+  ['a comment is read as a setting', 'let json = plain(json);', 'let json = json.to_string();'],
   ['names by an alias are not followed', 'ix.lasts.entry(',
     'if e.to.starts_with(\'~\') { continue }\n                    ix.lasts.entry('],
   ['a name that a tsconfig gives is not followed', 'for (_, path) in homes.given.iter()', 'for (_, path) in homes.given.iter().take(0)'],
@@ -462,6 +515,13 @@ const PLANTS: readonly (readonly string[])[] = [
   ['an index is not found by its folder', 'if last(&at) == "index" {', 'if false {'],
   ['the ending has to be right', 'let name = name.split([\'.\', \'?\', \'#\']).next().unwrap_or_default();', ''],
   ['no last look after the tool', 'if !self.still() {', 'if false {'],
+  ['a file written while everything was read counts as read',
+    'match s.filter(|s| is_sure(*s, at)) {\n                Some(stamp) => Seen', 'match s {\n                Some(stamp) => Seen'],
+  ['a setting written while everything was read counts as read', 'if !context || !dirs {', 'if !dirs {'],
+  ['a file that came and went while everything was read', 'if !context || !dirs {', 'if !context {'],
+  ['what git ignored was judged too', 'self.stale = self.left_out(read)?;', 'self.left_out(read)?;'],
+  ['a look that breaks off is forgotten', 'Err(_) => {\n                    self.all = true;', 'Err(_) => {'],
+  ['a config that is not known here is', 'return Err(why.clone());', ''],
   ['what is left out is judged', '!is_small(last(file)) && !left_out', '!is_small(last(file))'],
 ];
 async function plants(work: string, tool: string, share: string, edits: number): Promise<number> {
@@ -481,7 +541,8 @@ async function plants(work: string, tool: string, share: string, edits: number):
     writeFileSync(source, text);
     const b = spawnSync('cargo', ['build', '--release', '--locked', '--quiet'], { cwd: crate, encoding: 'utf8' });
     if (b.status !== 0) throw new Error(`"${name}" does not build:\n${b.stderr}`);
-    const bin = join(crate, 'target/release/lint-race'), shown = await cases(bin, tool, true);
+    const bin = join(crate, 'target/release/lint-race'), odd = await refuses(bin, tool, true);
+    const shown = [...await cases(bin, tool, true), ...odd > 0 ? [`${String(odd)} trees that it does not know, from memory`] : []];
     const wrong = shown.length > 0 ? shown : (await random(bin, tool, 7, edits, true)).wrong, good = wrong.length > 0 === (i > 0);
     if (!good) lived++;
     say(`${good ? 'ok   ' : 'LIVED'} ${name}: ${(wrong[0] ?? 'every answer is right').slice(0, 220)}`);
@@ -496,7 +557,7 @@ if (verb === 'random' || verb === 'tree') {
   process.exitCode = r.wrong.length > 0 ? 1 : 0;
 } else if (verb === 'cases') {
   const wrong = await cases(program, tool);
-  say(`${String(Object.keys(CASES).length)} cases, ${String(wrong.length)} wrong`);
+  say(`${String(Object.keys(CASES).length)} cases, each twice, ${String(wrong.length)} wrong`);
   process.exitCode = wrong.length > 0 ? 1 : 0;
 } else if (verb === 'refuses') {
   process.exitCode = await refuses(program, tool) > 0 ? 1 : 0;

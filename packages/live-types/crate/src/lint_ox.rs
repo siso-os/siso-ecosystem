@@ -9,17 +9,25 @@
 //!    way of files that pass it on: they see what it exports. When it may
 //!    export a whole module as one name, everyone who imports it does;
 //! 3. those that import, in any way, a file that is new or gone: their import
-//!    may lead elsewhere now.
+//!    may lead elsewhere now;
+//! 4. when an import changed, those that can be on a ring with it, and those
+//!    that were on one, also when a comment hides it: only a changed import
+//!    opens or closes a ring.
 //!
-//! Rings of imports need no search: only a changed import makes one, so it
-//! goes through a file of 1 or 3, and oxlint tells of it there. Then, or when
-//! the tree holds a ring already, or a comment that may hide one, all of the
-//! files are judged again. So they are when a config, a package or an
-//! installed package changes. "May lead to" is wide on purpose (`Edge::hits`).
+//! "May lead to" is wide on purpose (`Index::leading_to`): too many are
+//! judged, never too few.
+//!
+//! When all of it would have to be judged, the tool is run as the old way
+//! runs it, over the folders, and what it says is the answer (`Ox::whole`).
+//! So it is for the first question, after a change of a config, a package or
+//! an installed package, and for a tree or a config with something that is
+//! not known here. Nobody does that ahead of a question.
 //!
 //! The order is that of `lint.rs`: stamps, then bytes, then the tool, which
 //! opens the files itself, then the stamps of everything once more. What the
-//! tool said counts only when nothing at all moved meanwhile.
+//! tool said counts only when nothing at all moved meanwhile. A run over
+//! everything begins without stamps, and they are taken after it: whatever is
+//! older than the run was read as it is (`Ox::keep`).
 //!
 //! One thing is not seen: a file inside an installed package that somebody
 //! writes to by hand. A package that is installed, moved or gone is.
@@ -335,8 +343,27 @@ fn texts(json: &str) -> Vec<(&str, bool)> {
     }
 }
 
+/// Without its comments: they can hold the words that are looked for.
+fn plain(json: &str) -> String {
+    let (mut out, mut at, mut quoted) = (String::new(), 0, false);
+    loop {
+        at = if quoted { at } else { skip(json, at) };
+        let Some(c) = json[at..].chars().next() else { return out };
+        out.push(c);
+        at += c.len_utf8();
+        if c == '\\' {
+            let Some(next) = json[at..].chars().next() else { return out };
+            out.push(next);
+            at += next.len_utf8();
+        }
+        quoted ^= c == '"';
+    }
+}
+
 impl Homes {
     fn add(&mut self, file: &str, json: &str) -> Result<(), String> {
+        let json = plain(json);
+        let json = json.as_str();
         let all = texts(json);
         if last(file) == "package.json" {
             let names = all.windows(2).filter(|w| w[0] == ("name", true) && !w[1].1).map(|w| w[1].0.to_lowercase()).collect();
@@ -385,7 +412,7 @@ impl<'a> Index<'a> {
     fn new(files: &'a FxHashMap<String, Seen>, homes: &'a Homes) -> Index<'a> {
         let mut ix = Index::default();
         for (f, seen) in files {
-            for e in &seen.edges {
+            for e in seen.edges() {
                 let one = (f.as_str(), e);
                 if e.to.starts_with("node:") {
                     continue;
@@ -404,6 +431,51 @@ impl<'a> Index<'a> {
             }
         }
         ix
+    }
+
+    /// Files that may be on one ring with one of these: each ring lies in a
+    /// group whose files all lead to each other.
+    fn on_a_ring(&self, with: &[&'a str], homes: &Homes) -> FxHashSet<&'a str> {
+        let mut from: FxHashMap<&str, Vec<&'a str>> = FxHashMap::default();
+        let mut to: FxHashMap<&str, Vec<&'a str>> = FxHashMap::default();
+        let mut todo = with.to_vec();
+        while let Some(f) = todo.pop() {
+            if !from.contains_key(f) {
+                let who: Vec<&str> = self.leading_to(f, homes).into_iter().map(|(who, _)| who).collect();
+                who.iter().for_each(|w| to.entry(w).or_default().push(f));
+                todo.extend(&who);
+                from.insert(f, who);
+            }
+        }
+        // Each file after all that it leads to, but for those on its ring.
+        let (mut seen, mut order) = (FxHashSet::default(), Vec::new());
+        for f in from.keys() {
+            let mut path = vec![(*f, 0)];
+            while let Some((f, n)) = path.pop() {
+                if n == 0 && !seen.insert(f) {
+                    continue;
+                }
+                match to.get(f).and_then(|t| t.get(n)) {
+                    Some(next) => path.extend([(f, n + 1), (*next, 0)]),
+                    None => order.push(f),
+                }
+            }
+        }
+        let with: FxHashSet<&str> = with.iter().copied().collect();
+        let mut out = FxHashSet::default();
+        for f in order.into_iter().rev() {
+            let (mut group, mut todo) = (Vec::new(), vec![f]);
+            while let Some(f) = todo.pop() {
+                if seen.remove(f) {
+                    group.push(f);
+                    todo.extend(&from[f]);
+                }
+            }
+            if group.len() > 1 && group.iter().any(|f| with.contains(f)) {
+                out.extend(group);
+            }
+        }
+        out
     }
 
     /// Every import that may lead to `file`.
@@ -433,10 +505,48 @@ impl<'a> Index<'a> {
 
 struct Seen {
     stamp: Stamp,
-    text: Key,
-    edges: Vec<Edge>,
-    way: Key,
+    /// `None`: the tool read it, and nobody here did yet.
+    text: Option<Text>,
+}
+
+struct Text {
+    id: Key,
+    says: Imports,
     hides: bool,
+}
+
+impl Seen {
+    fn edges(&self) -> &[Edge] {
+        self.text.as_ref().map_or(&[], |t| &t.says.edges)
+    }
+}
+
+/// What a look found.
+#[derive(Default)]
+struct Change {
+    edited: Vec<String>,
+    new: Vec<String>,
+    gone: Vec<String>,
+    /// Those whose imports are others now, or may be.
+    rewired: Vec<String>,
+    /// Nobody here knows what these said before.
+    unread: FxHashSet<String>,
+}
+
+/// These files, and what they import. `None` for one that went.
+fn read(files: &[(String, PathBuf, Stamp)]) -> Vec<Result<Option<Text>, String>> {
+    let one = |(name, path, _): &(String, PathBuf, Stamp)| {
+        let Ok(bytes) = std::fs::read(path) else {
+            return if look(path).is_some() { Err(format!("{name} cannot be read")) } else { Ok(None) };
+        };
+        let id = key(&[&bytes]);
+        let text = String::from_utf8(bytes).map_err(|_| format!("{name} is no text"))?;
+        Ok(Some(Text { id, says: imports(name, &text), hides: hides(&text) }))
+    };
+    std::thread::scope(|s| {
+        let all: Vec<_> = files.chunks(files.len().div_ceil(8).max(16)).map(|c| s.spawn(move || c.iter().map(one).collect::<Vec<_>>())).collect();
+        all.into_iter().flat_map(|t| t.join().expect("a reader")).collect()
+    })
 }
 
 /// All that is no code and can change a finding, each with its stamp.
@@ -446,6 +556,8 @@ struct Context {
     sure: bool,
     key: Key,
     homes: Homes,
+    /// Folders that packages are installed in.
+    places: Vec<String>,
 }
 
 type Parts = Vec<(PathBuf, Option<Stamp>)>;
@@ -453,6 +565,19 @@ type Parts = Vec<(PathBuf, Option<Stamp>)>;
 fn same(parts: &Parts) -> bool {
     parts.iter().all(|(p, s)| look(p) == *s)
 }
+
+/// Was all of this so before `at`? For what is not there, and for a folder
+/// that was moved here, the one that it would be in tells.
+fn is_old(parts: &Parts, at: i128) -> bool {
+    let mut known: FxHashMap<&Path, bool> = FxHashMap::default();
+    parts.iter().all(|(p, s)| {
+        let above = p.ancestors().skip(1).find_map(|d| look(d).map(|s| (d, s)));
+        s.is_none_or(|s| is_sure(s, at)) && above.is_some_and(|(d, s)| *known.entry(d).or_insert_with(|| is_sure(s, at)))
+    })
+}
+
+/// Everything has to be judged.
+const ALL: &str = "all of it had to be judged";
 
 pub struct Ox {
     root: PathBuf,
@@ -471,8 +596,15 @@ pub struct Ox {
     /// Still to be judged, and whether that is everything.
     stale: FxHashSet<String>,
     all: bool,
-    /// An import changed, so there can be a new ring.
-    rewired: bool,
+    /// A run over everything: when it began, how many files it read, and
+    /// what it said.
+    ran: Option<(i128, usize, Vec<(String, String)>)>,
+    /// When the run began whose words are held here, until the next look.
+    since: Option<i128>,
+    /// What is in the tree that is not known here.
+    strange: Option<String>,
+    /// The last config, and why it is not known here.
+    tried: Option<(Key, Option<String>)>,
     stop: Arc<AtomicBool>,
     judged: usize,
 }
@@ -491,8 +623,11 @@ impl Ox {
             found: FxHashMap::default(),
             spaces: FxHashSet::default(),
             stale: FxHashSet::default(),
+            ran: None,
             all: true,
-            rewired: false,
+            since: None,
+            strange: None,
+            tried: None,
             stop: stop.clone(),
             judged: 0,
         };
@@ -500,14 +635,14 @@ impl Ox {
     }
 
     fn say(&self) -> Said {
-        let mut all: Vec<(&String, Key)> = self.files.iter().map(|(f, s)| (f, s.text)).collect();
+        let mut all: Vec<(&String, Key)> = self.files.iter().map(|(f, s)| (f, s.text.as_ref().map_or(0, |t| t.id))).collect();
         all.sort();
         let mut parts = vec![self.context.as_ref().map_or(0, |c| c.key)];
         parts.extend(all.iter().map(|(f, text)| key(&[f.as_bytes(), &text.to_le_bytes()])));
         let state = key(&parts.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().iter().map(<[u8; 16]>::as_slice).collect::<Vec<_>>());
         let mine: Vec<&String> = all.iter().map(|(f, _)| *f).filter(|f| self.is_asked(f)).collect();
         let lines = mine.iter().filter_map(|f| self.found.get(*f)).flatten().cloned().collect();
-        Said::Listed { state, files: mine.len(), lines }
+        Said::Listed { state: Ok(state), files: mine.len(), lines }
     }
 
     /// Is it one of the files that the old way would judge?
@@ -567,8 +702,11 @@ impl Ox {
         let mut homes = Homes::default();
         let mut keys: Vec<[u8; 16]> = Vec::new();
         for (i, p) in paths.iter().enumerate() {
-            let text = if p.is_dir() { Vec::new() } else { std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))? };
-            if i < own {
+            let text = if p.is_dir() || *p == s.library { Vec::new() } else { std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))? };
+            if *p == s.library {
+                // Big, and nobody writes into it: its stamp is enough.
+                keys.push(key(&[format!("{:?}", parts[i].1).as_bytes()]).to_le_bytes());
+            } else if i < own {
                 keys.push(key(&[&text]).to_le_bytes());
             } else {
                 let file = &settings[i - own];
@@ -577,16 +715,14 @@ impl Ox {
             }
         }
         // Where packages are installed: a new place is looked at before others.
-        for d in self.installed() {
+        let places = self.installed();
+        for d in &places {
             keys.push(key(&[b"installed", d.as_bytes()]).to_le_bytes());
         }
         keys.push(key(&[s.roots.join("\n").as_bytes(), s.ignore.join("\n").as_bytes()]).to_le_bytes());
         let key = key(&keys.iter().map(<[u8; 16]>::as_slice).collect::<Vec<_>>());
-        if self.context.as_ref().is_none_or(|c| c.key != key) {
-            self.knows_config()?;
-        }
         let sure = parts.iter().all(|(_, s)| s.is_some_and(|s| is_sure(s, at)));
-        if same(&parts) { Ok(Context { parts, sure, key, homes }) } else { Err(MOVED.to_string()) }
+        if same(&parts) { Ok(Context { parts, sure, key, homes, places }) } else { Err(MOVED.to_string()) }
     }
 
     fn installed(&self) -> Vec<String> {
@@ -623,15 +759,18 @@ impl Ox {
         c
     }
 
-    /// One look at everything, and the tool where that is needed. True when
-    /// what is held is what the disk held at one moment after the call.
-    fn settle(&mut self) -> Result<bool, String> {
-        let mut quiet = self.top()?;
-        quiet &= self.tree.look()?;
+    /// The names of the files as they are now, and everything that is no code.
+    fn list(&mut self) -> Result<Vec<String>, String> {
+        self.top()?;
+        self.tree.look()?;
         // The tool goes into them, and what is in there has two names then.
-        let mut links = self.tree.dirs.iter().flat_map(|(d, dir)| dir.links.iter().map(|l| join(d, l)));
-        if let Some(l) = links.find(|l| self.setup.roots.iter().any(|r| l == r || l.starts_with(&format!("{r}/")))) {
-            return Err(format!("{l} is a link to a folder"));
+        for (d, dir) in &self.tree.dirs {
+            for l in &dir.links {
+                let at = join(d, l);
+                if dir.files.contains(l) || self.setup.roots.iter().any(|r| at == *r || at.starts_with(&format!("{r}/"))) {
+                    return Err(format!("{at} is a link"));
+                }
+            }
         }
         let mut settings = Vec::new();
         let mut code = Vec::new();
@@ -645,53 +784,138 @@ impl Ox {
         settings.sort();
         let old = self.context.as_ref();
         let listed = |c: &Context| c.parts.iter().rev().take(settings.len()).map(|p| &p.0).eq(settings.iter().rev().map(|f| self.root.join(f)).collect::<Vec<_>>().iter());
-        if !(quiet && old.is_some_and(|c| c.sure && listed(c) && same(&c.parts))) {
+        if !old.is_some_and(|c| c.sure && c.places == self.installed() && listed(c) && same(&c.parts)) {
             let new = self.read_context(&settings)?;
             self.all |= old.is_none_or(|c| c.key != new.key);
-            quiet &= old.is_some_and(|c| c.key == new.key && same(&c.parts)) && new.sure;
-            if !new.sure {
-                std::thread::sleep(TICK);
-            }
             self.context = Some(new);
         }
+        Ok(code)
+    }
+
+    /// One look at everything, and the tool for a few files. True when what
+    /// is held is what the disk held at one moment after the call.
+    fn settle(&mut self) -> Result<bool, String> {
+        let at = now();
+        let code = self.list()?;
+        let key = self.context.as_ref().map_or(0, |c| c.key);
+        if self.tried.as_ref().is_none_or(|t| t.0 != key) && !self.all {
+            self.tried = Some((key, self.knows_config().err()));
+        }
+        if let Some((_, Some(why))) = self.tried.as_ref().filter(|t| t.0 == key) {
+            return Err(why.clone());
+        }
         if !same(&self.outside) {
-            self.outside = outside(&self.root, &self.files, &self.tree, &Vec::new());
             self.all = true;
-            quiet = false;
         }
-        quiet &= self.take_up(code)?;
-        if self.stale.is_empty() && !self.all {
-            return Ok(quiet);
+        if !self.all {
+            self.take_up(code)?;
         }
-        let run: Vec<String> = if self.all {
-            self.files.keys().filter(|f| self.is_asked(f)).cloned().collect()
-        } else {
-            self.stale.iter().filter(|f| self.files.contains_key(*f)).cloned().collect()
-        };
-        let said = self.run(&run);
-        self.judged += run.len();
-        if !self.still() {
-            return Ok(false);
-        }
-        let said = said?;
         if self.all {
-            self.found.clear();
+            return Err(ALL.into());
         }
-        for f in self.stale.drain().chain(run) {
-            self.found.remove(&f);
+        if !self.stale.is_empty() {
+            // Nobody is told of the others.
+            let run: Vec<String> = self.stale.iter().filter(|f| self.files.contains_key(*f) && self.is_asked(f)).cloned().collect();
+            let said = self.run(&run);
+            self.judged += run.len();
+            if !self.still() {
+                return Ok(false);
+            }
+            let said = said?;
+            for f in self.stale.drain() {
+                self.found.remove(&f);
+            }
+            self.find(said);
         }
-        let ring = said.iter().any(|(_, line)| is_ring(line));
+        Ok(self.is_sure(at))
+    }
+
+    fn find(&mut self, said: Vec<(String, String)>) {
         for (f, line) in said {
             self.found.entry(f).or_default().push(line);
         }
-        let again = ring && self.rewired && !self.all;
-        self.rewired = false;
-        self.all = again;
-        Ok(quiet && !again)
+    }
+
+    /// Would a change since `at` show?
+    fn is_sure(&self, at: i128) -> bool {
+        let sure = self.tree.dirs.values().all(|d| d.sure)
+            && self.context.as_ref().is_some_and(|c| c.sure)
+            && self.outside.iter().all(|(_, s)| s.is_none_or(|s| is_sure(s, at)));
+        if !sure {
+            std::thread::sleep(TICK);
+        }
+        sure
+    }
+
+    /// Everything, by the tool as the old way runs it. That is the answer,
+    /// whatever else is known here, and `rest` sees what can be kept of it.
+    fn whole(&mut self, why: String) -> Said {
+        // The look before this one can have broken off half way.
+        self.all = true;
+        let at = now();
+        let mut c = self.command();
+        c.args(["--format", "json"]).args(self.setup.ignore.iter().flat_map(|i| ["--ignore-pattern", i])).args(&self.setup.roots);
+        let Some((said, files)) = output(c, &self.stop).and_then(|(code, text, _)| findings(&text, code)) else {
+            return Said::Cannot("oxlint did not say what it read".into());
+        };
+        self.judged += files;
+        let lines = said.iter().map(|l| l.1.clone()).collect();
+        self.ran = Some((at, files, said));
+        Said::Listed { state: Err(why), files, lines }
+    }
+
+    /// Takes what a run over everything said for what is in the tree now.
+    /// Whatever was not written since a while before the run began, the tool
+    /// read as it is. Of a file that was, nobody knows what it read.
+    fn keep(&mut self, at: i128, read: usize) -> Result<(), String> {
+        let code = self.list()?;
+        let paths: Vec<PathBuf> = code.iter().map(|f| self.root.join(f)).collect();
+        let mut old = std::mem::take(&mut self.files);
+        for (f, s) in code.into_iter().zip(looks(&paths)) {
+            let was = old.remove(&f);
+            let seen = match s.filter(|s| is_sure(*s, at)) {
+                Some(stamp) => Seen { stamp, text: was.filter(|w| w.stamp == stamp).and_then(|w| w.text) },
+                None => Seen { stamp: Stamp::default(), text: None },
+            };
+            self.files.insert(f, seen);
+        }
+        let context = self.context.as_ref().is_some_and(|c| c.parts.iter().all(|(_, s)| s.is_some_and(|s| is_sure(s, at))));
+        // One that went meanwhile left no name, but its folder tells.
+        let dirs = self.tree.dirs.values().all(|d| is_sure(d.stamp, at)) && look(&self.root.join(".gitignore")).is_none_or(|s| is_sure(s, at));
+        if !context || !dirs {
+            return Err(MOVED.to_string());
+        }
+        self.stale = self.left_out(read)?;
+        self.since = Some(at);
+        self.outside.clear();
+        Ok(())
+    }
+
+    /// Forgets all but the folders, which are looked at anyway.
+    fn clear(&mut self) {
+        self.files.clear();
+        self.context = None;
+    }
+
+    /// The files that a run over the folders did not judge although they are
+    /// in them: git ignores those. An error when that does not add up.
+    fn left_out(&self, read: usize) -> Result<FxHashSet<String>, String> {
+        let mine: Vec<&String> = self.files.keys().filter(|f| self.is_asked(f)).collect();
+        if mine.len() == read {
+            return Ok(FxHashSet::default());
+        }
+        let mut out = FxHashSet::default();
+        for part in mine.chunks(2000) {
+            let mut c = Command::new("git");
+            c.arg("-C").arg(&self.root).args(["-c", "core.quotepath=false", "check-ignore", "--no-index", "--"]).args(part);
+            let (_, text, _) = output(c, &self.stop).filter(|o| o.0 < 2).ok_or("git could not say what it ignores")?;
+            out.extend(text.lines().map(str::to_string));
+        }
+        if mine.len() == read + out.len() { Ok(out) } else { Err(format!("oxlint read {read} files, and here are {}", mine.len())) }
     }
 
     /// Is everything as it was when it was read?
-    fn still(&mut self) -> bool {
+    fn still(&self) -> bool {
         let dirs: Vec<PathBuf> = self.tree.dirs.keys().map(|d| self.root.join(d)).collect();
         let files: Vec<PathBuf> = self.files.keys().map(|f| self.root.join(f)).collect();
         looks(&dirs).into_iter().zip(self.tree.dirs.values()).all(|(s, d)| s == Some(d.stamp))
@@ -700,104 +924,110 @@ impl Ox {
             && same(&self.outside)
     }
 
-    /// Reads the files that changed, and says what has to be judged again.
-    /// True when none did.
-    fn take_up(&mut self, code: Vec<String>) -> Result<bool, String> {
-        let gone: Vec<String> = {
-            let there: FxHashSet<&String> = code.iter().collect();
-            self.files.keys().filter(|f| !there.contains(f)).cloned().collect()
-        };
-        for f in &gone {
-            self.files.remove(f);
+    /// Reads the files that changed or that nobody read yet, and says what
+    /// has to be judged again.
+    fn take_up(&mut self, code: Vec<String>) -> Result<(), String> {
+        let mut change = Change::default();
+        let there: FxHashSet<&String> = code.iter().collect();
+        change.gone = self.files.keys().filter(|f| !there.contains(f)).cloned().collect();
+        for f in &change.gone {
+            if self.files.remove(f).is_some_and(|s| s.text.is_none()) {
+                change.unread.insert(f.clone());
+            }
             self.found.remove(f);
         }
         let paths: Vec<PathBuf> = code.iter().map(|n| self.root.join(n)).collect();
         let at = now();
         let stamps = looks(&paths);
-        let (mut edited, mut new, mut late) = (Vec::new(), Vec::new(), false);
+        let (mut todo, mut late) = (Vec::new(), false);
         for ((name, path), s) in code.into_iter().zip(paths).zip(stamps) {
-            let old = self.files.get(&name);
-            if old.is_some_and(|h| Some(h.stamp) == s) {
+            if self.files.get(&name).is_some_and(|h| Some(h.stamp) == s && h.text.is_some()) {
                 continue;
-            }
-            let link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink());
-            if link || path.is_dir() {
-                return Err(format!("{name} is a link or a folder"));
             }
             // One that went since is found by the next look.
-            let Some(stamp) = s.filter(|s| is_sure(*s, at)) else {
-                late = true;
-                continue;
-            };
-            let Ok(text) = std::fs::read(&path) else {
-                if look(&path).is_some() {
-                    return Err(format!("{name} cannot be read"));
-                }
-                late = true;
-                continue;
-            };
-            let id = key(&[&text]);
-            let text = String::from_utf8(text).map_err(|_| format!("{name} is no text"))?;
-            if let Some(old) = self.files.get_mut(&name).filter(|o| o.text == id) {
-                // The same bytes, but the tool may have read others.
-                old.stamp = stamp;
-                self.stale.insert(name.clone());
-                edited.push(name);
-                continue;
-            }
-            let Imports { edges, way } = imports(&name, &text);
-            let seen = Seen { stamp, text: id, edges, way, hides: hides(&text) };
-            match self.files.insert(name.clone(), seen) {
-                Some(was) => {
-                    self.rewired |= was.way != way;
-                    self.all |= was.hides && was.way != way;
-                    edited.push(name);
-                }
-                None => new.push(name),
+            match s.filter(|s| is_sure(*s, at)) {
+                Some(stamp) => todo.push((name, path, stamp)),
+                None => late = true,
             }
         }
-        let quiet = edited.is_empty() && new.is_empty() && gone.is_empty();
-        if !quiet {
-            self.spread(&edited, &new, &gone);
+        for ((name, path, stamp), text) in todo.iter().zip(read(&todo)) {
+            let Some(text) = text? else {
+                late = true;
+                continue;
+            };
+            let old = self.files.get(name);
+            let is_new = old.is_none();
+            let as_it_was = old.is_some_and(|o| o.stamp == *stamp);
+            if as_it_was && look(path) != Some(*stamp) {
+                // Written after the look: who knows which bytes these are.
+                late = true;
+                continue;
+            }
+            let was = old.and_then(|o| o.text.as_ref());
+            if was.is_none() && !is_new && !as_it_was {
+                change.unread.insert(name.clone());
+            }
+            if was.is_none_or(|w| w.says.way != text.says.way) && !as_it_was {
+                change.rewired.push(name.clone());
+            }
+            // The same bytes count too: the tool may have read others.
+            if was.is_some_and(|w| w.id == text.id) {
+                self.stale.insert(name.clone());
+            } else if is_new {
+                change.new.push(name.clone());
+            } else if !as_it_was {
+                change.edited.push(name.clone());
+            }
+            self.files.insert(name.clone(), Seen { stamp: *stamp, text: Some(text) });
+        }
+        if !todo.is_empty() || !change.gone.is_empty() || self.since.is_some() {
+            self.spread(&change);
         }
         if late {
             std::thread::sleep(TICK);
             return Err(MOVED.to_string());
         }
-        Ok(quiet)
+        Ok(())
     }
 
     /// Who has to be judged again after this, by the rules at the top.
-    fn spread(&mut self, edited: &[String], new: &[String], gone: &[String]) {
+    fn spread(&mut self, change: &Change) {
+        let Change { edited, new, gone, rewired, unread } = change;
         let homes = &self.context.as_ref().expect("a context").homes;
         let old = std::mem::take(&mut self.outside);
         self.outside = outside(&self.root, &self.files, &self.tree, &old);
+        // The tool read what is there before anybody looked at it.
+        self.all |= self.since.take().is_some_and(|at| !is_old(&self.outside, at));
         self.stale.extend(edited.iter().chain(new).cloned());
         let ix = Index::new(&self.files, homes);
         let mut spaces: FxHashSet<String> = FxHashSet::default();
-        let mut todo: Vec<&str> = self.files.iter().filter(|(_, s)| s.edges.iter().any(|e| e.space)).map(|(f, _)| f.as_str()).collect();
+        let mut todo: Vec<&str> = self.files.iter().filter(|(_, s)| s.edges().iter().any(|e| e.space)).map(|(f, _)| f.as_str()).collect();
         while let Some(f) = todo.pop() {
             if spaces.insert(f.to_string()) {
                 todo.extend(ix.leading_to(f, homes).into_iter().filter(|(_, e)| e.gives).map(|(who, _)| who));
             }
         }
-        // One that did so until now counts too.
+        // One that did so until now counts too, or may have.
         let before = std::mem::replace(&mut self.spaces, spaces);
+        self.all |= edited.iter().chain(new).any(|f| is_small(last(f)));
         if self.all {
             return;
         }
-        self.rewired |= !new.is_empty() || !gone.is_empty();
-        self.all = edited.iter().chain(new).any(|f| is_small(last(f)))
-            || self.rewired && (self.files.values().any(|s| s.hides) || self.found.values().flatten().any(|l| is_ring(l)));
-        if self.all {
-            return;
-        }
+        let mut turned: Vec<&str> = rewired.iter().map(String::as_str).collect();
         for f in new.iter().chain(gone) {
-            self.stale.extend(ix.leading_to(f, homes).into_iter().map(|(who, _)| who.to_string()));
+            turned.extend(ix.leading_to(f, homes).into_iter().map(|(who, _)| who));
+        }
+        self.stale.extend(turned.iter().map(|f| f.to_string()));
+        if !turned.is_empty() || !gone.is_empty() {
+            self.stale.extend(self.found.iter().filter(|(_, l)| l.iter().any(|l| is_ring(l))).map(|(f, _)| f.clone()));
+            // Its comment is one too many when the ring is gone.
+            self.stale.extend(self.files.iter().filter(|(_, s)| s.text.as_ref().is_some_and(|t| t.hides)).map(|(f, _)| f.clone()));
+            self.stale.extend(ix.on_a_ring(&turned, homes).into_iter().map(str::to_string));
         }
         // Who sees what a file exports. True: also who takes a name from it.
         let mut reached: FxHashMap<&str, bool> = FxHashMap::default();
-        let mut todo: Vec<(&str, bool)> = edited.iter().chain(new).chain(gone).map(|f| (f.as_str(), before.contains(f) || self.spaces.contains(f))).collect();
+        let space = |f: &String| before.contains(f) || unread.contains(f) || self.spaces.contains(f);
+        let mut todo: Vec<(&str, bool)> = edited.iter().chain(new).chain(gone).map(|f| (f.as_str(), space(f))).collect();
         while let Some((f, space)) = todo.pop() {
             if reached.get(f).is_some_and(|s| *s >= space) {
                 continue;
@@ -878,7 +1108,7 @@ fn outside(root: &Path, files: &FxHashMap<String, Seen>, tree: &Tree, old: &Part
     let mut all: FxHashSet<PathBuf> = FxHashSet::default();
     let mut seen: FxHashSet<(&str, &str)> = FxHashSet::default();
     for (f, s) in files {
-        for e in &s.edges {
+        for e in s.edges() {
             if e.is_path {
                 // The walk comes to all of what it can lead to, a folder's too.
                 if dirs.contains(&parent(&e.raw).to_lowercase()) {
@@ -903,15 +1133,47 @@ fn outside(root: &Path, files: &FxHashMap<String, Seen>, tree: &Tree, old: &Part
 
 impl Judge for Ox {
     fn ask(&mut self) -> Said {
-        for _ in 0..TRIES {
+        let mut why = self.strange.clone().unwrap_or_else(|| "the first question".into());
+        // Twice at most: whoever waits here would have had the old way's answer.
+        for _ in 0..if self.context.is_some() { 2 } else { 0 } {
             match self.settle() {
                 Ok(true) => return self.say(),
-                Ok(false) => {}
-                Err(why) if why == MOVED => {}
-                Err(why) => return Said::Cannot(why),
+                Ok(false) => why = MOVED.into(),
+                Err(more) => why = more,
+            }
+            if why != MOVED {
+                break;
             }
         }
-        Said::Cannot(MOVED.to_string())
+        self.whole(why)
+    }
+
+    fn rest(&mut self) {
+        let Some((at, read, said)) = self.ran.take() else { return };
+        self.found.clear();
+        self.stale.clear();
+        self.find(said);
+        let kept = self.keep(at, read);
+        self.all = kept.is_err();
+        self.strange = kept.err().filter(|why| why != MOVED);
+        if self.strange.is_some() {
+            self.clear();
+        }
+    }
+
+    /// A few files are judged before somebody asks, and never all of them.
+    fn hear(&mut self) {
+        for _ in 0..if self.context.is_some() { TRIES } else { 0 } {
+            match self.settle() {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(why) if why == MOVED => {}
+                Err(_) => {
+                    self.all = true;
+                    return;
+                }
+            }
+        }
     }
 
     fn judged(&self) -> usize {

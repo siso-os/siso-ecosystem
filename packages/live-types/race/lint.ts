@@ -589,6 +589,7 @@ const COARSE = [
 ] as const;
 const ASKS = 'let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();';
 const LOOK = 'let was = lint.judged();\n                let said = lint.ask();';
+const HEAR = 'if asks.is_empty() {\n                    lint.hear();\n                    continue;\n                }';
 /** A name, then what is replaced by what. */
 const PLANTS: readonly (readonly string[])[] = [
   ['no second look after the tool', 'if s != now {\n                continue;', 'if false {\n                continue;'],
@@ -616,7 +617,7 @@ const PLANTS: readonly (readonly string[])[] = [
   ['a dropped lane lets its tool run', 'self.stop.store(true, Ordering::Relaxed);', ''],
   [
     'those that wait share an answer from before they came',
-    `${ASKS}\n                ${LOOK}`,
+    `${ASKS}\n                ${HEAR}\n                ${LOOK}`,
     `${LOOK}\n                std::thread::sleep(Duration::from_millis(20));\n                ${ASKS}`,
   ],
   ['pages are left out', ' || name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".xhtml")', ''],

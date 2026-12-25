@@ -11,7 +11,7 @@ import type { Run } from './race.api.ts';
 
 const OX = fileURLToPath(new URL('./ox.ts', import.meta.url)), HERE = fileURLToPath(new URL('.', import.meta.url));
 const TOOL = `${process.execPath},${fileURLToPath(new URL('../../../node_modules/oxlint/bin/oxlint', import.meta.url))},none`;
-const FIRST = `#!/bin/sh\nwhile read -r l; do echo "0 1000 1 listed ${'0'.repeat(32)} 1 []"; done\n`;
+const FIRST = `#!/bin/sh\nwhile read -r l; do case $l in ask*) echo "0 1000 1 listed ${'0'.repeat(32)} 1 []";; esac; done\n`;
 
 describe('the oxlint race', { concurrency: true }, () => {
   const race = async (t: TestContext, name: 'honest' | 'first', ...args: string[]): Promise<Run> => {
@@ -27,7 +27,8 @@ describe('the oxlint race', { concurrency: true }, () => {
 
   test('random: a right program gives the answers of a cold run', async (t) => {
     const r = await race(t, 'honest', 'random', '4', '14');
-    assert.match(r.out, /^seed 4: 14 edits, 0 different; at each \d\.\d files judged in 1\.0 ms, 0\.0 rings and [1-9]\.\d other findings .* 0 times\n$/, r.err);
+    assert.match(r.out, /^seed 4: 14 edits, 0 different; at each \d\.\d files judged in 1\.0 ms, 0\.0 rings and [1-9]\.\d other findings /, r.err);
+    assert.match(r.out, / from memory 15 times; else \n$/);
     assert.equal(r.code, 0);
   });
 
@@ -58,16 +59,16 @@ describe('the oxlint race', { concurrency: true }, () => {
     assert.equal(await git('status', '--porcelain'), '?? src/mine.ts\n');
   });
 
-  test('refuses: a program that says what it finds in a tree it cannot know is told, once for each', async (t) => {
+  test('refuses: a program that answers from memory in a tree it cannot know is told, once for each', async (t) => {
     const r = await race(t, 'first', 'refuses'), lines = r.out.trim().split('\n');
     assert.equal(lines.length, 11, r.err);
-    for (const l of lines) assert.match(l, /^WRONG a [a-z ]+: nothing$/);
+    for (const l of lines) assert.match(l, /^WRONG a [a-z ]+: an answer from memory$/);
     assert.equal(r.code, 1);
   });
 
   test('cases: each edit shows something, a right program has them all right, and one that never looks again is told', async (t) => {
     const [good, bad] = await Promise.all([race(t, 'honest', 'cases'), race(t, 'first', 'cases')]);
-    assert.match(good.out, /^(?:ok {4}[a-z ,]+\n){20}20 cases, 0 wrong\n$/, good.err);
+    assert.match(good.out, /^(?:ok {4}[a-z ,]+\n){48}24 cases, each twice, 0 wrong\n$/, good.err);
     assert.equal(good.code, 0);
     assert.doesNotMatch(bad.out, /^ok/m);
     assert.equal(bad.code, 1);
@@ -80,9 +81,9 @@ describe('the oxlint race', { concurrency: true }, () => {
     const build = `mkdir -p target/release && cp '${program}' target/release/lint-race`;
     writeFileSync(join(bin, 'cargo'), `#!/bin/sh\n[ "$*" = 'build --release --locked --quiet' ] || exit 9\n${build}\n`, { mode: 0o755 });
     const PATH = `${bin}${delimiter}${process.env['PATH'] ?? ''}`;
-    const r = await run(process.execPath, [OX, 'plants', join(box, 'work'), TOOL, '0/21', '2'], box, { PATH });
+    const r = await run(process.execPath, [OX, 'plants', join(box, 'work'), TOOL, '0/31', '2'], box, { PATH });
     assert.match(r.out, /^LIVED nothing planted: [a-z ,]+, step 0: it said ; cold: packages\/a\/a\.ts /, r.err);
-    assert.match(r.out, /\nshare 0\/21 of 20 mistakes planted, 1 not caught\n$/);
+    assert.match(r.out, /\nshare 0\/31 of 30 mistakes planted, 1 not caught\n$/);
     assert.equal(r.code, 1);
   });
 

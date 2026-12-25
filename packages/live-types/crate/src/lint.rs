@@ -31,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use xxhash_rust::xxh3::Xxh3;
 
 /// Inode, size and change time. No program can set the last one.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Stamp {
     ino: u64,
     size: u64,
@@ -113,8 +113,9 @@ pub enum Said {
     Clean { state: Key, files: usize },
     /// The files that it has something to say about.
     Found(Vec<String>),
-    /// Each finding in the tool's own words, in this state of the tree.
-    Listed { state: Key, files: usize, lines: Vec<String> },
+    /// Each finding in the tool's own words, in this state of the tree, or
+    /// why the tool was run over all of it and nobody knows the state.
+    Listed { state: Result<Key, String>, files: usize, lines: Vec<String> },
     Cannot(String),
 }
 
@@ -126,7 +127,7 @@ pub(crate) struct Dir {
     dirs: Vec<String>,
     /// Folders in it that are left out by `SKIPPED`.
     pub skipped: Vec<String>,
-    /// Links to folders. Nobody goes into them here.
+    /// Links to files and folders. Nobody goes into those here.
     pub links: Vec<String>,
 }
 
@@ -585,6 +586,9 @@ impl Tree {
                     if raw.to_str().is_none() || name.contains(['"', '\\']) || name.chars().any(char::is_control) {
                         return Err(format!("a name in {d} is no plain text"));
                     }
+                    if kind.is_symlink() {
+                        links.push(name.to_string());
+                    }
                     files.push(name.into_owned());
                 } else if kind.is_symlink() && e.path().is_dir() {
                     let list = if SKIPPED.iter().any(|s| *s == name) { &mut skipped } else { &mut links };
@@ -673,6 +677,12 @@ pub struct LintLane {
 /// Whoever can say what a tool says of a worktree as it is now.
 pub(crate) trait Judge: Send + 'static {
     fn ask(&mut self) -> Said;
+    /// Something was saved, and nobody asks yet.
+    fn hear(&mut self) {
+        self.ask();
+    }
+    /// What can wait until whoever asked has the answer.
+    fn rest(&mut self) {}
     /// On how many files the tool was run up to now.
     fn judged(&self) -> usize;
 }
@@ -701,11 +711,16 @@ impl LintLane {
                 // Those that wait by now are all served by one look, which
                 // begins after the last of them came.
                 let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();
+                if asks.is_empty() {
+                    lint.hear();
+                    continue;
+                }
                 let was = lint.judged();
                 let said = lint.ask();
                 for tell in asks {
                     tell(said.clone(), lint.judged() - was);
                 }
+                lint.rest();
             }
         });
         LintLane { send, stop }

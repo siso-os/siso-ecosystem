@@ -9,8 +9,9 @@
 //! state of the tree that it is about, else 2 and the files (`lint`).
 //! `oxlint --node <node> --script <oxlint> --library <file> --config <file>
 //! [--ignore-pattern <pattern>] <folder>...` says what oxlint finds in them:
-//! exit 0, the state of the tree, and each finding as oxlint's JSON has it
-//! (`lint_ox`).
+//! exit 0, the state of the tree, and each finding as oxlint's JSON has it.
+//! Or `read just now` and why, when oxlint was run over all of it for this
+//! question (`lint_ox`).
 //! `status` and `stop` do what they say.
 //!
 //! It holds every project that somebody asks for. The worktrees of a repo share
@@ -545,7 +546,8 @@ pub fn serve(args: &[String]) {
                     Said::Clean { state, files } => answer(s, 0, &format!("{files} files, state {state:032x}\n")),
                     Said::Listed { state, files, lines } => {
                         let more: String = lines.iter().map(|l| format!("{l}\n")).collect();
-                        answer(s, 0, &format!("{files} files, state {state:032x}\n{more}"));
+                        let state = state.map_or_else(|why| format!("read just now: {why}"), |k| format!("state {k:032x}"));
+                        answer(s, 0, &format!("{files} files, {state}\n{more}"));
                     }
                     Said::Found(files) => answer(s, 2, &(files.join("\n") + "\n")),
                     Said::Cannot(why) => answer(s, CANNOT, &why),
