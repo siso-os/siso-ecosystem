@@ -8,7 +8,7 @@ import { clear, removeIn, throwaway } from './throwaway.ts';
 
 const [program = ''] = process.argv.slice(2), MS = needed('MS');
 type Files = Readonly<Record<string, string | null>>;
-interface Case { readonly name: string; readonly options?: object; readonly files: Files; readonly edits: readonly Files[] }
+interface Case { readonly name: string; readonly options?: Readonly<Record<string, boolean>>; readonly files: Files; readonly edits: readonly Files[] }
 
 const NONE = 'export const w = 1;\n', LIKE = `${NONE}export const colours = 1;\n`;
 const SCRIPT = { files: { 't.js': "import a from './o';\nuse(a.v);\n", 'o.ts': 'export default 3;\n' },
@@ -19,9 +19,11 @@ const CASES: readonly Case[] = [
   { name: 'a default export appears', files: { 'a.ts': "import { v } from './o';\nv;\n", 'o.ts': NONE },
     edits: [{ 'o.ts': 'export default 3;\n' }, { 'o.ts': NONE }, { 'o.ts': 'export const v = 1;\n' }] },
   { name: 'a like name appears', files: { 'a.ts': "import { colour } from './o';\ncolour;\n", 'o.ts': NONE }, edits: [{ 'o.ts': LIKE }, { 'o.ts': NONE }] },
-  { name: 'by way of a barrel', files: { 'a.ts': "import { colour } from './b';\ncolour;\n", 'b.ts': "export * from './o';\n", 'o.ts': NONE },
+  { name: 'by way of a barrel',
+    files: { 'a.ts': "import { colour } from './b';\ncolour;\n", 'b.ts': "export * from './o';\n", 'o.ts': NONE },
     edits: [{ 'o.ts': LIKE }, { 'o.ts': NONE }] },
-  { name: 'of a namespace', files: { 'a.ts': "import * as o from './o';\no.colour;\nexport type T = o.Colour;\n", 'o.ts': NONE },
+  { name: 'of a namespace',
+    files: { 'a.ts': "import * as o from './o';\no.colour;\nexport type T = o.Colour;\n", 'o.ts': NONE },
     edits: [{ 'o.ts': LIKE }, { 'o.ts': 'export interface Colours { a: 1 }\n' }, { 'o.ts': NONE }] },
   { name: 'a named export where the default is wanted', files: { 'a.ts': "import v from './o';\nv;\n", 'o.ts': NONE },
     edits: [{ 'o.ts': 'export const v = 1;\n' }, { 'o.ts': NONE }, { 'o.ts': 'export default 1;\n' }] },
@@ -37,7 +39,8 @@ async function differences({ name, options, files, edits }: Case): Promise<numbe
   const put = (some: Files): void => {
     for (const [file, text] of Object.entries(some)) if (text === null) removeIn(tree, file); else writeFileSync(join(tree, file), text);
   };
-  put({ ...files, 'tsconfig.json': JSON.stringify({ compilerOptions: { noEmit: true, types: [], lib: ['es2022'], module: 'esnext', moduleResolution: 'bundler', strict: true, singleThreaded: true, ...options } }) });
+  const base = { noEmit: true, types: [], lib: ['es2022'], module: 'esnext', moduleResolution: 'bundler', strict: true, singleThreaded: true };
+  put({ ...files, 'tsconfig.json': JSON.stringify({ compilerOptions: { ...base, ...options } }) });
   const checker = live(program, tree);
   let wrong = 0;
   try {
@@ -48,7 +51,8 @@ async function differences({ name, options, files, edits }: Case): Promise<numbe
       await checker.ask(`edit ${Object.keys(edit).join(' ')}`);
       const ours = await checker.errors(), truth = errorsIn((await compiler(MS, tree)).out), same = ours.join('\n') === truth.join('\n');
       if (!same) wrong++;
-      process.stdout.write(`${same ? 'ok ' : 'BAD'} ${name}, edit ${i + 1}: ${truth.length} errors${same ? '' : `\n  ours:  ${ours.join('\n         ')}\n  truth: ${truth.join('\n         ')}`}\n`);
+      const both = same ? '' : `\n  ours:  ${ours.join('\n         ')}\n  truth: ${truth.join('\n         ')}`;
+      process.stdout.write(`${same ? 'ok ' : 'BAD'} ${name}, edit ${i + 1}: ${truth.length} errors${both}\n`);
     }
   } finally {
     checker.quit();

@@ -36,7 +36,13 @@ export function errorsIn(text: string): string[] {
 }
 
 /** The program over stdin: `edit <file>...` and `errors`. */
-export function live(program: string, cwd: string | undefined): { line: () => Promise<string>; ask: (question: string) => Promise<string>; errors: () => Promise<string[]>; quit: () => void } {
+export interface Live {
+  readonly line: () => Promise<string>;
+  readonly ask: (question: string) => Promise<string>;
+  readonly errors: () => Promise<string[]>;
+  readonly quit: () => void;
+}
+export function live(program: string, cwd: string | undefined): Live {
   const p = spawn(program, ['stdio', CONFIG, ...(TYPES ? [TYPES] : [])], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
   let have = Buffer.alloc(0), dead = false, wake = (): void => { /* nobody waits */ };
   p.stdout.on('data', (d: Buffer) => { have = Buffer.concat([have, d]); wake(); });

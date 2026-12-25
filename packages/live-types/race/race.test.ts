@@ -10,7 +10,8 @@ import { compiler, errorsIn, needed, run } from './race.api.ts';
 import type { Run } from './race.api.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url)), HERE = join(ROOT, 'packages/live-types/race');
-const DOOR = join(ROOT, 'packages/live-types/race/door.ts'), RANDOM = join(ROOT, 'packages/live-types/race/random.ts'), NAMES = join(ROOT, 'packages/live-types/race/names.ts');
+const DOOR = join(ROOT, 'packages/live-types/race/door.ts'), RANDOM = join(ROOT, 'packages/live-types/race/random.ts');
+const NAMES = join(HERE, 'names.ts');
 const MS = join(ROOT, `node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`);
 
 type Name = 'honest' | 'liar' | 'mixer';
