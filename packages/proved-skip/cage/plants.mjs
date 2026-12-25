@@ -1,9 +1,9 @@
-// plants.mjs <work folder>: the planted cases of branch proved-skip-holes (word for word, CASES and STILL below), and ten of the cage's own,
+// plants.mjs <work folder> <share, 0 to 3>: the planted cases of branch proved-skip-holes (word for word, CASES and STILL below), and ten of the cage's own,
 // each put through what a feature goes through: recorded in the cage under seed A, admitted only when B, C and D are green too (proof.mjs), then
 // one thing outside changes, and it is asked and really run again, in the cage and outside it. Only on this branch.
 import { spawn, spawnSync } from 'node:child_process'; import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'; import { createServer } from 'node:net';
 import { caged, ROWS } from './proof.mjs';
-const [dir] = process.argv.slice(2), W = `${dir}/w`; rmSync(W, { recursive: true, force: true }); mkdirSync(W, { recursive: true }); mkdirSync(`${dir}/home`, { recursive: true }); process.chdir(W);
+const [dir, share] = process.argv.slice(2), W = `${dir}/w`; rmSync(W, { recursive: true, force: true }); mkdirSync(W, { recursive: true }); mkdirSync(`${dir}/home`, { recursive: true }); process.chdir(W);
 const NODE = process.execPath, ENV0 = { PATH: process.env.PATH, HOME: `${dir}/home`, LANG: 'C.UTF-8' };
 const js = (name, body) => { writeFileSync(`${W}/${name}`, `import assert from 'node:assert/strict'; import fs from 'node:fs'; import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import crypto from 'node:crypto'; import cp from 'node:child_process';\n${body}\n`); return [NODE, `${W}/${name}`]; };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); const soon = () => Date.now() + 4500; let srv; const serve = (word, port = 0) => new Promise((ok) => { srv = createServer((s) => s.end(word)); srv.listen(port, '127.0.0.1', () => ok(srv.address().port)); }); const stop = () => new Promise((ok) => srv.close(ok));
@@ -84,7 +84,9 @@ async function put(c) {
   return { says, skips, admitted: kept && no.length === 0, redInCage, real, numbersSame: again.length > 1 ? new Set(again.map((r) => r.numbers.join())).size === 1 : undefined, why: (kept ? again[0]?.why ?? [] : a.exit ? [`first run ended with ${a.exit}`, ...a.lost] : a.lost).slice(0, 4).map((w) => w.replaceAll(dir, '~')) };
 }
 const rows = [];
+let at = 0;
 for (const [group, cases] of Object.entries({ old: CASES, own: OWN, gap: GAP, still: STILL })) for (const [name, f] of Object.entries(cases)) {
+  if (at++ % 4 !== Number(share)) continue;
   let r; try { const c = await f(); if (group === 'still') { const [a, , b] = [await caged('A', { tree: W, keep: `${dir}/keep`, command: c.cmd }), await c.change?.(), await caged('A', { tree: W, keep: `${dir}/keep`, command: c.cmd })]; r = { says: a.exit || b.exit ? 'RED' : b.would === 'skip' ? 'skips' : 'RUNS NEEDLESSLY', why: [...a.lost, ...b.why].slice(0, 4) }; } else r = await put(c); }
   catch (e) { r = { says: `BROKEN ${String(e.message ?? e).slice(0, 200)}`, why: [] }; }
   rows.push({ group, name, ...r }); console.log(`${r.says.padEnd(34)} ${name}   [${r.why.join('; ')}]${r.numbersSame === false ? '  numbers differ' : ''}`);

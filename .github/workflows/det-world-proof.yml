@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        what: [plants, '14', '13', '4']
+        what: [plants-0, plants-1, plants-2, plants-3, '14:A', '14:BCD', '13:A', '4:A']
     name: ${{ matrix.what }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -eu
           mkdir -p ~/dw ~/tools && git archive HEAD | tar -x -C ~/dw
-          git archive origin/main .github/ci-tools.sh packages/formal/every-input.ts | tar -x -C ~/tools
+          git archive origin/main .github/ci-tools.sh packages | tar -x -C ~/tools
           git checkout -q --detach "$MEASURED" && git status --short | head
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -40,7 +40,7 @@ jobs:
           key: siso-tools-v6-github-hosted-Linux-X64-read-only
           restore-keys: siso-tools-v6-github-hosted-Linux-X64-
       - run: bash ~/tools/.github/ci-tools.sh baseline && bash ~/tools/.github/ci-tools.sh integration
-      - if: matrix.what != 'plants'
+      - if: ${{ !startsWith(matrix.what, 'plants') }}
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - name: The library, and one look at the cage
         run: |
@@ -54,16 +54,17 @@ jobs:
           ls /opt/dw/look
       # Every file of the tree gets one date, so that what a program other than node reads off it is the same on every machine.
       - run: git ls-files -z | xargs -0 touch -h -d @1766448000 && git update-index -q --refresh || true
-      - if: matrix.what == 'plants'
+      - if: ${{ startsWith(matrix.what, 'plants') }}
         run: |
-          timeout 300 /opt/dw/fnv | head -1 > /opt/dw/pair; cat /opt/dw/pair
-          node ~/dw/packages/proved-skip/cage/plants.mjs /opt/dw
-      - if: matrix.what != 'plants'
+          what=${{ matrix.what }}; share=${what#plants-}
+          if [ "$(node -e "const c=require('fs').readFileSync(process.env.HOME+'/dw/packages/proved-skip/cage/plants.mjs','utf8').split('\n').filter((l)=>l.startsWith(\"  '\"));console.log(c.findIndex((l)=>l.includes('FNV-1a'))%4)")" = "$share" ]; then timeout 300 /opt/dw/fnv | head -1 > /opt/dw/pair; cat /opt/dw/pair; fi
+          node ~/dw/packages/proved-skip/cage/plants.mjs /opt/dw "$share"
+      - if: ${{ !startsWith(matrix.what, 'plants') }}
         run: mkdir -p /opt/dw/f && node ~/dw/packages/proved-skip/cage/proof.mjs /opt/dw/f ${{ matrix.what }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: proof-${{ matrix.what }}
+          name: proof-${{ strategy.job-index }}
           path: |
             /opt/dw/plants.json
             /opt/dw/f/*.json

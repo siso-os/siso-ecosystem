@@ -1,4 +1,4 @@
-// proof.mjs <work folder> <index,index,...>: each of the fifteen features outside the cage and in it, under four worlds. Only on this branch.
+// proof.mjs <work folder> <index,index,...>:<A|BCD>: each of the fifteen features outside the cage and in it, under four worlds. Only on this branch.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -33,22 +33,22 @@ const FIFTEEN = [
   ['approvals.exact-once', 'packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts'], ['tools.doc-gc', 'test/siso-doc-gc.test.ts'],
   ['db.sql-compat', 'packages/db/sql-compat.test.ts'], ['radar.measured', 'packages/radar/test/radar.test.ts']];
 async function main() {
-  const [dir, which] = process.argv.slice(2), tree = process.cwd(), keep = `${dir}/keep`, results = [];
+  const [dir, all] = process.argv.slice(2), [which, part] = all.split(':'), tree = process.cwd(), keep = `${dir}/keep`, results = [];
   mkdirSync(keep, { recursive: true });
   const clean = () => { spawnSync('git', ['checkout', '-q', '.']); spawnSync('git', ['clean', '-fdxq', '-e', 'node_modules']); };
   const env = { HOME: process.env.HOME, USER: 'runner', LANG: 'C.UTF-8', TZ: 'UTC', CI: 'true', PATH: process.env.PATH, NODE_COMPILE_CACHE: `${dir}/node-cache`, PG_BIN: '/usr/lib/postgresql/16/bin', SISO_PG_TMP: '/dev/shm', SISO_TIME_SCALE: '4' };
   for (const i of which.split(',').map(Number)) {
     const [id, files] = FIFTEEN[i], command = ['node', '--test', '--test-reporter=tap', ...files.split(' ')], r = { id, files };
     const plain = () => { const start = performance.now(), done = spawnSync(command[0], command.slice(1), { env, encoding: 'utf8', timeout: 420_000, maxBuffer: 1 << 28 }); return { exit: done.status, wall: Math.round(performance.now() - start), ...tap(done.stdout) }; };
-    r.warm = plain(); clean();
-    for (const [key, row] of [['A1', 'A'], ['A2', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D']]) {
+    if (part === 'A') { r.warm = plain(); clean(); }
+    for (const [key, row] of part === 'A' ? [['A1', 'A'], ['A2', 'A']] : [['B', 'B'], ['C', 'C'], ['D', 'D']]) {
       r[key] = await caged(row, { tree, keep, command });
       const { exit, wall, would, lost, why, tap: t, red, kinds, numbers } = r[key];
       console.log(`${id} ${key}: exit ${exit} ${wall} ms, ${JSON.stringify(t)}, would ${would}, lost ${JSON.stringify(lost.slice(0, 12))}${key === 'A2' ? `, why ${JSON.stringify(why.slice(0, 8))}` : ''}${red.length ? `, red ${JSON.stringify(red)}` : ''} ${JSON.stringify(kinds)} ${numbers.length} numbers`);
     }
-    r.plain = plain(); clean();
-    console.log(`${id} plain: exit ${r.plain.exit} ${r.plain.wall} ms, ${JSON.stringify(r.plain.tap)}${r.plain.red.length ? ` red ${JSON.stringify(r.plain.red)}` : ''}`);
-    results.push(r); writeFileSync(`${dir}/features-${which.replaceAll(',', '_')}.json`, JSON.stringify(results));
+    if (part === 'A') { r.plain = plain(); clean(); }
+    if (r.plain) console.log(`${id} plain: exit ${r.plain.exit} ${r.plain.wall} ms, ${JSON.stringify(r.plain.tap)}${r.plain.red.length ? ` red ${JSON.stringify(r.plain.red)}` : ''}`);
+    results.push(r); writeFileSync(`${dir}/features-${which.replaceAll(',', '_')}-${part}.json`, JSON.stringify(results));
   }
 }
 if (process.argv[1]?.endsWith('/proof.mjs')) await main();
