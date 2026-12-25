@@ -133,6 +133,8 @@
 "packs/agent-stack/test/ci-stall-guard.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
 "packs/agent-stack/test/cockpit-cli.test.ts": ["packs/agent-stack/**"],
 "packs/agent-stack/test/eval-harness.test.ts": ["packs/agent-stack/evals/**","packs/agent-stack/prompts/**"],
+"packs/agent-stack/test/familiar-guard.test.ts": ["packs/agent-stack/spells/*"],
+"packs/agent-stack/test/familiar-radar-tithe.test.ts": ["packs/agent-stack/grimoires/**","packs/agent-stack/spells/**"],
 "packs/agent-stack/test/field-manual.test.ts": ["packs/agent-stack/skills/*","packs/agent-stack/spells/*"],
 "packs/agent-stack/test/install.test.ts": ["packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**"],
 "packs/agent-stack/test/prompt-os-usage.test.ts": ["packs/agent-stack/prompts/bricks/**","packs/agent-stack/prompts/missions/**"],
