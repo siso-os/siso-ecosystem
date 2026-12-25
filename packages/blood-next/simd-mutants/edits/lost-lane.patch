@@ -1,0 +1,11 @@
+--- a/kernel.blood
++++ b/kernel.blood
+@@ -31,7 +31,7 @@
+         if m.site >= SITES { continue }
+         if m.change != Change.Negate { p.keep[m.site] = set_lane(p.keep[m.site], k, 0) }
+         if m.change == Change.Always || m.change == Change.Negate { p.flip[m.site] = set_lane(p.flip[m.site], k, 0xff) }
+-        if m.change == Change.OtherChar { p.swap[m.site] = set_lane(p.swap[m.site], k, 0xff) }
++        if m.change == Change.OtherChar { p.swap[m.site] = set_lane(p.swap[m.site], k & 62, 0xff) }
+     }
+     p
+ }

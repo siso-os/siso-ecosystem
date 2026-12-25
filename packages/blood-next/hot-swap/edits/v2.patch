@@ -1,0 +1,21 @@
+--- a/rule.blood
++++ b/rule.blood
+@@ -1,7 +1,7 @@
+ /// The part that gets swapped. `edits/v2.patch` is the live edit: it teaches the rule a second shape.
+ namespace hotswap
+ 
+-pub const RULE_VERSION: u64 = 1
++pub const RULE_VERSION: u64 = 2
+ 
+ pub const SLAB_KEY: std.hot.BoxKey<Slab> = std.hot.box_key<Slab>()
+ 
+@@ -31,6 +31,9 @@
+ /// Does node `i` begin a read of the wall clock? `end` is the first node of the next file.
+ fn reads_clock(s: Slab, i: u64, end: u64) -> bool {
+     if i + 3 >= end { return false }
++    if is_word(s, s.nodes[i], "new") {
++        return is_word(s, s.nodes[i + 1], "Date") && opens(s, s.nodes[i + 2], '(') && opens(s, s.nodes[i + 3], ')')
++    }
+     is_word(s, s.nodes[i], "Date") && opens(s, s.nodes[i + 1], '.') && is_word(s, s.nodes[i + 2], "now") && opens(s, s.nodes[i + 3], '(')
+ }
+ 

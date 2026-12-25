@@ -2,5 +2,7 @@
 export { changedMeanwhile, readTrace, stateOf } from './inputs.ts';
 export type { Input, Recorded, RunShape } from './inputs.ts';
 export { holds } from './holds.core.ts';
-export { exitOf, few, notACage, provedHere, provedSays, recorderIn, recordOf, shadow } from './shadow.ts';
+export { recordOf } from './kept.ts';
+export { exitOf, few, notACage, provedHere, provedSays, recorderIn, shadow } from './shadow.ts';
 export type { Shadow } from './shadow.ts';
+export { cageOf, certify } from './worlds.ts';

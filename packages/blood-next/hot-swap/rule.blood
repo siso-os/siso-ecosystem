@@ -1,0 +1,76 @@
+/// The part that gets swapped. `edits/v2.patch` is the live edit: it teaches the rule a second shape.
+namespace hotswap
+
+pub const RULE_VERSION: u64 = 1
+
+pub const SLAB_KEY: std.hot.BoxKey<Slab> = std.hot.box_key<Slab>()
+
+/// Ways to open the box: refuse a wrong state layout, or trap on it.
+pub const LEASE: u64 = 0
+pub const TRAP: u64 = 1
+
+pub const REFUSED: u64 = 0
+pub const JUDGED: u64 = 1
+pub const BUSY: u64 = 2
+
+/// What a rule image writes into `out`.
+pub const SAYS_VERSION: u64 = 0
+pub const SAYS_NONCE: u64 = 1
+pub const SAYS_FILES: u64 = 2
+pub const SAYS_NODES: u64 = 3
+pub const SAYS_HITS: u64 = 4
+pub const SAYS_DIGEST: u64 = 5
+pub const SAYS: u64 = 6
+
+fn is_word(s: Slab, n: Node, w: str) -> bool {
+    n.kind == WORD && (n.end - n.start).to_u64() == w.len && std.bytes.eq(s.bytes[n.start.to_u64()..n.end.to_u64()], w)
+}
+
+fn opens(s: Slab, n: Node, b: u8) -> bool { n.start < n.end && s.bytes[n.start.to_u64()] == b && (n.kind == MARK || n.kind == GROUP) }
+
+/// Does node `i` begin a read of the wall clock? `end` is the first node of the next file.
+fn reads_clock(s: Slab, i: u64, end: u64) -> bool {
+    if i + 3 >= end { return false }
+    is_word(s, s.nodes[i], "Date") && opens(s, s.nodes[i + 1], '.') && is_word(s, s.nodes[i + 2], "now") && opens(s, s.nodes[i + 3], '(')
+}
+
+@overflow(wrap)
+fn judge(s: Slab, mut out: [u64]) {
+    let hits: u64 = 0
+    let digest: u64 = 0xcbf29ce484222325
+    for f in 0..s.names.len() {
+        for i in s.firsts[f]..s.firsts[f + 1] {
+            if s.nodes[i].kind == WORD && reads_clock(s, i, s.firsts[f + 1]) {
+                hits += 1
+                digest = (digest ^ s.nodes[i].start.to_u64()) * 0x100000001b3
+            }
+        }
+    }
+    out[SAYS_VERSION] = RULE_VERSION
+    out[SAYS_NONCE] = s.nonce
+    out[SAYS_FILES] = s.names.len()
+    out[SAYS_NODES] = s.nodes.len()
+    out[SAYS_HITS] = hits
+    out[SAYS_DIGEST] = digest
+}
+
+/// The one door of a rule image: borrow the box, judge what is in it, put it back.
+@export("rule_image")
+pub fn rule_image(raw: u64, how: u64, mut out: [u64]) -> u64 {
+    if how == TRAP {
+        let s = std.hot.box_take<Slab>(raw)
+        judge(s, mut out)
+        std.hot.box_put(raw, move s)
+        return JUDGED
+    }
+    match std.hot.try_box_lease<Slab>(raw, SLAB_KEY) {
+        .Claimed(pair) => {
+            let (lease, s) = move pair
+            judge(s, mut out)
+            std.hot.box_restore(move lease, move s)
+            JUDGED
+        }
+        .Invalid => REFUSED
+        .Busy => BUSY
+    }
+}

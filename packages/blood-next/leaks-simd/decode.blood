@@ -1,0 +1,196 @@
+/// Values a file hides behind an encoding: percent, unicode, hex and base64, each put back in place for one more pass.
+namespace leaks
+
+/// One decoded value: where it lies in the file (`src`), in the text of the pass before (`enc`) and in this one's (`dec`).
+@derive(Copy)
+struct Seg { src: (i64, i64), enc: (i64, i64), dec: (i64, i64) }
+
+/// Where a stretch of the text of pass `level` lies in the file.
+fn to_original(levels: Vec<Vec<Seg>>, level: u64, lo: i64, hi: i64) -> (i64, i64) {
+    if level == 0 { return (lo, hi) }
+    let a: i64 = 0
+    let b: i64 = 0
+    for p in levels[level - 1] {
+        if !(lo <= p.dec.1 && hi >= p.dec.0) { continue }
+        if p.dec.0 <= lo && hi <= p.dec.1 { return p.src }
+        let x = p.enc.0 + (if lo < p.dec.0 { lo - p.dec.0 } else { 0 })
+        let y = p.enc.1 + (if hi > p.dec.1 { hi - p.dec.1 } else { 0 })
+        if b == 0 { a = x; b = y } else { a = std.num.min(a, x); b = std.num.max(b, y) }
+    }
+    if b == 0 { return (lo, hi) }
+    to_original(levels, level - 1, a, b)
+}
+
+fn hexv(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { 255 }
+}
+
+fn four(d: [u8], i: u64) -> bool { i + 4 <= d.len && hexv(d[i]) < 16 && hexv(d[i + 1]) < 16 && hexv(d[i + 2]) < 16 && hexv(d[i + 3]) < 16 }
+
+fn percent(d: [u8], i: u64) -> bool { i + 2 < d.len && d[i] == '%' && hexv(d[i + 1]) < 16 && hexv(d[i + 2]) < 16 }
+
+/// Go's `\s`.
+fn blank(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 12 }
+
+/// The kinds, the more specific the higher: of two that touch, the higher is decoded first.
+const BASE64: u8 = 1
+const HEX: u8 = 2
+const UNICODE: u8 = 3
+const PERCENT: u8 = 4
+
+/// Encoded stretches of `d`: `(kind, from, to)`, leftmost first.
+fn encoded(w: Words, d: [u8]) -> Vec<(u8, u64, u64)> {
+    let out: Vec<(u8, u64, u64)> = []
+    let i: u64 = 0
+    while i < d.len {
+        i = next_encoded(w, d, i)
+        if i >= d.len { break }
+        let c = d[i]
+        if c == '%' {
+            if !percent(d, i) { i += 1; continue }
+            // up to the last one of its line
+            let e = std.bytes.find_byte(d, i, d.len, '\n')
+            let j = e
+            while j > i + 3 { j -= 1; if j + 2 < e && percent(d, j) { break } }
+            let to = if j > i + 2 && percent(d, j) && j + 2 < e { j + 3 } else { i + 3 }
+            out.push((PERCENT, i, to))
+            i = to
+            continue
+        }
+        if c == '\\' {
+            let j = i
+            while true {
+                let u: u64 = if j + 1 < d.len && d[j] == '\\' && d[j + 1] == '\\' { 2 } else { 1 }
+                if !(j + u < d.len && d[j] == '\\' && (d[j + u] == 'u' || d[j + u] == 'U') && four(d, j + u + 1)) { break }
+                j += u + 5
+            }
+            if j > i { out.push((UNICODE, i, j)); i = j } else { i += 1 }
+            continue
+        }
+        if !b64c(c) { i += 1; continue }
+        let e = i + 1
+        while e < d.len && b64c(d[e]) { e += 1 }
+        // inside a run every start is a candidate, but only a U+XXXX can begin later than its first byte
+        while i < e {
+            if d[i] == 'U' {
+                let j = i
+                while j + 1 < d.len && d[j] == 'U' && d[j + 1] == '+' && four(d, j + 2) && (j + 6 == d.len || blank(d[j + 6])) { j = std.num.min(j + 7, d.len) }
+                if j > i { out.push((UNICODE, i, j)); i = j; break }
+            }
+            if e - i >= 16 {
+                let h = i
+                while h < e && hexv(d[h]) < 16 { h += 1 }
+                if h - i >= 32 { out.push((HEX, i, h)); i = h; continue }
+                let t = e
+                while t < d.len && t < e + 2 && d[t] == '=' { t += 1 }
+                out.push((BASE64, i, t))
+                i = t
+                break
+            }
+            i += 1
+        }
+    }
+    out
+}
+
+fn printable(c: u8) -> bool { c > 8 && c < 127 }
+
+fn percent_text(d: [u8]) -> Vec<u8> {
+    let o: Vec<u8> = []
+    let i: u64 = 0
+    while i < d.len {
+        if percent(d, i) {
+            let b = hexv(d[i + 1]) << 4 | hexv(d[i + 2])
+            if !printable(b) { return [] }
+            o.push(b)
+            i += 3
+        } else { o.push(d[i]); i += 1 }
+    }
+    o
+}
+
+fn unicode_text(d: [u8]) -> Vec<u8> {
+    let o: Vec<u8> = []
+    let i: u64 = 0
+    while i + 5 <= d.len {
+        if (d[i] == 'u' || d[i] == 'U' || d[i] == '+') && four(d, i + 1) {
+            let v: u32 = 0
+            for k in 1..5u64 { v = v << 4 | hexv(d[i + k]).to_u32() }
+            let _ = o.push_scalar(if v >= 0xd800 && v < 0xe000 { 0xfffd } else { v })
+            i += 5
+        } else { i += 1 }
+    }
+    o
+}
+
+fn hex_text(d: [u8]) -> Vec<u8> {
+    if d.len % 2 != 0 { return [] }
+    let o: Vec<u8> = []
+    let digit = false
+    for i in 0..d.len / 2 {
+        if d[2 * i] <= '9' || d[2 * i + 1] <= '9' { digit = true }
+        let b = hexv(d[2 * i]) << 4 | hexv(d[2 * i + 1])
+        if !printable(b) { return [] }
+        o.push(b)
+    }
+    if digit { o } else { [] }
+}
+
+/// The standard alphabet with padding, else the url one without.
+fn base64_text(d: [u8]) -> Vec<u8> {
+    let n = d.len
+    while n > 0 && d[n - 1] == '=' { n -= 1 }
+    let plus = false
+    let dash = false
+    let likely = false
+    for i in 0..n {
+        let c = d[i]
+        if c == '+' || c == '/' { plus = true } else if c == '-' || c == '_' { dash = true }
+        if c <= '9' || c == '_' { likely = true }
+    }
+    if !likely || plus && dash || n % 4 == 1 { return [] }
+    if dash || !plus && d.len % 4 != 0 { if n != d.len { return [] } } else if d.len % 4 != 0 || d.len - n > 2 { return [] }
+    let o: Vec<u8> = []
+    let acc: u32 = 0
+    let bits: u32 = 0
+    for i in 0..n {
+        let c = d[i]
+        let v = if c >= 'a' { c - 'a' + 26 } else if c == '_' { 63 } else if c >= 'A' { c - 'A' } else if c >= '0' { c - '0' + 52 } else if c == '+' || c == '-' { 62 } else { 63 }
+        acc = (acc << 6 | v.to_u32()) & 0xffffff
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            let b = ((acc >> bits) & 0xff).to_u8()
+            if !printable(b) { return [] }
+            o.push(b)
+        }
+    }
+    o
+}
+
+/// The text behind one stretch, or nothing when it is not printable text.
+fn decoded(kind: u8, d: [u8]) -> Vec<u8> {
+    if kind == PERCENT { percent_text(d) } else if kind == UNICODE { unicode_text(d) } else if kind == HEX { hex_text(d) } else { base64_text(d) }
+}
+
+/// One pass: every encoded value that decodes to printable text is replaced by it. No segments: nothing was.
+fn decode(w: Words, d: [u8], levels: Vec<Vec<Seg>>, mut segs: Vec<Seg>, mut now: Vec<u8>) {
+    let all = encoded(w, d)
+    let shift: i64 = 0
+    let from: u64 = 0
+    for i in 0..all.len() {
+        let (kind, lo, hi) = all[i]
+        // two that touch: the other waits for the next pass
+        if i > 0 && all[i - 1].2 >= lo && all[i - 1].0 > kind || i + 1 < all.len() && all[i + 1].1 <= hi && all[i + 1].0 > kind { continue }
+        let v = decoded(kind, d[lo..hi])
+        if v.len() == 0 { continue }
+        let s = lo.to_i64() + shift
+        let size = v.len().to_i64()
+        segs.push(Seg { src: to_original(levels, levels.len(), lo.to_i64(), hi.to_i64()), enc: (lo.to_i64(), hi.to_i64()), dec: (s, s + size) })
+        shift += size - (hi - lo).to_i64()
+        now.push_bytes(d[from..lo])
+        now.push_bytes(v)
+        from = hi
+    }
+    if segs.len() > 0 { now.push_bytes(d[from..d.len]) }
+}
