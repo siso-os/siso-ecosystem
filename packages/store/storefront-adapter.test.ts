@@ -96,3 +96,30 @@ test('support-inbox live mode: hits real 127.0.0.1 loopback HTTP wire server ide
   assert.equal(sent.id, 'msg-live-9');
   assert.equal(events.length, 1);
 });
+
+test('renderStorefrontHtml locks every responsive layout and mobile control CSS rule', () => {
+  const catPath = resolveCatalogPath(REPO_ROOT);
+  assert.ok(catPath, 'starter-25-blocks.json must resolve from corpus/');
+  const html = renderStorefrontHtml(loadStorefrontDoc(catPath));
+  const requiredRules = [
+    'body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-wrap:anywhere}',
+    'header>*{min-width:0;max-width:100%}',
+    '.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:0;max-width:100%}',
+    'color:var(--fg);border-radius:8px;padding:8px 14px;font:inherit;',
+    'max-width:100%;overflow-wrap:anywhere;text-align:center;',
+    '.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;min-width:0}',
+    'padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0;overflow-wrap:anywhere;',
+    '.card h3{margin:0;font-size:16px}.meta{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;min-width:0}',
+    'padding:16px;position:sticky;top:16px;height:fit-content;min-width:0;max-width:100%;',
+    'background:var(--bg);border:1px solid var(--border);border-radius:8px;',
+    '.rej-wrap{margin-top:28px;border-top:1px solid var(--border);padding-top:18px;min-width:0}',
+    '.rej-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13px;min-width:0;overflow-wrap:anywhere}',
+    '.cart{position:static}',
+    'header,main{padding-left:16px;padding-right:16px}',
+    '.controls{width:100%}',
+    '#themeBtn{width:100%}',
+  ];
+  for (const rule of requiredRules) {
+    assert.ok(html.includes(rule), `missing responsive CSS rule: ${rule}`);
+  }
+});
