@@ -21,11 +21,11 @@ case "$platform" in
 esac
 curl -fsSL --retry 3 -o blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$platform.tar.gz"
 check "$blood" blood.tar.gz
-tar xzf blood.tar.gz
+mkdir blood && tar xzf blood.tar.gz -C blood
 
 at brc saadel/blood-react-compiler 5f036969e005f247dda06a4f3f0b55d2837b0a77
 curl -fsSL --retry 3 -o brc.wasm "$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).brc.url" "$OLDPWD/packages/compiler/pin.json")"
-(cd brc && "$PWD/../blood-0.0.23/blood" build brc.main -o ../brc-native --release && "$PWD/../blood-0.0.23/blood" test)
+(cd brc && ../blood/blood build brc.main -o ../brc-native --release && ../blood/blood test)
 python3 brc/bench/gen_corpus.py
 
 at react facebook/react 599f5cd016e136d27f191af4312be13d20284397 \
