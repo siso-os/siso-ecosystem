@@ -90,13 +90,10 @@ test('the shipped spells and the cantrip itself scan clean, and a scan is far un
   assert.equal(texts.length, ALL_SPELLS.length)
   const docs = texts.map((f) => [f, readFileSync(f, 'utf8')] as const)
   for (const [f, text] of docs) assert.deepEqual(scanText(text, f), [], f)
-  // The fastest of five scans: a busy machine (the engine runs every suite at once) delays a run, it cannot make the scan slower.
-  let fastest = Infinity
-  for (let i = 0; i < 5; i++) {
-    const t0 = performance.now()
-    for (const [f, text] of docs) scanText(text, f)
-    fastest = Math.min(fastest, performance.now() - t0)
-  }
-  assert.ok(fastest < 50, `all ${ALL_SPELLS.length} spells scan in under 50 ms (fastest of 5: ${fastest.toFixed(1)} ms)`)
+  // Processor time, not elapsed time: a busy machine (the engine runs every suite at once) waits longer, the scan costs the same.
+  const before = process.cpuUsage()
+  for (const [f, text] of docs) scanText(text, f)
+  const spent = process.cpuUsage(before), cpuMs = (spent.user + spent.system) / 1000
+  assert.ok(cpuMs < 50, `all ${ALL_SPELLS.length} spells scan in under 50 ms of processor time (${cpuMs.toFixed(1)} ms)`)
   assert.equal(quiet(() => main([join(ROOT, 'spells/superintelligence/SPELL.md')])), 0)
 })
