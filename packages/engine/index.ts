@@ -155,7 +155,8 @@ export async function fetchOnePass(repo: string, ways: Ways = {}): Promise<OnePa
   const got = await onePass(repo, null, ways);
   if (!('bin' in got) || !existsSync(join(repo, 'node_modules'))) return got;
   const own = inKit(repo, basename(dirname(got.bin)));
-  if (own !== got.bin) writeFileWhole(own, readFileSync(got.bin), { mode: 0o755 });
+  // Packages may be read-only (behind the wall of siso-diff-mutants they are): the cache of the machine holds the same bytes.
+  try { if (own !== got.bin) writeFileWhole(own, readFileSync(got.bin), { mode: 0o755 }); } catch { return got; }
   return { bin: own };
 }
 

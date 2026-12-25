@@ -35,11 +35,11 @@ test('a test the wall breaks is named; one that is red anyway is not the wall\'s
   assert.equal(run('--behind-wall').status, 2)
 })
 
-test('red behind the wall is the wall\'s only when it is green without it and red behind it again', async () => {
+test('red behind the wall is the wall\'s only when it is green without it and red behind it twice', async () => {
   const says = async (...codes: readonly number[]): Promise<string> => {
     const left = [...codes], next = () => Promise.resolve({ code: left.shift() ?? 9, timedOut: false, tail: '' })
     return (await judge(join('a', 'b.test.ts'), next, next)).said
   }
-  assert.deepEqual([await says(0), await says(1, 1), await says(1, 0, 0), await says(1, 0, 1)],
+  assert.deepEqual([await says(0), await says(1, 1, 1), await says(1, 0), await says(1, 1, 0)],
     ['green', 'red without the wall too', 'green the second time', 'the wall breaks it'])
 })
