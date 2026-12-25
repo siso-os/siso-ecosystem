@@ -928,8 +928,10 @@ impl Ox {
     /// has to be judged again.
     fn take_up(&mut self, code: Vec<String>) -> Result<(), String> {
         let mut change = Change::default();
-        let there: FxHashSet<&String> = code.iter().collect();
-        change.gone = self.files.keys().filter(|f| !there.contains(f)).cloned().collect();
+        change.gone = {
+            let there: FxHashSet<&String> = code.iter().collect();
+            self.files.keys().filter(|f| !there.contains(f)).cloned().collect()
+        };
         for f in &change.gone {
             if self.files.remove(f).is_some_and(|s| s.text.is_none()) {
                 change.unread.insert(f.clone());

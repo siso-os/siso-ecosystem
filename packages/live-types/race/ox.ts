@@ -13,7 +13,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, sym
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { field, parseJson } from '../../contract/contract.api.ts';
+import { field, mapBounded, parseJson } from '../../contract/contract.api.ts';
 import { dice } from './kinds.ts';
 import { run } from './race.api.ts';
 import { clear, removeIn, throwaway } from './throwaway.ts';
@@ -417,10 +417,11 @@ const CASES: Readonly<Record<string, Case>> = {
     steps: [{ [A]: takes('x', './b.ts'), [B]: DEFAULT, [C]: DEFAULT }, { [C]: DEFAULT }, { [B]: DEFAULT }], heard: { [B]: NO_DEFAULT, [C]: SHUT } },
   'what is left out has a fault': { steps: [{ [A]: DEFAULT, 'apps/off/o.ts': 'debugger;\n' }, { [A]: 'debugger;\n' }] },
   'a tsconfig is another while the tool reads': { during: { 'tsconfig.json': paths('./apps/*', './nowhere.ts') }, steps: [
-    { [A]: takes('{ v as x }', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
-    { [A]: takes('x', '~/b.ts') + takes('y', './none.ts') + 'debugger;\n' }] },
-  'a file is there only while the tool reads': { during: { [B]: NO_DEFAULT }, steps: [
-    { [A]: DEFAULT, 'packages/a/b.js': DEFAULT }, { [A]: `${takes('x', './b')}debugger;\n` }] },
+    { [A]: takes('x', '~/b.ts'), 'packages/b.ts': DEFAULT, 'apps/b.ts': NO_DEFAULT, 'tsconfig.json': paths('./packages/*', './nowhere.ts') },
+    { [A]: `${takes('x', '~/b.ts')}debugger;\n` }] },
+  // Another one is gone meanwhile, so that the number of files says nothing.
+  'a file is there only while the tool reads': { during: { 'packages/a/b.js': NO_DEFAULT, [C]: null }, steps: [
+    { [A]: takes('x', './b'), [B]: DEFAULT, [C]: DEFAULT }, { [A]: `${takes('x', './b')}debugger;\n` }] },
 };
 /** What went wrong in one case. With `read`, the lane has read every file before the first edit; without, only the tool did. */
 async function tryOne({ steps, during, heard }: Case, read: boolean, bin: string, tool: string, config: string): Promise<string[]> {
@@ -476,16 +477,13 @@ async function tryOne({ steps, during, heard }: Case, read: boolean, bin: string
 }
 /** Every case, five at a time, and what went wrong, in the order of the list. */
 async function cases(bin: string, tool: string, quiet = false): Promise<string[]> {
-  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'), wrong: string[][] = [];
+  const config = readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8');
   const all = Object.entries(CASES).flatMap(([name, it]) => [{ name, it, read: true }, { name: `${name}, not read yet`, it, read: false }]);
-  const todo = all.map((one, i) => ({ ...one, i }));
-  await Promise.all(Array.from({ length: 5 }, async () => {
-    for (let next = todo.shift(); next; next = todo.shift()) {
-      const { i, name, it, read } = next, said = await tryOne(it, read, bin, tool, config);
-      wrong[i] = said.map((x) => `${name}, ${x}`);
-      if (!quiet) say(said.length === 0 ? `ok    ${name}` : said.map((x) => `WRONG ${name}, ${x}`).join('\n'));
-    }
-  }));
+  const wrong = await mapBounded(all, 5, async ({ name, it, read }) => {
+    const said = (await tryOne(it, read, bin, tool, config)).map((x) => `${name}, ${x}`);
+    if (!quiet) say(said.length === 0 ? `ok    ${name}` : said.map((x) => `WRONG ${x}`).join('\n'));
+    return said;
+  });
   return wrong.flat();
 }
 

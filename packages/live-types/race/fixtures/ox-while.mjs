@@ -9,7 +9,7 @@ if (process.argv.includes('--format') && existsSync(plan)) {
   renameSync(plan, join(home, 'used.json'));
   for (const [f, text] of Object.entries(JSON.parse(readFileSync(join(home, 'used.json'), 'utf8')))) {
     was.push([f, existsSync(f) ? readFileSync(f, 'utf8') : null]);
-    writeFileSync(f, text);
+    text === null ? unlinkSync(f) : writeFileSync(f, text);
   }
 }
 const r = spawnSync(process.execPath, [readFileSync(join(home, 'real'), 'utf8'), ...process.argv.slice(2)], { stdio: 'inherit' });
