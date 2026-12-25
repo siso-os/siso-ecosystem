@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { addGraftModule, GRAFT_LOCK, GRAFTABLE_MODULES, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
+import type * as TraceCompile from '../trace-compile/index.ts';
 
 test('adopt --scan measures brownfield baseline counts accurately in <1s without modifying repo', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'adopt-scan-'));
@@ -78,7 +79,7 @@ test('a copied trace-lock works on its own: it locks and replays a run, and refu
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.deepEqual(addGraftModule('trace-lock', dir).filesWritten.filter((f) => f.includes('secret')), [], 'gitleaks reads such a name and its hash as a key');
   const copy = pathToFileURL(join(dir, 'ops/graft/trace-lock/trace-lock.ts')).href;
-  const { lockTrace, replaySpell } = await import(copy) as typeof import('../trace-compile/index.ts');
+  const { lockTrace, replaySpell } = await import(copy) as typeof TraceCompile;
   const run = (arg: string) => lockTrace([{ step: 0, tool: 'node', args: { argv: ['--check', arg] }, output: 0, sideEffect: 'reversible' }],
     { name: 'check', inputs: { file: 'a.ts' }, inputTreeDigest: 'a'.repeat(64) });
   const good = run('a.ts');
