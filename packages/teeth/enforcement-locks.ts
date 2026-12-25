@@ -177,6 +177,7 @@ function scriptFindings(repo: string): Finding[] {
 const PROMISE_PINS: Readonly<Record<string, string>> = {
   'approvals-core': '7a7f259a72c5f45a',
   'backoff-core': '1a5a99ac50acaea6',
+  'landing-core': 'a92e2dab4921ea40',
   'ledger-core': 'c12e435c97678b05',
   'release-core': 'aae8d9960be269c2',
   'shard-core': '67fdbfdc2262c973',

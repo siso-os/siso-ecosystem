@@ -1,0 +1,66 @@
+landsWithoutTheLock~if o.held && o.mine { 1 }~if o.mine { 1 }
+landsBesideAnOpenMerge~if o.held && o.mine { 1 }~if o.held { 1 }
+anOpenMergeIsForgotten~let mine = !asked || i == 0;~let mine = !asked || i < 9;
+landsRed~if o.here == 4 && l.free {~if o.here >= 2 && l.free {
+landsWhileItRuns~if o.here == 4 && l.free {~if o.here >= 3 && l.free {
+landsBeforeItsFirstIsDone~if o.first == 3 {~if o.first == 9 {
+aSecondOne~Line { free: false, known: true, base: o.makes, deep: 1 } };\n    }\n    let free~Line { free: true, known: true, base: o.makes, deep: 1 } };\n    }\n    let free
+passesARunningOne~word: 3, line: Line { free: false~word: 3, line: Line { free: free
+overtakenForEver~o.late < 2;~o.late < 200;
+overtakenOnceMore~o.late < 2;~o.late <= 2;
+waitsForNobody~word: 4, line: Line~word: 8, line: Line
+twoFronts~word: 4, line: Line { free: free, known: false, ..l }~word: 4, line: l
+fourDeep~if l.deep < 3 { 6 }~if l.deep < 4 { 6 }
+aGuessForTheFirst~if l.deep == 0 {~if l.deep == 9 {
+besideAReadyAnswer~if o.may && o.here < 2 { 7 }~if o.may { 7 }
+redByTheOneBefore~if o.there == 2 {\n        return Went { word: 8~if o.there == 2 {\n        return Went { word: 11
+redMainIsNoMatter~may: !red || fixes == 1~may: true
+greenMainHoldsAll~may: !red || fixes == 1~may: fixes == 1
+everyoneRepairs~!red || fixes == 1~!red || fixes < 2
+aRedMainBlocks~if !o.may {\n        return Went { word: 9, line: l };~if !o.may {\n        return Went { word: 9, line: Line { free: false, ..l } };
+noSuchWord~return Went { word: 5, line: l };~return Went { word: 12, line: l };
+ofAnotherCommit~if whose == commit && stands~if stands
+onOtherFiles~&& stands == mark &&~&&
+aBetterOneThanThereIs~    best\n}~    Seen { state: 4, makes: best.makes }\n}
+noneSeen~    best\n}~    Seen { state: 0, makes: best.makes }\n}
+theWorstCheck~state > best.state~best.state == 0
+missesTheLastCheck~        i += 1;\n    }\n    best~        i += 2;\n    }\n    best
+theOldMain~let here = seen(cc, on, st, mk, commits[i], main);~let here = seen(cc, on, st, mk, commits[i], line.base);
+anyCheckIsAFirst~let first = seen(cc, full, st, mk, commits[i], 1);~let first = seen(cc, full, st, mk, commits[i], 0);
+otherFilesAfter~if went.word <= 2 { here.makes }~if went.word <= 2 { main }
+forgetsTheLine~        line = went.line;\n~
+noWords~Plan { words: words, files~Plan { words: Vec::new(), files
+allLand~Plan { words: words, files~Plan { words: vec![1; commits.len()], files
+allAreFirst~Plan { words: words, files~Plan { words: vec![4; commits.len()], files
+allWait~Plan { words: words, files~Plan { words: vec![8; commits.len()], files
+allWaitForMain~Plan { words: words, files~Plan { words: vec![9; commits.len()], files
+allRed~Plan { words: words, files~Plan { words: vec![11; commits.len()], files
+moreThanRoom~== class && left > 0 {~== class {
+theSamePlaceTwice~left -= 1;~left -= 0;
+guessesFirst~let mut class: u64 = 4;~let mut class: u64 = 5;
+guessWhileOneWaits~if waiting { 6 } else { 8 }~8
+waitersStart~if waiting { 6 } else { 8 }~if waiting { 6 } else { 9 }
+startsNone~    given\n}~    vec![0; words.len()]\n}
+startsAll~    given\n}~    vec![1; words.len()]\n}
+startsTheFirstOfTheLine~    given\n}~    if given.len() > 0 {\n        given[0] = 1;\n    }\n    given\n}
+anEmptyList~    given\n}~    Vec::new()\n}
+isNobody~        if them[i] == who {\n            return true;~        if them[i] == who {\n            return false;
+isEverybody~        i += 1;\n    }\n    false\n}\n\n/// A check that runs~        i += 1;\n    }\n    true\n}\n\n/// A check that runs
+madeByAGoneOne~&& among(commits, whose) {~{
+madeByNoneEver~state >= 3 && among(commits, whose) {\n            return true;~state >= 3 && among(commits, whose) {\n            return false;
+theLookAtMainEnds~    if of_main {\n        false~    if of_main {\n        gone
+goneGoesOn~if gone || first == 2 {~if first == 2 {
+redFirstGoesOn~if gone || first == 2 {~if gone {
+endsAFirst~} else if full {\n        false~} else if full {\n        waiting
+endsTheLanding~    } else {\n        !stands && (!made || waiting)~    } else {\n        !made || waiting
+guessOnNothing~!stands && (!made || waiting)~!stands && waiting
+guessStaysInTheWay~!stands && (!made || waiting)~!stands && !made
+besideAnOldMain~!stands || waiting~waiting
+besideStaysInTheWay~!stands || waiting~!stands
+surpriseIsFine~told != main\n~false\n
+allIsASurprise~told != main\n~true\n
+checkedTwice~if makes == main && state >= 2 {\n            return false;~if makes == main && state >= 2 {\n            return true;
+mainIsRedForNobody~{ 6 } else { 8 }, line~{ 6 } else { 9 }, line
+askedForEver~if makes == main && state >= 2 {~if false {
+aByteOf256~if i < bytes.len() { bytes[i] as u64 } else { 0 }~if i < bytes.len() { bytes[i] as u64 } else { 256 }
+aNumberTooLarge~byte(bytes, at) + 256 * byte(bytes, at + 1)~65536 + byte(bytes, at) + 256 * byte(bytes, at + 1)

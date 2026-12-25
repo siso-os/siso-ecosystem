@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.landing.crate.given use seen-given, plan-given, starts-given, among-given, made-given, unlooked-given, answer-given
+from Rattle.landing.specs use a_check, none_better, none_of_them, made_by_none, never_checked, Upto, Given
+from native.List use get_or
+from RattleGenerated.Prelude use length, ◌-◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ℕ, ⊤
+
+abbrev pub seen {𝓁} : seen-given {𝓁, _}
+seen = record {
+  loop-i = λ now. (now.i ≤ length now.cc.now)
+    × (1 ≤ now.best.state → a_check now.cc.now now.on.now now.st.now now.mk.now now.commit now.mark now.best.state now.best.makes)
+    × none_better now.cc.now now.on.now now.st.now now.commit now.mark now.i now.best.state;
+  loop-i-measure = λ now. length now.cc - now.i;
+}
+
+abbrev pub plan {𝓁} : plan-given {𝓁, _}
+plan = record {
+  loop-i = λ now. (now.i ≤ length now.commits.now) × (length now.words ≡ length now.commits.now) × (length now.files ≡ length now.commits.now)
+    × Upto now.commits.now now.fix.now now.late.now now.cc.now now.full.now now.on.now now.mk.now now.st.now now.main now.red now.held now.asked
+        now.words now.files now.line.free now.line.known now.line.deep now.i;
+  loop-i-measure = λ now. length now.commits - now.i;
+}
+
+abbrev pub starts {𝓁} : starts-given {𝓁, _}
+starts = record {
+  loop-class = λ now. (now.class ≤ 8) × (4 ≤ now.class) × (now.class ≤ now.end) × (length now.given ≡ length now.words.now)
+    × Given now.words.now now.given now.room now.left now.class 0;
+  loop-class-measure = λ now. 8 - now.class;
+  loop-i = λ now. (now.class < now.end) × (4 ≤ now.class) × (now.i ≤ length now.words.now) × (length now.given ≡ length now.words.now)
+    × Given now.words.now now.given now.room now.left now.class now.i;
+  loop-i-measure = λ now. length now.words - now.i;
+}
+
+abbrev pub among {𝓁} : among-given {𝓁, _}
+among = record {
+  loop-i = λ now. (now.i ≤ length now.them.now) × ((k : ℕ) → k < now.i → get_or now.them.now k 0 ≢ now.who);
+  loop-i-measure = λ now. length now.them - now.i;
+}
+
+abbrev pub made {𝓁} : made-given {𝓁, _}
+made = record {
+  loop-i = λ now. (now.i ≤ length now.cc.now) × made_by_none now.commits.now now.cc.now now.mk.now now.st.now now.files now.i;
+  loop-i-measure = λ now. length now.cc - now.i;
+}
+
+abbrev pub unlooked {𝓁} : unlooked-given {𝓁, _}
+unlooked = record {
+  loop-i = λ now. (now.i ≤ length now.mk.now) × never_checked now.mk.now now.st.now now.main now.i;
+  loop-i-measure = λ now. length now.mk - now.i;
+}
+
+abbrev pub answer {𝓁} : answer-given {𝓁, _}
+answer = record {
+  loop-q = λ now. ⊤;
+  loop-c = λ now. ⊤;
+  loop-c-2 = λ now. ⊤;
+  loop-i = λ now. ⊤;
+  loop-i-2 = λ now. ⊤;
+}

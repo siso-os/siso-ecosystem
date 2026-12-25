@@ -40,3 +40,5 @@ export type {
 } from './bisect.ts';
 export { evaluateLandReadiness, landMain, LOCAL_PROOF_SCHEMA, parseLocalProof } from './land.ts';
 export type { LandCheckInput, LandDecision, LocalProofReceipt, PrSnapshot } from './land.ts';
+export { landingLine } from './landing-line.ts';
+export type { LineAnswer, LineCheck, LineFacts, LineWord, WaitingChange } from './landing-line.ts';

@@ -1,0 +1,328 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.landing.crate.needs use seen-loop-i-preserved-goal, plan-loop-i-preserved-goal, starts-loop-class-init-goal, starts-loop-i-preserved-goal,
+  among-returns-then-them-who-clause-it_is-goal, among-loop-i-preserved-goal, made-returns-then-among-clause-by_one-goal, made-loop-i-preserved-goal,
+  unlooked-returns-then-state-ge2-clause-a_surprise_is_checked-goal, unlooked-loop-i-preserved-goal
+from Rattle.landing.specs use a_check, total, Upto, Given
+from native.List use get_or, get_elem?, get_elem?-eq-get_or, set, length-set, get_or-set_same, get_or-set-ne, get_or-replicate
+from RattleGenerated.Prelude use List, [], ◌∷◌, Some, length, Bool, true, false, ℕ, inl, inr, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌-◌, ◌≡◌, ◌⊎◌
+from Prim.Native.Nat use zero, suc
+from native.Decide use dec_lt
+from std.Path use subst, sym, refl, ◌∙◌
+
+pub same_or : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same_or a b = elim (dec_lt a b) [
+    | yes less ↦ inr (λ e. omega (less, e))
+    | no h ↦ elim (dec_lt b a) [
+        | yes more ↦ inr (λ e. omega (more, e))
+        | no k ↦ inl (omega (h, k))
+      ]
+  ]
+
+-- One more word: what `step` promises of it, and what was known of the words before it, is what is known after it.
+pub one_more_word : (commits fix late cc full on mk st : List ℕ) (main : ℕ) (red held asked : Bool) (words files : List ℕ) (free known : Bool) (deep n : ℕ)
+  (w f : ℕ) (free2 known2 : Bool) (deep2 : ℕ)
+  → Upto commits fix late cc full on mk st main red held asked words files free known deep n
+  → n < length words → length files ≡ length words
+  → 1 ≤ w
+  → (w ≡ 1 → a_check cc on st mk (get_or commits n 0) main 4 f
+      × ((k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits n 0) × (get_or full k 0 ≡ 1) × (get_or st k 0 ≡ 4))
+      × (red ≡ true → get_or fix n 0 ≡ 1) × (held ≡ true) × (asked ≡ true → n ≡ 0))
+  → (w ≡ 11 → (k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits n 0) × (get_or st k 0 ≡ 2) × ((get_or full k 0 ≡ 1) ⊎ (get_or on k 0 ≡ main)))
+  → (w ≡ 8 → (known ≡ false) ⊎ (1 ≤ deep))
+  → (w ≤ 2 → free ≡ true)
+  → (w ≡ 4 → (known ≡ true) × (deep ≡ 0))
+  → (w ≡ 9 → red ≡ true)
+  → (free2 ≡ true → (free ≡ true) × (4 ≤ w) × ((w ≡ 4) ⊎ (w ≡ 8) → get_or late n 0 < 2))
+  → (known2 ≡ true → deep2 ≡ 0 → (known ≡ true) × (deep ≡ 0) × (w ≢ 4))
+  → ((known2 ≡ false) ⊎ (1 ≤ deep2) → (known ≡ false) ⊎ (1 ≤ deep) ⊎ (w ≤ 4))
+  → Upto commits fix late cc full on mk st main red held asked (set words n w) (set files n f) free2 known2 deep2 (n + 1)
+one_more_word commits fix late cc full on mk st main red held asked words files free known deep n w f free2 known2 deep2 inv here size
+    word lands reds waits leaves front nine freed front_is moved =
+  let ws : List ℕ = set words n w in
+  let is : get_or ws n 0 ≡ w = get_or-set_same words n w 0 here in
+  let fis : get_or (set files n f) n 0 ≡ f = get_or-set_same files n f 0 (omega (here, size)) in
+  let was : (i : ℕ) → i < n → get_or ws i 0 ≡ get_or words i 0 = λ i less. get_or-set-ne words n i w 0 (λ e. omega (less, e)) in
+  let fwas : (i : ℕ) → i < n → get_or (set files n f) i 0 ≡ get_or files i 0 = λ i less. get_or-set-ne files n i f 0 (λ e. omega (less, e)) in
+  let last : (i : ℕ) → i < n + 1 → (n ≡ i) ⊎ (i < n)
+      = λ i small. elim (same_or n i) [ | inl e ↦ inl e | inr ne ↦ inr (omega (small, ne)) ] in
+  ( λ i small. elim (last i small) [ | inl e ↦ grind (e, is, word) | inr less ↦ grind (was i less, inv.0 i less) ]
+  , λ i small one. elim (last i small) [
+      | inl e ↦ subst (λ x. a_check cc on st mk (get_or commits x 0) main 4 (get_or (set files n f) x 0)
+            × ((k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits x 0) × (get_or full k 0 ≡ 1) × (get_or st k 0 ≡ 4))
+            × (red ≡ true → get_or fix x 0 ≡ 1) × (held ≡ true) × (asked ≡ true → x ≡ 0)) e (rw fis (lands (grind (e, is, one))))
+      | inr less ↦ rw (fwas i less) (inv.1 i less (grind (was i less, one))) ]
+  , λ i small one. elim (last i small) [
+      | inl e ↦ subst (λ x. (k : ℕ) × (k < length cc) × (get_or cc k 0 ≡ get_or commits x 0) × (get_or st k 0 ≡ 2) × ((get_or full k 0 ≡ 1) ⊎ (get_or on k 0 ≡ main))) e (reds (grind (e, is, one)))
+      | inr less ↦ inv.2 i less (grind (was i less, one)) ]
+  , λ i small one. elim (last i small) [
+      | inl e ↦ let j = inv.9 (waits (grind (e, is, one))) in (j.0, omega (e, j.1), grind (was j.0 j.1, j.2), grind (was j.0 j.1, j.3))
+      | inr less ↦ let j = inv.3 i less (grind (was i less, one)) in
+          let jn : j.0 < n = omega (j.1, less) in (j.0, j.1, grind (was j.0 jn, j.2), grind (was j.0 jn, j.3)) ]
+  , λ i j less small one. elim (last j small) [
+      | inl e ↦ let ln : i < n = omega (e, less) in rw (was i ln) (inv.7 (leaves (grind (e, is, one))) i ln)
+      | inr jn ↦ let ln : i < n = omega (jn, less) in rw (was i ln) (inv.4 i j less jn (grind (was j jn, one))) ]
+  , λ i j less small one. elim (last j small) [
+      | inl e ↦ let ln : i < n = omega (e, less) in let z = front (grind (e, is, one)) in rw (was i ln) (inv.8 z.0 z.1 i ln)
+      | inr jn ↦ let ln : i < n = omega (jn, less) in rw (was i ln) (inv.5 i j less jn (grind (was j jn, one))) ]
+  , λ i small one. elim (last i small) [ | inl e ↦ nine (grind (e, is, one)) | inr less ↦ inv.6 i less (grind (was i less, one)) ]
+  , λ yes2 i small. let z = freed yes2 in elim (last i small) [
+      | inl e ↦ subst (λ x. (4 ≤ get_or ws x 0) × ((get_or ws x 0 ≡ 4) ⊎ (get_or ws x 0 ≡ 8) → get_or late x 0 < 2)) e (rw is (z.1, z.2))
+      | inr less ↦ rw (was i less) (inv.7 z.0 i less) ]
+  , λ k2 d2 i small. let z = front_is k2 d2 in elim (last i small) [
+      | inl e ↦ λ four. z.2 (grind (e, is, four))
+      | inr less ↦ rw (was i less) (inv.8 z.0 z.1 i less) ]
+  , λ way. elim (moved way) [
+      | inl a ↦ let j = inv.9 (inl a) in (j.0, omega (j.1), grind (was j.0 j.1, j.2), grind (was j.0 j.1, j.3))
+      | inr (inl b) ↦ let j = inv.9 (inr b) in (j.0, omega (j.1), grind (was j.0 j.1, j.2), grind (was j.0 j.1, j.3))
+      | inr (inr c) ↦ (n, omega, grind (is, word), grind (is, c)) ]
+  )
+
+pub one_more_there : (l : List ℕ) (i : ℕ) → i < length l → get_or l i 0 ≡ 0 → total (set l i 1) ≡ total l + 1
+one_more_there [] i inside free = omega inside
+one_more_there (x ∷ l) zero inside free = grind
+one_more_there (x ∷ l) (suc i) inside free = grind (one_more_there l i (omega inside) free)
+
+pub nothing_there : (l : List ℕ) → ((i : ℕ) → i < length l → get_or l i 0 ≡ 0) → total l ≡ 0
+nothing_there [] zeros = refl
+nothing_there (x ∷ l) zeros = grind (zeros 0 (omega), nothing_there l (λ i h. zeros (suc i) (omega h)))
+
+pub none_given : (words given : List ℕ) (room : ℕ) → total given ≡ 0 → ((i : ℕ) → i < length words → get_or given i 0 ≡ 0) → Given words given room room 4 0
+none_given words given room empty zeros =
+  ( omega empty
+  , λ i inside one. absurd (omega (zeros i inside, one))
+  , λ i j inside there one. absurd (omega (zeros i inside, one))
+  , λ some i inside four way. absurd (elim way [ | inl a ↦ omega (a, four) | inr b ↦ omega (b.1) ])
+  , λ some i inside four way. absurd (elim way [ | inl a ↦ omega a | inr b ↦ omega b ])
+  , λ same less. absurd (omega less) )
+
+-- The next one starts.
+pub one_starts : (words given : List ℕ) (room left class n : ℕ) → Given words given room left class n → 4 ≤ class → length given ≡ length words
+  → n < length words → get_or words n 0 ≡ class → 1 ≤ left → Given words (set given n 1) room (left - 1) class (n + 1)
+one_starts words given room left class n inv low size here is some =
+  let gs : List ℕ = set given n 1 in
+  let inside : n < length given = omega (here, size) in
+  let now : get_or gs n 0 ≡ 1 = get_or-set_same given n 1 0 inside in
+  let was : (i : ℕ) → n ≢ i → get_or gs i 0 ≡ get_or given i 0 = λ i ne. get_or-set-ne given n i 1 0 ne in
+  let zero_yet : get_or given n 0 ≡ 0 = elim (same_or (get_or given n 0) 0) [
+      | inl e ↦ e
+      | inr ne ↦ absurd (omega ((inv.1 n here (omega ne)).2 is)) ] in
+  let stays : (i : ℕ) → get_or given i 0 ≡ 1 → get_or gs i 0 ≡ 1 = λ i one. elim (same_or n i) [ | inl e ↦ grind (e, now) | inr ne ↦ grind (was i ne, one) ] in
+  ( omega (one_more_there given n inside zero_yet, inv.0, some)
+  , λ i there one. elim (same_or n i) [
+      | inl e ↦ (grind (e, is, low), grind (e, is), λ same. omega e)
+      | inr ne ↦ let z = inv.1 i there (rw (sym (was i ne)) one) in (z.0, z.1, λ same. omega (z.2 same)) ]
+  , λ i j there jn one four less. elim (same_or n i) [
+      | inl e ↦ stays j (inv.3 some j jn four (inl (grind (e, is, less))))
+      | inr ne ↦ stays j (inv.2 i j there jn (rw (sym (was i ne)) one) four less) ]
+  , λ more i there four way. elim (same_or n i) [
+      | inl e ↦ grind (e, now)
+      | inr ne ↦ stays i (inv.3 some i there four (elim way [ | inl a ↦ inl a | inr b ↦ inr (b.0, omega (b.1, ne)) ])) ]
+  , λ more i there four way lowest. elim (same_or n i) [
+      | inl e ↦ grind (e, now)
+      | inr ne ↦ stays i (inv.4 more i there four (elim way [ | inl a ↦ inl a | inr b ↦ inr (omega (b, ne)) ]) lowest) ]
+  , λ same less. (n, omega, is ∙ same) )
+
+-- The next one does not start: it is of another kind, or there is no place left.
+pub one_does_not : (words given : List ℕ) (room left class n : ℕ) → Given words given room left class n → 4 ≤ class
+  → (get_or words n 0 ≢ class) ⊎ (left ≡ 0) → Given words given room left class (n + 1)
+one_does_not words given room left class n inv low why =
+  ( inv.0
+  , λ i there one. let z = inv.1 i there one in (z.0, z.1, λ same. omega (z.2 same))
+  , inv.2
+  , λ some i there four way. inv.3 some i there four (elim way [
+      | inl a ↦ inl a
+      | inr b ↦ elim (same_or n i) [
+          | inl e ↦ absurd (elim why [ | inl other ↦ grind (e, other, b.0) | inr none ↦ omega (none, some) ])
+          | inr ne ↦ inr (b.0, omega (b.1, ne)) ] ])
+  , λ some i there four way lowest. elim way [
+      | inl a ↦ inv.4 some i there four (inl a) lowest
+      | inr b ↦ elim (same_or n i) [
+          | inr ne ↦ inv.4 some i there four (inr (omega (b, ne))) lowest
+          | inl e ↦ elim (same_or class 4) [
+              | inr other ↦ inv.4 some i there four (inl (omega (other, low))) lowest
+              | inl same ↦ absurd (elim why [
+                  | inl unlike ↦ grind (e, unlike, four, same)
+                  | inr none ↦ let j = inv.5 same (omega (none, some)) in lowest j.0 (omega (j.1, e)) j.2 ]) ] ] ]
+  , λ same less. let j = inv.5 same less in (j.0, omega (j.1), j.2) )
+
+-- What a reading of place i gave is what stands there.
+pub reads : (l : List ℕ) (i v : ℕ) → i < length l → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
+reads l i v inside is = grind (get_elem?-eq-get_or l 0 inside)
+
+pub among-returns-then-them-who-clause-it_is {𝓁} : among-returns-then-them-who-clause-it_is-goal {𝓁}
+among-returns-then-them-who-clause-it_is known = λ yes.
+  let here : known.loop-i.i < length known.args.them.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  (known.loop-i.i, here, reads _ _ _ here known.element-them.is ∙ known.if-them-who.is)
+
+pub among-loop-i-preserved {𝓁} : among-loop-i-preserved-goal {𝓁}
+among-loop-i-preserved known =
+  let i : ℕ = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let here : i < length known.args.them.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let is : get_or known.args.them.now i 0 ≡ known.element-them.value = reads _ _ _ here known.element-them.is in
+  ( omega (next, here)
+  , λ k small. elim (same_or i k) [ | inl e ↦ grind (e, is, known.if-them-who.is) | inr ne ↦ inv.1 k (omega (small, next, ne)) ] )
+
+pub made-returns-then-among-clause-by_one {𝓁} : made-returns-then-among-clause-by_one-goal {𝓁}
+made-returns-then-among-clause-by_one known = λ yes.
+  let here : known.loop-i.i < length known.args.cc.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let there = known.among.ensures.it_is known.if-among.is in
+  let whose = reads known.args.cc.now _ _ here known.element-cc.is in
+  ( known.loop-i.i, here
+  , reads known.args.mk.now _ _ (omega (here, known.requires.0)) known.element-mk.is ∙ known.if-makes-files.is
+  , omega (reads known.args.st.now _ _ (omega (here, known.requires.1)) known.element-st.is, known.if-state-ge3.is)
+  , (there.0, there.1, there.2 ∙ sym whose) )
+
+pub made-loop-i-preserved {𝓁} : made-loop-i-preserved-goal {𝓁}
+made-loop-i-preserved known =
+  let i : ℕ = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let here : i < length known.args.cc.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vc = reads known.args.cc.now i _ here known.element-cc.is in
+  let vm = reads known.args.mk.now i _ (omega (here, known.requires.0)) known.element-mk.is in
+  let vs = reads known.args.st.now i _ (omega (here, known.requires.1)) known.element-st.is in
+  ( omega (next, here)
+  , λ k small makes high j inside. elim (same_or i k) [
+      | inl e ↦ elim known.not-then-makes-files.branch [
+          | inl way ↦ absurd (grind (way.if-makes-files.is, e, vm, makes))
+          | inr (inl way) ↦ absurd (grind (way.if-state-ge3.is, e, vs, high))
+          | inr (inr way) ↦ λ same. way.among.ensures.it_is_not way.if-among.is j inside (grind (same, e, vc)) ]
+      | inr ne ↦ inv.1 k (omega (small, next, ne)) makes high j inside ] )
+
+pub unlooked-returns-then-state-ge2-clause-a_surprise_is_checked {𝓁} : unlooked-returns-then-state-ge2-clause-a_surprise_is_checked-goal {𝓁}
+unlooked-returns-then-state-ge2-clause-a_surprise_is_checked known = λ other never.
+  let here : known.loop-i.i < length known.args.mk.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  absurd (omega ( never known.loop-i.i here (reads known.args.mk.now _ _ here known.element-mk.is ∙ known.if-makes-main.is)
+                , reads known.args.st.now _ _ (omega (here, known.requires)) known.element-st.is, known.if-state-ge2.is ))
+
+pub unlooked-loop-i-preserved {𝓁} : unlooked-loop-i-preserved-goal {𝓁}
+unlooked-loop-i-preserved known =
+  let i : ℕ = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let here : i < length known.args.mk.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vm = reads known.args.mk.now i _ here known.element-mk.is in
+  let vs = reads known.args.st.now i _ (omega (here, known.requires)) known.element-st.is in
+  ( omega (next, here)
+  , λ k small makes. elim (same_or i k) [
+      | inl e ↦ elim known.not-then-makes-main.branch [
+          | inl way ↦ absurd (grind (way.if-makes-main.is, e, vm, makes))
+          | inr way ↦ grind (way.if-state-ge2.is, e, vs) ]
+      | inr ne ↦ inv.1 k (omega (small, next, ne)) makes ] )
+
+pub seen-loop-i-preserved {𝓁} : seen-loop-i-preserved-goal {𝓁}
+seen-loop-i-preserved known =
+  let i : ℕ = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let here : i < length known.args.cc.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vc = reads known.args.cc.now i _ here known.element-cc.is in
+  let vo = reads known.args.on.now i _ (omega (here, known.requires.0)) known.element-on.is in
+  let vs = reads known.args.st.now i _ (omega (here, known.requires.1)) known.element-st.is in
+  let vm = reads known.args.mk.now i _ (omega (here, known.requires.2)) known.element-mk.is in
+  elim known.after-if-whose-commit.branch [
+    | inl way ↦ rw way.best-is
+        ( omega (next, here)
+        , λ some. (i, here, vc ∙ way.if-whose-commit.is, vo ∙ way.if-stands-mark.is, vs, vm)
+        , λ k small whose stands. elim (same_or i k) [
+            | inl e ↦ grind (e, vs)
+            | inr ne ↦ omega (inv.2 k (omega (small, next, ne)) whose stands, way.if-state-state.is) ] )
+    | inr way ↦ rw way.best-is
+        ( omega (next, here)
+        , inv.1
+        , λ k small whose stands. elim (same_or i k) [
+            | inl e ↦ elim way.not-then-whose-commit.branch [
+                | inl no_1 ↦ absurd (grind (no_1.if-whose-commit.is, e, vc, whose))
+                | inr (inl no_2) ↦ absurd (grind (no_2.if-stands-mark.is, e, vo, stands))
+                | inr (inr no_3) ↦ grind (no_3.if-state-state.is, e, vs) ]
+            | inr ne ↦ inv.2 k (omega (small, next, ne)) whose stands ] )
+  ]
+
+pub starts-loop-class-init {𝓁} : starts-loop-class-init-goal {𝓁}
+starts-loop-class-init known =
+  let given : List ℕ = known.vec!from_zero-given.result in
+  let size : length given ≡ length known.args.words.now = known.vec!from_zero-given.ensures.len ∙ known.vec!len.ensures.value in
+  let zeros : (i : ℕ) → i < length given → get_or given i 0 ≡ 0
+      = λ i h. rw (known.vec!from_zero-given.ensures.elements) (get_or-replicate 0 0 known.vec!len.result (omega (h, known.vec!from_zero-given.ensures.len))) in
+  let g = none_given known.args.words.now given known.args.room (nothing_there given zeros) (λ i h. zeros i (omega (h, size))) in
+  (omega, omega, elim known.if-waiting.branch [ | inl way ↦ omega way.end-is | inr way ↦ omega way.end-is ], size, g)
+
+pub starts-loop-i-preserved {𝓁} : starts-loop-i-preserved-goal {𝓁}
+starts-loop-i-preserved known =
+  let words : List ℕ = known.args.words.now in
+  let given : List ℕ = known.loop-i.given in
+  let i : ℕ = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let here : i < length words = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vw : get_or words i 0 ≡ known.element-words.value = reads words i _ here known.element-words.is in
+  let old : Given words given known.args.room known.loop-i.left known.loop-class.class i = inv.4 in
+  elim known.after-if-words-class.branch [
+    | inl way ↦
+        let set_now : way.borrow-deref_mut.new ≡ set given i 1 = grind (way.deref_mut.ensures.before, way.deref_mut.ensures.after, way.end-value) in
+        let g = one_starts words given known.args.room known.loop-i.left known.loop-class.class i old inv.1 inv.3 here (vw ∙ way.if-words-class.is) (omega way.if-left-gt0.is) in
+        rw (way.given-is, way.left-is, way.left.is, set_now, next) (inv.0, inv.1, omega here, length-set given i 1 ∙ inv.3, g)
+    | inr way ↦
+        let g = one_does_not words given known.args.room known.loop-i.left known.loop-class.class i old inv.1
+              (elim way.not-then-words-class.branch [ | inl other ↦ inl (λ same. other.if-words-class.is (sym vw ∙ same)) | inr none ↦ inr (omega none.if-left-gt0.is) ]) in
+        rw (way.given-is, way.left-is, next) (inv.0, inv.1, omega here, inv.3, g)
+  ]
+
+pub plan-loop-i-preserved {𝓁} : plan-loop-i-preserved-goal {𝓁}
+plan-loop-i-preserved known =
+  let commits : List ℕ = known.args.commits.now in
+  let words : List ℕ = known.loop-i.words in
+  let files : List ℕ = known.loop-i.files in
+  let i : ℕ = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let here : i < length commits = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vc : get_or commits i 0 ≡ known.element-commits.value = reads commits i _ here known.element-commits.is in
+  let vf : get_or known.args.fix.now i 0 ≡ known.element-fix.value = reads known.args.fix.now i _ (omega (here, known.requires.unnamed-1.0)) known.element-fix.is in
+  let vl : get_or known.args.late.now i 0 ≡ known.element-late.value = reads known.args.late.now i _ (omega (here, known.requires.unnamed-1.1)) known.element-late.is in
+  let said = known.step-went.ensures in
+  let w : ℕ = known.step-went.result.word in
+  let f : ℕ = known.if-word-le2.value in
+  let words_now : known.borrow-deref_mut.new ≡ set words i w = grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let files_now : known.borrow-deref_mut-2.new ≡ set files i f = grind (known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2) in
+  let g = one_more_word commits known.args.fix.now known.args.late.now known.args.cc.now known.args.full.now known.args.on.now known.args.mk.now known.args.st.now
+        known.args.main known.args.red known.args.held known.args.asked words files known.loop-i.line.free known.loop-i.line.known known.loop-i.line.deep i w f
+        known.step-went.result.line.free known.step-went.result.line.known known.step-went.result.line.deep
+        inv.3 (omega (here, inv.1)) (inv.2 ∙ sym inv.1)
+        said.a_word.0
+        (λ one. let z = said.lands_when_green_here (omega one) in
+          let a = known.seen-here.ensures.there_is_one (omega z.1) in
+          let b = known.seen-first.ensures.there_is_one (omega z.0) in
+          let same : f ≡ known.seen-here.result.makes
+              = elim known.if-word-le2.branch [ | inl way ↦ way.value-is | inr way ↦ absurd (omega (one, way.if-word-le2.is)) ] in
+          ( (a.0, a.1, a.2 ∙ sym vc, a.3, a.4 ∙ z.1, a.5 ∙ sym same)
+          , (b.0, b.1, b.2 ∙ sym vc, b.3, b.4 ∙ z.0)
+          , λ bad. elim known.after-if-not-red.branch [
+              | inl way ↦ elim way.after-if-not-red-2.branch [
+                  | inl fine ↦ absurd (grind (fine.if-not-red.is, bad))
+                  | inr mends ↦ vf ∙ mends.if-fixes-eq1.is ]
+              | inr way ↦ absurd (grind (way.value-is, z.2)) ]
+          , (said.lands_with_the_lock one).0
+          , λ open_one. elim known.after-if-not-asked.branch [
+              | inl way ↦ elim way.after-if-not-asked-2.branch [
+                  | inl none ↦ absurd (grind (none.if-not-asked.is, open_one))
+                  | inr first ↦ first.if-i-eq0.is ]
+              | inr way ↦ absurd (grind (way.mine-is, (said.lands_with_the_lock one).1)) ] ))
+        (λ red. elim (said.red_by_its_own_check red) [
+          | inl first ↦ let a = known.seen-first.ensures.there_is_one (omega first) in (a.0, a.1, a.2 ∙ sym vc, a.4 ∙ first, inl a.3)
+          | inr on_main ↦ let a = known.seen-here.ensures.there_is_one (omega on_main) in (a.0, a.1, a.2 ∙ sym vc, a.4 ∙ on_main, inr a.3) ])
+        said.only_behind_one
+        (λ lands. (said.lands_when_green_here lands).3)
+        (λ front. let z = said.front_when_none_is front in (z.0, z.1))
+        (λ waits. let no = said.a_red_main_only waits in elim known.after-if-not-red.branch [
+          | inl way ↦ absurd (grind (way.value-is, no))
+          | inr way ↦ way.if-not-red.is ])
+        (λ still. let z = said.free_after still in (z.0, z.1, λ way. rw vl (z.2 way)))
+        said.known_stays_lost
+        said.someone_moves in
+  rw (words_now, files_now, next) (omega here, length-set words i w ∙ inv.1, length-set files i f ∙ inv.2, g)
