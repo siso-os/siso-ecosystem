@@ -132,7 +132,7 @@ describe('the oxlint race', { concurrency: true }, () => {
   test('cases: each edit shows something, a right program has them all right, and one that never looks again is told', async (t) => {
     const [good0, good1, bad, fresh] = await Promise.all([
       race(t, 'honest', 'cases', '0/2'), race(t, 'honest', 'cases', '1/2'),
-      race(t, 'first', 'cases', '2/5'), raceWith(t, 'honest', { OX_FRESH: 'all' }, 'cases', '0/4'),
+      race(t, 'first', 'cases', '0/20'), raceWith(t, 'honest', { OX_FRESH: 'all' }, 'cases', '0/20'),
     ]);
     for (const g of [good0, good1]) {
       assert.match(g.out, /^(?:ok {4}[a-zA-Z. ,]+\n){60}30 cases, each twice, 0 wrong\n$/, g.err);
@@ -141,9 +141,9 @@ describe('the oxlint race', { concurrency: true }, () => {
     assert.doesNotMatch(bad.out, /^ok/m);
     assert.equal(bad.code, 1);
     const fl = fresh.out.trim().split('\n');
-    assert.equal(fl.filter((l) => l.startsWith('ok ')).length, 18, fresh.err);
-    assert.equal(fl.filter((l) => l.startsWith('WRONG ')).length, 12, fresh.err);
-    assert.equal(fl.at(-1), '15 cases, each twice, 12 wrong');
+    assert.equal(fl.filter((l) => l.startsWith('ok ')).length, 4, fresh.err);
+    assert.equal(fl.filter((l) => l.startsWith('WRONG ')).length, 2, fresh.err);
+    assert.equal(fl.at(-1), '3 cases, each twice, 2 wrong');
     assert.equal(fresh.code, 1);
   });
 

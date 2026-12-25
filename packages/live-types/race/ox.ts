@@ -15,7 +15,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, sym
 import { createServer } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { field, mapBounded, parseJson } from '../../contract/contract.api.ts';
 import { dice } from './kinds.ts';
 import { errorsIn, run } from './race.api.ts';
@@ -129,8 +129,7 @@ class World implements Raced {
     if (files.length > 0) for (const f of GEN) this.write(f, file(d, f));
     for (const f of files) if (d.rnd() < 0.8) this.write(f, file(d, f));
     this.git('init', '-q', '--template=');
-    this.git('add', '-A');
-    this.git('commit', '-qm', 'one');
+    if (files.length > 0) { this.git('add', '-A'); this.git('commit', '-qm', 'one'); }
     this.#first = new Map(this.said);
     d.odd = 0.06;
   }
@@ -265,10 +264,34 @@ function real(d: Dice, root: string, args: Raced['args']): Raced {
 const show = (x: unknown): string =>
   `${['filename', 'code', 'message'].map((k) => String(field(x, k))).join(' ')} ${JSON.stringify(field(x, 'labels'))}`;
 const list = (json: unknown): string[] => { if (!Array.isArray(json)) throw new Error('no list of findings'); return json.map(show).toSorted(); };
+let warm: { readonly ask: (cwd: string, args: readonly string[]) => Promise<string>; readonly stop: () => void } | null = null;
+function oxlintWorker(node: string, script: string): NonNullable<typeof warm> {
+  if (warm) return warm;
+  const mod = pathToFileURL(join(dirname(script), '../dist/bindings.js')).href;
+  const code = `import { r as lint } from ${JSON.stringify(mod)};\nconst n = () => null, a = async () => null;\n` +
+    'process.on("message", async ({ cwd, args }) => {\n' +
+    '  try { process.chdir(cwd); await lint(args, a, n, n, a, n, a); } catch {}\n  process.stdout.write("\\0\\n");\n});\n';
+  const p = spawn(node, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  let buf = '', done: ((s: string) => void) | null = null, turn: Promise<unknown> = Promise.resolve();
+  p.stdout?.setEncoding('utf8').on('data', (c: string) => {
+    buf += c;
+    const i = buf.indexOf('\0\n');
+    if (i >= 0 && done) { const out = buf.slice(0, i); buf = buf.slice(i + 2); const f = done; done = null; f(out); }
+  });
+  p.on('exit', () => { done?.(''); done = null; });
+  const ask = (cwd: string, args: readonly string[]): Promise<string> => {
+    const next = turn.then(() => new Promise<string>((ok) => { done = ok; p.send({ cwd, args }); }));
+    turn = next.catch(() => undefined);
+    return next;
+  };
+  warm = { ask, stop: () => { p.kill(); warm = null; } };
+  return warm;
+}
+const stopWarm = (): void => { warm?.stop(); };
 async function cold({ root, args: [config, roots, leftOut] }: Raced, [node = '', script = '']: readonly string[]): Promise<string[]> {
   const left = leftOut.split(',').filter(Boolean).flatMap((i) => ['--ignore-pattern', i]);
-  const r = await run(node, [script, '-c', config, '--format', 'json', ...left, ...roots.split(',')], root);
-  return list(field(parseJson(r.out), 'diagnostics'));
+  const out = await oxlintWorker(node, script).ask(root, ['-c', config, '--format', 'json', ...left, ...roots.split(',')]);
+  return list(field(parseJson(out), 'diagnostics'));
 }
 
 const small = (d: Dice): Raced => new World(d, readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8'));
@@ -586,7 +609,7 @@ async function tryOne({ steps, during, heard, far: may }: Case, read: boolean, b
         renameSync(join(w.root, f), join(w.root, '.out/kept', f));
         symlinkSync('.out/kept/node_modules', join(w.root, f));
       }
-      else if (text === SHUT) chmodSync(join(w.root, f), 0);
+      else if (text === SHUT) chmodSync(join(w.root, f), 0o200);
       else if (text?.startsWith('-> ')) symlinkSync(text.slice(3), join(w.root, f));
       else if (typeof text === 'string') { if (existsSync(join(w.root, f))) chmodSync(join(w.root, f), 0o644); w.put(f, text); }
       else removeIn(w.root, f);
@@ -832,23 +855,27 @@ async function door(program: string, tool: string, seed: number, edits: number):
 }
 
 const [verb = '', program = '', tool = '', a = '', b = '', tree = '', config = '', roots = '', leftOut = ''] = process.argv.slice(2);
-if (verb === 'random' || verb === 'tree') {
-  const r = await random(program, tool, Number(a), Number(b), false, verb === 'tree' ? (d) => real(d, tree, [config, roots, leftOut]) : small);
-  say(r.line);
-  process.exitCode = r.wrong.length > 0 ? 1 : 0;
-} else if (verb === 'cases') {
-  const [tried, wrong] = await cases(program, tool, a || '0/1');
-  say(`${String(tried)} cases, each twice, ${String(wrong.length)} wrong`);
-  process.exitCode = wrong.length > 0 ? 1 : 0;
-} else if (verb === 'refuses') {
-  process.exitCode = await refuses(program, tool) > 0 ? 1 : 0;
-} else if (verb === 'door') {
-  process.exitCode = await door(program, tool, Number(a), Number(b)) > 0 ? 1 : 0;
-} else if (verb === 'plants') {
-  const lived = await plants(program, tool, a, Number(b));
-  say(`share ${a} of ${String(PLANTS.length)} mistakes planted, ${String(lived)} not caught`);
-  process.exitCode = lived > 0 ? 1 : 0;
-} else {
-  process.stderr.write('use: ox.ts random|tree|cases|refuses|door|plants ...\n');
-  process.exitCode = 64;
+try {
+  if (verb === 'random' || verb === 'tree') {
+    const r = await random(program, tool, Number(a), Number(b), false, verb === 'tree' ? (d) => real(d, tree, [config, roots, leftOut]) : small);
+    say(r.line);
+    process.exitCode = r.wrong.length > 0 ? 1 : 0;
+  } else if (verb === 'cases') {
+    const [tried, wrong] = await cases(program, tool, a || '0/1');
+    say(`${String(tried)} cases, each twice, ${String(wrong.length)} wrong`);
+    process.exitCode = wrong.length > 0 ? 1 : 0;
+  } else if (verb === 'refuses') {
+    process.exitCode = await refuses(program, tool) > 0 ? 1 : 0;
+  } else if (verb === 'door') {
+    process.exitCode = await door(program, tool, Number(a), Number(b)) > 0 ? 1 : 0;
+  } else if (verb === 'plants') {
+    const lived = await plants(program, tool, a, Number(b));
+    say(`share ${a} of ${String(PLANTS.length)} mistakes planted, ${String(lived)} not caught`);
+    process.exitCode = lived > 0 ? 1 : 0;
+  } else {
+    process.stderr.write('use: ox.ts random|tree|cases|refuses|door|plants ...\n');
+    process.exitCode = 64;
+  }
+} finally {
+  stopWarm();
 }
