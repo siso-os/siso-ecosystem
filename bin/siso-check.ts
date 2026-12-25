@@ -8,7 +8,7 @@
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 //   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
 // --push and --pr run packages/engine in place of six walls (ast-grep-scan, mock-ratchet, shape, cache-lint, wiring-audit, gitleaks).
-// HMAC-SHA256 gate cache (.out/gate-cache.json, key in .git/siso-cache-key); NEVER_CACHED steps always run.
+// HMAC-SHA256 gate cache (.out/gate-cache.json, key in <git-common-dir>/siso-cache-key); NEVER_CACHED steps always run.
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -151,10 +151,15 @@ function readCache(file: string): Cache {
 }
 
 export const CACHE_KEY_FILE = 'siso-cache-key';
-/** The per-checkout cache key from <git dir>/siso-cache-key, created (0600, 32 random bytes) on first use; null outside git. */
+/** Shared repo HMAC cache key from <git common dir>/siso-cache-key (0600, 32 random bytes); null outside git. */
 export function cacheKey(repo: string): Buffer | null {
-  const r = spawnSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: repo, encoding: 'utf8' });
-  const dir = r.status === 0 ? r.stdout.trim() : '';
+  const common = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: repo, encoding: 'utf8', timeout: 15_000 });
+  const raw = common.status === 0 ? common.stdout.trim() : '';
+  let dir = raw !== '' ? resolve(repo, raw) : '';
+  if (dir === '') {
+    const abs = spawnSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: repo, encoding: 'utf8', timeout: 15_000 });
+    dir = abs.status === 0 ? abs.stdout.trim() : '';
+  }
   if (dir === '') return null;
   const file = join(dir, CACHE_KEY_FILE);
   try { writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' }); } catch (e) {
