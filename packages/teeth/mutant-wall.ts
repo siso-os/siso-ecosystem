@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { removeCopy } from '../truth/index.ts'
-import { macLimit } from './mutant-ceiling.ts'
+import { DATA_BYTES, macLimit } from './mutant-ceiling.ts'
 
 /** `outer`: this process is behind such a wall itself (the tool's own tests, measured), and what it starts is too. */
 type WallKind = 'bubblewrap' | 'sandbox-exec' | 'outer' | 'none'
@@ -33,7 +33,8 @@ export function behind(kind: WallKind, argv: readonly string[], cwd: string, env
   const hidden = [...new Set([...read.filter((p) => existsSync(p)).map(real), real(cwd)])].filter((p) => p.startsWith('/tmp/') && !mine.includes(p))
   return { argv: ['bwrap', '--die-with-parent', '--unshare-user', '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
     '--bind', at, '/tmp', ...hidden.toSorted().flatMap((p) => ['--ro-bind', p, p]), ...mine.flatMap((p) => ['--bind', p, p]),
-    '--chdir', real(cwd), '--', ...(tasks === null ? [] : ['prlimit', `--nproc=${tasks}`]), ...argv], env: { ...env, TMPDIR: '/tmp', [BEHIND]: kind } }
+    '--chdir', real(cwd), '--', 'prlimit', `--data=${DATA_BYTES}`, ...(tasks === null ? [] : [`--nproc=${tasks}`]), ...argv],
+  env: { ...env, TMPDIR: '/tmp', [BEHIND]: kind } }
 }
 
 /** Does a wall of this kind stand here: a write beside its folder is refused and one inside is not. */

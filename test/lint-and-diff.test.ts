@@ -179,7 +179,7 @@ test('diff-mutants: the planted untested `if (amount > 0)` boundary survives, an
   assert.equal(rep.mode, 'base')
   assert.equal(rep.score, 66.7)
   assert.equal(rep.ok, false)
-  assert.deepEqual(rep.counts, { killed: 2, hung: 0, timeout: 0, infra: 0, crowded: 0, survived: 1, 'no-coverage': 0, 'no-operator': 0 })
+  assert.deepEqual(rep.counts, { killed: 2, hung: 0, timeout: 0, infra: 0, crowded: 0, bloated: 0, survived: 1, 'no-coverage': 0, 'no-operator': 0 })
   const m = must(rep.mutants[0], 'the boundary mutant')
   assert.deepEqual([m.file, m.line, m.operator, m.original.trim(), m.mutated.trim(), m.status], ['src/pay.ts', 10, 'gt-to-ge', 'if (amount > 0) {', 'if (amount >= 0) {', 'survived'])
   assert.deepEqual(m.tests, ['test/fee.test.ts', 'test/pay.test.ts'], 'the affected tests are the ones that import src/pay.ts')

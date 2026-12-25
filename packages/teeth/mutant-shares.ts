@@ -7,7 +7,7 @@ import { err, ok, type Parsed } from '../contract/index.ts'
 import { isRecord, parseJson } from '../contract/contract.api.ts'
 import { formatReport, scored, type CliIo, type Report } from './diff-mutants.ts'
 
-const STATUSES: ReadonlySet<unknown> = new Set(['killed', 'hung', 'crowded', 'timeout', 'infra', 'survived', 'no-coverage', 'no-operator'])
+const STATUSES: ReadonlySet<unknown> = new Set(['killed', 'hung', 'crowded', 'bloated', 'timeout', 'infra', 'survived', 'no-coverage', 'no-operator'])
 const isShare = (r: unknown): r is Report => isRecord(r) && r['schema'] === 'siso.diff-mutants/1' && isRecord(r['shard']) && isRecord(r['plan'])
   && Array.isArray(r['mutants']) && r['mutants'].every((m) => isRecord(m) && typeof m['id'] === 'string' && STATUSES.has(m['status']))
 

@@ -12,7 +12,7 @@
 import { DEFAULT_GLOBS, discover, loadMemory } from '../testloop/index.ts'
 import { inShard, mapBounded, parseShard, type Shard } from '../contract/contract.api.ts'
 import { buildSchemataPatch, canUseSchemata, fastClone, removeCopy, schemataEnv, writeMutatedFile } from '../truth/index.ts'
-import { ceilingOver, refused, watch, type Ceiling, type Crowd } from './mutant-ceiling.ts'
+import { ceilingOver, outOfMemory, refused, watch, type Ceiling, type Crowd, type Over } from './mutant-ceiling.ts'
 import { allThere, findWall, judge, NO_WALL, WALL_RULE, walled, wallFailed } from './mutant-wall.ts'
 import { stickyKiller } from './sticky-killer.ts'
 import { spawn } from 'node:child_process'
@@ -234,7 +234,9 @@ export interface RunResult {
   /** The first failed test's own `error:` lines, which `tail` has lost when many tests ran after it. */
   readonly why?: string
   /** The most processes and threads it had at once, and whether it was ended for going over its ceiling. */
-  readonly most?: Crowd; readonly crowded?: boolean
+  readonly most?: Crowd
+  /** Ended by its ceiling, or by the limit on memory. */
+  readonly over?: Over | null
 }
 
 /** Lines of the first `error:` value in a TAP report, up to the key after it: at most 15, of 300 characters each. */
@@ -285,11 +287,13 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
       if (settled) return
       settled = true
       clearTimeout(timer)
-      const { most, over: crowded } = crowd?.stop() ?? { most: { processes: 0, tasks: 0 }, over: false }
+      const { most, over: ended } = crowd?.stop() ?? { most: { processes: 0, tasks: 0, bytes: 0 }, over: null }
       killGroup()
       const red = failure ? { failure, why: errorBlock(from) } : {}
+      const over = ended ?? (outOfMemory({ code, tail, ...red }) ? 'bloated' : null)
       done({
-        code: crowded ? null : killedEarly ? 1 : code, most, crowded, timedOut: timedOut && !crowded, ms: Math.round(performance.now() - started), tail, ...red,
+        code: over !== null ? null : killedEarly ? 1 : code, most, over, timedOut: timedOut && over === null, ms: Math.round(performance.now() - started),
+        tail, ...red,
       })
     }
     const keep = (b: Buffer): void => {
@@ -317,9 +321,10 @@ export interface Options {
   readonly group?: typeof runGroup
 }
 
-/** `crowded`: caught. The tests started more processes than the ceiling, and without the mutant they finished below it.
+/** `crowded` and `bloated`: caught. The tests started more processes than the ceiling, or took more memory, and without the mutant they
+ *  finished below it.
  *  `hung`: caught. The tests hung twice, and finished without the mutant on the same machine at the same time. */
-export type MutantStatus = 'killed' | 'hung' | 'crowded' | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
+export type MutantStatus = 'killed' | 'hung' | Over | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
 type Judged = 'timeout' | 'infra' | 'killed' | 'survived'
 export function mutationVerdict(r: Pick<RunResult, 'code' | 'timedOut'>): Judged {
   if (r.timedOut || r.code === 124) return 'timeout'
@@ -338,12 +343,13 @@ export interface Report {
 }
 
 export class UsageError extends Error {}
-const caughtIn = (c: Report['counts']): number => c.killed + c.hung + c.crowded
+const caughtIn = (c: Report['counts']): number => c.killed + c.hung + c.crowded + c.bloated
 /** The report of these results: the score is caught (killed or hung) over all, and one share alone never fails it. */
 export function scored(
   about: Omit<Report, 'score' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
 ): Report {
-  const counts: Record<MutantStatus, number> = { killed: 0, hung: 0, crowded: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
+  const counts: Record<MutantStatus, number> = {
+    killed: 0, hung: 0, crowded: 0, bloated: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
   for (const m of mutants) counts[m.status]++
   const score = mutants.length === 0 ? null : Math.round((caughtIn(counts) / mutants.length) * 1000) / 10
   return { ...about, score, counts, baseline, mutants, ok: about.shard !== null || score === null || score >= about.threshold }
@@ -387,15 +393,15 @@ export const secondLimit = (first: number): number => first * 4 + 20_000
 /** What a run that passed its first limit came to. Beside its second try the same tests run without the mutant: only a hang while those
  *  finish is the mutant's. When they do not finish either, the machine is slow, and the timeout is a miss. */
 export async function secondTry(mutated: (limit: number) => Promise<RunResult>, clean: (limit: number) => Promise<RunResult>,
-  limit: number): Promise<{ readonly status: Judged | 'hung'; readonly ms: number }> {
-  const [again, beside] = await Promise.all([mutated(limit), clean(limit)]), status = mutationVerdict(again)
-  return { status: status === 'timeout' && beside.code === 0 && !beside.timedOut ? 'hung' : status, ms: again.ms }
+  limit: number): Promise<{ readonly status: Judged | 'hung' | Over; readonly ms: number }> {
+  const [again, beside] = await Promise.all([mutated(limit), clean(limit)]), status = mutationVerdict(again), fair = beside.code === 0 && !beside.timedOut
+  if (again.over) return { status: fair ? again.over : 'infra', ms: again.ms }
+  return { status: status === 'timeout' && fair ? 'hung' : status, ms: again.ms }
 }
 
 /** What a run ended by its ceiling came to. It is not tried again: only the same tests without the mutant run, under the same ceiling. */
-export async function afterCrowd(clean: () => Promise<RunResult>): Promise<{ readonly status: 'crowded' | 'infra'; readonly ms: number }> {
-  const beside = await clean()
-  return { status: beside.code === 0 && beside.crowded !== true ? 'crowded' : 'infra', ms: 0 }
+export async function afterOver(over: Over, clean: () => Promise<RunResult>): Promise<{ readonly status: Over | 'infra'; readonly ms: number }> {
+  return { status: (await clean()).code === 0 ? over : 'infra', ms: 0 }
 }
 
 /** Where a mutant runs: `shared` is the pristine workspace (used by I/O-free schemata runs, which never write, and by the clean run beside a second try);
@@ -426,7 +432,7 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
       : group(testArgv(o.testCmd, [t]), cwd, active, most))
     const r = await mutated(limit), first = mutationVerdict(r)
     const clean = (most: number): Promise<RunResult> => group(testArgv(o.testCmd, [t]), trees.shared, { ...env, SISO_DIFF_MUTANT: 'baseline' }, most)
-    const { status, ms: more } = r.crowded === true ? await afterCrowd(() => clean(secondLimit(limit)))
+    const { status, ms: more } = r.over ? await afterOver(r.over, () => clean(secondLimit(limit)))
       : first !== 'timeout' || o.testCmd !== null ? { status: first, ms: 0 }
       : await secondTry((most) => group(testArgv(null, [t]), cwd, active, most, true),
         clean, secondLimit(limit))
@@ -622,7 +628,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
       throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
         + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
     }
-    ceiling = ceilingOver(b.most ?? { processes: 0, tasks: 0 })
+    ceiling = ceilingOver(b.most ?? { processes: 0, tasks: 0, bytes: 0 })
     cache.filled = true
     const baseline = { tests: needed, ms: b.ms, wall }, all = view.files.filter((f) => existsSync(join(dir, f)))
     const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
@@ -806,7 +812,8 @@ export function formatReport(r: Report): string[] {
   for (const m of r.mutants) {
     const label = m.status === 'no-coverage' ? 'NO-COVER' : m.status === 'no-operator' ? 'NO-OP' : m.status.toUpperCase()
     const again = m.status === 'hung' ? 'hung twice while the same tests finished without it; '
-      : m.status === 'crowded' ? 'started processes without end, and the same tests finished without it; ' : ''
+      : m.status === 'crowded' ? 'started processes without end, and the same tests finished without it; '
+      : m.status === 'bloated' ? 'took memory without end, and the same tests finished without it; ' : ''
     const detail = m.status === 'no-coverage' ? `no test imports ${m.file}, takes it through its own door, or runs it by path`
       : m.status === 'no-operator' ? 'no operator breaks this line and deleting it does not parse' : `${again}tests: ${m.tests.join(' ')} (${m.ms} ms)`
     out.push(`  ${label.padEnd(9)} ${m.file}:${m.line}  ${m.operator}  \`${m.original.trim()}\` -> \`${m.mutated.trim()}\`  ${detail}`)
