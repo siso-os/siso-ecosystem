@@ -121,13 +121,25 @@ function materialize(ref: string, sources: readonly string[]): string | null {
   process.stderr.write(`siso-kit: getting the pinned kit ${ref.slice(0, 12)}, once for this machine.\n`);
   mkdirSync(STORE, { recursive: true });
   const tmp = `${dest}.tmp-${process.pid}`;
-  // Hardlinked objects when the store shares a filesystem with the checkout, a plain copy when it does not.
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const runGit = (args: readonly string[], cwd?: string): boolean =>
+    spawnSync('git', cwd ? ['-C', cwd, ...args] : [...args], { encoding: 'utf8', timeout: 120_000, env }).status === 0;
+  // Remote origins (GitHub, ssh, file://) serve one pinned commit at --depth=1 instead of cloning the full history,
+  // with no promisor remote; fall back to a full clone when a server refuses fetching an arbitrary SHA.
+  const shallow = (): boolean => {
+    rmSync(tmp, { recursive: true, force: true });
+    return runGit(['init', '-q', tmp])
+      && runGit(['remote', 'add', 'origin', from], tmp)
+      && runGit(['fetch', '-q', '--depth=1', 'origin', ref], tmp)
+      && runGit(['-c', 'advice.detachedHead=false', 'checkout', '-q', '--detach', ref], tmp);
+  };
+  // Hardlinked objects when the store shares a filesystem with a local checkout, a plain copy when it does not.
   const clone = (mode: string): boolean => {
     rmSync(tmp, { recursive: true, force: true });
-    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-    return spawnSync('git', ['clone', '-q', mode, '--no-checkout', from, tmp], { encoding: 'utf8', timeout: 120_000, env }).status === 0;
+    return runGit(['clone', '-q', mode, '--no-checkout', from, tmp]);
   };
-  const cloned = (clone('--local') || clone('--no-hardlinks')) && git(tmp, '-c', 'advice.detachedHead=false', 'checkout', '-q', '--detach', ref).ok;
+  const cloned = (!existsSync(from) && shallow())
+    || ((clone('--local') || clone('--no-hardlinks')) && runGit(['-c', 'advice.detachedHead=false', 'checkout', '-q', '--detach', ref], tmp));
   if (!cloned) { rmSync(tmp, { recursive: true, force: true }); return null; }
   try { renameSync(tmp, dest); } catch (error) {
     rmSync(tmp, { recursive: true, force: true });
