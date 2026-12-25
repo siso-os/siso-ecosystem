@@ -1,0 +1,81 @@
+{
+  "schema": "siso.spell/1",
+  "id": "familiar",
+  "title": "Familiar v0 T3-Native Autonomous Codebase Autopilot",
+  "school": "meta-magic",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "run familiar",
+      "familiar autopilot",
+      "familiar radar",
+      "familiar tithe",
+      "install familiar workflow"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 12000,
+    "targetCastMs": 15000,
+    "preferredModelClass": "cross-family"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "git",
+      "t3"
+    ],
+    "paths": [
+      "bin/siso-familiar.ts",
+      "src/familiar-policy.ts",
+      "src/familiar-guard.ts",
+      "src/familiar-radar.ts",
+      "src/familiar-tithe.ts"
+    ],
+    "schemas": [
+      "siso.familiar.policy/1",
+      "siso.eval-receipt/1",
+      "siso.scar-vaccine/1"
+    ],
+    "forbids": [
+      "same-vendor-judge",
+      "self-guard-edit",
+      "tithe-over-10-pct",
+      "unreceipted-context-bloat"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-familiar.ts",
+    "falsifierCmd": "node --test test/familiar-*.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": false,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "human-or-meta-gate",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "bd56b9eec8ea65e3f6145aa5e1db71e81f47401fec5dd22fa4acf7c241a038dc"
+}

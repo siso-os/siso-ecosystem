@@ -32,6 +32,11 @@
      "from": "corpus/strata/19-agents-at-work.json#S19-059"
     },
     {
+     "says": "The sign-in drill runs 24 live checks covering 29 planted mistakes (cookie-only sign-out, missing cookie flags, duplicate case accounts, races, missing rate limits, trusted X-Forwarded-For, stranger lockout, weak passwords, kept sessions, reused links, Host poisoning, mail floods, plaintext or fast hashes, and unverified email leaks), though not passkeys, codes, Google sign-in or many addresses guessing together.",
+     "sure": "held",
+     "from": "packages/truth/sign-in-drill.ts"
+    },
+    {
      "says": "Offer a passkey first: a touch or a look instead of a password. In Google's figures 63.8% of tries got in, against 13.8% with a password, and in half the time.",
      "sure": "shown",
      "from": "https://security.googleblog.com/2023/05/making-authentication-faster-than-ever.html"

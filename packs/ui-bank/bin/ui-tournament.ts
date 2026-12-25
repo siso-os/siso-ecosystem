@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isList, isRecord, parseJson } from "../packages/contract/index.ts";
 import { compileScreenToHtml, parseDataset, parseEdg, parseScreenSpec } from "../packages/compiler/index.ts";
-import { compileDna, isPresetId, parseBrandDna, presetSpec } from "../packages/dna/index.ts";
-import { cull, renderRound, scoreRuns, swiss, THEMES, validateCalibration, variants, VIEWPORTS } from "../packages/crucible/index.ts";
+import { compileDna, isLookId, isPresetId, lookSpec, parseBrandDna, presetSpec } from "../packages/dna/index.ts";
+import { cull, renderRound, scoreRuns, shareRuns, swiss, THEMES, validateCalibration, variants, VIEWPORTS } from "../packages/crucible/index.ts";
 import { runPages } from "./run-crucible.ts";
 
 const [app, screen, votes, pairs] = process.argv.slice(2);
@@ -14,7 +14,9 @@ const edg = parseEdg(read(join(app, "edg.json")));
 const raw = read(screen);
 const spec = parseScreenSpec(raw);
 const rawBrand = read(join(app, "brand.json"));
-const base = isRecord(rawBrand) && isPresetId(rawBrand["preset"]) ? presetSpec(rawBrand["preset"]) : parseBrandDna(rawBrand);
+const named = isRecord(rawBrand) ? rawBrand : {};
+const base = isLookId(named["look"]) ? lookSpec(named["look"])
+  : isPresetId(named["preset"]) ? presetSpec(named["preset"]) : parseBrandDna(rawBrand);
 const dataPath = join(app, "data.json");
 const data = existsSync(dataPath) ? parseDataset(read(dataPath), edg) : {};
 const calibration = pairs ? validateCalibration(read(pairs)) : null;
@@ -37,7 +39,8 @@ for (const { id, brand } of candidates) {
   pages[id] = html;
   writeFileSync(join(dir, id + ".html"), html);
 }
-const { runs } = await runPages(dir, candidates.map((v) => v.id + ".html"), join(out, "proof"));
+// 300 page loads, shared by four Chromes. Only measured geometry is scored, so the order never changes the result.
+const runs = await shareRuns(candidates.map((v) => v.id + ".html"), 4, (share, lane) => runPages(dir, share, join(out, "proof", String(lane))));
 const eligible = candidates.flatMap((v) => {
   const results = runs.filter((r) => r.page === v.id + ".html");
   const score = results.length === VIEWPORTS.length * THEMES.length ? scoreRuns(results) : null;

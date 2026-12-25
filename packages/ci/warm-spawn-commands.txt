@@ -1,0 +1,50 @@
+bin/siso-bugs.ts --check
+bin/siso-bugs.ts --list
+bin/siso-cache-lint.ts
+bin/siso-ci.ts migrations --base HEAD
+bin/siso-ci.ts physics
+bin/siso-ci.ts status
+bin/siso-doc-gc.ts
+bin/siso-evolve.ts next
+bin/siso-evolve.ts status
+bin/siso-evolve.ts tombstones
+bin/siso-format-check.ts
+bin/siso-kb.ts status
+bin/siso-kit.ts
+bin/siso-kit.ts laws .
+bin/siso-promote-gate.ts packages/ci
+bin/siso-promote-gate.ts packages/contract
+bin/siso-scaffold-slice.ts
+bin/siso-spell.ts cast god-questions
+bin/siso-spell.ts cast superintelligence general
+bin/siso-spell.ts steward-check god-questions
+bin/siso-spell.ts validate
+bin/siso-stack.ts check
+bin/siso-stack.ts list
+bin/siso-stack.ts show D01
+bin/siso-stack.ts show D02
+bin/siso-stack.ts show D03
+bin/siso-trace-compile.ts
+bin/siso-unsourced-numbers.ts --check --retired corpus/RETIRED-CLAIMS.json AGENTS.md GOALS GOD-QUESTIONS FIRST-PRINCIPLES-OS.md
+bin/siso-vault.ts check
+bin/siso.ts
+bin/siso.ts map
+bin/siso.ts spell validate
+evals/verify-skills.ts
+packages/code-grader/bin/siso-grade.ts --help
+packages/compound/bin/siso-compound.ts
+packages/deploy/bin/siso-release-config.ts --check .
+packages/fleet/bin/wiring-audit.ts . --strict-wiring
+packages/fleet/map-gen.ts --repo . --check
+packages/flywheel/bin/siso-shipped-hash.ts
+packages/formal/bin/siso-formal.ts scan
+packages/formal/bin/siso-formal.ts status
+packages/god-questions/bin/siso-gq-falsify.ts
+packages/god-questions/bin/siso-gq-project.ts --registry GOD-QUESTIONS/registry --check
+packages/lint/rule-pruner.ts --repo .
+packages/lint/typeaware-and-deadcode.ts rule-tests sgconfig.yml packages/lint/ast-grep/opt-in/sgconfig.yml
+packages/radar/bin/siso-radar-bench.ts --check
+packages/teeth/bin/siso-locks.ts --repo .
+packages/truth/bin/siso-every-test-runs.ts
+packages/truth/bin/siso-greens.ts test
+packages/truth/bin/siso-truth-score.ts

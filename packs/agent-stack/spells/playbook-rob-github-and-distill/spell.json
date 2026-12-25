@@ -1,0 +1,65 @@
+{
+  "schema": "siso.spell/1",
+  "id": "playbook-rob-github-and-distill",
+  "title": "Test an External Mechanism in Context",
+  "school": "transmutation",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "evaluate public project",
+      "dependency or local mechanism",
+      "adapt upstream approach",
+      "distill from github"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 10000,
+    "targetCastMs": 90000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "git"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": [
+      "unlicensed-source",
+      "private-input-in-public-search"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node bin/siso-spell.ts verify .",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "theo"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "92e59aa9e6ee85f3c09878e2f95d952948cb7890d48c50bfad6099aedd486c8d"
+}

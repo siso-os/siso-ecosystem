@@ -169,6 +169,19 @@ describe('siso-pre-push', () => {
     }
   });
 
+  test('scanCommit reads the author and committer names, and passes clean ones', (t) => {
+    const dir = makeTmp(t, 'scan-names-');
+    execFileSync('git', ['init', '-q', dir]);
+    const deny = denyTerms(['Globex Corp', 'Oster Dam']);
+    const scan = (author: string, committer: string, message: string): string[] => {
+      assert.equal(git(dir, ['-c', `author.name=${author}`, '-c', `committer.name=${committer}`, 'commit', '-q', '--allow-empty', '-m', message]).status, 0);
+      return scanCommit(dir, revParse(dir), deny).map((f) => `${f.rule} ${f.where.replace(/[0-9a-f]{12}/, 'C')}:${String(f.line)} ${f.hint}`);
+    };
+    assert.deepEqual(scan('Dev', 'Builder', 'a step'), []);
+    assert.deepEqual(scan('GLOBEX-CORP', 'Builder', 'a step'), ['private-term commit C author:0 term#1']);
+    assert.deepEqual(scan('Dev', 'Oster Dam', 'Seen at Globex Corp'), ['private-term commit C committer:0 term#2', 'private-term commit C message:1 term#1']);
+  });
+
   test('commitsToPush scopes by remoteName vs --remotes and remoteSha object; CLI forwards argv[2] remoteName', (t) => {
     const base = makeTmp(t, 'remotes-');
     const originBare = join(base, 'origin.git');

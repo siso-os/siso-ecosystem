@@ -1,0 +1,13 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "infra-compute",
+  "title": "Infra and compute grimoire",
+  "spells": [
+    "infra-free-compute-atlas",
+    "infra-client-credits-and-tiers",
+    "infra-gcp-spot",
+    "infra-colab-gpu",
+    "infra-local-models-radar",
+    "bedrock-hub"
+  ]
+}

@@ -243,6 +243,9 @@
    "asked": [
     "Postgres or Mongo",
     "SQL or NoSQL",
+    "which database should a small client app use",
+    "what database for a new app",
+    "where should a small business app keep its data",
     "why use a database and not files",
     "is SQLite enough"
    ],
@@ -252,8 +255,13 @@
    ],
    "today": [
     {
-     "says": "Start with Postgres, and let one part of the code write to each table.",
+     "says": "One server is the only thing that writes: one SQLite file for each business. More than one program writes, or it is in Postgres already: Postgres, with one part of the code writing to each table.",
      "sure": "held",
+     "from": "STACK-DECISIONS.json#D04"
+    },
+    {
+     "says": "One file, measured on our own business app: over 130 changes a second, each safe on disk before it answers. 100,000 things open in 0.6 seconds, 300,000 in 4.7.",
+     "sure": "shown",
      "from": "STACK-DECISIONS.json#D04"
     },
     {
@@ -272,11 +280,11 @@
      "from": "STACK-DECISIONS.json#D04"
     }
    ],
-   "gap": "We know the answer for ordinary products. For very many writes at once we have no numbers of our own.",
+   "gap": "Nothing moves a business from its file to Postgres yet, and we have not timed Postgres in the same way.",
    "failed": [
     "Letting everything new go into the one big database for ever. OpenAI now sends new work to databases that are split up: https://openai.com/index/scaling-postgresql/"
    ],
-   "next": "Find the number of writes a second at which our own setup stops being fine, before a product gets there."
+   "next": "Make the move from a file to Postgres one command. Try it on a copy with 100,000 things: every answer is the same before and after."
   },
   {
    "id": "foundations/bringing-it-back",

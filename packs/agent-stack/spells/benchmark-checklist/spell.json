@@ -1,0 +1,78 @@
+{
+  "schema": "siso.spell/1",
+  "id": "benchmark-checklist",
+  "title": "Seven-Check Empirical Performance Audit",
+  "school": "divination",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "benchmark checklist",
+      "vet benchmark",
+      "speedup claim",
+      "perf regression"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 2000,
+    "targetCastMs": 2500,
+    "preferredModelClass": "frontier",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "python3",
+      "uptime",
+      "nproc"
+    ],
+    "paths": [
+      "bin/siso-bullshit-detector.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "single-run-comparison",
+      "untuned-baseline",
+      "unsourced-multiplier"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/benchmark-checklist/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan"
+    ],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-B11-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "f0ef23d2553a23b698c8eff9a3e6b4d3f04a09e4c3bffef9251d67fd5c6b0d75"
+}

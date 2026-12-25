@@ -1,0 +1,88 @@
+{
+  "schema": "siso.spell/1",
+  "id": "siso-gold-miner",
+  "title": "Neon + Hydrogen Fleet Gold Miner & World Refinery",
+  "school": "divination",
+  "tier": "T2-high",
+  "version": "2.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "gold mine",
+      "gold miner",
+      "neon fleet",
+      "hydrogen scouts",
+      "rob github",
+      "dataset hunt"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 4000,
+    "targetCastMs": 8000,
+    "preferredModelClass": "frontier",
+    "promptMaxTokens": 650
+  },
+  "reagents": {
+    "binaries": [
+      "gh",
+      "node",
+      "python3",
+      "siso-lounge"
+    ],
+    "paths": [
+      "~/SISO_Workspace/_data/ideas-lounge/lounge.py",
+      "~/SISO_Workspace/_data/world-spellbook/quarantine_harvester.py",
+      "~/SISO_Workspace/_data/world-spellbook/query_spellbook.py"
+    ],
+    "schemas": [
+      "siso.spell/1",
+      "siso.lounge/1"
+    ],
+    "forbids": [
+      "verbatim-non-spdx-copy",
+      "shadow-libraries",
+      "duplicate-graveyard-fetch",
+      "ephemeral-reasoning-loss"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/siso-gold-miner/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 90,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan",
+      "joran-dirk-greef",
+      "simon-willison"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-023",
+    "GQ-B06-001",
+    "GQ-B12-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "d7f6751e2472daf735436a431a52e673c3582b86ac2287df1255a19f0b53c5e0"
+}

@@ -332,16 +332,17 @@ function historyFindings(
   if (uncached.length === 0) return { findings, commits: allShas.length, cached: cachedCount, problem: null }
   const shaInput = `${uncached.join('\n')}\n`
   const dirty = new Set<string>()
-  const meta = git(repo, ['log', '--no-walk=unsorted', '--stdin', '--format=%H%x1f%ae%x1f%ce%x1f%B%x1e'], shaInput)
+  const meta = git(repo, ['log', '--no-walk=unsorted', '--stdin', '--format=%H%x1f%ae%x1f%ce%x1f%an%x1f%cn%x1f%B%x1e'], shaInput)
   if (meta.status !== 0) return { findings, commits: 0, cached: cachedCount, problem: `git log failed: ${meta.err.trim().slice(0, 200)}` }
   const records = meta.out.toString('utf8').split('\x1e').map((s) => s.trim()).filter((s) => s !== '')
   for (const rec of records) {
-    const [sha = '', ae = '', ce = '', body = ''] = rec.split('\x1f')
+    const [sha = '', ae = '', ce = '', an = '', cn = '', body = ''] = rec.split('\x1f')
     const at = `commit ${sha.slice(0, 12)}`
     const before = findings.length
-    for (const [who, addr] of [['author', ae], ['committer', ce]] as const) {
+    for (const [who, addr, name] of [['author', ae, an], ['committer', ce, cn]] as const) {
       const [local = '', domain = ''] = addr.split('@')
       if (addr.includes('@') && !allowedEmail(local, domain)) findings.push({ rule: 'email', where: `${at} ${who}`, line: 0, hint: redactEmail(local, domain) })
+      findings.push(...scanText(name, `${at} ${who}`, deny).map((f) => ({ ...f, line: 0 })))
     }
     findings.push(...scanText(body, `${at} message`, deny))
     if (findings.length > before) dirty.add(sha)

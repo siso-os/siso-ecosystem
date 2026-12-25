@@ -1,0 +1,111 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "1.0.0",
+  "role": "contract",
+  "bricks": [
+    {
+      "id": "con-ranked-labeled-prs",
+      "role": "contract",
+      "title": "Ranked Win x Risk PRs With Mission Label",
+      "domains": [
+        "perf",
+        "infra",
+        "ci",
+        "cost"
+      ],
+      "summary": "Open focused PRs tagged with a mission label at the top of the description and return a running table ranked high-win/low-risk first.",
+      "instruction": "Open small, focused PRs with the mission tag at the top of each description plus before/after numbers and risk rating (`low`, `medium`, `high`). Return a ranked summary sorted high-win, low-risk at the top.",
+      "tags": [
+        "pr-format",
+        "ranking",
+        "risk-matrix"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "con-report-only-audit",
+      "role": "contract",
+      "title": "Report-Only Audit Before Code Edits",
+      "domains": [
+        "code-quality",
+        "security",
+        "hygiene",
+        "architecture"
+      ],
+      "summary": "Make zero code changes during discovery; deliver a deduplicated breakdown of categories, locations, line counts, risk tiers, and real bugs found.",
+      "instruction": "Do not modify repository files during this pass. Return a deduplicated report grouped by category with exact file paths, removable line counts, risk tier per group, and any real bugs discovered.",
+      "tags": [
+        "read-only",
+        "audit-report",
+        "zero-edits"
+      ],
+      "source": "theo-2026-12-24",
+      "conflictsWith": [
+        "con-auto-merge-safe-wins",
+        "con-single-pr-receipt"
+      ]
+    },
+    {
+      "id": "con-auto-merge-safe-wins",
+      "role": "contract",
+      "title": "Ship Safe Wins, Pause Only on One-Way Doors",
+      "domains": [
+        "perf",
+        "cost",
+        "ci",
+        "bugfix",
+        "ui"
+      ],
+      "summary": "Land low-risk wins with green checks automatically; hold anything touching billing, auth, migrations, live prod, or irreversible deletes.",
+      "instruction": "Merge low-risk wins with zero downside once checks pass and before/after proof is attached. Pause only on one-way doors: billing, authentication, schema migrations, frozen production hosts, external outreach, or irreversible data deletion.",
+      "tags": [
+        "autonomy",
+        "one-way-doors",
+        "auto-merge"
+      ],
+      "source": "theo-2026-12-24",
+      "conflictsWith": [
+        "con-report-only-audit"
+      ]
+    },
+    {
+      "id": "con-30d-savings-scorecard",
+      "role": "contract",
+      "title": "30-Day Time & Cost Savings Scorecard",
+      "domains": [
+        "ci",
+        "cost",
+        "infra"
+      ],
+      "summary": "Top every PR with immediate speedup, projected 30-day hours and dollar savings, and risk level.",
+      "instruction": "Put three explicit lines at the top of every PR description: (1) immediate speedup (`before -> after`, `% reduction`), (2) estimated 30-day time and cost savings across the repo, and (3) merge risk (`low`, `medium`, or `high`).",
+      "tags": [
+        "scorecard",
+        "roi",
+        "30-day-savings"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "con-single-pr-receipt",
+      "role": "contract",
+      "title": "Single Verified PR With Before/After Receipt",
+      "domains": [
+        "testing",
+        "bugfix",
+        "architecture"
+      ],
+      "summary": "Do not return until one clean PR exists with measurable before/after metrics proving wall time or defect count actually dropped.",
+      "instruction": "Deliver one clean, verifiable PR with exact before/after command receipts. If the target metric (wall time, flake rate, or defect count) did not measurably improve, diagnose what is still holding it back and fix that too.",
+      "tags": [
+        "single-pr",
+        "receipt",
+        "end-to-end"
+      ],
+      "source": "theo-2026-12-24",
+      "conflictsWith": [
+        "con-report-only-audit"
+      ]
+    }
+  ]
+}

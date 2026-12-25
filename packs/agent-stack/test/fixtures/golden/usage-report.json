@@ -1,0 +1,208 @@
+{
+  "schema": "siso.prompt-usage-report/1",
+  "totalInvocations": 12,
+  "totalCharsComposed": 15,
+  "byChannel": {
+    "cli": 11,
+    "mcp": 1
+  },
+  "byMission": [
+    {
+      "id": "perf-run",
+      "title": "M perf-run",
+      "count": 3,
+      "cli": 2,
+      "mcp": 1,
+      "lastUsedAt": "2026-01-05"
+    },
+    {
+      "id": "gone",
+      "title": "gone",
+      "count": 1,
+      "cli": 1,
+      "mcp": 0,
+      "lastUsedAt": "2026-01-05"
+    }
+  ],
+  "byBrick": [
+    {
+      "id": "top-fan",
+      "title": "T top-fan",
+      "role": "topology",
+      "count": 2
+    },
+    {
+      "id": "evi-log",
+      "title": "T evi-log",
+      "role": "evidence",
+      "count": 1
+    },
+    {
+      "id": "ghost",
+      "title": "ghost",
+      "role": "objective",
+      "count": 1
+    }
+  ],
+  "byRepo": [
+    {
+      "repo": "app",
+      "count": 2
+    },
+    {
+      "repo": "zeta",
+      "count": 1
+    }
+  ],
+  "history": {
+    "filesScanned": 1,
+    "transcriptMatches": 1,
+    "bySignal": {
+      "promptsOs": 0,
+      "sisoPrompt": 1,
+      "spellExecCompose": 0
+    },
+    "missionMentions": {
+      "lean-cut": 1
+    }
+  },
+  "coverage": {
+    "totalMissions": 2,
+    "spawnedMissions": 2,
+    "unspawnedMissions": 0,
+    "provenMissions": 1,
+    "measuredMissions": 0,
+    "untestedMissions": 1,
+    "coverageLabel": "2 of 2 missions",
+    "totalReceipts": 3,
+    "totalPrsShipped": 4,
+    "overallWinRate": 0.333
+  },
+  "missions": [
+    {
+      "id": "lean-cut",
+      "title": "M lean-cut",
+      "domain": "delta",
+      "source": "here",
+      "invocations": 0,
+      "cliInvocations": 0,
+      "mcpInvocations": 0,
+      "historyMentions": 1,
+      "runs": 1,
+      "wins": 1,
+      "winRate": 1,
+      "prsMerged": 3,
+      "baselineRuns": 1,
+      "status": "proven",
+      "spawned": true,
+      "latestDelta": "faster",
+      "lastUsedAt": null
+    },
+    {
+      "id": "perf-run",
+      "title": "M perf-run",
+      "domain": "alpha",
+      "source": "here",
+      "invocations": 3,
+      "cliInvocations": 2,
+      "mcpInvocations": 1,
+      "historyMentions": 0,
+      "runs": 0,
+      "wins": 0,
+      "winRate": 0,
+      "prsMerged": 0,
+      "baselineRuns": 0,
+      "status": "untested",
+      "spawned": true,
+      "latestDelta": null,
+      "lastUsedAt": "2026-01-05"
+    }
+  ],
+  "untestedMissionIds": [
+    "perf-run"
+  ],
+  "recent": [
+    {
+      "timestamp": "2026-02-09",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-08",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-07",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-06",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-05",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-04",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-03",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-02",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-02-01",
+      "channel": "cli",
+      "repo": null,
+      "missionIds": [],
+      "brickCount": 0,
+      "charCount": 0
+    },
+    {
+      "timestamp": "2026-01-03",
+      "channel": "cli",
+      "repo": "app",
+      "missionIds": [
+        "perf-run"
+      ],
+      "brickCount": 1,
+      "charCount": 0
+    }
+  ]
+}

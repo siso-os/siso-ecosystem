@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Title &amp; more · Demo &amp; Co</title>
+<style>html,body{margin:0;background:#a00001}body{min-height:100vh}.cyto-deck{min-height:100vh}</style>
+</head>
+<body>
+<section class="cyto-deck" data-brand="demo" data-deck="demo-deck" lang="en"><style>.cyto-deck{color-scheme:light;--bg:#a00001;--surface:#a00002;--fg:#a00003;--muted:#a00004;--accent:#a00005;--line:#a00006;--r:7px;--display:"Iowan Old Style", serif;--body:"Seravek", sans-serif;
+--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;--s9:96px;
+--t-1:0.8125rem;--t0:1rem;--t1:1.333rem;--t2:1.777rem;--t3:2.369rem;--t4:clamp(2.369rem,1.6rem + 3.2vw,4.209rem);
+background:var(--bg);color:var(--fg);font:400 var(--t0)/1.6 var(--body);font-variant-numeric:lining-nums tabular-nums;
+padding:clamp(var(--s5),5vw,var(--s9)) clamp(var(--s4),5vw,var(--s8));-webkit-font-smoothing:antialiased}
+.cyto-deck:has(#cyto-t-dark:checked){color-scheme:dark;--bg:#d00001;--surface:#d00002;--fg:#d00003;--muted:#d00004;--accent:#d00005;--line:#d00006;}
+@media (prefers-color-scheme:dark){.cyto-deck:has(#cyto-t-auto:checked){color-scheme:dark;--bg:#d00001;--surface:#d00002;--fg:#d00003;--muted:#d00004;--accent:#d00005;--line:#d00006;}}
+.cyto-deck *{box-sizing:border-box}
+.cyto-deck .wrap{max-width:72rem;margin:0 auto;display:grid;gap:var(--s8)}
+.cyto-deck .wrap>*,.cyto-deck .live>*,.cyto-deck .charts>*,.cyto-deck .card-grid>*{min-width:0}
+.cyto-deck h1,.cyto-deck h2,.cyto-deck h3,.cyto-deck h4{font-family:var(--display);font-weight:600;margin:0;text-wrap:balance}
+.cyto-deck p{margin:0;max-width:65ch}
+.cyto-deck .masthead{display:grid;gap:var(--s4)}
+.cyto-deck .eyebrow{font-size:var(--t-1);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);display:flex;gap:var(--s4);flex-wrap:wrap;align-items:center}
+.cyto-deck .eyebrow b{color:var(--accent);font-weight:600}
+.cyto-deck h1{font-size:var(--t4);line-height:1.05;letter-spacing:-.015em;max-width:18ch}
+.cyto-deck .dek{font-size:var(--t1);line-height:1.45;color:var(--muted)}
+.cyto-deck .for{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .theme{border:0;margin:0 0 0 auto;padding:0;display:inline-flex;gap:0;font-size:var(--t-1)}
+.cyto-deck .theme input{position:absolute;opacity:0;pointer-events:none}
+.cyto-deck .theme label{padding:var(--s1) var(--s3);border:1px solid var(--line);cursor:pointer;color:var(--muted);letter-spacing:.04em;text-transform:none}
+.cyto-deck .theme label+input+label{border-left:0}
+.cyto-deck .theme label:first-of-type{border-radius:var(--r) 0 0 var(--r)}
+.cyto-deck .theme label:last-of-type{border-radius:0 var(--r) var(--r) 0}
+.cyto-deck .theme input:checked+label{background:var(--fg);color:var(--bg)}
+.cyto-deck .theme input:focus-visible+label{outline:2px solid var(--accent);outline-offset:2px}
+.cyto-deck .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.cyto-deck .kpi{padding:var(--s5) var(--s4) var(--s5) 0;display:grid;gap:var(--s2);align-content:start}
+.cyto-deck .kpi+.kpi{padding-left:var(--s4);border-left:1px solid var(--line)}
+.cyto-deck .kpi dt{font-size:var(--t-1);color:var(--muted);letter-spacing:.02em}
+.cyto-deck .kpi dd{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s2)}
+.cyto-deck .kpi-v{font:600 var(--t3)/1 var(--display)}
+.cyto-deck .kpi-u{color:var(--muted);font-size:var(--t-1)}
+.cyto-deck .kpi small{flex-basis:100%;color:var(--muted);font-size:var(--t-1)}
+.cyto-deck .points{display:grid;gap:var(--s6)}
+.cyto-deck .section-h{font-size:var(--t2);display:flex;align-items:baseline;gap:var(--s4)}
+.cyto-deck .section-h small{font:400 var(--t-1)/1 var(--body);color:var(--muted)}
+.cyto-deck .card{container-type:inline-size;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:clamp(var(--s5),4vw,var(--s7));animation:cyto-in .6s cubic-bezier(.22,1,.36,1) both}
+.cyto-deck .card:nth-child(2){animation-delay:.06s}.cyto-deck .card:nth-child(3){animation-delay:.12s}.cyto-deck .card:nth-child(n+4){animation-delay:.18s}
+.cyto-deck .card-grid{display:grid;gap:var(--s5);grid-template-columns:minmax(0,1fr)}
+.cyto-deck .card-head{display:flex;align-items:center;gap:var(--s4)}
+.cyto-deck .card-n{font:600 var(--t2)/1 var(--display);color:var(--accent)}
+.cyto-deck .badge{font-size:var(--t-1);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px var(--s3)}
+.cyto-deck .card-title{font-size:var(--t2);line-height:1.15;max-width:24ch}
+.cyto-deck .stat{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s2) var(--s3);font-family:var(--display);max-width:none}
+.cyto-deck .stat-before{font-size:var(--t3);color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px}
+.cyto-deck .arrow{font-size:var(--t2);color:var(--muted)}
+.cyto-deck .stat-after{font-size:clamp(var(--t3),2rem + 3vw,4.5rem);line-height:1;color:var(--fg);font-weight:600}
+.cyto-deck .stat-unit{font:400 var(--t0)/1 var(--body);color:var(--muted)}
+.cyto-deck .ba,.cyto-deck .chart{margin:0;display:grid;gap:var(--s2)}
+.cyto-deck .ba-row,.cyto-deck .rb-row{display:grid;grid-template-columns:7.5rem minmax(0,1fr) 5rem;align-items:center;gap:var(--s3)}
+.cyto-deck .ba-name,.cyto-deck .rb-label{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .num{font-size:var(--t-1);text-align:right;font-weight:600}
+.cyto-deck svg.bar{width:100%;height:12px;display:block}
+.cyto-deck svg .track{fill:color-mix(in srgb,var(--line) 70%,transparent)}
+.cyto-deck .before svg .fill{fill:var(--muted)}
+.cyto-deck .after svg .fill,.cyto-deck .rb-row.top svg .fill{fill:var(--accent)}
+.cyto-deck .rb-row svg .fill{fill:var(--muted)}
+.cyto-deck .ba figcaption{font-size:var(--t-1);color:var(--muted);max-width:65ch}
+.cyto-deck .ba figcaption strong{color:var(--fg);font-weight:600}
+.cyto-deck .why{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3)}
+.cyto-deck .why section{border-radius:var(--r);padding:var(--s4) var(--s5);display:grid;gap:var(--s2)}
+.cyto-deck .why-partner{background:color-mix(in oklch,var(--accent) 7%,var(--surface));border:1px solid color-mix(in oklch,var(--accent) 22%,var(--line))}
+.cyto-deck .why-agents{background:color-mix(in srgb,var(--fg) 4%,var(--surface));border:1px solid var(--line)}
+.cyto-deck .why h4{font:600 var(--t-1)/1.3 var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.cyto-deck .src,.cyto-deck .note{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .note{font-style:italic}
+@container (min-width:44rem){
+.cyto-deck .card-grid{grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:var(--s7);align-items:start}
+.cyto-deck .card-head,.cyto-deck .card-title,.cyto-deck .stat,.cyto-deck .card-grid>.ba{grid-column:1}
+.cyto-deck .why{grid-column:2;grid-row:1 / span 4}
+.cyto-deck .card-grid>.src{grid-column:1 / -1}}
+.cyto-deck .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:var(--s7)}
+.cyto-deck .chart figcaption{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s3);border-bottom:1px solid var(--line);padding-bottom:var(--s2)}
+.cyto-deck .chart h3{font-size:var(--t1)}
+.cyto-deck .unit{font-size:var(--t-1);color:var(--muted);white-space:nowrap}
+.cyto-deck .ranked ol{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;gap:var(--s3)}
+.cyto-deck svg.spark{width:100%;height:auto;display:block;margin-top:var(--s3)}
+.cyto-deck .spark .line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.cyto-deck .spark .axis{stroke:var(--line);stroke-width:1}
+.cyto-deck .spark .peak{fill:var(--surface);stroke:var(--accent);stroke-width:2}.cyto-deck .spark .last{fill:var(--accent)}
+.cyto-deck .spark-ends{display:flex;justify-content:space-between;font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .spark-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s3);margin:var(--s2) 0 0}
+.cyto-deck .spark-stats dt{font-size:var(--t-1);color:var(--muted)}.cyto-deck .spark-stats dd{margin:0;font:600 var(--t1)/1.2 var(--display)}.cyto-deck .spark-stats small{font:400 var(--t-1)/1 var(--body);color:var(--muted)}
+.cyto-deck .live{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:var(--s7);align-items:start}
+.cyto-deck .phone{margin:0;display:grid;gap:var(--s3);justify-items:start}
+.cyto-deck .phone-scroll{max-width:100%;overflow:auto}
+.cyto-deck .phone-shell{width:calc(390px + 2 * var(--s3));padding:var(--s3);border:1px solid var(--line);border-radius:calc(var(--r) + 28px);background:var(--surface)}
+.cyto-deck .phone iframe{display:block;width:390px;height:844px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}.cyto-deck .phone figcaption{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .checked{display:grid;gap:var(--s3)}
+.cyto-deck .checked ul{margin:0;padding-left:1.1em;display:grid;gap:var(--s2);color:var(--muted);max-width:65ch}
+.cyto-deck footer{border-top:1px solid var(--line);padding-top:var(--s5);display:grid;gap:var(--s2);font-size:var(--t-1);color:var(--muted)}
+.cyto-deck footer ol{margin:0;padding-left:1.4em;display:grid;gap:var(--s1)}
+.cyto-deck.compact{padding:var(--s4)}.cyto-deck.compact .wrap{gap:var(--s5)}.cyto-deck.compact h1{font-size:var(--t3)}
+@media (max-width:40rem){.cyto-deck .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cyto-deck .kpi:nth-child(3){padding-left:0;border-left:0}.cyto-deck .kpi:nth-child(n+3){border-top:1px solid var(--line)}
+.cyto-deck .ba-row,.cyto-deck .rb-row{grid-template-columns:5.5rem minmax(0,1fr) 4rem}}
+@keyframes cyto-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cyto-deck .card{animation:none}}</style><div class="wrap">
+<header class="masthead">
+<div class="eyebrow"><b>Demo &amp; Co</b><span>Eye &lt;brow&gt;</span><time datetime="2026-03-05">March 5, 2026</time><fieldset class="theme" aria-label="Theme"><input type="radio" name="cyto-theme" id="cyto-t-auto" value="auto"><label for="cyto-t-auto">Auto</label><input type="radio" name="cyto-theme" id="cyto-t-light" value="light" checked><label for="cyto-t-light">Light</label><input type="radio" name="cyto-theme" id="cyto-t-dark" value="dark"><label for="cyto-t-dark">Dark</label></fieldset></div>
+<h1>Title &amp; more</h1>
+<p class="dek">Dek &quot;x&quot;</p>
+<p class="for">For: Desk &lt;lead&gt;</p>
+</header>
+<dl class="kpis" data-component="KpiStrip"><div class="kpi"><dt>One</dt><dd><span class="kpi-v">1,235</span><span class="kpi-u">ms</span><small>n1</small></dd></div><div class="kpi"><dt>Two</dt><dd><span class="kpi-v">many</span></dd></div><div class="kpi"><dt>Three</dt><dd><span class="kpi-v">2.3</span></dd></div><div class="kpi"><dt>Four</dt><dd><span class="kpi-v">0</span></dd></div></dl>
+<section class="points" aria-label="Points"><h2 class="section-h">2 points <small>one card each, baseline first</small></h2>
+<article class="card" data-component="EditorialCard" id="point-1"><div class="card-grid">
+<header class="card-head"><span class="card-n" aria-label="Point 1">01</span><span class="badge">B1</span></header>
+<h3 class="card-title">T1</h3>
+<p class="stat"><span class="stat-before">10</span><span class="arrow" aria-label="to">→</span><span class="stat-after">5</span><span class="stat-unit">u</span></p>
+<figure class="ba" data-component="BeforeAfterBar" role="img" aria-label="L1: before 10, after 5 u; 50% lower (better)"><div class="ba-row before"><span class="ba-name">Before</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="100" height="10"/></svg><span class="num">10</span></div><div class="ba-row after"><span class="ba-name">After</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="50" height="10"/></svg><span class="num">5</span></div><figcaption>L1, u, same axis from zero: <strong>50% lower (better)</strong></figcaption></figure>
+<div class="why">
+<section class="why-partner"><h4>Why it matters to the partner</h4><p>p1</p></section>
+<section class="why-agents"><h4>Why it supercharges agents</h4><p>a1</p></section>
+</div>
+<p class="src">Source: src &lt;one&gt;</p>
+</div></article>
+<article class="card" data-component="EditorialCard" id="point-2"><div class="card-grid">
+<header class="card-head"><span class="card-n" aria-label="Point 2">02</span><span class="badge">B2</span></header>
+<h3 class="card-title">T2</h3>
+<p class="stat"><span class="stat-before">5</span><span class="arrow" aria-label="to">→</span><span class="stat-after">10</span><span class="stat-unit">u</span></p>
+<figure class="ba" data-component="BeforeAfterBar" role="img" aria-label="L2: before 5, after 10 u; 100% higher (better)"><div class="ba-row before"><span class="ba-name">Before</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="50" height="10"/></svg><span class="num">5</span></div><div class="ba-row after"><span class="ba-name">After</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="100" height="10"/></svg><span class="num">10</span></div><figcaption>L2, u, same axis from zero: <strong>100% higher (better)</strong>. n2</figcaption></figure>
+<div class="why">
+<section class="why-partner"><h4>Why it matters to the partner</h4><p>p2</p></section>
+<section class="why-agents"><h4>Why it supercharges agents</h4><p>a2</p></section>
+</div>
+<p class="src">Source: src two</p>
+</div></article>
+</section>
+<section class="charts" aria-label="Charts"><figure class="chart ranked" data-component="RankedBars"><figcaption><h3>Ranked &lt;t&gt;</h3><span class="unit">ms</span></figcaption><ol><li class="rb-row top"><span class="rb-label">big&lt;</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="100" height="10"/></svg><span class="num">2,000</span></li><li class="rb-row"><span class="rb-label">mid</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="25" height="10"/></svg><span class="num">500</span></li><li class="rb-row"><span class="rb-label">small</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="0.8" height="10"/></svg><span class="num">0</span></li><li class="rb-row"><span class="rb-label">none</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10"/><rect class="fill" x="0" y="0" width="0" height="10"/></svg><span class="num">0</span></li></ol><p class="note">read &quot;me&quot;</p><p class="src">Source: s &amp; r</p></figure>
+<figure class="chart sparkline" data-component="Sparkline"><figcaption><h3>Trend &lt;t&gt;</h3><span class="unit">runs</span></figcaption><svg class="spark" viewBox="0 0 320 72" role="img" aria-label="Trend &lt;t&gt;: from 1,500 to 2,500 runs, peak 4,000"><line class="axis" x1="6" y1="66" x2="314" y2="66"/><polyline class="line" points="6,43.5 160,6 314,28.5"/><circle class="peak" cx="160" cy="6" r="3.5"/><circle class="last" cx="314" cy="28.5" r="3.5"/></svg><div class="spark-ends"><span>jan&lt;</span><span>mar&gt;</span></div><dl class="spark-stats"><div><dt>Low</dt><dd>1,500</dd></div><div><dt>Peak</dt><dd>4,000 <small>feb</small></dd></div><div><dt>Last</dt><dd>2,500 <small>mar&gt;</small></dd></div></dl><p class="note">n &quot;t&quot;</p><p class="src">Source: s &amp; t</p></figure></section>
+<section class="live" aria-label="Phone view and limits"><figure class="phone" data-component="PhoneFrame"><div class="phone-scroll"><div class="phone-shell"><iframe title="Title &amp; more, phone view" width="390" height="844" loading="lazy" srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;robots&quot; content=&quot;noindex, nofollow&quot;&gt;
+&lt;meta name=&quot;color-scheme&quot; content=&quot;light dark&quot;&gt;
+&lt;title&gt;Title &amp;amp; more · Demo &amp;amp; Co&lt;/title&gt;
+&lt;style&gt;html,body{margin:0;background:#a00001}body{min-height:100vh}.cyto-deck{min-height:100vh}&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;section class=&quot;cyto-deck compact&quot; data-brand=&quot;demo&quot; data-deck=&quot;demo-deck&quot; lang=&quot;en&quot;&gt;&lt;style&gt;.cyto-deck{color-scheme:light;--bg:#a00001;--surface:#a00002;--fg:#a00003;--muted:#a00004;--accent:#a00005;--line:#a00006;--r:7px;--display:&quot;Iowan Old Style&quot;, serif;--body:&quot;Seravek&quot;, sans-serif;
+--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;--s9:96px;
+--t-1:0.8125rem;--t0:1rem;--t1:1.333rem;--t2:1.777rem;--t3:2.369rem;--t4:clamp(2.369rem,1.6rem + 3.2vw,4.209rem);
+background:var(--bg);color:var(--fg);font:400 var(--t0)/1.6 var(--body);font-variant-numeric:lining-nums tabular-nums;
+padding:clamp(var(--s5),5vw,var(--s9)) clamp(var(--s4),5vw,var(--s8));-webkit-font-smoothing:antialiased}
+.cyto-deck:has(#cyto-t-dark:checked){color-scheme:dark;--bg:#d00001;--surface:#d00002;--fg:#d00003;--muted:#d00004;--accent:#d00005;--line:#d00006;}
+@media (prefers-color-scheme:dark){.cyto-deck:has(#cyto-t-auto:checked){color-scheme:dark;--bg:#d00001;--surface:#d00002;--fg:#d00003;--muted:#d00004;--accent:#d00005;--line:#d00006;}}
+.cyto-deck *{box-sizing:border-box}
+.cyto-deck .wrap{max-width:72rem;margin:0 auto;display:grid;gap:var(--s8)}
+.cyto-deck .wrap&gt;*,.cyto-deck .live&gt;*,.cyto-deck .charts&gt;*,.cyto-deck .card-grid&gt;*{min-width:0}
+.cyto-deck h1,.cyto-deck h2,.cyto-deck h3,.cyto-deck h4{font-family:var(--display);font-weight:600;margin:0;text-wrap:balance}
+.cyto-deck p{margin:0;max-width:65ch}
+.cyto-deck .masthead{display:grid;gap:var(--s4)}
+.cyto-deck .eyebrow{font-size:var(--t-1);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);display:flex;gap:var(--s4);flex-wrap:wrap;align-items:center}
+.cyto-deck .eyebrow b{color:var(--accent);font-weight:600}
+.cyto-deck h1{font-size:var(--t4);line-height:1.05;letter-spacing:-.015em;max-width:18ch}
+.cyto-deck .dek{font-size:var(--t1);line-height:1.45;color:var(--muted)}
+.cyto-deck .for{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .theme{border:0;margin:0 0 0 auto;padding:0;display:inline-flex;gap:0;font-size:var(--t-1)}
+.cyto-deck .theme input{position:absolute;opacity:0;pointer-events:none}
+.cyto-deck .theme label{padding:var(--s1) var(--s3);border:1px solid var(--line);cursor:pointer;color:var(--muted);letter-spacing:.04em;text-transform:none}
+.cyto-deck .theme label+input+label{border-left:0}
+.cyto-deck .theme label:first-of-type{border-radius:var(--r) 0 0 var(--r)}
+.cyto-deck .theme label:last-of-type{border-radius:0 var(--r) var(--r) 0}
+.cyto-deck .theme input:checked+label{background:var(--fg);color:var(--bg)}
+.cyto-deck .theme input:focus-visible+label{outline:2px solid var(--accent);outline-offset:2px}
+.cyto-deck .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.cyto-deck .kpi{padding:var(--s5) var(--s4) var(--s5) 0;display:grid;gap:var(--s2);align-content:start}
+.cyto-deck .kpi+.kpi{padding-left:var(--s4);border-left:1px solid var(--line)}
+.cyto-deck .kpi dt{font-size:var(--t-1);color:var(--muted);letter-spacing:.02em}
+.cyto-deck .kpi dd{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s2)}
+.cyto-deck .kpi-v{font:600 var(--t3)/1 var(--display)}
+.cyto-deck .kpi-u{color:var(--muted);font-size:var(--t-1)}
+.cyto-deck .kpi small{flex-basis:100%;color:var(--muted);font-size:var(--t-1)}
+.cyto-deck .points{display:grid;gap:var(--s6)}
+.cyto-deck .section-h{font-size:var(--t2);display:flex;align-items:baseline;gap:var(--s4)}
+.cyto-deck .section-h small{font:400 var(--t-1)/1 var(--body);color:var(--muted)}
+.cyto-deck .card{container-type:inline-size;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:clamp(var(--s5),4vw,var(--s7));animation:cyto-in .6s cubic-bezier(.22,1,.36,1) both}
+.cyto-deck .card:nth-child(2){animation-delay:.06s}.cyto-deck .card:nth-child(3){animation-delay:.12s}.cyto-deck .card:nth-child(n+4){animation-delay:.18s}
+.cyto-deck .card-grid{display:grid;gap:var(--s5);grid-template-columns:minmax(0,1fr)}
+.cyto-deck .card-head{display:flex;align-items:center;gap:var(--s4)}
+.cyto-deck .card-n{font:600 var(--t2)/1 var(--display);color:var(--accent)}
+.cyto-deck .badge{font-size:var(--t-1);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px var(--s3)}
+.cyto-deck .card-title{font-size:var(--t2);line-height:1.15;max-width:24ch}
+.cyto-deck .stat{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s2) var(--s3);font-family:var(--display);max-width:none}
+.cyto-deck .stat-before{font-size:var(--t3);color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px}
+.cyto-deck .arrow{font-size:var(--t2);color:var(--muted)}
+.cyto-deck .stat-after{font-size:clamp(var(--t3),2rem + 3vw,4.5rem);line-height:1;color:var(--fg);font-weight:600}
+.cyto-deck .stat-unit{font:400 var(--t0)/1 var(--body);color:var(--muted)}
+.cyto-deck .ba,.cyto-deck .chart{margin:0;display:grid;gap:var(--s2)}
+.cyto-deck .ba-row,.cyto-deck .rb-row{display:grid;grid-template-columns:7.5rem minmax(0,1fr) 5rem;align-items:center;gap:var(--s3)}
+.cyto-deck .ba-name,.cyto-deck .rb-label{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .num{font-size:var(--t-1);text-align:right;font-weight:600}
+.cyto-deck svg.bar{width:100%;height:12px;display:block}
+.cyto-deck svg .track{fill:color-mix(in srgb,var(--line) 70%,transparent)}
+.cyto-deck .before svg .fill{fill:var(--muted)}
+.cyto-deck .after svg .fill,.cyto-deck .rb-row.top svg .fill{fill:var(--accent)}
+.cyto-deck .rb-row svg .fill{fill:var(--muted)}
+.cyto-deck .ba figcaption{font-size:var(--t-1);color:var(--muted);max-width:65ch}
+.cyto-deck .ba figcaption strong{color:var(--fg);font-weight:600}
+.cyto-deck .why{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3)}
+.cyto-deck .why section{border-radius:var(--r);padding:var(--s4) var(--s5);display:grid;gap:var(--s2)}
+.cyto-deck .why-partner{background:color-mix(in oklch,var(--accent) 7%,var(--surface));border:1px solid color-mix(in oklch,var(--accent) 22%,var(--line))}
+.cyto-deck .why-agents{background:color-mix(in srgb,var(--fg) 4%,var(--surface));border:1px solid var(--line)}
+.cyto-deck .why h4{font:600 var(--t-1)/1.3 var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.cyto-deck .src,.cyto-deck .note{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .note{font-style:italic}
+@container (min-width:44rem){
+.cyto-deck .card-grid{grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:var(--s7);align-items:start}
+.cyto-deck .card-head,.cyto-deck .card-title,.cyto-deck .stat,.cyto-deck .card-grid&gt;.ba{grid-column:1}
+.cyto-deck .why{grid-column:2;grid-row:1 / span 4}
+.cyto-deck .card-grid&gt;.src{grid-column:1 / -1}}
+.cyto-deck .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:var(--s7)}
+.cyto-deck .chart figcaption{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s3);border-bottom:1px solid var(--line);padding-bottom:var(--s2)}
+.cyto-deck .chart h3{font-size:var(--t1)}
+.cyto-deck .unit{font-size:var(--t-1);color:var(--muted);white-space:nowrap}
+.cyto-deck .ranked ol{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;gap:var(--s3)}
+.cyto-deck svg.spark{width:100%;height:auto;display:block;margin-top:var(--s3)}
+.cyto-deck .spark .line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.cyto-deck .spark .axis{stroke:var(--line);stroke-width:1}
+.cyto-deck .spark .peak{fill:var(--surface);stroke:var(--accent);stroke-width:2}.cyto-deck .spark .last{fill:var(--accent)}
+.cyto-deck .spark-ends{display:flex;justify-content:space-between;font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .spark-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s3);margin:var(--s2) 0 0}
+.cyto-deck .spark-stats dt{font-size:var(--t-1);color:var(--muted)}.cyto-deck .spark-stats dd{margin:0;font:600 var(--t1)/1.2 var(--display)}.cyto-deck .spark-stats small{font:400 var(--t-1)/1 var(--body);color:var(--muted)}
+.cyto-deck .live{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:var(--s7);align-items:start}
+.cyto-deck .phone{margin:0;display:grid;gap:var(--s3);justify-items:start}
+.cyto-deck .phone-scroll{max-width:100%;overflow:auto}
+.cyto-deck .phone-shell{width:calc(390px + 2 * var(--s3));padding:var(--s3);border:1px solid var(--line);border-radius:calc(var(--r) + 28px);background:var(--surface)}
+.cyto-deck .phone iframe{display:block;width:390px;height:844px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}.cyto-deck .phone figcaption{font-size:var(--t-1);color:var(--muted)}
+.cyto-deck .checked{display:grid;gap:var(--s3)}
+.cyto-deck .checked ul{margin:0;padding-left:1.1em;display:grid;gap:var(--s2);color:var(--muted);max-width:65ch}
+.cyto-deck footer{border-top:1px solid var(--line);padding-top:var(--s5);display:grid;gap:var(--s2);font-size:var(--t-1);color:var(--muted)}
+.cyto-deck footer ol{margin:0;padding-left:1.4em;display:grid;gap:var(--s1)}
+.cyto-deck.compact{padding:var(--s4)}.cyto-deck.compact .wrap{gap:var(--s5)}.cyto-deck.compact h1{font-size:var(--t3)}
+@media (max-width:40rem){.cyto-deck .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cyto-deck .kpi:nth-child(3){padding-left:0;border-left:0}.cyto-deck .kpi:nth-child(n+3){border-top:1px solid var(--line)}
+.cyto-deck .ba-row,.cyto-deck .rb-row{grid-template-columns:5.5rem minmax(0,1fr) 4rem}}
+@keyframes cyto-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cyto-deck .card{animation:none}}&lt;/style&gt;&lt;div class=&quot;wrap&quot;&gt;
+&lt;header class=&quot;masthead&quot;&gt;
+&lt;div class=&quot;eyebrow&quot;&gt;&lt;b&gt;Demo &amp;amp; Co&lt;/b&gt;&lt;span&gt;Eye &amp;lt;brow&amp;gt;&lt;/span&gt;&lt;time datetime=&quot;2026-03-05&quot;&gt;March 5, 2026&lt;/time&gt;&lt;fieldset class=&quot;theme&quot; aria-label=&quot;Theme&quot;&gt;&lt;input type=&quot;radio&quot; name=&quot;cyto-theme&quot; id=&quot;cyto-t-auto&quot; value=&quot;auto&quot;&gt;&lt;label for=&quot;cyto-t-auto&quot;&gt;Auto&lt;/label&gt;&lt;input type=&quot;radio&quot; name=&quot;cyto-theme&quot; id=&quot;cyto-t-light&quot; value=&quot;light&quot; checked&gt;&lt;label for=&quot;cyto-t-light&quot;&gt;Light&lt;/label&gt;&lt;input type=&quot;radio&quot; name=&quot;cyto-theme&quot; id=&quot;cyto-t-dark&quot; value=&quot;dark&quot;&gt;&lt;label for=&quot;cyto-t-dark&quot;&gt;Dark&lt;/label&gt;&lt;/fieldset&gt;&lt;/div&gt;
+&lt;h1&gt;Title &amp;amp; more&lt;/h1&gt;
+&lt;p class=&quot;dek&quot;&gt;Dek &amp;quot;x&amp;quot;&lt;/p&gt;
+&lt;p class=&quot;for&quot;&gt;For: Desk &amp;lt;lead&amp;gt;&lt;/p&gt;
+&lt;/header&gt;
+&lt;dl class=&quot;kpis&quot; data-component=&quot;KpiStrip&quot;&gt;&lt;div class=&quot;kpi&quot;&gt;&lt;dt&gt;One&lt;/dt&gt;&lt;dd&gt;&lt;span class=&quot;kpi-v&quot;&gt;1,235&lt;/span&gt;&lt;span class=&quot;kpi-u&quot;&gt;ms&lt;/span&gt;&lt;small&gt;n1&lt;/small&gt;&lt;/dd&gt;&lt;/div&gt;&lt;div class=&quot;kpi&quot;&gt;&lt;dt&gt;Two&lt;/dt&gt;&lt;dd&gt;&lt;span class=&quot;kpi-v&quot;&gt;many&lt;/span&gt;&lt;/dd&gt;&lt;/div&gt;&lt;div class=&quot;kpi&quot;&gt;&lt;dt&gt;Three&lt;/dt&gt;&lt;dd&gt;&lt;span class=&quot;kpi-v&quot;&gt;2.3&lt;/span&gt;&lt;/dd&gt;&lt;/div&gt;&lt;div class=&quot;kpi&quot;&gt;&lt;dt&gt;Four&lt;/dt&gt;&lt;dd&gt;&lt;span class=&quot;kpi-v&quot;&gt;0&lt;/span&gt;&lt;/dd&gt;&lt;/div&gt;&lt;/dl&gt;
+&lt;section class=&quot;points&quot; aria-label=&quot;Points&quot;&gt;&lt;h2 class=&quot;section-h&quot;&gt;Point 2 &lt;small&gt;one card each, baseline first&lt;/small&gt;&lt;/h2&gt;
+&lt;article class=&quot;card&quot; data-component=&quot;EditorialCard&quot; id=&quot;point-2&quot;&gt;&lt;div class=&quot;card-grid&quot;&gt;
+&lt;header class=&quot;card-head&quot;&gt;&lt;span class=&quot;card-n&quot; aria-label=&quot;Point 2&quot;&gt;02&lt;/span&gt;&lt;span class=&quot;badge&quot;&gt;B2&lt;/span&gt;&lt;/header&gt;
+&lt;h3 class=&quot;card-title&quot;&gt;T2&lt;/h3&gt;
+&lt;p class=&quot;stat&quot;&gt;&lt;span class=&quot;stat-before&quot;&gt;5&lt;/span&gt;&lt;span class=&quot;arrow&quot; aria-label=&quot;to&quot;&gt;→&lt;/span&gt;&lt;span class=&quot;stat-after&quot;&gt;10&lt;/span&gt;&lt;span class=&quot;stat-unit&quot;&gt;u&lt;/span&gt;&lt;/p&gt;
+&lt;figure class=&quot;ba&quot; data-component=&quot;BeforeAfterBar&quot; role=&quot;img&quot; aria-label=&quot;L2: before 5, after 10 u; 100% higher (better)&quot;&gt;&lt;div class=&quot;ba-row before&quot;&gt;&lt;span class=&quot;ba-name&quot;&gt;Before&lt;/span&gt;&lt;svg class=&quot;bar&quot; viewBox=&quot;0 0 100 10&quot; preserveAspectRatio=&quot;none&quot; aria-hidden=&quot;true&quot;&gt;&lt;rect class=&quot;track&quot; x=&quot;0&quot; y=&quot;0&quot; width=&quot;100&quot; height=&quot;10&quot;/&gt;&lt;rect class=&quot;fill&quot; x=&quot;0&quot; y=&quot;0&quot; width=&quot;50&quot; height=&quot;10&quot;/&gt;&lt;/svg&gt;&lt;span class=&quot;num&quot;&gt;5&lt;/span&gt;&lt;/div&gt;&lt;div class=&quot;ba-row after&quot;&gt;&lt;span class=&quot;ba-name&quot;&gt;After&lt;/span&gt;&lt;svg class=&quot;bar&quot; viewBox=&quot;0 0 100 10&quot; preserveAspectRatio=&quot;none&quot; aria-hidden=&quot;true&quot;&gt;&lt;rect class=&quot;track&quot; x=&quot;0&quot; y=&quot;0&quot; width=&quot;100&quot; height=&quot;10&quot;/&gt;&lt;rect class=&quot;fill&quot; x=&quot;0&quot; y=&quot;0&quot; width=&quot;100&quot; height=&quot;10&quot;/&gt;&lt;/svg&gt;&lt;span class=&quot;num&quot;&gt;10&lt;/span&gt;&lt;/div&gt;&lt;figcaption&gt;L2, u, same axis from zero: &lt;strong&gt;100% higher (better)&lt;/strong&gt;. n2&lt;/figcaption&gt;&lt;/figure&gt;
+&lt;div class=&quot;why&quot;&gt;
+&lt;section class=&quot;why-partner&quot;&gt;&lt;h4&gt;Why it matters to the partner&lt;/h4&gt;&lt;p&gt;p2&lt;/p&gt;&lt;/section&gt;
+&lt;section class=&quot;why-agents&quot;&gt;&lt;h4&gt;Why it supercharges agents&lt;/h4&gt;&lt;p&gt;a2&lt;/p&gt;&lt;/section&gt;
+&lt;/div&gt;
+&lt;p class=&quot;src&quot;&gt;Source: src two&lt;/p&gt;
+&lt;/div&gt;&lt;/article&gt;
+&lt;/section&gt;
+
+&lt;footer&gt;&lt;span&gt;Sources&lt;/span&gt;&lt;ol&gt;&lt;li&gt;src two&lt;/li&gt;&lt;/ol&gt;&lt;span&gt;Demo and drill data only. Checked for private data before rendering.&lt;/span&gt;&lt;/footer&gt;
+&lt;/div&gt;&lt;/section&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+" sandbox=""></iframe></div></div><figcaption>On a phone <span class="unit">390 × 844</span></figcaption></figure><div class="checked"><h2 class="section-h">Not checked</h2><ul><li>first &lt;x&gt;</li><li>second</li></ul></div></section>
+<footer><span>Sources</span><ol><li>src &lt;one&gt;</li><li>src two</li><li>s &amp; r</li><li>s &amp; t</li></ol><span>Demo and drill data only. Checked for private data before rendering.</span></footer>
+</div></section>
+</body>
+</html>

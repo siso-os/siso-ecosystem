@@ -1,0 +1,76 @@
+{
+  "schema": "siso.spell/1",
+  "id": "arena",
+  "title": "Parallel Candidate Arena, Cross-Judge & Graft",
+  "school": "conjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "arena",
+      "arena this",
+      "parallel candidates",
+      "cross-judge and graft"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 3500,
+    "targetCastMs": 5000,
+    "preferredModelClass": "cross-family",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "git",
+      "node"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "shared-writable-worktree",
+      "same-vendor-judge",
+      "mechanical-paste-graft"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/arena/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan"
+    ],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "317454af026f431182d6ef688b33a00a9851e5dc8e91e6371689d381fbca1442"
+}

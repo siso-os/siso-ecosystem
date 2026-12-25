@@ -616,6 +616,12 @@ jobs:
           landing landing packages/ci/landing-line.ts
           money money packages/contract
           policy-rls policy_rls packages/contract
+          egress-relay egress_relay packages/contract
+          external-write external_write packages/contract
+          agent-lease agent_lease packages/contract
+          cache-invalidation cache_invalidation packages/formal/cores.api.ts
+          scar-ratchet scar_ratchet packages/contract
+          secret-egress secret_egress packages/formal/cores.api.ts
           CORES
           echo "cores=[$list]" >> "$GITHUB_OUTPUT"
   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on

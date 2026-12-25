@@ -1,0 +1,74 @@
+{
+  "slug": "v3-brief",
+  "eyebrow": "Acme v3 · the cut, in numbers",
+  "title": "A fraction of the code, every check still green",
+  "dek": "Acme v3 kept the screens and the locks and cut the weight behind them. Code, docs, tests and UI are shown on their own axes, each with its baseline, so no win hides a loss.",
+  "date": "2026-12-10",
+  "kpis": [
+    { "label": "Lock checks", "value": "232/232", "note": "all passing" },
+    { "label": "Box UI routes", "value": "126/126", "note": "all covered" },
+    { "label": "Tests passing", "value": "1,693/1,693", "note": "none skipped" },
+    { "label": "Runtime dependencies", "value": 0, "unit": "deps", "note": "added by this stack" }
+  ],
+  "cards": [
+    {
+      "badge": "Code",
+      "title": "Backend and ops code shrank 5.8 times",
+      "stat": { "label": "Backend and ops code", "unit": "LOC", "before": 287000, "after": 49000, "better": "lower", "note": "287K to 49K, a 5.8x cut" },
+      "partner": "Less code behind the screens means fewer places for a night-time surprise, and a change that touches one thing instead of five.",
+      "agents": "An agent can hold the whole backend in view. Smaller surface, fewer wrong guesses, faster verified changes.",
+      "source": "Acme v3 cut figures, supplied with the SISO v1.0.0 build brief (10 Dec 2026)"
+    },
+    {
+      "badge": "Docs",
+      "title": "Eighty-three thousand doc lines became 321",
+      "stat": { "label": "Documentation", "unit": "lines", "before": 83000, "after": 321, "better": "lower", "note": "Docs only; code and tests are counted on their own cards" },
+      "partner": "The rules fit on a page a new helper actually finishes, so fewer of them get skipped.",
+      "agents": "Boot context stays small. Rules that a machine can check live in checks, not in paragraphs.",
+      "source": "Acme v3 cut figures, supplied with the SISO v1.0.0 build brief (10 Dec 2026)"
+    },
+    {
+      "badge": "Tests",
+      "title": "Test code shrank and still passes in full",
+      "stat": { "label": "Test code", "unit": "LOC", "before": 408000, "after": 33000, "better": "lower", "note": "Smaller suite, 1,693 of 1,693 tests passing" },
+      "partner": "Checks run faster and fail for a reason a person can read, so a red build means something.",
+      "agents": "A short, fast suite fits inside an agent's loop, so it sees red while it still has the context to fix it.",
+      "source": "Acme v3 cut figures, supplied with the SISO v1.0.0 build brief (10 Dec 2026)"
+    },
+    {
+      "badge": "UI",
+      "title": "The built screens were left exactly as they were",
+      "stat": { "label": "Frozen UI code", "unit": "LOC", "before": 805000, "after": 805000, "better": "lower", "note": "Untouched by design; Lock 232/232 and Box UI routes 126/126" },
+      "partner": "What people already use did not move. The cut happened behind the glass.",
+      "agents": "UI work adds new screens and never edits locked ones, so agents cannot quietly break a finished page.",
+      "source": "Acme v3 cut figures, supplied with the SISO v1.0.0 build brief (10 Dec 2026)"
+    },
+    {
+      "badge": "Tier",
+      "title": "The stack reached tier T3 with nothing added to run",
+      "stat": { "label": "Readiness tier", "unit": "tier", "before": 0, "after": 3, "better": "higher", "note": "T0 is a folder and a name; T3 is gates green with a receipt" },
+      "partner": "Each tier is a gate a machine decides, so progress is a fact and not a mood.",
+      "agents": "A clear tier tells an agent what is done and what is next, with zero runtime dependencies to maintain.",
+      "source": "Acme v3 cut figures, supplied with the SISO v1.0.0 build brief (10 Dec 2026)"
+    }
+  ],
+  "ranked": {
+    "title": "Lines left in each area (each area's own count, never summed)",
+    "unit": "lines",
+    "items": [
+      { "label": "Frozen UI", "value": 805000 },
+      { "label": "Backend and ops", "value": 49000 },
+      { "label": "Tests", "value": 33000 },
+      { "label": "Docs", "value": 321 }
+    ],
+    "note": "Different kinds of line on one axis for size only; do not add them.",
+    "source": "Acme v3 cut figures, supplied with the SISO v1.0.0 build brief (10 Dec 2026)"
+  },
+  "phone": { "caption": "Point 1 as it reads on a phone.", "card": 1 },
+  "unchecked": [
+    "Every figure was supplied with the build brief and was not re-measured by this repo.",
+    "The 232/232, 126/126 and 1,693/1,693 pass counts were not re-run here.",
+    "Checked by tests, not yet looked at by eye at 390 px and 1280 px.",
+    "Not published with show-page; this is a local render."
+  ]
+}

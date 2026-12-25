@@ -9,6 +9,7 @@
     "packs/*/packages/*/index.ts!",
     "packs/*/evals/*/*.ts!",
     "packs/*/test-support/*.ts",
+    "packs/*/src/forge/buttons/*.ts!",
     "packages/kit/launcher.ts!",
     "packages/testloop/{reporter,fs-trace-hook,env-trace-hook,prove-fix}.ts!",
     "packages/deploy/{pull-deploy,release-gate,swarm-and-shadow}.ts!",
@@ -45,6 +46,7 @@
   "ignoreBinaries": [
     "bwrap",
     "caddy",
+    "cargo-rattle",
     "gcc",
     "systemd-run",
     "t3"

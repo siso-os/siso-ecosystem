@@ -151,6 +151,11 @@
      "from": "corpus/strata/19-agents-at-work.json#S19-049"
     },
     {
+     "says": "Our mistake scanner refuses validation patterns that turn away real names, emails with plus signs or subdomains, and valid UK postcodes, though not phone formats or downstream exports and headers.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
+    },
+    {
      "says": "Take a phone number with any kind of space, brackets, dots and dashes, and tidy it up yourself. Half of ten new forms refused a number pasted with a space that does not break.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-049"

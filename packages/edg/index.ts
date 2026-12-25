@@ -7,3 +7,5 @@ export { CHECKS, formatCounterexample, mayAccess, prove, proveArtifacts, proveSt
 export type { Counterexample, Proof } from "./prover.ts";
 export { pascal, tsType } from "./emit-http.ts";
 export { createGraphHandler } from "./http-runtime.ts";
+export { contractProblems, emitAll, emitChaosTests, emitMcpTools, emitOpenApi, planAlter, staleFiles } from "./emitters/index.ts";
+export type { AlterOptions, AlterPlan, ChaosImports, EmitOptions } from "./emitters/index.ts";

@@ -1,0 +1,96 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "2.0.0",
+  "role": "gate",
+  "bricks": [
+    {
+      "id": "gate-attack-test-in-suite",
+      "role": "gate",
+      "title": "Attack Test Lives in the Suite",
+      "domains": [
+        "security",
+        "testing"
+      ],
+      "summary": "A security finding is closed only when a test that performs the attack fails before the fix and passes after.",
+      "instruction": "For each confirmed hole, add a test to the normal test command that performs the attack (wrong user, wrong tenant, logged-out caller, replayed token) against the running app on a dev tier. Show it failing on the old code and passing on the fix.",
+      "tags": [
+        "security-test",
+        "regression",
+        "authz"
+      ],
+      "source": "siso-how"
+    },
+    {
+      "id": "gate-rollback-rehearsal",
+      "role": "gate",
+      "title": "Rollback Rehearsal on Real-Shaped Data",
+      "domains": [
+        "migration",
+        "data",
+        "ops"
+      ],
+      "summary": "A migration ships only after up, down and up again ran on a copy with realistic size and shape.",
+      "instruction": "Run the migration forward, roll it back and run it forward again on a sanitized copy with production-like row counts. Compare row counts and checksums at each step, time each step, and confirm the previous app version still works during the expand phase.",
+      "tags": [
+        "rollback",
+        "rehearsal",
+        "checksums"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "gate-perf-budget-ci",
+      "role": "gate",
+      "title": "Perf Budget Enforced in CI",
+      "domains": [
+        "frontend",
+        "perf",
+        "ci",
+        "deps"
+      ],
+      "summary": "Every win is locked by a budget that fails the PR when it regresses.",
+      "instruction": "Turn each measured win into a CI budget: max compressed JS bytes per route, max request count, max LCP on the lab profile, max dependency count. A PR that breaks a budget fails with the before and after numbers in the log.",
+      "tags": [
+        "budget",
+        "ci",
+        "regression"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "gate-fake-first-judge",
+      "role": "gate",
+      "title": "Fake-First Judge Calibration",
+      "domains": [
+        "evals",
+        "code-quality"
+      ],
+      "summary": "Before trusting a model judge, check that it rejects a padded answer with no new facts.",
+      "instruction": "Before any model ranks or approves outputs, hand it a decoy: an old answer padded with confident wording and no new facts. If the judge prefers the decoy, discard its verdicts and score on executable checks instead.",
+      "tags": [
+        "judge",
+        "calibration",
+        "decoy"
+      ],
+      "source": "siso-how"
+    },
+    {
+      "id": "gate-rule-fires-on-replay",
+      "role": "gate",
+      "title": "New Rule Fires on the Replayed Failure",
+      "domains": [
+        "ops",
+        "testing",
+        "evals"
+      ],
+      "summary": "A new rule counts only if it blocks the original bad change and stays quiet on the current main branch.",
+      "instruction": "Replay the original failing change (or a minimal reconstruction) against the new check and show it fails. Run the same check on the current default branch and show it passes with no false alarms. Also search for old tests or rules the new one contradicts and resolve them in the same change.",
+      "tags": [
+        "replay",
+        "guardrail",
+        "false-positive"
+      ],
+      "source": "siso-how"
+    }
+  ]
+}

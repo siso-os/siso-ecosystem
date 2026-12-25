@@ -1,0 +1,69 @@
+{
+  "schema": "siso.spell/1",
+  "id": "siso-client-birth",
+  "title": "First Working Client Flow with Honest Handoff Receipt",
+  "school": "conjuration",
+  "tier": "T3-mythic",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "new client project",
+      "adapt domain template",
+      "client handoff",
+      "birth receipt"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 40000,
+    "targetCastMs": 600000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "git",
+      "psql"
+    ],
+    "paths": [
+      "clients/<slug>/brand.json"
+    ],
+    "schemas": [
+      "siso.birth-receipt/1"
+    ],
+    "forbids": [
+      "client-data-off-owner-machine",
+      "declare-tier-with-missing-gate"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node bin/siso-install.ts --check",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "pg16"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "9672ee168662fedf1901780a8990e8c6989b2f03adba7723012999bac5619248"
+}

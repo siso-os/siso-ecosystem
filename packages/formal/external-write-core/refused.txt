@@ -1,0 +1,6 @@
+blindRetry~return Went { word: 0, until: 0, w: unread(owed, after), l: l };~return Went { word: 0, until: 0, w: Write { phase: 0, once: true, page: false, tries: e.of, after: after }, l: l };~a value that can't be dropped is lost here
+theWriteIsKeptAside~return Went { word: 0, until: 0, w: unread(owed, after), l: l };~return Went { word: 0, until: 0, w: Write { phase: 0, ..w }, l: l };~this value may have been moved
+takenOutOfTheDebt~return Went { word: 0, until: 0, w: unread(owed, after), l: l };~return Went { word: 0, until: 0, w: Write { phase: 0, ..owed.w }, l: l };~a field here is private
+aVerdictOfOnesOwn~return Went { word: 0, until: 0, w: unread(owed, after), l: l };~return Went { word: 0, until: 0, w: settled(owed, debt::Verdict { there: false, last: false }), l: l };~a field here is private
+slowDownIsNoDrift~return Went { word: 0, until: 0, w: unread(owed, after), l: l };~return Went { word: 0, until: 0, w: unread_by_page(owed, after, debt::Drift { seen: true }), l: l };~a field here is private
+theDebtTwice~return Went { word: 0, until: 0, w: unread(owed, after), l: l };~let first = unread(owed, after);\n        return Went { word: 0, until: 0, w: unread(owed, after), l: l };~this value may have been moved

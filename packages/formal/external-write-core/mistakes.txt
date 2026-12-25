@@ -1,0 +1,40 @@
+anotherWriteIsOwed~ReadBackOwed { w: w }~ReadBackOwed { w: Write { once: false, ..w } }
+whatIsNotThereIsThere~Verdict { there: found == 0, last: false }~Verdict { there: true, last: false }
+noSuchThingIsAskedAgain~Verdict { there: outcome == 0, last: true }~Verdict { there: outcome == 0, last: false }
+refusedForGoodIsReadyAgain~if there { 4 } else if last { 5 } else { 0 }, ..w }~if there { 4 } else { 0 }, ..w }
+theTriesAreForgotten~if there { 4 } else if last { 5 } else { 0 }, ..w }~if there { 4 } else if last { 5 } else { 0 }, tries: 0, ..w }
+sentAgainUnread~Write { phase: if w.once { 2 } else { 0 }, after: after, ..w }~Write { phase: 0, after: after, ..w }
+sentAgainAtOnce~Write { phase: if w.once { 2 } else { 0 }, after: after, ..w }~Write { phase: if w.once { 2 } else { 0 }, ..w }
+sentAgainByThePageUnread~Write { phase: if w.once { 2 } else { 0 }, page: true,~Write { phase: 0, page: true,
+neverByThePage~{ 0 }, page: true, after: after, ..w }~{ 0 }, after: after, ..w }
+nobodyHasToLook~Write { phase: 3, after: after, ..w }~Write { phase: 2, after: after, ..w }
+clearedItIsBelievedAtOnce~Write { phase: 3, after: after, ..w }~Write { phase: 3, after: 0, ..w }
+anOutcomeThatNobodyKnows~status == 422 { 4 } else { 6 }~status == 422 { 4 } else { 7 }
+noAnswerIsDone~if status == 0 {\n        return 6;~if status == 0 {\n        return 0;
+anyPageIsDone~return if shape { 0 } else { 4 };~return 0;
+aLimitOpensThePage~if status == 429 {\n        return 1;~if status == 429 {\n        return 4;
+aBucketTooLargeForADouble~per <= 9007199254740991 / burst~per <= 9007199254740991
+theLargestBucketIsRefused~per <= 9007199254740991 / burst~per < 9007199254740991 / burst
+theBucketRunsOver~if units < full { units } else { full }~units
+theBucketRunsDry~if units < full { units } else { full }~if units < full { 0 } else { full }
+itWaitsTooShort~(lacking + burst - 1) / burst~lacking / burst
+itWaitsOneTooLong~(lacking + burst - 1) / burst~(lacking + burst) / burst
+aWordThatNoShellKnows~return Went { word: 2, until: 0, w: stopped(owe(w), after), l: l };~return Went { word: 7, until: 0, w: stopped(owe(w), after), l: l };
+aReadBackIsBelievedTooEarly~if w.phase != 2 || e.now < w.after {~if w.phase != 2 {
+aCrashIsTakenForDone~let what = if e.kind == 4 { 6 } else { e.what };~let what = if e.kind == 4 { 0 } else { e.what };
+slowDownOpensThePage~if what == 4 {~if what == 1 || what == 4 {
+aChallengeOpensThePage~if what == 2 || what == 3 {~if what == 2 {
+onceMoreThanAllowed~w.phase == 0 && w.tries >= c.tries~w.phase == 0 && w.tries > c.tries
+nobodyIsToldToSend~word: 6, until: 0,~word: 0, until: 0,
+sentWhileItIsStopped~        if l.stopped {~        if l.stopped && w.phase == 2 {
+sentInThePause~if w.after < l.paused { l.paused } else { w.after }~w.after
+slowDownEndsTheStop~Lane { units: 0, at: at, paused:~Lane { stopped: false, units: 0, at: at, paused:
+theSecondPauseEndsTheFirst~if l.paused < until { until } else { l.paused }~until
+theSiteAsksForLongerAndNobodyListens~if e.rest < c.pause { c.pause } else { e.rest }~c.pause
+aSendCostsNothing~units: units - c.per, at: at~units: units, at: at
+slowDownFillsTheBucket~Lane { units: 0, at: at, paused:~Lane { units: c.burst * c.per + 1, at: at, paused:
+itCannotLandAnyMore~let after = e.now + c.settle;~let after = e.now;
+anOldAnswerIsTakenForThisOne~(e.kind == 1 && e.of != w.tries)~(e.kind == 1 && e.of > w.tries)
+clearedDoneIsReadyAgain~        if w.phase != 3 {~        if w.phase < 3 {
+sentItIsNoOneShotAnyMore~Write { phase: 1, tries: w.tries + 1, ..w }~Write { phase: 1, once: false, tries: w.tries + 1, ..w }
+aNumberLargerThanItsSevenBytes~281474976710656 * q[at + 6]~562949953421312 * q[at + 6]

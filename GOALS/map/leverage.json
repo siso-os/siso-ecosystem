@@ -70,9 +70,9 @@
      "from": "corpus/strata/13-agent-compute-and-context-physics.json#S13-005"
     },
     {
-     "says": "Fail the build when the fixed beginning of a prompt changes by accident.",
-     "sure": "shown",
-     "from": "corpus/LAB-PAPERS-INDEX.json#PG06"
+     "says": "Fail the build when the fixed beginning of a prompt changes by accident. `siso-cache-lint` checks prompt builders and boot files for clocks, randomness, unsorted keys and size limits before every push, though it does not judge whether cached tokens change the answer.",
+     "sure": "held",
+     "from": "bin/siso-cache-lint.ts"
     }
    ],
    "gap": "We count tokens, but not which of them changed the result.",

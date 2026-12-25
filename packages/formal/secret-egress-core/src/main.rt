@@ -1,0 +1,55 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// May this artifact leave for a public place? `place`: 1 a public CI machine, 2 the open internet; there is no other.
+/// Six layers, and each alone keeps it in. It has to be labelled `public_oss` (1), and none of five fences may be on it (0): it comes out of a
+/// private vault, compliance fences it, it is of a live system that is frozen, a secret was found in it, or nobody scanned it. Any other number
+/// is "not known", and what is not known does not leave.
+/// The answer: 0 refused, 1 it may go to public CI, 2 it may go out to the public.
+#[total]
+pub fn egress(place: u64, public_oss: u64, private_vault: u64, compliance_fenced: u64, live_frozen: u64, secret_hit: u64, unscanned: u64) -> u64
+    ensures only_what_is_labelled_public { public_oss ≢ 1 → result ≡ 0 }
+    ensures nothing_out_of_a_private_vault { private_vault ≢ 0 → result ≡ 0 }
+    ensures nothing_fenced_by_compliance { compliance_fenced ≢ 0 → result ≡ 0 }
+    ensures nothing_live_and_frozen { live_frozen ≢ 0 → result ≡ 0 }
+    ensures nothing_with_a_secret { secret_hit ≢ 0 → result ≡ 0 }
+    ensures nothing_unscanned { unscanned ≢ 0 → result ≡ 0 }
+    ensures public_ci_only_when_asked { result ≡ 1 → place ≡ 1 }
+    ensures public_egress_only_when_asked { result ≡ 2 → place ≡ 2 }
+    ensures a_word { result ≤ 2 }
+    ensures what_is_clear_leaves { 1 ≤ place → place ≤ 2 → public_oss ≡ 1 → private_vault ≡ 0 → compliance_fenced ≡ 0 → live_frozen ≡ 0 → secret_hit ≡ 0 → unscanned ≡ 0 → result ≡ place }
+{
+    if public_oss != 1 || private_vault != 0 || compliance_fenced != 0 || live_frozen != 0 || secret_hit != 0 || unscanned != 0 {
+        0
+    } else if place == 1 {
+        1
+    } else if place == 2 {
+        2
+    } else {
+        0
+    }
+}
+
+/// Questions of seven bytes, one after another, in the order of `egress`. One byte for each: its answer.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at: usize = 0;
+    while at + 7 <= q.len() {
+        out.push(egress(q[at] as u64, q[at + 1] as u64, q[at + 2] as u64, q[at + 3] as u64, q[at + 4] as u64, q[at + 5] as u64, q[at + 6] as u64) as u8);
+        at += 7;
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}
