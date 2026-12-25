@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts } from './workflow-and-lint-lock.ts';
+import { checkNeeds, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts } from './workflow-and-lint-lock.ts';
 
 const rehearsal = 'node packages/testloop/siso-test.ts packages/deploy/rehearsal.test.ts --json';
 const workflow = (step: string): string => [
@@ -54,6 +54,13 @@ test('the weekly seeds run by the clock and by nothing narrower, and no other jo
   assert.equal(job('another', weekly).length, 1);
   assert.deepEqual(job('weekly-red', `always() && ${weekly}`), []);
   assert.deepEqual(job('weekly-red', weekly), [`use \`if: always() && ${weekly}\`.`], 'it would be skipped on just the red run');
+});
+
+test('a job that waits for one that is not there is red, however its list is written', () => {
+  const missing = (needs: string): (string | undefined)[] => checkNeeds('x.yml', `jobs:\n  a:\n    steps:\n  b-2:\n    needs: ${needs}\n    steps:\n`)
+    .map((f) => f.message.split(',')[0]);
+  for (const ok of ['a', '[a]', '["a"] # and gone', '\n      - a', '\n      - "a"']) assert.deepEqual(missing(ok), [], ok);
+  for (const bad of ['gone', '[a, gone]', "['gone', a]", '\n      - a\n      - gone']) assert.deepEqual(missing(bad), ['job b-2 waits for gone'], bad);
 });
 
 test('quoted and spaced step controls cannot disable a required run in either key order', () => {

@@ -117,6 +117,14 @@ export function checkWorkflow(file: string, text: string, testScript: string | n
   return out;
 }
 
+/** GitHub refuses a whole file in which a job waits for one that is not there: no job starts, and nothing says so but a run without jobs. */
+export function checkNeeds(file: string, text: string): Finding[] {
+  const jobs = workflowJobs(text), names = new Set(jobs.map((j) => j.name));
+  const missing = (needs: string): string[] => needs.split(/[[\],\s'"]+/).filter((n) => /\w/.test(n) && !names.has(n));
+  return jobs.flatMap((j) => missing(fieldValue(j.fields, 'needs') ?? '').map((n) => finding('workflow-lock', 'workflow/missing-job', file, j.line,
+    `job ${j.name} waits for ${n}, and there is no such job: GitHub starts none of them.`, `take ${n} out of its needs, or bring the job back.`)));
+}
+
 /** A job step that runs ast-grep: verify, the sg script, the check runner, or ast-grep itself. */
 const RUNS_AST_GREP = /\bnpm\s+run\s+(?:verify|sg|check:fast)\b|\bsiso-check\.ts\b|(?<![\w@/-])ast-grep\s+(?:scan|test)\b/;
 const NPM_CI = /(?<![\w-])npm\s+ci\b[^\n;&|]*/g;

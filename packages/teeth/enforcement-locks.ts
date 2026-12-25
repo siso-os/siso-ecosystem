@@ -12,7 +12,7 @@ import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts'
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
 import { checkRequiredNames } from './required-names.ts';
 import { checkWorkflowPins, WORKFLOW_PINS } from './workflow-pins.ts';
-import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
+import { STRICT_RUNNER, TEST_FILTER, checkNeeds, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
   from './workflow-and-lint-lock.ts';
 
 const SEE = 'packages/teeth/enforcement-locks.ts';
@@ -287,6 +287,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
   out.push(...checkDaemonParity(repo, opts.ciMode));
   const wf = opts.workflow ?? '.github/workflows/verify.yml';
   const wfText = read(repo, wf);
+  if (wfText !== null) for (const [f, text] of workflows(repo)) out.push(...checkNeeds(f, text));
   const pkg = readJsonOrNull(join(repo, 'package.json'));
   const testScript = isRecord(pkg) && isRecord(pkg['scripts']) && typeof pkg['scripts']['test'] === 'string' ? pkg['scripts']['test'] : null;
   if (wfText === null) out.push(finding('workflow/missing', wf, 1, 'no CI workflow: nothing runs on a pull request.', 'add .github/workflows/verify.yml from packages/teeth/templates/verify.yml.'));
