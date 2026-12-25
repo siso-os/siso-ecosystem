@@ -59,3 +59,24 @@ export type { ManifestContext, ManifestPlan, ManifestV2, InputSpec, TracedAction
 export { publishTrunkManifest, requireTrunkSigner } from './trunk.ts';
 export { inputDigester, manifestContext } from './cache.ts';
 export { oldTools } from './old-tools.ts';
+export {
+  ALL_REQUIRED_CHECKS_MASK,
+  CHECK_BITS,
+  CI_PROOF_V2_SCHEMA,
+  evaluateCheckRunV2,
+  findSelfEditLockout,
+  hashVerdicts,
+  isValidUtcDay,
+  receiptKeyV2,
+  signCiProofV2,
+  storeCiProofV2,
+  verifyCiProofV2,
+} from './ci-proof-v2.ts';
+export type {
+  CiProofV2Envelope,
+  CiProofV2Expectation,
+  CiProofV2Payload,
+  GitHubCheckRunPayload,
+  VerifyV2FailureReason,
+  VerifyV2Result,
+} from './ci-proof-v2.ts';
