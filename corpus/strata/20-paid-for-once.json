@@ -3,7 +3,7 @@
  "stratum": 20,
  "id": "paid-for-once",
  "title": "Paid For Once: Mistakes Our Own Products Made, in General Words",
- "updatedAt": "2026-12-22",
+ "updatedAt": "2026-12-25",
  "atoms": [
   {
    "id": "S20-001",
@@ -17,7 +17,13 @@
     "payments",
     "holds",
     "checkout"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/trust.json#trust/money"
+   }
   },
   {
    "id": "S20-002",
@@ -31,7 +37,13 @@
     "payments",
     "webhook",
     "fulfilment"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/trust.json#trust/money"
+   }
   },
   {
    "id": "S20-003",
@@ -44,7 +56,13 @@
    "tags": [
     "payments",
     "crash safety"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/trust.json#trust/money"
+   }
   },
   {
    "id": "S20-004",
@@ -58,7 +76,13 @@
     "payments",
     "cancellation",
     "hand over"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/trust.json#trust/money"
+   }
   },
   {
    "id": "S20-005",
@@ -72,7 +96,13 @@
     "idempotency",
     "postgres",
     "transactions"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "packages/edg/edg.test.ts"
+   }
   },
   {
    "id": "S20-006",
@@ -86,7 +116,13 @@
     "idempotency",
     "copies",
     "reuse"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12-08",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/foundations.json#foundations/doing-it-twice"
+   }
   },
   {
    "id": "S20-007",
@@ -100,7 +136,13 @@
     "sessions",
     "sign-in",
     "revocation"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/trust.json#trust/who-are-you"
+   }
   },
   {
    "id": "S20-008",
@@ -113,7 +155,13 @@
    "tags": [
     "sign-in",
     "rate limits"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/trust.json#trust/who-are-you"
+   }
   },
   {
    "id": "S20-009",
@@ -127,7 +175,13 @@
     "sign-in",
     "single use",
     "clocks"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/trust.json#trust/who-are-you"
+   }
   },
   {
    "id": "S20-010",
@@ -141,7 +195,13 @@
     "stand-ins",
     "email",
     "live"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-09-03",
+    "recordedIn": "siso-os/siso-ecosystem@fdd909d4",
+    "verifiedBy": "GOALS/map/truth.json"
+   }
   },
   {
    "id": "S20-011",
@@ -155,7 +215,13 @@
     "webhooks",
     "signatures",
     "replay"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12-22",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/trust.json"
+   }
   },
   {
    "id": "S20-012",
@@ -169,7 +235,13 @@
     "monitoring",
     "health",
     "live"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12-17",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/foundations.json"
+   }
   },
   {
    "id": "S20-013",
@@ -183,7 +255,13 @@
     "queues",
     "poison-message",
     "events"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12-18",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/foundations.json"
+   }
   },
   {
    "id": "S20-014",
@@ -196,7 +274,13 @@
    "tags": [
     "monitoring",
     "alarms"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/foundations.json"
+   }
   },
   {
    "id": "S20-015",
@@ -209,7 +293,13 @@
    "tags": [
     "alarms",
     "incidents"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/foundations.json"
+   }
   },
   {
    "id": "S20-016",
@@ -223,7 +313,13 @@
     "tests",
     "outside-services",
     "contracts"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/form.json"
+   }
   },
   {
    "id": "S20-017",
@@ -237,7 +333,13 @@
     "settings",
     "fail-closed",
     "moving"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12-17",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/foundations.json"
+   }
   },
   {
    "id": "S20-018",
@@ -251,7 +353,13 @@
     "releases",
     "monitoring",
     "customers"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-11-18",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/speed.json"
+   }
   },
   {
    "id": "S20-019",
@@ -265,7 +373,13 @@
     "retries",
     "errors",
     "outside-services"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12-18",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/foundations.json"
+   }
   },
   {
    "id": "S20-020",
@@ -279,7 +393,13 @@
     "tests",
     "wiring",
     "releases"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/truth.json"
+   }
   },
   {
    "id": "S20-021",
@@ -293,7 +413,13 @@
     "rewrites",
     "tests",
     "memory"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/form.json"
+   }
   },
   {
    "id": "S20-022",
@@ -307,7 +433,13 @@
     "rules",
     "database",
     "customers"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-11-18",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/form.json"
+   }
   },
   {
    "id": "S20-023",
@@ -320,7 +452,13 @@
    "tags": [
     "clocks",
     "events"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/form.json"
+   }
   },
   {
    "id": "S20-024",
@@ -334,7 +472,13 @@
     "outside-services",
     "state",
     "honesty"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/foundations.json"
+   }
   },
   {
    "id": "S20-025",
@@ -348,7 +492,13 @@
     "tests",
     "claims",
     "sampling"
-   ]
+   ],
+   "provenance": {
+    "originKind": "internal-product",
+    "discoveredAt": "2026-12-17",
+    "recordedIn": "siso-os/siso-ecosystem@d6e86df5",
+    "verifiedBy": "GOALS/map/truth.json"
+   }
   },
   {
    "id": "S20-026",
@@ -363,7 +513,13 @@
     "invoices",
     "claims",
     "starting app"
-   ]
+   ],
+   "provenance": {
+    "originKind": "bedrock",
+    "discoveredAt": "2026-12-22",
+    "recordedIn": "siso-os/siso-ecosystem@cf861dc0",
+    "verifiedBy": "packages/packs/universal-starter.test.ts"
+   }
   },
   {
    "id": "S20-027",
@@ -378,7 +534,13 @@
     "cleanup",
     "processes",
     "database"
-   ]
+   ],
+   "provenance": {
+    "originKind": "bedrock",
+    "discoveredAt": "2026-12-22",
+    "recordedIn": "siso-os/siso-ecosystem@68e40915",
+    "verifiedBy": "packages/db/stop-when-gone.ts"
+   }
   },
   {
    "id": "S20-028",
@@ -394,7 +556,13 @@
     "loading",
     "empty states",
     "our own mistakes"
-   ]
+   ],
+   "provenance": {
+    "originKind": "bedrock",
+    "discoveredAt": "2026-12-22",
+    "recordedIn": "siso-os/siso-ecosystem@f01296b4",
+    "verifiedBy": "packages/ui-verify/cut-off.ts"
+   }
   }
  ]
 }
