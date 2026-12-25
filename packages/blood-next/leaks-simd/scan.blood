@@ -44,17 +44,17 @@ fn shares() -> [f64; 256] {
 struct Sieve { lows: u32, highs: u32 }
 
 fn sieve_with(s: Sieve, c: u8) -> Sieve {
-    let highs = s.highs | 1u32 << (c >> 4)
+    let highs = s.highs | 1u32 << (c >> 4).to_u32()
     // both cases of a letter pass
-    if c >= 'a' && c <= 'z' { highs |= 1u32 << ((c - 32) >> 4) }
-    Sieve { lows: s.lows | 1u32 << (c & 15), highs }
+    if c >= 'a' && c <= 'z' { highs |= 1u32 << ((c - 32) >> 4).to_u32() }
+    Sieve { lows: s.lows | 1u32 << (c & 15).to_u32(), highs }
 }
 
 fn leaked(s: Sieve, share: [f64; 256]) -> f64 {
     let sum: f64 = 0.0
     for h in 0..8u64 {
-        if (s.highs >> h) & 1 == 0 { continue }
-        for l in 0..16u64 { if (s.lows >> l) & 1 == 1 { sum += share[h * 16 + l] } }
+        if (s.highs >> h.to_u32()) & 1 == 0 { continue }
+        for l in 0..16u64 { if (s.lows >> l.to_u32()) & 1 == 1 { sum += share[h * 16 + l] } }
     }
     sum
 }
@@ -64,7 +64,8 @@ fn table_of(sieves: Vec<Sieve>, group: u64, high: bool, bytes: u64, k: u64) -> s
     for bucket in 0..8u64 {
         let s = sieves[(group * 8 + bucket) * bytes + k]
         let set = if high { s.highs } else { s.lows }
-        for n in 0..16u64 { if (set >> n) & 1 == 1 { t[n] |= 1u8 << bucket; t[n + 16] |= 1u8 << bucket } }
+        let bit = 1u8 << bucket.to_u8()
+        for n in 0..16u64 { if (set >> n.to_u32()) & 1 == 1 { t[n] |= bit; t[n + 16] |= bit } }
     }
     std.simd.u8x32.from_array(t)
 }
@@ -137,7 +138,7 @@ fn base_tables() -> [simd<u8, 32>; 2] {
     for c in 0..128u64 {
         if b64c(c.to_u8()) {
             let h = c >> 4
-            rows[h] = Sieve { lows: rows[h].lows | 1u32 << (c & 15), highs: 1u32 << h }
+            rows[h] = Sieve { lows: rows[h].lows | 1u32 << (c & 15).to_u32(), highs: 1u32 << h.to_u32() }
         }
     }
     [table_of(rows, 0, false, 1, 0), table_of(rows, 0, true, 1, 0)]

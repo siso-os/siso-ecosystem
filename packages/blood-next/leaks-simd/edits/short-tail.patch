@@ -1,6 +1,6 @@
 --- a/scan.blood
 +++ b/scan.blood
-@@ -150,7 +150,7 @@
+@@ -151,7 +151,7 @@
  pub fn words_in(w: Words, d: [u8], mut out: Vec<(u32, u64)>) {
      let nib = std.simd.u8x32.splat(0x0f)
      let i: u64 = 0

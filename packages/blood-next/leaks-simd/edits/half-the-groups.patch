@@ -1,6 +1,6 @@
 --- a/scan.blood
 +++ b/scan.blood
-@@ -164,7 +164,7 @@
+@@ -165,7 +165,7 @@
          let g = sieve(w.threes[0], a0) & sieve(w.threes[1], a1) & sieve(w.threes[2], b0) & sieve(w.threes[3], b1) & sieve(w.threes[4], c0) & sieve(w.threes[5], c1)
          let h = sieve(w.threes[6], a0) & sieve(w.threes[7], a1) & sieve(w.threes[8], b0) & sieve(w.threes[9], b1) & sieve(w.threes[10], c0) & sieve(w.threes[11], c1)
          let two = sieve(w.twos[0], a0) & sieve(w.twos[1], a1) & sieve(w.twos[2], b0) & sieve(w.twos[3], b1)
