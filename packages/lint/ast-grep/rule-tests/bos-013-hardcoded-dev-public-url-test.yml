@@ -1,0 +1,12 @@
+id: bos-013-hardcoded-dev-public-url
+valid:
+  - "const cfg = { PUBLIC_HOST: 'https://app.example.com', APP_PUBLIC_URL: 'https://app.example.com' };"
+  - "const cfg = { APP_HOST_URL: 'https://localhost:3000' };"
+  - "const cfg = { APP_PUBLIC_URL: 'https://app.example.com/@team' };"
+  - "env.APP_PUBLIC_URL = process.env.PUBLIC_HOST;"
+invalid:
+  - "const cfg = { PUBLIC_HOST: 'http://localhost:3000' };"
+  - "const cfg = { APP_PUBLIC_URL: 'http://127.0.0.1:8080' };"
+  - "env.APP_HOST_URL = 'https://admin:pw@app.example.com';"
+  - "execSync('APP_PUBLIC_URL=http://localhost:3000 node deploy.js');"
+  - "env['SITE_PUBLIC_URL'] = 'http://staging.example.com';"

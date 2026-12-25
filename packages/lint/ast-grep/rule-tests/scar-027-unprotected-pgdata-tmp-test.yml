@@ -1,0 +1,13 @@
+id: scar-027-unprotected-pgdata-tmp
+valid:
+  - "const env = { PGDATA: '/Volumes/pg-nolog/data' };"
+  - "execSync('initdb -D /Volumes/pg-nolog/data -U postgres');"
+  - "spawnSync('initdb', ['-D', join(sparseImgRoot, 'data')]);"
+  - "execSync('pg_ctl -D \"$PG_SPARSE_DIR\" start');"
+invalid:
+  - "const env = { PGDATA: '/tmp/pg-test' };"
+  - "env.PGDATA = '/var/folders/ab/pgdata';"
+  - "execSync('PGDATA=/tmp/pgdata initdb');"
+  - "execSync('initdb -D /tmp/pg-data -U postgres');"
+  - "execSync('pg_ctl --pgdata=/var/folders/xy/pg start');"
+  - "spawnSync('initdb', ['-D', '/tmp/pg-test']);"

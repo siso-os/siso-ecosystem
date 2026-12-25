@@ -1,0 +1,13 @@
+id: scar-031-browser-profile-in-repo
+valid:
+  - "const opts = { userDataDir: mkdtempSync(join(tmpdir(), 'chrome-')) };"
+  - "const args = [`--user-data-dir=${profile}`];"
+  - "const ctx = chromium.launchPersistentContext(join(tmpdir(), 'pw'), { headless: true });"
+  - "const args = ['--user-data-dir=' + profileDir];"
+invalid:
+  - "const opts = { userDataDir: './.chrome-profile' };"
+  - "const opts = { userDataDir: join(process.cwd(), '.chrome') };"
+  - "const args = ['--user-data-dir=./browser-data'];"
+  - "const args = [`--user-data-dir=${worktree}/.chrome`];"
+  - "const ctx = chromium.launchPersistentContext('./.pw-profile', { headless: true });"
+  - "const ctx = chromium.launchPersistentContext(join(repoRoot, '.pw'), { headless: true });"

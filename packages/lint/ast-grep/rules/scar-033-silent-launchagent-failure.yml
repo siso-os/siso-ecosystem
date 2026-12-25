@@ -1,0 +1,29 @@
+id: scar-033-silent-launchagent-failure
+language: typescript
+severity: error
+message: "LaunchAgent/daemon stderr is discarded to /dev/null or a service start/load failure is swallowed with || true / || : / || exit 0."
+note: "SCAR-033. Fix: log StandardErrorPath to a file and fail closed on launchctl bootstrap/load/start/kickstart/enable or systemctl start/restart errors."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "<key>StandardErrorPath</key>(?:\\s|\\\\n)*<string>/dev/null</string>"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - any:
+            - regex: "\\blaunchctl\\s+(?:bootstrap|load|start|kickstart|enable)\\b[^;&|\\n]*\\|\\|\\s*(?:true\\b|:(?:[\\s'\"`;|&]|$)|exit\\s+0\\b)"
+            - regex: "\\blaunchctl\\s+(?:bootstrap|load|start|kickstart|enable)\\b[^;&|\\n]*2>\\s*/dev/null"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "\\bsystemctl\\s+(?:enable|start|restart|reload)\\b[^;&|\\n]*\\|\\|\\s*(?:true\\b|:(?:[\\s'\"`;|&]|$)|exit\\s+0\\b)"

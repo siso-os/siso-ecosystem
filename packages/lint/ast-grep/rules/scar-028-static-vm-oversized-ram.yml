@@ -1,0 +1,43 @@
+id: scar-028-static-vm-oversized-ram
+language: typescript
+severity: error
+message: "Static Linux VM config or start command pins >= 8 GiB RAM, starving unified-memory (<=32 GiB) Apple Silicon hosts."
+note: "SCAR-028. Fix: run services natively, keep static VM RAM < 8 GiB, or derive --memory dynamically from host RAM instead of hardcoding >= 8 GiB."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - any:
+            - regex: "\\b(?:colima|limactl)\\s+start\\b[^'\"`;|&\\n]*--memory[=\\s]+['\"]?(?:[89]|[1-9]\\d{1,2})(?:\\.\\d+)?(?:GiB?|G)?(?:$|['\"`\\s;|&,)])"
+            - regex: "\\b(?:colima|limactl)\\s+start\\b[^'\"`;|&\\n]*\\s-m\\s+['\"]?(?:[89]|[1-9]\\d{1,2})(?:\\.\\d+)?(?:GiB?|G)?(?:$|['\"`\\s;|&,)])"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "\\b(?:vmType|rosetta|mountType|colima|lima)\\b"
+        - regex: "(?:\\b|\\\\n)memory:\\s*['\"]?(?:[89]|[1-9]\\d{1,2})(?:\\.\\d+)?\\s*GiB\\b"
+    - all:
+        - any:
+            - pattern: spawn('colima', $$$REST)
+            - pattern: spawnSync('colima', $$$REST)
+            - pattern: execFile('colima', $$$REST)
+            - pattern: execFileSync('colima', $$$REST)
+            - pattern: spawn('limactl', $$$REST)
+            - pattern: spawnSync('limactl', $$$REST)
+            - pattern: execFile('limactl', $$$REST)
+            - pattern: execFileSync('limactl', $$$REST)
+        - has:
+            field: arguments
+            has:
+              stopBy: end
+              kind: array
+              any:
+                - regex: "['\"`](?:--memory|-m)['\"`]\\s*,\\s*['\"`]?(?:[89]|[1-9]\\d{1,2})(?:\\.\\d+)?(?:GiB?|G)?['\"`]?[,\\s\\]]"
+                - regex: "['\"`]--memory=(?:[89]|[1-9]\\d{1,2})(?:\\.\\d+)?(?:GiB?|G)?['\"`]"

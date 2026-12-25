@@ -138,6 +138,7 @@
     {
       "id": "BOS-013",
       "title": "Outbound links and deploy settings agree with PUBLIC_HOST",
+      "astGrepRule": "bos-013-hardcoded-dev-public-url",
       "machineGuard": "packages/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
@@ -337,6 +338,7 @@
     {
       "id": "SCAR-027",
       "title": "macOS test Postgres churn leaking fseventsd to tens of GiB RAM and terabytes of swap writes",
+      "astGrepRule": "scar-027-unprotected-pgdata-tmp",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Every macOS disposable test DB mounts on a .fseventsd/no_log APFS sparseimage or kernel FSEvents exempts PGDATA.",
       "plant": {
@@ -348,6 +350,7 @@
     {
       "id": "SCAR-028",
       "title": "Static Linux VM pinning half of unified RAM on <=32 GiB Apple Silicon hosts and starving services/builders",
+      "astGrepRule": "scar-028-static-vm-oversized-ram",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Apple Silicon Business OS hosts run native services dynamically with live fseventsd and swap-rate telemetry.",
       "plant": {
@@ -383,6 +386,7 @@
     {
       "id": "SCAR-031",
       "title": "Disposable browser user-data .db cache files deadlocking worktree retirement guards",
+      "astGrepRule": "scar-031-browser-profile-in-repo",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Worktree cleanup recognizes secret-free browser profiles while rejecting standalone DBs and credential files.",
       "plant": {
@@ -408,6 +412,7 @@
       "id": "SCAR-033",
       "date": "2026-12-13",
       "title": "Silent LaunchAgent/daemon failures and stale heartbeats going undetected until staff report broken mic/feedback",
+      "astGrepRule": "scar-033-silent-launchagent-failure",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "60s probes and health checks alert on any non-zero periodic daemon exit or stale voice heartbeat.",
       "plant": {

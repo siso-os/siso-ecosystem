@@ -1,0 +1,62 @@
+id: scar-027-unprotected-pgdata-tmp
+language: typescript
+severity: error
+message: "Postgres data dir is hardcoded under /tmp or /var/folders, causing macOS fseventsd churn and swap bloat without .fseventsd/no_log."
+note: "SCAR-027. Fix: mount disposable macOS test Postgres PGDATA on a .fseventsd/no_log APFS sparseimage outside FSEvents-watched /tmp and /var/folders."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    - all:
+        - kind: pair
+        - has:
+            field: key
+            regex: "^['\"]?PGDATA['\"]?$"
+        - has:
+            field: value
+            any:
+              - kind: string
+              - kind: template_string
+            regex: "^['\"`](?:/tmp|/private/tmp|/var/folders)(?:/|['\"`])"
+    - all:
+        - kind: assignment_expression
+        - has:
+            field: left
+            regex: "(?:\\.PGDATA|\\[['\"]PGDATA['\"]\\])$"
+        - has:
+            field: right
+            any:
+              - kind: string
+              - kind: template_string
+            regex: "^['\"`](?:/tmp|/private/tmp|/var/folders)(?:/|['\"`])"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "\\bPGDATA=['\"]?(?:/tmp|/private/tmp|/var/folders)(?:/|['\"`\\s;&|]|$)"
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "\\b(?:initdb|pg_ctl)\\b[^'\"`;|&\\n]*(?:-D\\s+|--pgdata(?:=|\\s+))['\"]?(?:/tmp|/private/tmp|/var/folders)(?:/|['\"`\\s;&|]|$)"
+    - all:
+        - any:
+            - pattern: spawn('initdb', $$$REST)
+            - pattern: spawnSync('initdb', $$$REST)
+            - pattern: execFile('initdb', $$$REST)
+            - pattern: execFileSync('initdb', $$$REST)
+            - pattern: spawn('pg_ctl', $$$REST)
+            - pattern: spawnSync('pg_ctl', $$$REST)
+            - pattern: execFile('pg_ctl', $$$REST)
+            - pattern: execFileSync('pg_ctl', $$$REST)
+        - has:
+            field: arguments
+            has:
+              stopBy: end
+              kind: array
+              any:
+                - regex: "['\"`](?:-D|--pgdata)['\"`]\\s*,\\s*['\"`](?:/tmp|/private/tmp|/var/folders)(?:/|['\"`])"
+                - regex: "['\"`]--pgdata=(?:/tmp|/private/tmp|/var/folders)(?:/|['\"`])"
