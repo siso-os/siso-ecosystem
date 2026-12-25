@@ -111,7 +111,7 @@ box() {
   # The newest git, from where GitHub's own image has it; Ubuntu's 2.43 is too old for the deploy tests. zip packs a test's archive.
   apt-get update -q; apt-get install -y -q --no-install-recommends software-properties-common
   add-apt-repository -y ppa:git-core/ppa
-  apt-get install -y -q --no-install-recommends git zip unzip bzip2 jq podman podman-docker uidmap slirp4netns golang-go
+  apt-get install -y -q --no-install-recommends git zip unzip bzip2 jq podman podman-docker fuse-overlayfs uidmap slirp4netns golang-go
   baseline; system; integration
   # A command there runs with /usr/local/bin, /usr/bin and /bin only. What stood under one of these names, as a wrapper, goes.
   ln -sf "$CACHE"/bin/* "$CACHE"/gold/bin/* /usr/sbin/chroot /usr/local/bin/
@@ -124,7 +124,9 @@ box() {
   mkdir -p "$images"
   podman --root "$images" pull -q "docker.io/library/$PG18" || podman --root "$images" pull -q "mirror.gcr.io/library/$PG18"
   podman --root "$images" tag "$(podman --root "$images" images -q | head -1)" docker.io/library/postgres:18-bookworm
-  printf '[storage]\ndriver = "overlay"\n[storage.options]\nadditionalimagestores = ["%s"]\n' "$images" > "$CACHE/user/.config/containers/storage.conf"
+  # Without fuse-overlayfs a user's container finds the shared image and cannot start from it: it may not write what root's layers hold.
+  printf '[storage]\ndriver = "overlay"\n[storage.options]\nadditionalimagestores = ["%s"]\n[storage.options.overlay]\nmount_program = "%s"\n' \
+    "$images" /usr/bin/fuse-overlayfs > "$CACHE/user/.config/containers/storage.conf"
   printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf.d/siso.conf
   chmod -R a+rX "$CACHE" "$images"
   echo "$id" > "$CACHE/list"
