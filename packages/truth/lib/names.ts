@@ -16,7 +16,8 @@ export function readNames(file: string): Record<string, string> {
 interface Row { readonly id: string; readonly file?: unknown; readonly test?: unknown }
 export interface Now {
   readonly mutants: { readonly file: string; readonly rows: readonly Row[] };
-  readonly names: { readonly file: string; readonly of: Readonly<Record<string, string>> };
+  /** Without it a name does not count: for a run that judges each by its whole command. */
+  readonly names?: { readonly file: string; readonly of: Readonly<Record<string, string>> };
 }
 
 /** Answers per mistake. Whatever git cannot tell (no such commit, no repo) counts as changed. */
@@ -37,8 +38,8 @@ export function changedSince(repo: string, commit: string, now: Now): (m: Row) =
     const rows: unknown = isRecord(raw) ? raw['mutants'] : raw;
     return new Map((Array.isArray(rows) ? rows.filter(isRecord) : []).map((r) => [String(r['id']), JSON.stringify(r)]));
   };
-  const rows = before(now.mutants.file), names = before(now.names.file);
+  const rows = before(now.mutants.file), { names } = now, named = names === undefined ? null : before(names.file);
   return (m) => files.has(String(m.file)) || (String(m.test).match(/[\w./-]+\.[cm]?[jt]sx?\b/g) ?? []).some((f) => files.has(f))
     || rows.get(m.id) !== JSON.stringify(now.mutants.rows.find((x) => x.id === m.id))
-    || names.get(m.id) !== JSON.stringify({ id: m.id, by: now.names.of[m.id] });
+    || (named !== null && named.get(m.id) !== JSON.stringify({ id: m.id, by: names?.of[m.id] }));
 }
