@@ -62,7 +62,8 @@ test('parseMinorMoney enforces strict int-string+iso4217 and rejects floats and 
 
   assert.throws(() => parseMinorMoney({ amountMinor: '0', currency: 'USD' }, { positive: true }), hasCode('BAD_INPUT'));
   assert.throws(() => parseMinorMoney({ amountMinor: 2500, currency: 'USD' }), hasCode('BAD_INPUT'));
-  assert.throws(() => parseMinorMoney({ amountMinor: 25.5, currency: 'USD' }), hasCode('BAD_INPUT'));
+  const badFloat: unknown = JSON.parse('25.5');
+  assert.throws(() => parseMinorMoney({ amountMinor: badFloat, currency: 'USD' }), hasCode('BAD_INPUT'));
   assert.throws(() => parseMinorMoney({ amountMinor: '25.50', currency: 'USD' }), hasCode('BAD_INPUT'));
   assert.throws(() => parseMinorMoney({ amountMinor: '-100', currency: 'USD' }), hasCode('BAD_INPUT'));
   assert.throws(() => parseMinorMoney({ amountMinor: '1e3', currency: 'USD' }), hasCode('BAD_INPUT'));
@@ -356,7 +357,7 @@ test('live mode validates config, speaks Cal.com-shaped HTTP via mocked fetch, a
 
   let mode: 'ok' | 'conflict' | 'auth' | 'not-found' | 'bad' | 'upstream' | 'timeout' = 'ok';
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const url = String(input);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const reqHeaders = new Headers(init?.headers);
     calls.push({
       url,

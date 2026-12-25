@@ -60,7 +60,7 @@
 - **`scan`** (`packages/scan/index.ts`): The scanner's front door: one walk, one read, one lex, every fact a gate needs.
 - **`shadow`** (`packages/shadow/index.ts`): The shadow door: the 3-way wire diff for shadow cutovers (baseline A, baseline B, candidate C), 
 - **`spells`** (`packages/spells/index.ts`): Sealed spell manifests, native skill projections, realm prompts and evidence-driven review.
-- **`store`** (`packages/store/index.ts`): 5 ts files
+- **`store`** (`packages/store/index.ts`): 6 ts files
 - **`teeth`** (`packages/teeth/index.ts`): The teeth front door: the enforcement locks, the anti-forge proof and the strict test runner's c
 - **`testloop`** (`packages/testloop/index.ts`): The test loop's door: the names bin/siso-test.ts and the tests import. Reach nothing else past i
 - **`think`** (`packages/think/index.ts`): Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch Guard, Reasoning Protocol

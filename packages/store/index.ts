@@ -1,3 +1,13 @@
+export {
+  BookingAdapterError, DEFAULT_BOOKING_FIXTURE_PATH, createBookingAdapter, createBookingTwin,
+  loadBookingTwinFixture, parseMinorMoney,
+} from './booking-adapter.ts';
+export type {
+  Appointment, AppointmentStatus, AvailabilityWindow, BookAppointmentInput, BookingAdapterConfig,
+  BookingCapability, BookingErrorCode, BookingOutboxEvent, BookingOutboxTopic, BookingPort,
+  BookingTwinFixture, CaptureDepositInput, DepositReceipt, DepositStatus, MinorMoney,
+  SetAvailabilityInput,
+} from './booking-adapter.ts';
 export { hireBlock, loadCatalog, resolveCatalogPath, searchBlocks, validateBlock, validateCatalog, validateRawCatalog } from './store.ts';
 export type { BlockTier, HiredModulePin, StoreBlock, StoreCatalog, StoreFinding } from './store.ts';
 export { loadStorefrontDoc, renderStorefrontHtml } from './storefront.ts';
