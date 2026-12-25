@@ -1,5 +1,5 @@
 {
-  "around the jobs": "093b653f35dfed41",
+  "around the jobs": "bcbacad3bb2648df",
   "heavy": "293c353245d4384c",
   "fast": "571e231ec7bc75d0",
   "queue-mutants": "db91d5bbd1510962",
@@ -9,6 +9,7 @@
   "cores": "0b9fcf3d37715f7e",
   "tag": "b68f6854d0f222fe",
   "judge-seeds": "ce424b065e57b7a4",
+  "tree-list": "e72dec9e0eab4524",
   "plan": "51e42e7b629d4522",
   "tests": "49f3a5b508f31a04",
   "tree-tests": "e8f7bf12a6a41725",
@@ -18,5 +19,5 @@
   "certify-audit": "912c6dac838523a6",
   "certify-assemble": "8131cc07f6112b0a",
   "certified": "7ef9d6370d66f173",
-  "weekly-red": "8b285de004288975"
+  "weekly-red": "cb4326c73a4e2d0b"
 }

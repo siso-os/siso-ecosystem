@@ -64,9 +64,6 @@ export function lookup(cacheDir: string, root: string, file: string, salt: strin
   return { hit: true, entry };
 }
 
-/** What the last green run of a file looked at, whether or not it still holds. */
-export const inputsOf = (cacheDir: string, file: string): Entry['inputs'] | null => parseEntry(readJson(entryPath(cacheDir, file)))?.inputs ?? null;
-
 type Verdict = Omit<Entry, 'key' | 'states'>;
 export function snapshot(root: string, e: Verdict, hashes: Hashes): Entry {
   const states = e.inputs.map((i) => inputState(root, i, hashes));
