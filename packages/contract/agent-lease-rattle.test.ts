@@ -21,7 +21,9 @@ const by = (program: string, input: readonly number[]): Uint8Array => spawnSync(
 
 const OWNERS = ['ann', 'bob', 'cy', 'zoë'];
 const PATHS = ['src', 'src/a', 'src/a/b.ts', 'src/ab', 'src/a.ts', 'docs', 'docs/ü/x', 'docs/ü', 'd', 'srcs/a'];
-interface Ask { readonly op: 'claim' | 'renew' | 'release'; readonly owner: string; readonly path: string; readonly id: number; readonly now: number; readonly ttlMs: number }
+interface Ask {
+  readonly op: 'claim' | 'renew' | 'release'; readonly owner: string; readonly path: string; readonly id: number; readonly now: number; readonly ttlMs: number;
+}
 
 /** The same table, written plainly. */
 function plain(b: LeaseBook, a: Ask): LeaseSaid {
@@ -39,7 +41,8 @@ function plain(b: LeaseBook, a: Ask): LeaseSaid {
 }
 const proved = (b: LeaseBook, a: Ask): LeaseSaid => a.op === 'claim' ? claimLease(b, a.owner, a.path, a.now, a.ttlMs)
   : a.op === 'renew' ? renewLease(b, a.owner, a.id, a.now, a.ttlMs) : releaseLease(b, a.owner, a.id, a.now);
-const asked = (b: LeaseBook, a: Ask): number[] => a.op === 'claim' ? leaseQuestion(0, b, [...b.leases, { id: 0, owner: a.owner, path: a.path, until: 0 }], a.owner, 0, a.now, a.ttlMs)
+const asked = (b: LeaseBook, a: Ask): number[] => a.op === 'claim'
+  ? leaseQuestion(0, b, [...b.leases, { id: 0, owner: a.owner, path: a.path, until: 0 }], a.owner, 0, a.now, a.ttlMs)
   : leaseQuestion(a.op === 'renew' ? 1 : 2, b, b.leases, a.owner, a.id, a.now, a.op === 'renew' ? a.ttlMs : 0);
 
 /** What agents ask in turn, each time of the book that the answer before left. */
@@ -119,7 +122,9 @@ test('numbers near the largest that a number can be, and a long book', () => {
 });
 
 test('what is no question gets no answer', () => {
-  for (const path of ['', '/src', 'src/', 'a//b', '.', '..', 'a/../b', 'a/./b']) assert.throws(() => claimLease(EMPTY_BOOK, 'ann', path, 1, 1), /not a plain path/);
+  for (const path of ['', '/src', 'src/', 'a//b', '.', '..', 'a/../b', 'a/./b']) {
+    assert.throws(() => claimLease(EMPTY_BOOK, 'ann', path, 1, 1), /not a plain path/);
+  }
   for (const ttlMs of [0, -1]) assert.throws(() => claimLease(EMPTY_BOOK, 'ann', 'src', 1, ttlMs), /some time/);
   for (const now of [-1, 1.5, Number.NaN, 2 ** 53]) assert.throws(() => releaseLease(EMPTY_BOOK, 'ann', 1, now), /not a whole number/);
   const short = leaseQuestion(0, EMPTY_BOOK, [{ id: 0, owner: 'ann', path: 'src', until: 0 }], 'ann', 0, 1, 1);

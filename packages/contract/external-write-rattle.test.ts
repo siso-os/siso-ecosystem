@@ -44,7 +44,9 @@ function walk(steps: number, start: number): Asked[] {
       const outcome = EXTERNAL_OUTCOMES[dice(7)] ?? 'ok', attempt = w.attempts + (dice(5) === 0 ? 1 : 0) - (w.attempts > 0 && dice(5) === 0 ? 1 : 0);
       const found = (['applied', 'absent', 'absent', 'unknown'] as const)[dice(4)] ?? 'unknown';
       const said: WriteEvent = { kind: 'outcome', attempt, outcome, now, ...(dice(2) === 0 ? { retryAfterMs: dice(9) } : {}) };
-      const events: readonly WriteEvent[] = [{ kind: 'go', now }, { kind: 'go', now }, said, said, { kind: 'read-back', found, now }, { kind: 'cleared', now }, { kind: 'restarted', now }];
+      const events: readonly WriteEvent[] = [
+        { kind: 'go', now }, { kind: 'go', now }, said, said, { kind: 'read-back', found, now }, { kind: 'cleared', now }, { kind: 'restarted', now },
+      ];
       const e = events[dice(events.length)] ?? said;
       all.push({ w, l, e, c });
       ({ write: w, lane: l } = stepWrite(w, l, e, c));
@@ -87,14 +89,19 @@ test('the file for every machine answers as the proved program does', () => {
 });
 
 test('what is no question gets no answer', () => {
-  const w = startWrite('one-shot'), c = { burst: 2, perMs: 4, cooldownMs: 3, settleMs: 1, maxAttempts: 3 }, l = startLane(0, c), go = { kind: 'go', now: 0 } as const;
+  const w = startWrite('one-shot'), c = { burst: 2, perMs: 4, cooldownMs: 3, settleMs: 1, maxAttempts: 3 };
+  const l = startLane(0, c), go = { kind: 'go', now: 0 } as const;
   for (const none of [{ burst: 0 }, { perMs: 0 }, { maxAttempts: 0 }, { burst: 2 ** 27, perMs: 2 ** 26 }]) {
     assert.throws(() => stepProvedWrite(w, l, go, { ...c, ...none }), InvariantError);
     if (PROGRAM !== null) assert.deepEqual([...by(PROGRAM, writeQuestion(w, l, go, { ...c, ...none }))], [255]);
   }
   for (const now of [-1, 1.5, Number.NaN, 2 ** 53]) assert.throws(() => stepProvedWrite(w, l, { kind: 'go', now }, c), /not a whole number/);
-  for (const status of [-1, 0, 1.5, 65_536]) assert.throws(() => classifyProved({ status, challenged: false, signedOut: false, shapeOk: true }), /no HTTP status/);
-  for (const asked of [[7], [0, 1], [1, 200, 0]]) for (const said of [askWriteCore(asked), ...(PROGRAM === null ? [] : [by(PROGRAM, asked)])]) assert.deepEqual([...said], [255]);
+  for (const status of [-1, 0, 1.5, 65_536]) {
+    assert.throws(() => classifyProved({ status, challenged: false, signedOut: false, shapeOk: true }), /no HTTP status/);
+  }
+  for (const asked of [[7], [0, 1], [1, 200, 0]]) {
+    for (const said of [askWriteCore(asked), ...(PROGRAM === null ? [] : [by(PROGRAM, asked)])]) assert.deepEqual([...said], [255]);
+  }
 });
 
 test('what was sent cannot be forgotten: each way to try it is no program', { timeout: 300_000 }, (t) => {
