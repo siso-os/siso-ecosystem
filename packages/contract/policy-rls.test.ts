@@ -8,6 +8,8 @@ import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { InvariantError } from './assert.ts';
 import { ACTIONS, askPolicyCore, may, policyTable, rlsSql, type Access, type RlsTable } from './policy-rls.ts';
 
@@ -87,9 +89,14 @@ test('the SQL is the same each time, one policy for an action, and a name cannot
   assert.throws(() => rlsSql({ ...INVOICES, owner: '' }), InvariantError);
 });
 
+const collect = (): void => { setFlagsFromString('--expose_gc'); runInNewContext('gc(); gc()'); };
+
 test('a server that asks for months does not keep every answer in memory', () => {
-  const asked = new Uint8Array(7 * 1024 * 1024), start = process.memoryUsage().external;
+  const asked = new Uint8Array(7 * 1024 * 1024);
+  collect();
+  const start = process.memoryUsage().external;
   for (let k = 0; k < 120; k++) askPolicyCore(asked);
+  collect();
   const grown = Math.round((process.memoryUsage().external - start) / 1024 / 1024);
   assert.ok(grown < 80, `120 answers of 1 MB, and ${grown} MB more in use`);
 });
