@@ -1,0 +1,13 @@
+{
+  "float-money": "export const row = () => `$${amount.toFixed(2)}`;",
+  "zero-scale": ".pop { transform: scale(0); }",
+  "slop-gradient": "<div className=\"from-indigo-500 to-pink-500\" />",
+  "slop-copy": "<p>Lorem ipsum dolor sit amet</p>",
+  "viewport-100vh": ".shell { height: 100vh; }",
+  "positive-tabindex": "<button tabIndex={3}>Next</button>",
+  "missing-img-alt": "<img src=\"/avatar.png\" />",
+  "unlabelled-icon-btn": "<button><svg><path d='M0 0' /></svg></button>",
+  "raw-html-xss": "<div dangerouslySetInnerHTML={{ __html: bio }} />",
+  "unsafe-blank-link": "<a href=\"https://example.com\" target=\"_blank\">Docs</a>",
+  "scaffold-copy": "<article><p>Concept section. Final copy comes from client facts.</p></article>"
+}

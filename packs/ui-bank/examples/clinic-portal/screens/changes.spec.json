@@ -1,0 +1,14 @@
+{
+  "$schema": "siso.screen/1",
+  "id": "changes",
+  "title": "Schedule and billing changes",
+  "organ": "approval-queue",
+  "entity": "change",
+  "capability": "change:list",
+  "columns": ["amount", "requested_by"],
+  "bind": { "title": "title", "reversibility": "reversibility", "before": "before", "after": "after" },
+  "actions": [
+    { "id": "approve", "label": "Approve", "kind": "write", "capability": "change:update", "idempotent": true, "reversibility": "money" },
+    { "id": "reject", "label": "Reject", "kind": "write", "capability": "change:update", "idempotent": true, "reversibility": "reversible" }
+  ]
+}

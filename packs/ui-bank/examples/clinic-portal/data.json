@@ -1,0 +1,14 @@
+{
+  "change": [
+    { "id": "ch-1", "title": "Move Thursday clinic to 8am start", "reversibility": "reversible", "requested_by": "Front desk", "before": "Thu 09:00-17:00", "after": "Thu 08:00-16:00" },
+    { "id": "ch-2", "title": "Refund duplicate copay", "reversibility": "money", "amount": 3500, "requested_by": "Billing", "before": "Charged: $35.00 x2", "after": "Charged: $35.00 x1\nRefund: $35.00" },
+    { "id": "ch-3", "title": "Purge cancelled-booking reminders", "reversibility": "one_way_door", "requested_by": "Scheduler", "before": "Queued reminders: 212", "after": "Queued reminders: 0" }
+  ],
+  "day_stat": [
+    { "id": "d-1", "day": "2026-12-01", "visits": 52, "no_show_rate_bp": 610, "wait_minutes": 12, "collected": 486500 },
+    { "id": "d-2", "day": "2026-12-02", "visits": 48, "no_show_rate_bp": 720, "wait_minutes": 14, "collected": 451200 },
+    { "id": "d-3", "day": "2026-12-03", "visits": 55, "no_show_rate_bp": 540, "wait_minutes": 11, "collected": 512000 },
+    { "id": "d-4", "day": "2026-12-04", "visits": 50, "no_show_rate_bp": 690, "wait_minutes": 13, "collected": 470900 },
+    { "id": "d-5", "day": "2026-12-05", "visits": 33, "no_show_rate_bp": 1180, "wait_minutes": 21, "collected": 318400 }
+  ]
+}

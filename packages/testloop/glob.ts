@@ -6,8 +6,8 @@ import { join } from 'node:path';
 
 /** The globs in siso-bedrock's package.json `test` script: the default when a repo names none. */
 export const DEFAULT_GLOBS: readonly string[] = [
-  'packages/**/*.test.ts', 'bin/**/*.test.ts', '.agents/**/*.test.ts', 'test-support/**/*.test.ts',
-  'evals/**/*.test.ts', 'specs/**/*.test.ts', 'test/*.test.ts',
+  'packages/**/*.test.ts', 'packs/**/*.test.ts', 'bin/**/*.test.ts', '.agents/**/*.test.ts',
+  'test-support/**/*.test.ts', 'evals/**/*.test.ts', 'specs/**/*.test.ts', 'test/*.test.ts',
 ];
 
 const escapeRx = (s: string): string => s.replace(/[.+^${}()|[\]\\]/g, '\\$&');

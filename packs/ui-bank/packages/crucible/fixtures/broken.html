@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planted defects</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+    .too-wide { width: 900px; height: 40px; background: #dbeafe; }
+    .faint { color: #c0c0c0; }
+    .far { position: relative; left: 1600px; }
+  </style>
+</head>
+<body>
+  <!-- PLANTED: fixed-width block wider than a phone -> horizontal overflow at 390 -->
+  <div class="too-wide">wide banner</div>
+  <!-- PLANTED: text at ~1.8:1 contrast -->
+  <p class="faint">faint helper text</p>
+  <!-- PLANTED: icon-only button with no accessible name -->
+  <button><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle></svg></button>
+  <!-- PLANTED: button pushed outside both viewports -->
+  <button class="far">Far away</button>
+  <!-- PLANTED: a focusable control inside a visually-hidden (1px clip) container: Tab lands on something invisible -->
+  <div style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><button>Hidden sort</button></div>
+  <!-- PLANTED: a button cut off by a narrow overflow box -->
+  <div style="width: 120px; overflow: hidden; white-space: nowrap"><span style="display: inline-block; width: 200px"></span><button>Cut off</button></div>
+  <!-- PLANTED: corrupt PNG bytes (valid base64 data URL, fails image decode with complete && naturalWidth === 0) -->
+  <img src="data:image/png;base64,AAAA" alt="Broken fixture image" width="32" height="32">
+  <script>
+    // PLANTED: a console error and an uncaught exception
+    console.error("planted console error");
+    setTimeout(() => { throw new Error("planted uncaught exception"); }, 0);
+  </script>
+</body>
+</html>
