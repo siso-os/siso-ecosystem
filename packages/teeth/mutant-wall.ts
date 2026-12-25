@@ -89,10 +89,11 @@ type Said = 'green' | 'the wall breaks it' | 'red without the wall too' | 'green
 export interface Behind { readonly file: string; readonly said: Said; readonly why: string }
 /** Red behind the wall is the wall's only when the file is green without it and red behind it once more. */
 export async function judge(file: string, on: () => Promise<Ran>, off: () => Promise<Ran>): Promise<Behind> {
-  if ((await on()).code === 0) return { file, said: 'green', why: '' }
+  const first = await on(), whyOf = (r: Ran): string => `${r.failure ?? (r.timedOut ? 'timed out' : '')}\n${r.why || r.tail.slice(-600)}`
+  if (first.code === 0) return { file, said: 'green', why: '' }
   const free = await off()
   if (free.code !== 0) return { file, said: 'red without the wall too', why: free.failure ?? '' }
   const again = await on()
-  if (again.code === 0) return { file, said: 'green the second time', why: '' }
-  return { file, said: 'the wall breaks it', why: `${again.failure ?? (again.timedOut ? 'timed out' : '')}\n${again.why || again.tail.slice(-600)}` }
+  if (again.code === 0) return { file, said: 'green the second time', why: whyOf(first) }
+  return { file, said: 'the wall breaks it', why: whyOf(again) }
 }

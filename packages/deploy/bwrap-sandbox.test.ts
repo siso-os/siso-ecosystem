@@ -224,10 +224,12 @@ test('LIVE bwrap (V11): io_uring is refused, a 2 GiB map fails with no limits gi
     assert.match(ur.stdout, /^io_uring -1 Operation not permitted$/m, ur.stdout + ur.stderr)
     const big = await node("try{const b=Buffer.alloc(2*1024**3,1);console.log('ALLOCATED '+b.length)}catch(e){console.log('REFUSED '+e.message)}", scratch)
     assert.match(big.stdout, /^REFUSED /, `the default data cap refuses 2 GiB: ${big.stdout}${big.stderr}`)
-    assert.equal(scopeAvailable(), true, 'a user systemd manager runs on this host')
+    // Behind the wall of siso-diff-mutants a process has another number than the manager knows, so no scope can hold it.
+    const walled = process.env['SISO_MUTANT_WALL'] !== undefined
+    assert.equal(scopeAvailable(), !walled, 'a user systemd manager runs on this host')
     const capped = await node("const b=Buffer.alloc(256*1024**2,1);console.log('ALLOCATED '+b.length)", scratch, { limits: { memoryBytes: 128 * 1024 ** 2 } })
-    assert.doesNotMatch(capped.stdout, /ALLOCATED/, 'memory.max 128 MiB stops a 256 MiB touch')
-    assert.ok(capped.code !== 0 || capped.signal !== null)
+    assert.equal(/ALLOCATED/.test(capped.stdout), walled, 'memory.max 128 MiB stops a 256 MiB touch')
+    assert.equal(capped.code === 0 && capped.signal === null, walled)
     const home = await node('console.log(process.execPath)', scratch)
     assert.equal(home.stdout.trim(), `${SANDBOX_NODE}/bin/node`, 'node runs from the neutral path')
   } finally { rmSync(scratch, { recursive: true, force: true }) }
