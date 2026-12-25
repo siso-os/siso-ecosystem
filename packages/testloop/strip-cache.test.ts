@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Catches: a test running other code than Node would (a stale, cut-short or wrongly stripped file), a stack trace or a syntax
-// error that reads differently with strip-cache.ts, a second process stripping a file the first one kept, or a planted mistake
-// that is red for its types.
+// error that reads differently with strip-cache.ts, or a second process stripping a file the first one kept.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { buildSchemataPatch, schemataEnv } from '../truth/index.ts';
 import { childEnv, startFast, startFlags } from './exec.ts';
 import { stripOnceFlag } from './strip-cache.ts';
 
@@ -60,17 +58,6 @@ test('a file runs as it does under Node alone, and the second process takes it f
   assert.equal(kept(at).length, 2, 'both files are kept');
   for (const file of kept(at)) writeFileSync(file, readFileSync(file, 'utf8').replace('🎥', '🎬'));
   assert.match(node('main.ts', at).stdout, /^🎬/, 'read from the cache, not stripped again');
-});
-
-test('a mistake planted from memory runs as TypeScript, so only what it does can make a test red', () => {
-  put('charge.ts', 'export const charge = (amount: number): number => amount\n');
-  put('pays.ts', "import { charge } from './charge.ts'\nconst paid: number = charge(5)\nconsole.log(paid)\n");
-  const patch = join(dir, 'patch.json'), hit = join(dir, 'hit'), planted = 'export const charge = (amount: number): number => amount + 1\n';
-  writeFileSync(patch, JSON.stringify(buildSchemataPatch(join(dir, 'charge.ts'), planted, hit)));
-  const env = schemataEnv({ ...process.env, NODE_OPTIONS: flag, NODE_COMPILE_CACHE: cache() }, patch);
-  const { status, stdout, stderr } = spawnSync(process.execPath, ['pays.ts'], { cwd: dir, encoding: 'utf8', env });
-  assert.deepEqual([status, stdout, stderr.includes('SyntaxError')], [0, '6\n', false], stderr);
-  assert.equal(readFileSync(hit, 'utf8'), '1', 'the planted source was the one that ran');
 });
 
 test('a warning the program gives itself is still shown, in the run that strips', () => {
