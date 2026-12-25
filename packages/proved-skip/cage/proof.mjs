@@ -16,15 +16,16 @@ export async function caged(row, { tree, keep, command, env = {}, longest = 420_
   mkdirSync(store, { recursive: true });
   const said = () => { try { return readFileSync(`${store}/said.jsonl`, 'utf8').trimEnd().split('\n'); } catch { return []; } };
   const before = said().length, fd = openSync(log, 'w'), start = performance.now();
+  let late = false;
   const code = await new Promise((ok) => {
     const p = spawn('bash', [`${HERE}cage.sh`, ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), tree, keep,
       process.execPath, `${HERE}../bin/siso-proved-skip.ts`, store, `--world=${world}`, `--cage=${cage}`, '--', ...command], { stdio: ['ignore', fd, fd] });
-    const end = setTimeout(() => p.kill('SIGKILL'), longest);
+    const end = setTimeout(() => { late = true; p.kill('SIGKILL'); }, longest);
     p.on('close', (c) => { clearTimeout(end); ok(c); });
   });
   closeSync(fd);
   const wall = Math.round(performance.now() - start), lines = said(), out = readFileSync(log, 'utf8');
-  if (lines.length === before) return { row, exit: code ?? 'killed', wall, ms: wall, would: 'run', why: [], lost: [`the cage itself ended with ${code}: ${out.slice(-300)}`], numbers: [], kinds: {}, ...tap(out), log };
+  if (lines.length === before) return { row, exit: code ?? 'killed', wall, ms: wall, would: 'run', why: [], lost: [late ? `it did not end in ${longest / 1000} s, so nothing was kept` : `the cage itself ended with ${code}: ${out.slice(-300)}`], numbers: [], kinds: {}, ...tap(out), log };
   return { row, wall, ...JSON.parse(lines.at(-1)), ...tap(out), log };
 }
 const tap = (out) => ({ tap: Object.fromEntries([...out.matchAll(/^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$/gm)].map((m) => [m[1], Number(m[2])])), red: [...out.matchAll(/^ *not ok .*$/gm)].map((m) => m[0].trim().slice(0, 160)).slice(0, 8) });

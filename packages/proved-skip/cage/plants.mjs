@@ -97,4 +97,4 @@ for (const [group, cases] of Object.entries({ old: CASES, own: OWN, gap: GAP, st
 const n = (g, re) => rows.filter((r) => r.group === g && re.test(r.says)).length, all = (g) => rows.filter((r) => r.group === g).length;
 const sum = Object.fromEntries(['old', 'own', 'gap'].map((g) => [g, { cases: all(g), falseSkips: n(g, /^FALSE/), blind: n(g, /^BLIND/), fixedInThisWorld: n(g, /^fixed/), runs: n(g, /^runs/), broken: n(g, /^(BROKEN|NOT RED)/) }]));
 console.log(`PLANTS ${JSON.stringify({ ...sum, stillSkips: `${n('still', /^skips$/)} of ${all('still')}` })}`); writeFileSync(`${dir}/plants.json`, JSON.stringify({ sum, rows, worlds: ROWS }, null, 1));
-if (rows.some((r) => /^(BROKEN|FALSE|RED$)/.test(r.says))) process.exitCode = 1;
+process.exit(rows.some((r) => /^(BROKEN|FALSE|NOT RED|RED$)/.test(r.says)) ? 1 : 0); // a server of a case may still stand

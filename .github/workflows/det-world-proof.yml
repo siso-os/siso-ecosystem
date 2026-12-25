@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        what: [plants-0, plants-1, plants-2, plants-3, unit, '0:A', '0:BCD', '1:A', '1:BCD', '2:A', '2:BCD', '3:A', '3:BCD', '4,5:A', '4,5:BCD', '6,7,8:A', '6,7,8:BCD', '9,10,11:A', '9,10,11:BCD', '12,13,14:A', '12,13,14:BCD']
+        what: ${{ fromJSON(contains(github.event.head_commit.message, '[gate]') && '["gate", "unit", "plants-3"]' || '["plants-0", "plants-1", "plants-2", "plants-3", "unit", "0:A", "0:BCD", "1:A", "1:BCD", "2:A", "2:BCD", "3:A", "3:BCD", "4,5:A", "4,5:BCD", "6,7,8:A", "6,7,8:BCD", "9,10,11:A", "9,10,11:BCD", "12,13,14:A", "12,13,14:BCD"]') }}
     name: ${{ matrix.what }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -59,6 +59,16 @@ jobs:
           what=${{ matrix.what }}; share=${what#plants-}
           if [ "$(node -e "const c=require('fs').readFileSync(process.env.HOME+'/dw/packages/proved-skip/cage/plants.mjs','utf8').split('\n').filter((l)=>l.startsWith(\"  '\"));console.log(c.findIndex((l)=>l.includes('FNV-1a'))%4)")" = "$share" ]; then timeout 300 /opt/dw/fnv | head -1 > /opt/dw/pair; cat /opt/dw/pair; fi
           node ~/dw/packages/proved-skip/cage/plants.mjs /opt/dw "$share"
+      - if: ${{ matrix.what == 'gate' }}
+        name: What would land, on main as it is now, through the checks of the repo
+        run: |
+          own=(packages/proved-skip ':!packages/proved-skip/cage/plants.mjs' ':!packages/proved-skip/cage/proof.mjs' ':!packages/proved-skip/cage/clock-raw.c' ':!packages/proved-skip/cage/fnv.c')
+          git diff "origin/main...$GITHUB_SHA" -- "${own[@]}" > /tmp/landing.patch
+          git checkout -q -f -B landing origin/main && git apply --index /tmp/landing.patch && git diff --cached --shortstat
+          git -c user.name=proof -c user.email=proof@localhost commit -q -m 'proved-skip: a cage' && npm ci --ignore-scripts > /dev/null && npm rebuild @ast-grep/cli > /dev/null
+          code=0; for c in typecheck lint sg locks doc-gc format:check test:own; do
+            if [ $c = test:own ]; then node --test --test-reporter=tap packages/proved-skip/*.test.ts packages/proved-skip/bin/*.test.ts > /tmp/$c.out 2>&1; else npm run -s $c > /tmp/$c.out 2>&1; fi && echo "GATE $c ok" || { code=1; echo "GATE $c RED"; tail -60 /tmp/$c.out; }
+          done; exit $code
       - if: ${{ matrix.what == 'unit' }}
         name: The package's own tests, before (the measured tree) and after (this branch)
         run: |
