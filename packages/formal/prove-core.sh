@@ -19,11 +19,25 @@ set -uo pipefail
 # It takes a few GB in TMPDIR while it runs, and leaves nothing there.
 here=$(cd "$(dirname "$0")" && pwd)
 home=$(cd "${CORES:-$(dirname "$0")}" && pwd); core="$home/$1-core" crate=$2; [ -d "$core" ] || core="$home/core"; export TEST=${TEST:-node --test $home/$1-proof.test.ts}; at=$(mktemp -d); trap 'rm -rf "$at"' EXIT; cd "$at" || exit 2
-# https://github.com/Krshs90/rattle-guard reads the contracts for ways to promise less than it seems. Asked where it is installed, and then
-# its no counts, also when it could not run. Nothing here installs it: without it the linter and the mistakes below say the same as before.
-if command -v rattle-guard >/dev/null; then
-  rattle-guard scan "$core" --fail-on high || { echo "rattle-guard refuses the contracts of $1"; exit 1; }
+# https://github.com/Krshs90/rattle-guard reads the contracts for ways to promise less than it seems, before any proof starts. Its no counts,
+# also when it could not run. The one on the PATH is asked; where there is none, the pinned one is fetched, and no proof goes on without it.
+if ! command -v rattle-guard >/dev/null; then
+  case "$(uname -sm)" in
+    'Linux x86_64') on=x86_64-unknown-linux-gnu guard=6f0ecfd03e81eff16f418c081fe6b68dba6241c44d77eb24c0a4cbfdf5f81aaf ;;
+    'Darwin arm64') on=aarch64-apple-darwin guard=c8ea98f0e6bfa23ff0fdf2e1def1acce9da602c54b585c249ab1414950799f6b ;;
+    'Darwin x86_64') on=x86_64-apple-darwin guard=7d85131a5482dca65f8f852e863125e42c79acee67787f30dea797e607d2a4d0 ;;
+    *) echo "there is no pinned rattle-guard for $(uname -sm)"; exit 2 ;;
+  esac
+  tools="${KEPT:-$at}/rattle-guard-$guard"
+  if [ ! -x "$tools/rattle-guard" ]; then
+    curl --retry 4 --retry-all-errors -fsSLo g.tar.gz "https://github.com/Krshs90/rattle-guard/releases/download/v0.8.0/rattle-guard-v0.8.0-$on.tar.gz" || exit 2
+    # It is there whole or not at all, also when two runs begin together.
+    echo "$guard  g.tar.gz" | shasum -a 256 -c - && mkdir -p "$tools" && tar -xzOf g.tar.gz ./rattle-guard > "$tools/$$" &&
+      chmod 755 "$tools/$$" && mv -f "$tools/$$" "$tools/rattle-guard" || exit 2
+  fi
+  export PATH="$tools:$PATH"
 fi
+rattle-guard scan "$core" --fail-on high || { echo "rattle-guard refuses the contracts of $1"; exit 1; }
 rattle=66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79 tools="$at/rattle-x86_64-linux"
 if ! command -v cargo-rattle >/dev/null; then
   if [ -n "${KEPT:-}" ]; then tools="$KEPT/rattle-$rattle"; fi
