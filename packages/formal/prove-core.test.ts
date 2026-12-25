@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Catches: a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and one that has to be there for a proof.
+// Catches: a rattle-guard that refuses a contract, or could not read it, while prove-core.sh goes on; and a proof that goes on without one,
+// or with one that is not the pinned one.
 // Also a promise that the prover named and prove-core.sh did not read, so that a refused mistake was said to be not refused.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -8,18 +9,28 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeTmp, put } from '../../test-support/harness.ts'
 
-test('rattle-guard is asked where it is installed, its no is a no, and without it the proof goes on; the only core of a slice stands in core/', (t) => {
-  const run = (cores: Readonly<Record<string, string>>, guard?: string): [number | null, string] => {
-    const dir = makeTmp(t, 'prove'), bin = { 'cargo-rattle': 'echo "to be proved"; exit 1', ...(guard === undefined ? {} : { 'rattle-guard': guard }) }
+test('rattle-guard is asked before the proof, its no is a no, and only the pinned one is fetched; the only core of a slice stands in core/', (t) => {
+  const named = { 'a-core/src/main.rt': '' }, only = { 'core/src/main.rt': '' }, says = 'echo "$@"; exit '
+  const run = (cores: Readonly<Record<string, string>>, guard?: string, curl = 'exit 22', kept: readonly string[] = []): [number | null, string] => {
+    const dir = makeTmp(t, 'prove'), bin = { 'cargo-rattle': 'echo "to be proved"; exit 1', curl, ...(guard === undefined ? {} : { 'rattle-guard': guard }) }
     put(dir, { ...cores, ...Object.fromEntries(Object.entries(bin).map(([name, does]) => [`bin/${name}`, `#!/bin/sh\n${does}\n`])) })
     for (const name of Object.keys(bin)) chmodSync(join(dir, 'bin', name), 0o755)
+    for (const sum of kept) {
+      put(dir, { [`kept/rattle-guard-${sum}/rattle-guard`]: `#!/bin/sh\n${says}1\n` })
+      chmodSync(join(dir, `kept/rattle-guard-${sum}/rattle-guard`), 0o755)
+    }
     const { status, stdout } = spawnSync('bash', [join(import.meta.dirname, 'prove-core.sh'), 'a', 'a'], {
-      encoding: 'utf8', timeout: 20_000, env: { PATH: `${join(dir, 'bin')}:/usr/bin:/bin`, TMPDIR: dir, CORES: dir },
+      encoding: 'utf8', timeout: 20_000, env: { PATH: `${join(dir, 'bin')}:/usr/bin:/bin`, TMPDIR: dir, CORES: dir, KEPT: join(dir, 'kept') },
     })
     return [status, stdout.replaceAll(/\S*\/(?=(?:a-)?core )/g, '')]
   }
-  const named = { 'a-core/src/main.rt': '' }, only = { 'core/src/main.rt': '' }, says = 'echo "$@"; exit '
-  assert.deepEqual(run(named), [1, 'to be proved\n'])
+  // None on the PATH: one that cannot be fetched, or has other bytes, is no reason to go on.
+  assert.deepEqual(run(named), [2, ''])
+  assert.deepEqual(run(named, undefined, 'while [ "$1" != -fsSLo ]; do shift; done; echo other > "$2"'), [2, 'g.tar.gz: FAILED\n'])
+  const sums = [...readFileSync(join(import.meta.dirname, 'prove-core.sh'), 'utf8').matchAll(/ guard=([0-9a-f]{64}) /g)].map((m) => m[1] ?? '')
+  assert.equal(new Set(sums).size, 3)
+  // One that an earlier run kept is asked, and not fetched again.
+  assert.deepEqual(run(named, undefined, 'exit 22', sums), [1, 'scan a-core --fail-on high\nrattle-guard refuses the contracts of a\n'])
   assert.deepEqual(run(named, `${says}0`), [1, 'scan a-core --fail-on high\nto be proved\n'])
   assert.deepEqual(run(only, `${says}0`), [1, 'scan core --fail-on high\nto be proved\n'])
   for (const no of [1, 2]) assert.deepEqual(run(named, `${says}${no}`), [1, 'scan a-core --fail-on high\nrattle-guard refuses the contracts of a\n'])

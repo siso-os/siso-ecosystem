@@ -58,6 +58,14 @@ jobs:
       - name: As a Rust library, without its promises, it answers as the proved program does
         if: matrix.core == 'landing' || matrix.core == 'shard'
         run: KEEP=1 bash packages/formal/rust-core.sh ${{ matrix.core }}
+      - name: A promise of nothing is refused by rattle-guard, before any proof
+        if: matrix.core == 'backoff'
+        run: |
+          cp -R packages/formal/fixtures/pair-core "$RUNNER_TEMP/weak-core"
+          sed -i 's/result ≡ n + 1/true/' "$RUNNER_TEMP/weak-core/src/main.rt"
+          said=$(CORES="$RUNNER_TEMP" TEST=true bash packages/formal/prove-core.sh weak weak) && exit 1
+          echo "$said"
+          grep -qx 'rattle-guard refuses the contracts of weak' <<< "$said"
       - name: Two promises that rest on each other alone are refused, by name
         if: matrix.core == 'backoff'
         run: |

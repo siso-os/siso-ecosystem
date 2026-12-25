@@ -1,4 +1,4 @@
-# The builds of packages/blood-tools. A pull request that touches them builds all three on each kind of machine and asks every build the same
+# The builds of packages/blood-tools. A pull request that touches them builds all three for each kind of machine and asks every build the same
 # questions as the rule in TypeScript, planted mistakes among them. Blood gives the same bytes for the same source, so the last step compares:
 # a sum in SHA256SUMS, or a wasm, that nobody can make from the source is red, and the log and the artifact have what to commit instead.
 name: blood-tools
@@ -18,6 +18,9 @@ jobs:
           - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a }
           - { on: ubuntu-24.04-arm, machine: linux-arm64, blood: linux-arm64, sum: d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e }
           - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 }
+          # Intel Macs: no Blood compiler runs there, so the arm64 one builds for them and Rosetta runs the build. Without full LTO Apple's
+          # assembler refuses the object files ("unsupported relocation with subtraction expression", anomalyco/blood#179).
+          - { on: macos-15, machine: darwin-x64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355, flags: --target macos-x64 --lto full, node: x64 }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 15
     env:
@@ -33,6 +36,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+          architecture: ${{ matrix.node }} # none named: the machine's own
       - name: Build with the pinned Blood
         run: |
           set -eu
@@ -46,9 +50,9 @@ jobs:
           if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
           cd "$GITHUB_WORKSPACE/packages/blood-tools"
           blood --db "$RUNNER_TEMP/db" check --all-errors
-          blood --db "$RUNNER_TEMP/db" build diet_fast.main -o "$RUNNER_TEMP/out/diet_fast-$MACHINE"
-          blood --db "$RUNNER_TEMP/db" build oss_gate_fast.main -o "$RUNNER_TEMP/out/oss_gate_fast-$MACHINE"
-          blood --db "$RUNNER_TEMP/db" build edg_prove_cli.main -o "$RUNNER_TEMP/out/edg_prove_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build diet_fast.main ${{ matrix.flags }} -o "$RUNNER_TEMP/out/diet_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build oss_gate_fast.main ${{ matrix.flags }} -o "$RUNNER_TEMP/out/oss_gate_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build edg_prove_cli.main ${{ matrix.flags }} -o "$RUNNER_TEMP/out/edg_prove_fast-$MACHINE"
           # Apple's clang makes no wasm: there the one in the repo is asked, which both Linux machines have to build byte for byte.
           if [ -x /usr/lib/llvm-18/bin/wasm-ld ]; then
             BLOOD_WASM_LD=/usr/lib/llvm-18/bin/wasm-ld blood --db "$RUNNER_TEMP/db" build edg_prove_wasm.edg_prove \
