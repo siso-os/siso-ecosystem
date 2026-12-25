@@ -1,0 +1,121 @@
+native brc and brc.wasm did the same for 0 of 29 files in react, and stopped on 0 of those
+  01-try-catch.tsx                   babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  02-regex.tsx                       babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  03-tagged-template.tsx             babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  04-mutates-props.tsx               babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  05-alias-across-branches.tsx       babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  06-generic-arrow-export.tsx        babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  07-early-return.tsx                babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  08-effect-and-memo.tsx             babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  09-context-and-reducer.tsx         babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  10-spread-and-rest.tsx             babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  11-nested-maps.tsx                 babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  12-optional-chains.tsx             babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  13-default-and-fragment.tsx        babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  20-template-dependency.tsx         babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  21-async-handler.tsx               babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  22-brackets.tsx                    babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  23-new.tsx                         babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  24-switch.tsx                      babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  25-inner-function.tsx              babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  26-quotes-in-text.tsx              babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  27-exports.tsx                     babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  28-setter-in-render-branch.tsx     babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  29-loops.tsx                       babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  30-local-mutation.tsx              babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  31-logical-assignment.tsx          babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+  32-throw-in-hook.tsx               babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  33-ref-and-late-write.tsx          babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  34-custom-list-hook.tsx            babel=same  brc.wasm=refused  brc native=same  guard(brc)=same  oxc=same
+  35-kept-callback.tsx               babel=same  brc.wasm=refused  brc native=same  guard, by oxc=same  oxc=same
+
+== our cases: 29 files with something to draw (of 29), 29 components, 29 drawn without an error
+  babel              same 29  as React 0  differs 0  broken 0  refused 0
+  brc.wasm           same 0  as React 0  differs 0  broken 0  refused 29
+  brc native         same 29  as React 0  differs 0  broken 0  refused 0
+  guard, by oxc      same 10  as React 0  differs 0  broken 0  refused 0
+  oxc                same 29  as React 0  differs 0  broken 0  refused 0
+  guard, by brc      same 19  as React 0  differs 0  broken 0  refused 0
+  in the files brc answered, imported components were drawn this often: source 0, babel 0, oxc 0, guard 0
+  the guard's answers came from {"oxc":10,"brc":19}
+    1 x try/catch
+    1 x ExpressionStatement became ReturnStatement
+    1 x a memo guard reads tN but does not watch it
+    1 x a value the author kept is now made again when count changes
+    1 x UnaryExpression became BinaryExpression
+    1 x switch
+    1 x for..in
+    1 x push() runs for what it does, and a memo guard would skip it
+    1 x the output is not a program
+    1 x a value the author kept is now made again when query changes
+  [brc.wasm] 01-try-catch.tsx: refused: brc gave up (-1)
+  [brc.wasm] 02-regex.tsx: refused: brc gave up (-1)
+  [brc.wasm] 03-tagged-template.tsx: refused: brc gave up (-1)
+  [brc.wasm] 04-mutates-props.tsx: refused: brc gave up (-1)
+  [brc.wasm] 05-alias-across-branches.tsx: refused: brc gave up (-1)
+  [brc.wasm] 06-generic-arrow-export.tsx: refused: brc gave up (-1)
+native brc and brc.wasm did the same for 2 of 10 files in compiler, and stopped on 1 of those
+
+== React's own fixtures: 8 files with something to draw (of 10), 8 components, 7 drawn without an error
+  babel              same 6  as React 0  differs 1  broken 0  refused 1
+  brc.wasm           same 2  as React 0  differs 0  broken 1  refused 5
+  brc native         same 7  as React 0  differs 0  broken 0  refused 1
+  guard, by brc      same 2  as React 0  differs 0  broken 0  refused 0
+  oxc                same 4  as React 1  differs 1  broken 1  refused 1
+  guard, by oxc      same 3  as React 0  differs 1  broken 1  refused 0
+  guard              same 0  as React 0  differs 0  broken 0  refused 1
+  brc.wasm dropped the word export in 1 files, which was put back before drawing
+  in the files brc answered, imported components were drawn this often: source 0, babel 0, oxc 0, guard 0
+  the guard's answers came from {"brc":2,"oxc":5}
+    5 x brc gave up (-1)
+  [babel] as-react.js: differs: source: <p>hi a</p>
+        output: <p>ho a</p>
+  [babel] refused.tsx: refused:   babel would not take it
+  [brc.wasm] as-react.js: refused: brc gave up (-1)
+  [brc.wasm] broken.tsx: refused: brc gave up (-1)
+  [brc.wasm] differs.tsx: refused: brc gave up (-1)
+  [brc.wasm] refused.tsx: refused: brc gave up (-1)
+  [brc.wasm] shared.js: broken: Transform failed with 1 error:
+  [brc.wasm] throws.tsx: refused: brc gave up (-1)
+  [guard, by oxc] broken.tsx: broken: missing is not defined
+  [guard, by oxc] differs.tsx: differs: source: r far far far far far far far far far ">once</p>
+        output: r far far far far far far far far far ">twice, and at some length</p>
+  [oxc] broken.tsx: broken: missing is not defined
+  [oxc] differs.tsx: differs: source: r far far far far far far far far far ">once</p>
+        output: r far far far far far far far far far ">twice, and at some length</p>
+  [oxc] refused.tsx: refused:   oxc would not take it
+  [brc native] refused.tsx: refused: native brc stopped
+  [guard] refused.tsx: refused: <box>/react/compiler/packages/babel-plugin-react-compiler/src/__tests__/fixtures/compiler/refused.tsx: Klass: a class, and no other compiler could take it
+native brc stopped half way through app stops (exit 4): it stopped
+native brc and brc.wasm did the same for 1 of 6 files in app stops, and stopped on 1 of those
+
+== real code: app stops: 5 files with something to draw (of 6), 5 components, 5 drawn without an error
+  babel              same 5  as React 0  differs 0  broken 0  refused 0
+  brc.wasm           same 0  as React 0  differs 0  broken 0  refused 5
+  brc native         same 4  as React 0  differs 0  broken 0  refused 1
+  guard, by brc      same 1  as React 0  differs 0  broken 0  refused 0
+  oxc                same 2  as React 0  differs 3  broken 0  refused 0
+  guard, by oxc      same 1  as React 0  differs 3  broken 0  refused 0
+  in the files brc answered, imported components were drawn this often: source 5, babel 5, oxc 5, guard 4
+  the guard's answers came from {"brc":1,"oxc":4}
+    4 x brc gave up (-1)
+  [brc.wasm] card.tsx: refused: brc gave up (-1)
+  [brc.wasm] first.tsx: refused: brc gave up (-1)
+  [brc.wasm] last.tsx: refused: brc gave up (-1)
+  [brc.wasm] names.tsx: refused: brc gave up (-1)
+  [brc.wasm] refused.tsx: refused: brc gave up (-1)
+  [guard, by oxc] first.tsx: differs: source: <p>before pressed one 1 false false 3 rows1 children1 className1  name1</p>
+        output: <p>after pressed one 1 false false 3 rows1 children1 className1  name1</p>
+  [guard, by oxc] last.tsx: differs: source: <p>before pressed two 1 true true 6 rows2 children2 className2  name2</p>
+        output: <p>after pressed two 1 true true 6 rows2 children2 className2  name2</p>
+  [guard, by oxc] names.tsx: differs: source: ub name="icon" data-props="{}"></x-stub>before</x-stub>
+        output: ub name="icon" data-props="{}"></x-stub>after</x-stub>
+  [oxc] first.tsx: differs: source: <p>before pressed one 1 false false 3 rows1 children1 className1  name1</p>
+        output: <p>after pressed one 1 false false 3 rows1 children1 className1  name1</p>
+  [oxc] last.tsx: differs: source: <p>before pressed two 1 true true 6 rows2 children2 className2  name2</p>
+        output: <p>after pressed two 1 true true 6 rows2 children2 className2  name2</p>
+  [oxc] names.tsx: differs: source: ub name="icon" data-props="{}"></x-stub>before</x-stub>
+        output: ub name="icon" data-props="{}"></x-stub>after</x-stub>
+  [brc native] refused.tsx: refused: native brc stopped
+
+PASS: every answer the guard took from brc told the same story as the source.

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Does a compiled component still do what its author wrote? Draws the source and every compiler's output side by side and compares their stories.
 //   node packages/compiler/bin/react-differential.ts --wasm brc.wasm [--native brc] [--react <facebook/react>] [--real <dir> ...] [--out report.json]
-//   ... --record   also keeps what brc said to our own cases, which is what brc-guard.test.ts replays: the test needs no wasm
+//   ... --record packages/compiler/fixtures/react/brc-answers.json   also keeps there what brc said to our own cases, which is what
+//   brc-guard.test.ts replays: the test needs no wasm
 // Exits 1 if one answer that came from brc through the guard told another story.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,9 @@ const { values: args } = parseArgs({
   options: {
     wasm: { type: 'string' }, 'own-build': { type: 'boolean', default: false }, native: { type: 'string' },
     react: { type: 'string' }, real: { type: 'string', multiple: true },
-    out: { type: 'string' }, show: { type: 'string', default: '6' }, record: { type: 'boolean', default: false },
+    out: { type: 'string' }, show: { type: 'string', default: '6' }, record: { type: 'string' },
+    /** How many milliseconds one drawing may take before it counts as one that never ends. */
+    patience: { type: 'string', default: '2000' },
   },
 });
 if (args.wasm === undefined) throw new Error('--wasm <brc.wasm> is needed');
@@ -34,17 +37,19 @@ const tools = {
   parse, fallbacks: [port, react],
   brc: (source: string): string => {
     const said = brc(source);
-    if (args.record) heard.set(source, said);
+    if (args.record !== undefined) heard.set(source, said);
     return said;
   },
 };
-let world = new World();
+const patience = Number(args.patience);
+let world = new World(patience);
 process.on('unhandledRejection', () => undefined);
 let hung = 0;
 process.on('uncaughtException', (error) => {
   // The React that was stopped half way still has a turn coming, and says so. Anything else is a fault of this program.
   if (hung > 0 && error.message === 'Should not already be working.') return;
-  console.error(error);
+  // Not console.error: World silences that one.
+  process.stderr.write(`${error.stack ?? error.message}\n`);
   process.exit(3);
 });
 
@@ -63,7 +68,7 @@ async function tell(code: string, one: Case, program: Ast | null): Promise<Told>
     if (error instanceof Hung) {
       hung += 1;
       forgetReact();
-      world = new World();
+      world = new World(patience);
     }
     throw error;
   }
@@ -304,10 +309,19 @@ const nothing: Import = (name) => {
   throw new Error(`no ${name} here`);
 };
 
-const mine = fileURLToPath(new URL('../fixtures/react/', import.meta.url));
-const own = filesIn(mine, /\.tsx$/);
-wrong += await section('our cases', own.map((file) => ({ file, source: read(file), others: () => nothing, plan: fromEntrypoint })), lanesFor(mine, own), true);
-if (args.record) writeFileSync(join(mine, 'brc-answers.json'), `${JSON.stringify([...heard], null, 1)}\n`);
+/** Our cases are kept as .tsx.txt, so that the repo's own checks leave them alone. Native brc wants them under their real names. */
+const work = mkdtempSync(join(tmpdir(), 'react-cases-'));
+try {
+  const mine = join(work, 'react');
+  mkdirSync(mine);
+  const kept = fileURLToPath(new URL('../fixtures/react/', import.meta.url));
+  for (const file of filesIn(kept, /\.tsx\.txt$/)) writeFileSync(join(mine, basename(file, '.txt')), read(file));
+  const own = filesIn(mine, /\.tsx$/);
+  wrong += await section('our cases', own.map((file) => ({ file, source: read(file), others: () => nothing, plan: fromEntrypoint })), lanesFor(mine, own), true);
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+if (args.record !== undefined) writeFileSync(args.record, `${JSON.stringify([...heard], null, 1)}\n`);
 
 if (args.react !== undefined) {
   const root = join(args.react, 'compiler/packages');

@@ -9,8 +9,9 @@ import { isAst, type Ast } from './ast.core.ts';
 import { compileReactFast, loadBrc, type Compiler, type Fast } from './index.ts';
 
 const cases = new URL('fixtures/react/', import.meta.url);
-const read = (name: string): string => readFileSync(new URL(name, cases), 'utf8');
-const files = readdirSync(cases).filter((name) => name.endsWith('.tsx')).toSorted();
+// Kept as .tsx.txt: they are cases for a compiler, not code of this repo, so none of its own checks reads them as such.
+const read = (name: string): string => readFileSync(new URL(name.endsWith('.tsx') ? `${name}.txt` : name, cases), 'utf8');
+const files = readdirSync(cases).filter((name) => name.endsWith('.tsx.txt')).map((name) => name.slice(0, -'.txt'.length)).toSorted();
 
 const kept = parseJson(read('brc-answers.json'));
 const answers = new Map((Array.isArray(kept) ? kept : []).map((pair: unknown) => (Array.isArray(pair) ? [String(pair[0]), String(pair[1])] : ['', ''])));

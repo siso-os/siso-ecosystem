@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Do the Rust type checkers say what Microsoft's says, and how much sooner?
 //   node packages/compiler/bin/types-race.ts parity [--typescript <microsoft/TypeScript>] [--shard 1/3] [--bloody <bloody-tsc>]
-//   node packages/compiler/bin/types-race.ts repo <repo with node_modules> [--rounds 10] [--planted 48] [--bloody <bloody-tsc>]
+//   node packages/compiler/bin/types-race.ts repo <repo with node_modules> [--rounds 10] [--planted 48] [--bloody <bloody-tsc>] [--time gtime]
+// `repo` measures with GNU time. On a Mac, where /usr/bin/time is another program, say --time gtime.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -22,7 +23,7 @@ const { values: args, positionals: [mode, repo] } = parseArgs({
   options: {
     typescript: { type: 'string' }, shard: { type: 'string', default: '1/1' },
     rounds: { type: 'string', default: '10' }, planted: { type: 'string', default: '48' },
-    bloody: { type: 'string' }, show: { type: 'string', default: '25' },
+    bloody: { type: 'string' }, time: { type: 'string', default: '/usr/bin/time' }, show: { type: 'string', default: '25' },
   },
 });
 const { referee, others, next } = await checkers(args.bloody);
@@ -144,7 +145,7 @@ function clocked(checker: Checker, argv: readonly string[], cwd: string, took: T
   const note = join(work, 'time');
   const start = performance.now();
   const under = ['-q', '-f', '%U %S %M', '-o', note, checker.exe, ...(checker === ours ? [] : argv), ...checker.args];
-  const ran = spawnSync('/usr/bin/time', under, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
+  const ran = spawnSync(args.time, under, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
   took.wall.push(performance.now() - start);
   const [user = 0, system = 0, kb = 0] = readFileSync(note, 'utf8').trim().split(' ').map(Number);
   took.cpu.push((user + system) * 1000);
@@ -205,8 +206,8 @@ try {
   if (mode === 'parity') {
     const mine = fileURLToPath(new URL('../fixtures/types/', import.meta.url));
     const [shard = 1, of = 1] = args.shard.split('/').map(Number);
-    // The .txt ones hold JSON or a mistake in the grammar, which the repo's own checks would try to read as TypeScript.
-    if (shard === 1 && await parity('our hard cases', filesIn(mine, /\.tsx?(?:\.txt)?$/), mine) > 0) process.exitCode = 1;
+    // They end in .txt because they are cases for a compiler: the repo's own checks would try to read them as its code.
+    if (shard === 1 && await parity('our hard cases', filesIn(mine, /\.tsx?\.txt$/), mine) > 0) process.exitCode = 1;
     if (args.typescript !== undefined) {
       const cases = join(args.typescript, 'tests/cases');
       const paths = ['compiler', 'conformance'].flatMap((folder) => filesIn(join(cases, folder), /\.tsx?$/)).filter((_, n) => n % of === shard - 1);

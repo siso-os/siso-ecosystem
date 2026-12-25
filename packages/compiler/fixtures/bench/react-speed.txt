@@ -1,0 +1,36 @@
+
+== app stops: 6 files, 1 with nothing to memoize, brc's answer proven for 1 of the other 5 (20.0%), n=4
+| lane | p50 ms | p95 ms | CPU p50 ms | ms per file | against babel | against babel, files brc answered | no answer |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| babel | 293.0 | 413.0 | 285.0 | 48.833 | 1.0x | 1.0x | 0 |
+| oxc | 20.0 | 20.0 | 12.0 | 3.333 | 14.7x | 15.3x | 0 |
+| brc raw | 8.0 | 8.0 | 0.0 | 1.333 | 36.6x | 46.0x | 6 |
+| guard>oxc | 16.0 | 16.0 | 8.0 | 2.667 | 18.3x | 46.0x | 0 |
+| guard>babel | 178.0 | 258.0 | 170.0 | 29.667 | 1.6x | 46.0x | 0 |
+native brc on its own bench (5):
+6
+7
+8
+9
+10
+11
+12
+
+
+== wrong: 3 files, 0 with nothing to memoize, brc's answer proven for 3 of the other 3 (100.0%), n=4
+| lane | p50 ms | p95 ms | CPU p50 ms | ms per file | against babel | against babel, files brc answered | no answer |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| babel | 241.0 | 259.0 | 234.0 | 80.333 | 1.0x | 1.0x | 0 |
+| oxc | 13.0 | 13.0 | 6.0 | 4.333 | 18.5x | 26.3x | 0 |
+| brc raw | 7.0 | 7.0 | 0.0 | 2.333 | 34.4x | 79.0x | 3 |
+| guard>oxc | 7.0 | 7.0 | 0.0 | 2.333 | 34.4x | 79.0x | 0 |
+| guard>babel | 7.0 | 7.0 | 0.0 | 2.333 | 34.4x | 79.0x | 0 |
+native brc on its own bench (5):
+6
+7
+8
+9
+10
+11
+12
+

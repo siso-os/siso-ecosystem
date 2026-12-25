@@ -74,11 +74,13 @@ const cleanEnv = (): NodeJS.ProcessEnv =>
 function run({ exe, args }: Checker, more: readonly string[], cwd: string, timeout: number): Promise<Ran> {
   return new Promise((done) => {
     const out: Buffer[] = [];
-    const child = spawn(exe, [...more, ...args], { cwd, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'], timeout, killSignal: 'SIGKILL' });
+    const child = spawn(exe, [...more, ...args], { cwd, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    // Not spawn's own `timeout`: when there is no such program it is never taken back, and holds Node open until it has passed.
+    const late = timeout === 0 ? undefined : setTimeout(() => { child.kill('SIGKILL'); }, timeout);
     child.stdout.on('data', (data: Buffer) => { out.push(data); });
     child.stderr.on('data', (data: Buffer) => { out.push(data); });
-    child.on('error', (error) => { done({ code: null, text: error.message }); });
-    child.on('close', (code) => { done({ code, text: Buffer.concat(out).toString() }); });
+    child.on('error', (error) => { clearTimeout(late); done({ code: null, text: error.message }); });
+    child.on('close', (code) => { clearTimeout(late); done({ code, text: Buffer.concat(out).toString() }); });
   });
 }
 

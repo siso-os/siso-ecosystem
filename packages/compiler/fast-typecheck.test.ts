@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { argumentsFor, caseOf, codesIn } from './cases.core.ts';
@@ -57,6 +57,11 @@ test('a checker that gives a reason to doubt it is not heard', async () => {
     [pretend('mute', sees, 'exit 2'), 'it ended with 2 and named no error'],
     [pretend('killed', sees, 'kill -9 $$'), 'it was stopped before it answered'],
   ] as const) assert.deepEqual(await doubt(fake), { ...asked, why });
+  // A program that is not there leaves no clock running, or Node would wait for it.
+  const clocks = (): number => process.getActiveResourcesInfo().filter((each) => each === 'Timeout').length;
+  const before = clocks();
+  await doubt({ name: 'gone', exe: join(box, 'nowhere'), args: [] });
+  assert.equal(clocks(), before);
   // It must answer in time as well: here it never does.
   assert.equal((await doubt(pretend('sleeps', sees, 'exec sleep 600'), 2000)).why, 'it was stopped before it answered');
   // What it is told in the environment does not reach it.
@@ -74,9 +79,10 @@ test('the hard cases: each is what it says it is, for the measured checker and f
   const cases = new URL('fixtures/types/', import.meta.url);
   const names = readdirSync(cases).toSorted();
   assert.equal(names.length, 34);
+  assert.ok(names.every((name) => /^\d\d-[\w-]+\.tsx?\.txt$/.test(name)));
   // All of them are asked about on every run of compiler-bench.yml. Here a few, so that the repo's own two compilers are seen to agree.
-  for (const name of ['01-generic-inference.ts', '20-overloads.ts', '27-deep-recursion.ts', '31-paths-and-json.ts.txt', '32-no-errors.ts']) {
-    const found = caseOf(basename(name, '.txt'), readFileSync(new URL(name, cases), 'utf8'));
+  for (const name of ['01-generic-inference.ts', '20-overloads.ts', '27-deep-recursion.ts', '31-paths-and-json.ts', '32-no-errors.ts']) {
+    const found = caseOf(name, readFileSync(new URL(`${name}.txt`, cases), 'utf8'));
     const { flags } = argumentsFor(found);
     const files = Object.fromEntries(found.files.map(({ path, text }) => [path, text]));
     const lib = { compilerOptions: { strict: true, types: [], ...Object.fromEntries([...flags].filter(([key]) => key !== 'project')) } };

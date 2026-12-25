@@ -36,9 +36,12 @@ export class World {
   private readonly document: { readonly body: { append(node: unknown): void }; createElement(tag: string): Page };
   private lines: string[] = [];
   private draws = 0;
+  private readonly patience: number;
   private readonly pressed: { readonly name: string; props: Readonly<Record<string, unknown>> }[] = [];
 
-  constructor() {
+  /** `patience`: how many milliseconds a drawing may take. */
+  constructor(patience = 2000) {
+    this.patience = patience;
     const { JSDOM, VirtualConsole } = load('jsdom');
     if (!isFn(JSDOM) || !isFn(VirtualConsole)) throw new Error('jsdom has no JSDOM');
     const quiet: unknown = Reflect.construct(VirtualConsole, []);
@@ -121,7 +124,7 @@ export class World {
   private async step(what: string, run: () => unknown): Promise<boolean> {
     try {
       Object.assign(globalThis, { siso_turn: () => this.act(() => { run(); }) });
-      TURN.runInThisContext({ timeout: 2000 });
+      TURN.runInThisContext({ timeout: this.patience });
       await this.act(async () => { await Promise.resolve(); });
       return true;
     } catch (error) {

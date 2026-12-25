@@ -31,11 +31,13 @@ const OWN_LIB = /(?:[^\s'"(]*node_modules\/@(?:typescript|tsc-rs|tsrs)\/[^\s'"(]
 export function ask(checker: Checker, args: readonly string[], cwd: string): Promise<Said> {
   return new Promise((done, fail) => {
     const out: Buffer[] = [];
-    const child = spawn(checker.exe, [...args, ...checker.args], { cwd, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+    const child = spawn(checker.exe, [...args, ...checker.args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const late = setTimeout(() => { child.kill(); }, 120_000);
     child.stdout.on('data', (data: Buffer) => { out.push(data); });
     child.stderr.on('data', (data: Buffer) => { out.push(data); });
-    child.on('error', fail);
+    child.on('error', (error) => { clearTimeout(late); fail(error); });
     child.on('close', (code) => {
+      clearTimeout(late);
       // Each brings its own copy of lib.*.d.ts, in its package or inside the program, so the same error in one of them has another path in front.
       const text = Buffer.concat(out).toString().replace(OWN_LIB, '<lib>/$1');
       // Go ends a crash with the same code as a type error.
