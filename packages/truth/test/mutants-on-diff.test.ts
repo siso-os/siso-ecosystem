@@ -95,12 +95,20 @@ test('end to end: a real git diff -> planned mutants -> siso-ach-mutate kills th
 
 test('siso-mutants-on-diff fails closed (exit 1) when mutants are capped unless --allow-cap is passed', (t) => {
   const repo = makeTmp(t, 'mod-cap');
-  const git = (...a: string[]): void => { const r = spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+  const git = (...a: string[]): void => {
+    const r = spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
   put(repo, { 'calc.ts': 'export const base = 0;\n' });
-  git('init', '-q'); git('-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', 'add', '.'); git('-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', 'commit', '-qm', 'base');
+  git('init', '-q');
+  git('-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', 'add', '.');
+  git('-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', 'commit', '-qm', 'base');
   const lines = Array.from({ length: 6 }, (_, i) => `export const v${i} = (n: number): number => n + ${i + 1};`).join('\n');
   writeFileSync(join(repo, 'calc.ts'), `export const base = 0;\n${lines}\n`);
-  const baseArgs = ['--repo', repo, '--base', 'HEAD', '--invariant', 'calc.ok', '--test', 'node --test calc.test.ts', '--per-file', '2', '--per-diff', '10'];
+  const baseArgs = [
+    '--repo', repo, '--base', 'HEAD', '--invariant', 'calc.ok',
+    '--test', 'node --test calc.test.ts', '--per-file', '2', '--per-diff', '10',
+  ];
   const strict = runTs('packages/truth/bin/siso-mutants-on-diff.ts', baseArgs);
   assert.equal(strict.status, 1, `capped mutants must fail closed, got exit ${strict.status}: ${strict.stderr}`);
   assert.match(strict.stderr, /capped 4/);
