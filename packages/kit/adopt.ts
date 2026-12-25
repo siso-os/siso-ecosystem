@@ -57,8 +57,8 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
     'packages/hear-users'),
   graftSpec('edg-spec', 'packages/edg/spec.ts', 'packages/edg/spec.test.ts',
     'The reader of the EDG v2 data model, for a repo that builds something else from the same graph', 'packages/edg'),
-  graftSpec('trace-lock', ['trace-compile/trace-lock.ts', 'trace-compile/compiler.ts', 'trace-compile/def-use.ts', 'contract/secret-patterns.ts']
-    .map((f) => `packages/${f}`), 'packages/trace-compile/trace-compile.test.ts',
+  graftSpec('trace-lock', ['trace-lock.ts', 'compiler.ts', 'def-use.ts'].map((f) => `packages/trace-compile/${f}`),
+    'packages/trace-compile/trace-compile.test.ts',
     'Locks a repeated green run of commands into a sealed spell that costs no tokens, and refuses one that holds a secret'),
 ];
 
@@ -201,13 +201,14 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 `;
 
-/** What the shim adds for a graft that brings the secret table along. */
-const SECRETS_SHIM = `
+/** What the shim adds for a module that looks for secrets. The table joins the shim: as a file of its own, its name beside its hash in the
+ *  lock reads as a leaked key to gitleaks, and the client cannot commit. */
+const secretsShim = (read: ReadSource): string => `
 import { createHash } from 'node:crypto';
-export { findSecrets, redact } from './secret-patterns.ts';
 export const parseJson = (text: string): unknown => JSON.parse(text) as unknown;
 export const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
-`;
+
+${brandNeutralBody(read('packages/contract/secret-patterns.ts'))}`;
 
 const specOf = (id: string): GraftModuleSpec => {
   const spec = GRAFTABLE_MODULES.find((m) => m.id === id);
@@ -223,7 +224,7 @@ const fromDisk = (root: string): ReadSource => (src) => readFileSync(join(root, 
 /** Every file one graft writes, source first, keyed by its path in the client repo. */
 function graftFiles(spec: GraftModuleSpec, read: ReadSource): ReadonlyMap<string, string> {
   const files = new Map(sourcesOf(spec).map((src) => [targetOf(spec, src), brandNeutralBody(read(src))]));
-  const secrets = files.has(`${spec.targetDir}/secret-patterns.ts`) ? SECRETS_SHIM : '';
+  const secrets = [...files.values()].some((body) => /\bfindSecrets\b.*contract-shim\.ts/.test(body)) ? secretsShim(read) : '';
   if ([...files.values()].some((body) => body.includes('./contract-shim.ts'))) files.set(`${spec.targetDir}/contract-shim.ts`, CONTRACT_SHIM + secrets);
   return files;
 }

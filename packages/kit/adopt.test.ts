@@ -76,14 +76,16 @@ test('the reader of the data model lands where the repos that build on it import
 test('a copied trace-lock works on its own: it locks and replays a run, and refuses one that holds a token', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'adopt-lock-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  addGraftModule('trace-lock', dir);
-  const { lockTrace, replaySpell } = await import(pathToFileURL(join(dir, 'ops/graft/trace-lock/trace-lock.ts')).href) as typeof import('../trace-compile/index.ts');
+  assert.deepEqual(addGraftModule('trace-lock', dir).filesWritten.filter((f) => f.includes('secret')), [], 'gitleaks reads such a name and its hash as a key');
+  const copy = pathToFileURL(join(dir, 'ops/graft/trace-lock/trace-lock.ts')).href;
+  const { lockTrace, replaySpell } = await import(copy) as typeof import('../trace-compile/index.ts');
   const run = (arg: string) => lockTrace([{ step: 0, tool: 'node', args: { argv: ['--check', arg] }, output: 0, sideEffect: 'reversible' }],
     { name: 'check', inputs: { file: 'a.ts' }, inputTreeDigest: 'a'.repeat(64) });
   const good = run('a.ts');
   assert.ok(good.ok);
   const seen: unknown[] = [];
-  const replayed = await replaySpell(good.spell, { inputs: { file: 'b.ts' }, runner: ({ args }) => { seen.push(args['argv']); return { exitCode: 0, output: 0 }; } });
+  const runner = ({ args }: { readonly args: Record<string, unknown> }) => { seen.push(args['argv']); return { exitCode: 0, output: 0 }; };
+  const replayed = await replaySpell(good.spell, { inputs: { file: 'b.ts' }, runner });
   assert.deepEqual([replayed.ok, seen], [true, [['--check', 'b.ts']]]);
   const leak = run(`ghp_${'A1b2C3d4'.repeat(5)}`);
   assert.equal(leak.ok ? 'locked' : leak.reason, 'SECRET_DETECTED');
