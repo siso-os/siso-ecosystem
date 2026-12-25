@@ -550,7 +550,7 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
 const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'queue-mutants'] as const;
 /** What `certified` reads besides the certify jobs. */
-const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants'] as const;
+const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants', 'tree-tests'] as const;
 const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
@@ -622,11 +622,11 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
       }
       continue;
     }
-    const gating = j.name === fastName || j.name === 'mutants';
+    const forReview = j.name === 'mutants' || j.name === 'tree-tests', gating = j.name === fastName || forReview;
     const pr = gating ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
     const queue = gating ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
     const want = queued ? pr + queue : pr;
-    if (cond !== want && !(drafts && j.name === 'mutants' && cond === NOT_A_DRAFT)) {
+    if (cond !== want && !(drafts && forReview && cond === NOT_A_DRAFT)) {
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
     }
   }

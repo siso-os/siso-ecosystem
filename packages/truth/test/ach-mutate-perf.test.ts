@@ -176,6 +176,45 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
       put(repo, { [f]: was });
     }
   });
+  it('--since: only what a commit does not have runs, whole; a row nobody catches and one whose test cannot run are red', async (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    const git = (...args: string[]): void => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', ...args], { cwd: repo, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }]), 'src/other.ts': '1\n' });
+    git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'one');
+    const since = (...more: string[]) => call(CLI, { RUN_LOG: log, TMPDIR: iso }, ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'),
+      '--mutants', join(repo, 'mutants.json'), '--out', '-', '--no-cache', '--jobs', '1', '--since', 'HEAD', ...more]);
+    const said = async (...more: string[]): Promise<[number | null, string[]]> => {
+      const r = await since(...more);
+      return [r.status, r.stdout.split('\n').flatMap((l) => /^[A-Z]+ +\S+ \[/.exec(l)?.[0].split(/ +/).slice(0, 2).join(' ') ?? [])];
+    };
+    put(repo, { 'src/other.ts': '2\n' });
+    const none = await since();
+    assert.deepEqual([none.status, none.stdout.trim()], [0, '']); assert.match(none.stderr, /: 0 of 3 mutants changed since HEAD, 0 to run here$/);
+    const row = (id: string, more: Record<string, string>): void => {
+      const all = JSON.parse(readFileSync(join(repo, 'mutants.json'), 'utf8')) as { mutants: Record<string, string>[] };
+      const was = all.mutants.filter((m) => m['id'] !== id);
+      const now = { id, invariant: 'm.inv', file: 'src/m.ts', test: 'node --test src/m.test.ts', tier: 'unit', ...more };
+      put(repo, { 'mutants.json': JSON.stringify({ mutants: [...was, now] }) });
+    };
+    row('NEW', { search: 'a + b', replace: 'a - b' });
+    assert.deepEqual(await said(), [0, ['KILLED NEW']]);
+    row('NEW', { search: 'a + b', replace: 'b + a' });
+    assert.deepEqual(await said(), [1, ['SURVIVED NEW']], 'nobody catches it');
+    // Its mistake starts a program that is not there, and the test puts that into its assertion.
+    put(repo, { 'src/gone.test.ts': "import { spawnSync } from 'node:child_process';\nimport assert from 'node:assert/strict';\nimport { add } from './m.ts';\n"
+      + "const r = spawnSync(add(1, 1) === 2 ? process.execPath : 'no-such-program', ['-v']);\nassert.equal(r.status, 0, String(r.error));\n" });
+    row('NEW', { search: 'a + b', replace: 'a - b', test: 'node --test src/gone.test.ts' });
+    assert.deepEqual(await said(), [1, ['ERROR NEW']], 'it could not run');
+    git('add', '-A'); git('commit', '-qm', 'two');
+    put(repo, { 'src/m.test.ts': `${TEST}\n// edited\n` });
+    assert.deepEqual(await said(), [0, ['KILLED P1', 'KILLED P2', 'KILLED P3']], 'the rows of the test that changed, and no other');
+    const shares = [await said('--shard', '1/2'), await said('--shard', '2/2')];
+    assert.deepEqual(shares.toSorted((a, b) => a[1].length - b[1].length), [[0, []], [0, ['KILLED P1', 'KILLED P2', 'KILLED P3']]], 'one command, one share');
+    for (const bad of [['--since', 'HEAD', '--only', 'P1'], ['--since', '--all']]) assert.equal((await since(...bad)).status, 2, bad.join(' '));
+  });
   it('RED: the whole command judges a mutant whose name is checked, whatever the named test says', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso');
     // The named test catches P1 by itself only: another test of the file mends what P1 broke first.
