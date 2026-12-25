@@ -78,6 +78,7 @@ test('a copied trace-lock works on its own: it locks and replays a run, and refu
   const dir = mkdtempSync(join(tmpdir(), 'adopt-lock-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.deepEqual(addGraftModule('trace-lock', dir).filesWritten.filter((f) => f.includes('secret')), [], 'gitleaks reads such a name and its hash as a key');
+  assert.match(GRAFTABLE_MODULES.find((m) => m.id === 'trace-lock')?.summary ?? '', /sealed spell/i);
   const copy = pathToFileURL(join(dir, 'ops/graft/trace-lock/trace-lock.ts')).href;
   const { lockTrace, replaySpell } = await import(copy) as typeof TraceCompile;
   const run = (arg: string) => lockTrace([{ step: 0, tool: 'node', args: { argv: ['--check', arg] }, output: 0, sideEffect: 'reversible' }],
