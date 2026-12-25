@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after as afterAll, test, type TestContext } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { KIT_ROOT, makeTmp, put } from '../test-support/support.ts';
+import { everyStop } from '../packages/dst/index.ts';
 import { fastCloneSync } from '../packages/truth/index.ts';
-import { BACKUP_DIR, BASELINE, applySync, checkRatchet, main, planSync, ratchet, readBaseline, shrunk, unifiedDiff, type Hit } from '../bin/siso-kit-sync-safe.ts';
+import { BACKUP_DIR, BASELINE, applySync, checkRatchet, main, planSync, ratchet, readBaseline, shrunk, takeBackup, unifiedDiff, type Hit } from '../bin/siso-kit-sync-safe.ts';
 
 const SCRIPT = join(KIT_ROOT, 'bin/siso-kit-sync-safe.ts');
 const sha = (s: string | Buffer): string => createHash('sha256').update(s).digest('hex');
@@ -377,38 +379,58 @@ test('rule 4: a baseline-ratchet failure after the sync rolls back too; so does 
   assert.match(again.out, /already current/);
 });
 
-test('rule 4: a crash in the middle of an apply (SIGKILL while verifying) leaves the journal, refuses a second apply, and `recover` restores byte for byte', async (t) => {
-  const kit = makeKit(t, V2);
-  const repo = makeClient(t, { branch: 'chore/kit-upgrade' });
-  const before = snapshot(repo);
-  const plans = makeTmp(t, 'plans'); // the killed process cannot clean its own sandbox: it dies with this private TMPDIR
-  // The verify step marks its start: the kill lands while verifying, never mid-copy. Polling for b.sh alone could kill
-  // inside a file copy, which leaves the half-made file write-only (mode 0200) and this test's own read of it EACCES.
-  const verifying = join(plans, 'verifying');
-  const child = spawn(process.execPath, [SCRIPT, repo, '--kit', kit, '--apply', '--verify-cmd', `touch '${verifying}' && sleep 60`],
-    { detached: true, stdio: 'ignore', env: { ...process.env, TMPDIR: plans } });
-  t.after(() => { try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (!(e instanceof Error && 'code' in e && e.code === 'ESRCH')) throw e; } }); // ESRCH: already gone
-  // The poll ends the moment verify starts; the bound only has to stay under the child's 60 s verify. 15 s was too
-  // tight for a cert's mutant copy under 24-way load (M-U04's baseline went red at 16.7 s, v2.11.13).
-  const deadline = Date.now() + 50_000;
-  while (Date.now() < deadline && !existsSync(verifying)) await new Promise<void>((r) => { setTimeout(r, 25); });
-  assert.ok(existsSync(join(repo, BACKUP_DIR, 'journal.json')), 'the journal was written before the sync');
-  assert.ok(existsSync(join(repo, '.agents/hooks/b.sh')), 'the sync had been applied when the process died');
-  process.kill(-(child.pid as number), 'SIGKILL');
-  await new Promise<void>((r) => { child.once('exit', () => r()); });
-  assert.notDeepEqual(bytesOnly(snapshot(repo)), bytesOnly(before), 'the repo is half-upgraded');
-  // What a kill inside a file copy leaves (measured: of 300 SIGKILLs mid-cpSync, 27 left the file write-only and 94 left
-  // it missing): recover must restore those too.
-  chmodSync(join(repo, 'kit.rules.json'), 0o200);
-  rmSync(join(repo, 'AGENTS.md'));
-  const second = run([repo, '--kit', kit, '--apply', '--verify-cmd', OK_VERIFY], repo);
-  assert.equal(second.code, 1);
-  assert.match(second.out, /an earlier apply was interrupted\. Run `siso-kit-sync-safe\.ts recover/);
-  const rec = run(['recover', repo], repo);
-  assert.equal(rec.code, 0, rec.out);
-  assert.match(rec.out, /recovered \d+ path\(s\) byte for byte/);
-  assert.deepEqual(bytesOnly(snapshot(repo)), bytesOnly(before));
-  assert.equal(run(['recover', repo], repo).code, 1, 'nothing left to recover');
+test('rule 4: whatever an apply was stopped after, `recover` puts back every byte and the next apply goes through', async (t) => {
+  const kit = makeKit(t, V2), plans = makeTmp(t, 'plans'); // a killed process cannot clean its own sandbox
+  const client = makeClient(t, { branch: 'chore/kit-upgrade' });
+  const before = bytesOnly(snapshot(client));
+  let after: unknown = null; // the first, unbroken run
+  await everyStop({
+    world: () => { const repo = makeTmp(t, 'stopped'); fastCloneSync(client, repo); return repo; },
+    start: async (repo, life) => {
+      if (life.nth > 0 && existsSync(join(repo, BACKUP_DIR))) {
+        await life.node([SCRIPT, 'recover', repo], { cwd: repo });
+        const now = bytesOnly(snapshot(repo)); // an upgrade that was verified and only had its backup to remove stays
+        if (!isDeepStrictEqual(now, after)) assert.deepEqual(now, before);
+      }
+      await life.node([SCRIPT, repo, '--kit', kit, '--apply', '--verify-cmd', OK_VERIFY], { cwd: repo, env: { TMPDIR: plans } });
+    },
+    holds: (repo) => { after ??= bytesOnly(snapshot(repo)); assert.deepEqual(bytesOnly(snapshot(repo)), after); },
+  }, { breaks: 1, ways: ['stop', 'half'], atOnce: 4, skip: (act) => act.includes(' tmp/siso-sync-plan-') });
+});
+
+test('rule 4: while a backup lies there nothing is applied over it, and `recover` with nothing left to put back is exit 1', (t) => {
+  const kit = makeKit(t, V2), repo = makeClient(t, { branch: 'chore/kit-upgrade' }), before = bytesOnly(snapshot(repo));
+  takeBackup(repo, ['AGENTS.md']);
+  put(repo, { 'AGENTS.md': 'half' });
+  const again = run([repo, '--kit', kit, '--apply', '--verify-cmd', OK_VERIFY], repo);
+  assert.equal(again.code, 1);
+  assert.match(again.out, /^REFUSED: .*an earlier apply was interrupted\. Run `siso-kit-sync-safe\.ts recover/);
+  assert.throws(() => { takeBackup(repo, ['AGENTS.md']); }, /a previous apply was interrupted/, 'a half-made repo is never kept as the good one');
+  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), 'half');
+  assert.equal(run(['recover', repo], repo).code, 0);
+  assert.deepEqual(bytesOnly(snapshot(repo)), before);
+  const none = run(['recover', repo], repo);
+  assert.equal(none.code, 1);
+  assert.match(none.out, /nothing to restore/);
+});
+
+test('rule 4: a `recover` that is stopped, and stopped again, is finished by the next one', async (t) => {
+  const client = makeClient(t, { branch: 'chore/kit-upgrade' }), before = bytesOnly(snapshot(client));
+  await everyStop({
+    world: () => {
+      const repo = makeTmp(t, 'half');
+      fastCloneSync(client, repo);
+      takeBackup(repo, ['AGENTS.md', 'new/folder/x.txt']);
+      put(repo, { 'AGENTS.md': 'half', 'new/folder/x.txt': 'x' });
+      return repo;
+    },
+    start: async (repo, life) => { if (existsSync(join(repo, BACKUP_DIR))) await life.node([SCRIPT, 'recover', repo], { cwd: repo }); },
+    holds: (repo) => {
+      assert.ok(!existsSync(join(repo, BACKUP_DIR)));
+      rmSync(join(repo, '.siso'), { recursive: true, force: true }); // empty: stopped between the backup and its folder, which git does not see
+      assert.deepEqual(bytesOnly(snapshot(repo)), before);
+    },
+  }, { atOnce: 4 });
 });
 
 // ---- the pieces ---------------------------------------------------------------------------------------------------------------------------

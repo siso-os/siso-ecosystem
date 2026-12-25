@@ -28,7 +28,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isRecord, readJsonFile } from '../packages/contract/contract.api.ts';
+import { isRecord, readJsonFile, writeFileWhole } from '../packages/contract/contract.api.ts';
 
 export const LOCK = 'kit.lock';
 export const RULES_FILE = 'kit.rules.json';
@@ -349,14 +349,22 @@ export function takeBackup(repo: string, paths: readonly string[]): void {
     } else entries.push({ path: p, existed: false, sha256: null, mode: null });
   }
   const journal: Journal = { schema: 'siso.sync-journal/1', entries, createdDirs };
-  writeFileSync(join(root, 'journal.json'), `${JSON.stringify(journal, null, 2)}\n`);
+  writeFileWhole(join(root, 'journal.json'), `${JSON.stringify(journal, null, 2)}\n`);
+}
+
+/** The journal goes first: a backup without one, not finished or not needed any more, owes nothing. */
+function dropBackup(repo: string): void {
+  rmSync(join(repo, BACKUP_DIR, 'journal.json'), { force: true });
+  rmSync(join(repo, BACKUP_DIR), { recursive: true, force: true });
+  rmdirIfEmpty(join(repo, dirname(BACKUP_DIR))); // kept when it holds the baseline or other files
 }
 
 /** Put every journaled path back exactly as it was and verify it; true when the tree is restored. */
 export function restoreBackup(repo: string): { ok: boolean; restored: number; problems: string[] } {
   const root = join(repo, BACKUP_DIR);
   const jp = join(root, 'journal.json');
-  if (!existsSync(jp)) throw new Error(`siso-kit-sync-safe: no ${BACKUP_DIR}/journal.json in ${repo}: nothing to restore`);
+  if (!existsSync(root)) throw new Error(`siso-kit-sync-safe: no ${BACKUP_DIR} in ${repo}: nothing to restore`);
+  if (!existsSync(jp)) { dropBackup(repo); return { ok: true, restored: 0, problems: [] }; }
   const raw = readJsonFile(jp);
   if (!isJournal(raw)) throw new Error(`siso-kit-sync-safe: ${BACKUP_DIR}/journal.json is not a siso.sync-journal/1 file: restore by hand from ${BACKUP_DIR}/files`);
   const j = raw;
@@ -374,8 +382,8 @@ export function restoreBackup(repo: string): { ok: boolean; restored: number; pr
     }
   }
   if (problems.length === 0) {
-    rmSync(root, { recursive: true, force: true });
     for (const d of j.createdDirs) rmdirIfEmpty(join(repo, d)); // not empty or already gone: not ours to force
+    dropBackup(repo); // last: a stop before it leaves the journal that says what is still to do
   }
   return { ok: problems.length === 0, restored: j.entries.length, problems };
 }
@@ -431,8 +439,7 @@ export function applySync(repo: string, o: ApplyOptions): ApplyResult {
       lines.push(`ROLLED BACK: ${failure}`, back.ok ? `restored ${back.restored} path(s) byte for byte (every managed file and ${LOCK}); the repo is as it was.` : `RESTORE INCOMPLETE: ${back.problems.join('; ')}. The backup is kept in ${BACKUP_DIR}; run recover.`);
       return { code: 1, plan, lines };
     }
-    rmSync(join(repo, BACKUP_DIR), { recursive: true, force: true });
-    rmdirIfEmpty(join(repo, '.siso')); // kept when it holds the baseline or other files
+    dropBackup(repo);
     lines.push(`applied: ${plan.changes.length} file change(s), ${plan.newRules.length} new rule(s), ${plan.baselineEntries.length} existing hit(s) baselined. Commit the result on ${branch ?? 'your branch'} and open a PR.`);
     return { code: 0, plan, lines };
   } finally {
