@@ -94,7 +94,9 @@ async function cutPage(browser: Browser, url: string, aside: string): Promise<Cu
 }
 
 /** Opens each page three times at most. `ok` when every page kept its words or admitted what was missing. */
-export async function runCutOff(o: { urls: readonly string[]; aside?: string; env?: NodeJS.ProcessEnv; openBrowser?: () => Promise<Browser> }): Promise<CutReport> {
+export async function runCutOff(
+  o: { urls: readonly string[]; aside?: string; env?: NodeJS.ProcessEnv; openBrowser?: () => Promise<Browser> },
+): Promise<CutReport> {
   for (const url of o.urls) {
     const no = mayVisit(url, o.env);
     if (no !== null) throw new Error(`siso-ui cut-off: REFUSED ${url}: ${no}`);

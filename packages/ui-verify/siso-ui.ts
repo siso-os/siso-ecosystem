@@ -360,7 +360,8 @@ export interface CliDeps {
   fetch: FetchFn;
   openBrowser?: () => Promise<Browser>;
 }
-async function cutOff(url: string, v: { routes?: string | undefined; aside?: string | undefined; json: boolean }, more: readonly string[], deps: CliDeps): Promise<number> {
+interface CutOffFlags { readonly routes?: string | undefined; readonly aside?: string | undefined; readonly json: boolean }
+async function cutOff(url: string, v: CutOffFlags, more: readonly string[], deps: CliDeps): Promise<number> {
   try {
     const urls = [...parseRoutes(v.routes).map((r) => (r === '' ? url : new URL(r, url).toString())), ...more];
     const report = await runCutOff({ urls, aside: v.aside ?? '', ...(deps.openBrowser && { openBrowser: deps.openBrowser }) });

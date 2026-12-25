@@ -80,7 +80,11 @@ function fake(site: Site, fail: string | null = null): Fake {
         let lines = site.shows(f.looks[at] ?? 0, whole).split(' / ');
         const alerts = lines.filter((l) => l.startsWith('!')).map((l) => ({ innerText: `\n${l.slice(1)}  \n` }));
         const text = (): string => lines.map((l) => ` ${l.replace(/^[!~]/, '').replaceAll(' ', '   ')} `).join('\n\n');
-        const footer = { style: { setProperty: (...how: string[]) => { assert.deepEqual(how, ['display', 'none', 'important']); lines = lines.filter((l) => !l.startsWith('~')); } } };
+        const setProperty = (...how: string[]): void => {
+          assert.deepEqual(how, ['display', 'none', 'important']);
+          lines = lines.filter((l) => !l.startsWith('~'));
+        };
+        const footer = { style: { setProperty } };
         const document = { body: { get innerText() { return text(); } }, querySelectorAll: (css: string) => (css === '.foot' ? [footer] : alerts) };
         const got: unknown = runInNewContext(script, { document });
         return Promise.resolve(JSON.parse(JSON.stringify(got)) as unknown);
@@ -120,8 +124,10 @@ test('what the page script reads: tidy lines, and alerts in any language', async
 });
 
 test('what is set aside is not read: an older shared footer is no loss, and a page of nothing but its footer is blank', async () => {
-  const aside = async (shows: Site['shows'], css?: string): Promise<string | undefined> =>
-    (await runCutOff({ openBrowser: fake({ asks: [OTHER], shows }).openBrowser, urls: [`${HERE}/`], env: {}, ...(css !== undefined && { aside: css }) })).findings[0]?.verdict;
+  const aside = async (shows: Site['shows'], css = ''): Promise<string | undefined> => {
+    const { openBrowser } = fake({ asks: [OTHER], shows });
+    return (await runCutOff({ openBrowser, urls: [`${HERE}/`], env: {}, aside: css })).findings[0]?.verdict;
+  };
   const older: Site['shows'] = (_look, whole) => `${WORDS} / ~${whole ? 'Home Prices, Source Hub, Task Desk' : 'Models'}`;
   assert.equal(await aside(older), 'silent');
   assert.equal(await aside(older, '.foot'), 'same');
