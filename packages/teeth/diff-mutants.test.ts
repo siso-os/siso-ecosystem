@@ -34,7 +34,7 @@ test('an interface member or a type the stripper erases is a type-only line, nev
 })
 
 test('a line no mutation changes and none erases stays a survivor; a line after a nested template is still read', () => {
-  const src = ['const xs = [1]', 'for (const [i, x] of xs.entries()) {', '  use(i, x)', '}'].join('\n')
+  const src = ['export const xs = [', '`only text, and nothing in it to change`]'].join('\n')
   const plan = planMutants(changed(src, [2]), () => src)
   assert.deepEqual(plan.mutants.map((m) => `${m.line} ${m.operator}`), ['2 none'])
   assert.equal(plan.noOperator, 1)

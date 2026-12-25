@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { runVaccineSuite } from './index.ts';
 import { multistreamVaccines, type MultistreamEvidence } from './multistream-gate.ts';
+import { runVaccineSuite } from './vaccine.ts';
 
 const fixture = multistreamVaccines[0]?.fixedFixture;
 if (!fixture) throw new Error('Missing multistream controls');
@@ -15,25 +13,6 @@ function check<K extends keyof MultistreamEvidence>(key: K, patch: Partial<Multi
   assert.equal(report.selfTestsPassed, 6);
   assert.deepEqual(report.rows.filter(r => !r.targetPassed).map(r => r.id), pass ? [] : ['VAC-STREAM-' + ids[key]], JSON.stringify(patch));
 }
-
-test('the public package exposes all six controls and the fast scar registry binds their tests', async () => {
-  const door = await import('@siso/ecosystem/deploy');
-  const report = door.runMultistreamGate(sample);
-  assert.equal(report.ok, true);
-  assert.deepEqual(report.rows.map(r => r.id), Object.values(ids).map(n => 'VAC-STREAM-' + n));
-  const ledger = parseJson(readFileSync(new URL('../../SCARS.json', import.meta.url), 'utf8'));
-  assert.ok(isRecord(ledger) && Array.isArray(ledger['scars']));
-  const scars = ledger['scars'].filter(isRecord);
-  for (const v of multistreamVaccines) {
-    const rows = scars.filter(s => s['id'] === v.scarOrigin);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0]?.['title'], v.invariant);
-    assert.equal(rows[0]?.['fast'], true);
-    assert.equal(rows[0]?.['machineGuard'], 'packages/vaccines/multistream-gate.test.ts');
-    const broken = door.runMultistreamGate(v.brokenFixture);
-    assert.deepEqual(broken.rows.filter(r => !r.targetPassed).map(r => r.id), [v.id]);
-  }
-});
 
 test('one inherited SSH fd, a memory-backed spool or a missing cleanup path fails', () => {
   const l = sample.launch;

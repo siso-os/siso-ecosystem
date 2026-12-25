@@ -5,15 +5,16 @@
 //   node strict-test-assert.ts --from <report.tap|summary.json> [--min-tests N]
 // Runs node --test with the TAP reporter, streams its report, reads the runner's final summary and exits 1 when fail,
 // cancelled, skipped or todo is above 0, when tests is 0 (or below --min-tests), when a test file defined no test (node
-// counts such a file as one pass), or when no summary came out (a crashed or killed runner proves nothing). Otherwise it exits with node's own code. A missing tool therefore has to fail its
+// counts such a file as one pass), when a file ended before its tests were done (process.exit(0) in a test), or when no summary came out (a crashed or killed runner proves nothing). Otherwise it exits with node's own code. A missing tool therefore has to fail its
 // test: skipping is red. Exit 2: bad usage (including a --test-reporter flag, which this wrapper owns).
 // A test filter (--test-skip-pattern, --test-name-pattern, --test-only, --test-shard) is refused too: node omits what a
 // filter drops instead of counting it as skipped, so a filtered run would read 0 skipped. The one way to leave a test
 // out is --leave-out NAME, and every verdict line names each test left out that way.
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { notEnded } from '../truth/index.ts';
 
 export interface Summary {
   readonly tests: number;
@@ -80,7 +81,7 @@ export function parseJsonSummary(value: unknown): Summary | null {
 }
 
 /** Green only when every test ran and passed: the reasons list says why not. */
-export function verdict(summary: Summary | null, exitCode: number | null, minTests = 1, emptyFiles: readonly string[] = []): { ok: boolean; reasons: string[] } {
+export function verdict(summary: Summary | null, exitCode: number | null, minTests = 1, emptyFiles: readonly string[] = [], open = ''): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (emptyFiles.length) reasons.push(`${emptyFiles.length} test file(s) defined no test and were counted as a pass: ${emptyFiles.join(', ')}`);
   if (summary === null) reasons.push('no test summary was printed: the runner crashed, was killed, or ran nothing');
@@ -92,6 +93,7 @@ export function verdict(summary: Summary | null, exitCode: number | null, minTes
     if (summary.todo > 0) reasons.push(`${summary.todo} todo`);
     if (summary.pass + summary.skipped + summary.todo + summary.fail + summary.cancelled < summary.tests) reasons.push('the summary does not add up');
   }
+  if (open !== '') reasons.push(open);
   if (exitCode !== null && exitCode !== 0) reasons.push(`node --test exited ${exitCode}`);
   return { ok: reasons.length === 0, reasons };
 }
@@ -103,13 +105,19 @@ export function childEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
   return env;
 }
 
+/** Node's own TAP, which also says which test files ran to their end. */
+export const TAP_ENDED = `--test-reporter=${join(import.meta.dirname, '../truth/bin/tap-ended.ts')}`;
+/** Why a report made with TAP_ENDED does not show that every file ran to its end; '' when it does. */
+export const endedEarly = (report: string): string => notEnded('node --test --test-reporter=tap', report);
+
 /** node --test flags that drop tests without counting them. */
 export const TEST_FILTER_FLAG = /^--test-(?:skip-pattern|name-pattern|only|shard)(?:=|$)/;
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function runTests(args: readonly string[]): Promise<{ code: number | null; out: string }> {
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', '--test-reporter-destination=stdout', ...args], { env: childEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
+    const argv = ['--test', TAP_ENDED, '--test-reporter-destination=stdout', ...args];
+    const child = spawn(process.execPath, argv, { env: childEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (d: Buffer) => { chunks.push(d); process.stdout.write(d); });
     child.on('error', (e) => done({ code: 1, out: `# strict-test-assert: ${e.message}\n` }));
@@ -145,6 +153,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   let summary: Summary | null;
   let code: number | null = null;
   let empty: string[] = [];
+  let open = '';
   if (from !== null) {
     if (!from) { process.stderr.write('strict-test-assert: --from needs a file\n'); return 2; }
     const text = readFileSync(from, 'utf8');
@@ -159,8 +168,9 @@ export async function main(argv: readonly string[]): Promise<number> {
     summary = parseTap(r.out);
     code = r.code;
     empty = emptyTestFiles(r.out);
+    open = endedEarly(r.out);
   }
-  const v = verdict(summary, code, minTests, empty);
+  const v = verdict(summary, code, minTests, empty, open);
   const named = leaveOut.length ? `; left out by name: ${leaveOut.map((n) => JSON.stringify(n)).join(', ')}` : '';
   const counts = `${summary ? `${summary.tests} tests, ${summary.pass} pass, ${summary.fail} fail, ${summary.skipped} skipped, ${summary.todo} todo, ${summary.cancelled} cancelled` : 'no summary'}${named}`;
   if (v.ok) process.stderr.write(`strict-test-assert: GREEN (${counts})\n`);

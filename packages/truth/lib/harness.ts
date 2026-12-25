@@ -27,16 +27,19 @@ const SISO_MODE = /^\s*mode=(cached|cold)\b/m;
 export const pinTap = (cmd: string): string =>
   (/--test-reporter\b/.test(cmd) ? cmd : cmd.replace(/(\bnode\b[^|;&]*?\s)--test(?=\s|$)/g, '$1--test --test-reporter=tap'));
 
+/** One word for a shell, whatever is in it. */
+export const quoted = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`;
+
 const TAP_REPORTER = /(\bnode\b[^|;&]*?\s--test-reporter=)tap(?=\s|$)/g;
 const ENDED = /^# files ended (\d+) of (\d+)(?:, not (.+))?$/gmu;
 /** The same command, whose TAP also says which files ended (tap-ended.ts). `runCmd` starts a command this way; its written form stays. */
 export const tellEnds = (cmd: string): string => {
   const reporter = join(import.meta.dirname, '../bin/tap-ended.ts');
-  const path = /^[\w@%+:,./-]+$/.test(reporter) ? reporter : `'${reporter.replaceAll("'", "'\\''")}'`;
+  const path = /^[\w@%+:,./-]+$/.test(reporter) ? reporter : quoted(reporter);
   return cmd.replace(TAP_REPORTER, (_, before: string) => before + path);
 };
 /** Why this output does not show that every file ran to its end; '' when it does. One summary, one such line, and it is the last. */
-function notEnded(cmd: string, out: string): string {
+export function notEnded(cmd: string, out: string): string {
   const runs = [...cmd.matchAll(TAP_REPORTER)].length, lines = [...out.matchAll(ENDED)];
   if (runs === 0) return '';
   const open = lines.flatMap((l) => l[3] ?? []);
