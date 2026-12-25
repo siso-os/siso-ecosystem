@@ -11,6 +11,8 @@ import os from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import timers from 'node:timers';
+import timersLater from 'node:timers/promises';
 import threads from 'node:worker_threads';
 
 /** Any function of node's: what goes in and comes out is passed on as it is. */
@@ -43,7 +45,10 @@ const mark = (owner: Owner, names: readonly string[], word: string): void => {
 };
 
 /** In a fixed world the recorder says what to draw from, as the end of a link that is not there. '' in the real one: then drawing is said. */
-const SEED = ((): string => { try { return fs.readlinkSync('/.proved-skip/seed'); } catch { return ''; } })();
+const told = (word: string): string => { try { return fs.readlinkSync(`/.proved-skip/${word}`); } catch { return ''; } };
+const SEED = told('seed');
+/** In a cage (cage/cage.sh) also how many microseconds the elapsed time and the date go on at each look, and the second they start at. */
+const CAGE = SEED === '' ? null : /^(\d+)-(\d+)-(\d+)$/.exec(told('cage'));
 const hash = crypto.createHash;
 let drawn = 0;
 /** The next bytes of this thread's own row. */
@@ -55,7 +60,7 @@ const draw = (n: number): Buffer => {
 const fraction = (): number => draw(8).readUIntBE(0, 6) / 2 ** 48;
 const STARTED = 'clock node (timeOrigin)', CHANCE = 'random node (crypto)', TIMED = 'clock node (times of an open file)';
 const origin = performance.timeOrigin;
-Object.defineProperty(performance, 'timeOrigin', { configurable: true, get(): number { if (SEED === '') say(STARTED); return origin; } });
+Object.defineProperty(performance, 'timeOrigin', { configurable: true, get(): number { if (SEED === '') say(STARTED); return CAGE === null ? origin : Number(CAGE[3]) * 1000; } });
 mark(performance, ['toJSON'], STARTED);
 /** Does the code that called the watched thing match? (Two lines down: the first is the watch itself.) Unknown is no. */
 const askedBy = (where: RegExp): boolean => {
@@ -80,14 +85,75 @@ const chance = (math: Owner): void => {
   } }));
 };
 chance(Math);
-// Another realm has a Math of its own.
+// This thread's own clock in a cage. It goes on by a fixed step at each look, and by the whole wait when a timer comes: so what the test sees
+// depends on what it does, not on how busy the machine is. Node's own code keeps the real one, and so do its timers.
+let waited = 1e6, looks = 0, dates = 0; // it starts a second in
+const steps = CAGE === null ? [0, 0] as const : [Number(CAGE[1]), Number(CAGE[2])] as const;
+const elapsed = (): number => waited + ++looks * steps[0];
+const dated = (): number => Number(CAGE?.[3] ?? 0) * 1000 + Math.floor((waited + ++dates * steps[1]) / 1000);
+/** A realm's Date: without a moment of its own it reads this thread's clock. */
+const dateOf = (realm: Owner): void => {
+  const own: unknown = Reflect.get(realm, 'Date');
+  if (CAGE === null || !isFn(own)) return;
+  Reflect.defineProperty(own, 'now', { value: () => dated(), writable: true, configurable: true, enumerable: false });
+  const put: unknown = new Proxy(own, {
+    apply: (target) => String(Reflect.construct(target, [dated()])),
+    construct: (target, args, made): Owner => Object(Reflect.construct(target, args.length === 0 ? [dated()] : args, made === put ? target : made)),
+  });
+  Reflect.defineProperty(Object(Reflect.get(own, 'prototype')), 'constructor', { value: put, writable: true, configurable: true, enumerable: false });
+  Reflect.defineProperty(realm, 'Date', { value: put, writable: true, configurable: true, enumerable: false });
+};
+if (CAGE !== null) {
+  dateOf(globalThis);
+  const TIMER = 'elapsed-time node (a timer)';
+  const until = (ms: unknown): number => waited + Math.ceil(Math.max(1, Number(ms) || 1) * 1000);
+  const reach = (at: number): void => { waited = Math.max(waited, at); };
+  for (const owner of [timers, globalThis]) for (const [name, again] of [['setTimeout', false], ['setInterval', true]] as const) {
+    replace(owner, [name], TIMER, (own) => new Proxy(own, { apply(target, self, [done, ms, ...rest]) {
+      if (!isFn(done)) return Reflect.apply(target, self, [done, ms, ...rest]);
+      let at = until(ms);
+      return Reflect.apply(target, self, [function (this: unknown, ...given: unknown[]): unknown {
+        reach(at);
+        if (again) at = until(ms);
+        return Reflect.apply(done, this, given);
+      }, ms, ...rest]);
+    } }));
+  }
+  replace(timersLater, ['setTimeout'], TIMER, (own) => new Proxy(own, { async apply(target, self, args) {
+    const at = until(args[0]), value: unknown = await Reflect.apply(target, self, args);
+    reach(at);
+    return value;
+  } }));
+  replace(Atomics, ['wait'], TIMER, (own) => new Proxy(own, { apply(target, self, args) {
+    const at = until(args[3]), how: unknown = Reflect.apply(target, self, args);
+    if (how === 'timed-out') reach(at);
+    return how;
+  } }));
+}
+// Another realm has a Math of its own, and a Date.
 replace(vm, ['createContext'], 'random node (another realm)', (own) => new Proxy(own, { apply(target, self, args) {
   const made = Reflect.apply(target, self, args) as vm.Context;
   chance(Object(vm.runInContext('Math', made)));
+  if (CAGE !== null) dateOf(Object(vm.runInContext('globalThis', made)));
   return made;
 } }));
-mark(vm, ['runInNewContext'], 'random node (another realm)');
-mark(vm.Script.prototype, ['runInNewContext'], 'random node (another realm)');
+if (SEED === '') {
+  mark(vm, ['runInNewContext'], 'random node (another realm)');
+  mark(vm.Script.prototype, ['runInNewContext'], 'random node (another realm)');
+} else {
+  // Node makes these two their realm inside itself, out of our reach. Here it is made by the call above, with the options node would take over.
+  const realm = (box: unknown, how: unknown): unknown => {
+    const [name, origin_, codeGeneration, microtaskMode] = ['contextName', 'contextOrigin', 'contextCodeGeneration', 'microtaskMode'].map((k) => Reflect.get(Object(how), k));
+    const all = Object.entries({ name, origin: origin_, codeGeneration, microtaskMode }).filter(([, v]) => v !== undefined);
+    return vm.createContext(box as vm.Context | undefined, Object.fromEntries(all));
+  };
+  replace(vm, ['runInNewContext'], 'random node (another realm)', (own) => new Proxy(own, {
+    apply: (_, self, [code, box, how]) => Reflect.apply(vm.runInContext, self, [code, realm(box, how), how]),
+  }));
+  replace(vm.Script.prototype, ['runInNewContext'], 'random node (another realm)', (own) => new Proxy(own, {
+    apply: (_, self, [box, how]) => Reflect.apply(vm.Script.prototype.runInContext, self, [realm(box, how), how]),
+  }));
+}
 // A worker with an environment of its own may not load this file.
 replace(threads, ['Worker'], 'random node (a worker)', (own) => new Proxy(own, { construct(target, args, made): Owner {
   const env: unknown = Reflect.get(Object(args[1]), 'env');
@@ -95,8 +161,10 @@ replace(threads, ['Worker'], 'random node (a worker)', (own) => new Proxy(own, {
   return Object(Reflect.construct(target, args, made));
 } }));
 mark(os, ['uptime', 'loadavg'], 'clock node (of the machine)');
-mark(fs, ['statfs', 'statfsSync'], 'free-disk node');
-mark(fs.promises, ['statfs'], 'free-disk node');
+if (CAGE === null) {
+  mark(fs, ['statfs', 'statfsSync'], 'free-disk node');
+  mark(fs.promises, ['statfs'], 'free-disk node');
+}
 // How long it took and how much is in use are other numbers each time. Node times its own tests too: only a caller outside node counts.
 const spent = (owner: Owner, names: readonly string[]): void => {
   replace(owner, names, 'elapsed-time node', (own) => new Proxy(own, { apply(target, self, args) {
@@ -104,10 +172,23 @@ const spent = (owner: Owner, names: readonly string[]): void => {
     return Reflect.apply(target, self, args);
   } }));
 };
-spent(process.hrtime, ['bigint']);
+/** What only says how long it took: this thread's own clock says it in a cage. What a thing used, or how it was marked, is still said. */
+const timed = (owner: Owner, name: string, now: (args: readonly unknown[]) => unknown): void => {
+  if (CAGE === null) { spent(owner, [name]); return; }
+  replace(owner, [name], 'elapsed-time node', (own) => new Proxy(own, {
+    apply(target, self, args) { return askedBy(/node:internal\//) ? Reflect.apply(target, self, args) : now(args); },
+  }));
+};
+timed(process.hrtime, 'bigint', () => BigInt(elapsed()) * 1000n);
+timed(process, 'uptime', () => elapsed() / 1e6);
+timed(performance, 'now', () => elapsed() / 1000);
+timed(process, 'hrtime', ([from]) => {
+  const at = elapsed(), [s, ns] = Array.isArray(from) ? from.map(Number) : [0, 0], all = at * 1000 - (Number(s) * 1e9 + Number(ns));
+  return [Math.floor(all / 1e9), all % 1e9];
+});
 spent(process.memoryUsage, ['rss']);
-spent(process, ['hrtime', 'uptime', 'memoryUsage', 'resourceUsage', 'cpuUsage', 'threadCpuUsage', 'availableMemory']);
-spent(performance, ['now', 'mark', 'measure', 'eventLoopUtilization', 'timerify']);
+spent(process, ['memoryUsage', 'resourceUsage', 'cpuUsage', 'threadCpuUsage', 'availableMemory']);
+spent(performance, ['mark', 'measure', 'eventLoopUtilization', 'timerify']);
 const web: Owner = Object(Object.getPrototypeOf(globalThis.crypto));
 /** What node draws, drawn from the row instead. `own` runs first, so that wrong arguments fail as they do in node; a callback is still called later. */
 const drawFrom = (owner: Owner, names: readonly string[], put: (made: unknown, args: readonly unknown[]) => unknown): void => {
@@ -152,7 +233,15 @@ drawFrom(crypto, ['randomInt'], (_, [a, b]) => {
 drawFrom(crypto, ['randomUUID'], uuid);
 drawFrom(web, ['randomUUID'], uuid);
 drawFrom(web, ['getRandomValues'], (_, [to]) => fill(to));
-mark(crypto, ['randomUUIDv7', 'encapsulate', 'generateKeyPair', 'generateKeyPairSync',
+/** For these two any 32 bytes are a key, so in a fixed world it is made from the row. With options, or of another kind, it is OpenSSL's own draw. */
+const PLAIN = new Map<unknown, string>([['ed25519', '302e020100300506032b657004220420'], ['x25519', '302e020100300506032b656e04220420']]);
+replace(crypto, ['generateKeyPairSync'], CHANCE, (own) => new Proxy(own, { apply(target, self, args) {
+  const head = PLAIN.get(args[0]);
+  if (SEED === '' || head === undefined || args[1] !== undefined) { say(CHANCE); return Reflect.apply(target, self, args); }
+  const privateKey = crypto.createPrivateKey({ key: Buffer.concat([Buffer.from(head, 'hex'), draw(32)]), format: 'der', type: 'pkcs8' });
+  return { publicKey: crypto.createPublicKey(privateKey), privateKey };
+} }));
+mark(crypto, ['randomUUIDv7', 'encapsulate', 'generateKeyPair',
   'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH'], CHANCE);
 // This name cannot be replaced. It calls the one just marked; in a node where it does not, it counts as used.
 trying = true;

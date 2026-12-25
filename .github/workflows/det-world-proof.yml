@@ -1,0 +1,73 @@
+# Only on this branch, never merged: does a cage make the fifteen dearest features that a fixed clock alone could not keep into ones that can be kept?
+name: det-world-proof
+on:
+  push:
+    branches: [proof/w1-det-world-cage-1225]
+permissions:
+  contents: read
+concurrency:
+  group: det-world-proof
+  cancel-in-progress: true
+env:
+  MEASURED: f23a388f # the tree the recording of 24 Dec 2026 was made on (branch fixed-world)
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        what: [plants, '14', '13', '4']
+    name: ${{ matrix.what }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: This branch, away from the tree it measures
+        run: |
+          set -eu
+          mkdir -p ~/dw ~/tools && git archive HEAD | tar -x -C ~/dw
+          git archive origin/main .github/ci-tools.sh packages/formal/every-input.ts | tar -x -C ~/tools
+          git checkout -q --detach "$MEASURED" && git status --short | head
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/siso-ci-tools
+          key: siso-tools-v6-github-hosted-Linux-X64-read-only
+          restore-keys: siso-tools-v6-github-hosted-Linux-X64-
+      - run: bash ~/tools/.github/ci-tools.sh baseline && bash ~/tools/.github/ci-tools.sh integration
+      - if: matrix.what != 'plants'
+        run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - name: The library, and one look at the cage
+        run: |
+          set -eu
+          sudo mkdir -p /opt/dw /opt/h && sudo chown "$(id -u)" /opt/dw /opt/h
+          cd ~/dw/packages/proved-skip && gcc -O2 -Wall -Wextra -shared -fPIC -o /opt/dw/libdw.so cage/libdw.c && gcc -O2 -Wall -o /opt/dw/recorder-check recorder.c
+          gcc -O2 -static -o /opt/dw/clock-raw cage/clock-raw.c && gcc -O2 -pthread -o /opt/dw/fnv cage/fnv.c
+          echo "DW_LIB=/opt/dw/libdw.so" >> "$GITHUB_ENV"
+          mkdir -p /opt/dw/look /opt/dw/keep && echo x > /opt/dw/look/file && uname -r && bwrap --version
+          DW_LIB=/opt/dw/libdw.so cage/cage.sh /opt/dw/look /opt/dw/keep bash -c 'id; echo $$; ls -la . /tmp /run /dev; ls /proc | grep -c "^[0-9]"; cat /proc/net/dev; touch made; df . | tail -1; env | sort'
+          ls /opt/dw/look
+      # Every file of the tree gets one date, so that what a program other than node reads off it is the same on every machine.
+      - run: git ls-files -z | xargs -0 touch -h -d @1766448000 && git update-index -q --refresh || true
+      - if: matrix.what == 'plants'
+        run: |
+          timeout 300 /opt/dw/fnv | head -1 > /opt/dw/pair; cat /opt/dw/pair
+          node ~/dw/packages/proved-skip/cage/plants.mjs /opt/dw
+      - if: matrix.what != 'plants'
+        run: mkdir -p /opt/dw/f && node ~/dw/packages/proved-skip/cage/proof.mjs /opt/dw/f ${{ matrix.what }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: proof-${{ matrix.what }}
+          path: |
+            /opt/dw/plants.json
+            /opt/dw/f/*.json
+            /opt/dw/f/keep/*.out
+            /opt/dw/f/keep/store/said.jsonl
+            /opt/dw/keep/store/said.jsonl
+          retention-days: 30

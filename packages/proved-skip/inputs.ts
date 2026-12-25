@@ -12,6 +12,8 @@ export interface Recorded {
   readonly lost: readonly string[];
   /** Each path as it was when the run first met it: "-" or type:mode:size:mtime:ctime:inode. */
   readonly met: ReadonlyMap<string, string>;
+  /** In a cage: each process number a program asked for, and which program. Two runs that hold the same ones gave it the same answers. */
+  readonly numbers: readonly string[];
 }
 export interface RunShape {
   /** It ran alone: its own empty /tmp and /run, its own process list, no network but its own loopback (seal.sh). */
@@ -31,7 +33,7 @@ const ASSUMED: readonly RegExp[] = [
   /^\/dev\/(null|zero|full|u?random|tty|ptmx|pts(\/.*)?|fd(\/.*)?|std(in|out|err)|shm)$/];
 
 export function readTrace(text: string, run: RunShape): Recorded {
-  const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>(), met = new Map<string, string>();
+  const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>(), met = new Map<string, string>(), numbers: string[] = [];
   const add = (kind: string, name: string): void => { inputs.set(`${kind}\t${name}`, [kind, name]); };
   const mine = (p: string): boolean => { for (let d = p; d !== '/'; d = dirname(d)) if (own.has(d)) return true; return false; };
   const empty = run.sealed ? ['/tmp', '/run'] : [];
@@ -39,6 +41,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
     const [kind = '', state = '', name] = line.split('\t');
     if (name === undefined || 'UCGRZY'.includes(kind)) continue;
     if (kind === '!') { lost.add(name); continue; }
+    if (kind === 'Q') { numbers.push(name); if (!run.sealed) lost.add(`reads the process number in ${name}`); continue; }
     if (kind === 'T') { lost.add(`reads the ${name.replace(/^(process number|\S+) /, '$1 in ')}`); continue; }
     if (kind === 'H') { add('H', name); continue; }
     if (kind === 'B') { listens.add(name); add('H', 'loopback'); continue; }
@@ -59,7 +62,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
   for (const k of Object.keys(run.env).toSorted()) add('V', k);
   add('V', 'the command');
   add('V', 'the names'); // a variable that is new now was not there to be written down then
-  return { inputs: [...inputs.values()], lost: [...lost], met };
+  return { inputs: [...inputs.values()], lost: [...lost], met, numbers };
 }
 
 const kindOf = (s: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }): string =>
