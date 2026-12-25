@@ -6,12 +6,11 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
-
 interface PlanBreak { readonly at: number; readonly how: string; readonly verb?: string }
 interface ChildPlan { readonly log: string; readonly from: number; readonly plan: readonly PlanBreak[] }
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 function readPlan(raw: string): ChildPlan {
-  const v = parseJson(raw);
+  const v: unknown = JSON.parse(raw);
   if (!isRecord(v) || typeof v['log'] !== 'string' || typeof v['from'] !== 'number' || !Array.isArray(v['plan'])) {
     throw new Error('every stop: invalid child plan');
   }
