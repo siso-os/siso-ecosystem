@@ -1,0 +1,69 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "stream-relay",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "bluenviron/mediamtx",
+  "paths": [
+    {
+      "name": "stage-main",
+      "sourceProtocol": "rtmp",
+      "ready": false,
+      "publisher": null,
+      "restreamTargets": [
+        {
+          "id": "relay-example-rtmp",
+          "protocol": "rtmp",
+          "endpoint": "rtmps://relay.example.com:443/live",
+          "hasCredentials": true
+        },
+        {
+          "id": "relay-loopback-srt",
+          "protocol": "srt",
+          "endpoint": "srt://127.0.0.1:8890?streamid=publish:stage-main",
+          "hasCredentials": false
+        }
+      ],
+      "maxReaders": 250,
+      "tracks": [
+        "H264",
+        "OPUS"
+      ]
+    },
+    {
+      "name": "studio-webrtc",
+      "sourceProtocol": "webrtc",
+      "ready": false,
+      "publisher": null,
+      "restreamTargets": [
+        {
+          "id": "relay-example-whip",
+          "protocol": "webrtc",
+          "endpoint": "https://ingest.example.org/whip/studio-webrtc",
+          "hasCredentials": false
+        }
+      ],
+      "maxReaders": 100,
+      "tracks": [
+        "VP8",
+        "OPUS"
+      ]
+    },
+    {
+      "name": "loopback-active",
+      "sourceProtocol": "srt",
+      "ready": true,
+      "publisher": {
+        "publisherId": "pub-seed-01",
+        "protocol": "srt",
+        "startedAt": "2026-12-25T08:00:00Z",
+        "idempotencyKey": "seed-pub-loopback-01"
+      },
+      "restreamTargets": [],
+      "maxReaders": 50,
+      "tracks": [
+        "H264"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "feedback-forms",
+  "syntheticOnly": true,
+  "upstreamOss": "formbricks/formbricks",
+  "surveys": [
+    {
+      "id": "survey-post-booking",
+      "title": "Post-Visit Satisfaction",
+      "status": "inProgress",
+      "triggerTopic": "booking.appointment.booked",
+      "prompt": "How likely are you to recommend our service after your visit?",
+      "createdAt": "2026-12-10T09:00:00Z"
+    },
+    {
+      "id": "survey-post-order",
+      "title": "Post-Order NPS Check",
+      "status": "inProgress",
+      "triggerTopic": "commerce.order.paid",
+      "prompt": "How likely are you to recommend us based on your recent order?",
+      "createdAt": "2026-12-10T09:05:00Z"
+    }
+  ],
+  "responses": [
+    {
+      "id": "resp-syn-101",
+      "surveyId": "survey-post-booking",
+      "respondentRef": "contact-syn-01",
+      "npsRating": 10,
+      "comment": "Fast check-in and clear explanation.",
+      "triggerEventId": "evt-booking-001",
+      "createdAt": "2026-12-10T11:00:00Z"
+    },
+    {
+      "id": "resp-syn-102",
+      "surveyId": "survey-post-booking",
+      "respondentRef": "contact-syn-02",
+      "npsRating": 7,
+      "comment": "Good overall, waiting room was warm.",
+      "triggerEventId": "evt-booking-002",
+      "createdAt": "2026-12-10T12:15:00Z"
+    },
+    {
+      "id": "resp-syn-103",
+      "surveyId": "survey-post-order",
+      "respondentRef": "contact-syn-03",
+      "npsRating": 4,
+      "comment": "Package arrived later than expected.",
+      "triggerEventId": "evt-order-001",
+      "createdAt": "2026-12-10T13:30:00Z"
+    }
+  ]
+}

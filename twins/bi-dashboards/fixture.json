@@ -1,0 +1,172 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "bi-dashboards",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "metabase/metabase",
+  "moneyContract": {
+    "touchesMoney": true,
+    "unit": "integer-minor",
+    "wire": "int-string+iso4217",
+    "floatsAllowed": false,
+    "ledgerSync": "read-only"
+  },
+  "tables": [
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "order_id", "kind": "text" },
+        { "name": "channel", "kind": "text" },
+        { "name": "paid", "kind": "boolean" },
+        { "name": "order_count", "kind": "integer" },
+        { "name": "created_at", "kind": "timestamp" },
+        { "name": "net_revenue", "kind": "money" }
+      ],
+      "rows": [
+        {
+          "order_id": "ord-syn-101",
+          "channel": "direct",
+          "paid": true,
+          "order_count": 2,
+          "created_at": "2026-12-20T09:00:00Z",
+          "net_revenue": { "amountMinor": "12500", "currency": "USD" }
+        },
+        {
+          "order_id": "ord-syn-102",
+          "channel": "partner",
+          "paid": true,
+          "order_count": 1,
+          "created_at": "2026-12-21T10:30:00Z",
+          "net_revenue": { "amountMinor": "7500", "currency": "USD" }
+        },
+        {
+          "order_id": "ord-syn-103",
+          "channel": "direct",
+          "paid": false,
+          "order_count": 1,
+          "created_at": "2026-12-22T14:15:00Z",
+          "net_revenue": { "amountMinor": "-1500", "currency": "USD" }
+        },
+        {
+          "order_id": "ord-syn-104",
+          "channel": "partner",
+          "paid": true,
+          "order_count": 3,
+          "created_at": "2026-12-23T16:45:00Z",
+          "net_revenue": { "amountMinor": "4200", "currency": "EUR" }
+        }
+      ]
+    },
+    {
+      "name": "subscriptions",
+      "columns": [
+        { "name": "sub_id", "kind": "text" },
+        { "name": "plan", "kind": "text" },
+        { "name": "active", "kind": "boolean" },
+        { "name": "seats", "kind": "integer" },
+        { "name": "started_at", "kind": "timestamp" },
+        { "name": "mrr", "kind": "money", "currency": "USD" }
+      ],
+      "rows": [
+        {
+          "sub_id": "sub-syn-01",
+          "plan": "starter",
+          "active": true,
+          "seats": 3,
+          "started_at": "2026-11-01T00:00:00Z",
+          "mrr": { "amountMinor": "9900", "currency": "USD" }
+        },
+        {
+          "sub_id": "sub-syn-02",
+          "plan": "team",
+          "active": true,
+          "seats": 10,
+          "started_at": "2026-11-15T00:00:00Z",
+          "mrr": { "amountMinor": "19900", "currency": "USD" }
+        },
+        {
+          "sub_id": "sub-syn-03",
+          "plan": "starter",
+          "active": false,
+          "seats": 1,
+          "started_at": "2026-10-01T00:00:00Z",
+          "mrr": { "amountMinor": "4900", "currency": "USD" }
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-revenue-orders",
+      "name": "Order net revenue",
+      "description": "Read-only order revenue in integer minor units",
+      "display": "table",
+      "databaseId": 1,
+      "query": {
+        "kind": "sql",
+        "sql": "SELECT order_id, channel, net_revenue FROM orders"
+      },
+      "compiledSql": "SELECT order_id, channel, net_revenue FROM orders",
+      "columns": [
+        { "name": "order_id", "kind": "text" },
+        { "name": "channel", "kind": "text" },
+        { "name": "net_revenue", "kind": "money" }
+      ],
+      "ledgerSync": "read-only",
+      "createdAt": "2026-12-20T08:00:00Z",
+      "updatedAt": "2026-12-20T08:00:00Z"
+    },
+    {
+      "id": "q-active-mrr",
+      "name": "Active subscription MRR",
+      "description": "Active synthetic subscriptions sorted by seats",
+      "display": "bar",
+      "databaseId": 1,
+      "query": {
+        "kind": "structured",
+        "table": "subscriptions",
+        "columns": ["sub_id", "plan", "seats", "mrr"],
+        "filters": [{ "column": "active", "op": "=", "value": true }],
+        "orderBy": [{ "column": "seats", "direction": "desc" }],
+        "limit": 10
+      },
+      "compiledSql": "SELECT sub_id, plan, seats, mrr FROM subscriptions WHERE active = $1 ORDER BY seats DESC LIMIT 10",
+      "columns": [
+        { "name": "sub_id", "kind": "text" },
+        { "name": "plan", "kind": "text" },
+        { "name": "seats", "kind": "integer" },
+        { "name": "mrr", "kind": "money", "currency": "USD" }
+      ],
+      "ledgerSync": "read-only",
+      "createdAt": "2026-12-21T08:00:00Z",
+      "updatedAt": "2026-12-21T08:00:00Z"
+    }
+  ],
+  "dashboards": [
+    {
+      "id": "dash-exec-revenue",
+      "name": "Executive Revenue",
+      "description": "Synthetic revenue overview backed by read-only replica tables",
+      "cards": [
+        {
+          "id": "card-1",
+          "questionId": "q-revenue-orders",
+          "row": 0,
+          "col": 0,
+          "sizeX": 6,
+          "sizeY": 4
+        },
+        {
+          "id": "card-2",
+          "questionId": "q-active-mrr",
+          "row": 0,
+          "col": 6,
+          "sizeX": 6,
+          "sizeY": 4
+        }
+      ],
+      "createdAt": "2026-12-22T08:00:00Z",
+      "updatedAt": "2026-12-22T08:00:00Z"
+    }
+  ]
+}

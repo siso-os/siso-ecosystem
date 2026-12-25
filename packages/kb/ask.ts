@@ -14,8 +14,8 @@ import { isObj, objs, readJson, str } from './parse.ts';
 import { clip, record, type KbRecord } from './record.ts';
 import { canon, spoken, stem, words } from './words.ts';
 
-/** A record's own words, without the JSON field names every record shares. */
-const prose = (r: KbRecord): string => r.text.replace(/"[a-z0-9_]+":/g, ' ');
+/** A record's own words, without the JSON field names every record shares or `.ts` file extensions. */
+const prose = (r: KbRecord): string => r.text.replace(/"[a-z0-9_]+":|\.ts\b/g, ' ');
 
 export interface Answer {
   readonly record: KbRecord; readonly score: number; readonly answers: boolean;

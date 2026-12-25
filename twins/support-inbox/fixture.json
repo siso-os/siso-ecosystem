@@ -1,0 +1,26 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "support-inbox",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "chatwoot/chatwoot",
+  "conversations": [
+    {
+      "id": "conv-101",
+      "contactRef": "contact-synthetic-01",
+      "channel": "whatsapp",
+      "status": "open",
+      "assigneeSeat": null,
+      "messages": [
+        {
+          "id": "msg-1",
+          "conversationId": "conv-101",
+          "channel": "whatsapp",
+          "sender": "customer",
+          "body": "Hi, can we move our Friday installation slot to 14:00?",
+          "createdAt": "2026-12-10T08:00:00Z"
+        }
+      ]
+    }
+  ]
+}

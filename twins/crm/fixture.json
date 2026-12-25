@@ -1,0 +1,150 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "crm",
+  "syntheticOnly": true,
+  "upstream": {
+    "repo": "twentyhq/twenty",
+    "license": "AGPL-3.0",
+    "mode": "unmodified-container-api"
+  },
+  "companies": [
+    {
+      "id": "cmp-northwind",
+      "name": "Northwind Logistics",
+      "domain": "northwind.example.com",
+      "industry": "Logistics",
+      "city": "Bristol",
+      "employeeCount": 42,
+      "createdAt": "2026-12-01T09:00:00Z",
+      "updatedAt": "2026-12-05T14:30:00Z"
+    },
+    {
+      "id": "cmp-blue-harbor",
+      "name": "Blue Harbor Dental",
+      "domain": "blueharbor.example.com",
+      "industry": "Healthcare",
+      "city": "Leeds",
+      "employeeCount": 18,
+      "createdAt": "2026-12-02T10:15:00Z",
+      "updatedAt": "2026-12-06T11:00:00Z"
+    },
+    {
+      "id": "cmp-oakridge",
+      "name": "Oakridge Manufacturing",
+      "domain": "oakridge.example.com",
+      "industry": "Manufacturing",
+      "city": "Manchester",
+      "employeeCount": 115,
+      "createdAt": "2026-12-03T08:45:00Z",
+      "updatedAt": "2026-12-08T16:20:00Z"
+    }
+  ],
+  "contacts": [
+    {
+      "id": "per-aria",
+      "firstName": "Aria",
+      "lastName": "Bennett",
+      "email": "aria.bennett@example.com",
+      "phone": "555-0101",
+      "jobTitle": "Operations Director",
+      "companyId": "cmp-northwind",
+      "createdAt": "2026-12-01T09:10:00Z",
+      "updatedAt": "2026-12-05T14:30:00Z"
+    },
+    {
+      "id": "per-omar",
+      "firstName": "Omar",
+      "lastName": "Patel",
+      "email": "omar.patel@example.com",
+      "phone": "555-0102",
+      "jobTitle": "Clinic Manager",
+      "companyId": "cmp-blue-harbor",
+      "createdAt": "2026-12-02T10:25:00Z",
+      "updatedAt": "2026-12-06T11:00:00Z"
+    },
+    {
+      "id": "per-maya",
+      "firstName": "Maya",
+      "lastName": "Chen",
+      "email": "maya.chen@example.com",
+      "phone": "555-0103",
+      "jobTitle": "Procurement Lead",
+      "companyId": "cmp-oakridge",
+      "createdAt": "2026-12-03T09:00:00Z",
+      "updatedAt": "2026-12-08T16:20:00Z"
+    },
+    {
+      "id": "per-jordan",
+      "firstName": "Jordan",
+      "lastName": "Reed",
+      "email": "jordan.reed@example.com",
+      "phone": "555-0104",
+      "jobTitle": "Finance Lead",
+      "companyId": "cmp-northwind",
+      "createdAt": "2026-12-04T12:00:00Z",
+      "updatedAt": "2026-12-07T09:40:00Z"
+    }
+  ],
+  "deals": [
+    {
+      "id": "deal-101",
+      "name": "Fleet Dispatch Rollout",
+      "companyId": "cmp-northwind",
+      "contactId": "per-aria",
+      "stage": "lead",
+      "amount": {
+        "amountMinor": "120000",
+        "currency": "USD"
+      },
+      "closeDate": "2027-01-20",
+      "ledgerSync": "read-only",
+      "createdAt": "2026-12-01T09:30:00Z",
+      "updatedAt": "2026-12-05T14:30:00Z"
+    },
+    {
+      "id": "deal-102",
+      "name": "Patient Intake Modernization",
+      "companyId": "cmp-blue-harbor",
+      "contactId": "per-omar",
+      "stage": "qualified",
+      "amount": {
+        "amountMinor": "450000",
+        "currency": "USD"
+      },
+      "closeDate": "2027-02-10",
+      "ledgerSync": "read-only",
+      "createdAt": "2026-12-02T11:00:00Z",
+      "updatedAt": "2026-12-06T11:00:00Z"
+    },
+    {
+      "id": "deal-103",
+      "name": "Plant Scheduling Suite",
+      "companyId": "cmp-oakridge",
+      "contactId": "per-maya",
+      "stage": "proposal",
+      "amount": {
+        "amountMinor": "890000",
+        "currency": "GBP"
+      },
+      "closeDate": "2027-02-28",
+      "ledgerSync": "read-only",
+      "createdAt": "2026-12-03T10:00:00Z",
+      "updatedAt": "2026-12-08T16:20:00Z"
+    },
+    {
+      "id": "deal-104",
+      "name": "Depot Reporting Renewal",
+      "companyId": "cmp-northwind",
+      "contactId": "per-jordan",
+      "stage": "closed_won",
+      "amount": {
+        "amountMinor": "320000",
+        "currency": "USD"
+      },
+      "closeDate": "2026-12-07",
+      "ledgerSync": "read-only",
+      "createdAt": "2026-12-04T12:15:00Z",
+      "updatedAt": "2026-12-07T09:40:00Z"
+    }
+  ]
+}

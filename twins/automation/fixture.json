@@ -1,0 +1,153 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "automation",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "activepieces/activepieces",
+  "flows": [
+    {
+      "id": "flow-notify-booking",
+      "name": "Booking Confirmation Notifier",
+      "description": "Dispatches an ops alert whenever a booking appointment is confirmed.",
+      "status": "enabled",
+      "triggerTopic": "outbox.event.delivered",
+      "eventFilter": "booking.appointment.booked",
+      "steps": [
+        {
+          "id": "step-read-booking",
+          "name": "Fetch booking summary",
+          "action": "record.read",
+          "requiredCapabilities": [
+            "bookings.read"
+          ],
+          "config": {
+            "entity": "appointment"
+          }
+        },
+        {
+          "id": "step-send-notice",
+          "name": "Send ops notification",
+          "action": "notify.email",
+          "requiredCapabilities": [
+            "flows.run"
+          ],
+          "config": {
+            "recipient": "ops-notify@example.com",
+            "template": "booking-confirmed"
+          }
+        }
+      ],
+      "requiredCapabilities": [
+        "bookings.read",
+        "flows.run"
+      ],
+      "ownerSeat": "seat-ops-01",
+      "version": 1,
+      "createdAt": "2026-12-20T09:00:00Z",
+      "updatedAt": "2026-12-20T09:00:00Z"
+    },
+    {
+      "id": "flow-escalation-alert",
+      "name": "Support Escalation Alert",
+      "description": "Routes urgent support messages to the escalation inbox.",
+      "status": "disabled",
+      "triggerTopic": "outbox.event.delivered",
+      "eventFilter": "support.message.received",
+      "steps": [
+        {
+          "id": "step-escalate",
+          "name": "Reply with escalation notice",
+          "action": "support.reply",
+          "requiredCapabilities": [
+            "support.read",
+            "support.reply"
+          ],
+          "config": {
+            "escalationEmail": "escalations@example.com"
+          }
+        }
+      ],
+      "requiredCapabilities": [
+        "support.read",
+        "support.reply"
+      ],
+      "ownerSeat": "seat-ops-01",
+      "version": 2,
+      "createdAt": "2026-12-21T10:00:00Z",
+      "updatedAt": "2026-12-22T12:00:00Z"
+    },
+    {
+      "id": "flow-draft-welcome",
+      "name": "Outbox Audit Logger",
+      "description": "Draft catch-all logger for delivered outbox events.",
+      "status": "draft",
+      "triggerTopic": "outbox.event.delivered",
+      "eventFilter": null,
+      "steps": [
+        {
+          "id": "step-log",
+          "name": "Append synthetic audit line",
+          "action": "outbox.audit",
+          "requiredCapabilities": [
+            "flows.run"
+          ],
+          "config": {
+            "sink": "audit-log@example.org"
+          }
+        }
+      ],
+      "requiredCapabilities": [
+        "flows.run"
+      ],
+      "ownerSeat": "seat-ops-02",
+      "version": 1,
+      "createdAt": "2026-12-22T08:00:00Z",
+      "updatedAt": "2026-12-22T08:00:00Z"
+    }
+  ],
+  "runs": [
+    {
+      "id": "run-101",
+      "flowId": "flow-notify-booking",
+      "flowVersion": 1,
+      "status": "succeeded",
+      "idempotencyKey": "seed-run-101",
+      "triggerTopic": "outbox.event.delivered",
+      "triggeredBySeat": "seat-ops-01",
+      "payloadHash": "48a81e982bbf67b03d2927fbcc46268c745e1c8163fe613197f59b5f0d601b2a",
+      "payload": {
+        "eventType": "booking.appointment.booked",
+        "appointmentId": "apt-101",
+        "notifyEmail": "customer-demo@example.com"
+      },
+      "output": {
+        "deliveredTo": "ops-notify@example.com",
+        "accepted": true
+      },
+      "errorMessage": null,
+      "startedAt": "2026-12-23T09:00:05Z",
+      "completedAt": "2026-12-23T09:00:06Z",
+      "createdAt": "2026-12-23T09:00:00Z"
+    },
+    {
+      "id": "run-102",
+      "flowId": "flow-notify-booking",
+      "flowVersion": 1,
+      "status": "queued",
+      "idempotencyKey": "seed-run-102",
+      "triggerTopic": "outbox.event.delivered",
+      "triggeredBySeat": "seat-ops-01",
+      "payloadHash": "3e18e8b74800311cc298951f19f890d98b1d7a295a7815b9a2452e6abec7366f",
+      "payload": {
+        "eventType": "booking.appointment.booked",
+        "appointmentId": "apt-102",
+        "notifyEmail": "member-demo@example.com"
+      },
+      "output": null,
+      "errorMessage": null,
+      "startedAt": null,
+      "completedAt": null,
+      "createdAt": "2026-12-24T11:00:00Z"
+    }
+  ]
+}
