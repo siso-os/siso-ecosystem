@@ -66,7 +66,7 @@ const fileTool = (guard: 'tamper-guard' | 'live-and-secret-guard', tool: string,
 test('agents own the plane: the Edit tool reaches every enforcement file with no human key, like an ordinary file', () => {
   const plane = ['package.json', 'tsconfig.json', 'packages/lint/oxlint.json', 'packages/gates/bin/siso-gates.ts', 'packages/teeth/enforcement-locks.ts', 'feature-map.json',
     'INVARIANTS.json', 'kit.rules.json', 'gates.local.json', 'RULES.JSON', 'Package.Json', '.git/hooks/pre-commit', '.git/config', 'proof.features.json', 'docs/receipts/x.json',
-    'packages/formal/live-promotion.qnt', 'packages/testloop/cache.ts', 'bin/siso-test.ts', '.github/CODEOWNERS', 'bin/fixtures/oss-canary-deny.txt'];
+    'packages/formal/release-core/src/main.rt', 'packages/testloop/cache.ts', 'bin/siso-test.ts', '.github/CODEOWNERS', 'bin/fixtures/oss-canary-deny.txt'];
   const held = plane.filter((f) => fileTool('tamper-guard', 'Edit', { file_path: join(repo, f) }));
   assert.deepEqual(held, [], 'tamper-guard holds no enforcement path');
   assert.ok(!fileTool('tamper-guard', 'Edit', { file_path: join(repo, 'src', 'app.ts') }));

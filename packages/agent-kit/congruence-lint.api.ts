@@ -81,7 +81,6 @@ const SCRIPT_ALIASES: Readonly<Record<string, readonly string[]>> = {
   sg: ['ast-grep'],
   'verify:ci': ['npm run verify'],
   'prove:verify-live': ['npm run prove'],
-  'formal:typecheck': ['quint'],
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

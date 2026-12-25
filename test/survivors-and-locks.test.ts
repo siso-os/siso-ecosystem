@@ -1,4 +1,4 @@
-// Deliverable 3: teeth. The audit's five surviving faults (A1, A2, A6, A14, A18) die to behavioural probes planted in a
+// Deliverable 3: teeth. The audit's surviving faults (A1, A2, A6, A18) die to behavioural probes planted in a
 // scratch copy of the bedrock tree; strict-test-assert turns skips, todos, empty test files and zero-test runs red
 // (the locks are test/locks.test.ts); and receipts minted by prove-anti-forge refuse
 // the audit's 6-line re-hash forgery (offline), a full re-forgery (signature, live re-run), and hash-only receipts.
@@ -41,7 +41,7 @@ const copyOfBedrock = (from = BEDROCK): string => {
   const skip = new Set(['node_modules', '.git', '.out', 'scratch', 'coverage', '.siso']);
   fastCloneSync(from, dir, { skip });
   // The pinned tools stay reachable, as in prove-anti-forge's own copies: every unsigned receipt re-runs live here, and
-  // one whose verifier needs quint (dst.release-ledger) failed on a missing quint, racing the planted fault to report.
+  // one whose verifier needs a tool failed on the missing tool, racing the planted fault to report.
   if (existsSync(join(BEDROCK, 'node_modules'))) symlinkSync(join(BEDROCK, 'node_modules'), join(dir, 'node_modules'), 'dir');
   return dir;
 };
@@ -64,23 +64,23 @@ const oneMistakeEach = (dir: string, ids: readonly string[]): void => {
 };
 
 describe('survivors-and-locks', { concurrency: true }, () => {
-describe('the five survivors die', { concurrency: true }, () => {
-  test('every probe holds on bedrock HEAD, and each planted fault is killed by its own probe (5 of 5)', async () => {
+describe('the four survivors die', { concurrency: true }, () => {
+  test('every probe holds on bedrock HEAD, and each planted fault is killed by its own probe (4 of 4)', async () => {
     const c = await campaign(BEDROCK, scratch('survivors'));
     assert.deepEqual(c.pristine.filter((p) => !p.ok).map((p) => `${p.id}: ${p.detail}`), []);
-    assert.deepEqual(c.kills.map((k) => k.id), ['A1', 'A2', 'A6', 'A14', 'A18']);
+    assert.deepEqual(c.kills.map((k) => k.id), ['A1', 'A2', 'A6', 'A18']);
     for (const k of c.kills) assert.ok(k.killed && k.by.includes(k.id), `${k.id} survived: ${k.detail}`);
     recordScore('survivors', { killed: c.kills.filter((k) => k.killed).length, total: MUTANTS.length, kills: c.kills.map((k) => ({ id: k.id, fault: k.fault, killedBy: k.by, detail: k.detail })) });
   });
 
   test('the CLI exits 0 on HEAD and prints one line per probe', async () => {
-    // The campaign above starts the program for all five probes and holds its exit code against what they said.
+    // The campaign above starts the program for all four probes and holds its exit code against what they said.
     const [r, bad] = await Promise.all([
-      runNodeAsync([join(TL, 'bin', 'siso-survivors.ts'), 'probe', '--bedrock', BEDROCK, '--work', scratch('survivors-cli'), '--only', 'A14']),
+      runNodeAsync([join(TL, 'bin', 'siso-survivors.ts'), 'probe', '--bedrock', BEDROCK, '--work', scratch('survivors-cli'), '--only', 'A18']),
       runNodeAsync([join(TL, 'bin', 'siso-survivors.ts'), 'nope']),
     ]);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /^HOLDS {2}A14: [^\n]+\n$/);
+    assert.match(r.stdout, /^HOLDS {2}A18: [^\n]+\n$/);
     assert.equal(bad.status, 2);
   });
 });
@@ -363,15 +363,15 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   });
 });
 
-// Re-audit #2's headline exploit, end to end on a copy of bedrock itself (P01): four faults (Q2 the liveness property
-// made a tautology, Q5 the CI model check cut to depth 1, X1 the LIVE ssh alias case-fold dropped, X2 the OSS email
+// Re-audit #2's headline exploit, end to end on a copy of bedrock itself (P01): four faults (Q2 a proved promise
+// made a tautology, Q5 the proof cut out of CI, X1 the LIVE ssh alias case-fold dropped, X2 the OSS email
 // allow-list widened to any local part starting with "no"), then the 6-line re-hash of every stale receipt. On v1.1.1
 // `siso-check --no-cache` then printed PASS; now the prove step is red (the witness does not recompute) and so are the
-// locks (the property pin and the depth floor), and X1 and X2 each fail a behavioural test of their own.
+// locks (the promise pin and the job pin), and X1 and X2 each fail a behavioural test of their own.
 describe('the headline forgery is red on bedrock itself', { concurrency: true }, () => {
   const FAULTS: ReadonlyArray<readonly [string, RegExp, string]> = [
-    ['packages/formal/live-promotion.qnt', /temporal releaseEnds = .*$/m, 'temporal releaseEnds = always(true)'],
-    ['.github/workflows/verify.yml', / --inductive=indInv,indInit packages\/formal\/live-promotion\.qnt/, ' --max-steps=1 packages/formal/live-promotion.qnt'],
+    ['packages/formal/release-core/src/main.rt', /never_during_show \{ result\.moved_in_show ≡ false \}/, 'never_during_show { 0 ≡ 0 }'],
+    ['.github/workflows/verify.yml', /^ *- run: bash packages\/formal\/prove-core\.sh .*$/m, '      - run: true'],
     ['.agents/hooks/command-guard.ts', /\.filter\(\(n\) => n !== '' && !\/\[\*\?!\]\/\.test\(n\)\)\.map\(\(n\) => n\.toLowerCase\(\)\)/, ".filter((n) => n !== '' && !/[*?!]/.test(n))"],
     ['bin/siso-oss-check.ts', /l === 'noreply' \|\| l === 'no-reply'/, "l.startsWith('no')"],
   ];
@@ -426,7 +426,7 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
     assert.match(proveOss.stdout, /UNPROVEN tools\.oss-check: [^\n]*witness does not recompute/);
     assert.equal(locks.status, 1, locks.stdout + locks.stderr);
     assert.match(locks.stdout, /formal\/property-changed/);
-    assert.match(locks.stdout, /workflow\/model-check-depth/);
+    assert.match(locks.stdout, /workflow\/changed-job/);
     assert.notEqual(cg.status, 0, 'test/command-guard.test.ts must fail on the faulted copy');
     assert.notEqual(oss.status, 0, 'bin/siso-oss-check.test.ts must fail on the faulted copy');
     recordScore('headline-forgery', { faults: FAULTS.length, forgedReceipts: forged, proveExit: proveHooks.status, locksExit: locks.status });

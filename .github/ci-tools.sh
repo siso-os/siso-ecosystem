@@ -58,9 +58,8 @@ system() { # what needs root: where there is none, the machine has to have it
   if [ -r "$userns" ] && [ "$(cat "$userns")" != 0 ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
 }
 
-QUINT=.quint/rust-evaluator-v0.8.0
 integration() {
-  if [ ! -f "$CACHE/.integration-$id" ] || [ ! -x "$HOME/$QUINT/quint_evaluator" ]; then
+  if [ ! -f "$CACHE/.integration-$id" ]; then
     work
     get caddy.tgz 6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1 f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40 \
     'https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_{arm64|amd64}.tar.gz'
@@ -84,12 +83,6 @@ integration() {
     get bombadil 9290b443aa2bb179187a936974c9314dc00319b87c140d6de0f2127d5e41051c 5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f \
     'https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-{aarch64|x86_64}-linux'
     install -m 0755 bombadil "$CACHE/bin/bombadil"
-    # quint's Rust evaluator, placed where quint looks: else every parallel quint process fetches it on first use
-    # through the unauthenticated GitHub API, and the cold race failed prove and quint-verify-gate on main.
-    get quint-evaluator.tgz bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef 774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51 \
-    'https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-{aarch64|x86_64}-unknown-linux-gnu.tar.gz'
-    mkdir -p "$HOME/$QUINT"
-    tar -xzf quint-evaluator.tgz -C "$HOME/$QUINT" quint_evaluator
     # uv (kept off PATH) builds the schemathesis venv in ~2 s; pip's serial resolve and install took ~24 s of every job.
     get uv.tgz 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9 \
     'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-{aarch64|x86_64}-unknown-linux-gnu.tar.gz'
@@ -111,13 +104,16 @@ box() {
   # The newest git, from where GitHub's own image has it; Ubuntu's 2.43 is too old for the deploy tests. zip packs a test's archive.
   apt-get update -q; apt-get install -y -q --no-install-recommends software-properties-common
   add-apt-repository -y ppa:git-core/ppa
-  apt-get install -y -q --no-install-recommends git zip unzip bzip2 jq podman podman-docker fuse-overlayfs uidmap slirp4netns golang-go
+  local apt=(git zip unzip bzip2 jq podman podman-docker fuse-overlayfs uidmap slirp4netns golang-go)
+  apt-get install -y -q --no-install-recommends "${apt[@]}"
   baseline; system; integration
+  # apt gives the newest of the day, so two images of one list can differ: this says in what.
+  dpkg-query -W -f '${Package} ${Version}\n' "${apt[@]}" crun postgresql-16 sqlite3 python3-venv python3-yaml shellcheck > "$CACHE/versions"
   # A command there runs with /usr/local/bin, /usr/bin and /bin only. What stood under one of these names, as a wrapper, goes.
   ln -sf "$CACHE"/bin/* "$CACHE"/gold/bin/* /usr/sbin/chroot /usr/local/bin/
-  # What quint, every-input and podman look for in their user's own home: the box's setup links each home to it.
-  mkdir -p "$CACHE/user/.quint" "$CACHE/user/.cache/siso-ci-tools" "$CACHE/user/.config/containers"
-  cp -R "$HOME/$QUINT" "$CACHE/user/.quint/"; cp -R "$HOME"/.cache/siso-ci-tools/every-input-* "$CACHE/user/.cache/siso-ci-tools/"
+  # What every-input and podman look for in their user's own home: the box's setup links each home to it.
+  mkdir -p "$CACHE/user/.cache/siso-ci-tools" "$CACHE/user/.config/containers"
+  cp -R "$HOME"/.cache/siso-ci-tools/every-input-* "$CACHE/user/.cache/siso-ci-tools/"
   # docker, without a daemon that would make everybody who may use it root: podman, with the one image a test needs, read by all.
   touch /etc/containers/nodocker
   local images=/var/lib/siso-images

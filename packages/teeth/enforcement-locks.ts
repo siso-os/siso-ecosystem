@@ -1,12 +1,13 @@
+
+
 // Locks on the enforcement plane itself (audit sections 5.2 and 5.4): the T3 floor and an unrelaxed oxlint step in the
 // check runner, the hook wiring in .claude/settings.json, the hook entry points, CODEOWNERS over every plane path, and a
 // `test` script that goes through strict-test-assert and filters nothing out. These are statements about content, not hashes, so re-hashing
 // a lock file cannot satisfy them: weakening one means editing this file, which CODEOWNERS and the flywheel stamp cover.
-import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ENFORCEMENT_PLANE, GUARDS, PLANE } from '../../.agents/hooks/index.ts';
-import { isRecord, parseJson, readJsonOrNull } from '../contract/contract.api.ts';
+import { isRecord, parseJson, readJsonOrNull, sha256 } from '../contract/contract.api.ts';
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
 import { checkRequiredNames } from './required-names.ts';
@@ -168,118 +169,31 @@ function scriptFindings(repo: string): Finding[] {
   return out;
 }
 
-/** The Quint spec the release gate is bound to, and the definitions its safety and liveness rest on. */
-const SPEC = 'packages/formal/live-promotion.qnt';
-/** The idempotency ledger's spec (P18): its `inv` and every conjunct of it are pinned as well (re-audit #3, V13). */
-const LEDGER_SPEC = 'packages/formal/idempotency-ledger.qnt';
 /**
- * sha256 of each definition, whitespace collapsed (re-audit #2, P06: Q2 turned `releaseEnds` into a tautology and Q4
- * weakened `releaseCanEnd`, and only a stale receipt hash noticed). Changing a property means changing its pin here,
- * in the same reviewed change: CODEOWNERS and the flywheel stamp cover this file.
+ * What each proved core promises: every `ensures`, `requires` and mark (`#[total]`: it ends and does not panic) in its main.rt and the
+ * words they use (specs/Lib.antt), whitespace collapsed. The prover says a promise holds, never that it was made weaker or dropped, so
+ * changing one means changing its pin here, in the same reviewed change: CODEOWNERS and the flywheel stamp cover this file. The proofs
+ * need no pin: the prover refuses a hole and an axiom, also one that nothing uses.
  */
-const PROPERTY_PINS: Readonly<Record<string, string>> = {
-  releaseEnds: '2cae194d7ebd92fea40b26f69824efc9c606a2fdfc7d7256a6f5d88ba7e64023',
-  releaseCanEnd: '4fcff608b502458e5115ef5b300821ea230864de4d02bfea8c2be0b53d0e3801',
-  endRelease: '7876a2c2e0624ab3c37a29f78ae8c31cbf6caf0c66ff88f1fa515c85c062774f',
-  inv: '053424f8aed7087417e02c5f00a48d17720db62eb28d535ef36dc58d947fa678',
+const PROMISE_PINS: Readonly<Record<string, string>> = {
+  'approvals-core': '7a7f259a72c5f45a',
+  'backoff-core': '1a5a99ac50acaea6',
+  'ledger-core': 'c12e435c97678b05',
+  'release-core': 'aae8d9960be269c2',
+  'shard-core': '67fdbfdc2262c973',
 };
-/**
- * Re-audit #3 (V13): `inv` was pinned but its conjuncts were not, so `val driftCap = true` kept `inv` byte-identical and
- * proved nothing. Every conjunct of each spec's `inv` must be a named definition pinned here; one unpinned is a finding.
- */
-const CONJUNCT_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  [SPEC]: {
-    liveIsProven: '9bd7402993ccf27b771303918ea49feab1e6276019fcde0b1ce872b1c1a9e87a',
-    lastGoodIsProven: '86afc0c8c49b585f09a1623513f5ac2faebf01918c12248ceb8090ee7837e07e',
-    neverDuringShow: 'ee1f9968df7ca1ba7391969217f33106407acf252fb349531824919899d7f84c',
-    neverWhileFrozen: '8b5e7d9400bd058a4aaf2ae62ead543865e6e19bb93b05c60d2f38f9c10497de',
-    backupBeforeMigrate: 'a9a9380a450b84bc6a0b6304bdcee64d0bbdf4053152e38c2febfea0bfa5c260',
-    noRefusedCallDuringSwap: 'f072a8d03fadfeffd02e40f32ed11179b18685309ff48fe5aabf7efe8e4702fe',
-    creatorHeartbeat60sOrRollback: 'dc1a23bce1e2f8f9cfb9bfdc177771c53e8056cf2debb17ce21e18a672543d7c',
-    inv_killswitch_3level_never_blocks_rollback: 'f1d9339cb06bc0bda10940fc7aecbe8a1793c1544fedf35ef3f700917f516b31',
-    inv_killswitch_3level_blocks_forward: '036f89c13cb67d71946741f657b6507bbade1f32a9f54de60d816fe472fdb643',
-    generationFence: '08f401d0e70b0c6475a3b98db7be4903feee63f03d13caf8bc4ec594cc013be6',
-    driftCap: '3f92331672a48a9e74ae6335ba0b6c280668ad41d2b81b22c7fcfb8e58f86df1',
-    flagParity: '54aca25ae18c639dea866171d8878c437f9ce7d2833a0d1d4492f6d64c1761f9',
-    releaseCanEnd: '4fcff608b502458e5115ef5b300821ea230864de4d02bfea8c2be0b53d0e3801',
-    // The induction CI proves inv by (INDUCTIONS): indInvOn must imply inv and indInit must build every state it admits.
-    invOn: '2f04471599e5e17cb7133cc00f1c96073c1a428cca3082d3d9c46c8d25a58646',
-    indInvOn: '5a99c2747c673021988cc4bc9730ea64e7fefd1f277a7bb90d61fec79e9d4430',
-    indInv: 'f5cc3885e09877763ebe22f3ecb8030d4134d0acd3aa6f480c7719f894f16e85',
-    indInit: 'ba627258f2f27f8356af47c8e0e2b6e22dd3a3d60fc267ef4d3424b9e59d60a6',
-  },
-  [LEDGER_SPEC]: {
-    noDoubleApply: 'c8e56f1d3d5fbf7a58b4ff7ce048452856781e461a7e7deffaba2bb7898c7081',
-    storedIsApplied: 'cc7cbb68dcbc36e3dfccd1d09375d8f8cc59f08289a1613ad4a72a60216cc68d',
-    boundedLedger: 'd759c6753312c30894c7fe9fd77ab079c224d790cccbadf854af21790ccd5b4b',
-    orderIsHeld: '633588a54904c3e52e819ee95cc43ed8a2c694d89996e1ef9054f49a389e7676',
-    orderDistinct: '353a6afcfa299e97bda6b80b3fdb1dd688f1174b9e322f1cee780f6feccabe0d',
-    budgetBounded: '8e7c71e3988eec769755d6c9b3082d62acd50dcaf635eed42933a6d0ced93ab8',
-    inv: '335b9ba3e2d56e2f497dfcb4bb486595170e6ec2fbeddece0f5b65dfacd4ddcf',
-    // The induction CI proves inv by (INDUCTIONS): an indInit that builds no state, or misses states indInv admits
-    // (ORDERS past its generate(2) lists), proves nothing at every depth.
-    ORDERS: '56129b24183fa361d2ce592c2800457906157512439fb37f7bfc908019ca3603',
-    indInvOn: '6a0213dc14ba61cb92713c49e70071530a45dbe7e96033334e47b16391a8a406',
-    indInv: 'db68276a3ee93adabf4e1a18409c5f74f358722d5f27db0e72dcd93d2432d866',
-    indInit: '6512aadc558930c74c4c50fd00d2d200ed0cb157da50e4ebf0e1e8c7d070bae6',
-  },
+const CORES = 'packages/formal';
+const promises = (repo: string, core: string): string => {
+  const said = (read(repo, `${CORES}/${core}/src/main.rt`) ?? '').split('\n')
+    .filter((l) => /^\s*(?:#!?\[|(?:pub )?(?:fn|ensures|requires)\b)/.test(l));
+  return sha256([...said, read(repo, `${CORES}/${core}/specs/Lib.antt`) ?? ''].join('\n').replace(/\s+/g, ' ')).slice(0, 16);
 };
-/** Each spec's `--inductive=<indInv>,<indInit>`, both pinned above: the only induction CI may prove its inv by. */
-const INDUCTIONS: Readonly<Record<string, string>> = { [SPEC]: 'indInv,indInit', [LEDGER_SPEC]: 'indInv,indInit' };
-
-/** One top-level Quint definition (`val|def|action|temporal|pure val|pure def NAME ...`) with its body, whitespace collapsed. */
-function quintDefinition(text: string, name: string): string | null {
-  const lines = text.split('\n');
-  const start = lines.findIndex((l) => new RegExp(`^\\s*(?:pure\\s+)?(?:val|def|action|temporal)\\s+${name}\\b`).test(l));
-  if (start < 0) return null;
-  const body: string[] = [];
-  let depth = 0;
-  for (let i = start; i < lines.length; i++) {
-    const l = (lines[i] ?? '').replace(/\/\/.*$/, '');
-    body.push(l);
-    for (const c of l) depth += c === '(' || c === '{' || c === '[' ? 1 : c === ')' || c === '}' || c === ']' ? -1 : 0;
-    if (depth <= 0) break;
-  }
-  return body.join(' ').replace(/\s+/g, ' ').trim();
-}
-
-/** The names `inv` is the conjunction of; a conjunct that is not a bare name is returned as written. */
-function invConjuncts(text: string): string[] | null {
-  const def = quintDefinition(text, 'inv');
-  if (def === null) return null;
-  return def.replace(/^.*?\binv\s*=\s*/, '').split(/\s+and\s+/).map((c) => c.trim()).filter((c) => c !== '');
-}
-
-const pinOf = (def: string): string => createHash('sha256').update(def).digest('hex');
-
-function pinFindings(text: string, spec: string, pins: Readonly<Record<string, string>>, table: string): Finding[] {
-  const out: Finding[] = [];
-  for (const [name, pin] of Object.entries(pins)) {
-    const def = quintDefinition(text, name);
-    const line = def === null ? 1 : lineAt(text, text.search(new RegExp(`(?:val|def|action|temporal)\\s+${name}\\b`)));
-    if (def === null) out.push(finding('formal/property-changed', spec, 1, `${name} is gone from the spec: the property CI model-checks no longer exists.`, `restore ${name}; a reviewed change re-pins it in ${SEE}.`));
-    else if (pinOf(def) !== pin) out.push(finding('formal/property-changed', spec, line, `${name} differs from its pinned definition: a weakened property (a tautology, a dropped clause) proves nothing and no test notices.`, `restore ${name}, or re-pin ${table}.${name} in ${SEE} in a reviewed change that says why the property changed.`));
-  }
-  return out;
-}
-
-function propertyFindings(repo: string): Finding[] {
-  const out: Finding[] = [];
-  const text = read(repo, SPEC);
-  if (text !== null) out.push(...pinFindings(text, SPEC, PROPERTY_PINS, 'PROPERTY_PINS'));
-  for (const [spec, pins] of Object.entries(CONJUNCT_PINS)) {
-    const t = read(repo, spec);
-    if (t === null) continue;
-    out.push(...pinFindings(t, spec, pins, `CONJUNCT_PINS['${spec}']`));
-    const conj = invConjuncts(t);
-    const line = lineAt(t, Math.max(0, t.search(/val\s+inv\b/)));
-    if (conj === null) { out.push(finding('formal/property-changed', spec, 1, 'inv is gone from the spec: nothing is model-checked.', `restore inv; a reviewed change re-pins it in ${SEE}.`)); continue; }
-    for (const c of conj) {
-      if (pins[c] !== undefined) continue;
-      out.push(finding('formal/unpinned-conjunct', spec, line, `inv checks \`${c}\`, which is not a pinned definition: a conjunct rewritten to \`true\` (or a new one) keeps inv green and proves nothing.`, `name it as a val and pin it in CONJUNCT_PINS['${spec}'] (${SEE}) in a reviewed change.`));
-    }
-  }
-  return out;
+function promiseFindings(repo: string): Finding[] {
+  if (!existsSync(join(repo, CORES))) return [];
+  const here = readdirSync(join(repo, CORES)).filter((d) => d.endsWith('-core'));
+  return [...new Set([...here, ...Object.keys(PROMISE_PINS)])].filter((c) => !here.includes(c) || promises(repo, c) !== PROMISE_PINS[c]).map((c) =>
+    finding('formal/property-changed', `${CORES}/${c}/src/main.rt`, 1, `${c} does not promise what was last read: a weaker or a missing promise is proved just as well.`,
+      `read your change: does each promise say at least as much as before? Then set '${c}': '${promises(repo, c)}' in PROMISE_PINS (${SEE}).`));
 }
 
 /** Every proved core has a row in the plan's step `cores`: one without is proved on the pull request that brings it and never again. */
@@ -312,12 +226,17 @@ function breakFitFindings(repo: string): Finding[] {
     'aim its search and replace at the line that does the job now, then run node packages/teeth/proof-features.ts write.');
   const list = readJsonOrNull(join(repo, 'mutants.json'));
   if (!isRecord(list) || !Array.isArray(list['mutants'])) return [misfit('it cannot be read as { "mutants": [] }')];
-  return list['mutants'].flatMap((m: unknown) => {
+  const idOf = (m: unknown): unknown => (isRecord(m) ? m['id'] : undefined), planted = new Set(list['mutants'].map(idOf));
+  const names = readJsonOrNull(join(repo, 'mutants.killers.json'));
+  const left = (Array.isArray(names) ? names : []).map(idOf).filter((id) => !planted.has(id));
+  const gone = left.map((id) => finding('proof/killer-left-over', 'mutants.killers.json', 1,
+    `${String(id)} has a test that catches it, and mutants.json has no such mistake.`, 'take its row out, or put the mistake back.'));
+  return [...gone, ...list['mutants'].flatMap((m: unknown) => {
     const { id, file, search } = isRecord(m) ? m : {};
     if (typeof file !== 'string' || typeof search !== 'string' || search === '') return [misfit(`${String(id)} names no file and line`)];
     const times = (read(repo, file) ?? '').split(search).length - 1;
     return times === 1 ? [] : [misfit(`${String(id)} edits a line that is in ${file} ${String(times)} times, not once`)];
-  });
+  })];
 }
 
 /** Host tools bin/siso-check.ts fails closed on (its missing() calls), minus the pinned npm devDependencies. */
@@ -365,7 +284,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
   }
   out.push(...scriptFindings(repo), ...hookFindings(repo), ...codeownersFindings(repo, opts.allowKitPlaceholderOwners === true));
   // Misfits first: a check that shortens this list keeps its end, and an attack often moves a planted line as well.
-  out.push(...breakFitFindings(repo), ...propertyFindings(repo), ...proofFeatureFindings(repo));
+  out.push(...breakFitFindings(repo), ...promiseFindings(repo), ...proofFeatureFindings(repo));
   out.push(...checkDaemonParity(repo, opts.ciMode));
   const wf = opts.workflow ?? '.github/workflows/verify.yml';
   const wfText = read(repo, wf);
@@ -381,14 +300,9 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
       const pins = readJsonOrNull(join(repo, WORKFLOW_PINS)), tools = read(repo, TOOL_LIST);
       out.push(...checkWorkflowPins(wf, wfText, pins), ...checkToolList(wfText, tools, pins));
       out.push(...checkPlaneWorkflow(wf, wfText, {
-        hostTools: hostTools(repo), toolList: tools ?? '', quint: existsSync(join(repo, SPEC)),
+        hostTools: hostTools(repo), toolList: tools ?? '',
         proof: existsSync(join(repo, 'proof.features.json')) && existsSync(join(repo, 'docs/proof')),
-        // releaseEnds is pinned but not model-checked (AUDIT-111-P06b in bugs.json): Apalache refuses its fairness.
-        pinned: Object.keys(PROPERTY_PINS), temporal: null,
-        ledger: existsSync(join(repo, LEDGER_SPEC)) ? LEDGER_SPEC : null, 
-        inductions: Object.fromEntries(Object.entries(INDUCTIONS).filter(([spec]) => existsSync(join(repo, spec)))),
         rehearsal: existsSync(join(repo, 'packages/deploy/rehearsal.test.ts')), ossDeny: existsSync(join(repo, 'bin/siso-oss-check.ts')),
-        formalSelfTest: existsSync(join(repo, 'packages/formal/bin/siso-formal.ts')),
       }));
     }
   }

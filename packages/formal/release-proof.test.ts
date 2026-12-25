@@ -80,7 +80,7 @@ function states(count: number, start: number): State[] {
 const everyEvent = (s: State, i: number): Question[] =>
   KINDS.map((kind, k) => ({ s, e: { kind, sha: (i + k) % 5, killSwitch: SWITCHES[(i + k) % SWITCHES.length]?.[0] ?? KILL_OFF } }))
 
-/** The milestones that the Quint witnesses looked for: the events that lead there, and what is then so. */
+/** The milestones of a release: the events that lead there, and what is then so. */
 const READY: readonly Kind[] = ['lift', 'shipDev', 'checksPass', 'staffWalk', 'backup', 'migrate']
 const LIVE: readonly Kind[] = [...READY, 'beginSwap', 'completeSwap']
 const by = (n: number): Event => ({ kind: 'setKillSwitch', killSwitch: SWITCHES[n]?.[0] ?? KILL_OFF })

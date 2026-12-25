@@ -54,7 +54,6 @@
   "packages/flywheel/test/dispatch-roundtrip.test.ts": 4774,
   "packages/formal/every-input.test.ts": 21238,
   "packages/formal/ledger-proof.test.ts": 6397,
-  "packages/formal/quint-verify-gate.test.ts": 2323,
   "packages/formal/release-proof.test.ts": 12453,
   "packages/gates/gates.test.ts": 4066,
   "packages/gates/mistakes.test.ts": 4288,
