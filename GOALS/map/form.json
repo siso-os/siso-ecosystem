@@ -446,7 +446,7 @@
     {
      "says": "The control screen we hand over is tested to work without us.",
      "sure": "held",
-     "from": "packages/cockpit/exit-drill.ts"
+     "from": "packs/agent-stack/src/exit-drill.ts"
     }
    ],
    "gap": "We practise a client leaving us. We have never practised leaving one of our own suppliers.",

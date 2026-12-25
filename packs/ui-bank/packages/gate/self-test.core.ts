@@ -26,8 +26,8 @@ export const UI_GATE_CAST_SCHEMA = {
   schema: "siso.cast-abi/1",
   id: "siso-ui-gate",
   tier: "T0-cantrip",
-  rules: "UIB-01..31",
-  description: "Deterministic zero-token UI anti-rewrite, anti-AI-slop, anti-template, accessibility, and XSS/tabnabbing gate.",
+  rules: "UIB-01..33",
+  description: "Deterministic zero-token UI anti-rewrite, anti-AI-slop, anti-template, accessibility, copy, forms, and XSS/tabnabbing gate.",
   flags: [
     { name: "--json", type: "boolean", description: "Emit strict JSON report to stdout." },
     { name: "--dry-run", type: "boolean", description: "Scan without writing .siso/ui-bank-gaps.jsonl even when --emit-gaps is set." },
@@ -58,6 +58,8 @@ const PLANTED_DEFECTS: readonly GateSelfTestCase[] = [
   planted("raw-html-xss", "UIB-29", "views/bio.tsx"),
   planted("unsafe-blank-link", "UIB-30", "views/ext.tsx"),
   planted("scaffold-copy", "UIB-31", "views/preview.html"),
+  planted("bare-error-code", "UIB-32", "views/error.tsx"),
+  planted("missing-autocomplete", "UIB-33", "views/form.tsx"),
 ];
 
 const CLEAN_CONTROL = {

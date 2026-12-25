@@ -15,6 +15,8 @@
  *   UIB-28 missing img alt text or unlabelled icon-only button (accessibility);
  *   UIB-29 unsafe raw HTML injection (XSS sink); UIB-30 target="_blank" missing rel="noopener" (opener leak);
  *   UIB-31 scaffold/placeholder copy or mass-stamped identical HTML template shells in a batch
+ *   UIB-32 overlong UI sentence (>25 words) or bare code-only error message (microcopy clarity)
+ *   UIB-33 form input missing accessible label or autocomplete on identity/contact fields
  *
  * Escape hatch: `// ui-bank-exception: gap-123 <reason>` (or `{/* ... *\/}` in JSX) on the line of
  * the finding or the line above suppresses it ONLY with a well-formed gap id and a reason, and every
@@ -32,7 +34,7 @@ import type { GapInput } from "../shared/index.ts";
 
 export type RuleId = "UIB-01" | "UIB-02" | "UIB-03" | "UIB-04" | "UIB-05" | "UIB-06" | "UIB-07" | "UIB-08" | "UIB-09" | "UIB-10" | "UIB-11" | "UIB-12" |
   "UIB-13" | "UIB-14" | "UIB-15" | "UIB-16" | "UIB-17" | "UIB-18" | "UIB-19" | "UIB-20" | "UIB-21" | "UIB-22" | "UIB-23" | "UIB-24" | "UIB-25" | "UIB-26" |
-    "UIB-27" | "UIB-28" | "UIB-29" | "UIB-30" | "UIB-31";
+    "UIB-27" | "UIB-28" | "UIB-29" | "UIB-30" | "UIB-31" | "UIB-32" | "UIB-33";
 export type Finding = { rule: RuleId; file: string; line: number; message: string; suggest: string };
 export type ExceptionUse = { gapId: string; reason: string; line: number; suppressed: Finding[] };
 export type ScanResult = { file: string; sealed: boolean; findings: Finding[]; exceptions: ExceptionUse[]; gapInputs: GapInput[] };
@@ -69,6 +71,9 @@ export const RULES: Readonly<Record<RuleId, { suggest: string; organ: string | n
   "UIB-29": { suggest: "render structured React/DOM nodes instead of raw HTML sinks (or sanitize with a signed gap)", organ: null },
   "UIB-30": { suggest: "pair target=\"_blank\" links with rel=\"noopener noreferrer\" to block reverse tabnabbing", organ: null },
   "UIB-31": { suggest: "replace scaffold placeholder copy and stamped template clones with genuinely distinct domain layout and verified copy",
+    organ: null },
+  "UIB-32": { suggest: "keep UI sentences to 25 words or fewer and replace bare error codes with what happened and what to do next", organ: null },
+  "UIB-33": { suggest: "associate every input with a label (or aria-label) and set autocomplete on email, phone, password, url, name and postcode fields",
     organ: null },
 };
 
@@ -125,6 +130,13 @@ const ANCHOR_TAG = /<a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
 const BLANK_TARGET = /\btarget\s*=\s*(?:["']_blank["']|\{["']_blank["']\})/i;
 const NOOPENER_REL = /\brel\s*=\s*(?:["'][^"']*\bnoopener\b[^"']*["']|\{["'][^"']*\bnoopener\b[^"']*["']\})/i;
 const SCAFFOLD_COPY = /\bconcept section\b|\bfinal copy comes from\b|\breplace with real\b|\bplaceholder copy\b|\[(?:company|client|brand) name\]/i;
+const BARE_ERROR_CODE = /<(?:p|span|div|strong|em)\b[^>]*>\s*(?:ERR_[A-Z0-9_]{3,}|(?:Error|HTTP)\s+[45]\d{2})\s*<\//i;
+const PARA_COPY = /<p\b[^>]*>([^<]+)<\/p>/gi;
+const INPUT_TAG = /<input\b((?:[^<>"']|"[^"]*"|'[^']*')*)\/?>/g;
+const LABEL_FOR = /\b(?:for|htmlFor)\s*=\s*(?:["']([^"']+)["']|\{["']([^"']+)["']\})/gi;
+const AUTOFILL_TYPE = /\btype\s*=\s*["']?(?:email|tel|password|url)["']?/i;
+const AUTOFILL_NAME = /\bname\s*=\s*["']?(?:email|phone|tel|fullName|firstName|lastName|postalCode|zip)["']?/i;
+const NON_TEXT_INPUT = /\btype\s*=\s*["']?(?:hidden|submit|button|reset|image)["']?/i;
 
 function detect(file: string, lines: readonly string[], sealedOrgan: boolean): RawHit[] {
   const hits: RawHit[] = [];
@@ -172,6 +184,38 @@ function detect(file: string, lines: readonly string[], sealedOrgan: boolean): R
       if (BLANK_TARGET.test(attrs) && !NOOPENER_REL.test(attrs)) {
         const lineNo = joined.slice(0, m.index).split("\n").length;
         hits.push({ rule: "UIB-30", line: lineNo, message: 'target="_blank" link missing rel="noopener"' });
+      }
+    }
+    const lineAtIdx = (idx: number): number => joined.slice(0, idx).split("\n").length;
+    if (BARE_ERROR_CODE.test(joined)) {
+      for (const m of joined.matchAll(new RegExp(BARE_ERROR_CODE.source, "gi"))) {
+        hits.push({ rule: "UIB-32", line: lineAtIdx(m.index), message: "bare error code with no explanation or next step" });
+      }
+    }
+    for (const m of joined.matchAll(PARA_COPY)) {
+      const text = (m[1] ?? "").replace(/\{[^}]*\}/g, " ").replace(/\s+/g, " ").trim();
+      for (const sentence of text.split(/[.!?]+\s+/)) {
+        const wc = sentence.trim().split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length;
+        if (wc > 25) {
+          hits.push({ rule: "UIB-32", line: lineAtIdx(m.index), message: `UI sentence has ${wc} words (limit 25)` });
+          break;
+        }
+      }
+    }
+    const labelledIds = new Set([...joined.matchAll(LABEL_FOR)].map((m) => m[1] ?? m[2] ?? "").filter(Boolean));
+    for (const m of joined.matchAll(INPUT_TAG)) {
+      const attrs = m[1] ?? "";
+      if (NON_TEXT_INPUT.test(attrs) || /\{\s*\.\.\./.test(attrs)) continue;
+      const before = joined.slice(0, m.index);
+      const openLabel = before.lastIndexOf("<label");
+      const closeLabel = before.lastIndexOf("</label>");
+      const insideLabel = openLabel >= 0 && openLabel > closeLabel;
+      const id = /\bid\s*=\s*(?:["']([^"']+)["']|\{["']([^"']+)["']\})/i.exec(attrs);
+      const idVal = id?.[1] ?? id?.[2] ?? "";
+      const hasLabel = insideLabel || /\b(?:aria-label|aria-labelledby|title)\s*=/i.test(attrs) || (idVal !== "" && labelledIds.has(idVal));
+      if (!hasLabel) hits.push({ rule: "UIB-33", line: lineAtIdx(m.index), message: "form input lacks associated label or aria-label" });
+      if ((AUTOFILL_TYPE.test(attrs) || AUTOFILL_NAME.test(attrs)) && !/\bauto-?complete\s*=/i.test(attrs)) {
+        hits.push({ rule: "UIB-33", line: lineAtIdx(m.index), message: "identity/contact input missing autocomplete attribute" });
       }
     }
   }
