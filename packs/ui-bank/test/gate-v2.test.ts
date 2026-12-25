@@ -410,11 +410,9 @@ test("UIB-33 handles dynamic htmlFor, unreachable inputs, prop-supplied ids, and
   );
 
   // Unreachable inputs (hidden, aria-hidden="true", type="hidden") need no label; explicit false still checked.
-  assert.deepEqual(
-    scanSource("views/d.tsx", '<input type=hidden /><input type="file" hidden /><input type="email" value={v} readOnly hidden={true} /><input aria-hidden="true" tabIndex={-1} />')
-      .findings,
-    [],
-  );
+  const unreachableHtml = '<input type=hidden /><input type="file" hidden />' +
+    '<input type="email" value={v} readOnly hidden={true} /><input aria-hidden="true" tabIndex={-1} />';
+  assert.deepEqual(scanSource("views/d.tsx", unreachableHtml).findings, []);
   assert.ok(scanSource("views/e.tsx", '<input type="text" hidden={false} />').findings.some((f) => f.rule === "UIB-33"));
   assert.ok(scanSource("views/f.tsx", '<input type="text" aria-hidden="false" />').findings.some((f) => f.rule === "UIB-33"));
 
