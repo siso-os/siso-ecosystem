@@ -115,14 +115,14 @@ for (let [a, b, now = ''] of cut.sort((x, y) => x[0] - y[0])) {
   out += text.slice(last, a) + now; last = b;
 }
 out = (out + text.slice(last)).replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
-fs.writeFileSync(to, `// Made from src/main.rt by rust-core.sh. Do not edit it: change main.rt, prove it, and make this again.\n#![forbid(unsafe_code)]\n#![allow(dead_code)] // what \`main\` alone used\n\n${out}`);
+fs.writeFileSync(to, `// Made from src/main.rt by rust-core.sh. Do not edit it: change main.rt, prove it, and make this again.\n#![forbid(unsafe_code)]\n#![allow(dead_code, unused_labels)] // what \`main\` alone used, and the names of loops, which the proof uses\n\n${out}`);
 if (rest) fs.writeFileSync(rest, '\n' + main.map(([a, b]) => text.slice(a, b)).join('\n\n') + '\n');
 JS
 }
 compare() { node - "$@" <<'JS'
 const fs = require('fs'), { join } = require('path'), { spawnSync } = require('child_process'), [ours, proved, folder, many = '1000'] = process.argv.slice(2);
 const asked = fs.readdirSync(folder).sort().map((f) => fs.readFileSync(join(folder, f)));
-if (asked.length === 0) { console.error('no question to compare on'); process.exit(1); }
+if (asked.length === 0) { console.error('no question to compare on: does the test ask the program that PROGRAM names?'); process.exit(1); }
 let seed = 1;
 const next = (n) => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) % n; };
 // Pieces of the test's own questions with some bytes changed, so that most are nearly right; and bytes that mean nothing.
