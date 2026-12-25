@@ -107,11 +107,11 @@ class World implements Raced {
   #hidden = false;
   #last: readonly [string, string[] | undefined] | undefined;
   readonly #first: ReadonlyMap<string, string[]>;
-  readonly d: Dice;
-  readonly config: string;
+  readonly #d: Dice;
+  readonly #config: string;
   constructor(d: Dice, config: string, files: readonly string[] = FILES) {
-    this.d = d;
-    this.config = config;
+    this.#d = d;
+    this.#config = config;
     this.put('.gitignore', LEAVES);
     this.put(IGNORES, 'old.ts\n');
     this.put('oxlint.json', config);
@@ -161,7 +161,8 @@ class World implements Raced {
     this.put('node_modules/.new/package.json', '{ "name": "ext", "main": "i.js" }');
     this.put('node_modules/.new/i.js', `export const v = 1;\n${whole ? 'export default 2;\n' : ''}`);
     if (existsSync(at)) removeIn(this.root, 'node_modules/ext');
-    renameSync(join(this.root, 'node_modules/.new'), at);
+    const fresh = join(this.root, 'node_modules/.new');
+    renameSync(fresh, at);
   }
   back(): string {
     const [f = '', was] = this.#last ?? [];
@@ -171,7 +172,7 @@ class World implements Raced {
     return `taken back ${f}`;
   }
   edit(): string {
-    const { d } = this, f = d.pick(FILES), was = this.said.get(f), n = d.rnd();
+    const d = this.#d, f = d.pick(FILES), was = this.said.get(f), n = d.rnd();
     // What git ignores goes soon: while it is there, nothing is from memory.
     if (this.said.has(OLD) && d.rnd() < 0.4) { removeIn(this.root, OLD); this.said.delete(OLD); return `gone ${OLD}`; }
     if (this.#hidden && d.rnd() < 0.4) return this.ignore('old.ts\n');
@@ -188,8 +189,8 @@ class World implements Raced {
     }
     if (n < 0.1) { this.install(d.rnd() < 0.5); return 'an installed package'; }
     if (n < 0.12) {
-      const other = this.config.replace(/(?<="import\/no-(?:cycle|self-import)": ")error/g, () => d.pick(['off', 'warn']));
-      this.put('oxlint.json', d.rnd() < 0.5 ? this.config : other);
+      const other = this.#config.replace(/(?<="import\/no-(?:cycle|self-import)": ")error/g, () => d.pick(['off', 'warn']));
+      this.put('oxlint.json', d.rnd() < 0.5 ? this.#config : other);
       return 'a rule';
     }
     if (n < 0.14) {
@@ -251,7 +252,7 @@ function real(d: Dice, root: string, args: Raced['args']): Raced {
     if (d.rnd() < 0.08) {
       const other = f.replace(/(\.\w+)$/, `-${a}$1`);
       touched.add(other);
-      renameSync(at, join(root, other));
+      renameSync(join(root, f), join(root, other));
       return `moved ${f}`;
     }
     const [what, text] = d.pick(more);
@@ -713,11 +714,13 @@ async function plants(work: string, tool: string, share: string, edits: number):
   mkdirSync(source, { recursive: true });
   cpSync(join(HERE, 'lint'), crate, { recursive: true });
   cpSync(join(HERE, '../crate/src'), source, { recursive: true });
-  const texts = [['nothing planted'], ...PLANTS].map(([name = '', from = '', to = '', place = 'lint_ox.rs']) => {
-    const was = readFileSync(join(HERE, '../crate/src', place), 'utf8'), n = was.split(from).length - 1;
-    if (from !== '' && n !== 1) throw new Error(`cannot plant "${name}": its words are there ${String(n)} times`);
-    return { name, place, was, text: from === '' ? was : was.replace(from, () => to) };
-  });
+  const read = (place: string): string => readFileSync(join(HERE, '../crate/src', place), 'utf8');
+  const bare = read('lint_ox.rs');
+  const texts = [{ name: 'nothing planted', place: 'lint_ox.rs', was: bare, text: bare }, ...PLANTS.map(([name = '', from = '', to, place = 'lint_ox.rs']) => {
+    const was = read(place), n = from === '' ? 0 : was.split(from).length - 1;
+    if (to === undefined || n !== 1) throw new Error(`cannot plant "${name}": its words are there ${String(n)} times`);
+    return { name, place, was, text: was.replace(from, () => to) };
+  })];
   let lived = 0;
   for (const [i, { name, place, was, text }] of texts.entries()) {
     if (i % of !== mine) continue;
@@ -759,7 +762,7 @@ async function older(home: string): Promise<{ readonly asked: readonly string[];
  * asked beside them. In every third round all of it is asked four times at once; in one of those the program is killed meanwhile.
  */
 async function door(program: string, tool: string, seed: number, edits: number): Promise<number> {
-  const trees = [small(throws(seed)), small(throws(seed + 1))], home = throwaway('live-'), env = { LIVE_HOME: home, LIVE_MIN_FREE: '0' };
+  const trees = [small(throws(seed)), small(throws(seed + 1))] as const, home = throwaway('live-'), env = { LIVE_HOME: home, LIVE_MIN_FREE: '0' };
   const [node = '', script = '', library = ''] = tool.split(','), dies = Math.ceil(edits / 6) * 3;
   let wrong = 0, few = 0, all = 0;
   const tell = (line: string): void => { wrong++; say(`WRONG ${line}`); };
@@ -806,19 +809,17 @@ async function door(program: string, tool: string, seed: number, edits: number):
     }
     // Another build is there already, as when one worktree has an older pin: it makes room.
     const [w] = trees, other = join(home, 'other');
-    if (w) {
-      await run(program, ['stop'], home, env);
-      cpSync(program, other);
-      await run(other, ['check'], w.root, env);
-      const pids = [(await residentsOf(`${other} serve`)).length], got = await lint(w), want = (await cold(w, tool.split(','))).join('\n');
-      pids.push((await residentsOf(`${other} serve`)).length, (await residentsOf(`${program} serve`)).length);
-      if (got !== want || pids.join(' ') !== '1 0 1') tell(`another build is there: programs ${pids.join(' ')}, it said ${String(got).slice(0, 200)}`);
-    }
-    if (w) {
-      await run(program, ['stop'], home, env);
-      const old = await older(home), got = await lint(w), again = await lint(w), want = (await cold(w, tool.split(','))).join('\n');
-      old.close();
-      if (old.asked.length !== 1 || got !== want || again !== want) tell(`an older build is there, asked ${old.asked.join(' ')}: ${String(got).slice(0, 200)}`);
+    await run(program, ['stop'], home, env);
+    cpSync(program, other);
+    await run(other, ['check'], w.root, env);
+    const pids = [(await residentsOf(`${other} serve`)).length], got = await lint(w), want = (await cold(w, tool.split(','))).join('\n');
+    pids.push((await residentsOf(`${other} serve`)).length, (await residentsOf(`${program} serve`)).length);
+    if (got !== want || pids.join(' ') !== '1 0 1') tell(`another build is there: programs ${pids.join(' ')}, it said ${String(got).slice(0, 200)}`);
+    await run(program, ['stop'], home, env);
+    const old = await older(home), got2 = await lint(w), again = await lint(w), want2 = (await cold(w, tool.split(','))).join('\n');
+    old.close();
+    if (old.asked.length !== 1 || got2 !== want2 || again !== want2) {
+      tell(`an older build is there, asked ${old.asked.join(' ')}: ${String(got2).slice(0, 200)}`);
     }
     if (few * 2 < all) tell(`only ${String(few)} of ${String(all)} from memory`);
   } finally {

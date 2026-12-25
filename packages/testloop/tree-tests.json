@@ -88,6 +88,7 @@
 "packages/lint/rule-pruner.test.ts": ["packages/lint/ast-grep/rules/**"],
 "packages/live-types/live-types.test.ts": ["packages/live-types/crate/**"],
 "packages/live-types/race/lint.test.ts": ["packages/live-types/race/lint/**"],
+"packages/live-types/race/ox.test.ts": ["packages/live-types/crate/src/**","packages/live-types/race/lint/**"],
 "packages/live-types/race/race.test.ts": ["packages/live-types/race/*"],
 "packages/live-types/race/throwaway.test.ts": ["packages/live-types/race/*"],
 "packages/packs/packs-births.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],

@@ -20,8 +20,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     for (;;) {
       const before = look(), out = await scan();
       if (look() !== before) continue;
-      const { diagnostics, number_of_files: n } = JSON.parse(out);
-      process.stdout.write(`0 1000 ${n} listed ${'0'.repeat(32)} ${n} ${JSON.stringify(diagnostics)}\n`);
+      const { diagnostics, number_of_files: n } = JSON.parse(out), mark = process.env.OX_FRESH || '0'.repeat(32);
+      process.stdout.write(`0 1000 ${n} listed ${mark} ${n} ${JSON.stringify(diagnostics)}\n`);
       return;
     }
   });
