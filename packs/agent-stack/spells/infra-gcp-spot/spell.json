@@ -1,0 +1,65 @@
+{
+  "schema": "siso.spell/1",
+  "id": "infra-gcp-spot",
+  "title": "Bounded Interruptible Linux Job on an Authorized Sandbox",
+  "school": "conjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "needs real linux kernel",
+      "docker or postgres or media runtime",
+      "temporary machine within quota",
+      "spot instance job"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 15000,
+    "targetCastMs": 300000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "git",
+      "gcloud"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": [
+      "production-data",
+      "inherited-service-account",
+      "spend-over-cap"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "gcloud compute instances list --filter=\"labels.job=<job-id>\"",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "f7a12819fa098458524d1161b54fd49a082e3cf5f993b570e3956a4458f87fb8"
+}

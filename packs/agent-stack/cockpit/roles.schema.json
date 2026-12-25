@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "siso.cockpit-roles/1",
+  "title": "Cockpit roles manifest (client-owned roles.json)",
+  "description": "One file the client owns. It renders the T3 policy, the Claude managed settings and the Bifrost virtual keys. Seats are opaque ids: never a name, never an email. Money is whole integer cents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "orgDisplayName", "orgRepo", "defaultTier", "seats"],
+  "properties": {
+    "schema": { "const": "siso.cockpit-roles/1" },
+    "orgDisplayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^\\s<>@/\\\\][^<>@/\\\\]*$",
+      "description": "White-label name shown as 'Managed by <name>'. Must not carry an agency brand, an email or markup."
+    },
+    "orgRepo": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*/agent-stack$",
+      "description": "<client-org>/agent-stack, the client's own GitHub repo. The only update source."
+    },
+    "defaultTier": {
+      "enum": ["O", "S", "R"],
+      "description": "O owner, S staff, R read-only. Sets the top-level policy ceiling for any machine with no seat override."
+    },
+    "seats": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/seat" }
+    }
+  },
+  "$defs": {
+    "seat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seatId", "tier", "dailyCapCents", "monthlyCapCents", "allowedDrivers", "skillPacks", "connectAllowed"],
+      "properties": {
+        "seatId": {
+          "type": "string",
+          "pattern": "^seat-(?=[a-z0-9-]*[0-9])[a-z0-9-]+$",
+          "description": "Opaque id. Lowercase letters, digits and dashes, with at least one digit. Real names and emails are rejected."
+        },
+        "tier": { "enum": ["O", "S", "R"] },
+        "dailyCapCents": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "monthlyCapCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Must be >= dailyCapCents (checked by the validator; JSON Schema cannot compare two fields)."
+        },
+        "allowedDrivers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["claude", "codex", "antigravity"] }
+        },
+        "skillPacks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" }
+        },
+        "connectAllowed": { "type": "boolean" }
+      }
+    }
+  }
+}

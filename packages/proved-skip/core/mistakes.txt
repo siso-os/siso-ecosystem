@@ -1,0 +1,16 @@
+anotherRecordHolds~if kept != now {\n        return false;~if kept != now {\n        return true;
+twoRecordsMayDiffer~if kept != now {~if kept.len() != now.len() {
+lostIsIgnored~ || kept[0] != 1~
+unknownStateIsFine~if !known(~if false && !known(
+lastRowIsNotLookedAt~while left > 0~while left > 1
+nameTakenForState~&kept[at + 32..at + 64]~&kept[at..at + 32]
+halfARowIsFine~ || (n - 1) % 64 != 0~
+noRowsIsFine~n < 65~n < 1
+oneRowIsTooFew~n < 65~n < 129
+nothingHolds~    true\n}\n\n/// The four~    false\n}\n\n/// The four
+zerosAreKnown~if x != 0 {~if x == 0 {
+everyStateIsKnown~    }\n    false\n}~    }\n    true\n}
+readsPastTheEnd~at > bytes.len() - 4~at > bytes.len()
+lengthRunsOver~d * 16777216~d * 16777217
+recordRunsOver~if n > bytes.len() - from {~if false {
+theLengthIsTheRecord~Some((from, from + n))~Some((at, at))

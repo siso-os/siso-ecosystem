@@ -1,0 +1,76 @@
+{
+  "schema": "siso.spell/1",
+  "id": "formal-audit",
+  "title": "Fail-Closed Formal Model Checking for Stateful TypeScript",
+  "school": "abjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "formal audit",
+      "model check",
+      "tla-ts",
+      "state machine invariants"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 3000,
+    "targetCastMs": 15000,
+    "preferredModelClass": "frontier",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "raw-npx-tla-as-gate",
+      "vacuous-zero-target-pass",
+      "lean4-on-crud"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/formal-audit/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "hillel-wayne",
+      "lauren-tan"
+    ],
+    "upstreamRepo": "siso-ecosystem",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-B06-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "8d90bff9153849dcc0a39cf0b02a9843ff80474d5e95929d36aa3f7f6f774d7f"
+}

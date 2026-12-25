@@ -1,0 +1,59 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// Does a pass that was kept still hold? `input`, `rule` and `toolchain` are 1 when each has the digest that the pass was kept under, `corrupt`
+/// is 0 when what was kept is whole, `passed` is 1 when it was a pass. Any other number is "not known", and nothing holds on what is not known.
+/// `kept_on` and `today` are days, any two. They are asked, and no promise names them: what the content allows, holds on every day.
+#[total]
+pub fn holds(input: u64, rule: u64, toolchain: u64, corrupt: u64, passed: u64, kept_on: u64, today: u64) -> bool
+    ensures not_for_another_input { input ≢ 1 → result ≡ false }
+    ensures not_under_another_rule { rule ≢ 1 → result ≡ false }
+    ensures not_with_another_toolchain { toolchain ≢ 1 → result ≡ false }
+    ensures not_when_corrupt { corrupt ≢ 0 → result ≡ false }
+    ensures only_a_pass { passed ≢ 1 → result ≡ false }
+    ensures the_same_content_holds { input ≡ 1 → rule ≡ 1 → toolchain ≡ 1 → corrupt ≡ 0 → passed ≡ 1 → result ≡ true }
+{
+    if input != 1 || rule != 1 || toolchain != 1 || corrupt != 0 || passed != 1 {
+        false
+    } else {
+        true
+    }
+}
+
+/// One kept pass, looked at on two days, however far apart and in either order: is the answer the same? It always is, so midnight wipes nothing.
+#[total]
+pub fn midnight_changes_nothing(input: u64, rule: u64, toolchain: u64, corrupt: u64, passed: u64, kept_on: u64, one: u64, other: u64) -> bool
+    ensures ever { result ≡ true }
+{
+    if holds(input, rule, toolchain, corrupt, passed, kept_on, one) {
+        holds(input, rule, toolchain, corrupt, passed, kept_on, other)
+    } else {
+        !holds(input, rule, toolchain, corrupt, passed, kept_on, other)
+    }
+}
+
+/// Questions of seven bytes, one after another: the day it was kept, today, then input, rule, toolchain, corrupt and passed as `holds` takes them.
+/// One byte for each: 1 it holds, 0 it is to be run again.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at: usize = 0;
+    while at + 7 <= q.len() {
+        let yes = holds(q[at + 2] as u64, q[at + 3] as u64, q[at + 4] as u64, q[at + 5] as u64, q[at + 6] as u64, q[at] as u64, q[at + 1] as u64);
+        out.push(if yes { 1 } else { 0 });
+        at += 7;
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}

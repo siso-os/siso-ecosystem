@@ -1,0 +1,230 @@
+{
+  "schema": "siso.prompt-missions/1",
+  "version": "2.0.0",
+  "pack": "siso-v2",
+  "missions": [
+    {
+      "id": "siso-security-red-team",
+      "title": "Authorization Red Team",
+      "domain": "security",
+      "domains": [
+        "security",
+        "architecture",
+        "testing"
+      ],
+      "source": "theo-browne",
+      "sourceUrl": "https://www.youtube.com/watch?v=TKyNPg7UIIc",
+      "effort": "high",
+      "prLabel": "RED-TEAM",
+      "summary": "Map every write and privilege path, attack it as the wrong user and tenant on a dev tier, and close each hole with an attack test in the suite.",
+      "bricks": [
+        "obj-authz-red-team",
+        "ev-attack-surface-map",
+        "top-hunter-defender",
+        "gate-attack-test-in-suite",
+        "con-severity-ranked-findings",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Test authorization, not only authentication: scanners that only check reads miss write holes.",
+        "Attach user ID, auth state and permissions on the server; never trust a client-sent role.",
+        "Run attacks only against dev or staging tiers you own."
+      ]
+    },
+    {
+      "id": "siso-db-migration-proof",
+      "title": "Proven Zero-Downtime DB Migration",
+      "domain": "migration",
+      "domains": [
+        "migration",
+        "data",
+        "infra",
+        "ops"
+      ],
+      "source": "theo-browne",
+      "sourceUrl": "https://www.youtube.com/watch?v=ZWSO3qxz-mI",
+      "effort": "high",
+      "prLabel": "MIGRATION",
+      "summary": "Ship a schema change as expand, backfill, switch and contract steps, each rehearsed up-down-up on real-shaped data with a rollback runbook.",
+      "bricks": [
+        "obj-expand-contract-migration",
+        "ev-real-tier-oracle",
+        "gate-rollback-rehearsal",
+        "con-migration-runbook-pr"
+      ],
+      "playbook": [
+        "Make renames through expand-and-contract, never in one step.",
+        "Keep the old path running as a rollback route for a fixed window after the switch.",
+        "Never rename or rewrite a migration that has already run somewhere else."
+      ]
+    },
+    {
+      "id": "siso-context-diet-audit",
+      "title": "Agent Context Diet Audit",
+      "domain": "dx",
+      "domains": [
+        "dx",
+        "evals",
+        "cost"
+      ],
+      "source": "siso-how",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "medium",
+      "prLabel": "CONTEXT-DIET",
+      "summary": "Measure every always-loaded instruction and tool schema, cut what a strong model already does right, and prove the cut with an ablation.",
+      "bricks": [
+        "obj-context-diet",
+        "ev-agent-history",
+        "top-cheap-reader-strong-judge",
+        "gate-zero-slop-and-ablation",
+        "gate-token-budget-awareness",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Long how-to guides have not made agents better; a short missing fact, a tool or a check does.",
+        "One short line naming the right tool gets agents to use it.",
+        "Supply primary source text in context when a task depends on it instead of relying on recall."
+      ]
+    },
+    {
+      "id": "siso-pr-review-council",
+      "title": "PR Review Council",
+      "domain": "code-quality",
+      "domains": [
+        "code-quality",
+        "security",
+        "testing"
+      ],
+      "source": "siso-how",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "medium",
+      "prLabel": "REVIEW-COUNCIL",
+      "summary": "Review one PR with independent single-lens reviewers, keep only findings with a breaking input, and calibrate any model judge with a decoy first.",
+      "bricks": [
+        "obj-pr-review-council",
+        "ev-full-tree-no-sampling",
+        "top-review-council",
+        "gate-fake-first-judge",
+        "gate-adversarial-falsifier",
+        "con-severity-ranked-findings",
+        "con-report-only-audit"
+      ],
+      "playbook": [
+        "Reviewers read shared state (diff, tests, CI logs) and never message each other.",
+        "Turn every check an expert does by hand into a script so humans review only the rest.",
+        "Keep the human merge gate; the council reports, it does not merge."
+      ]
+    },
+    {
+      "id": "siso-failure-mode-drill",
+      "title": "Failure-Mode Drill",
+      "domain": "ops",
+      "domains": [
+        "ops",
+        "infra",
+        "testing"
+      ],
+      "source": "armin-ronacher",
+      "sourceUrl": "https://lucumr.pocoo.org",
+      "effort": "high",
+      "prLabel": "FAILURE-DRILL",
+      "summary": "Break each critical dependency on a non-production tier, record what users and logs show, and fix any path that hangs, loses data or hides the cause.",
+      "bricks": [
+        "obj-failure-mode-drill",
+        "ev-real-tier-oracle",
+        "top-worktree-per-win",
+        "gate-planted-bug-and-repro",
+        "con-severity-ranked-findings",
+        "con-single-pr-receipt"
+      ],
+      "playbook": [
+        "Keep rich error diagnostics cheap enough to stay on in release builds.",
+        "Drill on a tier you own and restore it after each run.",
+        "A recovery that needs a human step gets a runbook line and an alert, or it gets automated."
+      ]
+    },
+    {
+      "id": "siso-docs-truth-audit",
+      "title": "Docs Truth Audit",
+      "domain": "docs",
+      "domains": [
+        "docs",
+        "dx",
+        "hygiene"
+      ],
+      "source": "siso-how",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "low",
+      "prLabel": "DOCS-TRUTH",
+      "summary": "Run every command, flag and path the docs claim against the current default branch, then fix or delete what is false.",
+      "bricks": [
+        "obj-docs-truth-audit",
+        "ev-execute-every-claim",
+        "top-cheap-reader-strong-judge",
+        "gate-7d-touch-and-recheck",
+        "con-auto-merge-safe-wins"
+      ],
+      "playbook": [
+        "Check paths against the remote default branch before saying they are missing; sparse checkouts hide folders.",
+        "Delete a section nobody can make true rather than adding caveats.",
+        "Prefer one short line pointing to a command over a paragraph explaining it."
+      ]
+    },
+    {
+      "id": "siso-scar-to-rule-lock",
+      "title": "Scar-to-Rule Lock",
+      "domain": "ops",
+      "domains": [
+        "ops",
+        "testing",
+        "evals",
+        "dx"
+      ],
+      "source": "siso-how",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "medium",
+      "prLabel": "SCAR-RULE",
+      "summary": "Turn repeated failures from real history into checks that fail the original bad change, stay quiet on main, and land with a one-line pointer.",
+      "bricks": [
+        "obj-scar-to-rule",
+        "ev-scar-history",
+        "top-rewind-on-circle",
+        "gate-rule-fires-on-replay",
+        "con-rule-as-check-pr"
+      ],
+      "playbook": [
+        "Anything that must always happen is a check, not a sentence.",
+        "Find and change old tests that forbid the new rule before handing the job over.",
+        "Preserve failure notes across handoffs so the next session does not repeat the attempt."
+      ]
+    },
+    {
+      "id": "siso-architecture-kill-test",
+      "title": "Architecture Kill Test",
+      "domain": "architecture",
+      "domains": [
+        "architecture",
+        "cost",
+        "perf"
+      ],
+      "source": "siso-stack",
+      "sourceUrl": "https://github.com/siso-os/siso-agent-stack",
+      "effort": "high",
+      "prLabel": "KILL-TEST",
+      "summary": "List the load-bearing assumptions of an architecture, run the cheapest experiment that could break each one, and return a keep, change or kill verdict.",
+      "bricks": [
+        "obj-architecture-kill-test",
+        "ev-runtime-and-bills",
+        "top-hunter-defender",
+        "gate-adversarial-falsifier",
+        "gate-no-number-no-theory",
+        "con-kill-or-keep-verdict"
+      ],
+      "playbook": [
+        "Build on boring, proven storage; spend novelty only where it is cheap to undo.",
+        "Prefer a back-of-envelope calculation before an experiment, and an experiment before a rewrite.",
+        "The surviving design is the simplest one no failed assumption depends on."
+      ]
+    }
+  ]
+}

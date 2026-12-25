@@ -1,0 +1,7 @@
+{
+  "schema": "siso.spellbook/1",
+  "id": "siso-core",
+  "title": "SISO core grimoire",
+  "maxActive": 7,
+  "spells": ["siso-poteto-mode", "spell-evolve", "superintelligence"]
+}

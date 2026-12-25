@@ -7,7 +7,8 @@ import { lintMigration, statements } from './gates/migrations-forward.ts';
 
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
-    | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins' | 'never-starts';
+    | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins' | 'never-starts'
+    | 'two-hold-the-lock';
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -257,6 +258,40 @@ function inText(text: string, code: string, add: (rule: Mistake['rule'], from: n
   }
 }
 
+const ONLY_NEW = /^(['"`])(?:[wa]x|x[wa])\+?\1$|\bO_EXCL\b/;
+const MADE = /(?<![\w$])(?:(?:fs|fsp|promises)\.)*(open|openSync|writeFile|writeFileSync)\s*\(/g;
+const REMOVED = /(?<![\w$])(?:(?:fs|fsp|promises)\.)*(?:rm|rmSync|unlink|unlinkSync)\s*\(/g;
+const ASKS_ALIVE = /\bprocess\.kill\s*\([^()]*,\s*0\s*\)/;
+
+/** The path a call makes only when nothing is there yet: `openSync(path, 'wx')`, `writeFileSync(path, pid, { flag: 'wx' })`. */
+function madeOnlyNew(said: string, open: number, call: string): string | null {
+  const [path = '', second, third] = args(said, open).list, flags = call.startsWith('open') ? second : /\bflag\s*:\s*([^,}]+)/.exec(third ?? '')?.[1];
+  return path !== '' && flags !== undefined && ONLY_NEW.test(flags.trim()) ? path : null;
+}
+
+/**
+ * A lock file that names its holder, made where it stands and so empty for a moment, and taken from a dead holder by reading it and removing it.
+ * A second process reads nobody, or a dead one, and removes the lock that the first has just taken: both go in. Mended in two projects on one
+ * day; it happened in 295 of 1,245 rounds of two real processes started together. Written beside and linked into place, it is left alone.
+ */
+function twoHoldTheLock(code: string, said: string): readonly (readonly [number, number])[] {
+  if (!ASKS_ALIVE.test(said)) return [];
+  const alive = [...said.matchAll(/\b(?:function\s+([\w$]+)|(?:const|let|var)\s+([\w$]+)\s*=)/g)]
+    .map((d) => d[1] ?? d[2] ?? '').filter((name) => name !== '' && ASKS_ALIVE.test(local(said, name)));
+  const asksAlive = new RegExp([ASKS_ALIVE.source, ...alive.map((name) => `(?<![\\w$.])${name.replaceAll('$', '\\$')}\\s*\\(`)].join('|'));
+  const removed = [...code.matchAll(REMOVED)].map((r) => ({ at: r.index, path: args(said, r.index + r[0].length - 1).list[0] ?? '' }));
+  const seen = new Set<string>();
+  return [...code.matchAll(MADE)].flatMap((m) => {
+    const open = m.index + m[0].length - 1, path = madeOnlyNew(said, open, m[1] ?? '');
+    if (path === null || seen.has(path)) return [];
+    const name = literal(path).replaceAll(/\s+/g, '\\s*');
+    if (new RegExp(`(?<![\\w$])(?:link|rename)(?:Sync)?\\s*\\(\\s*${name}\\s*,`).test(said)) return []; // made aside, then put in place
+    if (!removed.some((r) => r.path === path && asksAlive.test(said.slice(Math.max(0, r.at - 400), r.at)))) return [];
+    seen.add(path);
+    return [[m.index, args(code, open).close] as const];
+  });
+}
+
 function inCode(file: string, text: string): Mistake[] {
   const { code, comments } = lexJs(text, file.endsWith('x')), starts = lineStarts(text), found: Mistake[] = [];
   const said = without(text, comments);
@@ -338,6 +373,11 @@ function inCode(file: string, text: string): Mistake[] {
   for (const [from, to] of neverStarts(said, code)) {
     add('never-starts', from + code.slice(from, to).search(/\S/), to, 'started through a link, this file does nothing and exits 0, which reads as a pass',
       'Write `if (import.meta.main)` (Node 24.2 and newer), or compare `realpathSync(process.argv[1])` with `realpathSync(fileURLToPath(import.meta.url))`.');
+  }
+  for (const [from, to] of twoHoldTheLock(code, said)) {
+    add('two-hold-the-lock', from, to, 'this lock is made empty and its holder written after; another process that reads it then, or reads a dead holder, '
+      + 'removes it and goes in too', 'Write the pid to a file of your own beside it and `linkSync` that into place, so the lock never stands empty. '
+      + 'Let only the holder of a second lock (`<lock>.clearing`) remove a dead one, after it reads the holder again.');
   }
   inText(text, code, add);
   return found;

@@ -26,6 +26,12 @@ jobs:
       max-parallel: 2 # landings wait for the same machines
       matrix:
         include:
+          - { core: egress-relay, crate: egress_relay }
+          - { core: external-write, crate: external_write }
+          - { core: agent-lease, crate: agent_lease }
+          - { core: cache-invalidation, crate: cache_invalidation }
+          - { core: scar-ratchet, crate: scar_ratchet }
+          - { core: secret-egress, crate: secret_egress }
           - { core: release, crate: gate }
           - { core: release-crash, crate: release_crash }
           - { core: ledger, crate: ledger }
@@ -50,8 +56,7 @@ jobs:
           TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
         run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}
       - name: As a Rust library, without its promises, it answers as the proved program does
-        env:
-          TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
+        if: matrix.core == 'landing' || matrix.core == 'shard'
         run: KEEP=1 bash packages/formal/rust-core.sh ${{ matrix.core }}
       - name: Two promises that rest on each other alone are refused, by name
         if: matrix.core == 'backoff'

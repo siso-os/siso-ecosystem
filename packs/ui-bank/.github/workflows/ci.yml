@@ -24,3 +24,5 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run verify
       - run: ./bin/siso-ui-gate.ts --self-test
+      # A fixed app and screen, so the same 50 variants meet real Chrome each time. Fewer than eight passing is red.
+      - run: node bin/ui-tournament.ts examples/agency-ops examples/agency-ops/screens/engagements.spec.json

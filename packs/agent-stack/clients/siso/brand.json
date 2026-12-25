@@ -1,0 +1,31 @@
+{
+  "slug": "siso",
+  "name": "SISO",
+  "theme": "light",
+  "colors": {
+    "light": { "bg": "#efede6", "surface": "#f7f5ef", "fg": "#15171a", "muted": "#545a57", "accent": "#2c5a4c", "line": "#d6d3c8" },
+    "dark": { "bg": "#111413", "surface": "#191d1b", "fg": "#e9ece6", "muted": "#9aa39d", "accent": "#7fc0a8", "line": "#2c332f" }
+  },
+  "fonts": {
+    "display": "\"Futura\", \"Avenir Next Condensed\", \"Century Gothic\", sans-serif",
+    "body": "\"Charter\", \"Iowan Old Style\", \"Sitka Text\", Georgia, serif"
+  },
+  "radius": 2,
+  "audience": {
+    "partner": "Founder evaluating SISO as their build partner",
+    "context": "Reads on a laptop during a working day, forwards to a co-founder",
+    "locale": "en"
+  },
+  "tone": ["candid", "engineered", "warm"],
+  "do": [
+    "Show the measured result and how it was measured",
+    "Say what was not checked",
+    "One idea per card, one accent color per page"
+  ],
+  "dont": [
+    "No name of another client, ever",
+    "No hero gradient, no glassmorphism, no centered-everything layout",
+    "No vanity metric without its baseline"
+  ],
+  "contact": "SISO studio"
+}

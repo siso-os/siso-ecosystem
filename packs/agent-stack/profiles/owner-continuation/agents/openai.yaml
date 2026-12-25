@@ -1,0 +1,4 @@
+interface:
+  display_name: "Owner Continuation"
+  short_description: "Resolve incomplete handoffs and keep authorized work moving"
+  default_prompt: "Use $owner-continuation to verify the outcome, resolve the next authorized step, and isolate any human dependency."

@@ -1,0 +1,186 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+from Rattle.agent_lease.crate.needs use under-returns-then-q-q-clause-it_is_not-goal, rival-loop-i-preserved-goal,
+  step-returns-then-op-eq0-clause-no_file_has_two_owners-goal, step-returns-then-op-eq0-clause-nothing_else_changes-goal,
+  step-returns-then-op-eq0-clause-a_grant_runs-goal, step-returns-clause-no_file_has_two_owners-goal, step-returns-clause-nothing_else_changes-goal,
+  step-returns-clause-a_renewal_runs_no_shorter-goal, step-returns-clause-given_back_it_is_free-goal, answer-loop-until-preserved-goal
+from Rattle.agent_lease.specs use Under, Holds, Apart, Exclusive, Clear, Only, Rows
+from native.List use get_or, get_elem?, get_elem?-eq-get_or, set, length-set, get_or-set_same, get_or-set-ne, get_or-append
+from RattleGenerated.Prelude use List, [], ◌∷◌, ◌++◌, Some, length, ℕ, inl, inr, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌≡◌, ◌⊎◌
+from native.Decide use dec_lt
+from std.Path use subst, sym, refl, ◌∙◌
+
+pub same_or : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same_or a b = elim (dec_lt a b) [
+    | yes less ↦ inr (λ e. omega (less, e))
+    | no h ↦ elim (dec_lt b a) [
+        | yes more ↦ inr (λ e. omega (more, e))
+        | no k ↦ inl (omega (h, k))
+      ]
+  ]
+
+-- What a reading of place i gave is what stands there.
+pub reads : (l : List ℕ) (i v : ℕ) → i < length l → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
+reads l i v inside is = grind (get_elem?-eq-get_or l 0 inside)
+
+-- Two paths, and neither is the other or beneath it: then no file is in both. In a file that is, the shorter one would begin the longer one,
+-- and what follows it there would be the slash.
+pub apart : (q : List ℕ) (a m b n : ℕ) → (Under q a m b n → ⊥) → (Under q b n a m → ⊥) → Apart q a m b n
+apart q a m b n not_1 not_2 = λ f one two. elim (dec_lt n m) [
+    | yes less ↦ not_2 (omega less, λ k small. two.1 k small ∙ sym (one.1 k (omega (small, less))), inr (elim two.2 [
+        | inl whole ↦ absurd (omega (whole, less, one.0))
+        | inr slash ↦ one.1 n less ∙ slash ]))
+    | no more ↦ not_1 (omega more, λ k small. one.1 k small ∙ sym (two.1 k (omega (small, more))), elim (same_or m n) [
+        | inl same ↦ inl same
+        | inr other ↦ inr (elim one.2 [
+            | inl whole ↦ absurd (omega (whole, more, other, two.0))
+            | inr slash ↦ two.1 m (omega (more, other)) ∙ slash ]) ])
+  ]
+
+-- The end of row k is another. If it runs then, and nobody else who runs shares a file with it, still no file has two owners.
+pub still_exclusive : (q owner at size until : List ℕ) (last clock k v : ℕ) → Exclusive q owner at size until last → last ≤ clock → k < length until
+  → (clock < v → Clear q owner at size until clock k (length until)) → Exclusive q owner at size (set until k v) clock
+still_exclusive q owner at size until last clock k v before later inside clear = λ i j here there other runs too.
+  let long : length (set until k v) ≡ length until = length-set until k v in
+  let now : get_or (set until k v) k 0 ≡ v = get_or-set_same until k v 0 inside in
+  let was : (x : ℕ) → k ≢ x → get_or (set until k v) x 0 ≡ get_or until x 0 = λ x ne. get_or-set-ne until k x v 0 ne in
+  elim (same_or k i) [
+    | inl e ↦ elim (same_or k j) [
+        | inl g ↦ absurd (other (grind (e, g)))
+        | inr nj ↦ λ f one two. clear (grind (e, now, runs)) j (omega (there, long)) (omega (was j nj, too), λ same. other (grind (e, same)))
+            f two (subst (λ x. Holds q (get_or at x 0) (get_or size x 0) f) (sym e) one) ]
+    | inr ni ↦ elim (same_or k j) [
+        | inl g ↦ λ f one two. clear (grind (g, now, too)) i (omega (here, long)) (omega (was i ni, runs), λ same. other (grind (g, same)))
+            f one (subst (λ x. Holds q (get_or at x 0) (get_or size x 0) f) (sym g) two)
+        | inr nj ↦ before i j (omega (here, long)) (omega (there, long)) other (omega (was i ni, runs, later)) (omega (was j nj, too, later)) ]
+  ]
+
+-- A row that runs already has no file together with another owner's.
+pub already_clear : (q owner at size until : List ℕ) (last clock k : ℕ) → Exclusive q owner at size until last → last ≤ clock → k < length until
+  → clock < get_or until k 0 → Clear q owner at size until clock k (length until)
+already_clear q owner at size until last clock k before later inside runs = λ i small way.
+  before i k small inside way.1 (omega (later, way.0)) (omega (later, runs))
+
+pub only_row : (l : List ℕ) (k v : ℕ) → Only l (set l k v) k
+only_row l k v = (length-set l k v, λ i ne. get_or-set-ne l k i v 0 (λ e. ne (sym e)))
+
+pub under-returns-then-q-q-clause-it_is_not {𝓁} : under-returns-then-q-q-clause-it_is_not-goal {𝓁}
+under-returns-then-q-q-clause-it_is_not known = λ no yes.
+  let q : List ℕ = known.args.q.now in
+  let k : ℕ = known.loop-k.k in
+  let va = reads q _ _ (omega (known.requires.0, known.loop-k-test.is)) known.element-q.is in
+  let vb = reads q _ _ (omega (known.requires.1, known.if-m-n.is, known.loop-k-test.is)) known.element-q-2.is in
+  known.if-q-q.is (sym va ∙ yes.1 k known.loop-k-test.is ∙ vb)
+
+pub rival-loop-i-preserved {𝓁} : rival-loop-i-preserved-goal {𝓁}
+rival-loop-i-preserved known =
+  let q : List ℕ = known.args.q.now in
+  let owner : List ℕ = known.args.owner.now in
+  let at : List ℕ = known.args.at.now in
+  let size : List ℕ = known.args.size.now in
+  let i : ℕ = known.loop-i.i in
+  let k : ℕ = known.args.k in
+  let inv = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let rows = known.requires.0 in
+  let here : i < length known.args.until.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vu = reads known.args.until.now i _ here known.element-until.is in
+  ( omega (next, here)
+  , λ j small way. elim (same_or i j) [
+      | inr ne ↦ inv.1 j (omega (small, next, ne)) way
+      | inl e ↦ elim known.not-then-until-now.branch [
+          | inl over ↦ absurd (grind (over.if-until-now.is, e, vu, way.0))
+          | inr (inl own) ↦ absurd (way.1 (grind (e, own.if-owner-owner.is
+              , reads owner i _ (omega (here, rows.0)) own.element-owner.is, reads owner k _ (omega (known.requires.1, rows.0)) own.element-owner-2.is)))
+          | inr (inr free) ↦
+              let ai = reads at i _ (omega (here, rows.2)) free.element-at.is in
+              let si = reads size i _ (omega (here, rows.3)) free.element-size.is in
+              let ak = reads at k _ (omega (known.requires.1, rows.2)) free.element-at-2.is in
+              let sk = reads size k _ (omega (known.requires.1, rows.3)) free.element-size-2.is in
+              subst (λ x. Apart q (get_or at x 0) (get_or size x 0) (get_or at k 0) (get_or size k 0)) e
+                (rw (ai, si, ak, sk) (apart q _ _ _ _ (free.under.ensures.it_is_not free.if-under.is)
+                  (free.under-else-under.ensures.it_is_not free.if-under-else-under.is))) ] ] )
+
+pub step-returns-then-op-eq0-clause-no_file_has_two_owners {𝓁} : step-returns-then-op-eq0-clause-no_file_has_two_owners-goal {𝓁}
+step-returns-then-op-eq0-clause-no_file_has_two_owners known = λ before.
+  let later : known.args.last ≤ known.if-now-last.clock
+      = elim known.if-now-last.branch [ | inl way ↦ omega way.clock-is | inr way ↦ omega (way.clock-is, way.if-now-last.is) ] in
+  let inside : known.k.result < length known.args.until.old = omega (known.k.is, known.len.ensures.value, known.requires.unnamed-1.1 known.if-op-eq0.is) in
+  rw known.end-until (still_exclusive known.args.q.now known.args.owner.now known.args.at.now known.args.size.now known.args.until.old
+    known.args.last known.if-now-last.clock known.k.result _ before later inside
+    (λ runs. known.rival-by.ensures.none_is_overlooked (omega (known.if-by-len.is, known.len-then-op-eq0.ensures.value))))
+
+pub step-returns-then-op-eq0-clause-nothing_else_changes {𝓁} : step-returns-then-op-eq0-clause-nothing_else_changes-goal {𝓁}
+step-returns-then-op-eq0-clause-nothing_else_changes known = rw known.end-until (only_row known.args.until.old known.k.result _)
+
+pub step-returns-then-op-eq0-clause-a_grant_runs {𝓁} : step-returns-then-op-eq0-clause-a_grant_runs-goal {𝓁}
+step-returns-then-op-eq0-clause-a_grant_runs known = λ claim yes.
+  let some : 1 ≤ length known.args.until.old = known.requires.unnamed-1.1 known.if-op-eq0.is in
+  ( omega (known.k.is, known.len.ensures.value, some)
+  , rw known.end-until (get_or-set_same known.args.until.old known.k.result _ 0 (omega (known.k.is, known.len.ensures.value, some))) )
+
+pub step-returns-clause-no_file_has_two_owners {𝓁} : step-returns-clause-no_file_has_two_owners-goal {𝓁}
+step-returns-clause-no_file_has_two_owners known = λ before.
+  let later : known.args.last ≤ known.if-now-last.clock
+      = elim known.if-now-last.branch [ | inl way ↦ omega way.clock-is | inr way ↦ omega (way.clock-is, way.if-now-last.is) ] in
+  let inside : known.theirs-k.result < length known.args.until.old = omega (known.if-k-len.is, known.len-2.ensures.value) in
+  rw known.end-until (still_exclusive known.args.q.now known.args.owner.now known.args.at.now known.args.size.now known.args.until.old
+    known.args.last known.if-now-last.clock known.theirs-k.result _ before later inside
+    (λ runs. already_clear known.args.q.now known.args.owner.now known.args.at.now known.args.size.now known.args.until.old
+      known.args.last known.if-now-last.clock known.theirs-k.result before later inside (known.theirs-k.ensures.it_is_theirs inside).0))
+
+pub step-returns-clause-nothing_else_changes {𝓁} : step-returns-clause-nothing_else_changes-goal {𝓁}
+step-returns-clause-nothing_else_changes known = rw known.end-until (only_row known.args.until.old known.theirs-k.result _)
+
+pub step-returns-clause-a_renewal_runs_no_shorter {𝓁} : step-returns-clause-a_renewal_runs_no_shorter-goal {𝓁}
+step-returns-clause-a_renewal_runs_no_shorter known = λ renews yes.
+  let inside : known.theirs-k.result < length known.args.until.old = omega (known.if-k-len.is, known.len-2.ensures.value) in
+  let new : get_or known.args.until.new known.theirs-k.result 0 ≡ known.if-op-gt1.value
+      = rw known.end-until (get_or-set_same known.args.until.old known.theirs-k.result _ 0 inside) in
+  elim known.if-op-gt1.branch [
+    | inl way ↦ absurd (omega (way.if-op-gt1.is, renews))
+    | inr way ↦
+        let old = reads known.args.until.old _ _ inside way.element-until.is in
+        elim way.if-until-end.branch [
+          | inl short ↦ (omega (new, way.value-is, short.value-is, known.end.is), omega (new, way.value-is, short.value-is, old, short.if-until-end.is))
+          | inr long ↦ (omega (new, way.value-is, long.value-is, known.end.is, long.if-until-end.is), omega (new, way.value-is, long.value-is, old)) ]
+  ]
+
+pub step-returns-clause-given_back_it_is_free {𝓁} : step-returns-clause-given_back_it_is_free-goal {𝓁}
+step-returns-clause-given_back_it_is_free known = λ back yes.
+  let inside : known.theirs-k.result < length known.args.until.old = omega (known.if-k-len.is, known.len-2.ensures.value) in
+  let new : get_or known.args.until.new known.theirs-k.result 0 ≡ known.if-op-gt1.value
+      = rw known.end-until (get_or-set_same known.args.until.old known.theirs-k.result _ 0 inside) in
+  elim known.if-op-gt1.branch [
+    | inl way ↦ new ∙ way.value-is
+    | inr way ↦ absurd (omega (way.if-op-gt1.is, back)) ]
+
+pub pushed : (l : List ℕ) (v : ℕ) → (length (l ++ (v ∷ [])) ≡ length l + 1) × (get_or (l ++ (v ∷ [])) (length l) 0 ≡ v)
+pushed [] v = (refl, refl)
+pushed (x ∷ l) v = (omega (pushed l v).0, (pushed l v).1)
+
+-- One more row of the question is read: every row still has all that a row has.
+pub one_more_row : (q owner id from size until : List ℕ) (o n a m t : ℕ) → Rows q owner id from size until → a + m ≤ length q
+  → Rows q (owner ++ (o ∷ [])) (id ++ (n ∷ [])) (from ++ (a ∷ [])) (size ++ (m ∷ [])) (until ++ (t ∷ []))
+one_more_row q owner id from size until o n a m t rows fits =
+  let long : length (until ++ (t ∷ [])) ≡ length until + 1 = (pushed until t).0 in
+  ( omega (rows.0, (pushed owner o).0, long), omega (rows.1, (pushed id n).0, long), omega (rows.2, (pushed from a).0, long), omega (rows.3, (pushed size m).0, long)
+  , λ i small. elim (same_or (length until) i) [
+      | inl e ↦
+          let at_i : get_or (from ++ (a ∷ [])) i 0 ≡ a = subst (λ x. get_or (from ++ (a ∷ [])) x 0 ≡ a) (rows.2 ∙ e) (pushed from a).1 in
+          let size_i : get_or (size ++ (m ∷ [])) i 0 ≡ m = subst (λ x. get_or (size ++ (m ∷ [])) x 0 ≡ m) (rows.3 ∙ e) (pushed size m).1 in
+          omega (at_i, size_i, fits)
+      | inr ne ↦
+          let old : i < length until = omega (small, long, ne) in
+          omega (get_or-append from (a ∷ []) 0 i (omega (old, rows.2)), get_or-append size (m ∷ []) 0 i (omega (old, rows.3)), rows.4 i old) ] )
+
+pub answer-loop-until-preserved {𝓁} : answer-loop-until-preserved-goal {𝓁}
+answer-loop-until-preserved known =
+  let line = known.loop-until in
+  let end : line.at + 23 + known.long.result ≤ length known.args.q.now = omega (known.if-at-len-else-long-eq0.is, known.len-else-long-eq0.ensures.value) in
+  rw ( known.push-then-at-len.ensures.value, known.push-then-at-len-2.ensures.value, known.push-then-at-len-3.ensures.value
+     , known.push-then-at-len-4.ensures.value, known.push-then-at-len-5.ensures.value )
+    ( omega (known.at.is, end)
+    , one_more_row known.args.q.now line.owner line.id line.from line.size line.until _ _ _ _ _ line.invariant.1 end )

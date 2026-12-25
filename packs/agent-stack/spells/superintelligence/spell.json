@@ -1,0 +1,94 @@
+{
+  "schema": "siso.spell/1",
+  "id": "superintelligence",
+  "title": "Universal First-Principles & Dynamic Realm Mastery",
+  "school": "meta-magic",
+  "tier": "T2-high",
+  "version": "2.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "superintelligence",
+      "first principles",
+      "1000x architecture",
+      "high-stakes decision",
+      "deep domain mastery"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 4000,
+    "targetCastMs": 5000,
+    "preferredModelClass": "frontier",
+    "promptMaxTokens": 650
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "python3",
+      "rg",
+      "tf"
+    ],
+    "paths": [
+      "~/Projects/siso-corpus/bin/corpus-query.ts",
+      "~/Projects/siso-people-graph-data/spellbooks/query_spellbook.py",
+      "~/Projects/siso-world-graph/bin/wg.ts",
+      "~/Projects/siso-ecosystem/bin/siso.ts"
+    ],
+    "schemas": [
+      "siso.corpus-stratum/1",
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "unverified-hype",
+      "full-corpus-dump",
+      "rlhf-sycophancy"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/superintelligence/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 90,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "elon-musk",
+      "lauren-tan",
+      "joran-dirk-greef",
+      "alex-hormozi",
+      "theo",
+      "richard-hamming",
+      "david-deutsch",
+      "judea-pearl",
+      "charlie-munger"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-023",
+    "GQ-B06-001",
+    "GQ-B11-001",
+    "GQ-B12-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "5a0415f68fc9b45f1c500d585779275919485e1e49cb2540dfb212e3236da04e"
+}

@@ -112,6 +112,19 @@ test('history is published too: a token deleted from the tree, a personal commit
   assert.ok(rl.report.findings.some((f) => f.rule === 'personal-path' && f.where === 'workspace (symlink target)'), JSON.stringify(rl.report.findings))
 })
 
+test('a private word in the author or the committer name of a commit is a finding, and a clean name is not', (t) => {
+  const dir = repo(t, 'names', {}), deny = ['globex', 'oster dam']
+  const commit = (author: string, committer: string): string => {
+    git(dir, '-c', `author.name=${author}`, '-c', `committer.name=${committer}`, 'commit', '-q', '--allow-empty', '-m', 'a step')
+    return git(dir, 'rev-parse', '--short=12', 'HEAD').trim()
+  }
+  const found = (): string[] => oss.check(dir, { deny, cache: false }).findings.map((f) => `${f.rule} ${f.where}:${f.line} ${f.hint}`)
+  commit('Dev', 'Builder')
+  assert.deepEqual(found(), [])
+  const sha = commit('GLOBEX', 'Oster-Dam')
+  assert.deepEqual(found(), [`private-term commit ${sha} author:0 term#1`, `private-term commit ${sha} committer:0 term#2`])
+})
+
 test('accept.txt beside the private list excuses a private word in an old commit message, and nothing newer', (t) => {
   const dir = repo(t, 'old-words', {}), priv = makeTmp(t, 'oss-private'), deny = join(priv, 'deny.txt'), accept = join(priv, 'accept.txt')
   writeFileSync(deny, 'globex\n')

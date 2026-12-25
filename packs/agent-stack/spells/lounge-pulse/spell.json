@@ -1,0 +1,64 @@
+{
+  "schema": "siso.spell/1",
+  "id": "lounge-pulse",
+  "title": "Zero-Cost Lounge + Spellbook + GQ Pulse",
+  "school": "cantrip",
+  "tier": "T0-cantrip",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "lounge pulse",
+      "search ideas lounge and spellbook",
+      "query gq atlas"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 0,
+    "targetCastMs": 40,
+    "preferredModelClass": "none"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node src/forge/buttons/lounge-pulse.ts --self-test",
+    "falsifierCmd": "node --test test/spells-mcp-t0-exec.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": false,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": "siso-agent-stack",
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "entrypoint": {
+    "bin": "src/forge/buttons/lounge-pulse.ts",
+    "kind": "t0-cantrip",
+    "timeoutMs": 15000
+  },
+  "compilesToCantrip": true,
+  "spellSha256": "6e6638fd11a6f9e7b6f3556c48b89b26c03e62649f537edb1a7e956ec492565d"
+}

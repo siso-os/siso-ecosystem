@@ -13,7 +13,12 @@
 set -uo pipefail
 # It takes a few GB in TMPDIR while it runs, and leaves nothing there.
 here=$(cd "$(dirname "$0")" && pwd)
-home=$(cd "${CORES:-$(dirname "$0")}" && pwd); core="$home/$1-core" crate=$2; export TEST=${TEST:-node --test $home/$1-proof.test.ts}; at=$(mktemp -d); trap 'rm -rf "$at"' EXIT; cd "$at" || exit 2
+home=$(cd "${CORES:-$(dirname "$0")}" && pwd); core="$home/$1-core" crate=$2; [ -d "$core" ] || core="$home/core"; export TEST=${TEST:-node --test $home/$1-proof.test.ts}; at=$(mktemp -d); trap 'rm -rf "$at"' EXIT; cd "$at" || exit 2
+# https://github.com/Krshs90/rattle-guard reads the contracts for ways to promise less than it seems. Asked where it is installed, and then
+# its no counts, also when it could not run. Nothing here installs it: without it the linter and the mistakes below say the same as before.
+if command -v rattle-guard >/dev/null; then
+  rattle-guard scan "$core" --fail-on high || { echo "rattle-guard refuses the contracts of $1"; exit 1; }
+fi
 if ! command -v cargo-rattle >/dev/null; then
   curl --retry 4 --retry-all-errors -fsSLo r.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
   echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  r.tar.xz" | sha256sum -c - && tar -xf r.tar.xz && rm r.tar.xz || exit 2

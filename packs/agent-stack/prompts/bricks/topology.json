@@ -1,0 +1,105 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "1.0.0",
+  "role": "topology",
+  "bricks": [
+    {
+      "id": "top-bounded-fanout",
+      "role": "topology",
+      "title": "Bounded Cheap-Agent Fan-Out Workflow",
+      "domains": [
+        "code-quality",
+        "testing",
+        "hygiene",
+        "evals",
+        "perf"
+      ],
+      "summary": "Run parallel small/cheap worker agents capped to host CPU/RAM limits, keeping the frontier model on synthesis and judgment.",
+      "instruction": "Use a bounded parallel workflow of small, cheap reader/classifier agents sized to available CPU and RAM so the host stays responsive. Reserve the frontier model for synthesis, edge-case judgment, and final diffs.",
+      "tags": [
+        "swarm",
+        "fanout",
+        "cheap-readers",
+        "bounded-ram"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "top-worktree-per-win",
+      "role": "topology",
+      "title": "Isolated Worktree & Subagent Per Win",
+      "domains": [
+        "perf",
+        "cost",
+        "ci",
+        "bugfix"
+      ],
+      "summary": "Give each validated win its own subagent, isolated git worktree, before/after benchmark, and CI watcher.",
+      "instruction": "Assign each surviving win to its own subagent in an isolated worktree so changes never collide. Each worker measures before/after numbers, opens one focused PR, and follows it through green CI and review feedback.",
+      "tags": [
+        "worktree",
+        "one-pr-per-win",
+        "isolation",
+        "parallel"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "top-hunter-defender",
+      "role": "topology",
+      "title": "Two-Pass Hunter + Adversarial Defender",
+      "domains": [
+        "code-quality",
+        "security",
+        "cost",
+        "architecture"
+      ],
+      "summary": "Pair every finder agent with an independent defender agent tasked with disproving the finding or proving the code is still needed.",
+      "instruction": "Run two independent passes: Pass 1 hunts for candidate issues or optimizations; Pass 2 hands every finding to a separate defender agent whose sole job is to disprove it by checking configs, entrypoints, build scripts, dynamic imports, and external consumers.",
+      "tags": [
+        "adversarial",
+        "two-pass",
+        "defender",
+        "false-positives"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "top-gaslight-supervisor",
+      "role": "topology",
+      "title": "Persistent Supervisor Check-In Loop",
+      "domains": [
+        "perf",
+        "cost",
+        "architecture"
+      ],
+      "summary": "Run a dedicated hunter thread and nudge it every 1-2 hours to keep hunting deeper and drive medium/high-risk PRs down to low risk.",
+      "instruction": "Spawn a dedicated hunter thread and check in periodically: when it plateaus, push it to keep hunting past obvious wins and instruct owners of medium- or high-risk PRs to engineer away risk until wins are low-risk and high-impact. Stop only after two consecutive rounds yield nothing worth shipping.",
+      "tags": [
+        "persistent-loop",
+        "supervisor",
+        "10wh",
+        "iterative"
+      ],
+      "source": "tobi"
+    },
+    {
+      "id": "top-fresh-subagent-loop",
+      "role": "topology",
+      "title": "Fresh-Subagent Idea Escalation Loop",
+      "domains": [
+        "cost",
+        "perf",
+        "evals"
+      ],
+      "summary": "When ideas dry up, query a fresh context-free subagent for the next angle and stop only after two empty rounds.",
+      "instruction": "When the current pass exhausts obvious wins, ask a fresh subagent with clean context what else can be trimmed or accelerated, validate surviving ideas, and stop after two consecutive rounds find nothing worth shipping.",
+      "tags": [
+        "fresh-context",
+        "iterative",
+        "anti-anchoring"
+      ],
+      "source": "theo-2026-12-24"
+    }
+  ]
+}

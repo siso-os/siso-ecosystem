@@ -1,0 +1,83 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "2.0.0",
+  "role": "contract",
+  "bricks": [
+    {
+      "id": "con-severity-ranked-findings",
+      "role": "contract",
+      "title": "Severity-Ranked Findings Table",
+      "domains": [
+        "security",
+        "code-quality",
+        "infra",
+        "docs"
+      ],
+      "summary": "Deliver findings as one ranked table with repro, impact and smallest fix.",
+      "instruction": "Return one table ranked by severity (data loss and privilege first): finding, file and line, the exact input or steps that reproduce it, user impact, smallest fix and whether a regression test now exists. Drop anything without a reproduction.",
+      "tags": [
+        "findings",
+        "severity",
+        "table"
+      ],
+      "source": "siso-stack"
+    },
+    {
+      "id": "con-migration-runbook-pr",
+      "role": "contract",
+      "title": "Migration PR With Runbook",
+      "domains": [
+        "migration",
+        "data",
+        "ops"
+      ],
+      "summary": "Ship each migration step as its own PR carrying the commands to apply, verify and roll back.",
+      "instruction": "Open one PR per migration phase. Each PR body holds the apply command, the verify query and expected result, the rollback command, measured step timings from the rehearsal and the stop condition that triggers rollback.",
+      "tags": [
+        "runbook",
+        "rollback",
+        "pr"
+      ],
+      "source": "theo-browne"
+    },
+    {
+      "id": "con-kill-or-keep-verdict",
+      "role": "contract",
+      "title": "Kill-or-Keep Verdict Memo",
+      "domains": [
+        "architecture",
+        "cost"
+      ],
+      "summary": "Report a verdict per assumption with evidence instead of shipping code.",
+      "instruction": "Do not change production code. Deliver a short memo: each assumption, the experiment run, the measured result, and a verdict of keep, change or kill, plus the simplest alternative design that survives every failed assumption.",
+      "tags": [
+        "verdict",
+        "memo",
+        "report-only"
+      ],
+      "source": "siso-stack",
+      "conflictsWith": [
+        "con-auto-merge-safe-wins"
+      ]
+    },
+    {
+      "id": "con-rule-as-check-pr",
+      "role": "contract",
+      "title": "Rule-as-Check PR",
+      "domains": [
+        "ops",
+        "testing",
+        "dx",
+        "evals"
+      ],
+      "summary": "Each new rule lands as code that runs, with a one-line pointer where agents read it.",
+      "instruction": "Open one PR per rule: the check itself, the replay proof, and a single short line in the agent start file pointing to the check. Never add a rule only as prose.",
+      "tags": [
+        "guardrail",
+        "pr",
+        "agents-md"
+      ],
+      "source": "siso-how"
+    }
+  ]
+}

@@ -1,0 +1,385 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// One write to somebody else's site. `phase`: 0 ready, 1 in flight, 2 to be read back, 3 stopped, 4 done, 5 failed. `once`: sent twice, it would
+/// be there twice. `page`: it goes by the full page. Nothing is sent, and no read-back believed, before `after`. It has no `Copy`: what is owed
+/// below is the only one there is.
+#[derive(Drop)]
+pub struct Write {
+    pub phase: u64,
+    pub once: bool,
+    pub page: bool,
+    pub tries: u64,
+    pub after: u64,
+}
+
+/// What all writes of one actor to one site share. One token is `per` units. `stopped`: until a person has looked.
+#[derive(Clone, Copy)]
+pub struct Lane {
+    pub units: u64,
+    pub at: u64,
+    pub paused: u64,
+    pub stopped: bool,
+}
+
+/// `kind`: 0 go on. 1 send number `of` was answered: `what` is an outcome, and the site wants `rest`. 2 the remote was read: `what` is 0 it is
+/// there, 1 it is not, 2 nobody can tell. 3 a person has cleared it. 4 this machine started again.
+/// Outcomes: 0 ok, 1 slow down, 2 signed out, 3 a challenge, 4 another shape than known, 5 no such thing there, 6 unknown.
+#[derive(Clone, Copy)]
+pub struct Event {
+    pub kind: u64,
+    pub what: u64,
+    pub of: u64,
+    pub now: u64,
+    pub rest: u64,
+}
+
+/// A full bucket holds `burst` tokens and gets as many back in each `per`.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub burst: u64,
+    pub per: u64,
+    pub pause: u64,
+    pub settle: u64,
+    pub tries: u64,
+}
+
+/// `word`: 0 nothing, 1 read the remote, 2 a person has to look, 3 it is done, 4 it failed, 5 wait `until`, 6 send it.
+#[derive(Drop)]
+pub struct Went {
+    pub word: u64,
+    pub until: u64,
+    pub w: Write,
+    pub l: Lane,
+}
+
+pub mod debt {
+    use super::Write;
+
+    /// A write that was sent, and nobody knows what became of it. There is no `Drop` and no `Copy` for it, and its field is this module's own: a
+    /// step that forgets it, sends again on a guess, or takes the write out of it does not compile. The five functions below are its only ends.
+    pub struct ReadBackOwed {
+        w: Write,
+    }
+
+    /// The site has another shape than known. Nothing else is a reason to open the full page, and only `drift` makes one.
+    pub struct Drift {
+        seen: bool,
+    }
+
+    /// What the remote itself says of this very write. `last`: it said so when it was sent, and will not take it another time either.
+    pub struct Verdict {
+        there: bool,
+        last: bool,
+    }
+
+    #[total]
+    pub fn owe(w: Write) -> ReadBackOwed
+        ensures this_very_write { result.w ≡ w }
+    {
+        ReadBackOwed { w: w }
+    }
+
+    #[total]
+    pub fn drift(outcome: u64) -> Drift
+        requires { outcome ≡ 4 }
+    {
+        Drift { seen: true }
+    }
+
+    /// It was read back: 0 it is there, 1 it is not. What nobody can tell is no verdict.
+    #[total]
+    pub fn read_back(found: u64) -> Verdict
+        requires { found ≤ 1 }
+        ensures as_found { (found ≡ 0 → result.there ≡ true) × (found ≡ 1 → result.there ≡ false) × (result.last ≡ false) }
+    {
+        Verdict { there: found == 0, last: false }
+    }
+
+    /// Its own answer to the send: 0 taken, 5 there is no such thing.
+    #[total]
+    pub fn own_word(outcome: u64) -> Verdict
+        requires { (outcome ≡ 0) ⊎ (outcome ≡ 5) }
+        ensures as_said { (outcome ≡ 0 → result.there ≡ true) × (outcome ≡ 5 → result.there ≡ false) × (result.last ≡ true) }
+    {
+        Verdict { there: outcome == 0, last: true }
+    }
+
+    /// The remote said what became of it: this alone ends the debt.
+    #[total]
+    pub fn settled(owed: ReadBackOwed, v: Verdict) -> Write
+        ensures as_the_remote_said { (v.there ≡ true → result.phase ≡ 4) × (v.there ≡ false → v.last ≡ true → result.phase ≡ 5) × (v.there ≡ false → v.last ≡ false → result.phase ≡ 0) }
+        ensures the_same { (result.once ≡ owed.w.once) × (result.page ≡ owed.w.page) × (result.tries ≡ owed.w.tries) × (result.after ≡ owed.w.after) }
+    {
+        let ReadBackOwed { w } = owed;
+        let Verdict { there, last } = v;
+        Write { phase: if there { 4 } else if last { 5 } else { 0 }, ..w }
+    }
+
+    /// Nobody read the remote yet. Only what may be there twice is ready again.
+    #[total]
+    pub fn unread(owed: ReadBackOwed, after: u64) -> Write
+        ensures read_first { (owed.w.once ≡ true → result.phase ≡ 2) × (owed.w.once ≡ false → result.phase ≡ 0) }
+        ensures the_same { (result.once ≡ owed.w.once) × (result.page ≡ owed.w.page) × (result.tries ≡ owed.w.tries) × (result.after ≡ after) }
+    {
+        let ReadBackOwed { w } = owed;
+        Write { phase: if w.once { 2 } else { 0 }, after: after, ..w }
+    }
+
+    /// The same, and it goes by the full page from now on. What was sent by the page already, and may be there twice, has failed.
+    #[total]
+    pub fn unread_by_page(owed: ReadBackOwed, after: u64, why: Drift) -> Write
+        ensures read_first { (owed.w.once ≡ true → result.phase ≡ 2) × (owed.w.once ≡ false → (result.phase ≡ 0) ⊎ (result.phase ≡ 5)) }
+        ensures the_same { (result.once ≡ owed.w.once) × (result.page ≡ true) × (result.tries ≡ owed.w.tries) × (result.phase ≤ 3 → result.after ≡ after) }
+    {
+        let ReadBackOwed { w } = owed;
+        let Drift { seen: _ } = why;
+        if w.page && !w.once {
+            return Write { phase: 5, ..w };
+        }
+        Write { phase: if w.once { 2 } else { 0 }, page: true, after: after, ..w }
+    }
+
+    /// A person has to look, and it is still owed: `cleared` gives it back.
+    #[total]
+    pub fn stopped(owed: ReadBackOwed, after: u64) -> Write
+        ensures it_stops { result.phase ≡ 3 }
+        ensures the_same { (result.once ≡ owed.w.once) × (result.page ≡ owed.w.page) × (result.tries ≡ owed.w.tries) × (result.after ≡ after) }
+    {
+        let ReadBackOwed { w } = owed;
+        Write { phase: 3, after: after, ..w }
+    }
+}
+
+use debt::{drift, owe, own_word, read_back, settled, stopped, unread, unread_by_page};
+
+/// What an HTTP answer says of the write; `status` 0: no answer came. What is not known for sure is unknown: it may have been taken.
+#[total]
+pub fn classify(status: u64, challenged: bool, signed_out: bool, shape: bool) -> u64
+    ensures an_outcome { result ≤ 6 }
+    ensures no_answer_is_unknown { status ≡ 0 → result ≡ 6 }
+    ensures done_only_in_the_known_shape { result ≡ 0 → (200 ≤ status) × (status < 300) × (shape ≡ true) × (challenged ≡ false) × (signed_out ≡ false) }
+    ensures a_limit_is_no_drift { result ≡ 4 → (status ≢ 401) × (status ≢ 403) × (status ≢ 429) × (challenged ≡ false) × (signed_out ≡ false) }
+{
+    if status == 0 {
+        return 6;
+    }
+    if challenged || status == 403 {
+        return 3;
+    }
+    if status == 429 {
+        return 1;
+    }
+    if signed_out || status == 401 {
+        return 2;
+    }
+    if status == 404 || status == 410 {
+        return 5;
+    }
+    if status >= 200 && status < 300 {
+        return if shape { 0 } else { 4 };
+    }
+    if status == 400 || status == 415 || status == 422 { 4 } else { 6 }
+}
+
+/// Is that a bucket, and does a full one fit in a double?
+#[total]
+pub fn fits(burst: u64, per: u64) -> bool
+    ensures it_does { result ≡ true → (1 ≤ burst) × (1 ≤ per) × (burst * per ≤ 9007199254740991) }
+    ensures and_no_other_is_refused { 1 ≤ burst → 1 ≤ per → burst * per ≤ 9007199254740991 → result ≡ true }
+{
+    burst > 0 && per > 0 && per <= 9007199254740991 / burst
+}
+
+/// The units of a bucket after `passed`.
+#[total]
+pub fn refill(units: u64, passed: u64, c: Limits) -> u64
+    requires { (units < 72057594037927936) × (passed ≤ c.per) × (c.burst * c.per ≤ 9007199254740991) }
+    ensures no_more_than_full { result ≤ c.burst * c.per }
+    ensures what_is_due { (result ≡ units + passed * c.burst) ⊎ ((result ≡ c.burst * c.per) × (result ≤ units + passed * c.burst)) }
+{
+    let full = c.burst * c.per;
+    let units = units + passed * c.burst;
+    if units < full { units } else { full }
+}
+
+/// How long until so many units came back.
+#[total]
+pub fn long(lacking: u64, burst: u64) -> u64
+    requires { (lacking < 72057594037927936) × (1 ≤ burst) × (burst < 72057594037927936) }
+    ensures enough_by_then { lacking ≤ result * burst }
+    ensures soon { result ≤ lacking }
+{
+    (lacking + burst - 1) / burst
+}
+
+/// One event. A write that was sent is owed from there on: `w` is gone, and what comes back is what one of the five ends made of it.
+#[total]
+pub fn step(w: Write, l: Lane, e: Event, c: Limits) -> Went
+    requires { (w.tries < 72057594037927936) × (w.after < 72057594037927936) × (l.units < 72057594037927936) × (l.at < 72057594037927936) × (l.paused < 72057594037927936) }
+    requires { (e.now < 72057594037927936) × (e.rest < 72057594037927936) × (c.pause < 72057594037927936) × (c.settle < 72057594037927936) }
+    requires { (1 ≤ c.burst) × (c.burst < 72057594037927936) × (c.per < 72057594037927936) × (c.burst * c.per ≤ 9007199254740991) }
+    ensures a_word { result.word ≤ 6 }
+    ensures never_twice_on_a_guess { w.once ≡ true → 1 ≤ w.phase → result.w.phase ≡ 0 → (w.phase ≡ 2) × (e.kind ≡ 2) × (e.what ≡ 1) × (w.after ≤ e.now) }
+    ensures owed_until_the_remote_says { w.once ≡ true → 1 ≤ w.phase → w.phase ≤ 3 → 4 ≤ result.w.phase → ((w.phase ≡ 1) × (e.kind ≡ 1) × (e.of ≡ w.tries) × ((e.what ≡ 0) ⊎ (e.what ≡ 5))) ⊎ ((w.phase ≡ 2) × (e.kind ≡ 2) × (e.what ≡ 0) × (w.after ≤ e.now)) }
+    ensures done_is_what_the_remote_said { result.w.phase ≡ 4 → (w.phase ≡ 4) ⊎ (((e.kind ≡ 1) ⊎ (e.kind ≡ 2)) × (e.what ≡ 0)) }
+    ensures a_crash_is_read_back { e.kind ≡ 4 → w.phase ≡ 1 → w.once ≡ true → result.w.phase ≡ 2 }
+    ensures the_page_for_drift_only { w.page ≡ false → result.w.page ≡ true → (e.kind ≡ 1) × (e.what ≡ 4) }
+    ensures one_send { result.word ≡ 6 → (w.phase ≡ 0) × (result.w.phase ≡ 1) × (w.tries < c.tries) × (result.w.tries ≡ w.tries + 1) }
+    ensures every_send_is_said { result.w.phase ≡ 1 → (w.phase ≡ 1) ⊎ (result.word ≡ 6) }
+    ensures nothing_goes_while_it_is_stopped { result.word ≡ 6 → (l.stopped ≡ false) × (l.paused ≤ e.now) × (w.after ≤ e.now) }
+    ensures a_stop_stays { l.stopped ≡ true → result.l.stopped ≡ false → e.kind ≡ 3 }
+    ensures signed_out_or_challenged_stops_all { e.kind ≡ 1 → w.phase ≡ 1 → e.of ≡ w.tries → (e.what ≡ 2) ⊎ (e.what ≡ 3) → (result.word ≡ 2) × (result.w.phase ≡ 3) × (result.l.stopped ≡ true) }
+    ensures a_pause_is_kept { l.paused ≤ result.l.paused }
+    ensures slow_down_is_heard { e.kind ≡ 1 → w.phase ≡ 1 → e.of ≡ w.tries → e.what ≡ 1 → (e.now + c.pause ≤ result.l.paused) × (e.now + e.rest ≤ result.l.paused) × (result.l.units ≡ 0) }
+    ensures a_send_takes_a_token { result.word ≡ 6 → result.l.units + c.per ≤ c.burst * c.per }
+    ensures no_more_than_a_full_bucket { l.units ≤ c.burst * c.per → result.l.units ≤ c.burst * c.per }
+    ensures it_may_still_land { w.phase ≡ 1 → result.w.phase ≢ 1 → result.w.phase ≤ 3 → result.w.after ≡ e.now + c.settle }
+    ensures a_late_answer_changes_nothing { e.kind ≡ 1 → (w.phase ≢ 1) ⊎ (e.of ≢ w.tries) → (result.word ≡ 0) × (result.w ≡ w) × (result.l ≡ l) }
+    ensures finished_is_finished { 4 ≤ w.phase → result.w ≡ w }
+    ensures the_same_kind_of_write { result.w.once ≡ w.once }
+{
+    if e.kind == 0 {
+        if w.phase == 1 {
+            return Went { word: 0, until: 0, w: w, l: l };
+        }
+        if w.phase >= 3 {
+            return Went { word: if w.phase == 3 { 2 } else if w.phase == 4 { 3 } else { 4 }, until: 0, w: w, l: l };
+        }
+        if w.phase == 0 && w.tries >= c.tries {
+            return Went { word: 4, until: 0, w: Write { phase: 5, ..w }, l: l };
+        }
+        if l.stopped {
+            return Went { word: 2, until: 0, w: w, l: l };
+        }
+        let until = if w.after < l.paused { l.paused } else { w.after };
+        if e.now < until {
+            return Went { word: 5, until: until, w: w, l: l };
+        }
+        if w.phase == 2 {
+            return Went { word: 1, until: 0, w: w, l: l };
+        }
+        let passed = if e.now <= l.at { 0 } else if e.now - l.at < c.per { e.now - l.at } else { c.per };
+        let at = if l.at < e.now { e.now } else { l.at };
+        let units = refill(l.units, passed, c);
+        if units < c.per {
+            return Went { word: 5, until: at + long(c.per - units, c.burst), w: w, l: Lane { units: units, at: at, ..l } };
+        }
+        return Went { word: 6, until: 0, w: Write { phase: 1, tries: w.tries + 1, ..w }, l: Lane { units: units - c.per, at: at, ..l } };
+    }
+    if e.kind == 3 {
+        let l = Lane { stopped: false, ..l };
+        if w.phase != 3 {
+            return Went { word: 0, until: 0, w: w, l: l };
+        }
+        let after = w.after;
+        return Went { word: 0, until: 0, w: unread(owe(w), after), l: l };
+    }
+    if e.kind == 2 {
+        if w.phase != 2 || e.now < w.after {
+            return Went { word: 0, until: 0, w: w, l: l };
+        }
+        if e.what > 1 {
+            let after = w.after;
+            return Went { word: 2, until: 0, w: stopped(owe(w), after), l: l };
+        }
+        return Went { word: if e.what == 0 { 3 } else { 0 }, until: 0, w: settled(owe(w), read_back(e.what)), l: l };
+    }
+    if w.phase != 1 || e.kind > 4 || (e.kind == 1 && e.of != w.tries) {
+        return Went { word: 0, until: 0, w: w, l: l };
+    }
+    let what = if e.kind == 4 { 6 } else { e.what };
+    let after = e.now + c.settle;
+    let owed = owe(w);
+    if what == 0 || what == 5 {
+        return Went { word: if what == 0 { 3 } else { 4 }, until: 0, w: settled(owed, own_word(what)), l: l };
+    }
+    if what == 2 || what == 3 {
+        return Went { word: 2, until: 0, w: stopped(owed, after), l: Lane { stopped: true, ..l } };
+    }
+    if what == 4 {
+        let w = unread_by_page(owed, after, drift(what));
+        return Went { word: if w.phase == 5 { 4 } else { 0 }, until: 0, w: w, l: l };
+    }
+    if what == 1 {
+        let until = e.now + if e.rest < c.pause { c.pause } else { e.rest };
+        let at = if l.at < e.now { e.now } else { l.at };
+        let l = Lane { units: 0, at: at, paused: if l.paused < until { until } else { l.paused }, ..l };
+        return Went { word: 0, until: 0, w: unread(owed, after), l: l };
+    }
+    Went { word: 0, until: 0, w: unread(owed, after), l: l }
+}
+
+/// A number of 7 bytes, the low one first.
+#[total]
+pub fn number(q: &[u8], at: usize) -> u64
+    requires { at + 7 ≤ length q.now }
+    ensures seven_bytes { result < 72057594037927936 }
+{
+    let low = q[at] as u64 + 256 * q[at + 1] as u64 + 65536 * q[at + 2] as u64 + 16777216 * q[at + 3] as u64;
+    low + 4294967296 * q[at + 4] as u64 + 1099511627776 * q[at + 5] as u64 + 281474976710656 * q[at + 6] as u64
+}
+
+fn put(out: &mut Vec<u8>, n: u64) {
+    let mut left = n;
+    for _ in 0..7 {
+        out.push((left % 256) as u8);
+        left /= 256;
+    }
+}
+
+/// Questions, one after another. By their first byte:
+///   0 a step, 96 bytes: phase, 1 once + 2 page + 4 stopped, then in 7 bytes each tries, after, units, at, paused, and the five limits; kind and
+///     what in 1 byte each, then of, now, rest. The answer, 45 bytes: word, until, phase, the same three flags, tries, after, units, at, paused.
+///   1 an HTTP answer, 4 bytes: the status in 2, 1 challenged + 2 signed out + 4 its shape is known. The answer: the outcome.
+/// 255: there is no such question, and nothing after it is read.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at: usize = 0;
+    while at < q.len() {
+        if q[at] == 1 && at + 4 <= q.len() {
+            let f = q[at + 3];
+            out.push((classify(q[at + 1] as u64 + 256 * q[at + 2] as u64, f % 2 == 1, f / 2 % 2 == 1, f / 4 % 2 == 1) % 256) as u8);
+            at += 4;
+            continue;
+        }
+        if q[at] != 0 || at + 96 > q.len() {
+            out.push(255);
+            return out;
+        }
+        let f = q[at + 2];
+        let w = Write { phase: q[at + 1] as u64, once: f % 2 == 1, page: f / 2 % 2 == 1, tries: number(q, at + 3), after: number(q, at + 10) };
+        let l = Lane { units: number(q, at + 17), at: number(q, at + 24), paused: number(q, at + 31), stopped: f / 4 % 2 == 1 };
+        let c = Limits { burst: number(q, at + 38), per: number(q, at + 45), pause: number(q, at + 52), settle: number(q, at + 59), tries: number(q, at + 66) };
+        let e = Event { kind: q[at + 73] as u64, what: q[at + 74] as u64, of: number(q, at + 75), now: number(q, at + 82), rest: number(q, at + 89) };
+        at += 96;
+        if w.phase > 5 || e.kind > 4 || e.what > 6 || c.tries == 0 || !fits(c.burst, c.per) {
+            out.push(255);
+            return out;
+        }
+        let did = step(w, l, e, c);
+        out.push((did.word % 256) as u8);
+        put(&mut out, did.until);
+        out.push((did.w.phase % 256) as u8);
+        out.push(if did.w.once { 1 } else { 0 } + if did.w.page { 2 } else { 0 } + if did.l.stopped { 4 } else { 0 });
+        put(&mut out, did.w.tries);
+        put(&mut out, did.w.after);
+        put(&mut out, did.l.units);
+        put(&mut out, did.l.at);
+        put(&mut out, did.l.paused);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&answer(&bytes)).is_err() {
+        std::process::exit(2);
+    }
+}

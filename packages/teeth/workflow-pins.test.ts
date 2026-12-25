@@ -20,7 +20,7 @@ test('an edit that makes a job do less names the job, however it is written', ()
     ['mutants', 'a base that changes nothing', /(\n  mutants:[\s\S]*?DIFF_BASE: )[^\n]*/, '$1HEAD'],
     ['certified', 'no wait for the shares', ' tests, mutants, ', ' tests, '],
     ['plan', 'a queue run that says it is none', 'GROUP_REF: ${{ github.event.merge_group.base_ref }} #', "GROUP_REF: '' #"],
-    ['fast', 'no walls', /          npm run typecheck & pids\+=\(\$!\)\n/, ''],
+    ['fast', 'no walls', /            --cmd ' npm run typecheck ' \\\n/, ''],
     ['tests', 'the matrix spelled another way', `      - run: ${SHARD}`,
       `      - run: |\n          : <<'E'\n          shard: [1/3, 2/3, 3/3]\n          E\n          ${SHARD}`],
     ['tests', 'a dead branch', `      - run: ${SHARD}`, `      - run: |\n          if false; then\n          ${SHARD}\n          fi`],

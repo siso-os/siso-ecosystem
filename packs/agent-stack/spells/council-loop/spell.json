@@ -1,0 +1,76 @@
+{
+  "schema": "siso.spell/1",
+  "id": "council-loop",
+  "title": "3-Provider Flagship Council & Bounded Sol Review Loop",
+  "school": "conjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "council",
+      "sol loop",
+      "three provider review",
+      "bounded review loop"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 3500,
+    "targetCastMs": 5000,
+    "preferredModelClass": "cross-family",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "git",
+      "gh"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "silent-provider-fallback",
+      "edit-during-review",
+      "scope-creep"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/council-loop/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "theo"
+    ],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "dc03b503318b3bbe52b0c801e1814ddcd5d77d53ba0856c2d1b8bec653c3cacf"
+}

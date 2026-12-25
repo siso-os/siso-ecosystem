@@ -1,0 +1,13 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "push-buttons",
+  "title": "Zero-token T0-cantrip push-button executables",
+  "spells": [
+    "bin-sync",
+    "bullshit-detector",
+    "lounge-pulse",
+    "pr-preflight",
+    "repo-xray",
+    "stdout-diet"
+  ]
+}

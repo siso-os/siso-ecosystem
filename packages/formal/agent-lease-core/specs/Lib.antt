@@ -1,0 +1,53 @@
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use get_or
+from RattleGenerated.Prelude use List, length, ℕ, ◌<◌, ◌≤◌, ◌+◌, ◌≡◌, ◌≢◌, ◌⊎◌
+
+-- The path of n bytes at b is the one of m bytes at a, or lies beneath it: the same bytes, and then the end or a slash (47).
+abbrev pub Under : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Under q a m b n = (m ≤ n) × ((k : ℕ) → k < m → get_or q (a + k) 0 ≡ get_or q (b + k) 0) × ((m ≡ n) ⊎ (get_or q (b + m) 0 ≡ 47))
+
+-- The path of m bytes at a holds the file f: it is f, or f lies beneath it.
+abbrev pub Holds : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Holds q a m f = (m ≤ length f) × ((k : ℕ) → k < m → get_or q (a + k) 0 ≡ get_or f k 0) × ((m ≡ length f) ⊎ (get_or f m 0 ≡ 47))
+
+abbrev pub nth : List ℕ → ℕ → ℕ
+nth l i = get_or l i 0
+
+-- The path of one of the two rows is the other's, or lies beneath it.
+abbrev pub Meet : List ℕ → List ℕ → List ℕ → ℕ → ℕ → Type 0
+Meet q at size i k = Under q (get_or at i 0) (get_or size i 0) (get_or at k 0) (get_or size k 0)
+  ⊎ Under q (get_or at k 0) (get_or size k 0) (get_or at i 0) (get_or size i 0)
+
+-- There is no file that both hold.
+abbrev pub Apart : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Apart q a m b n = (f : List ℕ) → Holds q a m f → Holds q b n f → ⊥
+
+-- Every row has its owner, its id and its end, and its path is in the bytes of the question.
+abbrev pub Rows : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → Type 0
+Rows q owner id at size until = (length owner ≡ length until) × (length id ≡ length until) × (length at ≡ length until) × (length size ≡ length until)
+  × ((i : ℕ) → i < length until → get_or at i 0 + get_or size i 0 ≤ length q)
+
+-- No two owners have leases that run at this time and hold the same file.
+abbrev pub Exclusive : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Type 0
+Exclusive q owner at size until now = (i j : ℕ) → i < length until → j < length until → get_or owner i 0 ≢ get_or owner j 0
+  → now < get_or until i 0 → now < get_or until j 0 → Apart q (get_or at i 0) (get_or size i 0) (get_or at j 0) (get_or size j 0)
+
+-- Row i belongs to somebody else than row k, and runs.
+abbrev pub Rival : List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Rival owner until now k i = (now < get_or until i 0) × (get_or owner i 0 ≢ get_or owner k 0)
+
+-- Of the first n rows, each that is a rival of row k shares no file with it.
+abbrev pub Clear : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Clear q owner at size until now k n = (i : ℕ) → i < n → Rival owner until now k i
+  → Apart q (get_or at i 0) (get_or size i 0) (get_or at k 0) (get_or size k 0)
+
+-- Row i is the lease of this id, it is of this owner, and it runs.
+abbrev pub Is_theirs : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Is_theirs owner id until now me of i = (now < get_or until i 0) × (get_or owner i 0 ≡ me) × (get_or id i 0 ≡ of)
+
+abbrev pub Not_theirs : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Not_theirs owner id until now me of n = (i : ℕ) → i < n → Is_theirs owner id until now me of i → ⊥
+
+-- Nothing but the end of row k is another.
+abbrev pub Only : List ℕ → List ℕ → ℕ → Type 0
+Only old new k = (length new ≡ length old) × ((i : ℕ) → i ≢ k → get_or new i 0 ≡ get_or old i 0)

@@ -1,0 +1,30 @@
+srcHoldsSrcs~if m < n && q[b + m] != 47 {~if m < n && q[b + m] == 0 {
+theLastLetterIsNotRead~while k < m {~while k + 1 < m {
+theSamePathIsAnother~if m > n {~if m >= n {
+aLeaseThatEndedStillBlocks~if until[i] > now && owner[i] != owner[k] && (~if owner[i] != owner[k] && (
+oneIsInItsOwnWay~if until[i] > now && owner[i] != owner[k] && (~if until[i] > now && i != k && (
+aFolderAboveABusyFileIsFree~ || under(q, at[k], size[k], at[i], size[i])) {~) {
+aFileInABusyFolderIsFree~(under(q, at[i], size[i], at[k], size[k]) || ~(
+everyLeaseIsInTheWay~if until[i] > now && owner[i] != owner[k] && (under(q, at[i], size[i], at[k], size[k]) || under(q, at[k], size[k], at[i], size[i])) {~if until[i] > now && owner[i] != owner[k] {
+onlyEightAreLookedAt~        if until[i] > now && owner[i] != owner[k]~        if i > 8 {\n            return until.len();\n        }\n        if until[i] > now && owner[i] != owner[k]
+whoKnowsTheIdHasTheLease~if until[i] > now && owner[i] == me && id[i] == of {~if until[i] > now && id[i] == of {
+anyLeaseOfTheOwnerWillDo~ && id[i] == of {~ {
+aLeaseThatEndedIsRenewed~if until[i] > now && owner[i] == me && id[i] == of {~if owner[i] == me && id[i] == of {
+onlyEightAreFound~        if until[i] > now && owner[i] == me~        if i > 8 {\n            return until.len();\n        }\n        if until[i] > now && owner[i] == me
+theClockGoesBack~let clock = if now < last { last } else { now };~let clock = now;
+theSlowClockDecides~let clock = if now < last { last } else { now };~let clock = last;
+whatIsOverIsInTheWay~let by = rival(q, owner, at, size, until, clock, k);~let by = rival(q, owner, at, size, until, 0, k);
+theFirstIsBlamed~word: 1, which: by,~word: 1, which: 0,
+nobodyIsInTheWay~if by < until.len() {~if by < until.len() && ttl == 0 {
+refusedAndYetItRuns~            return Said { word: 1,~            until[k] = clock + ttl;\n            return Said { word: 1,
+anotherLeaseEnds~            return Said { word: 1,~            until[by] = 0;\n            return Said { word: 1,
+aGrantByASlowClock~until[k] = clock + ttl;~until[k] = now + ttl;
+aGrantThatDoesNotRun~        until[k] = clock + ttl;~        if ttl > 9 {\n            return Said { word: 0, which: k, clock: clock, epoch: epoch + 1 };\n        }\n        until[k] = clock + ttl;
+theSameIdTwice~epoch: epoch + 1 };~epoch: epoch };
+theNameIsNotAsked~let k = theirs(owner, id, until, clock, me, of);~let k = theirs(id, id, until, clock, of, of);
+aClockThatWentBackFindsIt~let k = theirs(owner, id, until, clock, me, of);~let k = theirs(owner, id, until, now, me, of);
+noReleaseIsTaken~if k >= until.len() {~if k >= until.len() || ttl == 0 {
+aRenewalIsForgotten~    let end = clock + ttl;~    let end = clock + ttl;\n    if op == 1 && until[k] < end {\n        return Said { word: 0, which: k, clock: clock, epoch: epoch };\n    }
+aRenewalMayShorten~else if until[k] < end { end } else { until[k] };~else { end };
+aReleaseIsForgotten~    let end = clock + ttl;~    let end = clock + ttl;\n    if op > 1 {\n        return Said { word: 0, which: k, clock: clock, epoch: epoch };\n    }
+aNumberLargerThanItsSevenBytes~281474976710656 * q[at + 6] as u64~562949953421312 * q[at + 6] as u64

@@ -1,0 +1,11 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "bench-and-harness",
+  "title": "Empirical benchmarking, agent-reliable CLIs, verifiable frontend contracts, and slop detection",
+  "spells": [
+    "benchmark-checklist",
+    "cli-for-agents",
+    "verifiable-frontend",
+    "bullshit-detector"
+  ]
+}

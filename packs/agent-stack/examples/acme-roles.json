@@ -1,0 +1,35 @@
+{
+  "schema": "siso.cockpit-roles/1",
+  "orgDisplayName": "Acme Trading",
+  "orgRepo": "acme-trading/agent-stack",
+  "defaultTier": "S",
+  "seats": [
+    {
+      "seatId": "seat-o1",
+      "tier": "O",
+      "dailyCapCents": 5000,
+      "monthlyCapCents": 100000,
+      "allowedDrivers": ["claude", "codex", "antigravity"],
+      "skillPacks": ["first-principles", "ui-design-bar"],
+      "connectAllowed": true
+    },
+    {
+      "seatId": "seat-s2",
+      "tier": "S",
+      "dailyCapCents": 1500,
+      "monthlyCapCents": 30000,
+      "allowedDrivers": ["claude"],
+      "skillPacks": ["first-principles"],
+      "connectAllowed": false
+    },
+    {
+      "seatId": "seat-r3",
+      "tier": "R",
+      "dailyCapCents": 0,
+      "monthlyCapCents": 0,
+      "allowedDrivers": ["claude"],
+      "skillPacks": [],
+      "connectAllowed": false
+    }
+  ]
+}

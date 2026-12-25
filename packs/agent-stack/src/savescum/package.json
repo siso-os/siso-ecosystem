@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./savescum-race": "./savescum-race.ts"
+  }
+}

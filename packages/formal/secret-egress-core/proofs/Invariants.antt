@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.secret_egress.crate.given use answer-given
+from RattleGenerated.Prelude use length, ◌≤◌
+
+abbrev pub answer {𝓁} : answer-given {𝓁, _}
+answer = record { loop-at = λ now. now.at ≤ length now.q.now; }

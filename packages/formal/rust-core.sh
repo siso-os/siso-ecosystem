@@ -115,24 +115,32 @@ for (let [a, b, now = ''] of cut.sort((x, y) => x[0] - y[0])) {
   out += text.slice(last, a) + now; last = b;
 }
 out = (out + text.slice(last)).replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
-fs.writeFileSync(to, `// Made from src/main.rt by rust-core.sh. Do not edit it: change main.rt, prove it, and make this again.\n#![forbid(unsafe_code)]\n#![allow(dead_code)] // what \`main\` alone used\n\n${out}`);
+fs.writeFileSync(to, `// Made from src/main.rt by rust-core.sh. Do not edit it: change main.rt, prove it, and make this again.\n#![forbid(unsafe_code)]\n#![allow(dead_code, unused_labels)] // what \`main\` alone used, and the names of loops, which the proof uses\n\n${out}`);
 if (rest) fs.writeFileSync(rest, '\n' + main.map(([a, b]) => text.slice(a, b)).join('\n\n') + '\n');
 JS
 }
 compare() { node - "$@" <<'JS'
 const fs = require('fs'), { join } = require('path'), { spawnSync } = require('child_process'), [ours, proved, folder, many = '1000'] = process.argv.slice(2);
 const asked = fs.readdirSync(folder).sort().map((f) => fs.readFileSync(join(folder, f)));
-if (asked.length === 0) { console.error('no question to compare on'); process.exit(1); }
+if (asked.length === 0) { console.error('no question to compare on: does the test ask the program that PROGRAM names?'); process.exit(1); }
 let seed = 1;
 const next = (n) => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) % n; };
-// Pieces of the test's own questions with some bytes changed, so that most are nearly right; and bytes that mean nothing.
+const say = (program, input) => { const { status, signal, stdout, error } = spawnSync(program, { input, maxBuffer: 1 << 28, timeout: 20_000 }); if (error && error.code !== 'EPIPE') throw error; return `${status ?? signal} ${stdout.toString('base64')}`; };
+// Where a question in a file ends, only the program knows: at each length that gets an answer which no shorter one got. A core may answer nothing
+// to a question that is cut short, and then pieces that end anywhere compare nothing.
+const ends = asked.slice(0, 8).map((q) => {
+  const got = new Set([say(proved, '')]);
+  return [0, ...Array.from({ length: Math.min(q.length, 400) }, (_, k) => k + 1).filter((n) => got.size < got.add(say(proved, q.subarray(0, n))).size)];
+});
+// Pieces of the test's own questions, whole ones and cut ones, with some bytes changed, so that most are nearly right; and bytes that mean nothing.
 const others = Array.from({ length: Number(many) }, (_, i) => {
   if (i % 10 === 0) return Buffer.from(Array.from({ length: next(200) }, () => next(256)));
-  const q = asked[next(asked.length)], from = i % 3 === 0 ? 0 : next(q.length + 1), piece = Buffer.from(q.subarray(from, from + 1 + next(400)));
+  const whole = i % 2 === 0, k = next(whole ? ends.length : asked.length), q = asked[k], cuts = ends[k] ?? [0];
+  const first = next(Math.max(1, cuts.length - 1)), from = whole ? cuts[first] : i % 3 === 0 ? 0 : next(q.length + 1);
+  const piece = Buffer.from(q.subarray(from, whole ? cuts[first + 1 + next(cuts.length - first - 1)] : from + 1 + next(400)));
   for (let k = next(4); k > 0 && piece.length > 0; k--) piece[next(piece.length)] = next(4) === 0 ? next(256) : next(6);
   return piece;
 });
-const say = (program, input) => { const { status, signal, stdout, error } = spawnSync(program, { input, maxBuffer: 1 << 28, timeout: 20_000 }); if (error && error.code !== 'EPIPE') throw error; return `${status ?? signal} ${stdout.toString('base64')}`; };
 const told = new Set(), all = [...asked, ...others];
 for (const [i, q] of all.entries()) {
   const a = say(ours, q), b = say(proved, q);
