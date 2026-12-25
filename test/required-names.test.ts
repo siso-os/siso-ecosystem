@@ -1,7 +1,7 @@
 // Main asks for `fast` and `certified` by name alone. Whatever else can answer to one of them, or cannot be read, is red.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkRequiredNames } from '../packages/teeth/required-names.ts';
+import { checkMachines, checkRequiredNames } from '../packages/teeth/required-names.ts';
 
 const OWNER = 'verify.yml';
 const OWN = 'permissions:\n  contents: read\njobs:\n  fast:\n    runs-on: x\n  certified:\n    runs-on: x\n';
@@ -51,4 +51,18 @@ for (const [name, other, says] of PLANTS) {
 test('the workflow that earns the names may not hide them either, and gives each once', () => {
   assert.match(red(job('  one:\n    runs-on: x\n'), OWN.replace('certified:\n', 'certified:\n    name: ${{ github.job }}\n')).join('\n'), NAMELESS);
   assert.match(red(job('  one:\n    runs-on: x\n'), `${OWN}  third:\n    name: certified\n    runs-on: x\n`).join('\n'), SECOND);
+});
+
+test('a workflow that no landing asks for takes two machines at most, however its matrix is written', () => {
+  const machines = (strategy: string, file = 'other.yml'): string[] =>
+    checkMachines(new Map([[file, job(`  build:\n    strategy:${strategy}\n    runs-on: x\n`)]]), OWNER).map((f) => f.rule);
+  const matrix = '\n      matrix:\n        on: [a, b, c]';
+  for (const few of [`\n      max-parallel: 2 # why${matrix}`, `${matrix}\n      max-parallel: 1`, '\n      fail-fast: false']) {
+    assert.deepEqual(machines(few), [], few);
+  }
+  for (const many of [matrix, `\n      max-parallel: 3${matrix}`, `\n      max-parallel: 20${matrix}`, `\n      # max-parallel: 2${matrix}`,
+    `\n      max-parallel: \${{ matrix.n }}${matrix}`, ' { matrix: { on: [a, b, c] } }']) {
+    assert.deepEqual(machines(many), ['workflow/takes-the-machines'], many);
+  }
+  assert.deepEqual(machines(matrix, OWNER), []);
 });

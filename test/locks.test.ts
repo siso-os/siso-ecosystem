@@ -220,6 +220,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['add a core the plan does not know', (d) => mkdirSync(join(d, 'packages/formal/new-core')), 'workflow/core-not-proved'],
     ['a second job answers to certified', (d) => edit(d, '.github/workflows/basics.yml', /^jobs:\n/m, 'jobs:\n  certified:\n    runs-on: x\n'),
       'workflow/required-name'],
+    ['let a build no landing needs take every machine', (d) => edit(d, '.github/workflows/one-pass.yml', /^ {6}max-parallel: 2.*\n/m, ''),
+      'workflow/takes-the-machines'],
     ['skip a proof on a change to its core', (d) => edit(d, WF, 'HEAD -- "packages/formal/$core-core" ', 'HEAD -- '), 'workflow/changed-job'],
     ['measure the cores from the change ahead', (d) => edit(d, WF, /(&& tip=.* )refs\/remotes\/origin\/main\)/, '$1HEAD^1)'), 'workflow/changed-job'],
     ['prove no core at all', (d) => edit(d, WF, 'bash packages/formal/prove-core.sh "$CORE" "$CRATE"', 'true'), 'workflow/changed-job'],

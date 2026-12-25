@@ -86,3 +86,14 @@ export function checkRequiredNames(files: ReadonlyMap<string, string>, owner: st
   }
   return out;
 }
+
+/** Landings wait for the machines that every workflow draws from, about 20. One that no landing asks for takes two at most: on 24 Dec 2026 such
+ *  work held some 40% of them while the ten slowest landings waited 4 to 14 minutes. */
+export function checkMachines(files: ReadonlyMap<string, string>, owner: string): Finding[] {
+  return [...files].filter(([file]) => file !== owner).flatMap(([file, text]) => workflowJobs(text).flatMap((job) => {
+    const strategy = job.fields.find((f) => f.key === 'strategy'), body = strategy?.body.filter(said) ?? [];
+    if (!strategy || body.some((l) => /^\s*max-parallel: [12](?:\s+#.*)?$/.test(l)) || !/matrix/.test([strategy.head, ...body].join('\n'))) return [];
+    return [{ ...finding(file, strategy.line, `no landing asks for job ${job.name}, yet its matrix may take every machine that landings wait for.`,
+      'add `max-parallel: 2` to its strategy.'), rule: 'workflow/takes-the-machines' }];
+  }));
+}
