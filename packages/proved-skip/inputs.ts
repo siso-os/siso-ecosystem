@@ -14,9 +14,11 @@ export interface Recorded {
   readonly met: ReadonlyMap<string, string>;
   /** In a cage: each process number a program asked for, and which program. Two runs that hold the same ones gave it the same answers. */
   readonly numbers: readonly string[];
+  /** What was not there until the run made it. In a cage that is gone with the run, so what the next one meets is that it is not there. */
+  readonly made: ReadonlySet<string>;
 }
 export interface RunShape {
-  /** It ran alone: its own empty /tmp and /run, its own process list, no network but its own loopback (seal.sh). */
+  /** It ran alone: its own empty /tmp, /var/tmp, /run and /dev/shm, its own process list, no network but its own loopback (seal.sh). */
   readonly sealed: boolean;
   /** The clock and random bytes were fixed, and so the dates of what the run made (recorder.c). */
   readonly world: boolean;
@@ -36,7 +38,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
   const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>(), met = new Map<string, string>(), numbers: string[] = [];
   const add = (kind: string, name: string): void => { inputs.set(`${kind}\t${name}`, [kind, name]); };
   const mine = (p: string): boolean => { for (let d = p; d !== '/'; d = dirname(d)) if (own.has(d)) return true; return false; };
-  const empty = run.sealed ? ['/tmp', '/run'] : [];
+  const empty = run.sealed ? ['/tmp', '/var/tmp', '/run', '/dev/shm'] : [];
   for (const line of text.split('\n')) {
     const [kind = '', state = '', name] = line.split('\t');
     if (name === undefined || 'UCGRZY'.includes(kind)) continue;
@@ -62,7 +64,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
   for (const k of Object.keys(run.env).toSorted()) add('V', k);
   add('V', 'the command');
   add('V', 'the names'); // a variable that is new now was not there to be written down then
-  return { inputs: [...inputs.values()], lost: [...lost], met, numbers };
+  return { inputs: [...inputs.values()], lost: [...lost], met, numbers, made: own };
 }
 
 const kindOf = (s: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }): string =>
@@ -88,6 +90,8 @@ export function stateOf([kind, p]: Input, run: RunShape): string | null {
     const s: Stats | undefined = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false });
     if (s === undefined) return '-';
     const m = `${kindOf(s)}${(s.mode & 0o7777).toString(8)}:${s.uid}:${s.gid}`;
+    // There recorder.c shows no other date of it, and its inode number is taken not to matter.
+    if (kind === 'M' && run.sealed) return `${m}:${s.size}:${s.mtimeMs}:${s.nlink}`;
     if (kind === 'M') return `${m}:${s.size}:${s.mtimeMs}:${s.ctimeMs}:${s.ino}:${s.nlink}`;
     if (kind === 'L') return s.isSymbolicLink() ? `l>${readlinkSync(p)}` : s.isFile() ? `${m}:${s.size}` : m;
     if (kind === 'A') return m + realOf(p);
@@ -98,11 +102,12 @@ export function stateOf([kind, p]: Input, run: RunShape): string | null {
 }
 /** What another program changed while the run was going. The states are asked after it, so such a run may have passed on something older.
  *  Ask this after the states. A path the run itself made is not its input, and is not here. */
-export function changedMeanwhile(run: Recorded): string[] {
+export function changedMeanwhile(run: Recorded, sealed = false): string[] {
   const out: string[] = [], timed = new Set(run.inputs.filter(([kind]) => kind === 'M').map(([, p]) => p));
   for (const [kind, p] of run.inputs) {
     const then = run.met.get(`${kind}\t${p}`);
-    if (then === undefined) continue;
+    // In a cage nobody else is there to make or mount anything, and the date of /proc/mounts is the moment of the look.
+    if (then === undefined || (sealed && ((kind === 'A' && run.made.has(p)) || p === '/proc/mounts'))) continue;
     let now = '-';
     try {
       const s = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false, bigint: true });

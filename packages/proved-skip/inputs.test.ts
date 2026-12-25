@@ -41,6 +41,8 @@ test('a server counts unless it is the run\'s own', () => {
   assert.deepEqual(read(open, 'P\t-\t81'), [['H loopback'], ['a server not its own: port 81']]);
   assert.deepEqual(read(sealed, 'P\t-\t81', 'N\t-\t1.1.1.1 port 53'), [['H loopback'], []]);
   assert.deepEqual(read(open, 'N\t-\t1.1.1.1 port 53'), [[], ['another machine: 1.1.1.1 port 53']]);
+  assert.deepEqual(read(open, 'Q\t-\t7 git'), [[], ['reads the process number in 7 git']]);
+  assert.deepEqual([read(sealed, 'Q\t-\t7 git'), readTrace('Q\t-\t7 git', sealed).numbers], [[[], []], ['7 git']]);
   assert.deepEqual(read(open, 'K\t-\t/s', 'K\tx\t/t'), [['A /s'], ['a server not its own: /t']]);
 });
 

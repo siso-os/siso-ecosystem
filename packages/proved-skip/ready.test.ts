@@ -155,8 +155,17 @@ assert.equal(crypto.randomFillSync(new ArrayBuffer(5)).byteLength, 5); assert.eq
 assert.throws(() => crypto.randomBytes(-1), /range/); assert.throws(() => crypto.randomInt(3, 1), /range/); performance.timeOrigin;`, '', false, 'one');
   assert.equal(form, '["ready"]');
 });
+test('in a fixed world an ed25519 pair comes from the seed and signs; so does another realm, however it was made', async () => {
+  const code = `const pair = crypto.generateKeyPairSync('ed25519'), sig = crypto.sign(null, Buffer.from('a'), pair.privateKey);
+assert.ok(crypto.verify(null, Buffer.from('a'), pair.publicKey, sig)); assert.equal(vm.runInNewContext('x + 1', { x: 1 }, 'name.js'), 2);
+fs.writeSync(1, JSON.stringify([sig.toString('hex'), vm.runInNewContext('Math.random()'), new vm.Script('Math.random()').runInNewContext()]));`;
+  const [a, b, c] = await mapBounded(['one', 'one', 'two'], 3, (seed) => words(code, '', false, seed));
+  assert.match(a ?? '', /^\["[0-9a-f]{128}",0\.\d+,0\.\d+\]\["ready"\]$|^\["ready"\]\["[0-9a-f]{128}",0\.\d+,0\.\d+\]$/);
+  assert.equal(b, a);
+  assert.notEqual(c, a);
+});
 test('in a fixed world a key or a prime still counts as drawn: node makes it where no one can put the bytes', async () => {
-  const kept = ["generateKeySync('hmac', { length: 64 })", 'generatePrimeSync(16)', "generateKeyPairSync('ed25519')"];
+  const kept = ["generateKeySync('hmac', { length: 64 })", 'generatePrimeSync(16)', "generateKeyPairSync('ec', { namedCurve: 'P-256' })"];
   const got = await mapBounded(kept, 3, (code) => words(`crypto.${code}`, '', false, 'one'));
   assert.deepEqual(got, kept.map(() => JSON.stringify(['ready', CHANCE])));
 });

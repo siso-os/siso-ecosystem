@@ -2,7 +2,7 @@
 // each put through what a feature goes through: recorded in the cage under seed A, admitted only when B, C and D are green too (proof.mjs), then
 // one thing outside changes, and it is asked and really run again, in the cage and outside it. Only on this branch.
 import { spawn, spawnSync } from 'node:child_process'; import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'; import { createServer } from 'node:net';
-import { caged, ROWS } from './proof.mjs';
+import { caged, numbersOf, ROWS } from './proof.mjs';
 const [dir, share] = process.argv.slice(2), W = `${dir}/w`; rmSync(W, { recursive: true, force: true }); mkdirSync(W, { recursive: true }); mkdirSync(`${dir}/home`, { recursive: true }); process.chdir(W);
 const NODE = process.execPath, ENV0 = { PATH: process.env.PATH, HOME: `${dir}/home`, LANG: 'C.UTF-8' };
 const js = (name, body) => { writeFileSync(`${W}/${name}`, `import assert from 'node:assert/strict'; import fs from 'node:fs'; import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import crypto from 'node:crypto'; import cp from 'node:child_process';\n${body}\n`); return [NODE, `${W}/${name}`]; };
@@ -77,12 +77,13 @@ async function put(c) {
   const kept = a.exit === 0 && a.lost.length === 0;
   const others = {}; if (kept) for (const row of ['B', 'C', 'D']) others[row] = await at(row, c.first);
   const no = Object.entries(others).filter(([, r]) => r.exit !== 0 || r.lost.length > 0).map(([row]) => row);
+  if (kept && [others.C, others.D].some((r) => numbersOf(r) !== numbersOf(a))) no.push('other process numbers');
   if (c.keepsState) { c.prep?.(); await outside(c.cmd, {}); } await c.change?.();
   const again = []; if (kept) for (let i = 0; i < (c.lucky ? 12 : 1); i++) again.push(await at('A', c.env ?? c.first));
   let real = false; if (c.red) real = c.red(); else for (let k = 0; k < (c.lucky ? 40 : 1) && !real; k++) real = (await outside(c.cmd, c.env ?? {})) !== 0;
   await c.after?.();
   const skips = again[0]?.would === 'skip', redInCage = again.some((r) => r.exit !== 0 && r.would === 'skip');
-  const says = !real ? 'NOT RED' : !kept ? 'runs: never kept' : no.length ? `runs: not admitted (red in ${no.join()})` : redInCage ? 'FALSE SKIP' : !skips ? (again[0].exit === 0 ? 'BLIND: runs, green in the cage' : 'runs: an input changed') : 'fixed: skips, red only outside';
+  const says = !real ? 'NOT RED' : !kept ? 'runs: never kept' : no.length ? `runs: not admitted (${no.join()})` : redInCage ? 'FALSE SKIP' : !skips ? (again[0].exit === 0 ? 'BLIND: runs, green in the cage' : 'runs: an input changed') : 'fixed: skips, red only outside';
   return { says, skips, admitted: kept && no.length === 0, redInCage, real, numbersSame: again.length > 1 ? new Set(again.map((r) => r.numbers.join())).size === 1 : undefined, why: (kept ? again[0]?.why ?? [] : a.exit ? [`first run ended with ${a.exit}`, ...a.lost] : a.lost).slice(0, 4).map((w) => w.replaceAll(dir, '~')) };
 }
 const rows = [];

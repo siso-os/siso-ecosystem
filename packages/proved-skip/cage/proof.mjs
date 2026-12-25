@@ -6,6 +6,10 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 /** A and B are the two seeds: another date, other random bytes, other process numbers. In C ten seconds of elapsed time go by at each look, and in D
  *  ten seconds of the date: a verdict that rests on how long something took, or how old it is, is another one there. */
 export const ROWS = { A: ['1766534400-a', '1000-1-1'], B: ['1800000000-b', '5000-1-1'], C: ['1766534400-a', '1000-10000000-1'], D: ['1766534400-a', '1000-1-10000000'] };
+/** The process numbers of a run, without those Go's runtime asks for at every start for its own signals: taken not to matter, as git's are. A, C and D
+ *  start at the same number, but threads take numbers too, so after a program with many threads or in a race they still move: compare them. */
+const GO = /^\d+ (tsc|tsgo|tsgolint|esbuild|gitleaks|actionlint|caddy|restic)$/;
+export const numbersOf = (r) => r.numbers.filter((n) => !GO.test(n)).toSorted().join();
 let runs = 0;
 export async function caged(row, { tree, keep, command, env = {} }) {
   const store = `${keep}/store`, [world, cage] = ROWS[row], log = `${keep}/${row}-${++runs}.out`;

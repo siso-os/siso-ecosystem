@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { exitOf, few, provedHere, provedSays, recorderIn, shadow } from './index.ts';
+import { exitOf, few, notACage, provedHere, provedSays, recorderIn, shadow } from './index.ts';
 import type { Shadow } from './index.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'proved-skip-test-'));
@@ -160,7 +160,7 @@ test('one planted fault for each fixed input: each is caught, by the kept pass t
 test('what a fixed world cannot fix still keeps a run from being kept', () => {
   const cases: readonly (readonly [string[], string])[] = [
     [['openssl', 'rand', '-hex', '4'], 'reads the process number in openssl'], // it stirs that in, so its bytes may differ all the same
-    [script('key.cjs', "require('crypto').generateKeyPairSync('ed25519')"), 'reads the random in node (crypto)'],
+    [script('key.cjs', "require('crypto').generateKeyPairSync('ec', { namedCurve: 'P-256' })"), 'reads the random in node (crypto)'],
     [script('up.cjs', "require('os').uptime()"), 'reads the clock in node (of the machine)'],
     [script('pid.cjs', 'process.pid'), 'reads the process number in node'],
     [script('now.cjs', 'performance.now()'), 'reads the elapsed-time in node'],
@@ -194,6 +194,15 @@ test('the exit code is the command\'s own, and a green one is red where the two 
   const asked = [[0, false], [0, true], [3, false], [3, true]] as const;
   assert.deepEqual(asked.map(([exit, apart]) => exitOf({ exit, apart })), [0, 1, 3, 3]);
   assert.deepEqual([[], ['a'], ['a', 'b', 'c'], ['a', 'b', 'c', 'd', 'e']].map(few), ['', 'a', 'a; b; c', 'a; b; c and 2 more']);
+});
+
+test('what is only left out in a cage is not left out where there is none', () => {
+  assert.notDeepEqual(notACage(), []);
+  const inCage = (cage: string, world = '1700000000-a'): unknown => recorder === null ? null : shadow(join(dir, 'store'), recorder, ['true'], env, provedHere(), world, cage);
+  if (recorder === null) return;
+  assert.throws(() => inCage('1000-1-1'), /this is no cage: /);
+  assert.throws(() => inCage('1000-1-1', ''), /in a world/);
+  assert.throws(() => inCage('one'), /not one/);
 });
 
 test('nothing comes in on standard input', () => {

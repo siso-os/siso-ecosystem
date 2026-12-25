@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        what: [plants-0, plants-1, plants-2, plants-3, '14:A', '14:BCD', '13:A', '6:A', '7:A', '7:BCD']
+        what: [plants-0, plants-1, plants-2, plants-3, unit, '0:A', '0:BCD', '1:A', '1:BCD', '2:A', '2:BCD', '3:A', '3:BCD', '4,5:A', '4,5:BCD', '6,7,8:A', '6,7,8:BCD', '9,10,11:A', '9,10,11:BCD', '12,13,14:A', '12,13,14:BCD']
     name: ${{ matrix.what }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -59,7 +59,13 @@ jobs:
           what=${{ matrix.what }}; share=${what#plants-}
           if [ "$(node -e "const c=require('fs').readFileSync(process.env.HOME+'/dw/packages/proved-skip/cage/plants.mjs','utf8').split('\n').filter((l)=>l.startsWith(\"  '\"));console.log(c.findIndex((l)=>l.includes('FNV-1a'))%4)")" = "$share" ]; then timeout 300 /opt/dw/fnv | head -1 > /opt/dw/pair; cat /opt/dw/pair; fi
           node ~/dw/packages/proved-skip/cage/plants.mjs /opt/dw "$share"
-      - if: ${{ !startsWith(matrix.what, 'plants') }}
+      - if: ${{ matrix.what == 'unit' }}
+        name: The package's own tests, before (the measured tree) and after (this branch)
+        run: |
+          node --test --test-reporter=tap packages/proved-skip/*.test.ts packages/proved-skip/bin/*.test.ts > /opt/dw/unit-before.out 2>&1 || true
+          cd ~/dw && npm ci --ignore-scripts > /dev/null && code=0; node --test --test-reporter=tap packages/proved-skip/*.test.ts packages/proved-skip/bin/*.test.ts > /opt/dw/unit-after.out 2>&1 || code=$?
+          for f in before after; do echo "== $f"; grep -E '^ *not ok |^# (tests|pass|fail|skipped) ' /opt/dw/unit-$f.out || true; done; grep -A25 -E '^ *not ok ' /opt/dw/unit-after.out | head -150 || true; exit $code
+      - if: ${{ contains(matrix.what, ':') }}
         run: mkdir -p /opt/dw/f && node ~/dw/packages/proved-skip/cage/proof.mjs /opt/dw/f ${{ matrix.what }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -67,6 +73,7 @@ jobs:
           name: proof-${{ strategy.job-index }}
           path: |
             /opt/dw/plants.json
+            /opt/dw/unit-*.out
             /opt/dw/f/*.json
             /opt/dw/f/keep/*.out
             /opt/dw/f/keep/store/said.jsonl

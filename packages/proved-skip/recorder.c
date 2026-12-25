@@ -332,6 +332,9 @@ static int shown(int64_t *sec, int64_t *ns) {
   if (t < wall - 10000000 || t > n.tv_sec * 1000000000LL + n.tv_nsec) return 0; // files are dated by the last tick, up to 10 ms back
   t += world_starts * 1000000000LL - wall; *sec = t / 1000000000; *ns = cage_us ? 0 : t % 1000000000; return 1;
 }
+// In a cage a file that was there before has the day before for every date but its mtime: when it was put on this machine says nothing about it.
+// git goes by those dates to know its own index again, and is left alone; it tells nobody.
+static int put_here(int64_t *sec, int64_t *ns) { *sec = world_starts - 86400; *ns = 0; return 1; }
 static int dates(const struct seccomp_notif *ask) {
   const struct seccomp_data *c = &ask->data; const __u64 *a = c->args; pid_t pid = (pid_t)ask->pid; char path[PATH_MAX] = "", at[PATH_MAX + 64];
   if (!world || c->arch != AUDIT_ARCH_X86_64) return 0;
@@ -346,16 +349,18 @@ static int dates(const struct seccomp_notif *ask) {
     flags &= ~(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW);
   } else if (path[0] == '/') snprintf(at, sizeof at, "%s", path);
   else if (dfd == AT_FDCWD) snprintf(at, sizeof at, "/proc/%d/cwd/%s", pid, path); else snprintf(at, sizeof at, "/proc/%d/fd/%d/%s", pid, dfd, path);
-  int64_t s, n; int any = 0;
+  int64_t s, n; int any = 0; struct prog *by = cage_us ? prog_at(group_of(pid)) : NULL; int fixed = cage_us && !(by && by->git);
   if (x) {
     struct statx v; if (statx(AT_FDCWD, at, flags, (unsigned)a[3], &v)) return 0;
     struct statx_timestamp *all[] = { &v.stx_atime, &v.stx_btime, &v.stx_ctime, &v.stx_mtime };
-    for (int i = 0; i < 4; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = (__u32)n; } }
+    s = v.stx_ctime.tv_sec; n = v.stx_ctime.tv_nsec; int old = fixed && !shown(&s, &n);
+    for (int i = 0; i < 4; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (old && i < 3 ? put_here(&s, &n) : shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = (__u32)n; } }
     return any && put(pid, to, &v, sizeof v);
   }
   struct stat v; if (fstatat(AT_FDCWD, at, &v, flags)) return 0;
   struct timespec *all[] = { &v.st_atim, &v.st_ctim, &v.st_mtim };
-  for (int i = 0; i < 3; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = n; } }
+  s = v.st_ctim.tv_sec; n = v.st_ctim.tv_nsec; int old = fixed && !shown(&s, &n);
+  for (int i = 0; i < 3; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (old && i < 2 ? put_here(&s, &n) : shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = n; } }
   return any && put(pid, to, &v, sizeof v);
 }
 

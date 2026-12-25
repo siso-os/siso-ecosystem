@@ -92,7 +92,7 @@ function kindOfOut(fd: 1 | 2): string {
 /** What says that this is no cage (cage/cage.sh); empty when it is one. What `sealed` leaves out of a run's inputs may only be left out in there. */
 export function notACage(): string[] {
   const text = (p: string): string => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
-  const own = ['/tmp', '/run', '/dev/shm'], mounts = text('/proc/self/mountinfo').split('\n').map((l) => l.split(' ')).filter((w) => w.length > 6);
+  const own = ['/tmp', '/var/tmp', '/run', '/dev/shm'], mounts = text('/proc/self/mountinfo').split('\n').map((l) => l.split(' ')).filter((w) => w.length > 6);
   const cards = text('/proc/net/dev').split('\n').flatMap((l) => /^\s*([^\s:]+):/.exec(l)?.[1] ?? []);
   // What stood at such a path before is still in the list, under the one that is seen there: told apart by the device a look at the path finds.
   const device = (d: string): string => { const { dev } = statSync(d); return `${String(dev >> 8 & 0xfff)}:${String(dev & 0xff | dev >> 12 & 0xfff00)}`; };
@@ -141,10 +141,10 @@ export function shadow(store: string, recorder: string, command: readonly string
   const given = { ...run.env, REC_WORLD: world === '' ? undefined : world, REC_CAGE: cage === '' ? undefined : cage };
   const done = spawnSync(recorder, [trace, ...command], { env: given, stdio: ['ignore', 'inherit', 'inherit'] });
   const ms = Math.round(performance.now() - start), exit = done.status ?? 1;
-  const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => stateOf(i, run));
+  const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => run.sealed && i[0] === 'A' && seen.made.has(i[1]) ? '-' : stateOf(i, run));
   rmSync(tmp, { recursive: true, force: true });
   const lost = [...seen.lost,
-    ...changedMeanwhile(seen).map((p) => `changed while it ran: ${p}`),
+    ...changedMeanwhile(seen, run.sealed).map((p) => `changed while it ran: ${p}`),
     ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
   if (lost.length === 0) {
