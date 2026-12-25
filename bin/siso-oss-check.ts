@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { findSecrets, isRecord, parseJson, redact, SECRET_RULES, sha256 } from '../packages/contract/contract.api.ts'
+import { LIMITS as KIT_LIMITS } from '../packages/kit/index.ts'
 import { isManifest, licenseFindings, licenseLines } from '../packages/radar/license-deny.api.ts'
 
 export const RULES = ['secret', 'email', 'personal-path', 'r2-id', 'gitmodules', 'private-term', 'ip-address', 'phone', 'missing-license', 'missing-readme',
@@ -14,7 +15,7 @@ export const RULES = ['secret', 'email', 'personal-path', 'r2-id', 'gitmodules',
 export type Rule = (typeof RULES)[number]
 export interface Finding { readonly rule: Rule; readonly where: string; readonly line: number; readonly hint: string }
 export interface Limits { readonly maxFileBytes: number; readonly maxTotalBytes: number }
-export const LIMITS: Limits = { maxFileBytes: 256 * 1024, maxTotalBytes: 25 * 1024 * 1024 }
+export const LIMITS: Limits = { maxFileBytes: KIT_LIMITS.blobBytes, maxTotalBytes: KIT_LIMITS.repoBytes }
 
 const EMAIL = /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})@((?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24})(?![A-Za-z0-9-])/g
 const RESERVED = /(?:^|\.)(?:invalid|test|example|localhost)$|(?:^|\.)example\.(?:com|net|org)$/
@@ -33,12 +34,14 @@ export const deobfuscateEmail = (s: string): string => safeDecode(s)
 
 const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`
 const IPV4 = new RegExp(String.raw`(?<![\d.])(${OCTET}(?:\.${OCTET}){3})(?![\d.]*\d)`, 'g')
+// RFC 6598 (100.64.0.0/10) is used by Tailscale meshes: allow only the network base literal (100.64.0.0) for SSRF CIDR filters,
+// never real Tailscale host IPs (100.64.0.1..100.127.255.255).
 export const ALLOWED_IPS: ReadonlySet<string> = new Set(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9', '149.112.112.112', '208.67.222.222',
-  '208.67.220.220', '1.2.3.4', '172.32.0.1'])
+  '208.67.220.220', '1.2.3.4', '172.32.0.1', '100.64.0.0'])
 export function allowedIp(ip: string): boolean {
   const [a = 0, b = 0, c = 0] = ip.split('.').map(Number)
   return ALLOWED_IPS.has(ip) || a === 0 || a === 10 || a === 127 || a >= 224 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-    (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && c === 2) || (a === 198 && b === 51 && c === 100) ||
+    (a === 169 && b === 254) || (a === 192 && b === 0 && c === 2) || (a === 198 && b === 51 && c === 100) ||
     (a === 203 && b === 0 && c === 113) || (a === 198 && (b === 18 || b === 19))
 }
 const PHONE = /(?<![\w+.:/-])(\+\d{1,3}(?:[\s.-]?\(\d{1,4}\))?(?:[\s.-]?\d{2,5}){2,5})(?![\w.:/-]*\d)|(?<![\w(])(\(\d{3}\)\s?\d{3}[\s.-]\d{4})(?!\w)/g

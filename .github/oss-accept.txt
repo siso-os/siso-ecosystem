@@ -1,2 +1,4 @@
 # siso-oss-check --accept: history findings CI excuses, one exact FAIL line each (the terms themselves live only in the
 # SISO_OSS_DENY secret; term#N is its line number). Public MIT root commit squashed with zero excused history findings.
+# Historical test fixture IP literal in root commit (removed from working tree when 100.64.0.0/10 host IPs were banned):
+FAIL ip-address      history 125d91d2529b bin/siso-oss-check.test.ts:303  100.***
