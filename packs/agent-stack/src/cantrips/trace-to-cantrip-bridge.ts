@@ -8,7 +8,7 @@ import { join, posix, resolve } from 'node:path'
 import { must } from '../must.ts'
 import { asRecord, parseJson } from '../parse-json.ts'
 import { emitCantripModule, emitNegControlTest } from './trace-emit.ts'
-import { lockTrace, replaySpell, type SpellManifest } from '../../ops/graft/trace-lock/trace-lock.ts'
+import { lockTrace, replaySpell, type SpellManifest } from '../../ops/graft/trace-lock/index.ts'
 
 export interface TraceStep {
   readonly runId: string; readonly spell: string; readonly seq: number
