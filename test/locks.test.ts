@@ -181,7 +181,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n', ''), 'workflow/formal-self-test'],
     ['run the formal self-test only after the proofs', (d) => {
       edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n', '');
-      edit(d, WF, '  rehearsal:\n', '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n  rehearsal:\n');
+      edit(d, WF, '  plan:\n', '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n  plan:\n');
     }, 'workflow/formal-self-test'],
     ['gate the formal self-test behind if: false', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test',
       '      - if: false\n        run: node packages/formal/bin/siso-formal.ts self-test'), 'workflow/job-disabled'],
@@ -243,6 +243,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['skip fast on queue', (d) => edit(d, WF, " || github.event_name == 'merge_group'", ''), 'workflow/job-disabled'],
     ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'push' && github.event_name != 'pull_request'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
     ['drop the rehearsal test step', (d) => edit(d, '.github/workflows/verify.yml', /^.*packages\/deploy\/rehearsal\.test\.ts\n/m, ''), 'workflow/rehearsal-step'],
+    ['put the rehearsal behind if: false', (d) => edit(d, WF, '      - run: node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts\n',
+      '      - if: false\n        run: node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts\n'), 'workflow/job-disabled'],
     ['narrow the pull-request paths to docs', (d) => edit(d, WF, '  pull_request:\n', "  pull_request:\n    paths: ['docs/**']\n"), 'workflow/paths-narrowed'],
     ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
     ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, '      - if: false\n        run: npm run verify:ci\n'),
@@ -518,7 +520,7 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
 
 test('the required check waits for the walls, the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const all = ['fast', 'plan', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal', 'tests', 'mutants', 'queue-mutants',
+  const all = ['fast', 'plan', 'proofs', 'heavy', 'formal', 'cores', 'tests', 'mutants', 'queue-mutants',
     'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
   const list = `    needs: [${all.join(', ')}]\n`;
   assert.equal(base.split(list).length, 2, 'one job needs them all');
@@ -550,7 +552,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['let the plan say that something is proven', proofs, "  proofs:\n    needs: [plan]\n"
       + "    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push' && github.event_name != 'pull_request') }}\n",
       'workflow/job-disabled'],
-    ...['tests', 'heavy', 'formal', 'rehearsal'].flatMap((job): [string, string, string, string][] => [
+    ...['tests', 'heavy', 'formal'].flatMap((job): [string, string, string, string][] => [
       [`leave ${job} until after landing`, `  ${job}:\n${queueOnly}`, `  ${job}:\n${queueOnly.replace("'push'", "'merge_group'")}`, 'workflow/job-disabled'],
       [`land a red ${job}`, `"${job}:$${job.toUpperCase()}_RESULT"`, '', 'workflow/certify-gate'],
     ]),
@@ -614,13 +616,13 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
 test('the push and the pull request may skip what the queue runs only where a merge queue runs it on the same commit', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
   const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })
-    .filter((f) => /^job (?:tests|proofs|heavy|formal|cores|rehearsal) /.test(f.message)).map((f) => `${f.message} ${f.fix}`);
+    .filter((f) => /^job (?:tests|proofs|heavy|formal|cores) /.test(f.message)).map((f) => `${f.message} ${f.fix}`);
   const proofs = (cond: string): string => base.replace(/( {2}proofs:\n)[^\n]*\n/, (_, head: string) => head + cond);
   assert.deepEqual([base, proofs('')].map(said), [[], []]);
   const queueless = said(base.replace('  merge_group:\n', ''));
   const cold = checkPlaneWorkflow(WF, base.replaceAll(/ {6}- run: npm run test:cold.*\n/g, ''), { hostTools: [], quint: false, proof: false });
   assert.match(cold.find((f) => f.rule === 'workflow/ci-clock')?.message ?? '', /but no job runs test:cold, so the gold suites never run\.$/);
-  assert.equal(queueless.length, 6, 'without a queue nothing else runs them');
+  assert.equal(queueless.length, 5, 'without a queue nothing else runs them');
   for (const f of queueless) assert.match(f, /some change reaches main without it\. drop the condition/);
 });
 
@@ -637,11 +639,11 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
     PLAN_REASON: 'plane changed', PLAN_FIX: '', DRAFT: '',
     FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', FORMAL_RESULT: 'success',
-    CORES_RESULT: 'success', CORES_TOUCHED: '[{"core":"a","crate":"b"}]', REHEARSAL_RESULT: 'success',
+    CORES_RESULT: 'success', CORES_TOUCHED: '[{"core":"a","crate":"b"}]',
     QUEUE_MUTANTS_RESULT: 'success', SHARES_RESULT: 'skipped', TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
-  const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'FORMAL_RESULT', 'CORES_RESULT', 'REHEARSAL_RESULT', 'QUEUE_MUTANTS_RESULT'];
+  const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'FORMAL_RESULT', 'CORES_RESULT', 'QUEUE_MUTANTS_RESULT'];
   const pr = { ...baseEnv, EVENT_NAME: 'pull_request', DRAFT: 'false', ...Object.fromEntries(queue.map((k) => [k, 'skipped'])), ROUTER_STATE: '', SHARES_RESULT: 'success' };
   const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
   assert.equal(run(pr).status, 0);
@@ -691,7 +693,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
 });
 
 test('the tag job releases the commit that set the version, also when another change lands in the same push; a release nobody certified is red', (t) => {
-  const wf = readFileSync(join(BEDROCK, WF), 'utf8'), block = wf.slice(wf.indexOf('\n  tag:'), wf.indexOf('\n  rehearsal:'));
+  const wf = readFileSync(join(BEDROCK, WF), 'utf8'), block = wf.slice(wf.indexOf('\n  tag:'), wf.indexOf('\n  plan:'));
   assert.match(block, /fetch-depth: 0/, 'without history it cannot find the commit');
   const marker = '        run: |\n';
   const script = block.slice(block.indexOf(marker) + marker.length).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');

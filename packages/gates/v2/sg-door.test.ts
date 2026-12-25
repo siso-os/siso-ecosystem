@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolveBin } from './lint-owners.ts';
-import { toRead } from './sg-door.ts';
+import { lostIn, toRead } from './sg-door.ts';
 
 const KIT = fileURLToPath(new URL('../../../', import.meta.url)), DOOR = join(KIT, 'packages/gates/bin/siso-ast-grep.ts');
 const BAD = 'try { go(); } catch { }\n', GOOD = 'export const a = 1;\n', CONFIG = ['-c', join(KIT, 'sgconfig.yml')];
@@ -55,6 +55,37 @@ test("PLANTED: a mistake that ast-grep does not see, for its parser fails in tha
   assert.equal(status, 1);
   assert.equal(own.length, 1, own.join('\n'));
   assert.ok(own[0]?.startsWith(`src/lost.ts:${String(line)}:1: error[ban-handrolled-retry-loop]: `), own[0]);
+});
+
+test('PLANTED: a mistake under a line without a semicolon that ast-grep reads on from, and marks no error, is said by the engine', (t) => {
+  const ends = {
+    arrow: 'export const f = (a: string): string[] => { return [a] }',
+    'as-const': 'export const x = { a: 1 } as const', postfix: 'let i = 0\ni++',
+  };
+  const bad = "\n\n['admin', 'staff'].includes(u.role);\n", args = ['scan', ...CONFIG, '--report-style', 'short', 'src'];
+  const cwd = repoOf(t, Object.fromEntries(Object.entries(ends).map(([n, end]) => [`src/${n}.ts`, end + bad])));
+  const itself = spawnSync(resolveBin(KIT, 'ast-grep'), args, { cwd, encoding: 'utf8' });
+  assert.deepEqual([itself.status, itself.stdout], [0, ''], 'ast-grep alone calls them clean');
+  const r = spawnSync(process.execPath, [DOOR, ...args], { cwd, encoding: 'utf8' }), own = r.stdout.split('\n').filter((l) => l !== '').toSorted();
+  assert.equal(r.status, 1);
+  assert.deepEqual(own.map((l) => l.replace(/ [^ ].*(?=\()/, ' ')), ['arrow.ts:3', 'as-const.ts:3', 'postfix.ts:4'].map((at) =>
+    `src/${at}:1: (found by the engine: ast-grep's parser misreads this file)`));
+  assert.ok(own.every((l) => l.includes('error[v2-role-list]: ')), own.join('\n'));
+});
+
+test('a file counts as misread where ast-grep reads on over the end of a statement, and nowhere else', (t) => {
+  const arrow = 'const f = (a: string) => { return a }', misread = {
+    'arrow-index': `${arrow}\n[1].at(0)`, 'arrow-call': `${arrow}\n(u as string).trim()`, 'arrow-operator': `${arrow}\n+u`,
+    'as-index': 'const x = u as const\n[1].at(0)',
+    'satisfies-call': 'const x = [1] satisfies B\n(u)', 'postfix-call': 'i++\n(u)',
+  };
+  const well = {
+    ends: `${arrow};\n[1].at(0);\n(u as string).trim();\n+u`, brackets: '((a) => a)(1); (x as B).y; (i++).toFixed(); ((a) => a) || 1',
+    choices: 'const f = a ? () => 1 : () => 2; const g = a || (() => 1); const h = b as C[]; g(i++)',
+  };
+  const all = { ...misread, ...well }, cwd = repoOf(t, Object.fromEntries(Object.entries(all).map(([n, text]) => [`${n}.ts`, `${text}\n`])));
+  const names = (o: Record<string, string>): string[] => Object.keys(o).map((n) => `${n}.ts`).toSorted();
+  assert.deepEqual([...lostIn(resolveBin(KIT, 'ast-grep'), cwd, names(all))].toSorted(), names(misread));
 });
 
 test('what it does not know is all for ast-grep to read, and it says what that was', async (t) => {
