@@ -17,8 +17,8 @@ test('a test the wall breaks is named; one that is red anyway is not the wall\'s
   git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'one')
   put(repo, { 'packages/w/a.ts': 'export const a = (n: number): number => n + 1\n',
     'packages/w/home.test.ts': file("mkdtempSync(process.env.HOME_OF_IT + '/x')\nif (a(1) !== 2) throw new Error('a')"),
-    'packages/w/own.test.ts': file(`const { TMPDIR: tmp, XDG_CACHE_HOME: cache } = process.env
-      for (const d of [tmp, cache]) mkdtempSync(d + '/x')\nif (a(1) !== 2) throw new Error('a')`) })
+    'packages/w/own.test.ts': file(`const { TMPDIR: tmp, XDG_CACHE_HOME: cache, XDG_CONFIG_HOME: config } = process.env
+      for (const d of [tmp, cache, config]) mkdtempSync(d + '/x')\nif (a(1) !== 2) throw new Error('a')`) })
   git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'two')
 
   const both = run('--behind-wall', '--base', 'HEAD~1')
