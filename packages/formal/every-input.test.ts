@@ -1,15 +1,17 @@
 // every-input must refuse a planted bug with the input that shows it, and be red on what it cannot read, on a claim it
 // cannot settle in time and on nothing to prove. The proofs need the pinned tools: `node bin/siso.ts every-input --fetch`.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { contractFiles, everyInput, everyInputMain, fetchTools, pins, proveFile, toolsDir, toolsReady, type Pin } from './every-input.ts';
+import { mapBounded } from '../contract/contract.api.ts';
+import { contractFiles, everyInput, everyInputMain, fetchTools, keepProofs, pins, proveFile, toolsDir, toolsReady, type Pin } from './every-input.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const repo = mkdtempSync(join(tmpdir(), 'every-input-'));
@@ -120,6 +122,38 @@ test('a proof is kept by content: the same file costs nothing, a changed constan
   put('limit.ts', 'export const LIMIT = 6;\n');
   const changed = await everyInput(repo, ['uses.ts']);
   assert.deepEqual([changed.kept, changed.verdicts[0]?.status], [0, 'broken']);
+});
+
+test('planted: a kept file torn half way costs its proofs again, once; two runs at once both keep theirs', async () => {
+  const cache = join(repo, '.out', 'every-input.json');
+  const same = (name: string): string => put(`${name}.ts`, under(['ensures result === x'], `export const ${name} = (x: boolean): boolean => x;`));
+  const files = [same('left'), same('right')];
+  await everyInput(repo, files);
+  for (const damaged of [readFileSync(cache, 'utf8').slice(0, 90), 'null', '']) {
+    writeFileSync(cache, damaged);
+    const both = await mapBounded(files, files.length, (f) => everyInput(repo, [f]));
+    assert.deepEqual(both.map((r) => [r.kept, r.verdicts[0]?.status]), [[0, 'proved'], [0, 'proved']]);
+    const written = statSync(cache).ino;
+    assert.equal((await everyInput(repo, files)).kept, 2);
+    assert.equal(statSync(cache).ino, written, 'nothing new was proved, so nothing is written');
+  }
+  rmSync(cache);
+  mkdirSync(cache); // what cannot be read at all is said, not taken for empty
+  await assert.rejects(everyInput(repo, files), /EISDIR.* read/);
+  rmSync(cache, { recursive: true });
+});
+
+test('four processes that keep proofs at the same moment lose none, and nobody ever reads half a file', async () => {
+  const cache = join(repo, 'race', 'every-input.json'), each = 25;
+  keepProofs(cache, { first: [] });
+  const code = `const { keepProofs } = await import(${JSON.stringify(pathToFileURL(join(ROOT, 'packages/formal/every-input.ts')).href)});
+    for (let i = 0; i < ${each}; i++) keepProofs(${JSON.stringify(cache)}, { [process.argv[1] + i]: [] });`;
+  const ends = await Promise.all(['a', 'b', 'c', 'd'].map(async (who) => {
+    const [status] = await once(spawn(process.execPath, ['--input-type=module', '-e', code, who], { stdio: 'inherit' }), 'exit') as [number];
+    return status;
+  }));
+  assert.deepEqual(ends, [0, 0, 0, 0]);
+  assert.equal(Object.keys(Object(JSON.parse(readFileSync(cache, 'utf8')))).length, 4 * each + 1);
 });
 
 test('with no file named, every tracked file with a contract is taken, and the exit says whether all were proved', async (t) => {

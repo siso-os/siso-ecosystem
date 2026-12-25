@@ -6,11 +6,11 @@
 // Exit 0 all proved, 1 one or more not proved, 2 the tools could not be had.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mapBounded, parseJson } from '../contract/contract.api.ts';
+import { mapBounded, parseJson, withPidLock, writeFileWhole } from '../contract/contract.api.ts';
 
 const Z3 = 'https://github.com/Z3Prover/z3/releases/download/z3-4.15.4/z3-4.15.4-';
 const Z3_BUILDS: Readonly<Record<string, readonly [string, string]>> = {
@@ -169,10 +169,27 @@ export function contractFiles(repo: string): string[] {
   return r.stdout.split('\n').filter(Boolean);
 }
 
+type Kept = Record<string, Verdict[]>;
+/** The proofs kept so far. A file torn or overwritten by hand is empty: it costs its proofs again, not every run after it. */
+function keptProofs(file: string): Kept {
+  if (!existsSync(file)) return {};
+  try { const all = parseJson(readFileSync(file, 'utf8'));
+    return typeof all === 'object' && all !== null ? all as Kept : {};
+  } catch (e) {
+    if (e instanceof SyntaxError) return {};
+    throw e;
+  }
+}
+/** Adds `fresh` to what is there now: another run may have kept its own since this one began. */
+export function keepProofs(file: string, fresh: Kept): void {
+  mkdirSync(dirname(file), { recursive: true });
+  withPidLock(`${file}.lock`, 2_000, () => { writeFileWhole(file, `${JSON.stringify({ ...keptProofs(file), ...fresh })}\n`); });
+}
+
 /** The verdicts of `files`; a file proved before with the same text, imports, prover and solver is not proved again. */
 export async function everyInput(repo: string, files: readonly string[], limitMs = LIMIT_MS): Promise<{ verdicts: Verdict[]; kept: number }> {
   const cacheFile = join(repo, '.out', 'every-input.json');
-  const cache = (existsSync(cacheFile) ? parseJson(readFileSync(cacheFile, 'utf8')) : {}) as Record<string, Verdict[]>;
+  const cache = keptProofs(cacheFile), fresh: Kept = {};
   const self = readFileSync(SELF, 'utf8');
   let kept = 0;
   const of = await mapBounded(files, availableParallelism(), async (file) => {
@@ -188,11 +205,10 @@ export async function everyInput(repo: string, files: readonly string[], limitMs
     fetchTools();
     const found = await proveFile(repo, file, limitMs);
     if (found.length === 0) return none('cannot-read', 'the prover found no function: nothing was proved');
-    if (found.every((v) => v.status === 'proved')) cache[key] = found;
+    if (found.every((v) => v.status === 'proved')) fresh[key] = found;
     return found;
   });
-  mkdirSync(dirname(cacheFile), { recursive: true });
-  writeFileSync(cacheFile, `${JSON.stringify(cache)}\n`);
+  if (Object.keys(fresh).length > 0) keepProofs(cacheFile, fresh);
   return { verdicts: of.flat(), kept };
 }
 
