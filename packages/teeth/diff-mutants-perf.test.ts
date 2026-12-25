@@ -71,6 +71,15 @@ describe('diff-mutants: no-op and warm runs make no workspace', () => {
     }
   })
 
+  test('a red baseline says why its first failed test failed, though many green ones ran after it', async (t) => {
+    const many = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { twice } from './age.ts'\n"
+      + "test('first', () => { assert.equal(twice(3), 7, 'three doubled is not seven\\nsecond line') })\n"
+      + "for (let i = 0; i < 60; i++) test(`green ${i}`, () => {})\n"
+    const repo = repoWithChange(t, { 'src/many.test.ts': many })
+    await assert.rejects(measure(parseArgs(['--repo', repo, '--base', 'HEAD~1'])),
+      /baseline is red \(exit 1\)[^\n]*\nfirst\n\s+error: [\s\S]*three doubled is not seven[\s\S]*second line/)
+  })
+
   test('a test that reads git sees a clean one-commit repo, and kills still count', async (t) => {
     const gitTest = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { execFileSync } from 'node:child_process'\n"
       + "import { isAdult } from './age.ts'\n"
