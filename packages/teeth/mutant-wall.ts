@@ -89,7 +89,7 @@ export async function walled<R>(kind: WallKind, argv: readonly string[], cwd: st
 export const allThere = (tree: string, files: readonly string[]): boolean => files.every((f) => existsSync(join(tree, f)))
 
 export const WALL_RULE = 'Behind the wall a test writes only to its own copy, its temp folder, $XDG_CACHE_HOME and $XDG_CONFIG_HOME. Give it a '
-  + 'folder or a HOME of its own there.'
+  + 'folder or a HOME of its own there. A Mac also refuses a literal /tmp, which Linux gives it: there, run this on Linux (box-run-here -- <command>)'
 interface Ran { readonly code: number | null; readonly timedOut: boolean; readonly tail: string; readonly failure?: string; readonly why?: string }
 type Said = 'green' | 'the wall breaks it' | 'red without the wall too' | 'green the second time'
 export interface Behind { readonly file: string; readonly said: Said; readonly why: string }

@@ -1114,8 +1114,8 @@
       "id": "M-CEILING-NO-END",
       "invariant": "teeth.locks",
       "file": "packages/teeth/mutant-ceiling.ts",
-      "search": "signal(p.pid, 'SIGKILL')",
-      "replace": "signal(p.pid, 'SIGSTOP')",
+      "search": "send(p.pid, 'SIGKILL')",
+      "replace": "send(p.pid, 'SIGSTOP')",
       "test": "node --test packages/teeth/mutant-ceiling.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
@@ -1134,8 +1134,8 @@
       "id": "M-CEILING-REFUSED-IS-CAUGHT",
       "invariant": "teeth.locks",
       "file": "packages/teeth/mutant-ceiling.ts",
-      "search": "r.code !== 0 && /",
-      "replace": "r.code === 9 && /",
+      "search": "r.code !== 0 && /\\bEAGAIN",
+      "replace": "r.code === 9 && /\\bEAGAIN",
       "test": "node --test packages/teeth/mutant-ceiling.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
@@ -1174,8 +1174,8 @@
       "id": "M-HANG-ALONE",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",
-      "search": "beside.code === 0 && !beside.timedOut ? 'hung'",
-      "replace": "true ? 'hung'",
+      "search": "fair = beside.code === 0 && !beside.timedOut",
+      "replace": "fair = beside.code !== 99",
       "test": "node --test packages/teeth/mutant-lines.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
