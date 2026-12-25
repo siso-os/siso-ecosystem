@@ -1,4 +1,4 @@
-// One pass over the repo: every text file read once, TypeScript lexed once, each file classed prod/test/fixture/other.
+// One pass over the repo: every text file read once, TypeScript lexed at most once, each file classed prod/test/fixture/other.
 // Build output, dependencies, VCS and tool caches are skipped; a repo can add prefixes in grade.config.json `exclude`.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,10 +43,13 @@ export function makeFile(rel: string, text: string): SourceFile {
   const base = rel.slice(slash + 1);
   const ext = extOf(base);
   const ts = TS_EXT.has(ext);
-  const views = ts ? lex(text) : { code: text, noComments: text, noStrings: text };
+  // Taken apart when first asked for: who only wants a repo's routes asks this of the few files that can hold one.
+  let lexed: ReturnType<typeof lex> | undefined, lines: number | undefined;
+  const views = (): ReturnType<typeof lex> => lexed ??= ts ? lex(text) : { code: text, noComments: text, noStrings: text };
   return {
-    rel, base, ext, text, ...views,
-    loc: ts ? countLoc(views.code) : countLoc(text),
+    rel, base, ext, text,
+    get code() { return views().code; }, get noComments() { return views().noComments; }, get noStrings() { return views().noStrings; },
+    get loc() { return lines ??= countLoc(views().code); },
     bytes: Buffer.byteLength(text),
     kind: classify(rel, ts),
     ts,
