@@ -1,0 +1,120 @@
+/// `mutants list | diff <tests> | time <tests> | <runner> <tidy|wild> <tests> <rounds>`, where a runner is `scalar`,
+/// `simd`, `scalar-mask` or `simd-mask`. The two runners of a pair print the same bytes, so bbench can compare them.
+namespace mutants
+
+pub error Usage { why: str }
+
+fn number(a: Vec<str>, i: u64) -> u64 fails { Usage } {
+    if i >= a.len() { fail Usage { why: "argument ${i} is missing" } }
+    try { std.num.parse_u64(a[i])? } catch { _ => { fail Usage { why: "${a[i]} is not a number" } } }
+}
+
+fn change_name(c: Change) -> str {
+    match c { .Never => "false", .Always => "true", .Negate => "negated", .OtherChar => "wrong character" }
+}
+
+fn alive_text(set: [Mutant], mask: u64) -> str {
+    let out = ""
+    for k in 0..64u64 { if (mask >> k) & 1 == 0 { out = "$out ${set[k].site}:${change_name(set[k].change)}" } }
+    out
+}
+
+/// Both runners over several suites: kill mask, kill matrix and every single answer. Any difference is a failure.
+fn compare(tests: u64) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let set = all_mutants()
+    let plan = plan_of(set)
+    let classes = class_table()
+    let bad: u64 = 0
+    for round in 0..8u64 {
+        let tidy = round % 2 == 0
+        let s = new_suite(tidy, tests, 1000 + round)
+        let a = scalar_matrix(set, s)
+        let b = simd_matrix(plan, classes, s)
+        let cells: u64 = 0
+        for i in 0..a.len() { cells += std.u64.popcount((a[i] ^ b[i]).to_u64()) }
+        let ma = mask_of(a)
+        let mb = simd_mask(plan, classes, s)
+        let lanes = std.u64.popcount(ma ^ mb)
+        let early = std.u64.popcount(ma ^ scalar_mask(set, s))
+        let traces = lanes_that_differ(set, plan, classes, s)
+        bad += cells + lanes + early + traces
+        let name = if tidy { "tidy" } else { "wild" }
+        std.sys.Stdio.write_out("suite $name seed ${1000 + round}: ${s.tests()} tests, ${std.u64.popcount(ma)}/64 killed, mask diffs $lanes/64, matrix diffs $cells/${a.len() * 8}, answer diffs $traces/64, alive:${alive_text(set, ma)}\n")?
+    }
+    std.sys.Stdio.write_out(if bad == 0 { "parity: 0/64 mutants differ\n" } else { "parity: BROKEN, $bad differences\n" })?
+    if bad == 0 { 0 } else { 1 }
+}
+
+/// The least of `rounds` timings of each runner, in nanoseconds, with the work per (mutant, test) pair.
+fn clock_all(tests: u64, rounds: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let set = all_mutants()
+    let plan = plan_of(set)
+    let classes = class_table()
+    for tidy in [true, false] {
+        let s = new_suite(tidy, tests, 7)
+        let best: [u64; 4] = [0xffff_ffff_ffff; 4]
+        for _ in 0..rounds {
+            let t0 = std.perf.now_ns()
+            let a = scalar_matrix(set, s)
+            let t1 = std.perf.now_ns()
+            let b = simd_matrix(plan, classes, s)
+            let t2 = std.perf.now_ns()
+            let c = scalar_mask(set, s)
+            let t3 = std.perf.now_ns()
+            let d = simd_mask(plan, classes, s)
+            let t4 = std.perf.now_ns()
+            std.u64.black_box(a[0].to_u64() + b[0].to_u64() + (c ^ d))
+            best = [std.num.min(best[0], t1 - t0), std.num.min(best[1], t2 - t1), std.num.min(best[2], t3 - t2), std.num.min(best[3], t4 - t3)]
+        }
+        let name = if tidy { "tidy" } else { "wild" }
+        std.sys.Stdio.write_out("kernel $name matrix scalar_ns ${best[0]} simd_ns ${best[1]} times ${best[0] / std.num.max(best[1], 1)}\n")?
+        std.sys.Stdio.write_out("kernel $name mask scalar_ns ${best[2]} simd_ns ${best[3]} times ${best[2] / std.num.max(best[3], 1)}\n")?
+    }
+}
+
+@overflow(wrap)
+fn digest(bytes: [u8]) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for b in bytes { h = (h ^ b.to_u64()) * 0x100000001b3 }
+    h
+}
+
+fn run(a: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, Usage } {
+    if a.len() == 0 { fail Usage { why: "say list, diff, time, scalar, simd, scalar-mask or simd-mask" } }
+    if a[0] == "list" {
+        let set = all_mutants()
+        for k in 0..64u64 { std.sys.Stdio.write_out("$k site ${set[k].site} ${change_name(set[k].change)}\n")? }
+        return 0
+    }
+    if a[0] == "diff" { return compare(number(a, 1)?)? }
+    if a[0] == "time" { clock_all(number(a, 1)?, number(a, 2)?)?; return 0 }
+    if a.len() != 4 || a[1] != "tidy" && a[1] != "wild" { fail Usage { why: "a runner takes tidy or wild, the tests and the rounds" } }
+    let s = new_suite(a[1] == "tidy", number(a, 2)?, 7)
+    let rounds = number(a, 3)?
+    let set = all_mutants()
+    let plan = plan_of(set)
+    let classes = class_table()
+    let mask: u64 = 0
+    let seen: u64 = 0
+    for _ in 0..rounds {
+        match a[0] {
+            "scalar" => { let m = scalar_matrix(set, s); mask = mask_of(m); seen = digest(m) }
+            "simd" => { let m = simd_matrix(plan, classes, s); mask = mask_of(m); seen = digest(m) }
+            "scalar-mask" => { mask = scalar_mask(set, s) }
+            "simd-mask" => { mask = simd_mask(plan, classes, s) }
+            _ => { fail Usage { why: "no runner is called ${a[0]}" } }
+        }
+        std.u64.black_box(mask)
+    }
+    std.sys.Stdio.write_out("${std.u64.popcount(mask)}/64 killed, mask ${std.text.fmt_hex_u64(mask, 16)}, matrix ${std.text.fmt_hex_u64(seen, 16)}\n")?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { run(std.os.args())? } catch {
+            Usage { why } => { std.sys.Stdio.eprintln("mutants: $why"); 2 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("mutants: cannot use $path"); 2 }
+        }
+    }
+}

@@ -1,0 +1,185 @@
+/// The host. `swap <tree> <v1> <v2> <drift> <v2 again>...` reads the tree once, then loads one rule image after another
+/// into the same process. `once <tree> <image>` is the same answer from a cold start. `trap <tree> <drift>` must die.
+namespace hotswap
+
+pub error Bad { why: str }
+
+extern service Loader {
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen";
+    fn dlsym(handle: u64, name: std.ffi.CStr) -> u64 = "dlsym";
+    fn memmem(hay: [u8], needle: [u8]) -> u64 = "memmem";
+    @indirect fn call_rule(fp: u64, raw: u64, how: u64, mut out: [u64]) -> u64;
+}
+
+const RTLD_NOW: i32 = 2
+
+struct Verdict { status: u64, says: [u64; 6] }
+
+fn wanted(name: str) -> bool {
+    for e in [".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"] { if name.ends_with(e) { return true } }
+    false
+}
+
+/// The whole tree, read and parsed. This is the work a restart would do again.
+fn read_tree(root: str) -> Slab needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = new_slab(std.perf.now_ns())
+    let o: walk.Options = walk.Options.new([root.clone()])
+    o.hidden = true
+    let w = walk.Walk.new(o)
+    while w.next() is .Some(e) {
+        if e.kind is .File && wanted(e.name) { add_file(mut s, e.rel, std.sys.Fs.read(e.path)?) }
+    }
+    s
+}
+
+/// The state layout an image was built for, from the sidecar `--state-type` writes next to it.
+fn layout_of(image: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let text = std.text.from_utf8_lossy(std.sys.Fs.read("$image.state-abi.json")?)
+    let parts = text.split("\"hash\":")
+    if parts.len() != 2 { fail Bad { why: "$image.state-abi.json has no hash" } }
+    let quoted = parts[1].split("\"")
+    if quoted.len() < 2 || quoted[1].len != 32 { fail Bad { why: "$image.state-abi.json has a broken hash" } }
+    quoted[1].clone()
+}
+
+fn open_image(path: str) -> u64 needs { Loader } fails { Bad } {
+    provide { std.mem.Arena } {
+        let name = try { std.ffi.CStr.from_str(path)? } catch { std.Malformed { .. } => { fail Bad { why: "$path is not a path" } } }
+        let h = Loader.dlopen(name, RTLD_NOW)
+        if h == 0 { fail Bad { why: "$path does not load" } }
+        let fp = Loader.dlsym(h, c"rule_image")
+        if fp == 0 { fail Bad { why: "$path has no rule_image" } }
+        fp
+    }
+}
+
+fn ask(fp: u64, raw: u64, how: u64) -> Verdict needs { Loader } {
+    let says: [u64; 6] = [0; 6]
+    let status = Loader.call_rule(fp, raw, how, mut says[..])
+    Verdict { status, says }
+}
+
+/// Where the slab's bytes live and what is in it.
+fn print_of(raw: u64) -> (u64, u64, [u8; 32]) needs { Loader } {
+    let s = std.hot.box_take<Slab>(raw)
+    let sum: u64 = 0
+    for n in s.nodes { sum = mix(sum, n) }
+    let at = Loader.memmem(s.bytes, s.bytes[0..1])
+    let bytes = std.hash.blake3(s.bytes)
+    std.hot.box_put(raw, move s)
+    (at, sum, bytes)
+}
+
+@overflow(wrap)
+fn mix(sum: u64, n: Node) -> u64 {
+    ((sum ^ n.start.to_u64() ^ (n.end.to_u64() << 32)) * 0x100000001b3 ^ n.up.to_u64()) * 0x100000001b3 ^ n.kind.to_u64()
+}
+
+struct Log { wrong: Vec<str> }
+
+fn must(mut l: Log, ok: bool, what: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(if ok { "ok   $what\n" } else { "FAIL $what\n" })?
+    if !ok { l.wrong.push(what.clone()) }
+}
+
+/// The active image: a swap that is refused leaves it as it was.
+struct Active { fp: u64, layout: str }
+
+/// Swaps `path` in: compare the layout, load the image, and keep it only if it answers for this box.
+fn swap_in(mut now: Active, path: str, raw: u64) -> Verdict needs { std.sys.Fs, Loader } fails { std.sys.IoError, Bad } {
+    let layout = layout_of(path)?
+    if layout != now.layout { fail Bad { why: "layout $layout is not ${now.layout}" } }
+    let fp = open_image(path)?
+    let v = ask(fp, raw, LEASE)
+    if v.status != JUDGED { fail Bad { why: "the box refused the image, status ${v.status}" } }
+    now.fp = fp
+    v
+}
+
+fn swap_word(a: Vec<str>) -> u8 needs { std.sys.Host, Loader } fails { std.sys.IoError, Bad } {
+    if a.len() < 5 { fail Bad { why: "swap takes a tree, v1, v2, a drifted image and more copies of v2" } }
+    let l = Log { wrong: [] }
+    let t0 = std.perf.now_ns()
+    let slab = read_tree(a[1])?
+    let t1 = std.perf.now_ns()
+    std.sys.Stdio.write_out("slab ${slab.names.len()} files ${slab.bytes.len()} bytes ${slab.nodes.len()} nodes read_us ${(t1 - t0) / 1000}\n")?
+    if slab.bytes.len() == 0 { fail Bad { why: "${a[1]} holds no source file" } }
+    let nonce = slab.nonce
+    let raw = std.hot.box_new<Slab>(move slab)
+    let before = print_of(raw)
+
+    let now = Active { fp: 0, layout: layout_of(a[2])? }
+    let v1 = swap_in(mut now, a[2], raw)?
+    must(mut l, v1.says[SAYS_VERSION] == 1, "v1 answers: ${v1.says[SAYS_HITS]} hits")?
+    must(mut l, v1.says[SAYS_NONCE] == nonce, "v1 sees the slab this process read")?
+
+    let r0 = std.perf.rss_bytes()
+    let t2 = std.perf.now_ns()
+    let v2 = swap_in(mut now, a[3], raw)?
+    let t3 = std.perf.now_ns()
+    let r1 = std.perf.rss_bytes()
+    must(mut l, v2.says[SAYS_VERSION] == 2, "v2 answers: ${v2.says[SAYS_HITS]} hits")?
+    must(mut l, v2.says[SAYS_HITS] > v1.says[SAYS_HITS], "v2 finds what v1 could not")?
+    must(mut l, v2.says[SAYS_NONCE] == nonce && v2.says[SAYS_NODES] == v1.says[SAYS_NODES], "v2 judged the same slab")?
+    must(mut l, print_of(raw) == before, "slab bytes, nodes and address did not change, at ${std.text.fmt_hex_u64(before.0, 12)}")?
+    must(mut l, t3 - t2 < 50_000_000, "swap to first verdict under 50 ms")?
+    std.sys.Stdio.write_out("swap first_us ${(t3 - t2) / 1000} rss_before ${r0} rss_after ${r1}\n")?
+
+    // An image built for another state layout: stopped by its sidecar, and by the tag on the box if the sidecar lies.
+    let refused = try { swap_in(mut now, a[4], raw)?; "" } catch { Bad { why } => why, std.sys.IoError { path, .. } => "no $path" }
+    must(mut l, refused.starts_with("layout "), "a drifted image is refused before it loads")?
+    let lying = Active { fp: 0, layout: layout_of(a[4])? }
+    let tag = try { swap_in(mut lying, a[4], raw)?; "" } catch { Bad { why } => why, std.sys.IoError { path, .. } => "no $path" }
+    must(mut l, tag == "the box refused the image, status $REFUSED", "a drifted image that loads is refused by the box's tag")?
+    must(mut l, lying.fp == 0 && print_of(raw) == before, "the refusals left the slab and the active rule alone")?
+    must(mut l, ask(now.fp, raw ^ 0x10000, LEASE).status == REFUSED, "a handle nobody issued is refused")?
+    let again = ask(now.fp, raw, LEASE)
+    must(mut l, again.status == JUDGED && again.says == v2.says, "v2 still answers the same after the refusals")?
+
+    let times: Vec<u64> = []
+    for path in a.slice(5, a.len()) {
+        let back = swap_in(mut now, a[2], raw)?
+        if back.says != v1.says { must(mut l, false, "v1 answers as before after a swap back")? }
+        let t4 = std.perf.now_ns()
+        let v = swap_in(mut now, path, raw)?
+        times.push(std.perf.now_ns() - t4)
+        if v.says != v2.says { must(mut l, false, "$path answers as v2")? }
+    }
+    if times.len() > 0 {
+        times.sort()
+        let n = times.len()
+        std.sys.Stdio.write_out("swaps $n p50_us ${times[n / 2] / 1000} max_us ${times[n - 1] / 1000}\n")?
+        must(mut l, times[n - 1] < 50_000_000, "every one of $n more swaps under 50 ms")?
+    }
+    let t5 = std.perf.now_ns()
+    let judged = ask(now.fp, raw, LEASE)
+    std.sys.Stdio.write_out("judge_us ${(std.perf.now_ns() - t5) / 1000}\n")?
+    must(mut l, judged.says == v2.says && print_of(raw) == before, "the slab at the end is the slab at the start")?
+    std.hot.box_drop<Slab>(raw)
+    std.sys.Stdio.write_out(if l.wrong.len() == 0 { "hot-swap: all good\n" } else { "hot-swap: ${l.wrong.len()} FAILED\n" })?
+    if l.wrong.len() == 0 { 0 } else { 1 }
+}
+
+/// A cold start: read, parse, load, judge.
+fn once_word(a: Vec<str>, how: u64) -> u8 needs { std.sys.Host, Loader } fails { std.sys.IoError, Bad } {
+    if a.len() != 3 { fail Bad { why: "${a[0]} takes a tree and an image" } }
+    let raw = std.hot.box_new<Slab>(read_tree(a[1])?)
+    let v = ask(open_image(a[2])?, raw, how)
+    std.sys.Stdio.write_out("status ${v.status} version ${v.says[SAYS_VERSION]} files ${v.says[SAYS_FILES]} nodes ${v.says[SAYS_NODES]} hits ${v.says[SAYS_HITS]}\n")?
+    if v.status == JUDGED { 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Loader } {
+        try {
+            let a = std.os.args()
+            if a.len() > 0 && a[0] == "swap" { return swap_word(a)? }
+            if a.len() > 0 && a[0] == "once" { return once_word(a, LEASE)? }
+            if a.len() > 0 && a[0] == "trap" { return once_word(a, TRAP)? }
+            fail Bad { why: "say swap, once or trap" }
+        } catch {
+            Bad { why } => { std.sys.Stdio.eprintln("hotswap: $why"); 2 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("hotswap: cannot read $path"); 2 }
+        }
+    }
+}

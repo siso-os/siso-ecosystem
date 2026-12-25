@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# hot-swap: a rule rebuilt and swapped into a running process that keeps its files and nodes.
+. "$(dirname "$0")/blood.sh"
+cd "$HERE/hot-swap"
+[ -f package.lock ] || { blood pkg lock || true; cat package.lock; }
+blood pkg fetch
+
+blood --db "$WORK/db-test" test hotswap
+built . hotswap.main hotswap --export-rt
+
+image() { (cd "$1" && blood --db "$WORK/db-image" build hotswap.rule_image --emit dylib --state-type hotswap.Slab -o "$2"); }
+image . "$WORK/v1.so"
+planted . v2
+start=$(date +%s%N)
+image "$WORK/v2" "$WORK/v2.so"
+built_ms=$((($(date +%s%N) - start) / 1000000))
+planted . drift
+image "$WORK/drift" "$WORK/drift.so"
+cat "$WORK"/v1.so.state-abi.json "$WORK"/v2.so.state-abi.json "$WORK"/drift.so.state-abi.json
+copies=()
+for n in $(seq 20); do
+  cp "$WORK/v2.so" "$WORK/v2-$n.so"
+  cp "$WORK/v2.so.state-abi.json" "$WORK/v2-$n.so.state-abi.json"
+  copies+=("$WORK/v2-$n.so")
+done
+
+# Three reads of the clock in the first shape, two in the second, and four look-alikes.
+mkdir "$WORK/tree"
+cat > "$WORK/tree/a.ts" <<'TS'
+const a = Date.now()
+const b = [1, Date . now(), `at ${Date.now()}`]
+// Date.now() in a comment
+const c = "Date.now()" + new Date(a).toISOString()
+const d = /Date.now()/
+TS
+cat > "$WORK/tree/b.ts" <<'TS'
+const e = new Date()
+const f = () => { return new Date( ) }
+const g = other.Date.nowish()
+TS
+hotswap swap "$WORK/tree" "$WORK/v1.so" "$WORK/v2.so" "$WORK/drift.so" "${copies[@]}" | tee "$OUT/hotswap-tree.txt"
+grep -qx 'ok   v1 answers: 3 hits' "$OUT/hotswap-tree.txt" || die "v1 did not find 3"
+grep -qx 'ok   v2 answers: 5 hits' "$OUT/hotswap-tree.txt" || die "v2 did not find 5"
+hotswap swap "$REPO" "$WORK/v1.so" "$WORK/v2.so" "$WORK/drift.so" "${copies[@]}" | tee "$OUT/hotswap-repo.txt"
+
+# The trapping way in dies instead of reading a layout it does not know, and works on its own.
+red drifted-layout-trap hotswap trap "$WORK/tree" "$WORK/drift.so"
+cat "$WORK/red-drifted-layout-trap.log"
+grep -q hot_ "$WORK/red-drifted-layout-trap.log" || die "it died of something else"
+hotswap trap "$WORK/tree" "$WORK/v2.so"
+
+bbench -w 1 -r 10 --json "$OUT/hotswap-bbench.json" -n 'cold restart with v2' "hotswap once $REPO $WORK/v2.so"
+say "hot-swap: rebuilding the edited rule took $built_ms ms"

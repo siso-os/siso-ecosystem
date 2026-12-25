@@ -1,0 +1,42 @@
+namespace hotswap
+
+fn slab_with(text: str) -> Slab {
+    let s = new_slab(7)
+    add_file(mut s, "a.ts", text)
+    s
+}
+
+fn hits_in(text: str) -> u64 {
+    let out: [u64; 6] = [0; 6]
+    judge(slab_with(text), mut out[..])
+    out[SAYS_HITS]
+}
+
+test "brackets, texts and comments become nodes under the group that holds them" {
+    let s = slab_with("f(a, 'b)') // c\n")
+    assert s.nodes.len() == 7
+    assert s.nodes[1] == (Node { kind: GROUP, start: 1, end: 10, up: NO_NODE })
+    assert s.nodes[4] == (Node { kind: TEXT, start: 5, end: 9, up: 1 })
+    assert s.nodes[6].kind == NOTE && s.nodes[6].up == NO_NODE
+}
+
+test "code inside a template hole is code, the text around it is not" {
+    assert hits_in("`Date.now() $${Date.now()} Date.now()`; Date.now()") == 2
+}
+
+test "a rule sees calls, not mentions" {
+    assert hits_in("const a = Date.now(); // Date.now()\nconst b = 'Date.now()'; /* Date.now() */ x.Date.now; /Date.now()/") == 1
+}
+
+test "a box answers only to its own state layout and handle" {
+    let raw = std.hot.box_new<Slab>(slab_with("Date.now()"))
+    let out: [u64; 6] = [0; 6]
+    assert rule_image(raw, LEASE, mut out[..]) == JUDGED
+    assert out[SAYS_HITS] == 1 && out[SAYS_NONCE] == 7
+    assert rule_image(raw ^ 0x10000, LEASE, mut out[..]) == REFUSED
+    assert rule_image(raw, LEASE, mut out[..]) == JUDGED
+    let other = std.hot.box_new<Vec<u64>>([1, 2])
+    assert rule_image(other, LEASE, mut out[..]) == REFUSED
+    assert std.hot.try_box_drop<Vec<u64>>(other)
+    assert std.hot.try_box_drop<Slab>(raw)
+}

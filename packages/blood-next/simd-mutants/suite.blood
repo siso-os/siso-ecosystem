@@ -1,0 +1,87 @@
+/// The tests the mutants must fail: `LEN`-byte texts, each with the answer the unchanged lexer gives for every byte.
+namespace mutants
+
+pub const LEN: u64 = 64
+
+/// Well-formed code: no escapes and no string left open, so the mutants of those conditions survive it.
+const TIDY: [str; 9] = ["'ab'", "\"x y\"", "// n\n", "/* c */", "a / b", " ", "\n", "x = 1;", "f('/', \"*\")"]
+/// Every character the lexer looks at, in any order.
+const WILD: [u8; 11] = b"'\"/*\\\nab '/"
+
+/// `texts` holds test j at `j * LEN`; `want` holds 1 where the unchanged lexer says plain code.
+pub struct Suite { texts: Vec<u8>, want: Vec<u8> }
+
+pub fn Suite.tests(s: Suite) -> u64 { s.texts.len() / LEN }
+
+@overflow(wrap)
+fn next_random(mut state: u64) -> u64 {
+    state = state + 0x9E3779B97F4A7C15
+    let z = state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+fn tidy_text(mut state: u64, mut out: Vec<u8>) {
+    let end = out.len() + LEN
+    while out.len() < end { out.push_str(TIDY[next_random(mut state) % 9]) }
+    out.truncate(end)
+}
+
+fn wild_text(mut state: u64, mut out: Vec<u8>) {
+    for _ in 0..LEN { out.push(WILD[next_random(mut state) % 11]) }
+}
+
+/// `tests` texts, rounded up to a multiple of 8. `tidy` leaves some mutants alive, `wild` does not.
+pub fn new_suite(tidy: bool, tests: u64, seed: u64) -> Suite {
+    let n = (tests + 7) / 8 * 8
+    let texts = Vec.with_capacity<u8>(n * LEN + 16)
+    let state = seed
+    for _ in 0..n { if tidy { tidy_text(mut state, mut texts) } else { wild_text(mut state, mut texts) } }
+    let want = Vec.with_capacity<u8>(n * LEN)
+    let same = unchanged()
+    for j in 0..n {
+        let s = new_lexer()
+        for i in 0..LEN { want.push(if lex_step(mut s, texts[j * LEN + i], same) { 1 } else { 0 }) }
+    }
+    Suite { texts: move texts, want: move want }
+}
+
+/// One mutant, one test, stopping at the first wrong byte.
+@inline(always)
+fn fails_test(m: Mutant, texts: [u8], want: [u8], at: u64) -> bool {
+    let s = new_lexer()
+    for i in at..at + LEN {
+        let got: u8 = if lex_step(mut s, texts[i], m) { 1 } else { 0 }
+        if got != want[i] { return true }
+    }
+    false
+}
+
+/// Which test kills which mutant, one mutant at a time. Bit `j % 8` of byte `j / 8 * 64 + k` is test j against mutant k.
+pub fn scalar_matrix(set: [Mutant], s: Suite) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(s.tests() / 8 * 64, 0u8)
+    for k in 0..64 {
+        for j in 0..s.tests() {
+            if fails_test(set[k], s.texts, s.want, j * LEN) { out[j / 8 * 64 + k] |= 1u8 << (j % 8) }
+        }
+    }
+    out
+}
+
+/// Which mutants die at all, each one stopping at its first kill: the least work a one-at-a-time runner can do.
+pub fn scalar_mask(set: [Mutant], s: Suite) -> u64 {
+    let mask: u64 = 0
+    for k in 0..64 {
+        for j in 0..s.tests() {
+            if fails_test(set[k], s.texts, s.want, j * LEN) { mask |= 1u64 << k; break }
+        }
+    }
+    mask
+}
+
+pub fn mask_of(matrix: [u8]) -> u64 {
+    let mask: u64 = 0
+    for i in 0..matrix.len { if matrix[i] != 0 { mask |= 1u64 << (i % 64) } }
+    mask
+}
