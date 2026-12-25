@@ -569,7 +569,7 @@ function unreadVerdicts(body: string, verdict: string): string[] {
     return name === undefined || !(verdict.includes(`"$${name}" != success`) || verdict.includes(`"${job}:$${name}"`));
   });
   const decisions = [['plan.outputs.blocked', '"$PLAN_BLOCKED:$'], ['plan.outputs.certify', ':$PLAN_CERTIFY" in'],
-    ['certify-assemble.outputs.state', 'case "$ROUTER_STATE" in']] as const;
+    ['certify-assemble.outputs.state', 'case "$ROUTER_STATE" in'], ['plan.outputs.cores', 'case "$CORES_TOUCHED" in']] as const;
   return [...jobs, ...decisions.filter(([ref, use]) => variable(ref) === undefined || !verdict.includes(use)).map(([ref]) => ref)];
 }
 
@@ -594,7 +594,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (cond === null) continue;
     if (j.name !== 'queue-mutants' && QUEUE_JOBS.some((n) => n === j.name)) {
       // The merge queue checks the commit that main then gets; without a queue the push is the only check of it.
-      const allowed = "github.event_name != 'push' && github.event_name != 'pull_request'";
+      const allowed = `${j.name === 'cores' ? "needs.plan.outputs.cores != '[]' && " : ''}github.event_name != 'push' && github.event_name != 'pull_request'`;
       if (queued && cond === allowed) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
         `job ${j.name} runs only \`if: ${cond}\`: some change reaches main without it.`,
