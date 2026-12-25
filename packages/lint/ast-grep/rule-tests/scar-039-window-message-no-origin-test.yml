@@ -1,0 +1,15 @@
+id: scar-039-window-message-no-origin
+valid:
+  - "window.addEventListener('message', (event) => { if (event.origin !== APP_ORIGIN) return; apply(event.data); });"
+  - "window.addEventListener('message', (event) => { if (event.source !== frame.contentWindow) return; apply(event.data); });"
+  - "window.addEventListener('message', ({ data, origin }) => { if (allowed.has(origin)) apply(data); });"
+  - "window.addEventListener('message', (event) => { onMessage(event); });"
+  - "window.addEventListener('message', (event) => bridge.receive(event));"
+  - "socket.addEventListener('message', (event) => { apply(event.data); });"
+  - "window.addEventListener('message', onMessage);"
+invalid:
+  - "window.addEventListener('message', (event) => { apply(event.data); });"
+  - "window.addEventListener('message', (event: MessageEvent) => apply(event.data), { signal });"
+  - "window.addEventListener(\"message\", function (event) { if (event.data.type === 'go') go(); });"
+  - "window.addEventListener('message', ({ data }) => { apply(data); });"
+  - "window.onmessage = (event) => { apply(event.data); };"

@@ -31,6 +31,11 @@ export const PROMOTED_SCAR_RULES: Readonly<Record<string, string>> = {
   'SCAR-033': 'scar-033-silent-launchagent-failure',
   'SCAR-034': 'scar-034-ignored-git-push-failure',
   'SCAR-037': 'scar-037-chmod-unreadable-zero',
+  'SCAR-038': 'scar-038-fetch-status-unread',
+  'SCAR-039': 'scar-039-window-message-no-origin',
+  'SCAR-040': 'scar-040-socket-forward-no-backpressure',
+  'SCAR-041': 'scar-041-catch-returns-success',
+  'SCAR-042': 'scar-042-wall-clock-version',
 };
 
 const RULE_IDS = Object.values(PROMOTED_SCAR_RULES);
@@ -53,7 +58,7 @@ function caseCounts(yml: string): { readonly valid: number; readonly invalid: nu
 }
 
 describe('promoted SCARS.json ast-grep rules', () => {
-  test('all 15 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
+  test('all 20 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
     const raw = parseJson(readFileSync(join(repoRoot, 'SCARS.json'), 'utf8'));
     assert.ok(isRecord(raw) && Array.isArray(raw['scars']), 'SCARS.json has a scars array');
     const byId = new Map<string, Record<string, unknown>>();
@@ -144,6 +149,16 @@ describe('promoted SCARS.json ast-grep rules', () => {
     plant('src/good-push.ts', "execSync('git push origin HEAD:main && notify || true');\n");
     plant('src/bad-chmod.ts', "chmodSync('locked', 0o000);\n");
     plant('src/good-chmod.ts', "chmodSync('private', 0o700);\n");
+    plant('src/bad-status.ts', "fetch('https://example.com/healthz', { signal }).then(() => true, () => false);\n");
+    plant('src/good-status.ts', "fetch('https://example.com/healthz', { signal }).then((res) => res.ok, () => false);\n");
+    plant('src/bad-message.ts', "window.addEventListener('message', (event) => { apply(event.data); });\n");
+    plant('src/good-message.ts', "window.addEventListener('message', (event) => { if (event.origin === APP_ORIGIN) apply(event.data); });\n");
+    plant('src/bad-forward.ts', "source.on('data', (chunk) => { socket.write(chunk); });\n");
+    plant('src/good-forward.ts', "source.on('data', (chunk) => { if (!socket.write(chunk)) source.pause(); });\n");
+    plant('src/bad-rescue.ts', 'send().catch(() => ({ ok: true }));\n');
+    plant('src/good-rescue.ts', 'send().catch((err) => ({ ok: false, reason: String(err) }));\n');
+    plant('src/bad-version.ts', 'export const version = Math.max(previous.version + 1, Date.now());\n');
+    plant('src/good-version.ts', 'export const version = previous.version + 1;\n');
     plant(
       'src/sample.test.ts',
       [
@@ -160,6 +175,11 @@ describe('promoted SCARS.json ast-grep rules', () => {
         "execSync('launchctl bootstrap gui/501 /path/agent.plist || true');",
         "execSync('git push origin main || true');",
         "chmodSync('locked', 0);",
+        "fetch('https://example.com/healthz', { signal }).then(() => true);",
+        "window.addEventListener('message', (event) => { apply(event.data); });",
+        "source.on('data', (chunk) => { socket.write(chunk); });",
+        'send().catch(() => ({ ok: true }));',
+        'export const version = Math.max(previous.version + 1, Date.now());',
       ].join('\n') + '\n',
     );
     plant('packages/live-types/race/lint.ts', "chmodSync('fixture.ts', 0);\nchmodSync('fixture.ts', 0o644);\n");
@@ -191,6 +211,11 @@ describe('promoted SCARS.json ast-grep rules', () => {
       'scar-033-silent-launchagent-failure src/bad-daemon.ts',
       'scar-034-ignored-git-push-failure src/bad-push.ts',
       'scar-037-chmod-unreadable-zero src/bad-chmod.ts',
+      'scar-038-fetch-status-unread src/bad-status.ts',
+      'scar-039-window-message-no-origin src/bad-message.ts',
+      'scar-040-socket-forward-no-backpressure src/bad-forward.ts',
+      'scar-041-catch-returns-success src/bad-rescue.ts',
+      'scar-042-wall-clock-version src/bad-version.ts',
       'stream-021-ssh-setsid-attached-stdio src/bad-ssh.ts',
     ]);
   });

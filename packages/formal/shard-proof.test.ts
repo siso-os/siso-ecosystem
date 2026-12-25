@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Catches: a share of the work that is not the proved one, so a test that runs on no shard or on two. shard-core/ holds the rule in Rattle:
 // proved for up to 64 shards that every item goes to exactly one shard that there is, heaviest first, and that no shard carries more than
-// another by more than the heaviest item weighs. Here inShard, parseShard and the proved program answer the same questions.
+// another by more than the heaviest item weighs. inShard asks shard.wasm, the same source without its promises; parseShard reads there.bin, the
+// proved program's answer to every index and count there is. Here all three answer the same.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { inShard, parseShard, type Shard } from '../contract/contract.api.ts'
+import { lowFirst, provedCore } from '../contract/bounded.ts'
+import { inShard, parseShard } from '../contract/contract.api.ts'
 
-/** sha256 of the proved program's answers to `ASKED`. Where it runs (Linux x64) it is asked again; elsewhere the code is held to this. */
+/** sha256 of the proved program's answers to `ASKED`. Where it runs (Linux x64) it is asked again. */
 const PROVED = '3f9b6cd6104f16817e8128ebe40bf806f57432f2d465601c74cf78a25196d4bb'
 const KEPT = process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'shard-core', 'shard-linux-x64') : null
 /** prove-core.sh puts programs with a planted mistake here: this file must then be red. */
 const PROGRAM = process.env['PROGRAM'] ?? KEPT
 interface Lot { readonly count: number; readonly weights: readonly number[] }
-type Share = (items: readonly number[], shard: Shard, weight: (k: number) => number) => number[]
 
 /** Lots of items: up to 40, for 1 to 64 shards, often as heavy as one another, now and then very heavy. */
 function lots(many: number, start: number): Lot[] {
@@ -29,44 +31,45 @@ function lots(many: number, start: number): Lot[] {
     return { count, weights: Array.from({ length: next(41) }, () => next(most)) }
   })
 }
-/** Which shard each item goes to: 0 when none takes it, 255 when more than one does. */
-function shared({ count, weights }: Lot, share: Share = inShard): number[] {
-  const on = weights.map(() => 0), items = weights.map((_, k) => k)
-  for (let index = 1; index <= count; index++) for (const k of share(items, { index, count }, (i) => weights[i] ?? 0)) on[k] = on[k] === 0 ? index : 255
-  return on
-}
 const NAMES = Array.from({ length: 67 * 67 }, (_, k) => [Math.floor(k / 67), k % 67] as const), ASKED = lots(600, 20261224)
 const named = NAMES.map(([index, count]) => parseShard(`${String(index)}/${String(count)}`) === null ? 0 : 1)
-const digest = (all: readonly number[]): string => createHash('sha256').update(Buffer.from(all)).digest('hex')
-/** Five bytes, the low one first. */
-const low = (w: number): number[] => Array.from({ length: 5 }, (_, k) => Math.floor(w / 256 ** k) % 256)
-function proved(program: string, asked: readonly Lot[]): number[] {
-  const input = Buffer.from([...NAMES.flatMap((n) => [0, ...n]), ...asked.flatMap(({ count, weights }) => [1, count, weights.length, ...weights.flatMap(low)])])
-  const { status, stdout } = spawnSync(program, { input, maxBuffer: 1 << 26, timeout: 20_000 })
+const sha = (all: Uint8Array): string => createHash('sha256').update(all).digest('hex')
+const lot = ({ count, weights }: Lot): number[] => [1, count, ...lowFirst(weights.length, 2), ...weights.flatMap((w) => lowFirst(w, 5))]
+const asked = (all: readonly Lot[]): Uint8Array => Uint8Array.from([...NAMES.flatMap((n) => [0, ...n]), ...all.flatMap(lot)])
+const file = provedCore(() => readFileSync(join(import.meta.dirname, 'shard-core', 'shard.wasm')))
+function proved(program: string, question: Uint8Array): Uint8Array {
+  const { status, stdout } = spawnSync(program, { input: question, maxBuffer: 1 << 26, timeout: 20_000 })
   assert.equal(status, 0)
-  return [...stdout]
+  return new Uint8Array(stdout)
 }
 
 test('the shards of a list, and which shards there are, are those of the proved program', () => {
-  const ours = [...named, ...ASKED.flatMap((lot) => shared(lot))]
+  const ours = file(asked(ASKED))
+  assert.deepEqual([...ours.subarray(0, NAMES.length)], named)
+  assert.equal(sha(ours), PROVED)
   if (PROGRAM !== null) {
-    assert.deepEqual(proved(PROGRAM, ASKED), ours)
-    const more = lots(5000, 5)
-    assert.deepEqual(proved(PROGRAM, more), [...named, ...more.flatMap((lot) => shared(lot))])
-    const heavy = [{ count: 3, weights: [5, 1e12, 1] }, { count: 2, weights: [1e12, 0] }]
-    assert.deepEqual(proved(PROGRAM, heavy), [...named, 0, 0, 0, 1, 2], 'more than 10^12 together is not shared out')
+    assert.equal(sha(proved(PROGRAM, asked(ASKED))), PROVED)
+    const more = asked([...lots(2000, 5), { count: 7, weights: Array.from({ length: 700 }, (_, k) => k * k % 9973) }]) // 700: two bytes
+    assert.equal(sha(proved(PROGRAM, more)), sha(file(more)))
+    const heavy = asked([{ count: 3, weights: [5, 1e12, 1] }, { count: 2, weights: [1e12, 0] }])
+    assert.deepEqual([...proved(PROGRAM, heavy)], [...named, 0, 0, 0, 1, 2], 'more than 10^12 together is not shared out')
   }
-  assert.equal(digest(ours), PROVED)
 })
 
-test('a share that forgets an item, gives one twice, or does not take the heaviest first is told apart', () => {
-  const right = ASKED.map((lot) => shared(lot).join())
-  const wrong: Readonly<Record<string, Share>> = {
-    'forgets the last': (items, shard, weight) => inShard(items.slice(0, -1), shard, weight),
-    'the first shard takes all': (items, shard, weight) => shard.index === 1 ? [...items] : inShard(items, shard, weight),
-    'every nth, whatever it weighs': (items, shard) => inShard(items, shard),
-    'the lightest first': (items, shard, weight) => inShard(items, shard, (k) => 65_536 - weight(k)),
-    'the later of two as heavy': (items, shard, weight) => inShard(items.toReversed(), shard, weight),
+test('inShard gives each shard the items that the core gives it', () => {
+  for (const { count, weights } of ASKED.slice(0, 40)) {
+    const on = file(lot({ count, weights })), items = weights.map((_, k) => k)
+    for (let index = 1; index <= count; index++) {
+      assert.deepEqual(inShard(items, { index, count }, (k) => weights[k] ?? 0), items.filter((k) => on[k] === index), `${String(index)}/${String(count)}`)
+    }
   }
-  assert.deepEqual(Object.entries(wrong).filter(([, share]) => ASKED.every((lot, i) => shared(lot, share).join() === right[i])).map(([name]) => name), [])
+})
+
+test('no item is lost when a weight is endless, no number or below zero; a shard that there is not, or a list too long, is refused', () => {
+  const odd = [Infinity, Number.NaN, -5, 1e300, 0.4, 7], items = odd.map((_, k) => k)
+  const parts = [1, 2, 3].map((index) => inShard(items, { index, count: 3 }, (k) => odd[k] ?? 0))
+  assert.deepEqual(parts, [[0], [3], [1, 2, 4, 5]])
+  for (const [index, count] of [[0, 2], [3, 2], [1, 65], [1.5, 64]] as const) assert.throws(() => inShard(items, { index, count }), /no shard/)
+  assert.throws(() => inShard(Array.from({ length: 65_536 }, () => 0), { index: 1, count: 1 }), /65536 items/)
+  for (const name of ['257/258', '1/257', '256/256', `1/${'9'.repeat(400)}`]) assert.equal(parseShard(name), null, name) // 257 is 1 in one byte
 })

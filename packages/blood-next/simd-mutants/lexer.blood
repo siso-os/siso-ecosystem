@@ -1,0 +1,122 @@
+/// The program under test: a lexer that says, for every byte, whether the code after it is plain code or still inside
+/// a string or a comment. It is written as ordinary branches. Each of its 19 conditions is a numbered site, and a
+/// mutant changes exactly one site.
+namespace mutants
+
+pub const SITES: u64 = 19
+/// No condition has this number, so this mutant is the unchanged program.
+pub const NOWHERE: u64 = 99
+
+pub const OPEN_SINGLE: u64 = 0
+pub const OPEN_DOUBLE: u64 = 1
+pub const SLASH: u64 = 2
+pub const SECOND_SLASH: u64 = 3
+pub const AFTER_SLASH: u64 = 4
+pub const OPEN_BLOCK: u64 = 5
+pub const SINGLE_ESCAPED: u64 = 6
+pub const SINGLE_ESCAPE: u64 = 7
+pub const SINGLE_CLOSE: u64 = 8
+pub const SINGLE_NEWLINE: u64 = 9
+pub const DOUBLE_ESCAPED: u64 = 10
+pub const DOUBLE_ESCAPE: u64 = 11
+pub const DOUBLE_CLOSE: u64 = 12
+pub const DOUBLE_NEWLINE: u64 = 13
+pub const LINE_END: u64 = 14
+pub const AFTER_STAR: u64 = 15
+pub const CLOSE_BLOCK: u64 = 16
+pub const STAR: u64 = 17
+pub const PLAIN: u64 = 18
+
+/// What a mutant does to its condition: false, true, negated, or comparing with another character.
+@derive(Copy, Eq)
+pub enum Change { Never, Always, Negate, OtherChar }
+
+@derive(Copy, Eq)
+pub struct Mutant { site: u64, change: Change }
+
+/// The conditions that also get a wrong-character mutant.
+pub const SWAPPED: [u64; 7] = [OPEN_SINGLE, OPEN_DOUBLE, SLASH, OPEN_BLOCK, SINGLE_ESCAPE, SINGLE_CLOSE, CLOSE_BLOCK]
+
+/// 19 conditions times 3 changes, plus 7 wrong characters: 64.
+pub fn all_mutants() -> Vec<Mutant> {
+    let out: Vec<Mutant> = []
+    for site in 0..SITES {
+        out.push(Mutant { site, change: .Never })
+        out.push(Mutant { site, change: .Always })
+        out.push(Mutant { site, change: .Negate })
+    }
+    for site in SWAPPED { out.push(Mutant { site, change: .OtherChar }) }
+    out
+}
+
+pub fn unchanged() -> Mutant { Mutant { site: NOWHERE, change: .Never } }
+
+@derive(Copy, Eq)
+pub enum Mode { Code, Single, Double, Line, Block }
+
+/// `flag` is an escape inside a string, a pending slash in code, a pending star in a block comment.
+@derive(Copy)
+pub struct Lexer { mode: Mode, flag: bool }
+
+pub fn new_lexer() -> Lexer { Lexer { mode: .Code, flag: false } }
+
+/// Condition `site`, whose value is `v`, or `w` when it compares with the other character.
+@inline(always)
+fn cond(m: Mutant, site: u64, v: bool, w: bool) -> bool {
+    if m.site != site { return v }
+    match m.change {
+        .Never => false,
+        .Always => true,
+        .Negate => !v,
+        .OtherChar => w,
+    }
+}
+
+/// One byte through the lexer with mutant `m` in place.
+@inline(always)
+pub fn lex_step(mut s: Lexer, b: u8, m: Mutant) -> bool {
+    let flag = false
+    match s.mode {
+        .Code => {
+            if cond(m, OPEN_SINGLE, b == '\'', b == '"') {
+                s.mode = Mode.Single
+            } else if cond(m, OPEN_DOUBLE, b == '"', b == '\'') {
+                s.mode = Mode.Double
+            } else if cond(m, SLASH, b == '/', b == '\\') {
+                if cond(m, SECOND_SLASH, s.flag, false) { s.mode = Mode.Line } else { flag = true }
+            } else if cond(m, AFTER_SLASH, s.flag, false) && cond(m, OPEN_BLOCK, b == '*', b == '/') {
+                s.mode = Mode.Block
+            }
+        }
+        .Single => {
+            if cond(m, SINGLE_ESCAPED, s.flag, false) {
+                flag = false
+            } else if cond(m, SINGLE_ESCAPE, b == '\\', b == '/') {
+                flag = true
+            } else if cond(m, SINGLE_CLOSE, b == '\'', b == '"') || cond(m, SINGLE_NEWLINE, b == '\n', false) {
+                s.mode = Mode.Code
+            }
+        }
+        .Double => {
+            if cond(m, DOUBLE_ESCAPED, s.flag, false) {
+                flag = false
+            } else if cond(m, DOUBLE_ESCAPE, b == '\\', false) {
+                flag = true
+            } else if cond(m, DOUBLE_CLOSE, b == '"', false) || cond(m, DOUBLE_NEWLINE, b == '\n', false) {
+                s.mode = Mode.Code
+            }
+        }
+        .Line => {
+            if cond(m, LINE_END, b == '\n', false) { s.mode = Mode.Code }
+        }
+        .Block => {
+            if cond(m, AFTER_STAR, s.flag, false) && cond(m, CLOSE_BLOCK, b == '/', b == '*') {
+                s.mode = Mode.Code
+            } else {
+                flag = cond(m, STAR, b == '*', false)
+            }
+        }
+    }
+    s.flag = flag
+    cond(m, PLAIN, s.mode == Mode.Code, false)
+}

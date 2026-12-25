@@ -1,0 +1,167 @@
+/// Where a rule's matches can lie, worked out from its pattern alone. When every match has to hold one of the rule's
+/// keywords, a match can only stand around a keyword, and the pattern need not be run over the rest of the file.
+/// Where this cannot be shown, nothing is claimed and the pattern reads everything.
+namespace leaks
+
+/// Every match holds a keyword that ends at most `back` bytes behind the match's start, and is at most `wide` bytes long.
+@derive(Copy, Eq)
+pub struct Reach { back: u64, wide: u64 }
+
+/// Longer than any text a pattern is run over.
+const FAR: u64 = 1 << 24
+
+/// All the ways a pattern can have gone so far: the literal bytes each way without a keyword ends in, the furthest place a
+/// keyword ended on the others (0 when there are none), and how many bytes the longest way took.
+struct Ways { tails: Vec<Vec<u8>>, done: u64, at: u64 }
+
+fn afresh() -> Ways { Ways { tails: [[]], done: 0, at: 0 } }
+
+/// Is one of the words at the end of `t`?
+fn ends_in(words: Vec<str>, t: [u8]) -> bool {
+    for w in words {
+        let b: [u8] = w
+        if b.len <= t.len && std.bytes.eq(t[t.len - b.len..t.len], b) { return true }
+    }
+    false
+}
+
+/// One byte further, either case of it.
+fn on_byte(words: Vec<str>, move s: Ways, c: u8) -> Ways {
+    let Ways { tails, done, at } = move s
+    let left: Vec<Vec<u8>> = []
+    let far = done
+    for t in move tails {
+        let longer = move t
+        longer.push(low(c))
+        if ends_in(words, longer) { far = std.num.max(far, at + 1) } else { left.push(move longer) }
+    }
+    Ways { tails: move left, done: far, at: at + 1 }
+}
+
+/// Up to `n` bytes further that nobody can name: a keyword has to start after them.
+fn on_any(move s: Ways, n: u64) -> Ways {
+    let Ways { tails, done, at } = move s
+    Ways { tails: if tails.len() > 0 { [[]] } else { [] }, done, at: std.num.min(at + n, FAR) }
+}
+
+fn either(move a: Ways, move b: Ways) -> Ways {
+    let Ways { tails, done, at } = move a
+    let Ways { tails: more, done: done2, at: at2 } = move b
+    let all = move tails
+    for t in move more {
+        let new = true
+        for x in all { if std.bytes.eq(x, t) { new = false } }
+        if new { all.push(move t) }
+    }
+    if all.len() > 64 { all = [[]] }
+    Ways { tails: move all, done: std.num.max(done, done2), at: std.num.max(at, at2) }
+}
+
+/// The letters of a class that names at most four, one by one: `[Aa]`, `[os]`. Nothing for any other class.
+fn members(p: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if p.len > 6 { return out }
+    for i in 1..p.len - 1 { if !word_like(p[i]) { return [] }; out.push(p[i]) }
+    out
+}
+
+/// One character, class or group of the pattern, `p[i..e]`, met once.
+fn on_atom(words: Vec<str>, p: [u8], i: u64, e: u64, move s: Ways) -> Ways {
+    if p[i] == '(' {
+        let j = i + 1
+        if p[j] == '?' {
+            let stop: u8 = if p[j + 1] == 'P' { '>' } else { ':' }
+            while p[j] != stop { j += 1 }
+            j += 1
+        }
+        return on_part(words, p[j..e - 1], move s)
+    }
+    if p[i] == '[' {
+        let few = members(p[i..e])
+        if few.len() == 0 {
+            let odd = p[i + 1] == '^' || std.bytes.find(p[i..e], 0, e - i, "\\W") < e - i || std.bytes.find(p[i..e], 0, e - i, "\\S") < e - i || std.bytes.find(p[i..e], 0, e - i, "\\D") < e - i
+            return on_any(move s, if odd { 4 } else { 1 })
+        }
+        let out = on_byte(words, s.clone(), few[0])
+        for k in 1..few.len() { out = either(move out, on_byte(words, s.clone(), few[k])) }
+        return out
+    }
+    if p[i] == '\\' {
+        let c = plain_escape(p, i)
+        if c != 0 { return on_byte(words, move s, c) }
+        return on_any(move s, if p[i + 1] == 'w' || p[i + 1] == 'd' || p[i + 1] == 's' { 1 } else { 4 })
+    }
+    if p[i] == '.' { return on_any(move s, 4) }
+    on_byte(words, move s, p[i])
+}
+
+/// Flags for the rest of a group, or a place between two bytes: nothing is taken.
+fn takes_nothing(p: [u8], i: u64, e: u64) -> bool {
+    if p[i] == '^' || p[i] == '$' { return true }
+    if p[i] == '\\' { return p[i + 1] == 'b' || p[i + 1] == 'B' || p[i + 1] == 'A' || p[i + 1] == 'z' }
+    if p[i] != '(' || p[i + 1] != '?' || p[i + 2] == 'P' { return false }
+    for j in i + 2..e { if p[j] == ':' { return false }; if p[j] == ')' { return true } }
+    false
+}
+
+/// A pattern without a choice at its top.
+fn on_row(words: Vec<str>, p: [u8], move start: Ways) -> Ways {
+    let s = move start
+    let i: u64 = 0
+    while i < p.len {
+        let e = past(p, i)
+        if takes_nothing(p, i, e) { i = e; continue }
+        let (lo, hi, next) = times(p, e)
+        if lo == 1 && hi == 1 { s = on_atom(words, p, i, e, move s) }
+        else if hi == 1 {
+            let with = on_atom(words, p, i, e, s.clone())
+            s = either(move with, move s)
+        } else {
+            // the first time round belongs to what stands before it
+            if lo > 0 { s = on_atom(words, p, i, e, move s) }
+            let one = on_atom(words, p, i, e, afresh())
+            let open = false
+            for x in e..next { if p[x] == '*' || p[x] == '+' || p[x] == ',' && p[x + 1] == '}' { open = true } }
+            s = on_any(move s, if open { FAR } else if lo > 0 { one.at * (hi - 1) } else { one.at * hi })
+        }
+        i = next
+    }
+    s
+}
+
+fn on_part(words: Vec<str>, p: [u8], move s: Ways) -> Ways {
+    let all = branches(p)
+    let out = on_row(words, p[all[0].0..all[0].1], s.clone())
+    for i in 1..all.len() { out = either(move out, on_row(words, p[all[i].0..all[i].1], s.clone())) }
+    out
+}
+
+/// What can be said of a rule with this pattern and these keywords, lower case.
+pub fn reach_of(pattern: str, words: Vec<str>) -> Option<Reach> {
+    if words.len() == 0 { return .None }
+    for w in words { if w.len < 2 { return .None } }
+    let s = on_part(words, pattern, afresh())
+    if s.tails.len() > 0 { .None } else { .Some(Reach { back: s.done, wide: s.at }) }
+}
+
+/// How most rules begin: up to 50 bytes of a name, the service's word, 20 more, and one of the signs that give a value.
+const NAMED: str = "(?i)[\\w.-]{0,50}?(?:"
+const GIVEN: str = ")(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)"
+
+/// For a pattern of that shape whose words are plain: how far behind a keyword's end its sign can stand. 0 for any other.
+pub fn sign_within(pattern: str, words: Vec<str>) -> u64 {
+    let p: [u8] = pattern
+    let m = std.bytes.find(p, 0, p.len, GIVEN)
+    if !pattern.starts_with(NAMED) || m == p.len || branches(p).len() != 1 { return 0 }
+    let names = p[NAMED.len..m]
+    for c in names { if !word_like(c) && c != '-' && c != '|' { return 0 } }
+    let s = on_part(words, names, afresh())
+    if s.tails.len() > 0 { 0 } else { s.at + 24 }
+}
+
+/// Is there a sign within `n` bytes from `from`, with nothing before it that a name cannot hold?
+fn given(d: [u8], from: u64, n: u64) -> bool {
+    let i = from
+    while i < d.len && i < from + n && (word_like(d[i]) || d[i] == '.' || d[i] == '-' || quoted(d[i])) { i += 1 }
+    i < d.len && sign(d[i])
+}

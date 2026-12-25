@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { invariant } from './assert.ts';
+
 /**
  * How many workers a limit means: a whole number from 1 to 256, never above what was asked. A limit that is no number is 1.
  * NaN once meant no worker at all, so nothing ran and the map resolved to an empty, green list.
@@ -33,23 +37,55 @@ export async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (
   return out;
 }
 
+interface Core { readonly memory: { readonly buffer: ArrayBuffer }; room(n: number): number; ask(at: number, n: number): bigint }
+/** What we use of the global `WebAssembly`: Node's types leave it out. */
+interface Wasm {
+  readonly Module: new (bytes: Uint8Array) => unknown;
+  readonly Instance: new (module: unknown, imports: Readonly<Record<string, never>>) => { readonly exports: unknown };
+}
+const isWasm = (x: unknown): x is Wasm => typeof x === 'object' && x !== null && 'Module' in x && 'Instance' in x;
+const isCore = (x: unknown): x is Core => typeof x === 'object' && x !== null && 'room' in x && 'ask' in x && 'memory' in x;
+/** A rule that is proved in Rattle, asked where it stands: `file` reads what formal/wasm-core.sh made of its source, once, at the first question. */
+export function provedCore(file: () => Uint8Array): (question: ArrayLike<number>) => Uint8Array {
+  let core: Core | undefined;
+  return (question) => {
+    if (core === undefined) {
+      const wasm: unknown = Reflect.get(globalThis, 'WebAssembly');
+      invariant(isWasm(wasm), 'this Node has no WebAssembly');
+      const { exports } = new wasm.Instance(new wasm.Module(file()), {});
+      invariant(isCore(exports), 'this file is not a proved core');
+      core = exports;
+    }
+    const at = core.room(question.length);
+    new Uint8Array(core.memory.buffer, at, question.length).set(question);
+    const said = core.ask(at, question.length);
+    return new Uint8Array(core.memory.buffer, Number(said >> 32n), Number(said & 0xffffffffn)).slice();
+  };
+}
+/** `n` in so many bytes, the low one first: how a core is asked, and how it answers. */
+export const lowFirst = (n: number, bytes: number): number[] => Array.from({ length: bytes }, (_, k) => Math.floor(n / 256 ** k) % 256);
+
 /** One of `count` CI shards, `index` 1-based: the `i/n` a matrix job passes as --shard. */
 export interface Shard { readonly index: number; readonly count: number }
+/** formal/shard-core's own answer, 1 or 0, for every index and count up to 65; above that nothing changes any more. */
+let there: Uint8Array | undefined;
+function isShard({ index, count }: Shard): boolean {
+  there ??= readFileSync(join(import.meta.dirname, '../formal/shard-core/there.bin'));
+  return Number.isInteger(index) && Number.isInteger(count) && there[Math.min(index, 65) * 66 + Math.min(count, 65)] === 1;
+}
 /** `i/n` with 1 <= i <= n <= 64 as a Shard, else null (`0/2`, `3/2`, `1/0` and anything not `i/n`). */
 export function parseShard(s: string): Shard | null {
-  const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(s);
-  if (m === null) return null;
-  const index = Number(m[1]), count = Number(m[2]);
-  return index <= count && count <= 64 ? { index, count } : null;
+  const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(s), shard = { index: Number(m?.[1]), count: Number(m?.[2]) };
+  return isShard(shard) ? shard : null;
 }
+const askShards = provedCore(() => readFileSync(join(import.meta.dirname, '../formal/shard-core/shard.wasm')));
 /** The items shard `index` of `count` owns: heaviest first, each to the lightest shard (ties: the earlier item, the lower
  *  shard), so the n shards split the list with no item in two, none left out, and loads close. Unweighted: every nth. */
 export function inShard<T>(items: readonly T[], shard: Shard, weight: (t: T) => number = () => 1): T[] {
-  const w = items.map((t) => Math.max(0, weight(t)) || 0), load = Array.from({ length: shard.count }, () => 0), mine = new Set<number>();
-  for (const k of w.map((_, i) => i).toSorted((a, b) => (w[b] ?? 0) - (w[a] ?? 0) || a - b)) {
-    const to = load.indexOf(Math.min(...load));
-    load[to] = (load[to] ?? 0) + (w[k] ?? 0);
-    if (to === shard.index - 1) mine.add(k);
-  }
-  return items.filter((_, k) => mine.has(k));
+  invariant(isShard(shard) && items.length < 65_536, `no shard ${shard.index}/${shard.count} of ${items.length} items`);
+  const most = Math.floor(1e12 / items.length); // the core shares out no more than 10^12 together
+  const weights = items.flatMap((t) => lowFirst(Math.min(most, Math.max(0, Math.round(weight(t))) || 0), 5));
+  const on = askShards([1, shard.count, ...lowFirst(items.length, 2), ...weights]);
+  invariant(on.length === items.length, 'shard-core did not take the question');
+  return items.filter((_, k) => on[k] === shard.index);
 }

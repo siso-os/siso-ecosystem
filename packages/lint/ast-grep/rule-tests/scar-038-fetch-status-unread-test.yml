@@ -1,0 +1,16 @@
+id: scar-038-fetch-status-unread
+valid:
+  - "fetch('https://example.com/healthz', { signal }).then((res) => res.ok, () => false);"
+  - "fetch('https://example.com/orders', { method: 'POST', body }).then((res) => res.status === 201);"
+  - "fetch(url, { signal }).then(() => true, () => false);"
+  - "page.click('#save').then(() => true, () => false);"
+  - "fetch(url, { signal }).then((res) => ({ ok: res.ok }));"
+  - "fetch('https://example.com/status-page/logo.png', { signal }).then(() => true);"
+  - "fetch('https://example.com/orders', { method: 'GET', signal }).then(() => true);"
+invalid:
+  - "fetch('https://example.com/healthz', { signal }).then(() => true, () => false);"
+  - "fetch(`${base}/readyz`, { signal }).then(() => true).catch(() => false);"
+  - "fetch(url, { signal }).then(() => ({ ok: true }), () => ({ ok: false }));"
+  - "fetch(url, { method: 'POST', body, signal }).then(() => true);"
+  - "globalThis.fetch(url, { signal }).then((_res) => ({ success: true, at: now }));"
+  - "fetch(url, { signal }).then(() => { return { ok: true }; });"

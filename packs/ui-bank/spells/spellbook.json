@@ -1,0 +1,10 @@
+{
+  "schema": "siso.spellbook/1",
+  "id": "siso-ui-bank",
+  "title": "siso-ui-bank grimoire",
+  "maxActive": 7,
+  "spells": [
+    "ui-sorcery",
+    "verifiable-frontend"
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  ".github/ci-tools.sh": "3b02d2fa1720c370",
+  ".github/ci-tools.sh": "3e8918d2c84384cf",
   "around the jobs": "75c2f0f33f6bfa9d",
   "heavy": "a006d93b21de03c6",
   "fast": "d9a97d9d4a620105",
@@ -10,7 +10,7 @@
   "tag": "52643023a0528223",
   "judge-seeds": "ce424b065e57b7a4",
   "tree-list": "9c6186d27df8ac89",
-  "plan": "7591ba9f9a5534b0",
+  "plan": "76591489af204777",
   "tests": "86fcc50002181127",
   "tree-tests": "527a472e70c73310",
   "certify-pass-k": "6f97d7f3c4ac3d8f",

@@ -1,0 +1,181 @@
+namespace op
+
+// The server listens to the checkouts it was asked about last. When a file is saved it works the answer out before anybody asks: the
+// changed file is read and the whole-repo checks have run, so whoever asks next finds all of it in the memory. When the tree has been
+// left alone for a moment the answer is laid ready under the tree's name (ready.blood). What is heard only says when to work. It is
+// never a reason to believe anything: an event that got lost costs time and nothing else.
+
+/// So many questions are kept ready, and each for so long after it was last asked.
+const EARS: u64 = 6
+const HEARD_FOR: u64 = 600000000000
+/// A newcomer takes a place only from a question that nobody asked for this long.
+const PLACE_FOR: u64 = 60000000000
+/// Saves come in crowds, and whoever saves often asks at once: his question goes first.
+const CROWD_MS: u64 = 4
+/// A stamp says something after 50 ms: then the tree can be named.
+const QUIET: u64 = 55000000
+
+/// `dirty`: something may have changed since the last time; it is worked out not before `due`. `free`: until then the machine is
+/// left alone, so listening takes at most a fifth of the time.
+struct Heard { q: Request, asked: u64, dirty: bool, due: u64, free: u64, tries: u64, extras: Vec<str> }
+
+/// Between those who answer and the one who listens: what was asked (and whether it lay ready), and what was heard so far.
+pub struct Desk { asked: Vec<(Request, bool)>, kept: u64, heard: u64, lost: u64, made: u64, laid: u64 }
+
+pub fn new_desk() -> Desk { Desk { asked: [], kept: 0, heard: 0, lost: 0, made: 0, laid: 0 } }
+
+fn drop_desk(move d: Desk) {}
+
+fn tell_desk(mut x: Desk, q: Request, lay: bool) {
+    let whose = whose_of(q)
+    for i in 0..x.asked.len() { if whose_of(x.asked[i].0) == whose { if !lay { x.asked[i].1 = false }; return } }
+    if x.asked.len() < 32 { x.asked.push((q.clone(), lay)) }
+}
+
+fn stir(mut h: Heard, now: u64) {
+    h.dirty = true
+    h.tries = 0
+    h.due = if h.free > now { h.free } else { now }
+}
+
+/// What was asked since the last time. True when other checkouts are to be listened to from now on.
+fn take_in(desk: std.sync.Mutex<Desk>, mut ears: Vec<Heard>) -> bool {
+    let asked = desk.with { mut x => std.mem.replace(mut x.asked, []) }
+    let now = std.perf.now_ns()
+    let moved = false
+    for (q, lay) in asked {
+        let whose = whose_of(q)
+        let at = ears.len()
+        for i in 0..ears.len() { if whose_of(ears[i].q) == whose { at = i } }
+        if at < ears.len() {
+            ears[at].asked = now
+            // git's own changes are not heard, only seen by whoever asks
+            if !lay && !ears[at].dirty { stir(mut ears[at], now) }
+            continue
+        }
+        if ears.len() >= EARS {
+            let old: u64 = 0
+            for i in 0..ears.len() { if ears[i].asked < ears[old].asked { old = i } }
+            if ears[old].asked + PLACE_FOR > now { continue }
+            let _ = ears.swap_remove(old) ?? { continue }
+        }
+        ears.push(Heard { q: q.clone(), asked: now, dirty: true, due: now, free: 0, tries: 0, extras: [] })
+        moved = true
+    }
+    let n = ears.len()
+    ears.retain { h => h.asked + HEARD_FOR > now }
+    moved = moved || ears.len() < n
+    let kept = ears.len()
+    desk.with { mut x => { x.kept = kept } }
+    moved
+}
+
+/// Works the answer out for the tree as it is now. .None when it lies ready, else how long to wait before it is worth another try.
+fn make_ready(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, mut h: Heard) -> Option<u64> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let q = h.q.clone()
+    q.day = today()
+    let whose = whose_of(q)
+    let looked = wall()
+    let look = list_all(q.root, entered_of(h.extras))
+    // named before anything is read: whatever is written from here on makes it another tree
+    let name = tree_name(q.root, look, looked, h.extras, q.day)
+    if name is .Some(k) { if m.with({ mut x => is_laid(x, whose, k) }) { return .None } }
+    let c = new_checkout("", "")
+    let mine = false
+    let before = m.with({ mut x => take(mut x, q, LIMIT, mut c, mut mine) })
+    match move before { .Some(f) => std.sync.Shared.release(move f), .None => {} }
+    // whoever has it is making it ready
+    if !mine { return .Some(5000000) }
+    let ok = false
+    defer { let back: Option<Checkout> = if ok { .Some(std.mem.replace(mut c, new_checkout("", ""))) } else { .None }; m.with { mut x => give_back(mut x, whose, std.mem.replace(mut back, .None)) } }
+    let _ = settle(m, mut c, q, look, looked)?
+    ok = true
+    desk.with { mut x => { x.made += 1 } }
+    let extras = extras_of(look, c)
+    // something else was read than was looked at before: once more, with that looked at first
+    if !same_lines(extras, h.extras) { h.extras = extras.clone(); return .Some(0) }
+    let k = name ?? { return .Some(QUIET) }
+    // what was swapped and put back while the answer was made: then it was made from something else than was named
+    if !as_looked(c, look) { return .Some(QUIET) }
+    if !still(q.root, c.walk_from) || !still(q.root, c.rules_from) || !still(q.root, c.join_from) { return .Some(QUIET) }
+    if q.dir == "" && (c.base.a == 0 || refs_key(q.root) != .Some(c.base)) { return .Some(QUIET) }
+    if tree_name(q.root, look, looked, h.extras, q.day) != .Some(k) { return .Some(QUIET) }
+    let r = Ready { whose: whose.clone(), name: k, extras, code: c.code, out: c.out.clone() }
+    m.with { mut x => { if c.used >= x.dropped { lay_ready(mut x, r.clone()) } } }
+    desk.with { mut x => { x.laid += 1 } }
+    .None
+}
+
+/// Was every file that was read for this answer the one that the look saw?
+fn as_looked(c: Checkout, look: Vec<Listed>) -> bool {
+    let flat: u64 = 0
+    for l in look { for e in l.items {
+        let i = c.pos[flat]
+        flat += 1
+        if i == NONE || e.kind != 1 { continue }
+        let r = c.recs[i.to_u64()]
+        if r.content == GONE || r.stamp != (Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime }) { return false }
+    } }
+    true
+}
+
+fn is_laid(m: Memory, whose: str, k: Key) -> bool { for r in m.ready { if r.whose == whose && r.name == k { return true } }; false }
+
+fn ready_one(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, mut h: Heard) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } {
+    let t = std.perf.now_ns()
+    let again: Option<u64> = try { make_ready(m, desk, mut h)? } catch { std.sys.IoError { .. } | Bad { .. } => .Some(QUIET) }
+    let now = std.perf.now_ns()
+    h.free = now + (now - t) * 4
+    if again is .Some(wait) {
+        // a file dated in the future, or one written all the time: less and less often, then not before the next save or question
+        h.tries += 1
+        h.dirty = h.tries <= 8
+        let late = now + (if h.tries > 2 { wait << (h.tries - 2) } else { wait })
+        h.due = if wait > 0 && h.free > late { h.free } else { late }
+    } else { h.dirty = false }
+}
+
+fn inside(path: str, root: str) -> bool { path.len() > root.len() && path.starts_with(root) }
+
+/// Listens to these checkouts until others are to be listened to.
+fn listen(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>, mut ears: Vec<Heard>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError } {
+    let w = watch.Watch.open(watch.Config { ignore: [".git", "node_modules"], coalesce_ms: CROWD_MS, gitignore: true })?
+    defer watch.Watch.close(move w)
+    let roots: Vec<str> = []
+    for h in ears { if !roots.contains(h.q.root) { roots.push(h.q.root.clone()) } }
+    // one that cannot be listened to is made ready after a question, as git's own changes are
+    for r in roots { let _ = w.attach(r) }
+    // what happened before the first event could be heard
+    for i in 0..ears.len() { stir(mut ears[i], std.perf.now_ns()) }
+    let batch: Vec<watch.Event> = []
+    let over: Vec<watch.Overflow> = []
+    while true {
+        let now = std.perf.now_ns()
+        let next: u64 = 250000000
+        for h in ears { if h.dirty { let left = if h.due > now { h.due - now } else { 0 }; if left < next { next = left } } }
+        batch.clear()
+        over.clear()
+        let n = w.next_batch(mut batch, (next + 999999) / 1000000)?
+        let lost = w.take_overflow(mut over)
+        if n > 0 || lost > 0 {
+            let then = std.perf.now_ns()
+            for i in 0..ears.len() {
+                let mine = lost > 0
+                for e in batch { if mine { break }; mine = inside(e.path, ears[i].q.root) }
+                if mine { stir(mut ears[i], then) }
+            }
+            desk.with { mut x => { x.heard += n; x.lost += lost } }
+        }
+        if take_in(desk, mut ears) { return }
+        for i in 0..ears.len() { if ears[i].dirty && ears[i].due <= std.perf.now_ns() { ready_one(m, desk, mut ears[i]) } }
+    }
+}
+
+/// The one who listens, as long as the server lives.
+fn listen_on(m: std.sync.Mutex<Memory>, desk: std.sync.Mutex<Desk>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } {
+    let ears: Vec<Heard> = []
+    while true {
+        if ears.len() == 0 { nap(100); let _ = take_in(desk, mut ears); continue }
+        try { listen(m, desk, mut ears)? } catch { std.sys.IoError { .. } => { ears = []; nap(1000) } }
+    }
+}

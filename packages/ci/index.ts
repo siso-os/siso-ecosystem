@@ -42,3 +42,7 @@ export { evaluateLandReadiness, landMain, LOCAL_PROOF_SCHEMA, parseLocalProof } 
 export type { LandCheckInput, LandDecision, LocalProofReceipt, PrSnapshot } from './land.ts';
 export { landingLine } from './landing-line.ts';
 export type { LineAnswer, LineCheck, LineFacts, LineWord, WaitingChange } from './landing-line.ts';
+export { canonicalJson, generatePassportKeypair, issuePassport, MAX_PASSPORT_BYTES } from './proof-passport.ts';
+export { PROOF_PASSPORT_SCHEMA, proofPassportMain, REQUIRED_PROOF_SLOTS, verifyPassport } from './proof-passport.ts';
+export type { IssuedPassport, IssuePassportInput, PassportFailReason, PassportKeypair, ProofPassport } from './proof-passport.ts';
+export type { ProofPassportCliDeps, ProofPassportPayload, ProofSlots, VerifyPassportOptions, VerifyPassportResult } from './proof-passport.ts';
