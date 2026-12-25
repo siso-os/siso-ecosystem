@@ -185,7 +185,9 @@ if (patchPath && existsSync(patchPath)) {
             try { writeFileSync(hitFile, '1'); } catch (err) { process.stderr.write(`schemata-hook: hit write failed: ${String(err)}\n`); }
           }
           const base = nextLoad(url, context);
-          return { format: base.format, source, shortCircuit: true };
+          // The planted source still has its types, so its format is what the file is, not what a hook before this one made of it: on Node 22
+          // siso-test's strip-cache.ts answers `module`, and until 25 Dec 2026 every mistake was red there for its first type, and `killed`.
+          return { format: context.format ?? base.format, source, shortCircuit: true };
         }
         return nextLoad(url, context);
       },
