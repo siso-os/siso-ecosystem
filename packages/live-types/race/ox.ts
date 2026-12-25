@@ -272,7 +272,7 @@ function oxlintWorker(node: string, script: string): NonNullable<typeof warm> {
     'process.on("message", async ({ cwd, args }) => {\n' +
     '  try { process.chdir(cwd); await lint(args, a, n, n, a, n, a); } catch {}\n  process.stdout.write("\\0\\n");\n});\n';
   const p = spawn(node, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-  let buf = '', done: ((s: string) => void) | null = null, turn: Promise<unknown> = Promise.resolve();
+  let buf = '', done: ((s: string) => void) | null = null, turn: Promise<string> = Promise.resolve('');
   p.stdout?.setEncoding('utf8').on('data', (c: string) => {
     buf += c;
     const i = buf.indexOf('\0\n');
@@ -281,7 +281,7 @@ function oxlintWorker(node: string, script: string): NonNullable<typeof warm> {
   p.on('exit', () => { done?.(''); done = null; });
   const ask = (cwd: string, args: readonly string[]): Promise<string> => {
     const next = turn.then(() => new Promise<string>((ok) => { done = ok; p.send({ cwd, args }); }));
-    turn = next.catch(() => undefined);
+    turn = next;
     return next;
   };
   warm = { ask, stop: () => { p.kill(); warm = null; } };
