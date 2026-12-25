@@ -13,9 +13,16 @@ command always runs. Off unless you call it. Linux with gcc.
   second and runs on as fast as the real one: a wait ends and a duration is not 0. Each program draws its own row of bytes from the seed;
   `/dev/urandom` gives one MiB of that row and then ends. A pass of one world says nothing in another. What only fails on a real date or a
   real draw is green there: run the same command once a day without `--world`.
-- Not fixed, so still never kept: keys and primes that node makes, the process number (so all that OpenSSL draws),
-  `performance.now()`, the machine's uptime, and the times that node reads off an open file.
+- Not fixed, so still never kept: keys and primes that node makes (but not a plain ed25519 or x25519 pair), the machine's uptime, the times that node
+  reads off an open file, and outside a cage the process number (so all that OpenSSL draws) and `performance.now()`.
 - The dates of what the run made or touched are shown as that moment on the fixed clock. Their inode numbers are taken not to matter there.
+- In a cage (`cage/cage.sh <tree> <keep> <command>`, then `--world` and `--cage=<first process number>-<us>-<us>`) the command is alone: its own
+  process numbers, `/tmp`, `/run`, `/dev/shm`, home and loopback, a fixed environment, and a layer over the tree that takes its writes and is thrown
+  away. `--cage` refuses to run where that is not so. There the process number, elapsed time in node, free disk space and memory are fixed too. What
+  node says a thing used (`cpuUsage`, `memoryUsage`) or when a process started is still never kept.
+- A pass in a cage is only worth keeping when the same command is green in four: two dates, seeds and first process numbers, one where ten seconds
+  of elapsed time go by at each look, and one where ten seconds of the date do. The last two find a verdict that rests on how long something took.
+- A cage does not make process numbers the same each time: threads take them too. `numbers` in `said.jsonl` has the ones a run asked for: compare them.
 - `core/` is the decision in Rattle, with a proof: if it says skip, the kept run ended with 0 and the same check would end with 0 now. The
   proof takes for granted that the recorder names every input or says it lost one, that the command does the same on the same inputs, and
   that SHA-256 has no collision among the states compared. `core/holds-linux-x64` is that program as Rattle built it, and it alone says skip;
