@@ -1,0 +1,33 @@
+// Door: the model-free SISO App Genome verifier (shape, real compile, modules twin|live, store block pins, 85/15 ceiling, genome.lock).
+export {
+  MODULES_SCHEMA,
+  MODULES_SCHEMA_V2,
+  MODULES_SCHEMAS,
+  LOCK_SCHEMA,
+  ESCAPE_CEILING_BP,
+  MODES,
+  BLOCK_TIERS,
+  BLOCK_PLACEMENTS,
+  genomeFileNames,
+  lockGenome,
+  parseBlockRef,
+  parseModules,
+  classify,
+  checkGenome,
+} from "./genome.core.ts";
+export type {
+  ModulesSchema,
+  Mode,
+  BlockTier,
+  BlockPlacement,
+  BlockRef,
+  PinnedBlock,
+  ModuleDecl,
+  ParsedModules,
+  ScreenClass,
+  GenomeIssueCode,
+  GenomeIssue,
+  ScreenVerdict,
+  GenomeReport,
+  GenomeFiles,
+} from "./genome.core.ts";

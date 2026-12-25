@@ -1,0 +1,337 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.money.crate.needs use together-returns-then-parts-sum-clause-the_sum-goal, together-loop-i-preserved-goal, wholes-whole-requires-goal, wholes-loop-i-preserved-goal, rests-rest-requires-goal, rests-loop-i-preserved-goal, largest-loop-i-preserved-goal, split-wholes-shares-requires-goal, split-rests-lost-requires-goal, split-overflow_sub-over-goal, split-loop-over-init-goal, split-overflow_add-deref_mut-goal, split-loop-over-preserved-goal
+from Rattle.money.specs use at, total, largest_of, first_of, whole_of, rest_of
+from native.List use get_or, get_elem?, get_elem?-eq-get_or, length-set, set, get_or-set_same, get_or-set-ne, get_or-append, drop
+from RattleGenerated.Prelude use List, Some, [], length, ℕ, inl, inr, refl, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌≡◌, ◌⊎◌, ◌∷◌, ◌++◌
+from Prim.Native.Nat use zero, suc
+from native.Nat use add-mul, mul-add, one-mul, div-add-mod', mod-lt, le_of_mul-le-mul_right
+from native.Decide use dec_lt
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What a reading of place i gave is what stands there.
+pub reads : (l : List ℕ) (i v : ℕ) → i < length l → get_elem? l i ≡ Some v → at l i ≡ v
+reads l i v inside is = grind (get_elem?-eq-get_or l 0 inside)
+
+pub same_or : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same_or a b = elim (dec_lt a b) [
+    | yes less ↦ inr (λ e. omega (less, e))
+    | no h ↦ elim (dec_lt b a) [
+        | yes more ↦ inr (λ e. omega (more, e))
+        | no k ↦ inl (omega (h, k))
+      ]
+  ]
+
+-- Sums.
+pub one_less : (l : List ℕ) (i : ℕ) → i < length l → total (drop i l) ≡ at l i + total (drop (suc i) l)
+one_less [] i inside = omega inside
+one_less (x ∷ l) zero inside = refl
+one_less (x ∷ l) (suc i) inside = one_less l i (omega inside)
+
+pub the_end_of : (l : List ℕ) (i : ℕ) → total (drop i l) ≤ total l
+the_end_of l zero = omega
+the_end_of [] (suc i) = omega
+the_end_of (x ∷ l) (suc i) = omega (the_end_of l i)
+
+pub one_of : (l : List ℕ) (k : ℕ) → at l k ≤ total l
+one_of [] k = omega
+one_of (x ∷ l) zero = omega
+one_of (x ∷ l) (suc k) = omega (one_of l k)
+
+pub replaced : (l : List ℕ) (i v : ℕ) → i < length l → total (set l i v) + at l i ≡ total l + v
+replaced [] i v inside = omega inside
+replaced (x ∷ l) zero v inside = omega
+replaced (x ∷ l) (suc i) v inside = omega (replaced l i v (omega inside))
+
+pub all_nothing : (l : List ℕ) → ((k : ℕ) → k < length l → at l k ≡ 0) → total l ≡ 0
+all_nothing [] none = refl
+all_nothing (x ∷ l) none =
+  let first : x ≡ 0 = none 0 (omega) in
+  omega (first, all_nothing l (λ k inside. none (suc k) (omega inside)))
+
+pub something : (l : List ℕ) (p : ℕ) → largest_of l (length l) p → 0 < total l → 0 < at l p
+something l p top some = elim (dec_lt 0 (at l p)) [
+    | yes there ↦ there
+    | no none ↦ absurd (omega (some, all_nothing l (λ k inside. omega (none, top k inside))))
+  ]
+
+pub together-returns-then-parts-sum-clause-the_sum {𝓁} : together-returns-then-parts-sum-clause-the_sum-goal {𝓁}
+together-returns-then-parts-sum-clause-the_sum known = λ small.
+  let l : List ℕ = known.args.parts.now in
+  let i : ℕ = known.i.result in
+  let inv = known.loop-i.invariant in
+  let from : known.loop-i.i ≡ suc i = omega (known.i.is, known.loop-i-test.is) in
+  let here : i < length l = omega (from, inv.0) in
+  let v : at l i ≡ known.element-parts.value = reads l _ _ here known.element-parts.is in
+  let kept : known.loop-i.sum ≡ total (drop (suc i) l) = subst (λ n. known.loop-i.sum ≡ total (drop n l)) from inv.2 in
+  absurd (omega (known.if-parts-sum.is, v, kept, one_less l i here, the_end_of l i, small, inv.1))
+
+pub together-loop-i-preserved {𝓁} : together-loop-i-preserved-goal {𝓁}
+together-loop-i-preserved known =
+  let l : List ℕ = known.args.parts.now in
+  let i : ℕ = known.i.result in
+  let inv = known.loop-i.invariant in
+  let from : known.loop-i.i ≡ suc i = omega (known.i.is, known.loop-i-test.is) in
+  let here : i < length l = omega (from, inv.0) in
+  let v : at l i ≡ known.element-parts.value = reads l _ _ here known.element-parts.is in
+  let kept : known.loop-i.sum ≡ total (drop (suc i) l) = subst (λ n. known.loop-i.sum ≡ total (drop n l)) from inv.2 in
+  ( omega here, omega (known.sum.is, known.if-parts-sum.is, inv.1), omega (known.sum.is, kept, v, one_less l i here) )
+
+-- One more at the end of a list that follows f so far.
+pub at_the_end : (l : List ℕ) (v : ℕ) → at (l ++ v ∷ []) (length l) ≡ v
+at_the_end [] v = refl
+at_the_end (x ∷ l) v = at_the_end l v
+
+pub one_longer : (l : List ℕ) (v : ℕ) → length (l ++ v ∷ []) ≡ length l + 1
+one_longer [] v = refl
+one_longer (x ∷ l) v = omega (one_longer l v)
+
+pub grown : (f : ℕ → ℕ) (l : List ℕ) (v i : ℕ) → length l ≡ i → ((k : ℕ) → k < i → at l k ≡ f k) → v ≡ f i
+  → (k : ℕ) → k < i + 1 → at (l ++ v ∷ []) k ≡ f k
+grown f l v i long old new k small = elim (same_or i k) [
+    | inl e ↦ grind (e, long, new, at_the_end l v)
+    | inr e ↦ get_or-append l (v ∷ []) 0 k (omega (long, small, e)) ∙ old k (omega (small, e))
+  ]
+
+pub wholes-whole-requires {𝓁} : wholes-whole-requires-goal {𝓁}
+wholes-whole-requires known =
+  let w : List ℕ = known.args.weights.now in
+  let here : known.loop-i.i < length w = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let v : at w known.loop-i.i ≡ known.element-weights.value = reads w _ _ here known.element-weights.is in
+  record { unnamed-1 = known.requires.unnamed-1; unnamed-2 = omega (v, known.requires.unnamed-2 _ here); unnamed-3 = known.requires.unnamed-3; unnamed-4 = known.requires.unnamed-4; }
+
+pub rests-rest-requires {𝓁} : rests-rest-requires-goal {𝓁}
+rests-rest-requires known =
+  let w : List ℕ = known.args.weights.now in
+  let here : known.loop-i.i < length w = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let v : at w known.loop-i.i ≡ known.element-weights.value = reads w _ _ here known.element-weights.is in
+  record { unnamed-1 = known.requires.unnamed-1; unnamed-2 = omega (v, known.requires.unnamed-2 _ here); unnamed-3 = known.requires.unnamed-3; unnamed-4 = known.requires.unnamed-4; }
+
+pub wholes-loop-i-preserved {𝓁} : wholes-loop-i-preserved-goal {𝓁}
+wholes-loop-i-preserved known =
+  let w : List ℕ = known.args.weights.now in
+  let i : ℕ = known.loop-i.i in
+  let out : List ℕ = known.loop-i.out in
+  let inv = known.loop-i.invariant in
+  let here : i < length w = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let v : at w i ≡ known.element-weights.value = reads w _ _ here known.element-weights.is in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let now : known.borrow-push.new ≡ out ++ known.whole.result ∷ [] = known.push.ensures.value in
+  let new : known.whole.result ≡ known.args.total * at w i / known.args.all = rw v known.whole.ensures.cut_off in
+  ( omega (next, here)
+  , rw now (omega (one_longer out known.whole.result, inv.1, next))
+  , rw (now, next) (grown (λ k. known.args.total * at w k / known.args.all) out known.whole.result i inv.1 inv.2 new) )
+
+pub rests-loop-i-preserved {𝓁} : rests-loop-i-preserved-goal {𝓁}
+rests-loop-i-preserved known =
+  let w : List ℕ = known.args.weights.now in
+  let i : ℕ = known.loop-i.i in
+  let out : List ℕ = known.loop-i.out in
+  let inv = known.loop-i.invariant in
+  let here : i < length w = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let v : at w i ≡ known.element-weights.value = reads w _ _ here known.element-weights.is in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let now : known.borrow-push.new ≡ out ++ known.rest.result ∷ [] = known.push.ensures.value in
+  let new : known.rest.result ≡ known.args.total * at w i % known.args.all = rw v known.rest.ensures.what_was_cut in
+  ( omega (next, here)
+  , rw now (omega (one_longer out known.rest.result, inv.1, next))
+  , rw (now, next) (grown (λ k. known.args.total * at w k % known.args.all) out known.rest.result i inv.1 inv.2 new) )
+
+-- The search for the largest: what is found is larger than all before it, or it stays the one we had.
+pub taken : (l : List ℕ) (i b : ℕ) → largest_of l i b → at l b < at l i → largest_of l (i + 1) i
+taken l i b inv less k small = grind (inv k)
+
+pub taken_first : (l : List ℕ) (i b : ℕ) → largest_of l i b → at l b < at l i → first_of l i
+taken_first l i b inv less k small = omega (inv k small, less)
+
+pub left : (l : List ℕ) (i b : ℕ) → largest_of l i b → at l i ≤ at l b → largest_of l (i + 1) b
+left l i b inv more k small = grind (inv k)
+
+pub largest-loop-i-preserved {𝓁} : largest-loop-i-preserved-goal {𝓁}
+largest-loop-i-preserved known =
+  let l : List ℕ = known.args.of.now in
+  let inv = known.loop-i.invariant in
+  let here : known.loop-i.i < length l = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vi : at l known.loop-i.i ≡ known.element-of.value = reads l _ _ here known.element-of.is in
+  let vb : at l known.loop-i.best ≡ known.element-of-2.value = reads l _ _ inv.0 known.element-of-2.is in
+  let next : known.i.result ≡ known.loop-i.i + 1 = known.i.is in
+  elim known.if-of-of.branch [
+    | inl way ↦ let less : at l known.loop-i.best < at l known.loop-i.i = omega (vi, vb, way.if-of-of.is) in
+        ( omega (way.best-is, here), omega (next, here), omega (way.best-is, next)
+        , rw (way.best-is, next) (taken l _ _ inv.3 less), rw (way.best-is) (taken_first l _ _ inv.3 less) )
+    | inr way ↦ ( omega (way.best-is, inv.0), omega (next, here), omega (way.best-is, next, inv.2)
+        , rw (way.best-is, next) (left l _ _ inv.3 (omega (vi, vb, way.if-of-of.is))), rw (way.best-is) inv.4 )
+  ]
+
+-- Whole cents and rests together are the whole total: whole × W + rest is cents × weight at each place, so it is for the sums.
+pub balance : (w f r : List ℕ) (cents all : ℕ) → length f ≡ length w → length r ≡ length w
+  → ((k : ℕ) → k < length w → at f k ≡ cents * at w k / all) → ((k : ℕ) → k < length w → at r k ≡ cents * at w k % all)
+  → total f * all + total r ≡ cents * total w
+balance [] [] [] cents all sf sr hf hr = omega
+balance [] (f ∷ fs) r cents all sf sr hf hr = absurd (omega sf)
+balance [] [] (r ∷ rs) cents all sf sr hf hr = absurd (omega sr)
+balance (w ∷ ws) [] r cents all sf sr hf hr = absurd (omega sf)
+balance (w ∷ ws) (f ∷ fs) [] cents all sf sr hf hr = absurd (omega sr)
+balance (w ∷ ws) (f ∷ fs) (r ∷ rs) cents all sf sr hf hr =
+  let is_f : f ≡ cents * w / all = hf 0 (omega) in
+  let is_r : r ≡ cents * w % all = hr 0 (omega) in
+  let here : f * all + r ≡ cents * w = rw (is_f, is_r) (div-add-mod' (cents * w) all) in
+  let others : total fs * all + total rs ≡ cents * total ws
+      = balance ws fs rs cents all (omega sf) (omega sr) (λ k h. hf (suc k) (omega h)) (λ k h. hr (suc k) (omega h)) in
+  omega (add-mul f (total fs) all, mul-add cents w (total ws), here, others)
+
+pub split-wholes-shares-requires {𝓁} : split-wholes-shares-requires-goal {𝓁}
+split-wholes-shares-requires known =
+  let w : List ℕ = known.args.weights.now in
+  let all_is : known.together-all.result ≡ total w = known.together-all.ensures.the_sum known.requires.unnamed-3 in
+  record { unnamed-1 = known.requires.unnamed-1; unnamed-2 = λ k inside. omega (all_is, one_of w k); unnamed-3 = omega (all_is, known.requires.unnamed-2); unnamed-4 = omega (all_is, known.requires.unnamed-3); }
+
+pub split-rests-lost-requires {𝓁} : split-rests-lost-requires-goal {𝓁}
+split-rests-lost-requires known =
+  let w : List ℕ = known.args.weights.now in
+  let all_is : known.together-all.result ≡ total w = known.together-all.ensures.the_sum known.requires.unnamed-3 in
+  record { unnamed-1 = known.requires.unnamed-1; unnamed-2 = λ k inside. omega (all_is, one_of w k); unnamed-3 = omega (all_is, known.requires.unnamed-2); unnamed-4 = omega (all_is, known.requires.unnamed-3); }
+
+-- The whole cents are never more than the total.
+pub no_more_than : (s l cents all : ℕ) → 0 < all → s * all + l ≡ cents * all → s ≤ cents
+no_more_than s l cents all some is = le_of_mul-le-mul_right (omega is) some
+
+pub split-overflow_sub-over {𝓁} : split-overflow_sub-over-goal {𝓁}
+split-overflow_sub-over known =
+  let w : List ℕ = known.args.weights.now in
+  let shares : List ℕ = known.wholes-shares.result in
+  let lost : List ℕ = known.rests-lost.result in
+  let all : ℕ = known.together-all.result in
+  let all_is : all ≡ total w = known.together-all.ensures.the_sum known.requires.unnamed-3 in
+  let sums : total shares * all + total lost ≡ known.args.total * all
+      = balance w shares lost known.args.total all known.wholes-shares.ensures.one_each known.rests-lost.ensures.one_each
+          known.wholes-shares.ensures.each_cut_off known.rests-lost.ensures.each_rest ∙ ap (λ n. known.args.total * n) (sym all_is) in
+  let fits : total shares ≤ known.args.total = no_more_than _ _ _ all (omega (all_is, known.requires.unnamed-2)) sums in
+  let same : known.deref.result.now ≡ shares = grind (known.deref.ensures.value) in
+  let read : total known.deref.result.now ≡ total shares = ap total same in
+  omega (known.together.ensures.the_sum (omega (read, fits, known.requires.unnamed-1)), read, fits)
+
+pub split-loop-over-init {𝓁} : split-loop-over-init-goal {𝓁}
+split-loop-over-init known =
+  let w : List ℕ = known.args.weights.now in
+  let cents : ℕ = known.args.total in
+  let shares : List ℕ = known.wholes-shares.result in
+  let lost : List ℕ = known.rests-lost.result in
+  let all_is : known.together-all.result ≡ total w = known.together-all.ensures.the_sum known.requires.unnamed-3 in
+  let cut : (k : ℕ) → k < length w → at shares k ≡ whole_of cents w k
+      = λ k h. subst (λ a. at shares k ≡ cents * at w k / a) all_is (known.wholes-shares.ensures.each_cut_off k h) in
+  let gone : (k : ℕ) → k < length w → at lost k ≡ rest_of cents w k
+      = λ k h. subst (λ a. at lost k ≡ cents * at w k % a) all_is (known.rests-lost.ensures.each_rest k h) in
+  let sums : total shares * total w + total lost ≡ cents * total w
+      = balance w shares lost cents (total w) known.wholes-shares.ensures.one_each known.rests-lost.ensures.one_each cut gone in
+  let fits : total shares ≤ cents = no_more_than _ _ _ (total w) known.requires.unnamed-2 sums in
+  let same : known.deref.result.now ≡ shares = grind (known.deref.ensures.value) in
+  let read : total known.deref.result.now ≡ total shares = ap total same in
+  let is : known.together.result ≡ total shares = known.together.ensures.the_sum (omega (read, fits, known.requires.unnamed-1)) ∙ read in
+  let over : known.over.result + total shares ≡ cents = omega (known.over.is, is, fits) in
+  let times : cents * total w ≡ known.over.result * total w + total shares * total w
+      = ap (λ n. n * total w) (sym over) ∙ add-mul known.over.result (total shares) (total w) in
+  ( known.wholes-shares.ensures.one_each, known.rests-lost.ensures.one_each, omega over, omega (times, sums)
+  , λ k h. inl (gone k h, cut k h)
+  , λ i j hi hj more even. absurd (omega (cut i hi, more)) )
+
+pub split-overflow_add-deref_mut {𝓁} : split-overflow_add-deref_mut-goal {𝓁}
+split-overflow_add-deref_mut known =
+  let shares : List ℕ = known.loop-over.shares in
+  let lost : List ℕ = known.loop-over.lost in
+  let p : ℕ = known.largest-next.result in
+  let inv = known.loop-over.invariant in
+  let read : known.deref-2.result.now ≡ lost = grind (known.deref-2.ensures.value) in
+  let there : p < length lost = subst (λ l. p < length l) read known.largest-next.ensures.in_range in
+  let inside : p < length shares = omega (there, inv.0, inv.1) in
+  let old : known.deref_mut.result.old ≡ shares = grind (known.deref_mut.ensures.before) in
+  let v : at shares p ≡ known.element-value.value = reads shares _ _ inside (rw (sym old) known.element-value.is) in
+  omega (v, one_of shares p, inv.2, known.requires.unnamed-1)
+
+-- One turn: place p, that lost the most of those that still wait, gets a cent. R is what each lost, H its whole cents.
+abbrev pub Place : (ℕ → ℕ) → (ℕ → ℕ) → List ℕ → List ℕ → ℕ → Type 0
+Place R H lost shares k = ((at lost k ≡ R k) × (at shares k ≡ H k)) ⊎ ((at lost k ≡ 0) × (0 < R k) × (at shares k ≡ H k + 1))
+
+abbrev pub Before : (ℕ → ℕ) → ℕ → ℕ → Type 0
+Before R i j = (R j < R i) ⊎ ((R j ≡ R i) × (i < j))
+
+pub places_kept : (R H : ℕ → ℕ) (lost shares : List ℕ) (p n : ℕ) → p < length lost → p < length shares
+  → at lost p ≡ R p → at shares p ≡ H p → 0 < at lost p → ((k : ℕ) → k < n → Place R H lost shares k)
+  → (k : ℕ) → k < n → Place R H (set lost p 0) (set shares p (at shares p + 1)) k
+places_kept R H lost shares p n in_l in_s rest_is share_is some inv k inside = elim (same_or p k) [
+    | inl e ↦ subst (λ k. Place R H (set lost p 0) (set shares p (at shares p + 1)) k) e
+        (inr (get_or-set_same lost p 0 0 in_l, omega (rest_is, some), get_or-set_same shares p (at shares p + 1) 0 in_s ∙ ap (λ n. n + 1) share_is))
+    | inr e ↦ elim (inv k inside) [
+        | inl f ↦ inl (get_or-set-ne lost p k 0 0 e ∙ f.0, get_or-set-ne shares p k (at shares p + 1) 0 e ∙ f.1)
+        | inr f ↦ inr (get_or-set-ne lost p k 0 0 e ∙ f.0, f.1, get_or-set-ne shares p k (at shares p + 1) 0 e ∙ f.2)
+      ]
+  ]
+
+-- Whoever has no extra cent yet, j, lost less than p, or as much and stands after it.
+pub next_in_line : (R H : ℕ → ℕ) (lost shares : List ℕ) (p j : ℕ) → at lost p ≡ R p → p ≢ j → at lost j ≤ at lost p
+  → (j < p → at lost j < at lost p) → Place R H lost shares j → at shares j ≡ H j → Before R p j
+next_in_line R H lost shares p j rest_is other top early place even = elim place [
+    | inr f ↦ absurd (omega (f.2, even))
+    | inl f ↦ elim (dec_lt (R j) (R p)) [
+        | yes less ↦ inl less
+        | no h ↦ elim (dec_lt j p) [
+            | yes before ↦ absurd (omega (early before, h, f.0, rest_is))
+            | no after ↦ inr (omega (h, top, f.0, rest_is), omega (after, other))
+          ]
+      ]
+  ]
+
+pub order_kept : (R H : ℕ → ℕ) (lost shares : List ℕ) (p n : ℕ) → length lost ≡ n → p < length shares
+  → at lost p ≡ R p → at shares p ≡ H p → largest_of lost (length lost) p → first_of lost p
+  → ((k : ℕ) → k < n → Place R H lost shares k)
+  → ((i j : ℕ) → i < n → j < n → at shares i ≡ H i + 1 → at shares j ≡ H j → Before R i j)
+  → (i j : ℕ) → i < n → j < n → at (set shares p (at shares p + 1)) i ≡ H i + 1 → at (set shares p (at shares p + 1)) j ≡ H j → Before R i j
+order_kept R H lost shares p n long in_s rest_is share_is top early places inv i j hi hj more even = elim (same_or p j) [
+    | inl e ↦ absurd (grind (e, get_or-set_same shares p (at shares p + 1) 0 in_s, share_is, even))
+    | inr other ↦
+      let even_before : at shares j ≡ H j = sym (get_or-set-ne shares p j (at shares p + 1) 0 other) ∙ even in
+      elim (same_or p i) [
+        | inl e ↦ subst (λ i. Before R i j) e
+            (next_in_line R H lost shares p j rest_is other (top j (omega (hj, long))) (early j) (places j hj) even_before)
+        | inr e ↦ inv i j hi hj (sym (get_or-set-ne shares p i (at shares p + 1) 0 e) ∙ more) even_before
+      ]
+  ]
+
+pub split-loop-over-preserved {𝓁} : split-loop-over-preserved-goal {𝓁}
+split-loop-over-preserved known =
+  let w : List ℕ = known.args.weights.now in
+  let cents : ℕ = known.args.total in
+  let all : ℕ = total w in
+  let shares : List ℕ = known.loop-over.shares in
+  let lost : List ℕ = known.loop-over.lost in
+  let left_now : ℕ = known.over-2.result in
+  let p : ℕ = known.largest-next.result in
+  let inv = known.loop-over.invariant in
+  let read : known.deref-2.result.now ≡ lost = grind (known.deref-2.ensures.value) in
+  let there : p < length lost = subst (λ l. p < length l) read known.largest-next.ensures.in_range in
+  let top : largest_of lost (length lost) p = subst (λ l. largest_of l (length l) p) read known.largest-next.ensures.none_is_larger in
+  let early : first_of lost p = subst (λ l. first_of l p) read known.largest-next.ensures.the_earliest in
+  let inside : p < length shares = omega (there, inv.0, inv.1) in
+  let here : p < length w = omega (there, inv.1) in
+  let old : known.deref_mut.result.old ≡ shares = grind (known.deref_mut.ensures.before) in
+  let v : at shares p ≡ known.element-value.value = reads shares _ _ inside (rw (sym old) known.element-value.is) in
+  let shares_now : known.borrow-deref_mut.new ≡ set shares p (at shares p + 1)
+      = grind (known.deref_mut.ensures.after, known.end-value, old, v) in
+  let lost_now : known.borrow-deref_mut-2.new ≡ set lost p 0
+      = grind (known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2) in
+  let turn : known.loop-over.over ≡ left_now + 1 = omega (known.over-2.is, known.loop-over-test.is) in
+  let step : known.loop-over.over * all ≡ left_now * all + all
+      = ap (λ n. n * all) turn ∙ add-mul left_now 1 all ∙ ap (λ n. left_now * all + n) (one-mul all) in
+  let some : 0 < at lost p = something lost p top (omega (step, inv.3, known.requires.unnamed-2)) in
+  let waits : (at lost p ≡ rest_of cents w p) × (at shares p ≡ whole_of cents w p)
+      = elim (inv.4 p here) [ | inl f ↦ f | inr f ↦ absurd (omega (f.0, some)) ] in
+  let below : rest_of cents w p < all = mod-lt (cents * at w p) known.requires.unnamed-2 in
+  ( rw shares_now (length-set shares p _ ∙ inv.0)
+  , rw lost_now (length-set lost p 0 ∙ inv.1)
+  , rw shares_now (omega (replaced shares p (at shares p + 1) inside, inv.2, turn))
+  , rw lost_now (omega (replaced lost p 0 there, inv.3, step, waits.0, below))
+  , rw (lost_now, shares_now) (places_kept (rest_of cents w) (whole_of cents w) lost shares p (length w) there inside waits.0 waits.1 some inv.4)
+  , rw shares_now (order_kept (rest_of cents w) (whole_of cents w) lost shares p (length w) inv.1 inside waits.0 waits.1 top early inv.4 inv.5) )

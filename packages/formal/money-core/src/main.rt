@@ -1,0 +1,237 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// How many digits a currency has after the point, by its ISO 4217 number: 392 is the yen, 840 the US dollar, 978 the euro, 826 the pound,
+/// 414 the Kuwaiti dinar. 255 for any other: a currency that we do not know has no guess.
+#[total]
+pub fn exponent(currency: u64) -> u64
+    ensures a_yen_has_none { currency ≡ 392 → result ≡ 0 }
+    ensures a_dollar_has_two { currency ≡ 840 → result ≡ 2 }
+    ensures a_euro_has_two { currency ≡ 978 → result ≡ 2 }
+    ensures a_pound_has_two { currency ≡ 826 → result ≡ 2 }
+    ensures a_dinar_has_three { currency ≡ 414 → result ≡ 3 }
+    ensures never_a_guess { currency ≢ 392 → currency ≢ 840 → currency ≢ 978 → currency ≢ 826 → currency ≢ 414 → result ≡ 255 }
+{
+    if currency == 392 {
+        0
+    } else if currency == 840 || currency == 978 || currency == 826 {
+        2
+    } else if currency == 414 {
+        3
+    } else {
+        255
+    }
+}
+
+/// All of them together. 0 when that is more than a safe integer of JavaScript (2^53 - 1).
+#[total]
+pub fn together(parts: &[u64]) -> u64
+    ensures the_sum { specs.total parts.now ≤ 9007199254740991 → result ≡ specs.total parts.now }
+    ensures too_much_is_none { 9007199254740991 < specs.total parts.now → result ≡ 0 }
+{
+    let mut sum: u64 = 0;
+    let mut i: usize = parts.len();
+    while i > 0 {
+        i -= 1;
+        if parts[i] > 9007199254740991 - sum {
+            return 0;
+        }
+        sum += parts[i];
+    }
+    sum
+}
+
+/// What a weight has a right to, in whole cents: total × weight / all, cut off.
+#[total]
+pub fn whole(total: u64, weight: u64, all: u64) -> u64
+    requires { total ≤ 100000000000000 }
+    requires { weight ≤ all }
+    requires { 0 < all }
+    requires { all ≤ 9007199254740991 }
+    ensures cut_off { result ≡ total * weight / all }
+{
+    (total as u128 * weight as u128 / all as u128) as u64
+}
+
+/// What was cut off there, in parts of `all`.
+#[total]
+pub fn rest(total: u64, weight: u64, all: u64) -> u64
+    requires { total ≤ 100000000000000 }
+    requires { weight ≤ all }
+    requires { 0 < all }
+    requires { all ≤ 9007199254740991 }
+    ensures what_was_cut { result ≡ total * weight % all }
+{
+    (total as u128 * weight as u128 % all as u128) as u64
+}
+
+/// `whole` of each weight.
+#[total]
+pub fn wholes(total: u64, weights: &[u64], all: u64) -> Vec<u64>
+    requires { total ≤ 100000000000000 }
+    requires { specs.none_above all weights.now }
+    requires { 0 < all }
+    requires { all ≤ 9007199254740991 }
+    ensures one_each { length result ≡ length weights.now }
+    ensures each_cut_off { (k : ℕ) → k < length weights.now → specs.at result k ≡ total * specs.at weights.now k / all }
+{
+    let mut out: Vec<u64> = Vec::new();
+    let mut i: usize = 0;
+    while i < weights.len() {
+        out.push(whole(total, weights[i], all));
+        i += 1;
+    }
+    out
+}
+
+/// `rest` of each weight.
+#[total]
+pub fn rests(total: u64, weights: &[u64], all: u64) -> Vec<u64>
+    requires { total ≤ 100000000000000 }
+    requires { specs.none_above all weights.now }
+    requires { 0 < all }
+    requires { all ≤ 9007199254740991 }
+    ensures one_each { length result ≡ length weights.now }
+    ensures each_rest { (k : ℕ) → k < length weights.now → specs.at result k ≡ total * specs.at weights.now k % all }
+{
+    let mut out: Vec<u64> = Vec::new();
+    let mut i: usize = 0;
+    while i < weights.len() {
+        out.push(rest(total, weights[i], all));
+        i += 1;
+    }
+    out
+}
+
+/// The place of the largest; of two that are as large, the earlier one.
+#[total]
+pub fn largest(of: &[u64]) -> usize
+    requires { 0 < length of.now }
+    ensures in_range { result < length of.now }
+    ensures none_is_larger { specs.largest_of of.now (length of.now) result }
+    ensures the_earliest { specs.first_of of.now result }
+{
+    let mut best: usize = 0;
+    let mut i: usize = 1;
+    while i < of.len() {
+        if of[i] > of[best] {
+            best = i;
+        }
+        i += 1;
+    }
+    best
+}
+
+/// `total` cents over the weights, by the method of Hamilton: each gets its whole cents, and the cents that are left go one each to those who
+/// lost the most by the cut; of two that lost as much, to the earlier one.
+#[total]
+pub fn split(total: u64, weights: &[u64]) -> Vec<u64>
+    requires { total ≤ 100000000000000 }
+    requires { 0 < specs.total weights.now }
+    requires { specs.total weights.now ≤ 9007199254740991 }
+    ensures one_share_each { length result ≡ length weights.now }
+    ensures not_a_cent_lost { specs.total result ≡ total }
+    ensures whole_or_one_more { specs.whole_or_one_more total weights.now result }
+    ensures largest_rest_first { specs.largest_rest_first total weights.now result }
+    ensures nothing_for_nothing { specs.nothing_for_nothing weights.now result }
+{
+    let all = together(weights);
+    let mut shares = wholes(total, weights, all);
+    let mut lost = rests(total, weights, all);
+    let mut over: u64 = total - together(&shares);
+    while over > 0 {
+        let next = largest(&lost);
+        shares[next] += 1;
+        lost[next] = 0;
+        over -= 1;
+    }
+    shares
+}
+
+#[total]
+fn byte(q: &[u8], i: usize) -> u8 { if i < q.len() { q[i] } else { 0 } }
+
+/// Four bytes, the low one first.
+#[total]
+fn four(q: &[u8], from: usize) -> u32
+    requires { from ≤ length q.now + 13 }
+{
+    let low = byte(q, from) as u32 + 256 * byte(q, from + 1) as u32;
+    low + 65536 * byte(q, from + 2) as u32 + 16777216 * byte(q, from + 3) as u32
+}
+
+/// Eight bytes, the low one first.
+#[total]
+fn number(q: &[u8], from: usize) -> u64
+    requires { from ≤ length q.now + 9 }
+{
+    four(q, from) as u64 + 4294967296 * four(q, from + 4) as u64
+}
+
+fn put(out: &mut Vec<u8>, n: u64) {
+    let mut left = n;
+    for _ in 0..8 {
+        out.push((left % 256) as u8);
+        left /= 256;
+    }
+}
+
+/// One question. `0 low high`: the exponent of that currency, one byte. `1`, the total and the weights, eight bytes each: 1 and the shares, eight
+/// bytes each; only 0 when it refuses, for a total or weights that are too large, or that weigh nothing.
+pub fn answer(q: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    if byte(q, 0) == 0 {
+        out.push(exponent(byte(q, 1) as u64 + 256 * byte(q, 2) as u64) as u8);
+        return out;
+    }
+    let total = number(q, 1);
+    let mut weights: Vec<u64> = Vec::new();
+    let mut from: usize = 9;
+    while from + 8 <= q.len() {
+        weights.push(number(q, from));
+        from += 8;
+    }
+    if total > 100000000000000 || together(&weights) == 0 {
+        out.push(0);
+        return out;
+    }
+    out.push(1);
+    for share in split(total, &weights) {
+        put(&mut out, share);
+    }
+    out
+}
+
+/// Questions, one after another, each with its length before it in two bytes, the low one first; the answers the same way.
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0;
+    while at + 2 <= bytes.len() {
+        let long = bytes[at] as usize + 256 * bytes[at + 1] as usize;
+        at += 2;
+        if at + long > bytes.len() {
+            std::process::exit(3);
+        }
+        let mut q: Vec<u8> = Vec::new();
+        for k in 0..long {
+            q.push(bytes[at + k]);
+        }
+        at += long;
+        let said = answer(&q);
+        out.push((said.len() % 256) as u8);
+        out.push((said.len() / 256 % 256) as u8);
+        for b in said {
+            out.push(b);
+        }
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&out).is_err() {
+        std::process::exit(2);
+    }
+}

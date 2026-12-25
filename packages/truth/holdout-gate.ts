@@ -73,7 +73,8 @@ export function runHoldoutGate(spec: HoldoutSpec): Promise<HoldoutReport> {
     });
 
     child.on('error', (err) => failClosed(`failed to spawn out-of-band verifier: ${err.message}`));
-    child.on('exit', (code, signal) => {
+    // 'close', not 'exit': on Linux 'exit' can come before the child's last IPC message is read (29 of 200 lost under load).
+    child.on('close', (code, signal) => {
       if (settled) return;
       const tail = stderrTail.trim();
       failClosed(`verifier exited without report (code=${String(code)}, signal=${String(signal)})${tail ? `: ${tail}` : ''}`);

@@ -614,6 +614,8 @@ jobs:
           backoff backoff packages/contract
           approvals approvals packages/approvals
           landing landing packages/ci/landing-line.ts
+          money money packages/contract
+          policy-rls policy_rls packages/contract
           CORES
           echo "cores=[$list]" >> "$GITHUB_OUTPUT"
   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on

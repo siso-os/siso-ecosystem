@@ -1,0 +1,42 @@
+{
+  "name": "@siso/ui-bank",
+  "version": "0.1.0",
+  "description": "Bedrock-grade UI pack: Design DNA physics compiler, Bedrock EDG v2 + ScreenSpec compiler, six business organs, App Genome verifier, agent MCP server, anti-rewrite gate and real-Chrome crucible. Zero runtime dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    "./contract": "./packages/contract/index.ts",
+    "./dna": "./packages/dna/index.ts",
+    "./organs": "./packages/organs/index.ts",
+    "./compiler": "./packages/compiler/index.ts",
+    "./shared": "./packages/shared/index.ts",
+    "./genome": "./packages/genome/index.ts",
+    "./mcp": "./packages/mcp/index.ts",
+    "./gate": "./packages/gate/index.ts",
+    "./crucible": "./packages/crucible/index.ts"
+  },
+  "bin": {
+    "siso-ui-bank-mcp": "./bin/siso-ui-bank-mcp.ts",
+    "siso-ui-gate": "./bin/siso-ui-gate.ts"
+  },
+  "scripts": {
+    "test": "TZ=UTC node --test --test-reporter=spec \"test/**/*.test.ts\" \"evals/**/*.test.ts\" \"packages/**/*.test.ts\"",
+    "laws": "TZ=UTC node bin/laws.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "verify": "npm run laws && npm run typecheck && npm test",
+    "build:examples": "TZ=UTC node bin/build-examples.ts",
+    "genome": "TZ=UTC node bin/genome.ts check",
+    "gate": "TZ=UTC node bin/siso-ui-gate.ts",
+    "mcp": "node bin/siso-ui-bank-mcp.ts",
+    "crucible:examples": "TZ=UTC node --test --test-reporter=spec \"test/chrome/*.chrome.spec.ts\" && TZ=UTC node bin/run-crucible.ts"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3"
+  }
+}

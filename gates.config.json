@@ -9,6 +9,12 @@
   "layout": {
     "slices": [
       "packages/*",
+      "packs/*/packages/*",
+      "packs/*/bin",
+      "packs/*/test",
+      "packs/*/evals",
+      "packs/*/evals/*",
+      "packs/*/test-support",
       "bin",
       "test",
       "test/*",
@@ -20,7 +26,8 @@
     ],
     "processRoots": [],
     "sharedRoots": [
-      "packages/*"
+      "packages/*",
+      "packs/*/packages/*"
     ]
   },
   "docLinks": {

@@ -1,0 +1,15 @@
+{
+  "$schema": "siso.modules/1",
+  "mode": "twin",
+  "modules": [
+    { "id": "delivery", "screens": ["engagements", "approvals"], "source": "/api/delivery" },
+    { "id": "finance", "screens": ["ledger"], "source": "/api/finance" },
+    { "id": "studio", "screens": ["pulse"], "source": "/api/studio" }
+  ],
+  "screens": {
+    "engagements": { "claim": "bank-screen", "escapeSlotLoc": 24, "estimatedRawLoc": 640 },
+    "approvals": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 460 },
+    "ledger": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 520 },
+    "pulse": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 380 }
+  }
+}

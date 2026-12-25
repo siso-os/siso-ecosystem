@@ -1,0 +1,13 @@
+{
+  "$schema": "siso.modules/1",
+  "mode": "twin",
+  "modules": [
+    { "id": "front-desk", "screens": ["visit-intake"], "source": "/api/front-desk" },
+    { "id": "operations", "screens": ["ops", "changes"], "source": "/api/operations" }
+  ],
+  "screens": {
+    "visit-intake": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 480 },
+    "ops": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 380 },
+    "changes": { "claim": "bank-screen", "escapeSlotLoc": 0, "estimatedRawLoc": 460 }
+  }
+}
