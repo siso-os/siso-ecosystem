@@ -1,0 +1,77 @@
+{
+  "schema": "siso.spell/1",
+  "id": "verifiable-frontend",
+  "title": "DOM Verify Contracts and Live CDP Surface Observation",
+  "school": "abjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "verifiable frontend",
+      "verify surface",
+      "window.__verify",
+      "data-verify contract"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 3000,
+    "targetCastMs": 4000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "npm",
+      "chromium"
+    ],
+    "paths": [
+      "bin/siso-ui-gate.ts",
+      "bin/run-crucible.ts",
+      "bin/cdp.ts"
+    ],
+    "schemas": [
+      "siso.spell/1",
+      "siso.ui-bank.crucible/1"
+    ],
+    "forbids": [
+      "blocked-as-pass",
+      "happy-path-only-spec",
+      "react-internals-probe"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/run-crucible.ts",
+    "falsifierCmd": "npm run verify && npm run crucible:examples",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "browser"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-B06-001"
+  ],
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "50b6472e8396d673d48b73dfe72fc91637d2565f41ef11910817b623dd2ad771"
+}
