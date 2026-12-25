@@ -1,7 +1,8 @@
 // Exact reports and on-disk effects of bin-sync and its command.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import fs, { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { MANAGED_MARKER, runBinSync } from '../src/bin-sync.ts'
 import { main as syncMain, META } from '../bin/siso-bin-sync.ts'
@@ -165,4 +166,25 @@ test('bin-sync CLI: meta, flags, text and self-test', () => {
     schema: 'siso.cast-abi/1', ok: true, exitCode: 0, dryDidNotMutate: true, userPreserved: true, cleaned: true, idempotent: true,
     created: rep.created, skippedUnmanaged: 1, tokens: 0, costUsd: 0,
   }])
+})
+
+test('an unreadable existing binary is preserved, and the self-test detects a lost override', (t) => {
+  const targetDir = tmp()
+  const existing = join(targetDir, 'a')
+  writeFileSync(existing, 'unmanaged')
+  const read = fs.readFileSync
+  const fault = t.mock.method(fs, 'readFileSync', (path: fs.PathOrFileDescriptor, options?: Parameters<typeof read>[1]) => {
+    if (path === existing) throw new Error('read denied')
+    if (String(path).endsWith('/siso-cast')) return 'overwritten'
+    return read(path, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    const report = runBinSync({ sourceRepo: repo(), targetDir, apply: true })
+    assert.ok(kinds(report).includes('skip-unmanaged a'))
+    assert.equal(read(existing, 'utf8'), 'unmanaged')
+    const self = capture(() => syncMain(['--self-test']))
+    assert.equal(self.value, 1)
+    assert.equal(JSON.parse(self.out).userPreserved, false)
+  } finally { fault.mock.restore(); syncBuiltinESMExports() }
 })

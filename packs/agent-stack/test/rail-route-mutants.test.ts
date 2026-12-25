@@ -1,10 +1,11 @@
 // Exact behaviour of the rail router, its policy loader, and the siso-rail-route / siso-trace-to-cantrip CLIs.
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import fs, { mkdirSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
 import { main as railMain } from '../bin/siso-rail-route.ts'
-import { main as traceMain } from '../bin/siso-trace-to-cantrip.ts'
 import {
   checkSpellRailCompatibility, classifyModelRail, DEFAULT_POLICY_PATH, filterSpellsForModel, isSpellRoutingManifest, loadModelRailPolicy,
 } from '../src/cantrips/model-rail-routing.ts'
@@ -139,7 +140,15 @@ test('siso-rail-route --self-test proves the three routes', () => {
     allowedOnFrontier: true, tokens: 0, costUsd: 0 })
 })
 
-test('siso-trace-to-cantrip answers usage, errors, a promotion and its self-test', () => {
+test('siso-trace-to-cantrip imports silently and answers usage, errors, a promotion and its self-test', async () => {
+  // Probe in a child first. An unconditional exit(0) during a static import would silently end this test file.
+  const script = 'await import(process.argv[1]); process.stdout.write("loaded")'
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, join(import.meta.dirname, '../bin/siso-trace-to-cantrip.ts')], {
+    encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, 'loaded')
+  const { main: traceMain } = await import('../bin/siso-trace-to-cantrip.ts')
   const usage = { schema: 'siso.cast-abi/1', ok: true, id: 'siso-trace-to-cantrip', tier: 'T0-cantrip', tokens: 0, costUsd: 0, usage: [
     'siso-trace-to-cantrip --traces <traces.jsonl> --out <dir> [--spell <id>] [--min-runs 3] [--json]',
     'siso-trace-to-cantrip --self-test [--json]'] }
@@ -173,4 +182,16 @@ test('siso-trace-to-cantrip answers usage, errors, a promotion and its self-test
   assert.deepEqual(untimed(self.out), { schema: 'siso.cast-abi/1', ok: true, exitCode: 0, negControlPassed: true, shortTraceRejected: true, tokens: 0,
     costUsd: 0 })
   assert.equal(typeof JSON.parse(self.out).compileMs, 'number')
+})
+
+test('rail self-test fails if just one flagship manifest is missing', (t) => {
+  const exists = fs.existsSync
+  const check = t.mock.method(fs, 'existsSync', (path: fs.PathLike) =>
+    !String(path).endsWith('/superintelligence/spell.json') && exists(path))
+  syncBuiltinESMExports()
+  try {
+    const result = capture(() => railMain(['--self-test']))
+    assert.equal(result.code, 1)
+    assert.deepEqual(JSON.parse(result.out), { ok: false, exitCode: 1, reason: 'missing flagship spells', tokens: 0, costUsd: 0 })
+  } finally { check.mock.restore(); syncBuiltinESMExports() }
 })

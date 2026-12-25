@@ -152,3 +152,12 @@ test('siso-forge from-traces, from-ci, from-mcp, pretool-nudge and trace-tap', (
   assert.equal(JSON.parse(nudge.out).suggestion.id, 'mcp-btn')
   assert.equal(JSON.parse(cli('pretool-nudge', '--cmd', 'mcp-btn please').out).matched, false)
 })
+
+test('importing siso-forge returns control without printing usage or exiting', () => {
+  const script = 'await import(process.argv[1]); process.stdout.write("loaded")'
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, BIN], {
+    encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, 'loaded')
+})

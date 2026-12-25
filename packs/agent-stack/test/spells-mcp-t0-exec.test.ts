@@ -142,3 +142,12 @@ test('every built-in button resolves to its own file, names itself and passes it
   const cast = run(join(import.meta.dirname, '../bin/siso-cast.ts'), '--self-test')
   assert.equal(cast.status, 0, `${cast.stdout} ${cast.stderr}`)
 })
+
+test('importing siso-cast returns control without printing usage or exiting', () => {
+  const script = 'await import(process.argv[1]); process.stdout.write("loaded")'
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, join(import.meta.dirname, '../bin/siso-cast.ts')], {
+    encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, 'loaded')
+})

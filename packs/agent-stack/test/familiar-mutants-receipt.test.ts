@@ -92,6 +92,16 @@ test('pass rates are recomputed, and a treatment must beat control', () => {
   assert.deepEqual(verify((r) => { win(r, 2); r.judgeVerdicts[0].winner = 'tie' }),
     ['ZERO_LIFT: treatment tied control passRate with zero judge treatment wins'])
   assert.deepEqual(verify((r) => { r.judgeVerdicts[0].winner = 'tie' }), [])
+  const noControl = verify((r) => {
+    r.trials.pop()
+    fail(r, 0)
+    fail(r, 1)
+    r.passRate = 0
+    r.passK = false
+    r.judgeVerdicts[0].winner = 'tie'
+  })
+  assert.ok(noControl.includes('at least one control arm trial is required'))
+  assert.ok(noControl.includes('ZERO_LIFT: treatment tied control passRate with zero judge treatment wins'))
 })
 
 test('the best-of-N hurdle is token-fair', () => {

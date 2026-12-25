@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { asBook, loadGrimoires, verifyCatalog } from '../src/spell-grimoire.ts'
 import { listSpellIds, loadSpellbook, validateManifest, verifySpell, verifySpells } from '../src/spell-verify.ts'
+import { lockRelFor } from '../src/spell-schema.ts'
 import { sha256 } from '../src/spells.ts'
 import { addGrimoire, addSpell, grimoire, makeRoot, manifestFor, set, spellMd, TODAY, type Manifest } from './spell-fixture.ts'
 import { must } from '../src/must.ts'
@@ -242,4 +243,8 @@ test('grimoires are checked one by one and against the catalog', () => {
     'grimoires grimoire grimoires/ holds no grimoire',
     'alpha orphan spells/alpha/ belongs to no grimoire; add it to one or delete it',
     'beta orphan spells/beta/ belongs to no grimoire; add it to one or delete it'])
+})
+
+test('lock paths use the normalized source folder name', () => {
+  assert.equal(lockRelFor('packs/Agent Stack'), '.siso/grimoire-agent-stack.lock.json')
 })

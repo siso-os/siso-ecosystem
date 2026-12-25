@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { main } from '../bin/siso-familiar.ts'
+import { runSyncOutcomesCli } from '../src/familiar-cli-ops.ts'
 import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
 import { renderFamiliarWorkflow } from '../src/familiar-workflow.ts'
 import { mkTmp } from './helpers.ts'
@@ -76,7 +77,11 @@ test('echo, trace, cantrips, record-spend and record-outcome print the row they 
 
   const spend = (...extra: string[]) => JSON.parse(run('record-spend', root, '--cycle', 'c', '--kind', 'work', '--tokens', '5', ...extra).out)
   assert.deepEqual([spend().selfPrOpened, spend('--self-pr').selfPrOpened, spend().tokens], [false, true, 5])
-  const outcome = (...extra: string[]) => JSON.parse(run('record-outcome', root, '--pr', 'u', '--category', 'c', '--outcome', 'merged', ...extra).out)
+  const outcome = (...extra: string[]) => {
+    const result = run('record-outcome', root, '--pr', 'u', '--category', 'c', '--outcome', 'merged', ...extra)
+    assert.equal(result.code, 0, result.err)
+    return JSON.parse(result.out)
+  }
   assert.deepEqual([outcome().dir, outcome('--dir', 'src').dir, outcome().outcome], ['.', 'src', 'merged'])
 })
 
@@ -143,6 +148,9 @@ test('sync-outcomes prints the counts or the warning', () => {
   const root = tmp()
   assert.deepEqual(withPath(ok, () => run('sync-outcomes', root)), { code: 0, out: 'sync-outcomes: +1 new (1 total)\n', err: '' })
   assert.deepEqual(withPath(ok, () => json('sync-outcomes', root)).body, { ok: true, added: 0, skipped: 1, total: 1, error: null })
+  const fresh = withPath(ok, () => capture(() => runSyncOutcomesCli(tmp(), true)))
+  assert.equal(fresh.code, 0)
+  assert.deepEqual(JSON.parse(fresh.out), { ok: true, added: 1, skipped: 0, total: 1, error: null })
   const bad = fakeTools({ gh: 'echo nope >&2; exit 1' })
   assert.deepEqual(withPath(bad, () => run('sync-outcomes', root)), { code: 1, out: 'sync-outcomes: WARN (nope)\n', err: '' })
 })
@@ -189,9 +197,12 @@ test('ship-pr reads the meta file, falls back to git and policy, and prints the 
   }
 
   const custom = defaultFamiliarPolicy({ baseBranch: 'dev', verifyCmds: ['just ok'] })
+  custom.lanes.author = { ...custom.lanes.author, model: 'gemini', vendor: 'google' }
   const main3 = tmp()
   put(main3, '.familiar/policy.json', JSON.stringify(custom))
   assert.equal(ship(worktree(), main3, meta({ changedFiles: [] }), 'three').code, 0)
+  assert.ok(argv().includes('**Author lane:** `google` (google)'))
+  assert.ok(argv().includes('(verified clean inside oracle membrane)'))
   assert.ok(argv().includes('--base\ndev\n') && argv().includes('`just ok`'))
   const same = worktree()
   assert.deepEqual(ship(same, same, meta({}), 'four'),

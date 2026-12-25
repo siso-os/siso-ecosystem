@@ -56,6 +56,7 @@ test('number parsing accepts only what it says', () => {
 })
 
 test('usage: parse errors, help, and unknown commands', () => {
+  assert.match(run('ship-pr', '--help').out, /ship-pr .*\[--tokens <n>\] \[--json\]$/m)
   assert.deepEqual(run('--nope'), { code: 2, out: '', err: `unknown argument: --nope\n${USAGE}\n` })
   assert.deepEqual(run(), { code: 2, out: '', err: `${USAGE}\n` })
   assert.deepEqual(run('--help'), { code: 2, out: '', err: `${USAGE}\n` })
@@ -194,4 +195,18 @@ test('snapshot writes the frozen hashes, creating folders', () => {
   const text = readFileSync(file, 'utf8')
   assert.ok(text.endsWith('}\n') && text.includes('\n  "schema"'))
   assert.deepEqual(Object.keys(JSON.parse(text).files), ['.familiar/policy.json', 'custom.lock', 'test/a.test.ts'])
+})
+
+test('guard-check combines declared and tracked edits and measures growth from HEAD', () => {
+  const root = repo({ 'SKILL.md': 'café\n', 'src/z.ts': 'old\n' })
+  const snap = join(tmp(), 'snap.json')
+  assert.equal(run('snapshot', root, '--out', snap).code, 0)
+  put(root, 'SKILL.md', 'café\nmore\n')
+  put(root, 'src/z.ts', 'new\n')
+  const args = ['guard-check', root, '--snapshot', snap, '--changed', 'src/z.ts', '--changed', 'src/a.ts']
+  const result = json(...args)
+  assert.equal(result.code, 1)
+  assert.deepEqual(result.body.changedFiles, ['SKILL.md', 'src/a.ts', 'src/z.ts'])
+  assert.match(result.body.violations[0].detail, /\(6B -> 11B\)/)
+  assert.equal(run(...args).out, 'guard-check: REFUSED (1 violation(s))\n')
 })

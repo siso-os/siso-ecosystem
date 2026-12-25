@@ -98,6 +98,8 @@ test('glob semantics: ** spans folders, * and ? stay in one, dots are literal, c
   assert.equal(hit('a/?.md', 'a/b.md'), true)
   assert.equal(hit('a/?.md', 'a/bb.md'), false)
   assert.equal(hit('a?b', 'a/b'), false)
+  assert.equal(hit('src/file?', 'src/file1'), true)
+  assert.equal(hit('src/file?', 'src/file12'), false)
   assert.equal(hit('a.b', 'axb'), false)
   assert.equal(hit('a+(1){2}^$|[x]', 'a+(1){2}^$|[x]'), true)
   assert.equal(hit('./lock/', 'LOCK'), true)

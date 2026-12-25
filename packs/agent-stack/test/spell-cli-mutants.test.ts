@@ -44,6 +44,8 @@ test('siso-spell: list, grimoires, inspect, seal', () => {
   assert.equal(list.code, 0)
   const row = (id: string) => `${id.padEnd(24)} ${'cantrip'.padEnd(14)} ${'T0-cantrip'.padEnd(10)} v1.0.0  16 lines`
   assert.equal(list.out, `${row('alpha')}\n${row('beta')}\n`)
+  const expired = run('list', '--source', root, '--today', '2027-01-15')
+  assert.equal(expired.out, `${row('alpha')}  1 finding(s)\n${row('beta')}  1 finding(s)\n`)
   addSpell(root, 'gamma', spellMd('gamma'), '{}')
   const gamma = JSON.parse(run('inspect', 'gamma', '--source', root, '--today', TODAY).out)['_verify'].findings.length
   assert.equal(lines(run('list', '--source', root, '--today', TODAY).out)[2],

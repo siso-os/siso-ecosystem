@@ -57,6 +57,8 @@ test('compileTraces aligns 3 passing runs, rejects unsafe steps, and emits $0 ca
   assert.equal(DEFAULT_MIN_RUNS, 3)
   const res = compileTraces(sampleTraces(), { spell: 'verify-esm' })
   assert.equal(res.runsAnalyzed, 3)
+  // Include the rejected step in the cost of run 2, and omit the failed fourth run.
+  assert.deepEqual(res.baselineStats, { meanWallMs: 47_483.33, meanTokens: 122_670 })
   assert.equal(res.steps.length, 2)
   assert.deepEqual(res.steps[0], { cmd: 'node', args: ['--check', '{{p0}}'], params: ['p0'] })
   assert.deepEqual(res.steps[1], { cmd: 'node', args: ['--test', '{{p1}}'], params: ['p1'] })

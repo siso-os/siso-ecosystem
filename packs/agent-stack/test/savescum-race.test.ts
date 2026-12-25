@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import fs, { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from '../src/brand.ts'
 import { preflightAutoGc, runSavescumRace } from '../src/savescum/savescum-race.ts'
@@ -122,4 +123,58 @@ test('CLI emits strict JSON stdout, bin/apfs-clone.c exists, and invalid repo ex
     { encoding: 'utf8' },
   )
   assert.equal(bad.status, 2)
+})
+
+test('invalid race input returns a timed usage failure before forking', async () => {
+  const result = await runSavescumRace({ repoDir: makeFixtureRepo(), cantrip: ['node'], patches: [] })
+  assert.equal(result.exitCode, 2)
+  assert.equal(result.ok, false)
+  assert.ok(result.totalCriticalPathMs >= 0 && result.totalCriticalPathMs < performance.now())
+  assert.deepEqual(result.universeResults, [])
+})
+
+test('each verifier sees its own sanitized directory and a failed apply never reaches verification', async () => {
+  const verify = [
+    'const expected = require("node:fs").readFileSync("expected", "utf8")',
+    'require("node:assert/strict").equal(require("node:path").basename(process.cwd()), expected)',
+  ].join('\n')
+  const result = await runSavescumRace({
+    repoDir: makeFixtureRepo(), cantrip: [process.execPath, '-e', verify],
+    patches: [
+      { id: '', files: { expected: '0-u0' } },
+      { id: 'Fix_1', files: { expected: '1-Fix_1' } },
+      { id: '!!!', files: { expected: '2--' } },
+      { id: 'broken', patchText: 'not a patch' },
+    ],
+  })
+  assert.deepEqual(result.universeResults.map((r) => [r.id, r.passed]), [['', true], ['Fix_1', true], ['!!!', true], ['broken', false]])
+  const failed = must(result.universeResults[3])
+  assert.match(failed.error ?? '', /^git apply failed:/)
+  assert.deepEqual([failed.exitCode, failed.verifyMs, failed.commitSha], [1, 0, null])
+})
+
+test('macOS checks execute permission before invoking the clone helper', async (t) => {
+  const repoDir = makeFixtureRepo()
+  const helper = join(mkTmp('siso-clone-'), 'apfs-clone')
+  writeFileSync(helper, 'not executable', { mode: 0o644 })
+  const platform = must(Object.getOwnPropertyDescriptor(process, 'platform'))
+  const exists = fs.existsSync, access = fs.accessSync
+  const isHelper = (path: fs.PathLike) => path === join(ROOT, 'bin/apfs-clone')
+  const present = t.mock.method(fs, 'existsSync', (path: fs.PathLike) => exists(isHelper(path) ? helper : path))
+  const permissions = t.mock.method(fs, 'accessSync', (path: fs.PathLike, mode?: number) => access(isHelper(path) ? helper : path, mode))
+  syncBuiltinESMExports()
+  try {
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    const result = await runSavescumRace({ repoDir, cantrip: [process.execPath, '--version'], patches: [{ id: 'copy', files: {} }] })
+    assert.equal(result.ok, true)
+    assert.notEqual(result.forkStrategy, 'apfs-clonefile2')
+    const checked = must(permissions.mock.calls.find((c) => isHelper(c.arguments[0])))
+    assert.equal(checked.arguments[1], fs.constants.X_OK)
+    assert.ok(checked.error)
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    present.mock.restore()
+    permissions.mock.restore()
+    syncBuiltinESMExports()
+  }
 })

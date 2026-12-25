@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from '../src/brand.ts'
-import { runOracleMembraneGuard } from '../src/cantrips/oracle-membrane-guard.ts'
+import { main, runOracleMembraneGuard } from '../src/cantrips/oracle-membrane-guard.ts'
+import { capture } from './rest-capture.ts'
 import { mkTmp } from './helpers.ts'
 
 const GIT_ENV = {
@@ -137,4 +138,17 @@ test('CLI emits strict JSON stdout and exits 2 on unreadable repo/ref', () => {
     { encoding: 'utf8' },
   )
   assert.equal(bad.status, 2)
+})
+
+test('the CLI honors the last secret-check switch and rejects unknown switches', () => {
+  const repo = initRepo()
+  writeFileSync(join(repo, '.env'), 'MODE=test\n')
+  const check = (...flags: string[]) => capture(() => main(['--repo', repo, '--mutable', '.env', ...flags]))
+  const off = check('--no-check-secrets', '--no-check-notices')
+  assert.equal(off.value, 0)
+  assert.deepEqual(JSON.parse(off.out).secretHits, [])
+  const on = check('--no-check-secrets', '--check-secrets')
+  assert.equal(on.value, 1)
+  assert.equal(JSON.parse(on.out).secretHits[0].path, '.env')
+  assert.equal(check('--unknown').value, 2)
 })

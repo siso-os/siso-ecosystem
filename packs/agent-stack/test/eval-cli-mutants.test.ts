@@ -2,10 +2,13 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import fs, { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { ROOT } from '../src/brand.ts'
-import { buildArmPrompt as buildPrompt, loadEvalSuite, type AblationArm } from '../src/eval-harness.ts'
+import { main } from '../bin/siso-eval.ts'
+import { buildArmPrompt as buildPrompt, materializeSandbox, verifyEvalSuite, type AblationArm } from '../src/eval-harness.ts'
+import { loadEvalSuite } from '../src/eval-harness-types.ts'
 import { loadPromptsCatalog, readReceipts } from '../src/prompt-os.ts'
 import { cleanupTmp, mkTmp } from './helpers.ts'
 import { must } from '../src/must.ts'
@@ -107,7 +110,7 @@ test('export-sandbox writes the sandbox and the prompt for the arm asked', () =>
     const spec = buildArmPrompt(fx, c.arm, c.budget)
     const promptPath = join(out, `${fx.sandboxName}.prompt.txt`)
     const body = JSON.parse(r.stdout)
-    assert.deepEqual(body, { ok: true, fixtureId: fx.id, arm: c.arm, sandboxDir: body.sandboxDir, promptPath,
+    assert.deepEqual(body, { ok: true, fixtureId: fx.id, arm: c.arm, sandboxDir: join(out, fx.sandboxName), promptPath,
       estimatedPromptTokens: spec.estimatedPromptTokens })
     assert.equal(readFileSync(promptPath, 'utf8'), spec.prompt)
     assert.equal(existsSync(join(body.sandboxDir, fx.targetFile)), true)
@@ -177,4 +180,38 @@ test('each misuse exits 2 with its own message, a broken root exits 1', () => {
   const broken = run(['list', '--root', mkTmp('siso-eval-cli-empty-')])
   assert.equal(broken.status, 1)
   assert.match(broken.stderr, /^siso-eval: .+\n$/)
+})
+
+test('suite loading rejects a malformed pack at its own path', () => {
+  const root = copyRoot(() => {})
+  const path = join(root, 'evals', 'fleet-failure-evals.json')
+  writeFileSync(path, '{"fixtures":[]}')
+  assert.throws(() => loadEvalSuite(root), { message: `invalid eval suite file at ${path}` })
+})
+
+test('sandbox context is written inside the named directory and checked for blind leaks', () => {
+  const parent = mkTmp('siso-context-')
+  const contextFiles = { ...fx.contextFiles, 'docs/note.md': 'judge', 'rubric.txt': 'text' }
+  const dir = materializeSandbox({ ...fx, contextFiles }, parent)
+  assert.equal(dir, join(parent, fx.sandboxName))
+  for (const [rel, body] of Object.entries(contextFiles)) assert.equal(readFileSync(join(dir, rel), 'utf8'), body)
+  const root = copyRoot((doc) => { doc.fixtures = [{ ...fx, contextFiles }] })
+  const leaks = verifyEvalSuite(root).findings.filter((f) => f.code === 'BLIND_LEAK')
+  assert.deepEqual(leaks.map((f) => f.msg), ['content:docs/note.md contains "judge"', 'file:rubric.txt contains "rubric"'])
+})
+
+test('self-test rejects an invalid suite even when every planted defect is caught', (t) => {
+  const broken = { ...fx, missionId: 'missing-mission' }
+  const suiteFile = join(ROOT, 'evals/fleet-failure-evals.json')
+  const read = fs.readFileSync
+  const pack = t.mock.method(fs, 'readFileSync', (path: fs.PathOrFileDescriptor, options?: Parameters<typeof read>[1]) =>
+    path === suiteFile ? JSON.stringify({ schema: 'siso.eval-suite/1', fixtures: [broken] }) : read(path, options))
+  const log = t.mock.method(console, 'log', () => {})
+  syncBuiltinESMExports()
+  try {
+    assert.equal(main(['--self-test']), 1)
+    const result = JSON.parse(String(log.mock.calls[0]?.arguments[0]))
+    assert.equal(result.plantedDefectCaught, true)
+    assert.equal(result.ok, false)
+  } finally { pack.mock.restore(); syncBuiltinESMExports() }
 })

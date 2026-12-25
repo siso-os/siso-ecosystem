@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { effortTenths, type ProbeExec } from '../src/familiar-probes.ts'
 import { loadPrOutcomes, mergeProbability, recordPrOutcome, scanObjectives } from '../src/familiar-radar.ts'
+import { allocateDisjointScratch, runPreflight } from '../src/familiar-preflight.ts'
 import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
 import { mkTmp } from './helpers.ts'
 import { must } from '../src/must.ts'
@@ -195,4 +196,45 @@ test('the lookback window limits which fixes are considered', () => {
   const n = (opts: Record<string, unknown>) => scanObjectives(root, policy(), { ...quiet, ...opts }).candidates.length
   assert.equal(n({}), 0)
   assert.equal(n({ lookbackDays: 60 }), 1)
+})
+
+test('preflight checks HEAD, lane usage and the configured file and skill budgets independently', () => {
+  const root = tree()
+  assert.deepEqual(runPreflight(root, policy()).blockers, ['NOT_A_GIT_REPO: could not resolve HEAD'])
+  git(root, 'init', '-q', '-b', 'main')
+  commit(root, 'docs', { 'notes.md': 'one\ntwo\nthree\n', 'SKILL.md': 'one\n' })
+  const p = policy({ headroom: { ...policy().headroom, maxFileBytes: 14, skillMaxLines: 3 } })
+  const check = (laneUsedPct: number) => runPreflight(root, p, { allowLocalHead: true, laneUsedPct })
+  const report = check(0)
+  assert.deepEqual(report.blockers, ['HEADROOM_FAIL: max-file-bytes at 100% (14/14 in notes.md) >= 95%'])
+  assert.equal(report.headroom.find((m) => m.name === 'skill-lines')?.target, 'SKILL.md')
+  assert.match(must(check(p.lanes.author.maxPercent).blockers[0]), /^LANE_CAP_REACHED:/)
+  assert.match(must(check(101).blockers[0]), /^INVALID_LANE_USAGE:/)
+})
+
+test('scratch allocation requires safe run and worker names', () => {
+  const base = tree()
+  assert.deepEqual(allocateDisjointScratch(base, 'run-1', 'w_1'), { ok: true, dir: join(base, 'run-1', 'w_1') })
+  for (const unsafe of ['.', '..', '../bad']) {
+    assert.equal(allocateDisjointScratch(base, unsafe, 'w').ok, false)
+    assert.equal(allocateDisjointScratch(base, 'run-1', unsafe).ok, false)
+  }
+})
+
+test('radar ranks otherwise equal objectives by local merge history', () => {
+  const rows = ['app', 'lib'].map((dir) => ({ id: dir, dir, title: 'Fix', redCmd: 'check' }))
+  const root = tree({ '.familiar/objectives.json': JSON.stringify(rows) })
+  recordPrOutcome(root, { category: 'custom-objective', dir: 'lib', outcome: 'merged', prUrl: 'pr-1' })
+  const { candidates } = scanObjectives(root, policy(), quiet)
+  assert.deepEqual(candidates.map((c) => [c.dir, c.mergeProb]), [['lib', 0.5], ['app', 0.429]])
+})
+
+test('a non-finite score cannot become a selected objective', (t) => {
+  const root = tree({ '.familiar/objectives.json': JSON.stringify([{ id: 'a', title: 'Fix', redCmd: 'check' }]) })
+  assert.equal(scanObjectives(root, policy(), quiet).status, 'selected')
+  // All input numbers are clamped, so inject a numeric fault during scoring.
+  t.mock.method(Math, 'round', () => Number.NaN)
+  const result = scanObjectives(root, policy(), quiet)
+  assert.equal(result.status, 'quiet-settle')
+  assert.deepEqual(result.candidates, [])
 })

@@ -4,8 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from '../src/brand.ts'
-import { ToolError } from '../src/spells-mcp-query.ts'
-import { handleMessage, type Deps } from '../src/spells-mcp.ts'
+import { defaultRun, ToolError } from '../src/spells-mcp-query.ts'
+import { handleMessage, type Deps, type TOOLS } from '../src/spells-mcp.ts'
+import { catalog, mkDir, put } from './prompts-catalog.ts'
 import { mkTmp } from './helpers.ts'
 import { must } from '../src/must.ts'
 
@@ -30,8 +31,10 @@ test('initialize, ping and notifications follow JSON-RPC 2.0', () => {
 })
 
 test('tools/list exposes exactly two tools with a small schema footprint', () => {
-  const r = handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) as { result: { tools: { name: string }[] } }
+  const r = handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) as { result: { tools: typeof TOOLS } }
   assert.deepEqual(r.result.tools.map((t) => t.name), ['spell_query', 'spell_exec'])
+  const domain = must(r.result.tools[0]).inputSchema.properties.domain
+  assert.deepEqual(domain?.enum, ['spells', 'world', 'pantheon', 'gq', 'corpus', 'lounge', 'prompts'])
   assert.ok(JSON.stringify(r.result.tools).length < 1800, 'turn-0 schema stays small')
 })
 
@@ -48,7 +51,9 @@ test('spell_query "spells" searches sealed spells and grimoires', () => {
 test('spell_query validates input and degrades gracefully when a backend is absent', () => {
   assert.equal(call('spell_query', { domain: 'nope', query: 'x' }).isError, true)
   assert.equal(call('spell_query', { domain: 'spells', query: '--help' }).isError, true)
-  assert.equal(call('spell_query', { domain: 'spells', query: '' }).isError, true)
+  const empty = call('spell_query', { domain: 'spells', query: '' })
+  assert.equal(empty.isError, true)
+  assert.equal(empty.text, 'query must be a non-empty string of at most 300 chars')
   const missing = mkTmp('siso-absent-')
   for (const [domain, key] of [['world', 'SISO_WORLD_SPELLBOOK_DIR'], ['pantheon', 'SISO_WORLD_SPELLBOOK_DIR'], ['gq', 'SISO_GQ_ATLAS_DIR'],
     ['corpus', 'SISO_BEDROCK_DIR'], ['lounge', 'SISO_IDEAS_LOUNGE_DIR']]) {
@@ -161,4 +166,24 @@ test('the stdio binary speaks newline-delimited JSON-RPC and survives a bad line
   assert.equal(rows.length, 3)
   assert.equal(rows[1].error.code, -32700)
   assert.equal(rows[2].result.tools.length, 2)
+})
+
+test('backend failures preserve the command and stderr in a tool error', () => {
+  assert.throws(() => defaultRun(process.execPath, ['-e', 'process.stderr.write("no catalog"); process.exit(1)']),
+    (e: unknown) => e instanceof ToolError && e.message === `${process.execPath} failed: no catalog`)
+})
+
+test('auto composition filters missions by domain and ignores non-string domains', () => {
+  const root = mkDir()
+  put(join(root, 'prompts/bricks.json'), JSON.stringify({ schema: 'siso.prompt-bricks/1', bricks: catalog.bricks }))
+  put(join(root, 'prompts/missions.json'), JSON.stringify({ schema: 'siso.prompt-missions/1', missions: catalog.missions }))
+  const select = (domain: unknown) => {
+    const r = call('spell_exec', { action: 'compose', id: 'auto', args: { goal: 'perf lean', domain } },
+      { env: env({ SISO_PROMPTS_ROOT: root, SISO_PROMPTS_NO_LOG: '1' }) })
+    assert.equal(r.isError, false, r.text)
+    return r.json().sourceMissions
+  }
+  assert.deepEqual(select('alpha'), ['perf-run'])
+  assert.deepEqual(select('delta'), ['lean-cut'])
+  assert.deepEqual(select(42), select(undefined))
 })

@@ -112,6 +112,9 @@ test('wrappers and npm run chains are followed to the real command', () => {
   const runs = (test: string, scripts: Record<string, string> = {}) => gate({ test, ...scripts }).checks[1]
   for (const script of ['npx vitest', '/usr/bin/env node x', 'cross-env A=1 node x', 'time -p node x', 'A=1 node x', 'pnpm --silent node', 'npx -y tsx x',
     'false || go test', 'true; cargo test', 'x | bun test', 'x\npytest', 'env npx --yes jest']) assert.equal(runs(script)?.ok, true, script)
+  const portable = gate({ test: 'echo start && mkdir build && node check.js && rm -r build' })
+  assert.deepEqual(portable.lockIns, [])
+  assert.equal(portable.pass, true)
   assert.equal(runs('npm run unit', { unit: 'mocha' })?.detail, 'scripts.test runs mocha')
   assert.equal(runs('npm run-script unit', { unit: 'deno test' })?.ok, true)
   assert.equal(runs('pnpm unit', { unit: 'python3 x' })?.detail, 'scripts.test runs python3')

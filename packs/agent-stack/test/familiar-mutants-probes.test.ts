@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { effortTenths, probeControlObjectives, probeGithubIssues, probeVerifyFailures, type ProbeExec } from '../src/familiar-probes.ts'
 import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
+import { capture } from './rest-capture.ts'
 import { mkTmp } from './helpers.ts'
 import { must } from '../src/must.ts'
 
@@ -139,7 +140,9 @@ test('control objectives: list or wrapper, closed ones dropped, numbers clamped,
   for (const doc of [rows, { objectives: rows }]) {
     assert.deepEqual(probeControlObjectives(tree({ '.siso/control-objectives.json': JSON.stringify(doc) }), policy()), want)
   }
-  assert.deepEqual(probeControlObjectives(tree({ '.siso/control-objectives.json': '{' }), policy()), [])
+  const broken = capture(() => probeControlObjectives(tree({ '.siso/control-objectives.json': '{' }), policy()))
+  assert.deepEqual(broken.value, [])
+  assert.match(broken.err, /^siso: \.siso\/control-objectives\.json ignored: .+/)
   const linked = tree({ 'real.json': JSON.stringify(rows), '.siso/keep': '' })
   symlinkSync(join(linked, 'real.json'), join(linked, '.siso/control-objectives.json'))
   assert.deepEqual(probeControlObjectives(linked, policy()), [])

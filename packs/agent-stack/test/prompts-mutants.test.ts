@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { composePrompt, searchPrompts } from '../src/prompt-os.ts'
-import type { Effort } from '../src/prompt-os-types.ts'
+import { verifyPromptsCatalogWith, type Effort } from '../src/prompt-os-types.ts'
 import { assertGolden } from './golden.ts'
 import { brick, catalog, catalogOf, mission, mkDir, put } from './prompts-catalog.ts'
 
@@ -145,4 +145,17 @@ test('searchPrompts scores ids, domains and text, filters by kind, domain and ro
     kind: 'brick', id: 'obj-zed', title: 'T obj-zed', domain: 'zeta', domains: ['zeta'], role: 'objective', source: 'here', summary: 'sum obj-zed', score: 5,
   }])
   assert.equal(searchPrompts(catalogOf([brick('bare', 'gate', { domains: [] })], []), 'bare')[0]?.domain, 'general')
+})
+
+test('catalog verification distinguishes duplicate brick IDs from invalid roles', () => {
+  const root = mkDir()
+  const valid = brick('first', 'objective')
+  const bricks = [valid, valid, { ...brick('second', 'gate'), role: 'unknown' }]
+  put(join(root, 'prompts/bricks.json'), JSON.stringify({ schema: 'siso.prompt-bricks/1', bricks }))
+  put(join(root, 'prompts/missions.json'), JSON.stringify({ schema: 'siso.prompt-missions/1', missions: [] }))
+  const result = verifyPromptsCatalogWith(root, () => assert.fail('empty mission list'))
+  assert.deepEqual(result.findings, [
+    { code: 'DUPLICATE_ID', where: 'brick:first', msg: 'duplicate brick id' },
+    { code: 'BAD_ROLE', where: 'brick:second', msg: 'invalid role unknown' },
+  ])
 })

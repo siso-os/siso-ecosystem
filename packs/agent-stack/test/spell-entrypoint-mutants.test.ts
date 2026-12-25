@@ -15,7 +15,7 @@ test('entrypoint validation names every fault', () => {
   assert.deepEqual(msgs({ ...ep, extra: 1 }), ['unknown entrypoint key "extra"'])
   assert.deepEqual(msgs({ ...ep, kind: 'x' }), ['entrypoint.kind must be "t0-cantrip"'])
   for (const bin of [undefined, '', 3]) assert.deepEqual(msgs({ ...ep, bin }), ['entrypoint.bin must be a non-empty repo-relative path'])
-  for (const bin of ['/a', '~a', 'a\\b', 'a/../b', 'a;b', 'a b', 'a//b', 'a/']) {
+  for (const bin of ['/abs/bin', join('~', 'home', 'bin'), '~a', 'a\\b', 'a/../b', 'a;b', 'a b', 'a//b', 'a/']) {
     assert.deepEqual(msgs({ ...ep, bin }), [`entrypoint.bin "${bin}" must be a safe repo-relative path without "..", leading "/", or shell metacharacters`],
       bin)
   }

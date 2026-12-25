@@ -1,7 +1,8 @@
 // Exact usage, output and exit codes of the cockpit, showcase, prompt, guard and compatibility commands.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import * as cytoCockpit from '../bin/cyto-cockpit.ts'
 import * as cytoInstall from '../bin/cyto-install.ts'
@@ -155,4 +156,19 @@ test('guard commands print usage, pass their self-tests and hand the rest to the
     assert.deepEqual([withJson.value, withJson.err], [without.value, without.err])
   }
   assert.ok(ROOT)
+})
+
+test('oracle self-test tampers with the same tracked test that it seeded', (t) => {
+  const writes = t.mock.method(fs, 'writeFileSync')
+  syncBuiltinESMExports()
+  try {
+    assert.equal(run(oracle, ['--self-test']).value, 0)
+    const fixtures = writes.mock.calls.map((c) => c.arguments).filter(([path]) => String(path).endsWith('/oracle.test.ts'))
+    const initial = String(fixtures[0]?.[0])
+    assert.match(initial, /\/test\/oracle\.test\.ts$/)
+    assert.deepEqual(fixtures.map(([path, body]) => [path, body]), [
+      [initial, 'export const assertOk = true\n'],
+      [initial, 'export const assertOk = false // tampered\n'],
+    ])
+  } finally { writes.mock.restore(); syncBuiltinESMExports() }
 })

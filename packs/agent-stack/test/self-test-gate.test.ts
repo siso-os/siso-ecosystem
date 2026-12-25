@@ -35,6 +35,7 @@ test('CANTRIP-01 passes on a real validator with valid + planted-defect fixtures
   assert.equal(rep.selfTestPassed, true)
   assert.equal(rep.plantedDefectCaught, true)
   assert.equal(rep.scannedCount, 2)
+  assert.ok(rep.wallMs >= 0 && rep.wallMs < performance.now())
   assert.equal(rep.tokens, 0)
   assert.equal(rep.costUsd, 0)
 })

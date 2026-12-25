@@ -3,12 +3,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, utimesSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import { arch, cpus, platform, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
-  DEFAULT_MANUAL_REL, discoverEcosystem, discoverMachineCapabilities, isExecutableFile, listSubdirs, refreshFieldManualIfStale, renderFieldManual,
+  DEFAULT_MANUAL_REL, discoverMachineCapabilities, isExecutableFile, listSubdirs, refreshFieldManualIfStale, renderFieldManual,
   writeFieldManual,
 } from '../src/field-manual.ts'
+import { discoverEcosystem } from '../src/field-manual-scan.ts'
 import { ROOT } from '../src/brand.ts'
 import { assertGolden } from './golden.ts'
 import { PIN, TOOLS, dir, exe, fullHome, json, mkDir, put } from './field-manual-home.ts'
@@ -200,4 +202,38 @@ test('refreshFieldManualIfStale keeps a fresh manual and regenerates a missing o
   utimesSync(target, future, future)
   assert.equal(refreshFieldManualIfStale({ homeDir: home, maxAgeSeconds: 1 }).ageSeconds, 0)
   assert.equal(refreshFieldManualIfStale({ homeDir: home, maxAgeSeconds: 0 }).refreshed, true)
+})
+
+test('discovery falls back to the test script when warm CI has no executable launcher', () => {
+  const home = mkDir()
+  const repo = join(home, 'Projects/app')
+  json(join(repo, 'package.json'), { scripts: { test: 'node --test' } })
+  put(join(repo, 'ops/warm-ci/disabled'))
+  exe(join(repo, 'ops/warm-ci/notes.sh'))
+  assert.deepEqual(discoverEcosystem(home).localCiRepos, [{ name: 'app', path: '~/Projects/app', commands: ['npm test'] }])
+})
+
+test('a truncated manual cannot replace the last good copy even if it clears the byte minimum', async () => {
+  const homeDir = mkDir()
+  const outPath = join(homeDir, DEFAULT_MANUAL_REL)
+  put(outPath, 'previous')
+  // Inject the render result only. The writer and its atomic validation still run on disk.
+  const writer = new URL('../src/field-manual.ts', import.meta.url)
+  writer.search = 'short-render'
+  const moduleText = 'export const renderFieldManual = () => ({ markdown: ("x".repeat(40) + "\\n").repeat(19) })'
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (context.parentURL === writer.href && specifier === './field-manual-render.ts') {
+        return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(moduleText)}` }
+      }
+      return next(specifier, context)
+    },
+  })
+  try {
+    const manual: { writeFieldManual: typeof writeFieldManual } = await import(writer.href)
+    const result = manual.writeFieldManual({ homeDir })
+    assert.equal(result.ok, false)
+    assert.equal(result.written, false)
+    assert.equal(readFileSync(outPath, 'utf8'), 'previous')
+  } finally { hooks.deregister() }
 })

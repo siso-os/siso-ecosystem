@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { shipFamiliarPr, syncPrOutcomes, type ShipExec, type ShipPrOptions } from '../src/familiar-ship.ts'
+import { verifyScarVaccine } from '../src/familiar-vaccine.ts'
 import { loadPrOutcomes, recordPrOutcome } from '../src/familiar-radar.ts'
 import { mkTmp } from './helpers.ts'
 import { must } from '../src/must.ts'
@@ -58,6 +59,8 @@ test('the shipper commits, pushes, labels and opens the PR with exact commands, 
     'exit `0`', 'RED probe: `npm test`', `fine (${'o'.repeat(159)}X)`, 'Ctrl: Fix It!', 'Run 0123456789AB']) {
     assert.ok(markdown.includes(line), line)
   }
+  assert.ok(markdown.includes(`**Cross-vendor judge:** \`${o.judgeVendor}\` (${o.judgeVendor})`))
+  assert.match(markdown, /^### Verification Proof$/m)
   assert.ok(!markdown.includes('XY'))
   const spent = JSON.parse(read(o.mainRepoDir, '.familiar/tithe-ledger.jsonl'))
   assert.deepEqual([spent.cycleId, spent.kind, spent.tokens, spent.selfPrOpened], ['Run 0123456789AB', 'work', 8480, false])
@@ -156,4 +159,17 @@ test('the real runner reads large output and reports a missing gh', () => {
     process.env['PATH'] = tmp()
     assert.deepEqual(syncPrOutcomes(tmp()), { ok: false, added: 0, skipped: 0, total: 0, error: 'gh pr list failed' })
   } finally { process.env['PATH'] = path }
+})
+
+test('scar vaccines validate flags and apply them to the negative control', () => {
+  assert.equal(verifyScarVaccine(null).ok, false)
+  const vaccine = { schema: 'siso.scar-vaccine/1', id: 'case', invariant: 'reject unsafe text',
+    pattern: 'unsafe', brokenFixture: 'UNSAFE', fixedFixture: 'clean' }
+  assert.equal(verifyScarVaccine(vaccine).brokenCaught, false)
+  assert.deepEqual(verifyScarVaccine({ ...vaccine, flags: 'i' }), { ok: true, brokenCaught: true, fixedClean: true, errors: [] })
+  for (const flags of ['z', 1]) {
+    const result = verifyScarVaccine({ ...vaccine, flags })
+    assert.equal(result.ok, false)
+    assert.match(must(result.errors[0]), /^flags may only use stateless regex flags/)
+  }
 })

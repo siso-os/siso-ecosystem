@@ -68,15 +68,22 @@ test('forge from-traces compiles 3 passing traces into verified T0 cantrip and s
   const rows = [1, 2, 3].flatMap((r) => [
     { runId: `run-${r}`, spell: 'syntax-check', seq: 0, kind: 'check', argv: ['node', '--check', `mod${r}.mjs`], exitCode: 0, passed: true, wallMs: 42000,
       tokens: 120000 },
-    { runId: `run-${r}`, spell: 'syntax-check', seq: 1, kind: 'bash', command: 'rm -rf /tmp/x; id', exitCode: 0, passed: true },
+    { runId: `run-${r}`, spell: 'syntax-check', seq: 1, kind: 'bash', command: 'node --version', exitCode: 0, passed: true },
+    { runId: `run-${r}`, spell: 'syntax-check', seq: 2, kind: 'bash', command: 'node x; id', exitCode: 0, passed: true },
+    { runId: `run-${r}`, spell: 'syntax-check', seq: 3, kind: 'check', command: 42, exitCode: 0, passed: true },
   ])
   writeFileSync(tracesPath, `${rows.map((x) => JSON.stringify(x)).join('\n')}\n`)
   const res = forgeFromTraces({ tracesPath, id: 'compiled-syntax-gate', outDir: reg })
   assert.equal(res.ok, true, res.reason)
   assert.equal(res.registered, true)
-  const details = res.details as { rejectedSteps: unknown[]; runsAnalyzed: number }
+  const details = res.details as { rejectedSteps: { reason: string }[]; runsAnalyzed: number; stepsCompiled: number }
   assert.equal(details.runsAnalyzed, 3)
-  assert.equal(details.rejectedSteps.length, 3, 'unsafe shell metachar steps rejected')
+  assert.equal(details.stepsCompiled, 2)
+  assert.deepEqual(details.rejectedSteps.map((s) => s.reason), [1, 2, 3].flatMap(() =>
+    ['unsafe shell metacharacter in command: node x; id', 'no command or argv']))
+  const failed = forgeFromTraces({ tracesPath: join(dir, 'missing'), id: 'no-traces', outDir: reg })
+  assert.equal(failed.ok, false)
+  assert.ok(failed.wallMs >= 0 && failed.wallMs < performance.now())
 })
 
 test('forge from-ci parses .github/workflows/*.yml into a self-testing $0 local preflight button', () => {
