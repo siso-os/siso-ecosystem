@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
 
 export const EMAIL_CAMPAIGNS_BLOCK_ID = 'email-campaigns';
 export const EMAIL_CAMPAIGNS_CAPABILITIES = ['campaigns.read', 'campaigns.send', 'subscribers.write'] as const;
@@ -129,7 +129,7 @@ export interface EmailCampaignsPort {
   ingestCrmContactCreated(actor: EmailCampaignsActorContext, event: CrmContactCreatedEvent): Promise<CrmContactIngestResult>;
 }
 
-const DEFAULT_FIXTURE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'email-campaigns', 'fixture.json');
+const DEFAULT_FIXTURE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'email-campaigns', 'fixture.json');
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IDEM_KEY_RE = /^[A-Za-z0-9._:-]{4,80}$/;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);

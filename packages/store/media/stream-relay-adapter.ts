@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findSecrets, isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { findSecrets, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export type StreamProtocol = 'rtmp' | 'srt' | 'webrtc';
 export type StreamRelayCapability = 'streams.read' | 'streams.publish';
@@ -117,7 +117,7 @@ export class StreamRelayAdapterError extends Error {
 }
 
 export const DEFAULT_STREAM_RELAY_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'stream-relay', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'stream-relay', 'fixture.json',
 );
 
 const DEFAULT_TIMEOUT_MS = 5_000;

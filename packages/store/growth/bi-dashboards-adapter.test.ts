@@ -18,7 +18,7 @@ import {
   type BiDashboardsPort,
   type BiQueryColumn,
 } from './bi-dashboards-adapter.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 const READER: ActorContext = { seatId: 'seat-read', capabilities: ['reports.read'] };
 const WRITER: ActorContext = { seatId: 'seat-write', capabilities: ['reports.read', 'reports.write'] };

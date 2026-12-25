@@ -1,6 +1,6 @@
 // OSS Adapter: `timesheets` (Kimai unmodified service) with seamless twin -> live switch and BigInt minor-unit billing.
 import { readFileSync } from 'node:fs';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
 
 export type TimesheetsAdapterMode = 'twin' | 'live';
 export type TimesheetCapability = 'timesheets.read' | 'timesheets.write' | 'timesheets.approve';

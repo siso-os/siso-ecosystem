@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { parseJson } from '../contract/contract.api.ts';
+import { parseJson } from '../../contract/contract.api.ts';
 import {
   ProductAnalyticsAdapterError,
   assertOssAllowed,
@@ -13,7 +13,7 @@ import {
   hashDistinctId,
   loadProductAnalyticsTwinFixture,
 } from './product-analytics-adapter.ts';
-import type { ActorContext } from './support-inbox-adapter.ts';
+import type { ActorContext } from '../index.ts';
 
 const READER: ActorContext = { seatId: 'seat-reader', capabilities: ['analytics.read'] };
 const WRITER: ActorContext = { seatId: 'seat-writer', capabilities: ['analytics.write'] };

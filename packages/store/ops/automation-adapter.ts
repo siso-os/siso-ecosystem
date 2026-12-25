@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findSecrets, isRecord, parseJson, redact, sha256 } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { findSecrets, isRecord, parseJson, redact, sha256 } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export type { ActorContext, AdapterMode };
 
@@ -41,6 +41,7 @@ export const AUTOMATION_LIMITS = {
 
 export const DEFAULT_AUTOMATION_FIXTURE_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
+  '..',
   '..',
   '..',
   'twins',

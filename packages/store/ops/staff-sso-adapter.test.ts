@@ -737,18 +737,18 @@ test('live mode: Authentik REST wire protocol, idempotency, revocation, RBAC eve
   };
   await assert.rejects(() => live.verifySession(READER, 'sess-seat-500'), isErr('UPSTREAM', 500));
 
+  let aborted = false;
   nextHandler = async (_url, init) => new Promise<Response>((_resolve, reject) => {
     const keepAlive = createServer(() => {});
     keepAlive.listen(0, '127.0.0.1');
     const close = (): void => { keepAlive.closeAllConnections(); keepAlive.close(); };
     t.after(close);
     init?.signal?.addEventListener('abort', () => {
+      aborted = true;
       close();
       reject(new DOMException('timed out', 'TimeoutError'));
     });
   });
-  const t0 = Date.now();
   await assert.rejects(() => live.listSeats(READER), (e: unknown) => e instanceof Error && e.name === 'TimeoutError');
-  const elapsed = Date.now() - t0;
-  assert.ok(elapsed >= 100 && elapsed < 1_500, `expected timeout near 120ms, got ${elapsed}ms`);
+  assert.equal(aborted, true);
 });

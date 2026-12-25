@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson, sha256, textOf } from '../contract/contract.api.ts';
+import { isRecord, parseJson, sha256, textOf } from '../../contract/contract.api.ts';
 
 export type AdapterMode = 'twin' | 'live';
 export type CrmCapability = 'crm.read' | 'crm.write' | 'crm.export';
@@ -191,7 +191,7 @@ const IDEM_KEY_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CSV_FORMULA_RE = /^(?:[\t\r\u00a0]|[ \n\f\v]*[=+\-@])/;
-const DEFAULT_FIXTURE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'crm', 'fixture.json');
+const DEFAULT_FIXTURE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'crm', 'fixture.json');
 
 const STAGE_SET: ReadonlySet<string> = new Set<string>(DEAL_STAGES);
 const TERMINAL_SET: ReadonlySet<string> = new Set<string>(TERMINAL_DEAL_STAGES);

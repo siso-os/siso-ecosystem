@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { findSecrets } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { findSecrets } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 import {
   DEFAULT_LIVE_VIDEO_FIXTURE_PATH,
   LiveVideoAdapterError,

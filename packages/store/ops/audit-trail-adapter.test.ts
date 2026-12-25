@@ -37,7 +37,7 @@ import {
 } from './audit-trail-adapter.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = join(HERE, '..', '..');
+const REPO_ROOT = join(HERE, '..', '..', '..');
 
 const sha256Hex = (data: string): string => createHash('sha256').update(data).digest('hex');
 

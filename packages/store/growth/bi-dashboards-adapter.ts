@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findSecrets, isRecord, parseJson, redact } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { findSecrets, isRecord, parseJson, redact } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export type BiDashboardsCapability = 'reports.read' | 'reports.write';
 export type BiDashboardsErrorCode =
@@ -213,7 +213,7 @@ export class BiDashboardsAdapterError extends Error {
 }
 
 export const DEFAULT_BI_DASHBOARDS_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'bi-dashboards', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'bi-dashboards', 'fixture.json',
 );
 
 const DEFAULT_TIMEOUT_MS = 5_000;

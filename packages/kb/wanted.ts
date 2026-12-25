@@ -43,8 +43,9 @@ export function formatWanted(blocks: readonly Block[], demand: Demand | null, to
     return `${i + 1}. ${w.block.name} (${w.block.id}), ${w.block.status === 'partial' ? 'half built' : 'not started'}\n`
       + `   ${w.trades} of ${demand.trades} trades need it, and ${w.paid.toLocaleString('en-US')} paid products sell it. Best open source: ${best}.\n`;
   });
+  const body = rows.length > 0 ? rows.join('') : `All ${blocks.length} planned business blocks are built.\n`;
   const others = uncovered.slice(0, limit).map((j) => `${j.name} (${j.trades.length})`).join(', ');
-  return `\nBusiness blocks to build next, by what trades pay for (Software Hub, read ${demand.read}):\n${rows.join('')}`
+  return `\nBusiness blocks to build next, by what trades pay for (Software Hub, read ${demand.read}):\n${body}`
     + (others ? `Trades need these too, and no block of ours does them: ${others}.\n` : '')
     + (lost.length > 0 ? `The Software Hub no longer has these jobs, so mend "jobs" in corpus/store/starter-25-blocks.json: ${lost.join(', ')}.\n` : '')
     + (old > STALE_DAYS ? `This list is ${old} days old: the daily job com.siso.bedrock-feeds has stopped.\n` : '');

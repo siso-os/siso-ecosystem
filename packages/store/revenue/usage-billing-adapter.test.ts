@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 import {
   DEFAULT_USAGE_BILLING_FIXTURE_PATH,
   KNOWN_ISO4217_CURRENCIES,

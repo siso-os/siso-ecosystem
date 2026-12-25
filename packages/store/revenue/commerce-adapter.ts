@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_CENTS, isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { MAX_CENTS, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export type CommerceCapability =
   | 'catalog.read'
@@ -152,7 +152,7 @@ export class CommerceAdapterError extends Error {
 }
 
 export const DEFAULT_COMMERCE_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'commerce', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'commerce', 'fixture.json',
 );
 
 const DEFAULT_TIMEOUT_MS = 5_000;

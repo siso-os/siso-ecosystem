@@ -19,7 +19,7 @@ import {
   type TimesheetEntry,
 } from './timesheets-adapter.ts';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FIXTURE_PATH = join(REPO_ROOT, 'twins', 'timesheets', 'fixture.json');
 
 const READER = { seatId: 'seat-r', capabilities: ['timesheets.read'] };

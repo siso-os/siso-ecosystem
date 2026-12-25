@@ -1,6 +1,6 @@
 // Native Bedrock Store Block: `audit-trail` — tamper-evident, hash-chained, append-only audit log (twin -> live).
 // Zero external dependencies; reuses `packages/contract` JSON/SHA-256/secret-pattern primitives.
-import { findSecrets, isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { findSecrets, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
 
 export type AdapterMode = 'twin' | 'live';
 export type AuditCapability = 'audit.read' | 'audit.export';

@@ -105,7 +105,9 @@ describe('business blocks beside what trades pay for', () => {
     writeFileSync(join(dir, 'trades.json'), JSON.stringify({ read: '2026-12-24', trades: 2, jobs }));
     assert.match(next(), /\n10\. [^\n]+\n[\s\S]+Business blocks/);
     assert.doesNotMatch(next(), /\n11\. /);
-    assert.match(next(), /Business blocks to build next[^\n]+read 2026-12-24\):\n1\. [\s\S]+This list is 6 days old/);
+    const out = next();
+    assert.match(out, /Business blocks to build next[^\n]+read 2026-12-24\):\n(?:1\. |All 25 planned business blocks are built\.\n)/);
+    assert.match(out, /This list is 6 days old/);
   });
 
   it('says so when the list is old, and when a block names a job the hub dropped', () => {
@@ -114,6 +116,9 @@ describe('business blocks beside what trades pay for', () => {
     assert.match(late, /This list is 6 days old: the daily job com\.siso\.bedrock-feeds has stopped\.\n$/);
     assert.equal(toDemand({ read: '2026-12-24', jobs: [] }), null);
     assert.equal(formatWanted(blocks, null, '2026-12-24'), '');
+    const built = formatWanted(blocks.map((b) => ({ ...b, status: 'built' })), demand, '2026-12-27');
+    assert.match(built, /read 2026-12-24\):\nAll 4 planned business blocks are built\.\n/);
+    assert.doesNotMatch(built, /\n1\. /);
   });
 
   it('has the jobs of all 25 blocks, or a plain empty list for a part nobody sells', () => {

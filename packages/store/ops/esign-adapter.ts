@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
 
 export type AdapterMode = 'twin' | 'live';
 export type EsignCapability = 'documents.read' | 'documents.send' | 'documents.sign';
@@ -161,7 +161,7 @@ export class EsignAdapterError extends Error {
 }
 
 export const DEFAULT_ESIGN_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'esign', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'esign', 'fixture.json',
 );
 
 const TERMINAL_STATUSES = new Set<SignatureRequestStatus>(['completed', 'declined', 'voided']);

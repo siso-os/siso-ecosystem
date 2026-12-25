@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findSecrets, isRecord, parseJson, redact } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { findSecrets, isRecord, parseJson, redact } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export type UsageBillingCapability = 'subscriptions.read' | 'subscriptions.write' | 'usage.ingest';
 export type UsageBillingErrorCode =
@@ -212,7 +212,7 @@ export class UsageBillingError extends Error {
 }
 
 export const DEFAULT_USAGE_BILLING_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'usage-billing', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'usage-billing', 'fixture.json',
 );
 
 export const KNOWN_ISO4217_CURRENCIES: ReadonlySet<string> = new Set([

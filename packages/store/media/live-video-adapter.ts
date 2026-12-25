@@ -3,8 +3,8 @@ import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findSecrets, isRecord, parseJson, redact } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { findSecrets, isRecord, parseJson, redact } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export type LiveVideoCapability = 'rooms.join' | 'rooms.record';
 export type LiveVideoErrorCode = 'DENIED' | 'NOT_FOUND' | 'CONFLICT' | 'BAD_INPUT' | 'MISCONFIGURED' | 'UPSTREAM';
@@ -150,7 +150,7 @@ export class LiveVideoAdapterError extends Error {
 }
 
 export const DEFAULT_LIVE_VIDEO_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'live-video', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'live-video', 'fixture.json',
 );
 
 const DEFAULT_TIMEOUT_MS = 5_000;

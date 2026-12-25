@@ -2,14 +2,14 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export const STAFF_SSO_BLOCK_ID = 'staff-sso';
 export const STAFF_SSO_UPSTREAM_OSS = 'goauthentik/authentik';
 export const STAFF_SSO_DEFAULT_TIMEOUT_MS = 5_000;
 export const STAFF_SSO_CAPABILITIES = ['seats.read', 'seats.provision', 'seats.revoke'] as const;
-export const STAFF_SSO_DEFAULT_FIXTURE_PATH = resolve(import.meta.dirname, '../../twins/staff-sso/fixture.json');
+export const STAFF_SSO_DEFAULT_FIXTURE_PATH = resolve(import.meta.dirname, '../../../twins/staff-sso/fixture.json');
 
 export type StaffSsoCapability = (typeof STAFF_SSO_CAPABILITIES)[number];
 export type StaffSsoErrorCode =

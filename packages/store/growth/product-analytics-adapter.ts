@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findSecrets, isRecord, parseJson, redact, sha256 } from '../contract/contract.api.ts';
-import type { ActorContext, AdapterMode } from './support-inbox-adapter.ts';
+import { findSecrets, isRecord, parseJson, redact, sha256 } from '../../contract/contract.api.ts';
+import type { ActorContext, AdapterMode } from '../index.ts';
 
 export type ProductAnalyticsCapability = 'analytics.read' | 'analytics.write';
 export type ProductAnalyticsErrorCode =
@@ -162,7 +162,7 @@ export class ProductAnalyticsAdapterError extends Error {
 }
 
 const DEFAULT_PRODUCT_ANALYTICS_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'product-analytics', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'product-analytics', 'fixture.json',
 );
 
 const DEFAULT_TIMEOUT_MS = 5_000;

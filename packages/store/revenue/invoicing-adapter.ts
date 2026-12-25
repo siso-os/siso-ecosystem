@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
 
 export type AdapterMode = 'twin' | 'live';
 export type InvoicingCapability = 'invoices.read' | 'invoices.issue' | 'invoices.void';
@@ -27,7 +27,7 @@ export const INVOICING_LIMITS = {
 } as const;
 
 export const DEFAULT_INVOICING_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'invoicing', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'invoicing', 'fixture.json',
 );
 
 export class InvoicingAdapterError extends Error {

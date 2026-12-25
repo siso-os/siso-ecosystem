@@ -253,9 +253,12 @@ describe('siso ask', () => {
   });
 
   it('weighs a rare word above a common one, and names the words nobody has written about', (t) => {
-    const shelf = small(t, { atoms: [{ id: 'N-1', mechanism: 'Pelican queue' }, { id: 'N-2', mechanism: 'Heron queue' }] });
-    const r = shelf.ask('x pelican zebra mechanism undefined');
-    assert.deepEqual(r.missing, ['zebra', 'mechanism', 'undefined'], 'field names and stray letters are not words of a record');
+    const shelf = small(t, {
+      atoms: [{ id: 'N-1', mechanism: 'Pelican queue', evidence: ['src/cats.ts', 'foo.tsbuildinfo'] }, { id: 'N-2', mechanism: 'Heron queue' }],
+    });
+    const r = shelf.ask('x pelican zebra mechanism undefined typescript');
+    assert.deepEqual(r.missing, ['zebra', 'mechanism', 'undefined', 'typescript'], 'field names, .ts extensions and stray letters are not words');
+    assert.deepEqual(shelf.ask('cats tsbuildinfo').missing, []);
     const found = Math.log(1 + 2 / 1.5), absent = Math.log(1 + 2 / 0.5);
     assert.equal(shelf.ask('pelican zebra').answers[0]?.cover.toFixed(6), (found / (found + absent)).toFixed(6));
     assert.equal(shelf.ask('pelican queue', 5, ['how do we']).answers[0]?.cover, 1, 'a phrasing with no topic changes nothing');

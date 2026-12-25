@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
 
 export type AdapterMode = 'twin' | 'live';
 export type FeedbackCapability = 'surveys.read' | 'surveys.write';
@@ -137,7 +137,7 @@ const MAX_KEY_CHARS = 80;
 const SURVEY_STATUSES: readonly SurveyStatus[] = ['draft', 'inProgress', 'completed'];
 const TRIGGER_TOPICS: readonly TriggerTopic[] = ['booking.appointment.booked', 'commerce.order.paid'];
 const DEFAULT_FIXTURE_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)), '..', '..', 'twins', 'feedback-forms', 'fixture.json',
+  dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'twins', 'feedback-forms', 'fixture.json',
 );
 
 export const DEFAULT_FEEDBACK_FIXTURE: FeedbackFormsTwinFixture = {
