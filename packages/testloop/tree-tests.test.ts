@@ -66,6 +66,23 @@ test('planted: a new test that walks a folder is named until the map has it; the
   assert.equal(runTs('packages/testloop/bin/siso-tree-tests.ts', [], { cwd: repo }).status, 2);
 });
 
+test('planted: a helper starts to read a folder and no test changes: the check of a change says nothing, the weekly one names the test', (t) => {
+  const repo = makeTmp(t, 'tree-tests-all'), help = 'packages/walk/help.ts';
+  const check = (...a: string[]): Ran => runTs('packages/testloop/bin/siso-tree-tests.ts', a, { cwd: repo });
+  put(repo, { '.gitignore': '.out\n', 'package.json': { name: 'fx', type: 'module' }, 'packages/lib/a.ts': 'export const a = 1;\n',
+    [help]: 'export const names = (): string[] => [];\n', 'packages/testloop/tree-tests.json': '{}\n',
+    'packages/walk/w.test.ts': `import { test } from 'node:test'; import { names } from './help.ts';\ntest('names', () => { names(); });\n` });
+  git(repo, 'init', '-q');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'x');
+  const before = check('--all');
+  assert.equal(before.status, 0, before.stdout + before.stderr);
+  put(repo, { [help]: `import { readdirSync } from 'node:fs';\nexport const names = (): string[] => readdirSync('packages/lib');\n` });
+  assert.equal(check('--base', 'HEAD').status, 0);
+  const red = check('--all');
+  assert.deepEqual([red.status, /^"packages\/walk\/w\.test\.ts": \["packages\/lib\/\*\*"\]$/m.test(red.stdout)], [1, true], red.stdout + red.stderr);
+});
+
 test('the map of this repo has the test that reads every source', () => {
   const map = parseJson(readFileSync(join(ROOT, 'packages/testloop/tree-tests.json'), 'utf8'));
   assert.ok(isRecord(map));

@@ -2,6 +2,7 @@
 // siso-tree-tests: runs the tests that a change reaches through a folder they read (../tree-tests.ts), and the changed tests themselves.
 //   siso-tree-tests.ts --base REF      a changed test is traced: red when it reads a folder that tree-tests.json does not give it
 //   siso-tree-tests.ts --list --base REF     only names them
+//   siso-tree-tests.ts --all           the same judgement of every test, each week: a helper can start to read a folder and no test change
 //   siso-tree-tests.ts --write         traces every test and writes tree-tests.json anew (some 5 minutes on 8 cores)
 //   siso-tree-tests.ts --write FILE... only the lines of these
 // Exit 0 green, 1 red, 2 usage. On Linux the trace sees every program a test starts; elsewhere only node's own reads, so --write refuses.
@@ -55,6 +56,21 @@ async function write(only: readonly string[]): Promise<number> {
   return r.ok ? 0 : 1;
 }
 
+/** These tests traced: green, and none reads a folder that the map does not give it. */
+async function judged(tests: readonly string[], map: FoldersRead): Promise<boolean> {
+  let { ok } = await run(tests, true);
+  const files = tracked();
+  for (const [t, seen] of folders(tests, files)) {
+    const more = unsaid(map, t, seen, files);
+    if (more.length === 0) continue;
+    ok = false;
+    // RED: the weekly issue shows a log from the first such line, and 300 characters of each.
+    say(`RED ${t} reads ${more.join(', ')}\n    ${MAP} does not say so, and a change there would not run it. Its line is now:\n`
+      + `${JSON.stringify(t)}: ${JSON.stringify(seen)}`);
+  }
+  return ok;
+}
+
 async function check(base: string, list: boolean): Promise<number> {
   const ch = changedPaths(root, base);
   if ('error' in ch) throw new Error(ch.error);
@@ -63,17 +79,7 @@ async function check(base: string, list: boolean): Promise<number> {
   say(`siso-tree-tests: ${String(ch.paths.length)} files changed since ${base}: ${String(own.length)} changed tests,`
     + ` ${String(reached.length)} reached through a folder`);
   if (list) { for (const t of [...own, ...reached]) say(t); return 0; }
-  let ok = true;
-  if (own.length > 0) {
-    ok = (await run(own, true)).ok;
-    const files = tracked();
-    for (const [t, seen] of folders(own, files)) {
-      if (unsaid(map, t, seen, files).length === 0) continue;
-      ok = false;
-      say(`FAIL ${t} reads folders that ${MAP} does not give it, so a change there would not run it. Its line is now:\n`
-        + `${JSON.stringify(t)}: ${JSON.stringify(seen)}`);
-    }
-  }
+  let ok = own.length === 0 || await judged(own, map);
   if (reached.length > 0 && !(await run(reached, false)).ok) ok = false;
   say(`siso-tree-tests: ${ok ? 'PASS' : 'FAIL'}`);
   return ok ? 0 : 1;
@@ -81,9 +87,13 @@ async function check(base: string, list: boolean): Promise<number> {
 
 try {
   const { values: v, positionals } = parseArgs({ allowPositionals: true, options: {
-    base: { type: 'string' }, write: { type: 'boolean', default: false }, list: { type: 'boolean', default: false } } });
-  if (v.write === (v.base !== undefined)) throw new Error('usage: siso-tree-tests.ts --base REF [--list] | --write [FILE...]');
-  process.exitCode = v.base === undefined ? await write(positionals) : await check(v.base, v.list);
+    base: { type: 'string' }, all: { type: 'boolean', default: false }, write: { type: 'boolean', default: false },
+    list: { type: 'boolean', default: false } } });
+  if ([v.write, v.all, v.base !== undefined].filter(Boolean).length !== 1) {
+    throw new Error('usage: siso-tree-tests.ts --base REF [--list] | --all | --write [FILE...]');
+  }
+  if (v.all) process.exitCode = await judged(discover(root, DEFAULT_GLOBS), readMap()) ? 0 : 1;
+  else process.exitCode = v.base === undefined ? await write(positionals) : await check(v.base, v.list);
 } catch (e) {
   process.stderr.write(`siso-tree-tests: ${e instanceof Error ? e.message : String(e)}\n`);
   process.exitCode = 2;
