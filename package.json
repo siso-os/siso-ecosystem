@@ -85,7 +85,7 @@
     "check:inner": "TZ=UTC node bin/siso-check.ts --inner",
     "test": "TZ=UTC node bin/siso-test.ts",
     "test:cold": "TZ=UTC node bin/siso-test.ts --mode=cold --trace=off",
-    "test:node": "TZ=UTC node --test --test-timeout=300000 \"packages/**/*.test.ts\" \"bin/**/*.test.ts\" \".agents/**/*.test.ts\" \"test-support/**/*.test.ts\" \"evals/**/*.test.ts\" \"specs/**/*.test.ts\" \"test/*.test.ts\"",
+    "test:node": "TZ=UTC node --test --test-timeout=300000 \"packages/**/*.test.ts\" \"packs/business-starter/**/*.test.ts\" \"bin/**/*.test.ts\" \".agents/**/*.test.ts\" \"test-support/**/*.test.ts\" \"evals/**/*.test.ts\" \"specs/**/*.test.ts\" \"test/*.test.ts\"",
     "crucible": "TZ=UTC node --test --test-timeout=600000 test/crucible/*.test.ts",
     "typecheck": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo",
     "typecheck:quick": "tsc-rs -p tsconfig.json",
