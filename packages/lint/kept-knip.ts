@@ -4,9 +4,10 @@
 // knip's options for the file and the plugins that read along are the same, and resolveModule, asked again, gives every answer it gave then.
 // All else (configs, workflows, scripts, who uses what) knip works out anew each time.
 import { hash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
+import { writeFileWhole } from '../contract/contract.api.ts';
 
 /** The knip whose insides these are. Another version runs as it is, without anything kept. */
 export const KNOWN = '6.55.0';
@@ -63,12 +64,7 @@ function readPart(path: string): ReadonlyMap<string, Reading> {
   try { all = deserialize(readFileSync(path)); } catch { return new Map(); } // another run made room, or the part is damaged
   return all instanceof Map ? all as Map<string, Reading> : new Map<string, Reading>();
 }
-/** Whole or not at all: beside its place first. */
-function writePart(dir: string, name: string, all: ReadonlyMap<string, Reading>): void {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `.${name}`), serialize(all));
-  renameSync(join(dir, `.${name}`), join(dir, name));
-}
+const writePart = (dir: string, name: string, all: ReadonlyMap<string, Reading>): void => { writeFileWhole(join(dir, name), serialize(all)); };
 const parts = (dir: string): string[] => existsSync(dir) ? readdirSync(dir).filter((f) => !f.startsWith('.')).toSorted() : [];
 
 const size = (path: string): number => statSync(path, { throwIfNoEntry: false })?.size ?? 0;
