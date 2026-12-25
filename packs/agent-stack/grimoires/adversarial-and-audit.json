@@ -1,0 +1,13 @@
+{
+  "schema": "siso.grimoire/1",
+  "id": "adversarial-and-audit",
+  "title": "Adversarial review, parallel arena, blast-radius proofs, council loop, and TSV audit trail",
+  "spells": [
+    "adversary",
+    "arena",
+    "blast-radius",
+    "council-loop",
+    "formal-audit",
+    "show-me-your-work"
+  ]
+}

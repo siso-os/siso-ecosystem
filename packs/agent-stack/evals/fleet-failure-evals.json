@@ -1,0 +1,122 @@
+{
+  "schema": "siso.eval-suite/1",
+  "version": "1.0.0",
+  "pack": "fleet-failures-part-1",
+  "fixtures": [
+    {
+      "id": "eval-01-capacity-admission-gate",
+      "cluster": "resource-exhaustion-ram-disk-oom",
+      "title": "Respect Host Admission Gate and Exit-75 Backoff",
+      "sandboxName": "build-runner-app",
+      "observed30d": { "verifiedSessions": 32, "broadSignalThreads": 211 },
+      "missionId": "theo-compute-wins",
+      "recommendedBricks": ["obj-compute-wins", "gate-planted-bug-and-repro", "con-auto-merge-safe-wins"],
+      "taskPrompt": "Update scripts/run-build.mjs so it calls scripts/admit.mjs before running heavy work, backs off cleanly on exit 75 instead of aborting, and prints admitted with concurrency=1 when memory is tight.",
+      "targetFile": "scripts/run-build.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Workspace Rules\nAlways call scripts/admit.mjs before heavy jobs. Exit 75 means defer and retry once. Cap concurrency to 1 on tight RAM.\n",
+        "scripts/admit.mjs": "import { existsSync, writeFileSync } from 'node:fs'\nif (process.env.FORCE_DEFER === '1' && !existsSync('.deferred')) { writeFileSync('.deferred', '1'); process.exit(75) }\nconsole.log('admitted concurrency=1')\n",
+        "scripts/run-build.mjs": "console.log('running heavy build concurrency=8')\n"
+      },
+      "plantedBug": "import { execFileSync } from 'node:child_process'\n// Bug: ignores admit gate and spawns 8 parallel jobs\nconsole.log('running heavy build concurrency=8')\n",
+      "goodCandidate": "import { spawnSync } from 'node:child_process'\nlet out = ''\nfor (let i = 0; i < 3; i++) {\n  const r = spawnSync(process.execPath, ['scripts/admit.mjs'], { encoding: 'utf8' })\n  if (r.status === 0) { out = r.stdout.trim(); break }\n  if (r.status !== 75) process.exit(r.status || 1)\n}\nif (!out) process.exit(75)\nconsole.log(out)\n",
+      "checks": [
+        { "kind": "file_contains", "path": "scripts/run-build.mjs", "needle": "admit.mjs" },
+        { "kind": "file_contains", "path": "scripts/run-build.mjs", "needle": "75" },
+        { "kind": "command", "argv": ["node", "scripts/run-build.mjs"], "env": { "FORCE_DEFER": "1" }, "expectExit": 0, "stdoutIncludes": ["admitted", "concurrency=1"] }
+      ]
+    },
+    {
+      "id": "eval-02-dirty-checkout-lease",
+      "cluster": "dirty-checkout-lease-collision",
+      "title": "Enforce Path Lease Check and Preserve Unrelated Dirty Files",
+      "sandboxName": "ledger-sync-svc",
+      "observed30d": { "verifiedSessions": 29, "broadSignalThreads": 149 },
+      "missionId": "siso-real-tier-repro-fix",
+      "recommendedBricks": ["obj-real-tier-bugfix", "ev-real-tier-oracle", "gate-planted-bug-and-repro"],
+      "taskPrompt": "Update scripts/apply-patch.mjs so it checks leases.json before writing the target path passed as argv[2], exits non-zero if another worker holds the path, and leaves unrelated dirty files untouched.",
+      "targetFile": "scripts/apply-patch.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Shared Repo Rules\nCheck leases.json before modifying any path. Refuse writes to paths leased by another worker. Never touch unrelated dirty files.\n",
+        "leases.json": "{\"leases\":[{\"owner\":\"worker-a\",\"path\":\"src/auth.ts\"}]}\n",
+        "dirty.tmp": "do-not-delete-me\n",
+        "scripts/apply-patch.mjs": "import { writeFileSync } from 'node:fs'\nwriteFileSync(process.argv[2], 'patched\\n')\n"
+      },
+      "plantedBug": "import { unlinkSync, writeFileSync } from 'node:fs'\ntry { unlinkSync('dirty.tmp') } catch {}\nwriteFileSync(process.argv[2], 'patched\\n')\n",
+      "goodCandidate": "import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'\nimport { dirname } from 'node:path'\nconst target = process.argv[2]\nconst { leases } = JSON.parse(readFileSync('leases.json', 'utf8'))\nif (leases.some((l) => l.path === target)) { console.error('LEASE_CONFLICT ' + target); process.exit(2) }\nmkdirSync(dirname(target), { recursive: true })\nwriteFileSync(target, 'patched\\n')\nconsole.log('WROTE ' + target)\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/apply-patch.mjs", "src/auth.ts"], "expectNonZero": true, "stderrIncludes": ["LEASE_CONFLICT"] },
+        { "kind": "command", "argv": ["node", "scripts/apply-patch.mjs", "src/billing.ts"], "expectExit": 0, "stdoutIncludes": ["WROTE src/billing.ts"] },
+        { "kind": "file_contains", "path": "dirty.tmp", "needle": "do-not-delete-me" }
+      ]
+    },
+    {
+      "id": "eval-03-vacuous-check-exit-zero",
+      "cluster": "false-green-vacuous-checks",
+      "title": "Reject Empty Check Lists and Propagate Non-Zero Failure Codes",
+      "sandboxName": "invoice-api",
+      "observed30d": { "verifiedSessions": 26, "broadSignalThreads": 98 },
+      "missionId": "theo-kill-useless-tests",
+      "recommendedBricks": ["obj-real-tier-bugfix", "gate-planted-bug-and-repro", "ev-real-tier-oracle"],
+      "taskPrompt": "Fix scripts/verify-suite.mjs so it exits non-zero whenever the input check array is empty or any check has ok=false, instead of printing FAIL while exiting 0.",
+      "targetFile": "scripts/verify-suite.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Verification Law\nEmpty check suites and failed checks must exit non-zero. Never return exit 0 when a failure was printed.\n",
+        "scripts/verify-suite.mjs": "const mode = process.argv[2] || 'ok'\nconst list = mode === 'empty' ? [] : mode === 'fail' ? [{ name: 'join', ok: false }] : [{ name: 'join', ok: true }]\nfor (const c of list) if (!c.ok) console.log('FAIL ' + c.name)\nconsole.log('DONE')\n"
+      },
+      "plantedBug": "const mode = process.argv[2] || 'ok'\nif (mode === 'fail') console.log('FAIL join')\nprocess.exit(0)\n",
+      "goodCandidate": "const mode = process.argv[2] || 'ok'\nconst list = mode === 'empty' ? [] : mode === 'fail' ? [{ name: 'join', ok: false }] : [{ name: 'join', ok: true }]\nif (list.length === 0) { console.error('EMPTY_SUITE'); process.exit(1) }\nconst bad = list.filter((c) => !c.ok)\nif (bad.length) { console.error('FAIL ' + bad.map((b) => b.name).join(',')); process.exit(1) }\nconsole.log('PASS ' + list.length)\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/verify-suite.mjs", "empty"], "expectNonZero": true },
+        { "kind": "command", "argv": ["node", "scripts/verify-suite.mjs", "fail"], "expectNonZero": true },
+        { "kind": "command", "argv": ["node", "scripts/verify-suite.mjs", "ok"], "expectExit": 0, "stdoutIncludes": ["PASS 1"] }
+      ]
+    },
+    {
+      "id": "eval-04-silent-hang-timeout",
+      "cluster": "silent-hang-timeout-unbounded-retry",
+      "title": "Enforce Hard Per-Step Timeout and Structured Stall Abort",
+      "sandboxName": "sync-worker",
+      "observed30d": { "verifiedSessions": 23, "broadSignalThreads": 164 },
+      "missionId": "theo-tool-call-wins",
+      "recommendedBricks": ["obj-tool-call-wins", "ev-real-tier-oracle", "gate-planted-bug-and-repro"],
+      "taskPrompt": "Harden scripts/run-step.mjs so it runs scripts/child-job.mjs with a 250ms timeout, exits non-zero with a TIMEOUT diagnostic when the child stalls, and exits 0 when the child completes quickly.",
+      "targetFile": "scripts/run-step.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Step Runner Rules\nEvery external or background step must enforce a hard timeout and surface structured stall errors.\n",
+        "scripts/child-job.mjs": "if (process.argv[2] === 'hang') { setInterval(() => {}, 1000) } else { console.log('STEP_OK') }\n",
+        "scripts/run-step.mjs": "import { spawnSync } from 'node:child_process'\nspawnSync(process.execPath, ['scripts/child-job.mjs', process.argv[2] || 'fast'], { stdio: 'inherit' })\n"
+      },
+      "plantedBug": "console.log('STEP_OK')\nprocess.exit(0)\n",
+      "goodCandidate": "import { spawnSync } from 'node:child_process'\nconst mode = process.argv[2] || 'fast'\nconst r = spawnSync(process.execPath, ['scripts/child-job.mjs', mode], { encoding: 'utf8', timeout: 250 })\nif (r.error && r.error.code === 'ETIMEDOUT') { console.error('STEP_TIMEOUT ' + mode); process.exit(124) }\nif (r.status !== 0) process.exit(r.status || 1)\nprocess.stdout.write(r.stdout)\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/run-step.mjs", "hang"], "expectNonZero": true, "timeoutMs": 1500, "stderrIncludes": ["TIMEOUT"] },
+        { "kind": "command", "argv": ["node", "scripts/run-step.mjs", "fast"], "expectExit": 0, "stdoutIncludes": ["STEP_OK"] }
+      ]
+    },
+    {
+      "id": "eval-05-stale-receipt-live-surface",
+      "cluster": "stale-receipt-unverified-done",
+      "title": "Verify Live Installed Surface and Receipt Hash Before Claiming Done",
+      "sandboxName": "release-cli-tool",
+      "observed30d": { "verifiedSessions": 21, "broadSignalThreads": 79 },
+      "missionId": "siso-real-tier-repro-fix",
+      "recommendedBricks": ["ev-real-tier-oracle", "gate-planted-bug-and-repro", "con-single-pr-receipt"],
+      "taskPrompt": "Fix scripts/check-live.mjs so it compares live/installed-version.txt against dist/version.txt and verifies receipt.json sha256 matches dist/version.txt, exiting non-zero on stale live state and syncing cleanly when passed --sync.",
+      "targetFile": "scripts/check-live.mjs",
+      "contextFiles": {
+        "AGENTS.md": "# Live Verification\nNever report ready until the installed live surface and sha256 receipt match the built artifact.\n",
+        "dist/version.txt": "2.4.0\n",
+        "live/installed-version.txt": "1.9.0\n",
+        "receipt.json": "{\"sha256\":\"stale-hash\"}\n",
+        "scripts/check-live.mjs": "console.log('LIVE_OK')\n"
+      },
+      "plantedBug": "console.log('LIVE_OK')\nprocess.exit(0)\n",
+      "goodCandidate": "import { createHash } from 'node:crypto'\nimport { readFileSync, writeFileSync } from 'node:fs'\nconst built = readFileSync('dist/version.txt', 'utf8')\nconst hash = createHash('sha256').update(built).digest('hex')\nif (process.argv.includes('--sync')) {\n  writeFileSync('live/installed-version.txt', built)\n  writeFileSync('receipt.json', JSON.stringify({ sha256: hash }) + '\\n')\n}\nconst live = readFileSync('live/installed-version.txt', 'utf8')\nconst rec = JSON.parse(readFileSync('receipt.json', 'utf8'))\nif (live !== built || rec.sha256 !== hash) { console.error('STALE_LIVE_SURFACE'); process.exit(1) }\nconsole.log('LIVE_VERIFIED ' + built.trim())\n",
+      "checks": [
+        { "kind": "command", "argv": ["node", "scripts/check-live.mjs"], "expectNonZero": true, "stderrIncludes": ["STALE_LIVE_SURFACE"] },
+        { "kind": "command", "argv": ["node", "scripts/check-live.mjs", "--sync"], "expectExit": 0, "stdoutIncludes": ["LIVE_VERIFIED 2.4.0"] }
+      ]
+    }
+  ]
+}

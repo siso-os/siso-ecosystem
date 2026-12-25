@@ -1,0 +1,62 @@
+{
+  "schema": "siso.spell/1",
+  "id": "code-search",
+  "title": "Trace Real Callers and the Decision Behind a Symbol",
+  "school": "divination",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "locate runtime path",
+      "who calls this",
+      "already implemented",
+      "trace old rule to its commit"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 6000,
+    "targetCastMs": 30000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "rg",
+      "git",
+      "fd"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node bin/siso-install.ts --check",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "6da1eb6ca2dd4822171ce17a9160d03b3c7a1ee5b4d5824b99e940865b17c762"
+}

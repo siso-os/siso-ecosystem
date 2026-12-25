@@ -1,0 +1,74 @@
+{
+  "schema": "siso.spell/1",
+  "id": "verifiable-frontend",
+  "title": "DOM Verify Contracts & Live CDP Surface Observation",
+  "school": "abjuration",
+  "tier": "T2-high",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "verifiable frontend",
+      "verify surface",
+      "window.__verify",
+      "data-verify contract"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 3000,
+    "targetCastMs": 4000,
+    "preferredModelClass": "frontier",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "node",
+      "chromium"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "blocked-as-pass",
+      "happy-path-only-spec",
+      "react-internals-probe"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/verifiable-frontend/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "browser"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-B06-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "783499517e7b7df44e073f75cdf9b65f109d23dc4f7c6553ecd21d21491483d1"
+}

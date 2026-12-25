@@ -1,0 +1,63 @@
+{
+  "schema": "siso.spell/1",
+  "id": "infra-free-compute-atlas",
+  "title": "Find the Smallest Suitable Host",
+  "school": "divination",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "when does free tier stop covering",
+      "existing hardware or hosted service",
+      "quota boundary",
+      "pick a host"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 6000,
+    "targetCastMs": 30000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": [
+      "purchase-without-authority",
+      "undated-pricing"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-spell.ts verify .",
+    "falsifierCmd": "node bin/siso-spell.ts verify .",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 120,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "compilesToCantrip": false,
+  "spellSha256": "113827a86d3c8b99ead0e6c87c8e1bc4448513a17f3042f46e72574ace34c239"
+}

@@ -1,0 +1,122 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "1.0.0",
+  "role": "evidence",
+  "bricks": [
+    {
+      "id": "ev-agent-history",
+      "role": "evidence",
+      "title": "Fleet Agent-History Telemetry",
+      "domains": [
+        "ops",
+        "infra",
+        "evals",
+        "perf"
+      ],
+      "summary": "Mine real cross-machine agent transcripts, tool timings, and error traces before proposing changes.",
+      "instruction": "Pull real evidence from cross-machine agent transcripts and logs first: count recurring failures, measure wall-time distributions per command, and cite exact session IDs or log timestamps for every bottleneck.",
+      "tags": [
+        "transcripts",
+        "telemetry",
+        "history",
+        "logs"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "ev-baseline-and-flakes",
+      "role": "evidence",
+      "title": "10-Run Baseline & 30-Day CI Catch History",
+      "domains": [
+        "testing",
+        "ci",
+        "perf"
+      ],
+      "summary": "Measure baseline timings, run the suite 10 times for flakes, and inspect 30 days of CI failures for tests that caught real regressions.",
+      "instruction": "Capture a hard baseline before editing anything: total test time, CI wall time, and flake rate across 10 consecutive runs. Scan the last 30 days of real PR CI failures and local runs to flag tests that caught genuine bugs as protected.",
+      "tags": [
+        "baseline",
+        "flakes",
+        "ci-history",
+        "regressions"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "ev-full-tree-no-sampling",
+      "role": "evidence",
+      "title": "Full-Tree Exhaustive Scan (No Sampling)",
+      "domains": [
+        "code-quality",
+        "security",
+        "architecture"
+      ],
+      "summary": "Read every source and test file in scope with zero sampling and deduplicate line counts across findings.",
+      "instruction": "Cover every source, config, script, and test file in scope with zero sampling. Deduplicate overlapping findings so every line or file is counted exactly once.",
+      "tags": [
+        "exhaustive",
+        "no-sampling",
+        "dedup",
+        "coverage"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "ev-runtime-and-bills",
+      "role": "evidence",
+      "title": "Live Runtime Profiles & Provider Bills",
+      "domains": [
+        "perf",
+        "cost",
+        "infra"
+      ],
+      "summary": "Collect actual runtime profiles, query plans, payload sizes, and cloud/provider usage metrics before proposing optimizations.",
+      "instruction": "Measure actual runtime profiles, database query counts, payload bytes, and provider bills before proposing a fix. If billing or telemetry access is missing, flag the exact missing input immediately while continuing on measurable code paths.",
+      "tags": [
+        "profiling",
+        "metrics",
+        "bills",
+        "queries"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "ev-real-tier-oracle",
+      "role": "evidence",
+      "title": "Real-Tier Executable Oracle (No Mocks)",
+      "domains": [
+        "bugfix",
+        "testing",
+        "security",
+        "architecture"
+      ],
+      "summary": "Verify against the real running binary, database, or HTTP endpoint rather than mocked internals.",
+      "instruction": "Exercise the real compiled output, live process, real database/file state, or HTTP endpoint rather than stubbed unit helpers. Capture exact command output before and after.",
+      "tags": [
+        "real-tier",
+        "integration",
+        "oracle",
+        "no-mocks"
+      ],
+      "source": "poteto"
+    },
+    {
+      "id": "ev-multi-viewport-render",
+      "role": "evidence",
+      "title": "Before/After Multi-Viewport Render Proof",
+      "domains": [
+        "ui",
+        "frontend"
+      ],
+      "summary": "Capture desktop and mobile screenshots/renders in light and dark modes and check console errors and overflow.",
+      "instruction": "Render and inspect desktop (`728px` / `1280px`) and mobile (`390px`) layouts in both dark and light modes, checking for zero console errors, zero horizontal clipping, and legible contrast.",
+      "tags": [
+        "screenshots",
+        "viewports",
+        "console",
+        "visual-check"
+      ],
+      "source": "siso-stack"
+    }
+  ]
+}

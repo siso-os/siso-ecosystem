@@ -1,0 +1,65 @@
+{
+  "schema": "siso.spell/1",
+  "id": "stdout-diet",
+  "title": "Bounded Stdout Wrapper with Error Preservation",
+  "school": "cantrip",
+  "tier": "T0-cantrip",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "stdout diet",
+      "cap test output",
+      "spill noisy log",
+      "bound command stdout"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 0,
+    "targetCastMs": 60,
+    "preferredModelClass": "none"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [],
+    "schemas": [],
+    "forbids": []
+  },
+  "counterspell": {
+    "machineGate": "node bin/siso-stdout-diet.ts --self-test",
+    "falsifierCmd": "node --test test/siso-stdout-diet.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": false,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": "siso-agent-stack",
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "entrypoint": {
+    "bin": "bin/siso-stdout-diet.ts",
+    "kind": "t0-cantrip",
+    "timeoutMs": 15000
+  },
+  "compilesToCantrip": true,
+  "spellSha256": "b8f8aecdbdc39c2eb00535abb0093af46bf308b8f735e88b416a36b5ade181dc"
+}

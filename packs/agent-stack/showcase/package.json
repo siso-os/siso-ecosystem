@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./render-deck": "./render-deck.ts"
+  }
+}

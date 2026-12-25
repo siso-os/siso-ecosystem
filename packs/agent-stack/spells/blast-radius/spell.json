@@ -1,0 +1,77 @@
+{
+  "schema": "siso.spell/1",
+  "id": "blast-radius",
+  "title": "Downstream Blast Radius & Executable Safety Proof",
+  "school": "divination",
+  "tier": "T1-ritual",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "blast radius",
+      "what could this break",
+      "downstream risk",
+      "prove safety"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 2500,
+    "targetCastMs": 3000,
+    "preferredModelClass": "frontier",
+    "promptMaxTokens": 550
+  },
+  "reagents": {
+    "binaries": [
+      "git",
+      "node",
+      "rg"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "prose-only-safety-claim",
+      "invented-callers",
+      "unverified-hype"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "bin/siso-spell.ts",
+    "falsifierCmd": "node bin/siso-spell.ts verify . && node bin/siso-bullshit-detector.ts spells/blast-radius/SPELL.md",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan"
+    ],
+    "upstreamRepo": "siso-internal-hub",
+    "upstreamCommit": null,
+    "license": "siso-cleanroom"
+  },
+  "godQuestionIds": [
+    "GQ-001",
+    "GQ-B06-001"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "27458a5d0261880535413d364d94c58cad77a8ad2e2ff9cb0ba36cc2a08860c7"
+}

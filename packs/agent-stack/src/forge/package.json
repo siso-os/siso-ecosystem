@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./cast-dispatch": "./cast-dispatch.ts",
+    "./forge-abi": "./forge-abi.ts",
+    "./from-ci": "./from-ci.ts",
+    "./from-mcp": "./from-mcp.ts",
+    "./from-traces": "./from-traces.ts",
+    "./meta-generators": "./meta-generators.ts",
+    "./trace-tap": "./trace-tap.ts"
+  }
+}

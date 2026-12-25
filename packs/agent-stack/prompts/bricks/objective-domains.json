@@ -1,0 +1,144 @@
+{
+  "schema": "siso.prompt-bricks/1",
+  "version": "1.0.0",
+  "role": "objective",
+  "bricks": [
+    {
+      "id": "obj-pr-issue-hygiene",
+      "role": "objective",
+      "title": "Triage & Close Stale PRs and Issues",
+      "domains": [
+        "hygiene",
+        "ops"
+      ],
+      "summary": "Review every open PR and issue against current code and close fixed, duplicate, stale, or out-of-scope items.",
+      "instruction": "Read every open issue and pull request in full against current code, recent commits, and past closed items. Lean toward closing anything already fixed, duplicated, stale, out of scope, or negligible while surfacing the highest-priority open items to keep.",
+      "tags": [
+        "github",
+        "triage",
+        "prs",
+        "issues",
+        "backlog"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-test-purge",
+      "role": "objective",
+      "title": "Purge Flaky & Useless Unit Tests",
+      "domains": [
+        "testing",
+        "ci",
+        "code-quality"
+      ],
+      "summary": "Separate high-signal regression tests from slow, flaky, or tautological tests and cut suite wall time.",
+      "instruction": "Classify every test as keep, trim, or delete. Preserve tests that caught real regressions in the last 30 days or enforce invariants. Remove tests that cannot fail, restate static types, test third-party frameworks instead of app logic, or assert removed features stay removed.",
+      "tags": [
+        "tests",
+        "flakes",
+        "ci-time",
+        "purge",
+        "signal"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-ci-speed-wins",
+      "role": "objective",
+      "title": "Cut CI Wall Time & Cost",
+      "domains": [
+        "ci",
+        "infra",
+        "cost"
+      ],
+      "summary": "Parallelize pipelines, cache incremental builds, and evaluate faster runners to cut CI wall time at least in half.",
+      "instruction": "Profile every CI job, split serial bottlenecks, parallelize independent checks, tighten caching and affected-target filters, and compare faster runner options where stock CI is the bottleneck. Aim for a 2x-4x wall-time cut.",
+      "tags": [
+        "ci",
+        "github-actions",
+        "parallel",
+        "caching",
+        "runners"
+      ],
+      "source": "theo-2026-12-24"
+    },
+    {
+      "id": "obj-clean-room-harvest",
+      "role": "objective",
+      "title": "Clean-Room Rebuild Against Frozen Oracles",
+      "domains": [
+        "architecture",
+        "migration",
+        "testing"
+      ],
+      "summary": "Rebuild a messy subsystem cleanly by freezing live schemas, state laws, UI anchors, and historical bug replays as executable oracles first.",
+      "instruction": "Freeze the legacy system's observable contracts first: database schema invariants, money or state transition laws, UI anchors, and real bug recordings. Rebuild cleanly against those executable oracles instead of copying legacy coupling.",
+      "tags": [
+        "rewrite",
+        "clean-room",
+        "oracles",
+        "v3",
+        "invariants"
+      ],
+      "source": "siso-stack"
+    },
+    {
+      "id": "obj-real-tier-bugfix",
+      "role": "objective",
+      "title": "Repro-First Real-Tier Bug & Slow-Path Fix",
+      "domains": [
+        "bugfix",
+        "testing",
+        "perf"
+      ],
+      "summary": "Reproduce the bug or slow path on a real runtime tier before editing code, fix root cause, and lock it with a regression test.",
+      "instruction": "Reproduce the exact failure or latency cliff against a real process, database, or HTTP endpoint before changing implementation code. Fix the underlying structural cause, not a symptom wrapper, and lock the fix with a regression test that fails when the bug is reintroduced.",
+      "tags": [
+        "bugfix",
+        "repro",
+        "root-cause",
+        "regression",
+        "real-tier"
+      ],
+      "source": "poteto"
+    },
+    {
+      "id": "obj-ui-design-bar",
+      "role": "objective",
+      "title": "Ship High-Bar UI With Multi-Viewport Proof",
+      "domains": [
+        "ui",
+        "frontend"
+      ],
+      "summary": "Build or refine UI using existing design tokens and kit primitives, verified across desktop and mobile viewports in dark and light modes.",
+      "instruction": "Build from existing kit tokens and components rather than ad-hoc styling. Verify visual hierarchy, contrast, keyboard focus, and overflow across desktop and mobile viewports in both dark and light appearances before shipping.",
+      "tags": [
+        "ui",
+        "design-system",
+        "tokens",
+        "responsive",
+        "accessibility"
+      ],
+      "source": "siso-stack"
+    },
+    {
+      "id": "obj-first-principles-delete",
+      "role": "objective",
+      "title": "First-Principles Delete & Simplify Reset",
+      "domains": [
+        "architecture",
+        "code-quality",
+        "cost"
+      ],
+      "summary": "Challenge every assumption, layer, flag, and wrapper; delete unnecessary machinery before optimizing what remains.",
+      "instruction": "Test the core premise behind the current architecture before adding guards, retries, caches, or wrappers. Map what actually delivers user value, delete unnecessary indirection, and simplify the remaining critical path.",
+      "tags": [
+        "first-principles",
+        "simplify",
+        "delete",
+        "architecture"
+      ],
+      "source": "siso-stack"
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "schema": "siso.model-rail-routing/1",
+  "description": "Empirical Frontier-vs-Cheap-Rail spell routing contract. Cheap-rail loops execute strictly $0 T0-cantrip spells; frontier and cross-family prose spells are forbidden on cheap-rail models.",
+  "evidenceReceipt": {
+    "ablationRuns": 36,
+    "finding": "Loading frontier prose spells (e.g. superintelligence, preferredModelClass=frontier) onto cheap-rail Haiku loops wastes prompt budget and causes timeout/regression drift without Frontier reasoning lift. Cheap-rail loops route exclusively to $0 deterministic T0-cantrips."
+  },
+  "rails": {
+    "cheap-rail": {
+      "models": [
+        "claude-haiku-5-5",
+        "claude-haiku",
+        "haiku",
+        "gpt-5-mini",
+        "gemini-2.5-flash-lite",
+        "flash_lite",
+        "cheap-rail"
+      ],
+      "allowedTiers": [
+        "T0-cantrip"
+      ],
+      "allowedPreferredModelClasses": [
+        "none",
+        "cheap-rail"
+      ],
+      "forbiddenPreferredModelClasses": [
+        "frontier",
+        "cross-family"
+      ],
+      "allowProseSpells": false,
+      "maxPromptTokens": 0
+    },
+    "frontier": {
+      "models": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gemini-4-neon",
+        "gpt-6.3-astra",
+        "opus",
+        "frontier"
+      ],
+      "allowedTiers": [
+        "T0-cantrip",
+        "T1-ritual",
+        "T1-incantation",
+        "T2-high",
+        "T2-runic",
+        "T3-mythic"
+      ],
+      "allowedPreferredModelClasses": [
+        "none",
+        "cheap-rail",
+        "frontier",
+        "cross-family"
+      ],
+      "forbiddenPreferredModelClasses": [],
+      "allowProseSpells": true,
+      "maxPromptTokens": 650
+    },
+    "cross-family": {
+      "requiresDistinctVendors": true,
+      "allowedTiers": [
+        "T0-cantrip",
+        "T1-ritual",
+        "T1-incantation",
+        "T2-high",
+        "T2-runic",
+        "T3-mythic"
+      ],
+      "allowedPreferredModelClasses": [
+        "none",
+        "cheap-rail",
+        "frontier",
+        "cross-family"
+      ],
+      "forbiddenPreferredModelClasses": [],
+      "allowProseSpells": true,
+      "maxPromptTokens": 650
+    }
+  },
+  "forbiddenUpstreamRepos": [
+    "cursor/plugins",
+    "anthropics/skills",
+    "vercel-labs/agent-skills",
+    "vercel-labs/just-bash",
+    "karpathy/autoresearch",
+    "trailofbits/skills"
+  ]
+}
