@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        ref: [eb0b86e6695c65eded4ad00a5b1c552533376066]
+        ref: [eb0b86e6695c65eded4ad00a5b1c552533376066, 8669fe5e225302819bb98692dcdb30a963273582]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
@@ -37,6 +37,19 @@ jobs:
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - name: plain, no tools
         run: |
-          s=$(date +%s); node bin/siso-test.ts --mode=cold --trace=off $(git ls-files 'packages/testloop/*.test.ts' 'packages/truth/*.test.ts' 'packages/teeth/*.test.ts') > plain.txt 2>&1; echo "SAY exit $? in $(( $(date +%s) - s )) s"
-          grep -aE '^(FAIL|  x |NOT)' plain.txt | cut -c1-300 | sed 's/^/SAY /'; tail -5 plain.txt | cut -c1-300 | sed 's/^/SAY end /'
-          grep -aE '^(PASS|FAIL) ' plain.txt | grep -oE '(packages\S+) +[0-9]+ ms' | sort -k2 -rn | head -12 | sed 's/^/SAY slow /'
+          set +e
+          T=$(git ls-files 'packages/testloop/*.test.ts' 'packages/truth/*.test.ts' 'packages/teeth/*.test.ts')
+          echo "SAY $(echo $T | wc -w) files, $(lscpu | grep 'Model name')"
+          s=$(date +%s); node bin/siso-test.ts --mode=cold --trace=off $T > plain.txt 2>&1; echo "SAY exit $? in $(( $(date +%s) - s )) s"
+          grep -aE '^FAIL|^  x ' plain.txt | cut -c1-420 | sed 's/^/SAY /'
+          grep -aE '^(PASS|FAIL) ' plain.txt | grep -oE 'packages\S+ [0-9]+ ms' | sort -k2 -rn | head -12 | sed 's/^/SAY slow /'
+          grep -aE '^FAIL packages' plain.txt | awk '{print $2}' > red.txt; true
+      - name: the red ones with the tools
+        run: |
+          set +e
+          [ -s red.txt ] || exit 0
+          python3 -c "import yaml,sys;d=yaml.safe_load(open('.github/workflows/verify.yml'));[print('('+x['run']+')') for x in d['jobs']['fast']['steps']+d['jobs']['tests']['steps'] if 'tools for the mutation' in x.get('name','') or 'integration test dep' in x.get('name','')]" > tools.sh
+          s=$(date +%s); bash -e tools.sh > /dev/null 2>&1; echo "SAY tools exit $? in $(( $(date +%s) - s )) s"
+          export PATH="$HOME/.cache/siso-ci-tools/bin:$HOME/.cache/siso-ci-tools/gold/bin:$PATH"
+          node bin/siso-test.ts --mode=cold --trace=off $(cat red.txt) > red.out 2>&1; echo "SAY with tools exit $?"
+          grep -aE '^FAIL|^  x ' red.out | cut -c1-600 | sed 's/^/SAY still /'
