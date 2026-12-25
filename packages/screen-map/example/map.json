@@ -1,0 +1,9 @@
+{
+  "screens": [
+    { "id": "home", "path": "/index.html", "expect": "Walking boots, 80 euros", "shows": [] },
+    { "id": "basket", "path": "/basket.html", "expect": "One pair of walking boots", "shows": ["notice:basket.html"] },
+    { "id": "basket-empty", "path": "/basket.html?state=empty", "expect": "There is nothing in it", "shows": [] },
+    { "id": "basket-remove", "path": "/remove.html", "expect": "Take the boots out?", "shows": ["popup:remove.html"] }
+  ],
+  "leftOut": {}
+}

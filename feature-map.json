@@ -1710,6 +1710,35 @@
         "M-RACE-FENCE",
         "M-RACE-HELPERS"
       ]
+    },
+    {
+      "id": "screen-map.looked-at",
+      "module": "screen-map",
+      "kind": "invariant",
+      "title": "Every surface in the code is on one screen of the map, every screen is opened and looked at, and a mistake planted on each is found for its own reason",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/screen-map/map.core.ts",
+        "packages/screen-map/look.core.ts",
+        "packages/screen-map/walk.ts",
+        "packages/screen-map/plants.ts",
+        "packages/screen-map/map.test.ts",
+        "packages/screen-map/look.test.ts",
+        "packages/screen-map/walk.test.ts",
+        "packages/screen-map/bin/siso-screen-map.ts",
+        "packages/screen-map/bin/siso-screen-map.test.ts"
+      ],
+      "verifier": "node --test packages/screen-map/map.test.ts packages/screen-map/look.test.ts packages/screen-map/walk.test.ts packages/screen-map/bin/siso-screen-map.test.ts",
+      "planted": [
+        "M-MAP-UNSEEN",
+        "M-MAP-GONE",
+        "M-LOOK-PILE",
+        "M-WALK-WRITES",
+        "M-WALK-HIDES",
+        "M-PLANT-REASON",
+        "M-PLANT-NONE"
+      ]
     }
   ]
 }

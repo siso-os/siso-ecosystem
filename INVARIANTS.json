@@ -1092,6 +1092,18 @@
       },
       "owner": "bedrock",
       "reviewBy": "2027-03-24"
+    },
+    {
+      "id": "screen-map.looked-at",
+      "module": "screen-map",
+      "statement": "Every surface in the code is on one screen of the map, every screen is opened and looked at, and a mistake planted on each is found for its own reason",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: screen-map.looked-at"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-24"
     }
   ]
 }
