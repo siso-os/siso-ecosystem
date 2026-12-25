@@ -1,0 +1,65 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "booking",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "calcom/cal.com",
+  "availability": [
+    {
+      "id": "avail-room-a-01",
+      "resourceId": "resource-room-a",
+      "startUtc": "2026-12-26T08:00:00Z",
+      "endUtc": "2026-12-26T18:00:00Z",
+      "active": true
+    },
+    {
+      "id": "avail-room-b-01",
+      "resourceId": "resource-room-b",
+      "startUtc": "2026-12-26T09:00:00Z",
+      "endUtc": "2026-12-26T17:00:00Z",
+      "active": true
+    },
+    {
+      "id": "avail-room-a-02",
+      "resourceId": "resource-room-a",
+      "startUtc": "2026-12-27T08:00:00Z",
+      "endUtc": "2026-12-27T12:00:00Z",
+      "active": false
+    }
+  ],
+  "appointments": [
+    {
+      "id": "apt-101",
+      "resourceId": "resource-room-a",
+      "contactRef": "contact-synthetic-01",
+      "startUtc": "2026-12-26T09:00:00Z",
+      "endUtc": "2026-12-26T10:00:00Z",
+      "status": "booked",
+      "deposit": {
+        "amountMinor": "2500",
+        "currency": "USD"
+      },
+      "depositStatus": "pending",
+      "idempotencyKey": "seed-apt-101",
+      "createdAt": "2026-12-20T10:00:00Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "apt-102",
+      "resourceId": "resource-room-b",
+      "contactRef": "contact-synthetic-02",
+      "startUtc": "2026-12-26T11:00:00Z",
+      "endUtc": "2026-12-26T12:00:00Z",
+      "status": "cancelled",
+      "deposit": {
+        "amountMinor": "5000",
+        "currency": "EUR"
+      },
+      "depositStatus": "none",
+      "idempotencyKey": "seed-apt-102",
+      "createdAt": "2026-12-20T11:00:00Z",
+      "cancelledAt": "2026-12-21T09:30:00Z"
+    }
+  ],
+  "deposits": []
+}
