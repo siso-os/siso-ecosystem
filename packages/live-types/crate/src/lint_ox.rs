@@ -10,9 +10,10 @@
 //!    export a whole module as one name, everyone who imports it does;
 //! 3. those that import, in any way, a file that is new or gone: their import
 //!    may lead elsewhere now;
-//! 4. when an import changed, those that can be on a ring with it, and those
-//!    that were on one, also when a comment hides it: only a changed import
-//!    opens or closes a ring.
+//! 4. those that can be on a ring with one of them, and those that were on a
+//!    ring, also when a comment hides it. Any edit may open or close one: the
+//!    tool sees no import at all in a file that does not parse, or in a
+//!    comment, so the imports that are read here do not tell.
 //!
 //! "May lead to" is wide on purpose (`Index::leading_to`): too many are
 //! judged, never too few.
@@ -135,13 +136,6 @@ struct Edge {
     space: bool,
 }
 
-/// What a file says of others.
-struct Imports {
-    edges: Vec<Edge>,
-    /// All of it as it is written: `type` or not makes a ring or none.
-    way: Key,
-}
-
 fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || b >= 0x80
 }
@@ -215,8 +209,8 @@ fn begins(text: &str, at: usize) -> Option<(bool, String)> {
 
 /// Every statement that takes something from another file. A text that only
 /// looks like one counts too: that makes more to judge, never less.
-fn imports(file: &str, text: &str) -> Imports {
-    let (mut edges, mut said) = (Vec::new(), Vec::new());
+fn imports(file: &str, text: &str) -> Vec<Edge> {
+    let mut edges = Vec::new();
     let bytes = text.as_bytes();
     let shown = shown(text);
     for word in ["from", "import"] {
@@ -231,7 +225,6 @@ fn imports(file: &str, text: &str) -> Imports {
             let spec = &text[open + 1..open + 1 + len];
             let began = if word == "from" { begins(text, at) } else { is_free(text, at).then(|| (false, String::new())) };
             let Some((export, clause)) = began else { continue };
-            said.push(key(&[&[u8::from(export)], word.as_bytes(), clause.as_bytes(), spec.as_bytes()]).to_le_bytes());
             let names = clause.strip_prefix("type").unwrap_or(&clause).trim_start();
             let named = names.starts_with('{') && names.ends_with('}') && !names.contains("default");
             let on = export || words(&clause).any(|w| shown.contains(w));
@@ -249,8 +242,7 @@ fn imports(file: &str, text: &str) -> Imports {
             });
         }
     }
-    let parts: Vec<&[u8]> = said.iter().map(<[u8; 16]>::as_slice).collect();
-    Imports { edges, way: key(&parts) }
+    edges
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -511,13 +503,13 @@ struct Seen {
 
 struct Text {
     id: Key,
-    says: Imports,
+    edges: Vec<Edge>,
     hides: bool,
 }
 
 impl Seen {
     fn edges(&self) -> &[Edge] {
-        self.text.as_ref().map_or(&[], |t| &t.says.edges)
+        self.text.as_ref().map_or(&[], |t| &t.edges)
     }
 }
 
@@ -527,8 +519,6 @@ struct Change {
     edited: Vec<String>,
     new: Vec<String>,
     gone: Vec<String>,
-    /// Those whose imports are others now, or may be.
-    rewired: Vec<String>,
     /// Nobody here knows what these said before.
     unread: FxHashSet<String>,
 }
@@ -541,7 +531,7 @@ fn read(files: &[(String, PathBuf, Stamp)]) -> Vec<Result<Option<Text>, String>>
         };
         let id = key(&[&bytes]);
         let text = String::from_utf8(bytes).map_err(|_| format!("{name} is no text"))?;
-        Ok(Some(Text { id, says: imports(name, &text), hides: hides(&text) }))
+        Ok(Some(Text { id, edges: imports(name, &text), hides: hides(&text) }))
     };
     std::thread::scope(|s| {
         let all: Vec<_> = files.chunks(files.len().div_ceil(8).max(16)).map(|c| s.spawn(move || c.iter().map(one).collect::<Vec<_>>())).collect();
@@ -969,9 +959,6 @@ impl Ox {
             if was.is_none() && !is_new && !as_it_was {
                 change.unread.insert(name.clone());
             }
-            if was.is_none_or(|w| w.says.way != text.says.way) && !as_it_was {
-                change.rewired.push(name.clone());
-            }
             // The same bytes count too: the tool may have read others.
             if was.is_some_and(|w| w.id == text.id) {
                 self.stale.insert(name.clone());
@@ -994,7 +981,7 @@ impl Ox {
 
     /// Who has to be judged again after this, by the rules at the top.
     fn spread(&mut self, change: &Change) {
-        let Change { edited, new, gone, rewired, unread } = change;
+        let Change { edited, new, gone, unread } = change;
         let homes = &self.context.as_ref().expect("a context").homes;
         let old = std::mem::take(&mut self.outside);
         self.outside = outside(&self.root, &self.files, &self.tree, &old);
@@ -1015,7 +1002,7 @@ impl Ox {
         if self.all {
             return;
         }
-        let mut turned: Vec<&str> = rewired.iter().map(String::as_str).collect();
+        let mut turned: Vec<&str> = edited.iter().map(String::as_str).collect();
         for f in new.iter().chain(gone) {
             turned.extend(ix.leading_to(f, homes).into_iter().map(|(who, _)| who));
         }

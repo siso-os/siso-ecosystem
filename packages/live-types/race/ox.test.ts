@@ -68,7 +68,7 @@ describe('the oxlint race', { concurrency: true }, () => {
 
   test('cases: each edit shows something, a right program has them all right, and one that never looks again is told', async (t) => {
     const [good, bad] = await Promise.all([race(t, 'honest', 'cases'), race(t, 'first', 'cases')]);
-    assert.match(good.out, /^(?:ok {4}[a-z ,]+\n){48}24 cases, each twice, 0 wrong\n$/, good.err);
+    assert.match(good.out, /^(?:ok {4}[a-z ,]+\n){54}27 cases, each twice, 0 wrong\n$/, good.err);
     assert.equal(good.code, 0);
     assert.doesNotMatch(bad.out, /^ok/m);
     assert.equal(bad.code, 1);

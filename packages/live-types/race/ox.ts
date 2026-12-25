@@ -174,7 +174,13 @@ class World implements Raced {
     if (n < 0.2) { removeIn(this.root, f); this.said.delete(f); return `gone ${f}`; }
     if (n < 0.29) { this.write(f, [...was, `// ${String(this.#i++)}`]); return `a comment ${f}`; }
     if (n < 0.33) { this.write(f, was); return `the same bytes ${f}`; }
-    if (n < 0.43) {
+    if (n < 0.38) {
+      // Half written, or put aside: the tool sees none of its imports, and they stand there as before.
+      const off = was[0] === '/*' || was.at(-1) === 'const = 1;', all = was.filter((s) => !['/*', '*/', 'const = 1;'].includes(s));
+      this.write(f, off ? all : d.pick([['/*', ...all, '*/'], [...all, 'const = 1;']]));
+      return `${off ? 'mended' : 'half written'} ${f}`;
+    }
+    if (n < 0.45) {
       const all = was.map((s) => (s.includes('import type {') ? s.replace('import type {', 'import {') : s.replace('import {', 'import type {')));
       this.write(f, all);
       return `type or not ${f}`;
@@ -372,6 +378,15 @@ const CASES: Readonly<Record<string, Case>> = {
   'a type that becomes a value closes a ring': { steps: [
     { [A]: takes('type { v as x }', './b.ts') + NO_DEFAULT, [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT },
     { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT }, { [A]: takes('type { v as x }', './b.ts') + NO_DEFAULT }] },
+  'a file that does not parse is mended': { steps: [
+    { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT, [B]: `${takes('{ v as x }', './a.ts')}const = 1;\n${NO_DEFAULT}` },
+    { [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT }, { [B]: `${takes('{ v as x }', './a.ts')}const = 1;\n${NO_DEFAULT}` }] },
+  'a file that does not parse is mended, and nobody judges it': { steps: [
+    { [A]: takes('{ v as x }', '../../tools/t.mjs') + NO_DEFAULT, [T]: `${takes('{ v as x }', '../packages/a/a.ts')}const = 1;\n${NO_DEFAULT}` },
+    { [T]: takes('{ v as x }', '../packages/a/a.ts') + NO_DEFAULT }, { [T]: `${takes('{ v as x }', '../packages/a/a.ts')}const = 1;\n${NO_DEFAULT}` }] },
+  'an import that stood in a comment': { steps: [
+    { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT, [B]: `/*\n${takes('{ v as x }', './a.ts')}*/\n${NO_DEFAULT}` },
+    { [B]: takes('{ v as x }', './a.ts') + NO_DEFAULT }, { [B]: `/*\n${takes('{ v as x }', './a.ts')}*/\n${NO_DEFAULT}` }] },
   'a ring of three closes and opens': { steps: [
     { [A]: takes('{ v as x }', './b.ts') + NO_DEFAULT, [B]: takes('{ v as x }', './c.ts') + NO_DEFAULT, [C]: NO_DEFAULT },
     { [C]: takes('{ v as x }', './a.ts') + NO_DEFAULT }, { [C]: NO_DEFAULT }] },
@@ -489,7 +504,9 @@ async function cases(bin: string, tool: string, quiet = false): Promise<string[]
 
 /** A name, then what is replaced by what. */
 const PLANTS: readonly (readonly string[])[] = [
-  ['`import type` and `import` are the same', 'clause.as_bytes(), spec.as_bytes()', 'spec.as_bytes()'],
+  ['an edit opens no ring', '= edited.iter().map(String::as_str).collect()', '= Vec::new()'],
+  ['a file that did not parse opens no ring',
+    '= edited.iter().map(String::as_str).collect()', '= edited.iter().filter(|f| !self.found.contains_key(*f)).map(String::as_str).collect()'],
   ['a file that is no TypeScript is left out', "end.strip_prefix(['m', 'c']).unwrap_or(end)", 'end'],
   ['a file in between that gives it on is not followed', 'if e.gives {\n                    todo', 'if false {\n                    todo'],
   ['a ring that opens is forgotten', '.filter(|(_, l)| l.iter().any(|l| is_ring(l)))', '.filter(|_| false)'],
@@ -501,7 +518,6 @@ const PLANTS: readonly (readonly string[])[] = [
   ['who takes a module by its name is not asked again', 'if e.whole || e.gives || space {', 'if e.whole || e.gives {'],
   ['one that stops to give on a module is forgotten', 'before.contains(f) || ', ''],
   ['one that nobody read before it changed said nothing', 'unread.contains(f) || ', ''],
-  ['one that nobody read before it changed had the same imports', 'was.is_none_or(|w| w.says.way', 'was.is_some_and(|w| w.says.way'],
   ['a setting changes nothing', 'self.all |= old.is_none_or(|c| c.key != new.key);', 'self.all |= old.is_none();'],
   ['an installed package changes nothing', 'if !same(&self.outside) {', 'if false {'],
   ['a package that changed before its import was read', '!is_old(&self.outside, at)', 'false && !is_old(&self.outside, at)'],
