@@ -22,8 +22,8 @@ ${body}\n`;
 const SLOW = `export function sundays(days: number): number {
   if (days < 0) throw new RangeError('no such stretch');
   let seen = 0;
-  for (let day = 0; day <= days; day++) for (let hour = 0; hour < 200; hour++) seen += day % 7 === 0 ? 1 : 0;
-  return seen / 200;
+  for (let day = 0; day <= days; day++) for (let hour = 0; hour < 40; hour++) seen += day % 7 === 0 ? 1 : 0;
+  return seen / 40;
 }
 `;
 const stretches: Pick<Race, 'cases' | 'make' | 'made' | 'hidden' | 'edits'> = {
@@ -41,7 +41,7 @@ test('the rival that is right and cheaper wins, and one that learned the open ca
     name: 'sundays', today: { file: 'today.ts', fn: 'sundays' }, ...stretches, made: 0, laws: { 'the first day is one': (_, out) => Number(out) >= 1 },
     rivals: { formula: { build: [['cp', 'formula.src', 'formula.mjs']], run: ['node', 'formula.mjs'] }, learned: { run: ['node', 'learned.mjs'] } },
   };
-  const r = await race(spec, { folder: dir, seed: 11, rounds: 1 }), [formula, learned] = r.rivals;
+  const r = await race(spec, { folder: dir, seed: 11 }), [formula, learned] = r.rivals;
   assert.equal(r.verdict.winner, 'formula', render(r));
   assert.deepEqual([r.judge.seen, r.judge.planted, r.broken.length], [r.judge.planted, 8, 0], render(r));
   assert.equal(formula?.right, formula?.asked);
