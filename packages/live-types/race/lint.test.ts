@@ -2,7 +2,7 @@
 // one that gives its first answer for ever fails each of them (fixtures/lint-stand-in.cjs).
 // The real program takes the same cases in .github/workflows/live-types.yml, and `door` needs that program: it is only taken there.
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -85,7 +85,11 @@ ok    30 tree 1 a fault bin/b1.ts: _ ms, 2 files judged, found 1
 describe('the lint race', { concurrency: true }, () => {
   const cases = async (t: TestContext, name: Name): Promise<Run> => {
     const { box, program } = standIn(t, name);
-    return run(process.execPath, [LINT, 'cases', program, astGrep(), '4'], box);
+    const temp = join(box, 'temp');
+    mkdirSync(temp);
+    const r = await run(process.execPath, [LINT, 'cases', program, astGrep(), '4'], box, { TMPDIR: temp });
+    assert.deepEqual(readdirSync(temp), [], 'what it made is gone');
+    return r;
   };
 
   test('cases: every step is taken, and a right program passes', async (t) => {
