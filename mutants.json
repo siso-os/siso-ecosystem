@@ -721,26 +721,6 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
-      "id": "M-U05",
-      "invariant": "harness.compaction-canary",
-      "file": "packages/harness/compaction-canary.ts",
-      "search": "  else if (foundDigests.some((d) => d !== expectedDigest)) digestStatus = 'mismatch'",
-      "replace": "  else if (false) digestStatus = 'mismatch'",
-      "test": "node --test packages/harness/compaction-canary.test.ts",
-      "tier": "unit",
-      "author": "bedrock planter (the future killer must be another family)"
-    },
-    {
-      "id": "M-U06",
-      "invariant": "harness.trace-replay",
-      "file": "packages/harness/trace-replay.ts",
-      "search": "  for (const w of base.walls) if (!cand.walls.some((c) => c.id === w.id)) out.push(",
-      "replace": "  for (const w of base.walls) if (false) out.push(",
-      "test": "node --test packages/harness/trace-replay.test.ts",
-      "tier": "unit",
-      "author": "bedrock planter (the future killer must be another family)"
-    },
-    {
       "id": "M-U07",
       "invariant": "deploy.mediamtx-double",
       "file": "packages/deploy/mediamtx-double.ts",
@@ -831,16 +811,6 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
-      "id": "M-W08",
-      "invariant": "harness.trace-replay",
-      "file": "packages/harness/trace-replay.ts",
-      "search": "ev.hook !== null && p.hooks.includes(ev.hook) ?",
-      "replace": "ev.hook !== null ?",
-      "test": "node --test packages/harness/trace-replay.test.ts",
-      "tier": "unit",
-      "author": "bedrock planter (the future killer must be another family)"
-    },
-    {
       "id": "M-W09",
       "invariant": "tools.siso-test",
       "file": "packages/testloop/cache.ts",
@@ -907,26 +877,6 @@
       "search": "l === 'noreply' || l === 'no-reply' ||",
       "replace": "l.startsWith('no') ||",
       "test": "node --test bin/siso-oss-check.test.ts",
-      "tier": "unit",
-      "author": "bedrock planter (the future killer must be another family)"
-    },
-    {
-      "id": "M-W16",
-      "invariant": "harness.compaction-canary",
-      "file": "packages/harness/compaction-canary.ts",
-      "search": "  const raw: Finding[] = contradictions(summaryText.replace(BLOCK_RE, ''), manifest)",
-      "replace": "  const raw: Finding[] = []",
-      "test": "node --test packages/harness/compaction-canary.test.ts",
-      "tier": "unit",
-      "author": "bedrock planter (the future killer must be another family)"
-    },
-    {
-      "id": "M-W17",
-      "invariant": "harness.compaction-canary",
-      "file": "packages/harness/compaction-canary.ts",
-      "search": ".trim() !== '') digestStatus = 'not-final'",
-      "replace": ".trim() === '\\u0000') digestStatus = 'not-final'",
-      "test": "node --test packages/harness/compaction-canary.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -1449,16 +1399,6 @@
       "test": "node --test test/sql-typegen.test.ts",
       "tier": "unit",
       "author": "re-audit #3 planter (V12; the killing test is a separate family)"
-    },
-    {
-      "id": "M-V113-V09-NEGATE",
-      "invariant": "harness.compaction-canary",
-      "file": "packages/harness/compaction-canary.ts",
-      "search": "      if (p.cue !== undefined && (cue === null || negated(sentence, cue.index))) continue",
-      "replace": "      if (p.cue !== undefined && cue === null) continue",
-      "test": "node --test packages/harness/compaction-canary.test.ts",
-      "tier": "unit",
-      "author": "re-audit #3 planter (V9; the killing test is a separate family)"
     },
     {
       "id": "M-V120-CAP-PATH",

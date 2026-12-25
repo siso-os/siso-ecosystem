@@ -100,7 +100,6 @@ To run the engine on a real product, or to check a release before it goes public
 | `packages/formal` | Five rules proved in Rattle (release gate, ledger, shards, backoff, approvals), each program compared with the TypeScript that runs; `siso every-input` proves a function's contract for every input |
 | `packages/truth` | Mutants, `prove` receipts, every-test-runs, scores |
 | `packages/agent-kit` | Makes an agent's home from a template, upgrades it, and keeps one private store per owner. One tool of [Agent Kit](GOALS/AGENT-KIT.md) |
-| `packages/harness` | Agent-harness self-tests: a compaction canary for pinned invariants and trace replay of a policy change |
 | `packages/ui-verify` | UI and API locks, and `siso-ui`: ARIA snapshot, exact-name click and same-origin GET on DEV or loopback only, with HAR record and replay that strips credentials |
 | `.agents/hooks` | Agent guards: destructive commands, LIVE hosts and secrets, generated files, worktrees, silent hook skips |
 | `corpus/` | Graded primary sources (`SOURCES.json`), thinkers (`PEOPLE-GRAPH.json`), physical floor breakers (`PHYSICS-BREAKERS.json`), and distilled philosophical/ExO 2.0 canon (`CANON-PILLARS.json`) |

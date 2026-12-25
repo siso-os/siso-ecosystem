@@ -38,8 +38,6 @@
   "gates.strictness-ratchet": 4100,
   "gates.v140-battle-guards": 5900,
   "god-questions.registry": 3700,
-  "harness.compaction-canary": 1900,
-  "harness.trace-replay": 1600,
   "healer.edit-time": 4200,
   "hear-users.walls": 6400,
   "hooks.fixtures-immutability": 3300,

@@ -23,7 +23,6 @@
     "packages/fleet": "foundation",
     "packages/flywheel": "foundation",
     "packages/god-questions": "foundation",
-    "packages/harness": "foundation",
     "packages/kb": "foundation",
     "packages/knowledge": "foundation",
     "packages/engine": "foundation",

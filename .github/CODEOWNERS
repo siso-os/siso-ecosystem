@@ -48,7 +48,6 @@
 /packages/deploy/pull-deploy.ts          @example-org/enforcement-owners
 /packages/dst/release-ledger-dst.ts      @example-org/enforcement-owners
 /packages/contract/secret-patterns.ts    @example-org/enforcement-owners
-/packages/harness/compaction-canary.ts   @example-org/enforcement-owners
 /packages/healer/index.ts                @example-org/enforcement-owners
 /packages/host/cap-proxy.ts              @example-org/enforcement-owners
 /docs/receipts/                          @example-org/enforcement-owners
