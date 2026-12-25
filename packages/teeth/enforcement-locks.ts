@@ -176,8 +176,11 @@ function scriptFindings(repo: string): Finding[] {
  * need no pin: the prover refuses a hole and an axiom, also one that nothing uses.
  */
 const PROMISE_PINS: Readonly<Record<string, string>> = {
+  'agent-lease-core': '84c420329cdfef12',
   'approvals-core': '7a7f259a72c5f45a',
   'backoff-core': '1a5a99ac50acaea6',
+  'egress-relay-core': '07ac2dae55e6d638',
+  'external-write-core': '3e86842e01dd1935',
   'landing-core': 'a92e2dab4921ea40',
   'ledger-core': 'c12e435c97678b05',
   'money-core': '1982f20533e7cffd',

@@ -45,21 +45,30 @@ interface Wasm {
 }
 const isWasm = (x: unknown): x is Wasm => typeof x === 'object' && x !== null && 'Module' in x && 'Instance' in x;
 const isCore = (x: unknown): x is Core => typeof x === 'object' && x !== null && 'room' in x && 'ask' in x && 'memory' in x;
-/** A rule that is proved in Rattle, asked where it stands: `file` reads what formal/wasm-core.sh made of its source, once, at the first question. */
+/** Nobody frees an answer inside WebAssembly, and its memory never shrinks. So a core that grew past this is let go with all it holds. */
+const ROOM = 4 * 1024 * 1024;
+/** A rule that is proved in Rattle, asked where it stands: `file` reads what formal/wasm-core.sh made of its source, once, at the first question.
+ *  A core keeps nothing from one question to the next, so a new one of the same module answers the same. */
 export function provedCore(file: () => Uint8Array): (question: ArrayLike<number>) => Uint8Array {
-  let core: Core | undefined;
-  return (question) => {
-    if (core === undefined) {
-      const wasm: unknown = Reflect.get(globalThis, 'WebAssembly');
-      invariant(isWasm(wasm), 'this Node has no WebAssembly');
-      const { exports } = new wasm.Instance(new wasm.Module(file()), {});
+  let start: (() => Core) | undefined, core: Core | undefined;
+  const load = (): (() => Core) => {
+    const wasm: unknown = Reflect.get(globalThis, 'WebAssembly');
+    invariant(isWasm(wasm), 'this Node has no WebAssembly');
+    const module = new wasm.Module(file());
+    return () => {
+      const { exports } = new wasm.Instance(module, {});
       invariant(isCore(exports), 'this file is not a proved core');
-      core = exports;
-    }
-    const at = core.room(question.length);
-    new Uint8Array(core.memory.buffer, at, question.length).set(question);
-    const said = core.ask(at, question.length);
-    return new Uint8Array(core.memory.buffer, Number(said >> 32n), Number(said & 0xffffffffn)).slice();
+      return exports;
+    };
+  };
+  return (question) => {
+    const now = core ??= (start ??= load())();
+    const at = now.room(question.length);
+    new Uint8Array(now.memory.buffer, at, question.length).set(question);
+    const said = now.ask(at, question.length);
+    const answer = new Uint8Array(now.memory.buffer, Number(said >> 32n), Number(said & 0xffffffffn)).slice();
+    if (now.memory.buffer.byteLength > ROOM) core = undefined;
+    return answer;
   };
 }
 /** `n` in so many bytes, the low one first: how a core is asked, and how it answers. */

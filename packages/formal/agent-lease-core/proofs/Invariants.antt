@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.agent_lease.crate.given use under-given, rival-given, theirs-given, answer-given
+from Rattle.agent_lease.specs use Clear, Not_theirs, Rows
+from native.List use get_or
+from RattleGenerated.Prelude use length, ◌-◌, ◌+◌, ◌≤◌, ◌<◌, ◌≡◌, ℕ, ⊤
+
+abbrev pub under {𝓁} : under-given {𝓁, _}
+under = record {
+  loop-k = λ now. (now.k ≤ now.m) × ((i : ℕ) → i < now.k → get_or now.q.now (now.a + i) 0 ≡ get_or now.q.now (now.b + i) 0);
+  loop-k-measure = λ now. now.m - now.k;
+}
+
+abbrev pub rival {𝓁} : rival-given {𝓁, _}
+rival = record {
+  loop-i = λ now. (now.i ≤ length now.until.now) × Clear now.q.now now.owner.now now.at.now now.size.now now.until.now now.now now.k now.i;
+  loop-i-measure = λ now. length now.until - now.i;
+}
+
+abbrev pub theirs {𝓁} : theirs-given {𝓁, _}
+theirs = record {
+  loop-i = λ now. (now.i ≤ length now.until.now) × Not_theirs now.owner.now now.id.now now.until.now now.now now.me now.of now.i;
+  loop-i-measure = λ now. length now.until - now.i;
+}
+
+abbrev pub answer {𝓁} : answer-given {𝓁, _}
+answer = record {
+  loop-until = λ now. (now.at ≤ length now.q.now) × Rows now.q.now now.owner now.id now.from now.size now.until;
+  loop-i = λ now. ⊤;
+}

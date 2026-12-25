@@ -45,6 +45,7 @@
   "ignoreBinaries": [
     "bwrap",
     "caddy",
+    "cargo-rattle",
     "gcc",
     "systemd-run",
     "t3"

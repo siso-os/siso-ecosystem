@@ -143,11 +143,15 @@ function maskWhere(where: string, deny: readonly DenyTerm[]): string {
   return w;
 }
 
-/** Scan one commit's message, added paths, and added lines for private deny terms. */
+/** Scan one commit's author and committer names, message, added paths, and added lines for private deny terms. */
 export function scanCommit(repo: string, sha: string, deny: readonly DenyTerm[]): Finding[] {
   const short = sha.slice(0, 12);
   const raw: Finding[] = [];
-  const msg = gitOut(repo, ['log', '-n', '1', '--format=%B', sha]).stdout;
+  // a squash merge turns a branch's author name into a public Co-authored-by line
+  const [an = '', cn = '', msg = ''] = gitOut(repo, ['log', '-n', '1', '--format=%an%x1f%cn%x1f%B', sha]).stdout.split('\x1f');
+  for (const [who, name] of [['author', an], ['committer', cn]] as const) {
+    raw.push(...scanText(name, `commit ${short} ${who}`, deny).map((f) => ({ ...f, line: 0 })));
+  }
   raw.push(...scanText(msg, `commit ${short} message`, deny));
   const diff = gitOut(repo, ['diff-tree', '-p', '--no-commit-id', '-r', '--root', '--diff-filter=AMCR', '-U0', sha]).stdout;
   const chunks = parseAddedChunks(diff);
