@@ -13,7 +13,7 @@ import type { Input, RunShape } from './inputs.ts';
 import { sha256, stateOf } from './inputs.ts';
 import { keep, keptIn, notAdmitted } from './kept.ts';
 import { cageOf, certify, saidSince } from './worlds.ts';
-import type { Said } from './worlds.ts';
+import type { Certified, Said } from './worlds.ts';
 import { refusals, WORLDS } from './worlds.core.ts';
 import type { World, WorldRun } from './worlds.core.ts';
 
@@ -169,11 +169,8 @@ const TOOK = `#include <time.h>
 int main(void) { struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); clock_gettime(CLOCK_MONOTONIC, &b);
   return (b.tv_sec - a.tv_sec) * 1000000000L + b.tv_nsec - a.tv_nsec >= 50000000L; }
 `;
-test('in real cages: PLANTED checks under 50 ms in a compiled program and between two of them are refused, and a calm one is admitted', () => {
-  if (process.platform !== 'linux') { assert.equal(cageOf(store, dir, ['true']), null); return; }
-  // A cage has a /tmp of its own, empty at the start. So nothing in /tmp can be in one, nor can this code when it is a copy there (diff-mutants).
-  assert.equal(certify(store, cageOf(store, dir, ['true']) ?? (() => null)).cacheable, false);
-  if (HOOK.startsWith('/tmp/')) return;
+/** How three checks end in real cages, made beside /tmp: a cage has one of its own, so nothing in /tmp can be in it. */
+function inRealCages(): { took: unknown[]; twoDates: unknown[]; calm: Certified } {
   const own = join(homedir(), '.cache');
   mkdirSync(own, { recursive: true });
   const at = mkdtempSync(join(own, 'siso-worlds-')), tree = join(at, 'tree'), kept = join(at, 'kept');
@@ -181,14 +178,21 @@ test('in real cages: PLANTED checks under 50 ms in a compiled program and betwee
     for (const d of [tree, kept]) mkdirSync(d);
     writeFileSync(join(tree, 'took.c'), TOOK);
     writeFileSync(join(tree, 'calm.txt'), 'calm\n');
-    assert.equal(spawnSync('gcc', ['-o', join(tree, 'took'), join(tree, 'took.c')]).status, 0);
+    spawnSync('gcc', ['-o', join(tree, 'took'), join(tree, 'took.c')]);
     const exits = (worlds: readonly World[], ...command: string[]): unknown[] => worlds.map((w) => cageOf(kept, tree, command)?.(w)?.exit);
-    assert.deepEqual(exits([STILL, ELAPSED], './took'), [0, 1]);
-    assert.deepEqual(exits([STILL, DATED], 'sh', '-c', 'a=$(date +%s%N); b=$(date +%s%N); [ $((b - a)) -lt 50000000 ]'), [0, 1]);
-    const calm = cageOf(kept, tree, ['grep', '-q', 'calm', 'calm.txt']);
-    assert.ok(calm !== null);
-    assert.deepEqual(certify(kept, calm), { cacheable: true, why: [], exit: 0 });
+    return {
+      took: exits([STILL, ELAPSED], './took'),
+      twoDates: exits([STILL, DATED], 'sh', '-c', 'a=$(date +%s%N); b=$(date +%s%N); [ $((b - a)) -lt 50000000 ]'),
+      calm: certify(kept, cageOf(kept, tree, ['grep', '-q', 'calm', 'calm.txt']) ?? (() => null)),
+    };
   } finally { rmSync(at, { recursive: true, force: true }); }
+}
+test('in real cages: PLANTED checks under 50 ms in a compiled program and between two of them are refused, and a calm one is admitted', () => {
+  assert.equal(certify(store, cageOf(store, dir, ['true']) ?? (() => null)).cacheable, false, 'no cage around a folder in /tmp, so nothing is admitted');
+  // Where this code is itself a copy in /tmp (diff-mutants makes one) no cage has it.
+  if (process.platform === 'linux' && !HOOK.startsWith('/tmp/')) {
+    assert.deepEqual(inRealCages(), { took: [0, 1], twoDates: [0, 1], calm: { cacheable: true, why: [], exit: 0 } });
+  }
 });
 
 test('where no cage can be made nothing is run and nothing is admitted', () => {

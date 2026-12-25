@@ -66,15 +66,18 @@ export function saidSince(store: string, command: readonly string[], world: Worl
   const { exit, apart, key } = line, lost = texts(line['lost']);
   return typeof exit === 'number' && typeof apart === 'boolean' && typeof key === 'string' && lost !== null ? { exit, apart, lost, key } : null;
 }
-/** Runs `command` in a cage around `tree` for one world. Null where no cage can be made here (Linux, gcc, bwrap and user namespaces). */
+/** Runs `command` in a cage around `tree` for one world. Null where no cage can be made here (Linux, gcc, bwrap and user namespaces). A program that
+ *  waits for a moment of a sped-up clock waits for ages: a world that takes ten times as long as the first did, and 30 s, is stopped, and so says nothing. */
 export function cageOf(store: string, tree: string, command: readonly string[], longest = LONGEST_MS): ((world: World) => Said) | null {
   const lib = process.platform === 'linux' && recorderIn(store) !== null ? libraryIn(store) : null;
   if (lib === null) return null;
+  let most: number | null = null;
   return (world) => {
-    const before = linesOf(store, command, world).length;
+    const before = linesOf(store, command, world).length, start = performance.now();
     spawnSync('bash', [join(HERE, 'cage', 'cage.sh'), tree, store, process.execPath, join(HERE, 'bin', 'siso-proved-skip.ts'), store,
       `--world=${world.world}`, `--cage=${world.cage}`, '--', ...command],
-    { env: { ...process.env, DW_LIB: lib }, stdio: ['ignore', 'inherit', 'inherit'], timeout: longest, killSignal: 'SIGKILL' });
+    { env: { ...process.env, DW_LIB: lib }, stdio: ['ignore', 'inherit', 'inherit'], timeout: most ?? longest, killSignal: 'SIGKILL' });
+    most ??= Math.min(longest, 30_000 + 10 * (performance.now() - start));
     return saidSince(store, command, world, before);
   };
 }

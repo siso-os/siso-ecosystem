@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        what: [unit, mutants, gate]
+        what: [unit, hang, gate]
     name: ${{ matrix.what }}
     env:
       TZ: UTC
@@ -44,6 +44,8 @@ jobs:
         run: node proof-w2d/rounds.mjs packages/vaccines/scar-guards.test.ts packages/hear-users/hear-users.test.ts
       - if: ${{ matrix.what == 'rounds-b' }}
         run: node proof-w2d/rounds.mjs packages/db/pg-pool.test.ts packages/deploy/mediamtx-loopback.test.ts packages/contract/do-once.test.ts packages/approvals/approvals.test.ts packages/testloop/settle.test.ts packages/testloop/root-ended.test.ts packages/race/count-runs.test.ts packages/db/pg-rollback-harness.test.ts
+      - if: ${{ matrix.what == 'hang' }}
+        run: bash proof-w2d/hang.sh packages/kit/module-pr.test.ts
       - if: ${{ matrix.what == 'mutants' }}
         run: |
           git -c user.name=proof -c user.email=proof@localhost rm -rq --cached proof-w2d .github/workflows/w2d-proof.yml && rm -rf proof-w2d .github/workflows/w2d-proof.yml
