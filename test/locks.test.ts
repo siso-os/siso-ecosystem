@@ -170,6 +170,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['measure no mutants on a pull request', (d) => edit(d, WF, /^.*siso-diff-mutants.*--merge-base.*\n/m, ''), 'workflow/fast-job'],
     ['measure only the first ten mutants',
       (d) => edit(d, WF, '--merge-base --direct --json', '--merge-base --max-mutants 10 --direct --json'), 'workflow/fast-job'],
+    ['a job waits for one that is gone', (d) => edit(d, WF, 'needs: [heavy, proofs,', 'needs: [heavy, gone, proofs,'), 'workflow/missing-job'],
     ['drop the tests job', (d) => edit(d, WF, '\n  tests:\n', '\n  tests-later:\n'), 'workflow/certify-gate'],
     ['Q5: the release-machine induction swapped for depth 1', (d) => edit(d, '.github/workflows/verify.yml',
       ' --inductive=indInv,indInit packages/formal/live-promotion.qnt', ' --max-steps=1 packages/formal/live-promotion.qnt'), 'workflow/model-check-depth'],
