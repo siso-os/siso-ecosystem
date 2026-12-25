@@ -19,13 +19,15 @@ test('folders read: as few patterns as say it, none for what is imported, untrac
   assert.deepEqual(read(listed(...foldersOf(FILES))), ['**']);
   assert.deepEqual(read(listed('.out', 'a/new')), []);
   const opens = [1, 2, 3, 4, 5].map((n) => ({ path: `many/f${String(n)}.ts`, kind: 'O' }));
-  assert.deepEqual([read(opens), read(opens.slice(1)), read(opens, ['many/f1.ts'])], [['many/**'], [], []], 'five files of a folder came from a list');
+  const four = opens.slice(1).map((o) => o.path);
+  assert.deepEqual([read(opens), read(opens.slice(1)), read(opens, ['many/f1.ts'])], [['many/**'], four, four], 'five files of a folder came from a list');
+  assert.deepEqual([read([...opens.slice(1), ...opens.slice(1)]), read([...listed('many'), ...opens.slice(1)])], [four, ['many/**']]);
   assert.deepEqual(read(opens.map((o) => ({ ...o, kind: 'S' }))), []);
 });
 
 test('a change reaches the tests that read its folder, and no neighbour', () => {
-  const yes = [['**', 'top.md'], ['**', 'a/b/2.ts'], ['a/**', 'a/1.ts'], ['a/**', 'a/b/c/new.ts'], ['a/*', 'a/new.ts'], ['./*', 'top.md']] as const;
-  const no = [['a/**', 'ab/4.ts'], ['a/*', 'a/b/2.ts'], ['./*', 'a/1.ts'], ['a/b/**', 'a/1.ts']] as const;
+  const yes = [['**', 'top.md'], ['**', 'a/b/2.ts'], ['a/**', 'a/1.ts'], ['a/**', 'a/b/c/new.ts'], ['a/*', 'a/new.ts'], ['./*', 'top.md'], ['a/1.ts', 'a/1.ts']] as const;
+  const no = [['a/**', 'ab/4.ts'], ['a/*', 'a/b/2.ts'], ['./*', 'a/1.ts'], ['a/b/**', 'a/1.ts'], ['a/1.ts', 'a/1.tsx']] as const;
   assert.deepEqual([yes.filter(([p, f]) => !reaches(p, f)), no.filter(([p, f]) => reaches(p, f))], [[], []]);
   const map = { 'x.test.ts': ['a/*', 'many/**'], 'y.test.ts': ['ab/**'], 'z.test.ts': ['**'] };
   assert.deepEqual(reachedBy(map, ['many/new.ts', 'top.md']), ['x.test.ts', 'z.test.ts']);
@@ -36,6 +38,27 @@ test('unsaid: what the trace shows and the map does not cover, whichever way eac
   assert.deepEqual(unsaid(map, 't.test.ts', ['a/*', 'a/b/**', 'many/**'], FILES), []);
   assert.deepEqual(unsaid(map, 't.test.ts', ['./*', 'ab/**', 'a/**'], FILES), ['./*', 'ab/**']);
   assert.deepEqual([unsaid(map, 'all.test.ts', ['**'], FILES), unsaid(map, 'new.test.ts', ['a/*'], FILES)], [[], ['a/*']]);
+  assert.deepEqual(unsaid({ 't.test.ts': ['a/**', 'top.md'] }, 't.test.ts', ['a/1.ts', 'top.md', 'ab/4.ts'], FILES), ['ab/4.ts']);
+});
+
+// 25 Dec 2026: landed-mutants.test.ts read verify.yml by its name, nothing said so, and #369 was green on its pull request and red in the queue twice.
+test('planted: a test that opens one file by its name runs when that file changes, and not when its neighbour does', (t) => {
+  const repo = makeTmp(t, 'tree-file'), test = 'packages/walk/n.test.ts';
+  const names = (): string => runTs('packages/testloop/bin/siso-tree-tests.ts', ['--base', 'HEAD', '--list'], { cwd: repo }).stdout;
+  put(repo, { '.gitignore': '.out\n', 'package.json': { name: 'fx', type: 'module' }, 'flows/a.yml': 'a\n', 'flows/b.yml': 'b\n',
+    [test]: `import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import { test } from 'node:test';
+      const at = (f: string): string => readFileSync(new URL(\`../../flows/\${f}\`, import.meta.url), 'utf8');
+      test('a', () => { assert.ok(at('a.yml')); });\n` });
+  git(repo, 'init', '-q');
+  const first = runTs('packages/testloop/bin/siso-tree-tests.ts', ['--base', git(repo, 'hash-object', '-t', 'tree', '-w', '/dev/null').trim()], { cwd: repo });
+  assert.match(first.stdout, /^RED packages\/walk\/n\.test\.ts reads flows\/a\.yml$/m, first.stdout + first.stderr);
+  put(repo, { 'packages/testloop/tree-tests.json': `{\n"${test}": ["flows/a.yml"]\n}\n` });
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'x');
+  put(repo, { 'flows/b.yml': 'b2\n' });
+  assert.doesNotMatch(names(), /n\.test\.ts/);
+  put(repo, { 'flows/a.yml': 'a2\n' });
+  assert.match(names(), /^packages\/walk\/n\.test\.ts$/m);
 });
 
 const WALKS = `import assert from 'node:assert/strict'; import { readdirSync } from 'node:fs'; import { test } from 'node:test';
