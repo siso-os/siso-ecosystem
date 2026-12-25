@@ -11,7 +11,7 @@ import test, { after, before } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { mapBounded } from '../contract/contract.api.ts';
-import { contractFiles, everyInput, everyInputMain, fetchTools, pins, proveFile, toolsDir, toolsReady, type Pin } from './every-input.ts';
+import { contractFiles, everyInput, everyInputMain, fetchTools, keepProofs, pins, proveFile, toolsDir, toolsReady, type Pin } from './every-input.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const repo = mkdtempSync(join(tmpdir(), 'every-input-'));
@@ -139,6 +139,7 @@ test('planted: a kept file torn half way costs its proofs again, once; two runs 
 
 test('four processes that keep proofs at the same moment lose none, and nobody ever reads half a file', async () => {
   const cache = join(repo, 'race', 'every-input.json'), each = 25;
+  keepProofs(cache, { first: [] });
   const code = `const { keepProofs } = await import(${JSON.stringify(pathToFileURL(join(ROOT, 'packages/formal/every-input.ts')).href)});
     for (let i = 0; i < ${each}; i++) keepProofs(${JSON.stringify(cache)}, { [process.argv[1] + i]: [] });`;
   const ends = await Promise.all(['a', 'b', 'c', 'd'].map(async (who) => {
@@ -146,7 +147,7 @@ test('four processes that keep proofs at the same moment lose none, and nobody e
     return status;
   }));
   assert.deepEqual(ends, [0, 0, 0, 0]);
-  assert.equal(Object.keys(JSON.parse(readFileSync(cache, 'utf8')) as object).length, 4 * each);
+  assert.equal(Object.keys(Object(JSON.parse(readFileSync(cache, 'utf8')))).length, 4 * each + 1);
 });
 
 test('with no file named, every tracked file with a contract is taken, and the exit says whether all were proved', async (t) => {
