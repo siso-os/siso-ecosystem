@@ -594,12 +594,14 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     // The wall is asked for here, where the first test would start: a change with nothing to run needs none.
     const wall = o.group === undefined ? findWall(env) : 'none'
     if (wall === null) throw new UsageError(NO_WALL)
+    const cache = { dir: mkdtempSync(join(tmpdir(), 'siso-diff-mutants-')), filled: false }
+    trees.push(cache.dir)
     const read = [repo, join(repo, 'node_modules'), gitRead(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out.toString('utf8').trim()]
     /** Only the copy is writable; a run that takes its mutant from RAM shares its tree, and writes to the patch's folder alone. */
     let ceiling: Ceiling | null = null // set by the baseline: until then no mistake runs
     const group: typeof runGroup = o.group ?? ((argv, cwd, active, limit, stop, durations) => {
       const patch = active['SISO_SCHEMATA_PATCH']
-      return walled(wall, argv, cwd, active, [patch === undefined ? cwd : dirname(patch)], read, async (w) => {
+      return walled(wall, argv, cwd, active, [patch === undefined ? cwd : dirname(patch)], read, cache, async (w) => {
         const r = await runGroup(w.argv, cwd, w.env, limit, stop, durations, ceiling)
         return wallFailed(r) || refused(r) ? { ...r, code: null } : r
       }, ceiling === null ? null : ceiling.tasks * 2)
@@ -611,6 +613,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
         + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
     }
     ceiling = ceilingOver(b.most ?? { processes: 0, tasks: 0 })
+    cache.filled = true
     const baseline = { tests: needed, ms: b.ms, wall }, all = view.files.filter((f) => existsSync(join(dir, f)))
     const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
     const timeoutFor = (m: PlannedMutant): number => mutantTimeout(o.timeoutMs, ownMs(testsFor(m.file), fileMs, dir, b.ms))

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `ast-grep scan` with the same arguments, findings and exit code, over only the files in which the engine saw something for it to say.
 //   node <kit>/packages/gates/bin/siso-ast-grep.ts scan --config <sgconfig.yml> [--globs '!**/fixtures/**'] [file or folder]...
-// Where ast-grep's own parser fails in a file it can miss a mistake there: what the engine found is then said beside its answer.
+// Where ast-grep's own parser misreads a file it can miss a mistake there: what the engine found is then said beside its answer.
 // Whatever the engine does not know (an argument, a word in a rule), and a machine without it: ast-grep reads everything, and a line says so.
 import { spawnSync } from 'node:child_process';
 import { resolveBin } from '../v2/lint-owners.ts';
