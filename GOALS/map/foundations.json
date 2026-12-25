@@ -243,6 +243,9 @@
    "asked": [
     "Postgres or Mongo",
     "SQL or NoSQL",
+    "which database should a small client app use",
+    "what database for a new app",
+    "where should a small business app keep its data",
     "why use a database and not files",
     "is SQLite enough"
    ],
