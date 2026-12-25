@@ -103,8 +103,8 @@ function matches(bin: string, cwd: string, config: string, files: readonly strin
   if (!Array.isArray(list)) throw new Error(`ast-grep gave no list: ${r.stderr.slice(0, 200)}`);
   return list.map((m) => ({ file: isRecord(m) ? String(m['file']) : '', ruleId: isRecord(m) ? String(m['ruleId']) : '' }));
 }
-/** Where ast-grep's parser reads something the language has not. An ERROR it marks itself. It also takes a line that starts with `[` or `(`
- *  for more of the line before, where that one ends without a semicolon and cannot go on: after an arrow function with a body, after
+/** Where ast-grep's parser reads something the language has not. An ERROR it marks itself. It also takes a line that starts with `[`, `(` or
+ *  an operator for more of the line before, where that one ends without a semicolon and cannot go on: after an arrow function with a body, after
  *  `as const` and after `i++`. None of those can be asked for a member or called, so where one is, the file was misread. */
 const MISREAD = `rule:
   any:
@@ -115,9 +115,7 @@ const MISREAD = `rule:
             - inside: { field: object, any: [{ kind: subscript_expression }, { kind: member_expression }] }
             - inside: { field: function, kind: call_expression }
     - kind: arrow_function
-      any:
-        - inside: { field: left, kind: binary_expression }
-        - inside: { field: condition, kind: ternary_expression }
+      inside: { field: left, kind: binary_expression }
 `;
 /** Of these files, those whose text ast-grep's own parser cannot make sense of: a mistake in there it may not see, or name another line. */
 export function lostIn(bin: string, cwd: string, files: readonly string[]): ReadonlySet<string> {
