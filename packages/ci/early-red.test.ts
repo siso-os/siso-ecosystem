@@ -30,7 +30,7 @@ interface Bench {
 
 const HANGS = 'setInterval(() => {}, 60000);';
 const waitFor = (file: string, then: string): string =>
-  `const t = setInterval(() => { if (require('fs').existsSync('${file}')) { clearInterval(t); ${then} } }, 5);`;
+  `{ const t = setInterval(() => { if (require('fs').existsSync('${file}')) { clearInterval(t); ${then} } }, 5); }`;
 const touch = (file: string): string => `require('fs').writeFileSync('${file}', '');`;
 
 function setup(t: TestContext): Bench {
@@ -104,12 +104,13 @@ test('--concurrency N runs N at once: two checks that wait for each other both p
 test('a failure stops the checks already running, with SIGKILL for one that ignores SIGTERM', async (t) => {
   const { spec, json } = setup(t);
   spec([
-    { id: 'red', js: waitFor('polite', waitFor('deaf', 'process.exit(1)')), durationMs: 1 },
+    { id: 'red', js: waitFor('polite', waitFor('deaf', 'process.exit(7)')), durationMs: 1 },
     { id: 'polite', js: touch('polite') + HANGS, durationMs: 70_000 },
     { id: 'deaf', js: `process.on('SIGTERM', () => {}); ${touch('deaf')}${HANGS}`, durationMs: 80_000 },
   ]);
   const r = await json('--spec', 'tasks.json', '--concurrency', '3');
   assert.deepEqual([by(r, 'red').status, by(r, 'polite').status, by(r, 'deaf').status], ['fail', 'cancelled', 'cancelled']);
+  assert.deepEqual([by(r, 'red').code, by(r, 'red').output], [7, '']);
   assert.deepEqual([by(r, 'polite').signal, by(r, 'deaf').signal], ['SIGTERM', 'SIGKILL']);
   assert.equal(r.savedEstimatedMs, 150_000 - by(r, 'polite').ms - by(r, 'deaf').ms, 'the time they did run is not saved');
 });
