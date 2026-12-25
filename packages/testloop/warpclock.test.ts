@@ -1,8 +1,8 @@
 // Catches: broken WarpClock build/env wiring, missed virtual-time advancement, worker/spawn race premature deadlines, or false greens on timing bugs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
 import { findWarpClockSource, parseWarpDebug, prepareWarpClock, warpClockEnv } from './index.ts';
@@ -82,12 +82,23 @@ test('prepareWarpClock builds, caches, warps virtual timers, preserves worker/sp
   assert.ok('error' in badRes);
   assert.match(badRes.error, /gcc could not build warpclock/);
 
-  // Real build + smoke test + warm cache hit.
+  // Real build + smoke test + warm cache hit (verify okFile is written and reused without rewrite).
   const first = prepareWarpClock(src, buildDir);
   assert.ok('lib' in first, 'error' in first ? first.error : '');
   assert.equal(existsSync(first.lib), true);
+  const okFile = join(dirname(first.lib), 'smoke.ok');
+  assert.equal(readFileSync(okFile, 'utf8'), 'ok\n');
+  writeFileSync(okFile, 'cached\n');
   const second = prepareWarpClock(src, buildDir);
   assert.deepEqual(second, first);
+  assert.equal(readFileSync(okFile, 'utf8'), 'cached\n');
+
+  // Shared library that does not warp time fails the smoke test cleanly.
+  const noopC = join(root, 'noop.c');
+  writeFileSync(noopC, 'void warp_noop(void) {}\n');
+  const noopRes = prepareWarpClock(noopC, buildDir);
+  assert.ok('error' in noopRes);
+  assert.match(noopRes.error, /warpclock smoke run failed.*warps 0/);
 
   const runScript = (name: string, code: string) => {
     const dir = join(root, name);
@@ -198,10 +209,12 @@ test('prepareWarpClock builds, caches, warps virtual timers, preserves worker/sp
       assert.ok(performance.now() - t0 >= 500);
     });
   `);
+  const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+  delete cleanEnv['NODE_TEST_CONTEXT'];
   const plants = spawnSync(process.execPath, ['--test', '--test-reporter=tap', plantsFile], {
     encoding: 'utf8',
     timeout: 30_000,
-    env: warpClockEnv(process.env, first.lib, join(plantsDir, 'warp.shm'), { debug: true }),
+    env: warpClockEnv(cleanEnv, first.lib, join(plantsDir, 'warp.shm'), { debug: true }),
   });
   const combined = plants.stdout + plants.stderr;
   assert.equal(plants.status, 1, combined);
