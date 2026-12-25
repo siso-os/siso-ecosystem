@@ -28,8 +28,8 @@ pub fn wait(most: u64, draw: u64) -> u64
     most * draw / 256
 }
 
-/// Questions of 11 bytes, one after another: base and cap (4 bytes each, the low one first), attempt (2 bytes) and draw (1 byte).
-/// Each answer is the wait, in 4 bytes, the low one first.
+/// Questions of 13 bytes, one after another: base and cap (5 bytes each, the low one first), attempt (2 bytes) and draw (1 byte).
+/// Each answer is the ceiling and the wait, in 5 bytes each, the low one first.
 #[unconfined]
 fn main() {
     let mut bytes = Vec::new();
@@ -38,16 +38,23 @@ fn main() {
     }
     let mut out: Vec<u8> = Vec::new();
     let mut at = 0;
-    while at + 10 < bytes.len() {
+    while at + 12 < bytes.len() {
         let base = bytes[at] as u64 + 256 * bytes[at + 1] as u64 + 65536 * bytes[at + 2] as u64 + 16777216 * bytes[at + 3] as u64;
-        let cap = bytes[at + 4] as u64 + 256 * bytes[at + 5] as u64 + 65536 * bytes[at + 6] as u64 + 16777216 * bytes[at + 7] as u64;
-        let attempt = bytes[at + 8] as u64 + 256 * bytes[at + 9] as u64;
-        let ms = wait(ceiling(base, cap, attempt), bytes[at + 10] as u64);
+        let cap = bytes[at + 5] as u64 + 256 * bytes[at + 6] as u64 + 65536 * bytes[at + 7] as u64 + 16777216 * bytes[at + 8] as u64;
+        let attempt = bytes[at + 10] as u64 + 256 * bytes[at + 11] as u64;
+        let most = ceiling(base + 4294967296 * bytes[at + 4] as u64, cap + 4294967296 * bytes[at + 9] as u64, attempt);
+        let ms = wait(most, bytes[at + 12] as u64);
+        out.push((most % 256) as u8);
+        out.push((most / 256 % 256) as u8);
+        out.push((most / 65536 % 256) as u8);
+        out.push((most / 16777216 % 256) as u8);
+        out.push((most / 4294967296 % 256) as u8);
         out.push((ms % 256) as u8);
         out.push((ms / 256 % 256) as u8);
         out.push((ms / 65536 % 256) as u8);
         out.push((ms / 16777216 % 256) as u8);
-        at += 11;
+        out.push((ms / 4294967296 % 256) as u8);
+        at += 13;
     }
     use std::io::Write;
     if std::io::stdout().write_all(&out).is_err() {
