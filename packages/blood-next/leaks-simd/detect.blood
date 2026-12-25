@@ -1,0 +1,300 @@
+/// One file, as gitleaks 8.30.1 judges it: in fragments, keywords first, then the woken rules' patterns, their entropy and
+/// allowlists, then up to five more passes with the encoded values decoded in place.
+namespace leaks
+
+/// One finding. The secret stays in memory to weigh findings against each other; nothing prints it.
+struct Hit { rule: u32, line: u64, secret: Vec<u8> }
+
+fn white(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+/// Where the fragment that starts at `from` ends: 100,000 bytes, or what the reader's 4,096-byte buffer still holds, then
+/// on byte by byte to an empty line, for at most 25,000 more. Gives `(first read, end, still buffered)`.
+fn cut_at(d: [u8], from: u64, buffered: u64) -> (u64, u64, u64) {
+    let first = from + (if buffered > 0 { buffered } else { std.num.min(100_000, d.len - from) })
+    let breaks: u64 = 0
+    let i = first
+    while i > from && white(d[i - 1]) {
+        i -= 1
+        if d[i] == '\n' { breaks += 1 }
+        if breaks == 2 { return (first, first, 0) }
+    }
+    breaks = 0
+    let end = first
+    let left: u64 = 0
+    while true {
+        let c = d[end - 1]
+        if c == '\n' { breaks += 1 } else if !white(c) { breaks = 0 }
+        if breaks == 2 || end - first >= 25_000 { break }
+        if left == 0 {
+            if end == d.len { break }
+            left = std.num.min(4096, d.len - end)
+        }
+        left -= 1
+        end += 1
+    }
+    (first, end, left)
+}
+
+/// What its type sniffer calls an application, by the first bytes. Such a file is not read any further.
+fn application(d: [u8]) -> bool {
+    if d.len > 261 && std.bytes.eq(d[257..262], b"ustar") { return true }
+    if d.len < 4 { return false }
+    let h = d[0].to_u32() << 24 | d[1].to_u32() << 16 | d[2].to_u32() << 8 | d[3].to_u32()
+    h == 0x504b0304 || h == 0x504b0506 || h == 0x25504446 || h == 0x7f454c46 || h == 0xcffaedfe || h == 0xcefaedfe || h == 0xcafebabe || h == 0x0061736d
+        || h == 0x53514c69 || h == 0x377abcaf || h == 0x28b52ffd || h == 0x774f4646 || h == 0x774f4632 || h == 0x00010000 || h == 0x4f54544f || h == 0x7b5c7274
+        || h >> 16 == 0x1f8b || h >> 16 == 0x4d5a || h >> 16 == 0x2521 || h >> 8 == 0x425a68 || h == 0xfd377a58 || h == 0x213c6172
+}
+
+/// The findings of one file: `(rule, line)`, the line 0 when the path alone is the finding.
+pub fn leaks_in(k: RuleSet, path: str, d: [u8]) -> Vec<(u32, u64)> {
+    let out: Vec<(u32, u64)> = []
+    let lines: u64 = 0
+    let from: u64 = 0
+    let buffered: u64 = 0
+    while from < d.len {
+        let (first, end, left) = cut_at(d, from, buffered)
+        if lines == 0 && application(d[from..first]) { break }
+        fragment(k, path, d[from..end], lines, mut out)
+        lines += std.bytes.count_byte(d[from..end], '\n')
+        from = end
+        buffered = left
+    }
+    out
+}
+
+fn fragment(k: RuleSet, path: str, src: [u8], lines: u64, mut out: Vec<(u32, u64)>) {
+    let hits: Vec<Hit> = []
+    let levels: Vec<Vec<Seg>> = []
+    pass(k, path, src, src, levels, mut hits)
+    let cur: Vec<u8> = []
+    for depth in 0..5u64 {
+        let segs: Vec<Seg> = []
+        let now: Vec<u8> = []
+        if depth == 0 { decode(k.words, src, levels, mut segs, mut now) } else { decode(k.words, cur, levels, mut segs, mut now) }
+        if segs.len() == 0 { break }
+        levels.push(move segs)
+        cur = move now
+        pass(k, path, src, cur, levels, mut hits)
+    }
+    for i in 0..hits.len() {
+        if !beaten(k, hits, i) { out.push((hits[i].rule, if hits[i].line == 0 { 0 } else { lines + hits[i].line })) }
+    }
+}
+
+/// A generic finding gives way to a named rule's finding of the same secret on the same line.
+fn beaten(k: RuleSet, hits: Vec<Hit>, i: u64) -> bool {
+    if !k.rules[hits[i].rule.to_u64()].id.contains("generic") { return false }
+    for h in hits {
+        if h.line == hits[i].line && h.rule != hits[i].rule && !k.rules[h.rule.to_u64()].id.contains("generic") && holds(h.secret, hits[i].secret) { return true }
+    }
+    false
+}
+
+fn holds(d: [u8], w: [u8]) -> bool { w.len == 0 || w.len <= d.len && std.bytes.find(d, 0, d.len, w) < d.len }
+
+fn pass(k: RuleSet, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, mut hits: Vec<Hit>) {
+    let on: Vec<bool> = Vec.filled(k.rules.len(), false)
+    let found: Vec<(u32, u64)> = []
+    words_in(k.words, cur, mut found)
+    let ends: Vec<u64> = []
+    for (w, end) in found {
+        for r in k.words.wakes[w.to_u64()] {
+            let guard = k.rules[r.to_u64()].guard
+            if guard == Guard.Generic { if may(cur, end) != 0 { ends.push(end); on[r.to_u64()] = true } }
+            else if !on[r.to_u64()] && followed(guard, cur, end) { on[r.to_u64()] = true }
+        }
+    }
+    ends.sort()
+    for i in 0..k.rules.len() { if on[i] || k.rules[i].always() { rule_in(k, i, path, src, cur, levels, ends, mut hits) } }
+}
+
+/// The run three patterns ask for right behind their keyword, which ends at `from`.
+fn followed(g: Guard, d: [u8], from: u64) -> bool {
+    let n: u64 = match g { .Jwt => 17, .Vault => 24, .Twilio => 32, _ => 0 }
+    if from + n > d.len { return false }
+    for i in from..from + n { if !b64c(d[i]) || d[i] == '/' || d[i] == '+' || g == Guard.Twilio && hexv(d[i]) > 15 { return false } }
+    true
+}
+
+fn quoted(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 || c == '\'' || c == '"' }
+
+fn value(c: u8) -> bool { b64c(c) || c == '.' || c == '=' }
+
+fn sign(c: u8) -> bool { c == '=' || c == ':' || c == '>' || c == '|' || c == '?' || c == ',' }
+
+/// Where a match of the generic rule whose word ends at `e` would end at the latest, 0 when there is none. Never 0 wrongly: the
+/// first byte outside `[ \t\w.-]` and quotes must be one of its signs, and the next run of value bytes 10 long, ending as it asks.
+fn may(d: [u8], e: u64) -> u64 {
+    let i = e
+    while i < d.len && i <= e + 24 && (value(d[i]) && d[i] != '=' && d[i] != '+' && d[i] != '/' || quoted(d[i])) { i += 1 }
+    if i >= d.len || !sign(d[i]) { return 0 }
+    let v = i
+    while i < d.len && i < v + 10 && (sign(d[i]) || d[i] == '`' || quoted(d[i])) { i += 1 }
+    let r = i
+    while i < d.len && value(d[i]) { i += 1 }
+    // the value may start at an = the signs already took
+    if i - r < 10 && i - v < 11 { return 0 }
+    if i == d.len { return i }
+    if d[i] == '\\' && i + 1 < d.len { return i + 2 }
+    if d[i] == '`' || d[i] == ';' || quoted(d[i]) { i + 1 } else { 0 }
+}
+
+fn any(k: RuleSet, list: Vec<u32>, s: [u8]) -> bool {
+    if s.len == 0 { return false }
+    for i in list { if k.rx[i.to_u64()].is_match_bytes_at(s, 0) { return true } }
+    false
+}
+
+/// The path is enough: nothing else is asked with it.
+fn path_alone(k: RuleSet, a: Allow, path: str) -> bool {
+    a.paths.len() > 0 && (!a.both || a.regexes.len() + a.stops.len() == 0) && any(k, a.paths, path)
+}
+
+/// Paths it does not open: the allowlists of the whole run.
+pub fn path_ok(k: RuleSet, path: str) -> bool {
+    for a in k.allow { if a.only.len() == 0 && any(k, a.paths, path) { return false } }
+    true
+}
+
+/// An allowlist of the whole run that `targetRules` keeps for some rules.
+fn aimed(a: Allow, id: str) -> bool { for x in a.only { if x == id { return true } }; false }
+
+fn rule_in(k: RuleSet, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, ends: Vec<u64>, mut hits: Vec<Hit>) {
+    let r = k.rules[i]
+    for a in r.allow { if path_alone(k, a, path) { return } }
+    for a in k.allow { if aimed(a, r.id) && path_alone(k, a, path) { return } }
+    if r.file is .Some(f) {
+        if !k.rx[f.to_u64()].is_match_bytes_at(path, 0) { return }
+        if r.body is .None && levels.len() == 0 { hits.push(Hit { rule: i.to_u32(), line: 0, secret: [] }) }
+    }
+    let .Some(body) = r.body else { return }
+    let m = k.rx[body.to_u64()]
+    let generic = r.guard == Guard.Generic
+    let from: u64 = 0
+    let to = cur.len
+    let n: u64 = 0
+    while from <= cur.len {
+        if generic {
+            while n < ends.len() && ends[n] <= from { n += 1 }
+            if n == ends.len() { return }
+            // its longest way in before the word is 50 and the longest word 10
+            if ends[n] > from + 61 { from = ends[n] - 61 }
+            to = may(cur, ends[n])
+        }
+        if m.find_bytes_at(cur[0..to], from) is .Some(s) {
+            one_match(k, i, path, m, src, cur, levels, s.lo, s.hi, mut hits)
+            from = if s.hi > s.lo { s.hi } else { s.hi + 1 }
+        } else {
+            if !generic { return }
+            n += 1
+        }
+    }
+}
+
+/// The line a match lies on, as gitleaks has it: a match that starts on a line break belongs to the next line, whose text
+/// begins with that break, and behind the last line break everything from the top counts as the line.
+fn line_of(src: [u8], lo: u64, hi: u64) -> (u64, u64, u64) {
+    let row = std.bytes.count_byte(src[0..std.num.min(lo + 1, src.len)], '\n')
+    let next = std.bytes.find_byte(src, std.num.min(lo + 1, src.len), src.len, '\n')
+    if next == src.len {
+        if row == 0 && lo < src.len { return (0, 0, src.len) }
+        let end = hi
+        while end < src.len && src[end] != '\n' && src[end] != '\r' { end += 1 }
+        return (row, 0, std.num.max(end, hi))
+    }
+    let start = lo
+    while start > 0 && src[start] != '\n' { start -= 1 }
+    let end = std.bytes.find_byte(src, std.num.max(hi, start + 1), src.len, '\n')
+    (row, start, std.num.max(if end == src.len { next } else { end }, hi))
+}
+
+fn one_match(k: RuleSet, i: u64, path: str, m: regex.Matcher, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, from: u64, to: u64, mut hits: Vec<Hit>) {
+    let r = k.rules[i]
+    let a = from
+    let b = to
+    while a < b && cur[a] == '\n' { a += 1 }
+    while b > a && cur[b - 1] == '\n' { b -= 1 }
+    let whole = cur[a..b]
+    let lo = from
+    let hi = from + whole.len
+    let line = cur[0..0]
+    if levels.len() > 0 {
+        // only what a decoded value took part in is new
+        let x: i64 = -1
+        let y: i64 = 0
+        for s in levels[levels.len() - 1] {
+            if from.to_i64() <= s.dec.1 && to.to_i64() >= s.dec.0 {
+                if x < 0 || s.dec.0 < x { x = s.dec.0 }
+                if s.dec.1 > y { y = s.dec.1 }
+            }
+        }
+        if x < 0 { return }
+        let (p, q) = to_original(levels, levels.len(), from.to_i64(), to.to_i64())
+        lo = p.to_u64()
+        hi = q.to_u64()
+        let start = x.to_u64()
+        while start > 0 && (start == cur.len || cur[start] != '\n') { start -= 1 }
+        line = cur[start..std.bytes.find_byte(cur, y.to_u64(), cur.len, '\n')]
+    }
+    let (row, start, end) = line_of(src, lo, hi)
+    let mine = src[start..end]
+    if holds(mine, "gitleaks:allow") { return }
+    if line.len == 0 { line = mine }
+    let secret = whole
+    if inside(m, whole, r.group) is .Some(g) { secret = whole[g.0..g.1] }
+    if r.entropy != 0.0 && entropy(secret) <= r.entropy { return }
+    for l in k.allow { if (l.only.len() == 0 || aimed(l, r.id)) && allowed(k, l, path, secret, whole, line) { return } }
+    for l in r.allow { if allowed(k, l, path, secret, whole, line) { return } }
+    hits.push(Hit { rule: i.to_u32(), line: row + 1, secret: secret.to_vec() })
+}
+
+/// The part of a match that is the secret: the group the rule names, else the first that is not empty.
+fn inside(m: regex.Matcher, whole: [u8], group: u64) -> Option<(u64, u64)> {
+    let text = std.text.from_utf8_lossy(whole)
+    if text.len != whole.len { return .None }
+    let .Some(c) = m.captures(text) else { return .None }
+    if group > 0 { return if c.get(group) is .Some(s) { .Some((s.lo, s.hi)) } else { .Some((0, 0)) } }
+    for g in 1..c.len() { if c.get(g) is .Some(s) { if s.hi > s.lo { return .Some((s.lo, s.hi)) } } }
+    .None
+}
+
+fn allowed(k: RuleSet, l: Allow, path: str, secret: [u8], whole: [u8], line: [u8]) -> bool {
+    let t = match l.target { .Match => whole, .Line => line, .Secret => secret }
+    let a = any(k, l.regexes, t)
+    if l.both { return (l.paths.len() == 0 || any(k, l.paths, path)) && (l.regexes.len() == 0 || a) && (l.stops.len() == 0 || has_stop(l, secret)) }
+    a || has_stop(l, secret)
+}
+
+fn has_stop(l: Allow, secret: [u8]) -> bool {
+    if l.stops.len() == 0 { return false }
+    let s: Vec<u8> = []
+    for c in secret { s.push(low(c)) }
+    for w in l.stops { if holds(s, w) { return true } }
+    false
+}
+
+/// Shannon entropy over characters, but divided by bytes, as it does it.
+fn entropy(d: [u8]) -> f64 {
+    let all: Vec<u32> = []
+    let i: u64 = 0
+    while i < d.len {
+        let c = d[i].to_u32()
+        let w: u64 = if c < 0xc2 { 1 } else if c < 0xe0 { 2 } else if c < 0xf0 { 3 } else { 4 }
+        if i + w > d.len { w = 1 }
+        for j in 1..w { c = c << 8 | d[i + j].to_u32() }
+        all.push(c)
+        i += w
+    }
+    all.sort()
+    let e: f64 = 0.0
+    let same: u64 = 0
+    for j in 0..all.len() {
+        same += 1
+        if j + 1 == all.len() || all[j + 1] != all[j] {
+            let f = same.to_f64() / d.len.to_f64()
+            e -= f * f.log2()
+            same = 0
+        }
+    }
+    e
+}

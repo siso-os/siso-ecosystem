@@ -5,6 +5,7 @@ cd "$HERE/hot-swap"
 [ -f package.lock ] || { blood pkg lock || true; cat package.lock; }
 blood pkg fetch
 
+checked
 blood --db "$WORK/db-test" test hotswap
 built . hotswap.main hotswap --export-rt
 

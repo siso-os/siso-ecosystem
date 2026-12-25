@@ -1,0 +1,239 @@
+/// gitleaks's own rule file with the repo's config on top, read by `pkg/toml` into compiled patterns.
+/// A key nobody here knows is an error: a rule that is read by halves would miss secrets quietly.
+namespace leaks
+
+error Bad { why: str }
+
+/// What an allowlist's patterns are held against.
+@derive(Copy, Eq)
+pub enum Target { Secret, Match, Line }
+
+/// An allowlist; `paths` and `regexes` are places in [[RuleSet]]'s patterns.
+pub struct Allow { both: bool, target: Target, paths: Vec<u32>, regexes: Vec<u32>, stops: Vec<str>, only: Vec<str> }
+
+/// A long run that has to follow the keyword, for three rules whose keyword is in most files.
+@derive(Copy, Eq)
+pub enum Guard { Free, Jwt, Vault, Twilio, Generic }
+
+pub struct Rule {
+    id: str
+    entropy: f64
+    group: u64
+    keywords: Vec<str>
+    allow: Vec<Allow>
+    body: Option<u32>
+    file: Option<u32>
+    guard: Guard
+}
+
+pub struct RuleSet { rules: Vec<Rule>, allow: Vec<Allow>, rx: Vec<regex.Matcher>, words: Words }
+
+struct Reader { patterns: Vec<str>, rules: Vec<Rule>, allow: Vec<Allow> }
+
+fn text_of(v: toml.Value, key: str) -> str fails { Bad } {
+    if v is .Str(s) { return s.clone() }
+    fail Bad { why: "$key is not a string" }
+}
+
+fn texts_of(v: toml.Value, key: str) -> Vec<str> fails { Bad } {
+    let .Array(items) = v else { fail Bad { why: "$key is not a list" } }
+    let out: Vec<str> = []
+    for x in items { out.push(text_of(x, key)?) }
+    out
+}
+
+fn number_of(v: toml.Value, key: str) -> f64 fails { Bad } {
+    match v {
+        .Int(n) => n.to_f64(),
+        .Float(x) => x,
+        _ => { fail Bad { why: "$key is not a number" } }
+    }
+}
+
+fn lowered(s: str) -> str {
+    let o: Vec<u8> = []
+    let b: [u8] = s
+    for c in b { o.push(low(c)) }
+    std.text.from_utf8_lossy(o)
+}
+
+fn add_pattern(mut r: Reader, p: str) -> u32 {
+    r.patterns.push(braces(p))
+    (r.patterns.len() - 1).to_u32()
+}
+
+fn add_patterns(mut r: Reader, v: toml.Value, key: str) -> Vec<u32> fails { Bad } {
+    let out: Vec<u32> = []
+    for p in texts_of(v, key)? { out.push(add_pattern(mut r, p)) }
+    out
+}
+
+fn add_allow(mut r: Reader, v: toml.Value, of_rule: bool) -> Allow fails { Bad } {
+    let .Table(entries) = v else { fail Bad { why: "an allowlist is not a table" } }
+    let a = Allow { both: false, target: Target.Secret, paths: [], regexes: [], stops: [], only: [] }
+    for e in entries {
+        match e.key {
+            "description" => {}
+            "condition" => { a.both = text_of(e.value, e.key)? == "AND" }
+            "regexTarget" => { a.target = match text_of(e.value, e.key)? { "match" => Target.Match, "line" => Target.Line, _ => Target.Secret } }
+            "paths" => { a.paths = add_patterns(mut r, e.value, e.key)? }
+            "regexes" => { a.regexes = add_patterns(mut r, e.value, e.key)? }
+            "stopwords" => { for w in texts_of(e.value, e.key)? { a.stops.push(lowered(w)) } }
+            "targetRules" => {
+                if of_rule { fail Bad { why: "targetRules inside a rule" } }
+                a.only = texts_of(e.value, e.key)?
+            }
+            _ => { fail Bad { why: "this reader does not know allowlist.${e.key}" } }
+        }
+    }
+    a
+}
+
+fn add_allows(mut r: Reader, v: toml.Value, of_rule: bool) -> Vec<Allow> fails { Bad } {
+    let out: Vec<Allow> = []
+    if v is .Array(items) {
+        for x in items { out.push(add_allow(mut r, x, of_rule)?) }
+    } else { out.push(add_allow(mut r, v, of_rule)?) }
+    out
+}
+
+const JWT: str = "\\b(ey[a-zA-Z0-9]{17,}\\.ey[a-zA-Z0-9\\/\\\\_-]{17,}\\.(?:[a-zA-Z0-9\\/\\\\_-]{10,}={0,2})?)(?:[\\x60'\"\\s;]|\\\\[nr]|$)"
+const VAULT: str = "\\b((?:hvs\\.[\\w-]{90,120}|s\\.(?i:[a-z0-9]{24})))(?:[\\x60'\"\\s;]|\\\\[nr]|$)"
+const TWILIO: str = "SK[0-9a-fA-F]{32}"
+const GENERIC: str = "(?i)[\\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([\\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})(?:[\\x60'\"\\s;]|\\\\[nr]|$)"
+
+/// The guard belongs to the exact pattern, so a changed rule simply goes without one.
+fn guard_of(pattern: str) -> Guard {
+    if pattern == JWT { return Guard.Jwt }
+    if pattern == VAULT { return Guard.Vault }
+    if pattern == TWILIO { return Guard.Twilio }
+    if pattern == GENERIC { return Guard.Generic }
+    Guard.Free
+}
+
+fn add_rule(mut r: Reader, v: toml.Value) fails { Bad } {
+    let .Table(entries) = v else { fail Bad { why: "a rule is not a table" } }
+    let one = Rule { id: "", entropy: 0.0, group: 0, keywords: [], allow: [], body: .None, file: .None, guard: Guard.Free }
+    for e in entries {
+        match e.key {
+            "description" | "tags" => {}
+            "id" => { one.id = text_of(e.value, e.key)? }
+            "entropy" => { one.entropy = number_of(e.value, e.key)? }
+            "secretGroup" => { one.group = number_of(e.value, e.key)?.to_u64() }
+            "keywords" => { for w in texts_of(e.value, e.key)? { one.keywords.push(lowered(w)) } }
+            "path" => { one.file = .Some(add_pattern(mut r, text_of(e.value, e.key)?)) }
+            "regex" => {
+                let p = text_of(e.value, e.key)?
+                one.guard = guard_of(p)
+                one.body = .Some(add_pattern(mut r, p))
+            }
+            "allowlist" | "allowlists" => { for a in move add_allows(mut r, e.value, true)? { one.allow.push(move a) } }
+            _ => { fail Bad { why: "this reader does not know rules.${e.key}" } }
+        }
+    }
+    if one.id == "" { fail Bad { why: "a rule has no id" } }
+    if one.body is .None && one.file is .None { fail Bad { why: "${one.id} has no pattern" } }
+    r.rules.push(move one)
+}
+
+fn add_file(mut r: Reader, text: [u8], name: str) fails { Bad } {
+    let doc = try { toml.parse_bytes(text)? } catch { toml.Error { line, msg, .. } => { fail Bad { why: "$name:$line: $msg" } } }
+    let .Table(entries) = doc else { fail Bad { why: "$name is not a table" } }
+    for e in entries {
+        match e.key {
+            "title" | "description" | "minVersion" => {}
+            "extend" => {
+                let .Table(on) = e.value else { fail Bad { why: "$name: extend is not a table" } }
+                for x in on { if x.key != "useDefault" { fail Bad { why: "$name: this reader does not know extend.${x.key}" } } }
+            }
+            "allowlist" | "allowlists" => { for a in move add_allows(mut r, e.value, false)? { r.allow.push(move a) } }
+            "rules" => {
+                let .Array(items) = e.value else { fail Bad { why: "$name: rules is not a list" } }
+                for x in items { add_rule(mut r, x)? }
+            }
+            _ => { fail Bad { why: "$name: this reader does not know ${e.key}" } }
+        }
+    }
+}
+
+fn compile_one(p: str) -> Result<regex.Matcher, str> {
+    try { .Ok(regex.Matcher.compile(p, regex.CompileOptions { unicode: false, budget: .Runtime })?) } catch { regex.Refused { .. } => .Err(p.clone()) }
+}
+
+/// Every keyword once, and the rules it wakes. A one-letter keyword is left out: its rule always runs.
+fn words_of(rules: Vec<Rule>) -> Words {
+    let all: Vec<str> = []
+    let wakes: Vec<Vec<u32>> = []
+    for i in 0..rules.len() {
+        for w in rules[i].keywords {
+            if w.len < 2 { continue }
+            let at: u64 = 0
+            while at < all.len() && all[at] != w { at += 1 }
+            if at == all.len() { all.push(w.clone()); wakes.push([]) }
+            if !wakes[at].contains(i.to_u32()) { wakes[at].push(i.to_u32()) }
+        }
+    }
+    new_words(move all, move wakes)
+}
+
+pub fn Rule.always(r: Rule) -> bool {
+    for w in r.keywords { if w.len < 2 { return true } }
+    r.keywords.len() == 0
+}
+
+/// The rule file, and the repo's own config where there is one.
+pub fn new_rules(rules: [u8], config: Option<Vec<u8>>) -> RuleSet needs { std.tasks.Tasks } fails { Bad } {
+    let r = Reader { patterns: [], rules: [], allow: [] }
+    add_file(mut r, rules, "rules")?
+    if config is .Some(c) { add_file(mut r, c, "config")? }
+    for a in r.allow { for id in a.only {
+        let known = false
+        for x in r.rules { if x.id == id { known = true } }
+        if !known { fail Bad { why: "targetRules names $id, which is no rule" } }
+    } }
+    let rx: Vec<regex.Matcher> = []
+    for m in move par_map_dynamic(r.patterns, 4) { p => compile_one(p) } {
+        match move m {
+            .Ok(x) => { rx.push(move x) }
+            .Err(p) => { fail Bad { why: "a pattern is refused: $p" } }
+        }
+    }
+    let words = words_of(r.rules)
+    let Reader { rules: all, allow, .. } = move r
+    RuleSet { rules: move all, allow: move allow, rx: move rx, words: move words }
+}
+
+/// Go reads a brace that is no repeat count as itself, and its `\s` has no vertical tab; the pattern engine is told so.
+fn braces(p: str) -> str {
+    let d: [u8] = p
+    let o: Vec<u8> = []
+    let i: u64 = 0
+    let set = false
+    while i < d.len {
+        if d[i] == '\\' && i + 1 < d.len {
+            if d[i + 1] != 's' { o.push(d[i]); o.push(d[i + 1]) }
+            else if set { o.push_bytes(b"\\t\\n\\f\\r ") }
+            else { o.push_bytes(b"[\\t\\n\\f\\r ]") }
+            i += 2
+            continue
+        }
+        if d[i] == '[' && !set {
+            set = true
+            o.push('[')
+            i += 1
+            if i < d.len && d[i] == '^' { o.push('^'); i += 1 }
+            if i < d.len && d[i] == ']' { o.push('\\'); o.push(']'); i += 1 }
+            continue
+        }
+        if d[i] == ']' { set = false }
+        if d[i] == '{' {
+            let j = i + 1
+            while j < d.len && (d[j] >= '0' && d[j] <= '9' || d[j] == ',' && j > i + 1) { j += 1 }
+            if j > i + 1 && j < d.len && d[j] == '}' { o.push_bytes(d[i..j + 1]); i = j + 1; continue }
+        }
+        if d[i] == '{' || d[i] == '}' { o.push('\\') }
+        o.push(d[i])
+        i += 1
+    }
+    std.text.from_utf8_lossy(o)
+}

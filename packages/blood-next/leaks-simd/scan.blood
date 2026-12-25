@@ -1,0 +1,237 @@
+/// The part that reads every byte. A keyword is found by the shape of three of its bytes: six table lookups per 32 bytes
+/// say where one of 16 groups of keywords could start, and only those places are compared with the keywords themselves.
+namespace leaks
+
+/// One keyword under its three-byte mark: the mark is `at` bytes into word `word`.
+@derive(Copy)
+struct Mark { gram: u32, word: u32, at: u32, next: u32 }
+
+const SLOTS: u64 = 4096
+const NONE: u32 = 0xffff_ffff
+
+/// All keywords, lower case and distinct, and the tables that find them. A table is 16 bytes, one per nibble, twice.
+pub struct Words {
+    all: Vec<str>
+    /// The rules word i wakes.
+    wakes: Vec<Vec<u32>>
+    /// Six tables for eight groups, and six for eight more: low and high nibble of the first, second and third byte.
+    threes: [simd<u8, 32>; 12]
+    /// The same for keywords of two bytes.
+    twos: [simd<u8, 32>; 4]
+    /// The bytes base64 is made of.
+    base: [simd<u8, 32>; 2]
+    slots: Vec<u32>
+    marks: Vec<Mark>
+    short: Vec<u32>
+}
+
+pub fn low(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+pub fn b64c(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '/' || c == '+' || c == '-' }
+
+/// Source text's bytes, the usual ones first. Only speed hangs on this order: it picks marks and groups that are rare.
+const COMMON: [u8; 68] = b" etaonirsclpdum\nfg.hybv-\"',(/)_:=w;xk10{}2q3zj4568>[]79<*`|+!?#@&%~\\"
+
+fn shares() -> [f64; 256] {
+    let t: [f64; 256] = [1.0; 256]
+    for i in 0..68u64 { t[COMMON[i].to_u64()] = 2000.0 / (i + 4).to_f64() }
+    for c in 65..91u64 { t[c] = t[c + 32] / 8.0 }
+    t
+}
+
+/// The nibbles seen by one byte of one group, and how much text gets past them.
+@derive(Copy)
+struct Sieve { lows: u32, highs: u32 }
+
+fn sieve_with(s: Sieve, c: u8) -> Sieve {
+    let highs = s.highs | 1u32 << (c >> 4)
+    // both cases of a letter pass
+    if c >= 'a' && c <= 'z' { highs |= 1u32 << ((c - 32) >> 4) }
+    Sieve { lows: s.lows | 1u32 << (c & 15), highs }
+}
+
+fn leaked(s: Sieve, share: [f64; 256]) -> f64 {
+    let sum: f64 = 0.0
+    for h in 0..8u64 {
+        if (s.highs >> h) & 1 == 0 { continue }
+        for l in 0..16u64 { if (s.lows >> l) & 1 == 1 { sum += share[h * 16 + l] } }
+    }
+    sum
+}
+
+fn table_of(sieves: Vec<Sieve>, group: u64, high: bool, bytes: u64, k: u64) -> simd<u8, 32> {
+    let t: [u8; 32] = [0; 32]
+    for bucket in 0..8u64 {
+        let s = sieves[(group * 8 + bucket) * bytes + k]
+        let set = if high { s.highs } else { s.lows }
+        for n in 0..16u64 { if (set >> n) & 1 == 1 { t[n] |= 1u8 << bucket; t[n + 16] |= 1u8 << bucket } }
+    }
+    std.simd.u8x32.from_array(t)
+}
+
+@overflow(wrap)
+fn slot_of(gram: u32) -> u64 { ((gram * 0x9E3779B1) >> 20).to_u64() }
+
+fn gram_at(b: [u8], i: u64) -> u32 { low(b[i]).to_u32() | low(b[i + 1]).to_u32() << 8 | low(b[i + 2]).to_u32() << 16 }
+
+/// The tables for these words; `wakes[i]` are the rules of `all[i]`. A word has at least two bytes.
+pub fn new_words(move all: Vec<str>, move wakes: Vec<Vec<u32>>) -> Words {
+    let share = shares()
+    let none = Sieve { lows: 0, highs: 0 }
+    let threes: Vec<Sieve> = Vec.filled(48, none)
+    let twos: Vec<Sieve> = Vec.filled(16, none)
+    let slots: Vec<u32> = Vec.filled(SLOTS, NONE)
+    let marks: Vec<Mark> = []
+    let short: Vec<u32> = []
+    for i in 0..all.len() {
+        let b: [u8] = all[i]
+        if b.len == 2 {
+            let g = short.len() % 8 * 2
+            twos[g] = sieve_with(twos[g], b[0])
+            twos[g + 1] = sieve_with(twos[g + 1], b[1])
+            short.push(i.to_u32())
+            continue
+        }
+        // its rarest three bytes
+        let at: u64 = 0
+        let least: f64 = 1.0e30
+        for j in 0..b.len - 2 {
+            let s = share[b[j].to_u64()] * share[b[j + 1].to_u64()] * share[b[j + 2].to_u64()]
+            if s < least { least = s; at = j }
+        }
+        let gram = gram_at(b, at)
+        let slot = slot_of(gram)
+        marks.push(Mark { gram, word: i.to_u32(), at: at.to_u32(), next: slots[slot] })
+        slots[slot] = (marks.len() - 1).to_u32()
+        // the group it lets the least more through
+        let best: u64 = 0
+        let cost: f64 = 1.0e30
+        for g in 0..16u64 {
+            let before = 1.0
+            let after = 1.0
+            for j in 0..3u64 {
+                before *= leaked(threes[g * 3 + j], share)
+                after *= leaked(sieve_with(threes[g * 3 + j], b[at + j]), share)
+            }
+            if after - before < cost { cost = after - before; best = g }
+        }
+        for j in 0..3u64 { threes[best * 3 + j] = sieve_with(threes[best * 3 + j], b[at + j]) }
+    }
+    let zero = std.simd.u8x32.splat(0)
+    let t3: [simd<u8, 32>; 12] = [zero; 12]
+    for g in 0..2u64 { for j in 0..3u64 {
+        t3[g * 6 + j * 2] = table_of(threes, g, false, 3, j)
+        t3[g * 6 + j * 2 + 1] = table_of(threes, g, true, 3, j)
+    } }
+    let t2: [simd<u8, 32>; 4] = [zero; 4]
+    for j in 0..2u64 {
+        t2[j * 2] = table_of(twos, 0, false, 2, j)
+        t2[j * 2 + 1] = table_of(twos, 0, true, 2, j)
+    }
+    Words { all: move all, wakes: move wakes, threes: t3, twos: t2, base: base_tables(), slots: move slots, marks: move marks, short: move short }
+}
+
+/// Base64 bytes by nibble: a byte is one when its low nibble's row and its high nibble's row share a bit.
+fn base_tables() -> [simd<u8, 32>; 2] {
+    let rows: Vec<Sieve> = Vec.filled(8, Sieve { lows: 0, highs: 0 })
+    for c in 0..128u64 {
+        if b64c(c.to_u8()) {
+            let h = c >> 4
+            rows[h] = Sieve { lows: rows[h].lows | 1u32 << (c & 15), highs: 1u32 << h }
+        }
+    }
+    [table_of(rows, 0, false, 1, 0), table_of(rows, 0, true, 1, 0)]
+}
+
+@inline(always)
+fn sieve(t: simd<u8, 32>, n: simd<u8, 32>) -> simd<u8, 32> { std.simd.u8x32.swizzle(t, n) }
+
+/// Every place in `d` where a keyword stands: `(word, end)`, in no order that matters.
+pub fn words_in(w: Words, d: [u8], mut out: Vec<(u32, u64)>) {
+    let nib = std.simd.u8x32.splat(0x0f)
+    let i: u64 = 0
+    while i < d.len {
+        let whole = i + 34 <= d.len
+        let a = if whole { std.simd.u8x32.load(d, i) } else { std.simd.u8x32.load_tail(d, i, 0) }
+        let b = if whole { std.simd.u8x32.load(d, i + 1) } else { std.simd.u8x32.load_tail(d, i + 1, 0) }
+        let c = if whole { std.simd.u8x32.load(d, i + 2) } else { std.simd.u8x32.load_tail(d, std.num.min(i + 2, d.len), 0) }
+        let a0 = a & nib
+        let a1 = a >> 4
+        let b0 = b & nib
+        let b1 = b >> 4
+        let c0 = c & nib
+        let c1 = c >> 4
+        let g = sieve(w.threes[0], a0) & sieve(w.threes[1], a1) & sieve(w.threes[2], b0) & sieve(w.threes[3], b1) & sieve(w.threes[4], c0) & sieve(w.threes[5], c1)
+        let h = sieve(w.threes[6], a0) & sieve(w.threes[7], a1) & sieve(w.threes[8], b0) & sieve(w.threes[9], b1) & sieve(w.threes[10], c0) & sieve(w.threes[11], c1)
+        let two = sieve(w.twos[0], a0) & sieve(w.twos[1], a1) & sieve(w.twos[2], b0) & sieve(w.twos[3], b1)
+        let at3 = ((g | h) != 0).bitmask()
+        while at3 != 0 {
+            compare(w, d, i + at3.trailing_zeros().to_u64(), mut out)
+            at3 &= at3 - 1
+        }
+        let at2 = (two != 0).bitmask()
+        while at2 != 0 {
+            compare_short(w, d, i + at2.trailing_zeros().to_u64(), mut out)
+            at2 &= at2 - 1
+        }
+        i += 32
+    }
+}
+
+@inline(always)
+fn compare(w: Words, d: [u8], p: u64, mut out: Vec<(u32, u64)>) {
+    if p + 3 > d.len { return }
+    let gram = gram_at(d, p)
+    let k = w.slots[slot_of(gram)]
+    while k != NONE {
+        let m = w.marks[k.to_u64()]
+        if m.gram == gram && m.at.to_u64() <= p { word_at(w, m.word, d, p - m.at.to_u64(), mut out) }
+        k = m.next
+    }
+}
+
+@inline(always)
+fn compare_short(w: Words, d: [u8], p: u64, mut out: Vec<(u32, u64)>) {
+    for x in w.short { word_at(w, x, d, p, mut out) }
+}
+
+fn word_at(w: Words, x: u32, d: [u8], from: u64, mut out: Vec<(u32, u64)>) {
+    let b: [u8] = w.all[x.to_u64()]
+    if from + b.len > d.len { return }
+    for j in 0..b.len { if low(d[from + j]) != b[j] { return } }
+    out.push((x, from + b.len))
+}
+
+/// The same answer one byte and one word at a time, to hold [[words_in]] to.
+pub fn words_in_slowly(w: Words, d: [u8], mut out: Vec<(u32, u64)>) {
+    for i in 0..d.len { for x in 0..w.all.len() { word_at(w, x.to_u32(), d, i, mut out) } }
+}
+
+/// Bit 7 of the lowest byte of `m` that is all ones; what the bits above it say is not to be trusted.
+@inline(always) @overflow(wrap)
+fn lowest_full(m: u32) -> u32 {
+    let x = ~m
+    (x - 0x01010101) & ~x & 0x80808080
+}
+
+/// The first place at or after `from` where something encoded could begin: a `%`, a `\`, a `U+`, or a run of base64 bytes
+/// that may be 16 long. A run is given from its first byte. The last bytes of `d` are always given.
+pub fn next_encoded(w: Words, d: [u8], from: u64) -> u64 {
+    let nib = std.simd.u8x32.splat(0x0f)
+    let i = from
+    while i + 33 <= d.len {
+        let v = std.simd.u8x32.load(d, i)
+        let runs = ((sieve(w.base[0], v & nib) & sieve(w.base[1], v >> 4)) != 0).bitmask()
+        let marks = ((v == '%') | (v == '\\') | ((v == 'U') & (std.simd.u8x32.load(d, i + 1) == '+'))).bitmask()
+        // a run of 16 covers eight bytes that start at a multiple of eight
+        let full = lowest_full(runs)
+        if (marks | full) != 0 {
+            let p = i + std.num.min(if marks == 0 { 32 } else { marks.trailing_zeros().to_u64() }, if full == 0 { 32 } else { full.trailing_zeros().to_u64() - 7 })
+            if b64c(d[p]) { while p > from && b64c(d[p - 1]) { p -= 1 } }
+            return p
+        }
+        i += 32
+    }
+    if i > from { while i > from && b64c(d[i - 1]) { i -= 1 } }
+    i
+}

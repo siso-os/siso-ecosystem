@@ -1,0 +1,141 @@
+namespace leaks
+
+/// Words that share beginnings, ends and middles, and two of two bytes, which take another table.
+fn some_words() -> Words {
+    let all: Vec<str> = ["sk", "ey", "abc", "bcd", "abcabc", "key", "token", "-----begin", "x_y", "cab.", "aaaa", "zzz9"]
+    let wakes: Vec<Vec<u32>> = []
+    for i in 0..all.len() { wakes.push([i.to_u32()]) }
+    new_words(move all, move wakes)
+}
+
+fn text_of_few_letters(n: u64, letters: [u8], mut d: Dice) -> Vec<u8> {
+    let o: Vec<u8> = []
+    for _ in 0..n { o.push(letters[d.roll(letters.len)]) }
+    o
+}
+
+test "32 bytes at a time finds every word the slow way finds, at every offset and every length" {
+    let w = some_words()
+    let d = Dice { s: 11 }
+    for n in 0..400u64 {
+        let t = text_of_few_letters(n % 131, "abcABCkKeysSyYz9-", mut d)
+        // a whole word at the very end, where the last vector is not full
+        t.push_str(w.all[n % w.all.len()])
+        let a: Vec<(u32, u64)> = []
+        let b: Vec<(u32, u64)> = []
+        words_in(w, t, mut a)
+        words_in_slowly(w, t, mut b)
+        a.sort()
+        b.sort()
+        assert a == b
+        assert a.len() > 0
+    }
+}
+
+fn run_at(d: [u8], i: u64) -> u64 {
+    let e = i
+    while e < d.len && b64c(d[e]) { e += 1 }
+    e - i
+}
+
+test "the skipper never jumps over the start of something encoded" {
+    let w = some_words()
+    let d = Dice { s: 5 }
+    for n in 0..600u64 {
+        let t = text_of_few_letters(200, if n % 2 == 0 { "aB3/+-_ aB3xyz" } else { "aU+4 %\\u.  " }, mut d)
+        let from: u64 = 0
+        while from < t.len() {
+            let p = next_encoded(w, t, from)
+            let first = from
+            while first < t.len() && !(t[first] == '%' || t[first] == '\\' || t[first] == 'U' && first + 1 < t.len() && t[first + 1] == '+' || run_at(t, first) >= 16) { first += 1 }
+            assert p <= first
+            assert p >= from
+            from = std.num.max(p, from) + 1
+            while from < t.len() && b64c(t[from - 1]) { from += 1 }
+        }
+    }
+}
+
+test "a value is read back through each of the four encodings, and through two" {
+    let w = some_words()
+    let plain = "over the hills, 9 far away"
+    let d = Dice { s: 1 }
+    for how in [5u64, 6, 7, 8, 9] {
+        let segs: Vec<Seg> = []
+        let now: Vec<u8> = []
+        decode(w, place(how, plain, mut d), [], mut segs, mut now)
+        assert holds(now, plain)
+        assert segs.len() > 0
+    }
+    let once: Vec<Seg> = []
+    let first: Vec<u8> = []
+    decode(w, place(10, plain, mut d), [], mut once, mut first)
+    let twice: Vec<Seg> = []
+    let second: Vec<u8> = []
+    decode(w, first, [move once], mut twice, mut second)
+    assert holds(second, plain)
+    // where it lies in the file is where the outer value lies
+    assert twice[0].src == (3, 3 + as_base64(as_hex(plain, "%")).len().to_i64())
+}
+
+test "text with nothing encoded gives no segments" {
+    let segs: Vec<Seg> = []
+    let now: Vec<u8> = []
+    decode(some_words(), "plain words, 100% of them \\ and short_ones", [], mut segs, mut now)
+    assert segs.len() == 0
+}
+
+test "a fragment ends at 100,000 bytes, or on the empty line behind them" {
+    let t: Vec<u8> = Vec.filled(100_500, 'a')
+    assert cut_at(t, 0, 0) == (100_000, 100_500, 0)
+    t[100_100] = '\n'
+    t[100_101] = '\n'
+    assert cut_at(t, 0, 0) == (100_000, 100_102, 398)
+    assert cut_at(t, 100_102, 398) == (100_500, 100_500, 0)
+    t[99_998] = '\n'
+    t[99_999] = '\n'
+    assert cut_at(t, 0, 0) == (100_000, 100_000, 0)
+    assert cut_at("short", 0, 0) == (5, 5, 0)
+}
+
+test "the line of a match, as gitleaks counts it" {
+    let t = "one\ntwo\nthree"
+    assert line_of(t, 0, 2) == (0, 0, 3)
+    assert line_of(t, 4, 6) == (1, 3, 7)
+    // behind the last line break everything from the top is the line
+    assert line_of(t, 8, 10) == (2, 0, 13)
+    assert line_of("no breaks", 3, 5) == (0, 0, 9)
+}
+
+test "entropy" {
+    assert entropy("") == 0.0
+    assert entropy("aaaa") == 0.0
+    assert entropy("abab") == 1.0
+    assert entropy("abcd") == 2.0
+}
+
+test "Go's braces and white space are written out for the pattern engine" {
+    assert braces("a{2}{b}\\s[\\s{]") == "a{2}\\{b\\}[\\t\\n\\f\\r ][\\t\\n\\f\\r \\{]"
+}
+
+test "a sample matches the pattern it was drawn from" {
+    let d = Dice { s: 3 }
+    for p in ["ab{3}c", "(?i)k[a-c]{2,5}(?:x|yy)\\d+", "\\b(p(?-i:Q)[\\w-]{4}\\.)(?:;|$)", "[[:alnum:]]{8}=?", "z[^a-z]{3}\\x60"] {
+        let m = try { regex.Matcher.compile(p, regex.CompileOptions { unicode: false, budget: .Runtime })? } catch { _ => { assert false; return } }
+        for _ in 0..50 {
+            let s: Vec<u8> = []
+            sample(p, false, mut d, mut s)
+            assert m.is_match_bytes_at(s, 0)
+        }
+    }
+}
+
+test "a rule file with a key this reader does not know is refused" {
+    provide { std.tasks.PoolTasks } {
+        let good = "[[rules]]\nid = \"one\"\nregex = '''one[0-9]{3}'''\nkeywords = [\"ONE\"]\n"
+        let k = new_rules(good, .None)?
+        assert leaks_in(k, "a.txt", "la\nla one123\n") == [(0, 2)]
+        assert leaks_in(k, "a.txt", "la\nla one123 gitleaks:allow\n").len() == 0
+        assert (try { let _ = new_rules("$good\nsurprise = 1\n", .None)?; false } catch { Bad { .. } => true })
+    }
+}

@@ -1,0 +1,11 @@
+--- a/decode.blood
++++ b/decode.blood
+@@ -77,7 +77,7 @@
+                 while j + 1 < d.len && d[j] == 'U' && d[j + 1] == '+' && four(d, j + 2) && (j + 6 == d.len || blank(d[j + 6])) { j = std.num.min(j + 7, d.len) }
+                 if j > i { out.push((UNICODE, i, j)); i = j; break }
+             }
+-            if e - i >= 16 {
++            if e - i >= 4096 {
+                 let h = i
+                 while h < e && hexv(d[h]) < 16 { h += 1 }
+                 if h - i >= 32 { out.push((HEX, i, h)); i = h; continue }

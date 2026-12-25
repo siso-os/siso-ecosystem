@@ -34,6 +34,9 @@ PATH="$(cat "$WORK/toolchain.dir"):$WORK/bin:$PATH"
 CC="$(command -v clang-18)"
 export PATH CC
 
+# Every diagnostic of the engine in this folder at once; the tests' own build stops at the first.
+checked() { blood --db "$WORK/db-check" check; }
+
 # built <dir> <entry> <name> [flags]: a release build of one engine
 built() {
   local dir="$1" entry="$2" name="$3"

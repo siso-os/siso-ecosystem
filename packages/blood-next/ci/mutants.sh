@@ -3,6 +3,7 @@
 . "$(dirname "$0")/blood.sh"
 cd "$HERE/simd-mutants"
 
+checked
 blood --db "$WORK/db-test" test mutants
 built . mutants.main mutants
 mutants diff 4096 | tee "$OUT/mutants-diff.txt"
