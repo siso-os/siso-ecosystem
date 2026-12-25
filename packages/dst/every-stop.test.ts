@@ -243,3 +243,111 @@ test('approvals on SQLite: what was approved is sent at most once, and a lost se
   });
   assert.ok(seen.runs > 100);
 });
+
+test('clone: prefix-snapshot forking matches full replay exactly at depth 1 and 2, skips prefix acts, and preserves nth/tried', async (t) => {
+  // 1. Differential parity on passing and failing depth-1 & depth-2 programs (stop + lost + fail).
+  const pay = (how: 'pay' | 'payOnce', withClone: boolean, counters?: { worlds: number; clones: number; reads: number }): Program<Shop> => ({
+    world: () => { if (counters) counters.worlds++; return shop(); },
+    ...(withClone ? { clone: (w) => { if (counters) counters.clones++; return structuredClone(w); } } : {}),
+    start: async (w, life) => {
+      const { bank, db } = ports(w, life);
+      if (counters) counters.reads++;
+      if (await db.read() !== 'paid') { await bank[how]('k'); await db.save('paid'); }
+    },
+    holds: paidOnce,
+  });
+
+  const plainErr = await everyStop(pay('pay', false)).catch((e: Error) => e.message);
+  const cloneErr = await everyStop(pay('pay', true)).catch((e: Error) => e.message);
+  assert.equal(cloneErr, plainErr, 'depth-1 failure output must match full replay byte-for-byte');
+
+  const c0 = { worlds: 0, clones: 0, reads: 0 };
+  await everyStop(pay('payOnce', true, c0), { breaks: 0 });
+  assert.deepEqual([c0.worlds, c0.clones], [1, 0], 'breaks: 0 captures no snapshots');
+
+  const c1 = { worlds: 0, clones: 0, reads: 0 };
+  const r1 = await everyStop(pay('payOnce', true, c1), { breaks: 1, ways: ['stop'] });
+  assert.equal(r1.runs, 4);
+  assert.equal(c1.worlds, 1, 'stop forks never re-call world()');
+  assert.equal(c1.clones, 3 + 3, '3 baseline snaps + 3 depth-1 forks, zero depth-1 captures');
+
+  const cPlain = { worlds: 0, clones: 0, reads: 0 };
+  const cFork = { worlds: 0, clones: 0, reads: 0 };
+  const rPlain = await everyStop(pay('payOnce', false, cPlain), { breaks: 2 });
+  const rFork = await everyStop(pay('payOnce', true, cFork), { breaks: 2 });
+  assert.deepEqual(rFork, rPlain, 'depth-2 passing runs and acts match exactly');
+  assert.ok(cFork.worlds < cPlain.worlds / 2, `resume+fork skipped >50% of world() calls: ${cFork.worlds} vs ${cPlain.worlds}`);
+  assert.ok(cFork.reads < cPlain.reads, `skipped prefix acts: ${cFork.reads} vs ${cPlain.reads}`);
+
+  // 2. Depth-2 repair bug + nth accuracy when lost is caught in nth=0 before stop vs stop->stop (nth=2).
+  const repair = (withClone: boolean): Program<{ note: boolean; a: number; b: number; seenNth: number[] }> => ({
+    world: () => ({ note: false, a: 1, b: 0, seenNth: [] }),
+    ...(withClone ? { clone: structuredClone } : {}),
+    start: async (w, life) => {
+      w.seenNth.push(life.nth);
+      const db = life.on({
+        note: async (is: boolean) => { w.note = is; }, take: async () => { w.a = 0; }, give: async () => { w.b = 1; },
+      }, 'db');
+      const r = w.note;
+      if (r) await db.note(false);
+      if (!r && w.b === 1) return;
+      if (!r && w.a === 0) return;
+      if (!r) await db.note(true);
+      await db.take(); await db.give(); await db.note(false);
+    },
+    holds: (w) => { assert.equal(w.a + w.b, 1, 'lost on the way'); },
+  });
+  const d2Plain = await everyStop(repair(false), { ways: ['stop'] }).catch((e: Error) => e.message);
+  const d2Clone = await everyStop(repair(true), { ways: ['stop'] }).catch((e: Error) => e.message);
+  assert.equal(d2Clone, d2Plain, 'depth-2 bug message matches full replay');
+
+  // 3. Verify nth and tried semantics across caught-lost->stop (nth stays 1) and stop->uncaught-lost (restarts nth=2).
+  const nthLog = (withClone: boolean): Promise<string[]> => {
+    const seen: string[] = [];
+    const prog: Program<{ step: number }> = {
+      world: () => ({ step: 0 }),
+      ...(withClone ? { clone: structuredClone } : {}),
+      start: async (w, life) => {
+        const io = life.on({ a: async () => { w.step++; }, b: async () => { w.step += 10; } }, 'io');
+        try { await io.a(); } catch (e) { if (!(e instanceof AnswerLost)) throw e; }
+        await io.b();
+        seen.push(`${life.nth}:${w.step}`);
+      },
+      holds: () => {},
+    };
+    return everyStop(prog, { breaks: 2, ways: ['stop', 'lost'] }).then(() => seen.toSorted());
+  };
+  assert.deepEqual(await nthLog(true), await nthLog(false), 'life.nth and world state match across stop/lost combos');
+
+  // 4. Uncaught failure on a forked restart must still report start 2 failed by itself (tried === before).
+  const failAfterStop = (withClone: boolean): Program<{ x: number }> => ({
+    world: () => ({ x: 0 }),
+    ...(withClone ? { clone: structuredClone } : {}),
+    start: async (w, life) => {
+      if (life.nth > 0) throw new Error('boom-on-restart');
+      await life.on({ step: async () => { w.x = 1; } }, 'io').step();
+    },
+    holds: () => {},
+  });
+  const fPlain = await everyStop(failAfterStop(false), { breaks: 1, ways: ['stop'] }).catch((e: Error) => e.message);
+  const fClone = await everyStop(failAfterStop(true), { breaks: 1, ways: ['stop'] }).catch((e: Error) => e.message);
+  assert.equal(fClone, fPlain, 'self-failing restart after forked stop matches full replay');
+
+  // 5. Mixed life.node + life.on: once life.node runs, snapshotting disables so real-disk child state is never skipped.
+  let nodeWorlds = 0;
+  const mixed = await everyStop({
+    world: () => {
+      nodeWorlds++;
+      const dir = makeTmp(t, 'every-stop-mixed');
+      writeFileSync(join(dir, 'p.mjs'), "import { writeFileSync } from 'node:fs'; writeFileSync('done', '1');");
+      return { dir, tag: 0 };
+    },
+    clone: (w) => ({ ...w }),
+    start: async (w, life) => {
+      await life.node(['p.mjs'], { cwd: w.dir });
+      await life.on({ mark: async () => { w.tag++; } }, 'mem').mark();
+    },
+    holds: (w) => { assert.equal(existsSync(join(w.dir, 'done')), true); assert.ok(w.tag >= 1); },
+  }, { breaks: 1, ways: ['stop'] });
+  assert.equal(nodeWorlds, mixed.runs, 'life.node disables snapshotting so every stop break replays cleanly');
+});
