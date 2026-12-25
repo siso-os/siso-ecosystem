@@ -65,7 +65,7 @@ test('what is not brc is not run: another module, another file than the pinned o
   const real = { memory: {}, blood_alloc: (): number => 16, brc_compile: (): number => 0 };
   for (const missing of ['memory', 'blood_alloc', 'brc_compile']) {
     const exports = { ...real, [missing]: 1 };
-    put({ Module: class {}, Instance: class { readonly exports = exports; } });
+    put({ Module: Object, Instance: class { readonly exports = exports; } });
     assert.throws(() => startBrc(new Uint8Array())('a'), /^Error: this wasm is not brc$/);
   }
 });
