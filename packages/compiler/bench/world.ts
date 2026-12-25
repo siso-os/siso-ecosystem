@@ -43,6 +43,8 @@ export class World {
       Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true });
     }
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    // React's advice to people is not part of any story, and there would be thousands of lines of it.
+    Object.assign(globalThis.console, { warn: () => undefined, error: () => undefined });
     const { document } = window;
     if (!isDocument(document)) throw new Error('jsdom has no document');
     this.document = document;

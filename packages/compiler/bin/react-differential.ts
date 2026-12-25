@@ -222,8 +222,13 @@ function part(name: string): unknown {
 function nativeLane(bin: string, dir: string, files: readonly string[]): Compiler {
   const out = mkdtempSync(join(tmpdir(), 'brc-native-'));
   const ran = spawnSync(bin, ['compile', dir, '--out', out], { encoding: 'utf8', maxBuffer: 1 << 28 });
-  if (ran.status !== 0) throw new Error(`brc exited ${ran.status}: ${ran.stderr.slice(0, 400)}`);
+  // One file it cannot take ends the whole run, and the files after it are never written. Then each file is asked about alone.
+  if (ran.status !== 0) console.log(`native brc stopped half way through ${basename(dir)} (exit ${ran.status}): ${ran.stderr.split('\n')[0]?.slice(0, 200)}`);
   const made = new Map(files.map((file) => {
+    if (ran.status !== 0) {
+      const alone = spawnSync(bin, ['compile', file], { encoding: 'utf8', maxBuffer: 1 << 26 });
+      return [file, alone.status === 0 ? alone.stdout : null] as const;
+    }
     const base = join(out, relative(dir, file));
     const found = [base, base.replace(/\.[jt]sx?$/, '.js'), base.replace(/\.[jt]sx?$/, '.jsx')].map((path) => {
       try {
@@ -235,18 +240,26 @@ function nativeLane(bin: string, dir: string, files: readonly string[]): Compile
     return [file, found ?? null] as const;
   }));
   rmSync(out, { recursive: true, force: true });
-  let [equal, all] = [0, 0];
+  let [equal, stopped] = [0, 0];
   for (const [file, text] of made) {
-    all += 1;
+    let other: string | null;
     try {
-      if (text !== null && text.trimEnd() === brc(read(file)).trimEnd()) equal += 1;
+      other = brc(read(file));
     } catch {
-      continue; // The wasm build trapped on this one, so the two are not equal.
+      other = null; // The wasm build trapped.
     }
+    if (text?.trimEnd() === other?.trimEnd()) equal += 1;
+    if (text === null && other === null) stopped += 1;
   }
-  console.log(`native brc and brc.wasm wrote the same text for ${equal} of ${all} files in ${basename(dir)}`);
-  report[`native equals wasm: ${basename(dir)}`] = { equal, all };
-  return { name: 'brc native', compile: (file, source) => mend('brc native', source, made.get(file) ?? '') };
+  console.log(`native brc and brc.wasm did the same for ${equal} of ${made.size} files in ${basename(dir)}, and stopped on ${stopped} of those`);
+  report[`native equals wasm: ${basename(dir)}`] = { equal, all: made.size, stopped };
+  return { name: 'brc native',
+    compile: (file, source) => {
+      const text = made.get(file) ?? null;
+      if (text === null) throw new Error('native brc stopped');
+      return mend('brc native', source, text);
+    },
+  };
 }
 
 const guard: Compiler = { name: 'guard', compile: () => '' };
