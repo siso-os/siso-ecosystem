@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { crc32, deflateSync } from 'node:zlib'
+import { mapBounded } from '../contract/contract.api.ts'
 import { makeTmp, requireTool } from '../../test-support/harness.ts'
 import { bombadilArgs, lintCsp, main, runBombadil, runOdiff } from './ui-gate.ts'
 
@@ -15,8 +16,12 @@ const page = (onClick: string): string => `<!doctype html><html><head><title>sho
 <button id="buy">Buy</button><a href="/">home</a><p id="out"></p>
 <script>document.getElementById('buy').addEventListener('click', () => { ${onClick} })</script></body></html>`
 
-async function serve(t: TestContext, html: string): Promise<string> {
-  const s = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }).end(html) })
+async function serve(t: TestContext, html: string, onFirstHit?: () => void): Promise<string> {
+  let seen = false
+  const s = createServer((_req, res) => {
+    if (!seen) { seen = true; onFirstHit?.() }
+    res.writeHead(200, { 'content-type': 'text/html' }).end(html)
+  })
   await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok) })
   t.after(() => { s.closeAllConnections(); s.close() })
   return `http://127.0.0.1:${(s.address() as AddressInfo).port}/`
@@ -44,11 +49,12 @@ const strayBrowsers = (): string[] => spawnSync('pgrep', ['-fl', STRAY], { encod
 describe('ui-gate', { concurrency: true }, () => {
   test('dev-fuzz-guard refuses prod / non-loopback URLs BEFORE Bombadil launches (exit 2, launched false)', async (t) => {
     const never = join(makeTmp(t, 'bombadil-refuse'), 'bombadil-would-say-missing')
-    for (const url of ['https://app.example.com/', 'https://shop.example.org', 'http://10.1.2.3/', 'http://dev.example.com.evil.com/']) {
+    const urls = ['https://app.example.com/', 'https://shop.example.org', 'http://10.1.2.3/', 'http://dev.example.com.evil.com/']
+    await mapBounded(urls, urls.length, async (url) => {
       const r = await runBombadil(url, { bin: never })
       assert.deepEqual([r.exit, r.launched], [2, false], url)
       assert.match(r.findings[0] ?? '', /^dev-fuzz-guard: REFUSED/, url)
-    }
+    })
     assert.equal((await runBombadil('http://127.0.0.1:9/', { timeLimit: '999s', bin: never })).exit, 2)
   })
 
@@ -86,14 +92,18 @@ describe('ui-gate', { concurrency: true }, () => {
     requireTool('bombadil')
     assert.deepEqual(bombadilArgs('http://127.0.0.1:1/', '5s', '/x/t.bin'),
       ['browser', 'test', '--headless', '--exit-on-violation', '--time-limit', '5s', '--output-path', '/x/t.bin', 'http://127.0.0.1:1/'])
-    const [bad, good] = await Promise.all([serve(t, page("throw new Error('planted uncaught')")),
+    let onBadHit: () => void = () => {}
+    const badLoaded = new Promise<void>((ok) => { onBadHit = ok })
+    const [bad, good] = await Promise.all([serve(t, page("throw new Error('planted uncaught')"), onBadHit),
       serve(t, page("document.getElementById('out').textContent = 'ok'"))])
     const traceDir = makeTmp(t, 'bombadil-traces')
     const cleanTraceDir = makeTmp(t, 'bombadil-clean-traces')
-    // It presses at random and stops at the crash, so the limit only catches a hang: 4 to 24 s on a busy runner, once over 30.
-    // It goes first and alone: on a cold machine it also pays for Chrome's first start, which the clean page's short limit has no room for.
-    const red = await runBombadil(bad, { timeLimit: '240s', traceDir, headers: ['X-Trace-Test=1'] })
-    const green = await runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s', traceDir: cleanTraceDir })
+    // Start the crashing page alone so Chrome pays its cold start once; once its first HTTP request lands, Chrome is warm in
+    // page cache and the clean twin runs beside the rest of the crash run without starving its own time limit.
+    const redP = runBombadil(bad, { timeLimit: '240s', traceDir, headers: ['X-Trace-Test=1'] })
+    await Promise.race([badLoaded, redP])
+    const greenP = runBombadil(good, { timeLimit: process.env['CI'] ? '12s' : '6s', traceDir: cleanTraceDir })
+    const [red, green] = await Promise.all([redP, greenP])
     assert.equal(red.exit, 1, `${red.checked} states: ${red.findings.join('\n')}`)
     assert.ok(red.checked > 0)
     assert.match(red.findings.join('\n'), /finding 1 violation[\s\S]*Uncaught Error: planted uncaught/)
