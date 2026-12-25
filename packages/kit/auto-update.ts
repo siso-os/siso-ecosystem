@@ -11,7 +11,7 @@ import { KIT_ROOT, readLock, resolveUpstream, staleMinorFindings, type KitLock }
 import { installMachineGuard } from './machine-guard.ts';
 
 const NATIVE = [...['tsgo', 'oxlint', 'ast-grep'].map((name) => `node_modules/.bin/${name}`), NATIVE_TSC];
-const CHECK_SCHEMA = 'siso.autoupdate-check/1', BASE_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG'] as const;
+const CHECK_SCHEMA = 'siso.autoupdate-check/1', BASE_ENV = ['PATH', 'HOME', 'XDG_CACHE_HOME', 'TMPDIR', 'LANG'] as const;
 /** Paths an update may never write: live/frozen (any case), kit.lock params.protectedPaths, SISO_FROZEN_PATHS. */
 const FROZEN = /(?:^|\/)(?:live|frozen)(?:\/|$)/i, SHA40 = /^[0-9a-f]{40}$/, VER_TAG = /^v\d+\.\d+\.\d+$/;
 export interface UpdateFinding { readonly code: string; readonly message: string }

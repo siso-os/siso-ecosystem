@@ -381,6 +381,14 @@ jobs:
       - *integration-tools
       - *tools-save
       - *install-nm
+      # A test that writes to the home folder is green for its author, and red behind the wall for whoever changes its code next.
+      - name: The change's own test files behind the wall
+        run: node bin/siso-diff-mutants.ts --behind-wall --base "$DIFF_BASE" --shard ${{ matrix.shard }}
+      # A row of mutants.json that nobody catches, or whose test cannot run, is otherwise heard of only by the release that lands it.
+      - name: The planted mistakes the change writes or touches
+        run: >-
+          node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json
+          --since "$DIFF_BASE" --shard ${{ matrix.shard }} --no-cache --out -
       - &measure-share
         name: Measure this share of the change
         run: |
