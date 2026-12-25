@@ -16,6 +16,7 @@ test('an edit that makes a job do less names the job, however it is written', ()
   const attacks: readonly (readonly [string, string, string | RegExp, string])[] = [
     ['mutants', 'a second --base', 'opts=()', 'opts=(--base HEAD)'],
     ['mutants', 'one mutant', 'opts=()', 'opts=(--max-mutants 1)'],
+    ['mutants', 'rows since a commit that changes none', '--since "$DIFF_BASE"', '--since HEAD'],
     ['mutants', 'a base that changes nothing', /(\n  mutants:[\s\S]*?DIFF_BASE: )[^\n]*/, '$1HEAD'],
     ['certified', 'no wait for the shares', ' tests, mutants, ', ' tests, '],
     ['plan', 'a queue run that says it is none', 'GROUP_REF: ${{ github.event.merge_group.base_ref }} #', "GROUP_REF: '' #"],

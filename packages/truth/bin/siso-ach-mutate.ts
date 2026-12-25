@@ -2,7 +2,8 @@
 // siso-ach-mutate: Meta ACH-style risk-guided mutant runner. Every mutant names the business invariant it
 // attacks; a mutant only counts as KILLED when the invariant's test fails on an assertion.
 //   siso-ach-mutate.ts --repo DIR --invariants INVARIANTS.json --mutants mutants.json
-//                      [--only ID[,ID] | --shard i/n | --merge A,B,..] [--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--jobs N] [--json]
+//                      [--only ID[,ID] | [--since COMMIT] [--shard i/n] | --merge A,B,..] [--out FILE|-] [--tree SHA] [--timeout SEC]
+//                      [--kill-pattern RE] [--jobs N] [--json]
 // INVARIANTS.json: { invariants: [{ id, module, statement, harm 1..3, door: { kind, ref } }] }  (feature-map.schema.json's sibling)
 // mutants.json:    { mutants: [{ id, invariant, file, search, replace, test, tier?, timeout?, equivalent?, equivalenceTest?, targetHash? }] }
 //   file is relative to --repo; search must occur exactly once in it; test runs with cwd = the copy.
@@ -27,6 +28,8 @@
 //   - --check-names all, or a commit: those mutants, or the ones that changed since it (their row, file, test or name), run the full command
 //     beside the named test, and the full command judges. A name is never the only witness of a mutant it was not checked on.
 //   - --only runs just the named mutants (the router's `kill-mutant` verify): baseline and mutant for those only.
+//   - --since COMMIT runs just the mutants whose row, file or test changed since it, each by its full command, and ends green when there
+//     are none. So a pull request hears that a row it adds is caught by nobody, or cannot run, and not the release that lands it.
 //   - --shard i/n runs one runner's share, split by test command (a baseline runs once) and by the suite's committed costs.
 //     Its file is a siso.mutants-ledger-share/1, which nothing reads as a ledger; --merge makes the ledger from every share
 //     of one tree (lib/ledger-shares.ts).
@@ -64,8 +67,8 @@ import { LINKED, SKIP_COPY, treeHashes, treeSha } from '../lib/tree.ts';
 import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
-const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | --shard i/n | --merge F,..] [--out FILE|-] '
-  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] '
+const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | [--since COMMIT] [--shard i/n] | --merge F,..] '
+  + '[--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] '
   + '[--name-killers] [--check-names all|COMMIT] [--also-clean COMMAND ..] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
@@ -84,7 +87,8 @@ try {
   opt = parseArgs({
     options: {
       repo: { type: 'string' }, invariants: { type: 'string' }, mutants: { type: 'string' }, out: { type: 'string' },
-      only: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
+      only: { type: 'string' }, since: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' },
+      timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
       'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
       'name-killers': { type: 'boolean', default: false }, 'check-names': { type: 'string' }, 'also-clean': { type: 'string', multiple: true },
@@ -135,14 +139,21 @@ for (const id of only ?? []) if (!mutIds.has(id)) usage(`--only ${id}: no such m
 const shard = str('shard'), share = shard === undefined ? null : parseShard(shard), merge = str('merge')?.split(',').filter(Boolean);
 if (shard !== undefined && share === null) usage(`--shard ${shard}: i/n with 1 <= i <= n <= 64`);
 if ([only, share, merge].filter(Boolean).length > 1) usage('--only, --shard and --merge do not combine');
+const from = str('since');
+if (from !== undefined && (only ?? merge)) usage('--since does not combine with --only or --merge');
+if (from !== undefined && !/^[\w./^~]/.test(from)) usage(`--since ${from}: a commit`);
+/** All mutants, or those that changed since a commit. */
+const asked = from === undefined ? allMutants : allMutants.filter(changedSince(repo, from, { mutants: { file: mutFile, rows: allMutants } }));
 /** Commands to run with nothing planted beside those the mistakes need, for a prover that counts them (`clean` in the ledger). */
 const alsoClean = Array.isArray(opt['also-clean']) ? opt['also-clean'].map(pinTap) : [];
 if (alsoClean.length > 0 && only === null) usage('--also-clean needs --only: no other run says what its clean runs answered');
 if (merge && str('tree') === undefined) usage('--merge needs --tree');
 /** What a test command costs a runner: its clean baseline, then a kill or two that stop early. */
 const commandCost = commandCosts(repo);
-const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => String(m.test)))].toSorted(), share, commandCost));
-const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
+const myCommands = share && new Set(inShard([...new Set(asked.map((m) => String(m.test)))].toSorted(), share, commandCost));
+const mutants = merge ? [] : asked.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
+if (from !== undefined) console.error(`siso-ach-mutate: ${asked.length} of ${allMutants.length} mutants changed since ${from}, ${mutants.length} to run here`);
+if (from !== undefined && mutants.length === 0) process.exit(0);
 
 
 // Classifies one finished test run. Only an assertion failure is a kill.
@@ -206,7 +217,7 @@ const KILLERS = mutFile.replace(/(?:\.json)?$/, '.killers.json');
  *  is not here: no new name would mend that, and the whole command judges it each time. */
 const renamed: { id: string; by: string }[] = [];
 const killers = { ...readNames(KILLERS), ...(cacheDir === null ? {} : readNames(join(cacheDir, 'killers.json'))) };
-const since = str('check-names');
+const since = str('check-names') ?? from;
 /** Whether the full command judges this mutant although a test is named for it. */
 const checkName = since === undefined ? () => false : since === 'all' ? () => true
   : changedSince(repo, since, { mutants: { file: mutFile, rows: allMutants }, names: { file: KILLERS, of: killers } });
