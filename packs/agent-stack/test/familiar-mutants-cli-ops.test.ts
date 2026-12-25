@@ -162,7 +162,7 @@ test('ship-pr reads the meta file, falls back to git and policy, and prints the 
     put(wt, 'src/a.ts', 'two\nthree\n')
     return wt
   }
-  const meta = (body: object) => { const f = join(tmp(), 'meta.json'); writeFileSync(f, JSON.stringify(body)); return f }
+  const meta = (body: Record<string, unknown>) => { const f = join(tmp(), 'meta.json'); writeFileSync(f, JSON.stringify(body)); return f }
   const ship = (wt: string, main: string, m: string, run_id: string, ...extra: string[]) =>
     withPath(bin, () => run('ship-pr', wt, '--repo', main, '--run-id', run_id, '--meta', m, ...extra))
   const argv = () => readFileSync(log, 'utf8')

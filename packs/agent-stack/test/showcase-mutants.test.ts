@@ -7,7 +7,7 @@ import {
 } from '../showcase/components.ts'
 import { deckCss } from '../showcase/deck-css.ts'
 import { renderDeck, validateBrief } from '../showcase/render-deck.ts'
-import { assertGolden } from './golden.ts'
+import { assertGolden, golden } from './golden.ts'
 import { must } from '../src/must.ts'
 
 const stat: BeforeAfter = { label: 'Log <lines>', unit: 'lines/day', before: 1440, after: 24, better: 'lower', note: 'a "note"' }
@@ -72,20 +72,23 @@ const trend = {
 }
 
 test('components render their exact markup', () => {
-  assertGolden('before-after.html', BeforeAfterBar(stat))
-  assertGolden('before-after-vi.html', BeforeAfterBar({ label: 'L', unit: 'u', before: 1440, after: 2.5, better: 'higher' }, 'vi-VN'))
-  assertGolden('card.html', EditorialCard(card))
-  assertGolden('card-vi.html', EditorialCard({ ...card, n: 11, stat: { ...stat, before: 1440.5, after: 2400 } }, 'vi-VN'))
-  assertGolden('kpis.html', KpiStrip(kpis))
-  assertGolden('kpis-vi.html', KpiStrip(kpis, 'vi-VN'))
-  assertGolden('ranked.html', RankedBars(ranked))
-  assertGolden('ranked-plain-vi.html', RankedBars({ title: 'T', unit: 'u', source: 's', items: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] }, 'vi-VN'))
-  assertGolden('sparkline.html', Sparkline(trend))
-  assertGolden('sparkline-flat-vi.html', Sparkline({ title: 'T', unit: 'u', source: 's', points: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] },
-    'vi-VN'))
-  assertGolden('sparkline-negative.html', Sparkline({ title: 'T', unit: 'u', source: 's', points: [{ label: 'a', value: -5 }, { label: 'b', value: 1005 }] }))
-  assertGolden('phone-src.html', PhoneFrame({ caption: 'c<', title: 't"', src: 'https://demo.example/a?b=1&c=2' }))
-  assertGolden('phone-srcdoc.html', PhoneFrame({ caption: 'c', title: 't', srcdoc: '<p class="x">hi</p>' }))
+  assert.equal(...golden('before-after.html', BeforeAfterBar(stat)))
+  assert.equal(...golden('before-after-vi.html', BeforeAfterBar({ label: 'L', unit: 'u', before: 1440, after: 2.5, better: 'higher' }, 'vi-VN')))
+  assert.equal(...golden('card.html', EditorialCard(card)))
+  assert.equal(...golden('card-vi.html', EditorialCard({ ...card, n: 11, stat: { ...stat, before: 1440.5, after: 2400 } }, 'vi-VN')))
+  assert.equal(...golden('kpis.html', KpiStrip(kpis)))
+  assert.equal(...golden('kpis-vi.html', KpiStrip(kpis, 'vi-VN')))
+  assert.equal(...golden('ranked.html', RankedBars(ranked)))
+  assert.equal(...golden('ranked-plain-vi.html', RankedBars({ title: 'T', unit: 'u', source: 's',
+    items: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] }, 'vi-VN')))
+  assert.equal(...golden('sparkline.html', Sparkline(trend)))
+  assert.equal(...golden('sparkline-flat-vi.html',
+    Sparkline({ title: 'T', unit: 'u', source: 's', points: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] },
+    'vi-VN')))
+  assert.equal(...golden('sparkline-negative.html',
+    Sparkline({ title: 'T', unit: 'u', source: 's', points: [{ label: 'a', value: -5 }, { label: 'b', value: 1005 }] })))
+  assert.equal(...golden('phone-src.html', PhoneFrame({ caption: 'c<', title: 't"', src: 'https://demo.example/a?b=1&c=2' })))
+  assert.equal(...golden('phone-srcdoc.html', PhoneFrame({ caption: 'c', title: 't', srcdoc: '<p class="x">hi</p>' })))
 })
 
 test('EditorialCard, KpiStrip, RankedBars, Sparkline and PhoneFrame name each refusal', () => {
@@ -131,7 +134,7 @@ test('EditorialCard, KpiStrip, RankedBars, Sparkline and PhoneFrame name each re
 })
 
 test('deckCss is the exact stylesheet for a brand, both palettes and the radius and fonts filled in', () => {
-  assertGolden('deck.css', deckCss(brand))
+  assert.equal(...golden('deck.css', deckCss(brand)))
 })
 
 const brief = () => ({
@@ -146,8 +149,8 @@ const brief = () => ({
 
 test('renderDeck emits the exact page and fragment with charts and a card phone view', () => {
   const deck = renderDeck(brief(), brand)
-  assertGolden('deck-page.html', deck.page)
-  assertGolden('deck-fragment.html', deck.fragment)
+  assert.equal(...golden('deck-page.html', deck.page))
+  assert.equal(...golden('deck-fragment.html', deck.fragment))
 })
 
 test('renderDeck with one card, a URL phone, no charts and the dark theme', () => {

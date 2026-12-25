@@ -13,7 +13,7 @@ const json = (p: string) => JSON.parse(readFileSync(p, 'utf8'))
 test('forgeNew refuses bad input with the exact reason', () => {
   const out = mkTmp('siso-forge-')
   const base = { id: 'ok-id', title: 'A title', inputs: PATH_INPUT, outDir: out, cmdTemplate: 'node --check {{file}}' }
-  const no = (over: object, reason: string, mode = 'new') => {
+  const no = (over: Record<string, unknown>, reason: string, mode = 'new') => {
     const { wallMs: _w, ...r } = forgeNew({ ...base, ...over })
     assert.deepEqual(r, { schema: 'siso.forge/1', ok: false, exitCode: 2, mode, id: (over as { id?: string }).id ?? 'ok-id', registered: false, reason,
       tokens: 0, costUsd: 0 })
@@ -126,9 +126,11 @@ test('forgeEvolve classifies scripts from their casts and collects the dead ones
     { id: 'once', status: 'healthy', action: 'keep', ...base, casts: 1, deoptCount: 1, deoptRate: 1, lastCastTs: 'once-75-NaN' },
     { id: 'zombie', status: 'zombie', action: 'retire-candidate', ...base },
   ])
-  assert.deepEqual(rest, { schema: 'siso.forge/1', ok: true, exitCode: 0, mode: 'evolve', tokens: 0, costUsd: 0, summary: { totalScripts: 6,
+  const { estimatedUsdSaved: usd, ...summary } = rest.summary
+  assert.equal(usd * 100_000, 2462)
+  assert.deepEqual({ ...rest, summary }, { schema: 'siso.forge/1', ok: true, exitCode: 0, mode: 'evolve', tokens: 0, costUsd: 0, summary: { totalScripts: 6,
     healthy: 3, zombies: 1, highDeopt: 1, failing: 1, gcArchivedCount: 0, gcArchived: [], totalCasts: 17, totalDeopts: 2, savedTokensTotal: 8207,
-    savedWallMsTotal: 24980, actualWallMsTotal: 270, estimatedUsdSaved: 0.02462 } })
+    savedWallMsTotal: 24980, actualWallMsTotal: 270 } })
   assert.equal(forgeEvolve({ registryDir: reg, minCastsForDeoptFlag: 1 }).audits.find((a) => a.id === 'once')?.status, 'high-deopt')
   assert.equal(forgeEvolve({ registryDir: reg, deoptThreshold: 0.3 }).audits.find((a) => a.id === 'flaky')?.status, 'healthy')
 

@@ -44,7 +44,7 @@ test('a failing verify command becomes one exact candidate', () => {
   assert.deepEqual(calls, [['sh', ['-c', 'ok'], root, 90_000], ['sh', ['-c', long], root, 90_000]])
   assert.deepEqual(out, [{
     id: 'verify-fail-4', category: 'verify-failure', title: `Fix failing verify check (${'z'.repeat(48)})`, dir: 'src/a',
-    files: ['src/a/one.ts', 'lib/two.js', 'bin/three.sh'], redCmd: long, impact: 10, estCost: 2.5, reviewPenalty: 1.1,
+    files: ['src/a/one.ts', 'lib/two.js', 'bin/three.sh'], redCmd: long, impact: 10, estCost: effortTenths(25), reviewPenalty: 1.1,
     evidence: 'exit 2: src/a/one.ts(3) TS2345 bad | FAIL "bin/three.sh" | ✖ four',
   }])
   assert.equal(effortTenths(15), 1.5)
@@ -130,7 +130,8 @@ test('control objectives: list or wrapper, closed ones dropped, numbers clamped,
   const from = 'from .siso/control-objectives.json'
   const base = { category: 'control-objective', dir: '.', files: [], redCmd: 'make check', impact: 8.5, estCost: 3, reviewPenalty: 1.15, evidence: from }
   const want = [
-    { ...base, id: 'ctrl-full', title: 'L'.repeat(120), dir: 'src', files: ['a'], redCmd: 'go', impact: 100, estCost: 0.1, evidence: 'e'.repeat(220) },
+    { ...base, id: 'ctrl-full', title: 'L'.repeat(120), dir: 'src', files: ['a'], redCmd: 'go', impact: 100, estCost: effortTenths(1),
+      evidence: 'e'.repeat(220) },
     { ...base, id: 'ctrl-bare', title: 'Bare' },
     { ...base, id: 'ctrl-low', title: 'Low', impact: 0.1, estCost: 100 },
     { ...base, id: 'ctrl-mid', title: 'Mid', impact: 7, estCost: 4 },

@@ -20,6 +20,7 @@ test('the default render is byte-for-byte the reviewed workflow', () => {
 })
 
 const lines = (opts: Partial<WorkflowRenderOptions>) => renderFamiliarWorkflow({ ...base, ...opts }).split('\n')
+const absent = (all: string[], wanted: string[]) => wanted.filter((line) => !all.includes(line))
 const has = (all: string[], line: string) => assert.ok(all.includes(line), `missing line: ${line}`)
 
 test('options replace the environment comment and both schedule times', () => {
@@ -40,16 +41,12 @@ test('the policy fills every config constant; an empty verify list falls back to
     },
   })
   const all = lines({ policy })
-  has(all, 'const BASE_BRANCH = "trunk";')
-  has(all, 'const BASE_REF = "origin/trunk";')
-  has(all, 'const VERIFY_CMD = "make check";')
-  has(all, '  instanceId: "a-inst",')
-  has(all, '  model: "a-model",')
-  has(all, '  instanceId: "j-inst",')
-  has(all, '  model: "j-model",')
-  has(all, 'const AUTHOR_VENDOR = "google";')
-  has(all, 'const JUDGE_VENDOR = "xai";')
-  has(lines({ policy: defaultFamiliarPolicy({ verifyCmds: [] }) }), 'const VERIFY_CMD = "npm test";')
+  assert.deepEqual(absent(all, [
+    'const BASE_BRANCH = "trunk";', 'const BASE_REF = "origin/trunk";', 'const VERIFY_CMD = "make check";',
+    '  instanceId: "a-inst",', '  model: "a-model",', '  instanceId: "j-inst",', '  model: "j-model",',
+    'const AUTHOR_VENDOR = "google";', 'const JUDGE_VENDOR = "xai";',
+  ]), [])
+  assert.ok(lines({ policy: defaultFamiliarPolicy({ verifyCmds: [] }) }).includes('const VERIFY_CMD = "npm test";'))
 })
 
 test('a same-family judge is refused with the cross-vendor error', () => {

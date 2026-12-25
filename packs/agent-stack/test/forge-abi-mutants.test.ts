@@ -15,7 +15,7 @@ const GOLDEN_SOURCES = { template: '96818e20460121ad', templateNoInputs: '330321
 const INPUTS = { file: { type: 'path', required: true }, n: { type: 'integer', default: 2 } } as const
 
 test('unsafe tokens are refused with the reason', () => {
-  const rows: [string, object, string | null][] = [
+  const rows: [string, Record<string, unknown>, string | null][] = [
     ['{{a}}', { allowSlot: true }, null], ['{{a}} x;', { allowSlot: true }, 'unsafe shell metacharacter in "{{a}} x;"'], ['x;{{a}}', { allowSlot: true },
       'unsafe shell metacharacter in "x;{{a}}"'],
     ['', {}, 'empty token'], ['a;b', {}, 'unsafe shell metacharacter in "a;b"'], ['a\nb', {}, 'unsafe shell metacharacter in "a\nb"'],

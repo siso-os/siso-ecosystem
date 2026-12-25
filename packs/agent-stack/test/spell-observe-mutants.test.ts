@@ -73,7 +73,7 @@ test('coalesce batches by spell, skips bad rows and drops consumed ones', () => 
 
 test('the steward wakes on a scar or enough fresh echoes after the cooldown', () => {
   const dir = mkTmp('siso-wake-'), log = join(dir, 'o.jsonl'), wakes = join(dir, 'w.jsonl'), DAY = 86_400_000
-  const row = (extra: object = {}) => JSON.stringify({ id: 's', exitCode: 1, ...extra })
+  const row = (extra: Record<string, unknown> = {}) => JSON.stringify({ id: 's', exitCode: 1, ...extra })
   const at = (rows: string[], w: string[] = []) => { writeFileSync(log, rows.join('\n')); writeFileSync(wakes, w.join('\n')) }
   const ev = (o: Parameters<typeof evaluateStewardWake>[3] = {}) => evaluateStewardWake(log, wakes, 's', { nowMs: 2 * DAY, ...o })
   assert.deepEqual(evaluateStewardWake(join(dir, 'none'), join(dir, 'none2'), 's'),

@@ -81,9 +81,9 @@ test('the lock, the file set and the re-render can each fail', () => {
   assert.equal(thrown.sisoRuntimeDeps, 1)
 })
 
-const pkg = (scripts: Record<string, string>, extra: object = {}) => JSON.stringify({ scripts, ...extra })
+const pkg = (scripts: Record<string, string>, extra: Record<string, unknown> = {}) => JSON.stringify({ scripts, ...extra })
 const rollback = { 'ROLLBACK.md': 'r'.repeat(40) }
-const gate = (scripts: Record<string, string>, extra: Record<string, string> = {}, manifest: object = {}) =>
+const gate = (scripts: Record<string, string>, extra: Record<string, string> = {}, manifest: Record<string, unknown> = {}) =>
   runProductHandoverCheck({ 'package.json': pkg(scripts, manifest), ...rollback, ...extra })
 
 test('a standard product passes the handover gate', () => {
@@ -124,7 +124,7 @@ test('wrappers and npm run chains are followed to the real command', () => {
 })
 
 test('agency and custom-language lock-ins are each reported once, where they are', () => {
-  const lock = (scripts: Record<string, string>, extra: Record<string, string> = {}, manifest: object = {}) =>
+  const lock = (scripts: Record<string, string>, extra: Record<string, string> = {}, manifest: Record<string, unknown> = {}) =>
     gate(scripts, extra, manifest).lockIns
   const brand = (where: string, name: string) => `package.json ${where}: agency-branded dependency, binary or registry "${name}"`
   const custom = (where: string, name: string) => `package.json ${where}: custom language/compiler "${name}" is not vendored with a standard toolchain`

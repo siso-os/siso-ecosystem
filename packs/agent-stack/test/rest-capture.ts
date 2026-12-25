@@ -23,9 +23,8 @@ export function tmp(prefix = 'rest-'): string {
 }
 
 /** Report objects carry a measured duration; drop it so the rest compares exactly. */
-export function timeless<T extends object>(value: T): Omit<T, 'wallMs'> {
-  const timed: T & { wallMs?: unknown } = value
-  const { wallMs, ...rest } = timed
+export function timeless<T extends { readonly wallMs?: number }>(value: T): Omit<T, 'wallMs'> {
+  const { wallMs, ...rest } = value
   if (typeof wallMs !== 'number' || wallMs < 0) throw new Error(`wallMs missing: ${String(wallMs)}`)
   return rest
 }

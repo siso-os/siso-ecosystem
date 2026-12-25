@@ -14,9 +14,10 @@ const NOW = new Date('2026-05-10T12:00:00.500Z')
 const read = (root: string, rel: string) => readFileSync(join(root, rel), 'utf8')
 const nowMs = NOW.getTime()
 const WEEK = 7 * 86_400_000
-const policy = (tithe: object = {}) => defaultFamiliarPolicy({ tithe: { ...defaultFamiliarPolicy().tithe, ...tithe } })
-const row = (o: object = {}) => ({ ts: new Date(nowMs - 1000).toISOString(), cycleId: 'w', kind: 'work', tokens: 1000, selfPrOpened: false, ...o })
-const ledger = (...rows: (object | string)[]) => {
+const policy = (tithe: Record<string, unknown> = {}) => defaultFamiliarPolicy({ tithe: { ...defaultFamiliarPolicy().tithe, ...tithe } })
+const row = (o: Record<string, unknown> = {}) => ({ ts: new Date(nowMs - 1000).toISOString(), cycleId: 'w', kind: 'work', tokens: 1000, selfPrOpened: false,
+  ...o })
+const ledger = (...rows: (Record<string, unknown> | string)[]) => {
   const root = tmp()
   mkdirSync(join(root, '.familiar'))
   writeFileSync(join(root, '.familiar/tithe-ledger.jsonl'), rows.map((r) => typeof r === 'string' ? r : JSON.stringify(r)).join('\n'))

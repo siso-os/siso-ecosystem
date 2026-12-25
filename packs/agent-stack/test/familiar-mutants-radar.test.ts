@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { type ProbeExec } from '../src/familiar-probes.ts'
+import { effortTenths, type ProbeExec } from '../src/familiar-probes.ts'
 import { loadPrOutcomes, mergeProbability, recordPrOutcome, scanObjectives } from '../src/familiar-radar.ts'
 import { defaultFamiliarPolicy } from '../src/familiar-policy.ts'
 import { mkTmp } from './helpers.ts'
@@ -18,7 +18,8 @@ const tree = (files: Record<string, string> = {}) => {
 }
 
 type Loose = ReturnType<typeof JSON.parse>
-const unscored = (c: object): Loose => Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'mergeProb' && k !== 'emv'))
+const unscored = (c: ReturnType<typeof scanObjectives>['candidates'][number]): Loose => Object.fromEntries(Object.entries(c).filter(
+  ([k]) => k !== 'mergeProb' && k !== 'emv'))
 const policy = (o: Parameters<typeof defaultFamiliarPolicy>[0] = {}) => defaultFamiliarPolicy({ verifyCmds: ['make check'], ...o })
 const quiet = { runVerifyProbe: false, includeGhIssues: false }
 const git = (root: string, ...args: string[]) => {
@@ -87,7 +88,7 @@ test('custom objectives are scored, ordered by EMV then id, and gated by minEmv'
   const res = scanObjectives(root, policy(), quiet)
   const base = { category: 'custom-objective', dir: '.', files: [], redCmd: 'r', impact: 6, estCost: 3, reviewPenalty: 1.2, mergeProb: 0.333,
     evidence: 'custom objective from .familiar/objectives.json' }
-  const b = { ...base, id: 'b', title: 'B', redCmd: 'go', dir: 'src', files: ['f'], impact: 100, estCost: 0.1, emv: 277.5 }
+  const b = { ...base, id: 'b', title: 'B', redCmd: 'go', dir: 'src', files: ['f'], impact: 100, estCost: effortTenths(1), emv: 277.5 }
   assert.deepEqual(res, {
     status: 'selected', objective: b, quietReason: null,
     candidates: [b, { ...base, id: 'a', title: 'A', emv: 0.555 }, { ...base, id: 'z', title: 'Z', emv: 0.555 },
@@ -105,7 +106,7 @@ test('custom objectives are scored, ordered by EMV then id, and gated by minEmv'
 
 test('the verify and issue probes run unless switched off', () => {
   const exec: ProbeExec = (bin) => bin === 'gh' ? { status: 0, stdout: '[{"number":2,"title":"t"}]', stderr: '' } : { status: 1, stdout: '', stderr: '' }
-  const ids = (opts: object) => scanObjectives(tree(), policy(), { probeExec: exec, ...opts }).candidates.map((c) => c.id).toSorted()
+  const ids = (opts: Record<string, unknown>) => scanObjectives(tree(), policy(), { probeExec: exec, ...opts }).candidates.map((c) => c.id).toSorted()
   assert.deepEqual(ids({}), ['gh-issue-2', 'verify-fail-1'])
   assert.deepEqual(ids({ runVerifyProbe: false }), ['gh-issue-2'])
   assert.deepEqual(ids({ includeGhIssues: false }), ['verify-fail-1'])
@@ -147,7 +148,7 @@ test('doc findings become clean-up objectives only for README and the doc folder
   assert.deepEqual(found.map((c) => c.id).toSorted(), ['bs-docs-a-b-c-md', 'bs-packets-p-md', 'bs-readme-md', 'bs-skills-s-md', 'bs-spells-s-md'])
   const { redCmd, evidence, ...c } = unscored(must(found.find((x) => x.id === 'bs-docs-a-b-c-md')))
   assert.deepEqual(c, { id: 'bs-docs-a-b-c-md', category: 'doc-bullshit', title: 'Clean 4 bullshit-detector finding(s) in docs/a/B c.md',
-    dir: 'docs/a', files: ['docs/a/B c.md'], impact: 4, estCost: 1.5, reviewPenalty: 1.4 })
+    dir: 'docs/a', files: ['docs/a/B c.md'], impact: 4, estCost: effortTenths(15), reviewPenalty: 1.4 })
   assert.match(redCmd, /bin\/siso-bullshit-detector\.ts'? 'docs\/a\/B c\.md'$/)
   assert.match(evidence, /^L1:unsourced-multiplier:10x[^;]*; L3:unsourced-multiplier:20x[^;]*; L5:unsourced-multiplier:30x[^;]*$/)
   assert.equal(must(found.find((x) => x.id === 'bs-readme-md')).dir, '.')
@@ -191,7 +192,7 @@ test('the lookback window limits which fixes are considered', () => {
   const r = spawnSync('git', ['-C', root, '-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'commit', '-qm', 'fix: old'],
     { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: past, GIT_AUTHOR_DATE: past } })
   assert.equal(r.status, 0, r.stderr)
-  const n = (opts: object) => scanObjectives(root, policy(), { ...quiet, ...opts }).candidates.length
+  const n = (opts: Record<string, unknown>) => scanObjectives(root, policy(), { ...quiet, ...opts }).candidates.length
   assert.equal(n({}), 0)
   assert.equal(n({ lookbackDays: 60 }), 1)
 })

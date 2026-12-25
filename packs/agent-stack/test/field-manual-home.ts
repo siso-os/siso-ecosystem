@@ -69,5 +69,5 @@ export function fullHome() {
   put(join(bin, 'siso-not-exec'))
   dir(join(bin, 'siso-dir'))
   symlinkSync(join(bin, 'other'), join(bin, 'siso-link'))
-  return { home, projects, stack, tools, pg, env: { PATH: `:${tools}`, PG_BIN: `  ${pg}  ` } }
+  return { home, projects, stack, tools, pg, env: { NODE_COMPILE_CACHE: process.env['NODE_COMPILE_CACHE'], PATH: `:${tools}`, PG_BIN: `  ${pg}  ` } }
 }
