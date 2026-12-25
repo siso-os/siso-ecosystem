@@ -54,9 +54,10 @@ export async function stoodFor(repo: string | null, sha: string, title: string, 
 export async function stoodIn(repo: string, base: string, tip: string, ask: Ask, once = ONCE): Promise<readonly Stood[] | string> {
   if (!once) return 'the queue measures every change itself'
   const log = git(repo, 'log', '--first-parent', '--reverse', '--format=%H %s', `${base}..${tip}`)
-  const commits = (log ?? '').split('\n').filter(Boolean).map((l) => [l.slice(0, 40), l.slice(41)] as const)
-  if (commits.length === 0) return 'nothing lands'
-  if (commits.some(([, title]) => /^\d+\.\d+\.\d+: /.test(title))) return 'a release measures everything itself'
+  const commits = (log ?? '').split('\n').filter(Boolean).map((l) => [l.slice(0, 40), l.slice(41)] as const), last = commits.at(-1)
+  if (last === undefined) return 'nothing lands'
+  // Only this landing's own: a release ahead of it is one more change, with a pull request that measured it.
+  if (/^\d+\.\d+\.\d+: /.test(last[1])) return 'a release measures everything itself'
   const said = await mapBounded(commits, 4, ([sha, title]) => stoodFor(repo, sha, title, ask))
   return said.find((s) => typeof s === 'string') ?? said.filter((s) => typeof s !== 'string')
 }
