@@ -1,7 +1,7 @@
 // The truth package's door: the names other packages import. Reach nothing else past it.
 export { runCmd } from './lib/run.ts';
 export type { RunResult } from './lib/run.ts';
-export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, writeMutatedFile } from './lib/fast-clone.ts';
+export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, removeCopy, writeMutatedFile } from './lib/fast-clone.ts';
 export type { FastCloneOptions } from './lib/fast-clone.ts';
 export { buildSchemataPatch, canUseSchemata, schemataEnv } from './lib/schemata-hook.ts';
 export { harnessVerdict, notEnded } from './lib/harness.ts';
