@@ -84,7 +84,7 @@ test('a file counts as misread where ast-grep reads on over the end of a stateme
     choices: 'const f = a ? () => 1 : () => 2; const g = a || (() => 1); const h = b as C[]; g(i++)',
   };
   const all = { ...misread, ...well }, cwd = repoOf(t, Object.fromEntries(Object.entries(all).map(([n, text]) => [`${n}.ts`, `${text}\n`])));
-  const names = (o: object): string[] => Object.keys(o).map((n) => `${n}.ts`).toSorted();
+  const names = (o: Record<string, string>): string[] => Object.keys(o).map((n) => `${n}.ts`).toSorted();
   assert.deepEqual([...lostIn(resolveBin(KIT, 'ast-grep'), cwd, names(all))].toSorted(), names(misread));
 });
 
