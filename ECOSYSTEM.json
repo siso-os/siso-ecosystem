@@ -43,13 +43,13 @@
     },
     {
       "id": "repo-size",
-      "check": "the files git sees total at most 10 MiB",
-      "why": "A clone an agent can take in seconds; data lives in data repos or object storage."
+      "check": "the files git sees total at most 128 MiB",
+      "why": "A clone an agent can take in seconds without blocking monorepo folding; large datasets live in data repos or object storage."
     },
     {
       "id": "blob-size",
-      "check": "no file over 256 KiB",
-      "why": "Large blobs are generated output or data; both stay out of source."
+      "check": "no file over 2 MiB",
+      "why": "Multi-megabyte blobs are generated output or data; both stay out of source."
     },
     {
       "id": "boot-bytes",

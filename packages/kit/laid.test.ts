@@ -9,6 +9,7 @@ import { field, isRecord, parseJson, sha256 } from '../contract/contract.api.ts'
 import { laidPinProblem, provenLaid, readLaid, type V2Finding } from '../gates/index.ts';
 import { makeTmp, put, type Ran, runTs } from '../../test-support/support.ts';
 import { doctorReport, init, sync, verify } from './kit.ts';
+import { LIMITS } from './laws.ts';
 
 const LIST = '.os-kit.json', HOST = 'live.example.com', LAID = 'src/list.ts', OWN = 'own/till/page.ts';
 const KEY = ['sk', 'live', 'a1B2c3D4e5F6g7H8i9J0k1L2'].join('_');
@@ -97,7 +98,7 @@ test('how a laid file is written is the generator\'s business, whichever check s
 
 test('secrets, LIVE hosts and files too large for git are red in a file as it was laid, and so is bad code of the repo itself', async (t) => {
   const { dir } = made(t, { 'lay/src/keys.ts': `export const key = '${KEY}';\n`, 'lay/src/host.ts': `export const at = 'https://${HOST}/x';\n`,
-    'lay/src/shelf.txt': 'x'.repeat(256 * 1024 + 1) });
+    'lay/src/shelf.txt': 'x'.repeat(LIMITS.blobBytes + 1) });
   put(dir, { [OWN]: loose });
   const { findings } = await doctorReport(dir), on = (file: string): string[] => findings.filter((f) => f.file === file).map((f) => f.rule);
   assert.ok(on('src/keys.ts').some((r) => r.startsWith('secret/')), on('src/keys.ts').join());

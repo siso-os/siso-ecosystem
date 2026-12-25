@@ -85,14 +85,15 @@ test('law 1 no-submodules: test ! -e .gitmodules (CVE-2025-48384)', () => {
   assert.deepEqual(law('no-submodules'), []);
 });
 
-test('law 2 repo-size: the files git sees total at most 10 MiB', () => {
+test('law 2 repo-size: the files git sees total at most 128 MiB', () => {
+  assert.equal(LIMITS.repoBytes, 128 * 1024 * 1024);
   const total = files.reduce((n, f) => n + statSync(join(ROOT, f)).size, 0);
   assert.ok(total <= LIMITS.repoBytes, `${total} bytes`);
   assert.deepEqual(law('repo-size'), []);
 });
 
-test('law 3 blob-size: no file over 256 KiB', () => {
-  assert.equal(LIMITS.blobBytes, 262_144);
+test('law 3 blob-size: no file over 2 MiB', () => {
+  assert.equal(LIMITS.blobBytes, 2 * 1024 * 1024);
   assert.deepEqual(law('blob-size'), []);
 });
 

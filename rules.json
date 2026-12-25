@@ -188,7 +188,7 @@
     },
     {
       "id": "federated-laws",
-      "rule": "No submodules, no file over 256 KiB, the repo under 10 MiB, boot files under 4 KiB, every CI job pinned to TZ=UTC",
+      "rule": "No submodules, no file over 2 MiB, the repo under 128 MiB, boot files under 4 KiB, every CI job pinned to TZ=UTC",
       "incident": "CVE-2025-48384 (a crafted submodule path writes outside the repo on clone); an unset TZ cost one test 873,106 path syscalls instead of 21,179",
       "gate": "node bin/siso-kit.ts laws",
       "fixture": "bin/fixtures/federated-laws",

@@ -6,7 +6,7 @@ import { field, isRecord, readJsonOrNull, sha256 } from '../contract/contract.ap
 
 export const ROLES = ['core', 'pack', 'client', 'data', 'source'] as const;
 export type Role = (typeof ROLES)[number];
-export const LIMITS = { repoBytes: 25 * 1024 * 1024, blobBytes: 256 * 1024, bootBytes: 4096 } as const;
+export const LIMITS = { repoBytes: 128 * 1024 * 1024, blobBytes: 2 * 1024 * 1024, bootBytes: 4096 } as const;
 export const BOOT_FILES = ['AGENTS.md', 'CLAUDE.md'] as const;
 export interface LawFinding { readonly law: string; readonly message: string }
 

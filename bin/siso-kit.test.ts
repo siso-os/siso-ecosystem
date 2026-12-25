@@ -40,10 +40,10 @@ test('federated laws: each of the five fires on its planted breach and stays qui
   };
   assert.deepEqual(laws((d) => put(d, { '.gitmodules': '[submodule "x"]\n' })), ['no-submodules']);
   assert.deepEqual(laws((d) => put(d, { 'data.bin': 'x'.repeat(LIMITS.blobBytes + 1) })), ['blob-size']);
-  assert.deepEqual(laws((d) => {
-    const chunks = Math.ceil(LIMITS.repoBytes / LIMITS.blobBytes) + 1;
-    for (let i = 0; i < chunks; i++) put(d, { [`chunk/${i}.txt`]: 'x'.repeat(LIMITS.blobBytes) });
-  }), ['repo-size']);
+  const chunks = Math.ceil(LIMITS.repoBytes / LIMITS.blobBytes) + 1;
+  const manySizes = new Map<string, number>([['.github/workflows/verify.yml', 64]]);
+  for (let i = 0; i < chunks; i++) manySizes.set(`chunk/${i}.txt`, LIMITS.blobBytes);
+  assert.deepEqual(checkLaws(ok, [...manySizes.keys()], manySizes).map((f) => f.law), ['repo-size']);
   assert.deepEqual(laws((d) => put(d, { 'AGENTS.md': 'x'.repeat(LIMITS.bootBytes + 1) })), ['boot-bytes']);
   assert.deepEqual(laws((d) => put(d, { '.github/workflows/verify.yml': 'jobs:\n  v:\n    steps: []\n' })), ['tz-utc']);
 });
