@@ -115,8 +115,8 @@ box() {
   baseline; system; integration
   # A command there runs with /usr/local/bin, /usr/bin and /bin only. What stood under one of these names, as a wrapper, goes.
   ln -sf "$CACHE"/bin/* "$CACHE"/gold/bin/* /usr/sbin/chroot /usr/local/bin/
-  # Each user's quint and every-input look in their own home: /etc/skel is for homes made later, the box's own setup links the others.
-  mkdir -p "$CACHE/user/.quint" "$CACHE/user/.cache/siso-ci-tools"
+  # What quint, every-input and podman look for in their user's own home: the box's setup links each home to it.
+  mkdir -p "$CACHE/user/.quint" "$CACHE/user/.cache/siso-ci-tools" "$CACHE/user/.config/containers"
   cp -R "$HOME/$QUINT" "$CACHE/user/.quint/"; cp -R "$HOME"/.cache/siso-ci-tools/every-input-* "$CACHE/user/.cache/siso-ci-tools/"
   # docker, without a daemon that would make everybody who may use it root: podman, with the one image a test needs, read by all.
   touch /etc/containers/nodocker
@@ -124,7 +124,7 @@ box() {
   mkdir -p "$images"
   podman --root "$images" pull -q "docker.io/library/$PG18" || podman --root "$images" pull -q "mirror.gcr.io/library/$PG18"
   podman --root "$images" tag "$(podman --root "$images" images -q | head -1)" docker.io/library/postgres:18-bookworm
-  printf '[storage]\ndriver = "overlay"\n[storage.options]\nadditionalimagestores = ["%s"]\n' "$images" > /etc/containers/storage.conf
+  printf '[storage]\ndriver = "overlay"\n[storage.options]\nadditionalimagestores = ["%s"]\n' "$images" > "$CACHE/user/.config/containers/storage.conf"
   printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf.d/siso.conf
   chmod -R a+rX "$CACHE" "$images"
   echo "$id" > "$CACHE/list"
