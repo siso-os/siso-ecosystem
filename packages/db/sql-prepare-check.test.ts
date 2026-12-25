@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeTmp, must, put } from '../../test-support/support.ts'
@@ -107,7 +108,8 @@ const docker = (...args: string[]) => spawnSync('docker', args, { encoding: 'utf
 const present = (): boolean => docker('image', 'inspect', '--format', '{{.Id}}', IMAGE).status === 0
 // A GitHub machine starts empty and this is the only test that needs the image, so it is fetched here, by digest, and not in every job.
 if (process.env['GITHUB_ACTIONS'] === 'true' && !present()) {
-  const pinned = 'postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35'
+  const list = readFileSync(new URL('../../.github/ci-tools.sh', import.meta.url), 'utf8')
+  const pinned = /^PG18=(postgres@sha256:[0-9a-f]{64}) /m.exec(list)?.[1] ?? 'no digest in ci-tools.sh'
   const from = [pinned, `mirror.gcr.io/library/${pinned}`].find((image) => docker('pull', '-q', image).status === 0)
   if (from) docker('tag', from, IMAGE)
 }

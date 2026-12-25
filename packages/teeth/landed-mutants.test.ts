@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { due, landedMain, stepScript, tell } from './mutants.api.ts'
+import { due, landedMain, tell } from './mutants.api.ts'
 
 const at = (f: string): string => readFileSync(new URL(`../../.github/workflows/${f}`, import.meta.url), 'utf8')
 const SHA = 'a'.repeat(40), STOOD = { sha: SHA, number: 7, head: 'b'.repeat(40), run: 70 }
@@ -103,9 +103,10 @@ test('a run that starts again opens no second issue', async (t) => {
   assert.equal(red.opened().length, 1)
 })
 
-test('the tools come out of verify.yml as they stand there, and a step that is gone is an error', () => {
-  const flow = at('verify.yml'), used = /--landed setup (.+?) >/.exec(at('landed-mutants.yml'))?.[1]?.split(' ') ?? []
-  assert.ok(used.length > 0)
-  for (const a of used) assert.equal(spawnSync('bash', ['-n'], { input: stepScript(flow, a) }).status, 0, a)
-  assert.throws(() => stepScript(flow, 'no-such-step'), /has no plain step/)
+test('main measures with the tools the queue measures with', () => {
+  const parts = (text: string): string[] => [...text.matchAll(/bash \.github\/ci-tools\.sh (\w+)/g)].map((m) => m[1] ?? '')
+  const queue = /^ {2}queue-mutants:\n(?:(?: {4}.*)?\n)+/m.exec(at('verify.yml'))?.[0] ?? '', steps = [...queue.matchAll(/- \*(\w+-tools)$/gm)].map((m) => m[1])
+  const named = steps.flatMap((s) => parts(new RegExp(`- &${s}\\n(?: {8}.*\\n)+`).exec(at('verify.yml'))?.[0] ?? ''))
+  assert.ok(named.length > 1)
+  assert.deepEqual(parts(at('landed-mutants.yml')), named)
 })

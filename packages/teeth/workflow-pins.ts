@@ -10,7 +10,7 @@ const AROUND = 'around the jobs';
 const finding = (file: string, line: number, message: string, fix: string): Finding => ({
   gate: 'workflow-lock', rule: 'workflow/changed-job', file, line, message, fix, see: 'packages/teeth/workflow-pins.ts', severity: 'error', kind: 'safety',
 });
-const pin = (text: string): string =>
+export const pin = (text: string): string =>
   sha256(text.split('\n').map((l) => l.trimEnd()).filter((l) => !/^\s*(?:#|$)/.test(l)).join('\n')).slice(0, 16);
 
 export function checkWorkflowPins(file: string, text: string, pins: unknown): Finding[] {
@@ -20,7 +20,7 @@ export function checkWorkflowPins(file: string, text: string, pins: unknown): Fi
   const out = [...now].filter(([name, { sha }]) => pinned[name] !== sha).map(([name, { line, sha }]) => finding(file, line,
     `${name === AROUND ? 'what stands around the jobs' : `job ${name}`} is not what was last checked.`,
     `read your change: does every test, proof, mutant and repeat still run, as often? Then set "${name}": "${sha}" in ${WORKFLOW_PINS}.`));
-  const gone = Object.keys(pinned).filter((name) => !now.has(name)).map((name) => finding(file, 1, `job ${name} is gone.`,
+  const gone = Object.keys(pinned).filter((name) => !now.has(name) && !name.startsWith('.github/')).map((name) => finding(file, 1, `job ${name} is gone.`,
     `say in the commit what runs in its place, then delete "${name}" from ${WORKFLOW_PINS}.`));
   return [...out, ...gone];
 }
