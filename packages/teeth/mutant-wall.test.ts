@@ -2,11 +2,11 @@
 // macOS puts no second wall inside the first, so there these tests are red when the tool measures its own wall; on Linux they are not.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { findWall, NO_WALL, walled, wallFailed, type Report } from './mutants.api.ts'
+import { behind, findWall, formatReport, NO_WALL, walled, wallFailed, type Report } from './mutants.api.ts'
 
 const CLI = resolve(import.meta.dirname, '../../bin/siso-diff-mutants.ts')
 
@@ -28,7 +28,8 @@ test('a mistake that deletes two folders above its own reaches nothing outside, 
       "  rmSync(resolve('.out/made', '../'.repeat(up)), { recursive: true, force: true })", '}',
       'export const seen = (n: number): number => n + 1', ''].join('\n'),
     'src/clear.test.ts': ["import assert from 'node:assert/strict'", "import { existsSync } from 'node:fs'", "import { test } from 'node:test'",
-      "import { clear, empty, seen } from './clear.ts'", `test('clear', () => { clear(${JSON.stringify(work)}, 1); assert.ok(existsSync('src/clear.test.ts')) })`,
+      "import { clear, empty, seen } from './clear.ts'",
+      `test('clear', () => { clear(${JSON.stringify(work)}, 1); assert.ok(existsSync('src/clear.test.ts')) })`,
       "test('empty', () => { empty(1); assert.ok(existsSync('src/clear.test.ts')) })",
       "test('seen', () => { seen(1) })", ''].join('\n'),
   })
@@ -38,24 +39,45 @@ test('a mistake that deletes two folders above its own reaches nothing outside, 
   const report: Report = JSON.parse(r.stdout), said = new Map(report.mutants.map((m) => [m.line, m.status]))
   assert.deepEqual([said.get(4), said.get(8), said.get(11)], ['killed', 'killed', 'survived'], r.stdout)
   assert.ok(existsSync(join(tmp, 'kept', 'file')), 'the file outside is still there')
-  assert.match(report.baseline?.wall ?? '', /^(?:bubblewrap|sandbox-exec)$/)
+  assert.match(formatReport(report).join('\n'), /\nbaseline: 1 test file\(s\) green in \d+ ms; wall: (?:bubblewrap|sandbox-exec)\n/)
 })
 
 test('behind the wall: its copy and its temp folder can be written, a folder beside them and a process outside are out of reach', async (t) => {
   const top = makeTmp(t, 'wall-reach'), own = join(top, 'own'), beside = join(top, 'beside'), other = spawn('sleep', ['60'])
   t.after(() => { other.kill() })
-  mkdirSync(own); mkdirSync(beside)
+  mkdirSync(own); mkdirSync(beside); writeFileSync(join(beside, 'kept'), '')
   const kind = findWall({})
   assert.ok(kind !== null)
-  const tries = `const { mkdtempSync, writeFileSync } = require('node:fs'), can = (f) => { try { f(); return 1 } catch { return 0 } }
+  const tries = `const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs'), can = (f) => { try { f(); return 1 } catch { return 0 } }
     console.log([() => writeFileSync('in', ''), () => mkdtempSync(process.env.TMPDIR + '/x'), () => writeFileSync(${JSON.stringify(join(beside, 'out'))}, ''),
-      () => process.kill(${other.pid})].map(can).join(''))`
+      () => process.kill(${other.pid}), () => readFileSync(${JSON.stringify(join(beside, 'kept'))})].map(can).join(''))`
   const out = await walled(kind, [process.execPath, '-e', tries], own, process.env, [own], [top], (w) => {
     const [cmd = '', ...args] = w.argv
     return Promise.resolve(spawnSync(cmd, args, { cwd: own, env: w.env, encoding: 'utf8' }))
   })
-  assert.equal(out.stdout, '1100\n', out.stderr)
+  assert.equal(out.stdout, '11001\n', out.stderr)
+  // The tool started in there finds no second wall, and may go on for it is behind this one: only when it was told so, and the home folder says so too.
+  const again = `import { findWall } from ${JSON.stringify(join(import.meta.dirname, 'mutant-wall.ts'))}
+    const none = () => false, { SISO_MUTANT_WALL: _told, ...untold } = process.env, said = [findWall(process.env, none), findWall(untold, none)]
+    process.env.HOME = process.cwd()
+    console.log(JSON.stringify([...said, findWall(process.env, none)]))`
+  const nested = await walled(kind, [process.execPath, '--input-type=module', '-e', again], own, process.env, [own], [top], (w) => {
+    const [cmd = '', ...args] = w.argv
+    return Promise.resolve(spawnSync(cmd, args, { cwd: own, env: w.env, encoding: 'utf8' }))
+  })
+  assert.equal(nested.stdout, '["outer",null,null]\n', nested.stderr)
   assert.deepEqual([existsSync(join(own, 'in')), existsSync(join(beside, 'out')), other.exitCode, other.signalCode], [true, false, null, null])
+})
+
+test('the command on macOS: every write is refused but to the temp folder, the copy and the devices', (t) => {
+  const own = realpathSync(makeTmp(t, 'wall-own')), tmp = realpathSync(makeTmp(t, 'wall-tmp'))
+  assert.deepEqual(behind('sandbox-exec', ['node', 'x'], own, { A: 'b' }, tmp, [own], []), {
+    argv: ['sandbox-exec', '-D', `OWN0=${tmp}`, '-D', `OWN1=${own}`, '-p', '(version 1)(allow default)(deny file-write*)(deny signal)'
+      + '(allow signal (target same-sandbox))(allow file-write* (subpath "/dev")(subpath (param "OWN0"))(subpath (param "OWN1")))', 'node', 'x'],
+    env: { A: 'b', TMPDIR: tmp, SISO_MUTANT_WALL: 'sandbox-exec' },
+  })
+  assert.deepEqual(behind('none', ['node'], own, { A: 'b' }, tmp, [own], []), { argv: ['node'], env: { A: 'b', TMPDIR: tmp } })
+  assert.match(NO_WALL, /can delete whatever its code can delete\. Nothing was run: .*install bubblewrap$/)
 })
 
 test('without a wall nothing runs, except on a hosted runner; a wall that fails is no verdict', (t) => {
