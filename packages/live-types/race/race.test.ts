@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeTmp, put } from '../../../test-support/harness.ts';
-import { compiler, errorsIn, needed, run } from './race.api.ts';
+import { compiler, errorsIn, live, needed, run } from './race.api.ts';
 import type { Run } from './race.api.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url)), HERE = join(ROOT, 'packages/live-types/race');
 const DOOR = join(ROOT, 'packages/live-types/race/door.ts'), RANDOM = join(ROOT, 'packages/live-types/race/random.ts');
+const NAMES = join(ROOT, 'packages/live-types/race/names.ts');
 const MS = join(ROOT, `node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`);
 
 type Name = 'honest' | 'liar' | 'mixer';
@@ -203,6 +204,18 @@ describe('the races', { concurrency: true }, () => {
     assert.equal([...wrong.out.matchAll(/"same":false,"line":"done 1\.5 ms","extra":\[\],"lost":\["/g)].length, broken);
   });
 
+  test('names: a right checker passes every small tree, and a missing error is seen in each that has one', async (t) => {
+    const [right, wrong] = await Promise.all([race(NAMES, t, 'honest'), race(NAMES, t, 'liar')]);
+    const rows = right.out.trim().split('\n'), last = rows.pop();
+    assert.equal(right.code, 0, right.out + right.err);
+    assert.equal(last, '0 different of 23 answers');
+    assert.ok(rows.every((l) => /^ok  [a-z ]+, edit \d+: \d+ errors$/.test(l)), right.out);
+    const broken = rows.filter((l) => !l.endsWith(': 0 errors')).length;
+    assert.equal(broken, 19);
+    assert.equal(wrong.code, 1);
+    assert.equal(wrong.out.trim().split('\n').at(-1), `${broken} different of 23 answers`);
+  });
+
   /** A second worktree of the same repo, one commit behind: a function gives back something else. */
   const twoTrees = async (t: TestContext, name: Name): Promise<{ program: string; tree: string; second: string }> => {
     const { program, tree } = world(t, name), second = `${tree}-2`;
@@ -252,7 +265,7 @@ describe('the races', { concurrency: true }, () => {
   });
 });
 
-test('an error with its indented lines is one error, and lines before the first are nothing', async () => {
+test('an error with its indented lines is one error, and lines before the first are nothing', async (t) => {
   assert.deepEqual(errorsIn("  x\nb.ts(1,1): error TS2: two\n  more\n    still\na.ts(1,1): error TS1: one\nFound 2 errors\n"),
     ['a.ts(1,1): error TS1: one', 'b.ts(1,1): error TS2: two\n  more\n    still']);
   assert.throws(() => needed('LIVE_NOT_SET'), /set LIVE_NOT_SET/);
@@ -261,4 +274,8 @@ test('an error with its indented lines is one error, and lines before the first 
   const r = await compiler(process.execPath, HERE, []);
   assert.match(r.err, /--noEmit/);
   assert.equal((await run(process.execPath, ['-p', 'process.cwd()'], HERE)).out.trim(), HERE);
+  const box = realpathSync(makeTmp(t, 'dead-live')), quitter = join(box, 'quit');
+  writeFileSync(quitter, '#!/bin/sh\nexit 0\n');
+  chmodSync(quitter, 0o755);
+  await assert.rejects(live(quitter, box).line(), /the live checker ended/);
 });
