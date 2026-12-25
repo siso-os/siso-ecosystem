@@ -315,6 +315,29 @@ describe('mistakes we have already paid for', () => {
       '// process.argv[1] === import.meta.filename', "const s = 'process.argv[1] === import.meta.filename';");
   });
 
+  it('finds a lock that stands empty for a moment, or whose dead holder two can clear at once', () => {
+    const dead = 'const pid = Number(readFileSync(lock, "utf8"));\nlet alive = false; try { process.kill(pid, 0); alive = true } catch {}\n';
+    each(['two-hold-the-lock'],
+      `let fd; try { fd = openSync(lock, 'wx') } catch {\n${dead}if (alive) return; unlinkSync(lock); fd = openSync(lock, 'wx') }\n`
+        + 'writeSync(fd, String(process.pid))',
+      `try { writeFileSync(lock, String(process.pid), { flag: 'wx' }) } catch {\n${dead}if (!alive) fs.rmSync(lock, { force: true }) }`,
+      `const isAlive = (p) => { try { process.kill(p, 0); return true } catch { return false } }\nconst fd = await fs.promises.open(cfg.lock, "wx+");\n`
+        + 'const owner = Number(read(cfg.lock)); if (!isAlive(owner)) await rm(cfg.lock)',
+      `openSync(lock, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY); if (!alive(p)) unlinkSync(lock)\nfunction alive(p) { process.kill(p, 0) }`);
+    const twice = `openSync(lock, 'wx'); writeFileSync(lock, 'x', { flag: 'wx' });\n${dead}rmSync(lock)`;
+    assert.equal(knownMistakes('src/a.ts', twice).length, 1, 'once for each lock');
+  });
+
+  it('leaves alone a lock linked into place, one nobody takes from the dead, and a file made only new', () => {
+    each([],
+      `writeFileSync(mine, String(process.pid), { flag: 'wx' }); linkSync(mine, lock);\nif (!isAlive(read(lock))) rmSync(lock)\nprocess.kill(p, 0)`,
+      `try { openSync(lock, 'wx') } catch { process.kill(pid, 0); throw new Error('busy') }`,
+      `openSync(lock, 'wx'); rmSync(lock)`,
+      `writeFileSync(out, text, { flag: 'wx' }); process.kill(child, 'SIGTERM'); rmSync(out)`,
+      `openSync(lock, 'w'); process.kill(pid, 0); rmSync(lock)`,
+      `// openSync(lock, 'wx'); process.kill(pid, 0); rmSync(lock)`);
+  });
+
   it('reads only what people write', () => {
     for (const f of ['test/a.js', 'src/a.test.ts', 'src/a.spec.jsx', 'vendor/a.js', 'dist/a.js', 'a.min.js', 'a.py',
       'README.md']) assert.deepEqual(rules('fetch(url)', f), [], f);
