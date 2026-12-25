@@ -1,0 +1,68 @@
+id: scar-037-chmod-unreadable-zero
+snapshots:
+  "chmodSync(dir, '000');":
+    labels:
+    - source: chmodSync(dir, '000')
+      style: primary
+      start: 0
+      end: 21
+  "chmodSync(dir, 0);":
+    labels:
+    - source: chmodSync(dir, 0)
+      style: primary
+      start: 0
+      end: 17
+    - source: "0"
+      style: secondary
+      start: 15
+      end: 16
+    - source: "0"
+      style: secondary
+      start: 15
+      end: 16
+  "chmodSync(dir, 0o000);":
+    labels:
+    - source: chmodSync(dir, 0o000)
+      style: primary
+      start: 0
+      end: 21
+    - source: "0o000"
+      style: secondary
+      start: 15
+      end: 20
+    - source: "0o000"
+      style: secondary
+      start: 15
+      end: 20
+  execSync('chmod 000 /tmp/dir');:
+    labels:
+    - source: "'chmod 000 /tmp/dir'"
+      style: primary
+      start: 9
+      end: 29
+  execSync('chmod a-rwx /tmp/dir');:
+    labels:
+    - source: "'chmod a-rwx /tmp/dir'"
+      style: primary
+      start: 9
+      end: 31
+  "fchmodSync(fd, 0o000);":
+    labels:
+    - source: fchmodSync(fd, 0o000)
+      style: primary
+      start: 0
+      end: 21
+  "fs.chmod(dir, 0, cb);":
+    labels:
+    - source: fs.chmod(dir, 0, cb)
+      style: primary
+      start: 0
+      end: 20
+    - source: "0"
+      style: secondary
+      start: 14
+      end: 15
+    - source: "0"
+      style: secondary
+      start: 14
+      end: 15

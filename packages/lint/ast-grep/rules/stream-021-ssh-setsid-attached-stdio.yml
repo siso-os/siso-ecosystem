@@ -1,0 +1,76 @@
+id: stream-021-ssh-setsid-attached-stdio
+language: typescript
+severity: error
+message: "SSH command invokes setsid without detaching stdin and redirecting stdout/stderr, which can hold the SSH channel open."
+note: "STREAM-021. Fix: close inherited FDs and detach stdio before setsid (e.g. exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; setsid ./cmd </dev/null >/tmp/cmd.log 2>&1 &)."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "\\bssh\\s+[\\s\\S]*\\bsetsid\\s+"
+        - not:
+            all:
+              - any:
+                  - regex: "<\\s*/dev/null"
+                  - regex: "\\bssh\\s+(?:-[a-zA-Z]+\\s+|-o\\s+\\S+\\s+)*-n\\s"
+              - any:
+                  - regex: "&>\\s*\\S+"
+                  - all:
+                      - regex: "(?:^|[\\s'\"`;|&])1?>>?\\s*\\S+"
+                      - regex: "\\b2(?:>>?\\s*\\S+|>&1)"
+    - all:
+        - any:
+            - pattern: spawn('ssh', $ARGS)
+            - pattern: spawn('ssh', $ARGS, $OPTS)
+            - pattern: spawnSync('ssh', $ARGS)
+            - pattern: spawnSync('ssh', $ARGS, $OPTS)
+            - pattern: execFile('ssh', $ARGS)
+            - pattern: execFile('ssh', $ARGS, $OPTS)
+            - pattern: execFileSync('ssh', $ARGS)
+            - pattern: execFileSync('ssh', $ARGS, $OPTS)
+        - has:
+            field: arguments
+            has:
+              stopBy: end
+              all:
+                - any:
+                    - kind: string
+                    - kind: template_string
+                - regex: "\\bsetsid\\s+"
+                - not:
+                    all:
+                      - regex: "<\\s*/dev/null"
+                      - any:
+                          - regex: "&>\\s*\\S+"
+                          - all:
+                              - regex: "(?:^|[\\s'\"`;|&])1?>>?\\s*\\S+"
+                              - regex: "\\b2(?:>>?\\s*\\S+|>&1)"
+        - not:
+            all:
+              - has:
+                  field: arguments
+                  has:
+                    stopBy: end
+                    kind: string
+                    regex: "^['\"]-n['\"]$"
+              - has:
+                  field: arguments
+                  has:
+                    stopBy: end
+                    all:
+                      - any:
+                          - kind: string
+                          - kind: template_string
+                      - regex: "\\bsetsid\\s+"
+                      - any:
+                          - regex: "&>\\s*\\S+"
+                          - all:
+                              - regex: "(?:^|[\\s'\"`;|&])1?>>?\\s*\\S+"
+                              - regex: "\\b2(?:>>?\\s*\\S+|>&1)"

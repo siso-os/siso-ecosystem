@@ -1,0 +1,26 @@
+id: scar-034-ignored-git-push-failure
+snapshots:
+  "execSync('git push --force-with-lease origin feat || :');":
+    labels:
+    - source: "'git push --force-with-lease origin feat || :'"
+      style: primary
+      start: 9
+      end: 55
+  "execSync('git push origin HEAD:main || exit 0');":
+    labels:
+    - source: "'git push origin HEAD:main || exit 0'"
+      style: primary
+      start: 9
+      end: 46
+  execSync('git push origin main 2>/dev/null || true');:
+    labels:
+    - source: "'git push origin main 2>/dev/null || true'"
+      style: primary
+      start: 9
+      end: 51
+  execSync('git push origin main || true');:
+    labels:
+    - source: "'git push origin main || true'"
+      style: primary
+      start: 9
+      end: 39

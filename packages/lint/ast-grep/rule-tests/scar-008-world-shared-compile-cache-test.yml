@@ -1,0 +1,14 @@
+id: scar-008-world-shared-compile-cache
+valid:
+  - "const env = { NODE_COMPILE_CACHE: join(runnerTemp, 'siso-node-compile-cache') };"
+  - "const env = { NODE_COMPILE_CACHE: '/var/cache/siso/node-compile-cache' };"
+  - "process.env['NODE_COMPILE_CACHE'] = join(workspace, '.node-compile-cache');"
+  - "execSync('NODE_COMPILE_CACHE=\"$RUNNER_TEMP/node-compile-cache\" node app.ts');"
+  - "const env = { TMPDIR: '/tmp/work' };"
+invalid:
+  - "const env = { NODE_COMPILE_CACHE: '/tmp/node-compile-cache' };"
+  - "const env = { 'NODE_COMPILE_CACHE': '/tmp/cache' };"
+  - "process.env.NODE_COMPILE_CACHE = '/tmp/node-cache';"
+  - "process.env['NODE_COMPILE_CACHE'] = '/tmp/compile-cache';"
+  - "execSync('NODE_COMPILE_CACHE=/tmp/cache node app.ts');"
+  - "execSync('export NODE_COMPILE_CACHE=\"/tmp/cache\" && node app.ts');"

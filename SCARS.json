@@ -81,6 +81,7 @@
     {
       "id": "SCAR-008",
       "title": "PR write credentials or world-shared /tmp compile cache poisoning trunk proof trust boundary",
+      "astGrepRule": "scar-008-world-shared-compile-cache",
       "machineGuard": "packages/gates/v2/ci-physics.test.ts",
       "safeToDeleteWhen": "Every CI job runs in an ephemeral single-tenant microVM with hardware-isolated signing.",
       "plant": {
@@ -92,6 +93,7 @@
     {
       "id": "SCAR-009",
       "title": "Mutation gate counting timeouts or infra crashes as kills or running full suites per mutant",
+      "astGrepRule": "scar-009-mutation-timeout-as-kill",
       "machineGuard": "packages/teeth/diff-mutants.test.ts",
       "safeToDeleteWhen": "Runtime mutant coverage maps execute only killing subtests with typed infra verdicts.",
       "plant": {
@@ -226,6 +228,7 @@
     {
       "id": "STREAM-021",
       "title": "Detach SSH descriptors before setsid and clean disk-backed build spools",
+      "astGrepRule": "stream-021-ssh-setsid-attached-stdio",
       "incident": "Deploy held the SSH channel open. Large build spools filled tmpfs.",
       "sources": [
         "Multistream PR #195 (5e9b8011c09f)",
@@ -417,6 +420,7 @@
       "id": "SCAR-034",
       "date": "2026-12-13",
       "title": "Release/land gates proceeding after rejected git push or ignoring a broken journey gate on main",
+      "astGrepRule": "scar-034-ignored-git-push-failure",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Land gates fail closed on push errors and broken main journeys are repaired before landing further PRs.",
       "plant": {
@@ -450,6 +454,7 @@
     {
       "id": "SCAR-037",
       "title": "One test left a folder nobody may read, and a run of 250 checks lost every verdict while tidying up",
+      "astGrepRule": "scar-037-chmod-unreadable-zero",
       "machineGuard": "packages/truth/test/remove-copy.test.ts",
       "plant": {
         "file": "packages/truth/lib/fast-clone.ts",

@@ -1,0 +1,70 @@
+id: scar-008-world-shared-compile-cache
+snapshots:
+  "const env = { 'NODE_COMPILE_CACHE': '/tmp/cache' };":
+    labels:
+    - source: "'NODE_COMPILE_CACHE': '/tmp/cache'"
+      style: primary
+      start: 14
+      end: 48
+    - source: "'NODE_COMPILE_CACHE'"
+      style: secondary
+      start: 14
+      end: 34
+    - source: "'/tmp/cache'"
+      style: secondary
+      start: 36
+      end: 48
+  "const env = { NODE_COMPILE_CACHE: '/tmp/node-compile-cache' };":
+    labels:
+    - source: "NODE_COMPILE_CACHE: '/tmp/node-compile-cache'"
+      style: primary
+      start: 14
+      end: 59
+    - source: NODE_COMPILE_CACHE
+      style: secondary
+      start: 14
+      end: 32
+    - source: "'/tmp/node-compile-cache'"
+      style: secondary
+      start: 34
+      end: 59
+  execSync('NODE_COMPILE_CACHE=/tmp/cache node app.ts');:
+    labels:
+    - source: "'NODE_COMPILE_CACHE=/tmp/cache node app.ts'"
+      style: primary
+      start: 9
+      end: 52
+  execSync('export NODE_COMPILE_CACHE="/tmp/cache" && node app.ts');:
+    labels:
+    - source: "'export NODE_COMPILE_CACHE=\"/tmp/cache\" && node app.ts'"
+      style: primary
+      start: 9
+      end: 64
+  process.env.NODE_COMPILE_CACHE = '/tmp/node-cache';:
+    labels:
+    - source: process.env.NODE_COMPILE_CACHE = '/tmp/node-cache'
+      style: primary
+      start: 0
+      end: 50
+    - source: process.env.NODE_COMPILE_CACHE
+      style: secondary
+      start: 0
+      end: 30
+    - source: "'/tmp/node-cache'"
+      style: secondary
+      start: 33
+      end: 50
+  "process.env['NODE_COMPILE_CACHE'] = '/tmp/compile-cache';":
+    labels:
+    - source: process.env['NODE_COMPILE_CACHE'] = '/tmp/compile-cache'
+      style: primary
+      start: 0
+      end: 56
+    - source: process.env['NODE_COMPILE_CACHE']
+      style: secondary
+      start: 0
+      end: 33
+    - source: "'/tmp/compile-cache'"
+      style: secondary
+      start: 36
+      end: 56

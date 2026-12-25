@@ -1,0 +1,11 @@
+id: scar-034-ignored-git-push-failure
+valid:
+  - "execSync('git push origin HEAD:main');"
+  - "execSync('git push origin HEAD:main && notify || true');"
+  - "execSync('git push origin HEAD:main || exit 1');"
+  - "execSync('git fetch origin main || true');"
+invalid:
+  - "execSync('git push origin main || true');"
+  - "execSync('git push --force-with-lease origin feat || :');"
+  - "execSync('git push origin HEAD:main || exit 0');"
+  - "execSync('git push origin main 2>/dev/null || true');"

@@ -1,0 +1,12 @@
+id: scar-009-mutation-timeout-as-kill
+valid:
+  - "if (r.timedOut || r.code === 124) return 'timeout';"
+  - "if (r.timedOut) return 'timeout'; else return 'killed';"
+  - "if (!r.timedOut && r.code !== 0) return 'killed';"
+  - "if (r.exitCode !== 124 && r.exitCode !== 0) return 'killed';"
+invalid:
+  - "if (r.timedOut || r.code === 124) return 'killed';"
+  - "if (r.timedOut) return 'kill';"
+  - "if (r.exitCode === 124) return { status: 'killed', ms: 1 };"
+  - "if (r.status === 124) { out.verdict = 'killed'; }"
+  - "if (err.code === 'ETIMEDOUT') return 'killed';"

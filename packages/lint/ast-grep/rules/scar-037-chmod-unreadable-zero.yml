@@ -1,0 +1,54 @@
+id: scar-037-chmod-unreadable-zero
+language: typescript
+severity: error
+message: "chmod with mode 0 / 0o000 / a-rwx leaves files or directories unreadable and can deadlock cleanup and lose test verdicts."
+note: "SCAR-037. Fix: keep owner permissions (e.g. 0o600/0o700), or if a fault-injection test must lock a path, restore 0o700 in a finally block and harden teardown with removeCopy()."
+# packages/live-types/race/lint.ts deliberately chmods a test fixture to 0 and immediately restores 0o644.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+  - "**/live-types/race/lint.ts"
+rule:
+  any:
+    - all:
+        - any:
+            - pattern: chmodSync($PATH, $$$REST)
+            - pattern: chmod($PATH, $$$REST)
+            - pattern: $FS.chmodSync($PATH, $$$REST)
+            - pattern: $FS.chmod($PATH, $$$REST)
+        - has:
+            field: arguments
+            has:
+              kind: number
+              regex: "^(?:0|0o0+|00+)$"
+    - pattern: chmodSync($PATH, '000')
+    - pattern: chmodSync($PATH, '0000')
+    - pattern: chmod($PATH, '000')
+    - pattern: chmod($PATH, '0000')
+    - pattern: chmod($PATH, '000', $CB)
+    - pattern: chmod($PATH, '0000', $CB)
+    - pattern: $FS.chmodSync($PATH, '000')
+    - pattern: $FS.chmodSync($PATH, '0000')
+    - pattern: $FS.chmod($PATH, '000')
+    - pattern: $FS.chmod($PATH, '0000')
+    - pattern: $FS.chmod($PATH, '000', $CB)
+    - pattern: $FS.chmod($PATH, '0000', $CB)
+    - pattern: fchmodSync($FD, 0)
+    - pattern: fchmodSync($FD, 0o000)
+    - pattern: fchmod($FD, 0)
+    - pattern: fchmod($FD, 0o000)
+    - pattern: fchmod($FD, 0, $CB)
+    - pattern: fchmod($FD, 0o000, $CB)
+    - pattern: $FS.fchmodSync($FD, 0)
+    - pattern: $FS.fchmodSync($FD, 0o000)
+    - pattern: $FS.fchmod($FD, 0)
+    - pattern: $FS.fchmod($FD, 0o000)
+    - pattern: $FS.fchmod($FD, 0, $CB)
+    - pattern: $FS.fchmod($FD, 0o000, $CB)
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "(?:^|['\"`;|&]\\s*)chmod\\s+(?:-[A-Za-z]+\\s+)*(?:0{1,4}|a-rwx)\\s+\\S+"
