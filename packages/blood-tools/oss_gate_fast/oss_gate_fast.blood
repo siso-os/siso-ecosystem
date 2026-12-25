@@ -1,0 +1,207 @@
+/// A first look for private terms, private keys and tokens in text that is about to be published. It says where and what kind, never the
+/// value. oss-gate.core.ts beside this folder is the same rule in TypeScript and says what goes in and what comes out; runner.test.ts
+/// holds the two together.
+namespace oss_gate_fast
+
+struct Unread { why: str }
+
+struct Shape { starts: str, least: u64, tag: str }
+
+/// What a token starts with, how many characters must follow, and its kind. The first that fits gives the name.
+const SHAPES: [Shape; 21] = [
+    Shape { starts: "ghp_", least: 36, tag: "github-token" },
+    Shape { starts: "gho_", least: 36, tag: "github-token" },
+    Shape { starts: "ghu_", least: 36, tag: "github-token" },
+    Shape { starts: "ghs_", least: 36, tag: "github-token" },
+    Shape { starts: "ghr_", least: 36, tag: "github-token" },
+    Shape { starts: "github_pat_", least: 60, tag: "github-token" },
+    Shape { starts: "AKIA", least: 16, tag: "aws-access-key" },
+    Shape { starts: "ASIA", least: 16, tag: "aws-access-key" },
+    Shape { starts: "xoxa-", least: 10, tag: "slack-token" },
+    Shape { starts: "xoxb-", least: 10, tag: "slack-token" },
+    Shape { starts: "xoxo-", least: 10, tag: "slack-token" },
+    Shape { starts: "xoxp-", least: 10, tag: "slack-token" },
+    Shape { starts: "xoxr-", least: 10, tag: "slack-token" },
+    Shape { starts: "xoxs-", least: 10, tag: "slack-token" },
+    Shape { starts: "sk_live_", least: 16, tag: "stripe-live-key" },
+    Shape { starts: "rk_live_", least: 16, tag: "stripe-live-key" },
+    Shape { starts: "AIza", least: 35, tag: "google-api-key" },
+    Shape { starts: "npm_", least: 36, tag: "npm-token" },
+    Shape { starts: "sk-ant-", least: 20, tag: "anthropic-key" },
+    Shape { starts: "sk-proj-", least: 20, tag: "openai-key" },
+    Shape { starts: "eyJ", least: 17, tag: "jwt" },
+]
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let input = std.sys.Stdio.read_all_bytes(67_108_864)?
+        let out = std.bytes.Bytes.new()
+        let clean = look(input.view_of(), mut out)?
+        std.sys.Stdio.write_out(out.view_of())?
+        if clean { 0 } else { 1 }
+    } catch {
+        std.sys.IoError { .. } | Unread { .. } => 2
+    }
+}
+
+/// `siso.oss-gate/1 terms=N`, N lines with a private term each, then the text. Is there nothing to find in it?
+pub fn look(d: [u8], mut out: std.bytes.Bytes) -> bool fails { Unread } {
+    let n = d.len()
+    let at: u64 = 0
+    let count = term_count(whole_line(d, mut at)?)?
+    let terms: Vec<Vec<u8>> = []
+    for _ in 0..count {
+        let term = letters_of(whole_line(d, mut at)?)
+        if term.len() == 0 { fail Unread { why: "a term without a letter would find everything or nothing" } }
+        terms.push(move term)
+    }
+    let start = at
+    let found = std.bytes.Bytes.new()
+    let line: u64 = 0
+    // A text that ends in a line break has an empty line behind it, in which there is nothing to find.
+    while at < n {
+        let end = std.bytes.find_byte(d, at, n, '\n')
+        line += 1
+        look_at_line(d[at..end], line, terms, mut found)
+        at = end + 1
+    }
+    let clean = found.len() == 0
+    out.push_str("{\"tool\":\"oss_gate_fast\",\"ok\":")
+    out.push_str(if clean { "true" } else { "false" })
+    out.push_str(",\"bytes\":")
+    out.push_u64(n - start)
+    out.push_str(",\"findings\":[")
+    out.push_bytes(found.view_of())
+    out.push_str("]}\n")
+    clean
+}
+
+priv fn whole_line(d: [u8], mut at: u64) -> [u8] from { d } fails { Unread } {
+    let from = at
+    let end = std.bytes.find_byte(d, from, d.len(), '\n')
+    if end == d.len() { fail Unread { why: "the input ends too early" } }
+    at = end + 1
+    d[from..end]
+}
+
+priv fn term_count(head: [u8]) -> u64 fails { Unread } {
+    let name = "siso.oss-gate/1 terms="
+    if !std.bytes.starts_with(head, name) { fail Unread { why: "the first line is not a question" } }
+    let digits = head[name.len()..]
+    if digits.len() == 0 || digits.len() > 4 { fail Unread { why: "the number of terms makes no sense" } }
+    let n: u64 = 0
+    for c in digits {
+        if !std.text.is_ascii_digit(c) { fail Unread { why: "the number of terms is not a number" } }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+
+priv fn is_letter(c: u8) -> bool { std.text.is_ascii_alnum(c) || c >= 0x80 }
+
+priv fn lower(c: u8) -> u8 { if std.text.is_ascii_upper(c) { c + 32 } else { c } }
+
+priv fn letters_of(term: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in term {
+        if is_letter(c) { out.push(lower(c)) }
+    }
+    out
+}
+
+priv fn add(line: u64, rule: str, tag: str, mut found: std.bytes.Bytes) {
+    if found.len() > 0 { found.push_byte(',') }
+    found.push_str("{\"line\":")
+    found.push_u64(line)
+    found.push_str(",\"rule\":\"")
+    found.push_str(rule)
+    found.push_str("\",\"tag\":\"")
+    found.push_str(tag)
+    found.push_str("\"}")
+}
+
+priv fn look_at_line(d: [u8], line: u64, terms: Vec<Vec<u8>>, mut found: std.bytes.Bytes) {
+    let n = d.len()
+    for i in 0..terms.len() {
+        if names(d, terms[i]) { add(line, "private-term", "term#${i + 1}", mut found) }
+    }
+    let key = std.bytes.find(d, 0, n, "-----BEGIN ")
+    if key < n && std.bytes.find(d, key, n, "PRIVATE KEY") < n { add(line, "private-key", "pem", mut found) }
+    let at: u64 = 0
+    while at < n {
+        let end = at
+        while end < n && in_run(d[end]) { end += 1 }
+        if end > at {
+            let run = d[at..end]
+            if known(run) is .Some(tag) {
+                add(line, "known-token", tag, mut found)
+            } else if is_random(run) {
+                add(line, "high-entropy", "token(${run.len()})", mut found)
+            }
+        }
+        at = end + 1
+    }
+}
+
+/// Whole words in any ASCII case, whatever stands between their letters: Oster-Dam, oster_dam and OSTER DAM.
+priv fn names(d: [u8], term: [u8]) -> bool {
+    for at in 0..d.len() {
+        if is_letter(d[at]) && (at == 0 || !is_letter(d[at - 1])) && spells(d[at..], term) { return true }
+    }
+    false
+}
+
+priv fn spells(d: [u8], term: [u8]) -> bool {
+    let at: u64 = 0
+    for c in term {
+        while at < d.len() && !is_letter(d[at]) { at += 1 }
+        if at == d.len() || lower(d[at]) != c { return false }
+        at += 1
+    }
+    at == d.len() || !is_letter(d[at])
+}
+
+priv fn in_token(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' || c == '-' }
+
+priv fn in_run(c: u8) -> bool { in_token(c) || c == '+' || c == '/' }
+
+priv fn known(run: [u8]) -> Option<str> {
+    if run.len() < 15 { return .None } // the shortest of them: xoxb- and ten more
+    for s in SHAPES {
+        for at in 0..run.len() {
+            if at > 0 && run[at - 1] != '-' && in_token(run[at - 1]) { continue }
+            if !std.bytes.starts_with(run[at..], s.starts) { continue }
+            let from = at + s.starts.len()
+            let end = from
+            while end < run.len() && in_token(run[end]) { end += 1 }
+            if end - from >= s.least { return .Some(s.tag.clone()) }
+        }
+    }
+    .None
+}
+
+/// A lockfile's checksum is random and public: its name and exactly as many characters as that hash has.
+priv fn is_checksum(run: [u8]) -> bool {
+    std.bytes.starts_with(run, "sha256-") && run.len() == 50 || std.bytes.starts_with(run, "sha384-") && run.len() == 71
+        || std.bytes.starts_with(run, "sha512-") && run.len() == 93
+}
+
+/// Random-looking: all three kinds of character, few repeats (2^H2 of 11.3 or more, in whole numbers) and mixed, not words in camelCase.
+priv fn is_random(run: [u8]) -> bool {
+    if run.len() < 20 || is_checksum(run) { return false }
+    let n = std.num.min(run.len(), 1024)
+    let counts: [u64; 256] = [0; 256]
+    let kinds: [bool; 4] = [false; 4]
+    let turns: u64 = 0
+    let before: u64 = 4
+    for c in run[..n] {
+        let kind: u64 = if std.text.is_ascii_lower(c) { 0 } else if std.text.is_ascii_upper(c) { 1 } else if std.text.is_ascii_digit(c) { 2 } else { 3 }
+        if before != 4 && kind != before { turns += 1 }
+        before = kind
+        kinds[kind] = true
+        counts[c.to_u64()] += 1
+    }
+    let squares: u64 = 0
+    for count in counts { squares += count * count }
+    kinds[0] && kinds[1] && kinds[2] && n * n * 10 >= squares * 113 && turns * 20 >= (n - 1) * 9
+}

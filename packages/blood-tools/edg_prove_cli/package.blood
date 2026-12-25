@@ -1,0 +1,7 @@
+Package {
+    name: "edg_prove_cli"
+    version: "0.1.0"
+    entry: "edg_prove_cli.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "edg_prove_fast" }]
+}

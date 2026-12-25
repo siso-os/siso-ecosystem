@@ -1,0 +1,4 @@
+Workspace {
+    members: ["diet_fast", "oss_gate_fast", "edg_prove_fast", "edg_prove_cli", "edg_prove_wasm"]
+    toolchain: "0.0.23"
+}

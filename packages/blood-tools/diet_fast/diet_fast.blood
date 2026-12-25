@@ -1,0 +1,207 @@
+/// Long command output cut to a cap: the first lines, one line that says how to get the rest, the last lines. diet.core.ts beside this
+/// folder is the same rule in TypeScript and says what goes in and what comes out; runner.test.ts holds the two together.
+namespace diet_fast
+
+const MIN_CAP: u64 = 500
+
+struct Unread { why: str }
+
+@derive(Copy) struct Part { from: u64, to: u64 }
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let input = std.sys.Stdio.read_all_bytes(67_108_864)?
+        let out = std.bytes.Bytes.new()
+        condense(input.view_of(), mut out)?
+        std.sys.Stdio.write_out(out.view_of())?
+        0
+    } catch {
+        std.sys.IoError { .. } | Unread { .. } => 2
+    }
+}
+
+/// `siso.diet/1 cap=N line=N exit=N handle=H label=L`, a line break, then the output as it came. A failure (exit) is never cut.
+pub fn condense(input: [u8], mut out: std.bytes.Bytes) fails { Unread } {
+    let stop = std.bytes.find_byte(input, 0, input.len(), '\n')
+    if stop == input.len() { fail Unread { why: "there is no first line" } }
+    let head = input[..stop]
+    let at: u64 = 0
+    let cap = number(head, value(head, mut at, "siso.diet/1 cap=")?, 9)?
+    let width = number(head, value(head, mut at, " line=")?, 9)?
+    let exit = number(head, value(head, mut at, " exit=")?, 3)?
+    let handle = value(head, mut at, " handle=")?
+    let label = value(head, mut at, " label=")?
+    if at != stop || !is_handle(head[handle.from..handle.to]) || !is_label(head[label.from..label.to]) {
+        fail Unread { why: "the first line is not a question" }
+    }
+    let body = input[stop + 1..]
+    let room = std.num.max(cap, MIN_CAP)
+    if exit > 0 || body.len() <= room {
+        out.push_bytes(body)
+        return
+    }
+    cut_middle(body, room, width, head[handle.from..handle.to], head[label.from..label.to], mut out)
+}
+
+/// Where the value after `name` lies: up to the next space. `at` moves to that space.
+priv fn value(d: [u8], mut at: u64, name: str) -> Part fails { Unread } {
+    if !std.bytes.starts_with(d[at..], name) { fail Unread { why: "a word of the first line is missing" } }
+    let from = at + name.len()
+    at = std.bytes.find_byte(d, from, d.len(), ' ')
+    Part { from, to: at }
+}
+
+priv fn number(d: [u8], p: Part, digits: u64) -> u64 fails { Unread } {
+    if p.from == p.to || p.to - p.from > digits { fail Unread { why: "a number is empty or too long" } }
+    let n: u64 = 0
+    for c in d[p.from..p.to] {
+        if !std.text.is_ascii_digit(c) { fail Unread { why: "a number is not one" } }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+
+priv fn is_handle(d: [u8]) -> bool {
+    for c in d {
+        if !std.text.is_ascii_digit(c) && !std.text.is_ascii_lower(c) { return false }
+    }
+    d.len() > 0 && d.len() <= 64
+}
+
+priv fn is_label(d: [u8]) -> bool {
+    for c in d {
+        if !std.text.is_ascii_alnum(c) && c != '_' && c != '.' && c != '-' { return false }
+    }
+    d.len() <= 32
+}
+
+priv fn cut_middle(body: [u8], room: u64, width: u64, handle: [u8], label: [u8], mut out: std.bytes.Bytes) {
+    let n = body.len()
+    let first = room * 6 / 10
+    let left = first
+    let top: u64 = 0
+    let head: u64 = 0
+    while head < n {
+        let next = line_end(body, head)
+        let size = shown(body[head..next], width)
+        if size > left { break }
+        left = left - size
+        head = next
+        top += 1
+    }
+    let total = std.bytes.count_byte(body, '\n') + (if body[n - 1] == '\n' { 0 } else { 1 })
+    let last = total
+    let tail = n
+    left = room * 3 / 10
+    while tail > head {
+        let start = line_start(body, tail)
+        let size = shown(body[start..tail], width)
+        if size > left { break }
+        left = left - size
+        tail = start
+        last = last - 1
+    }
+    if top == 0 { out.push_bytes(body[..first]) } else { push_lines(body[..head], width, mut out) }
+    if out.view_of()[out.len() - 1] != '\n' { out.push_byte('\n') }
+    out.push_str("[siso-spill ")
+    out.push_bytes(handle)
+    out.push_byte(' ')
+    out.push_bytes(label)
+    if label.len() > 0 { out.push_byte(' ') }
+    push_commas(n, mut out)
+    out.push_str(" B ")
+    push_commas(total, mut out)
+    out.push_str(" lines; ")
+    if top == 0 {
+        out.push_str("showing bytes 0-")
+        out.push_u64(first)
+        out.push_str("; More: siso-spill cat ")
+        out.push_bytes(handle)
+        out.push_str(" --bytes ")
+        out.push_u64(first)
+        out.push_byte(':')
+        out.push_u64(first + 4000)
+    } else if top == last {
+        out.push_str("lines cut at ")
+        out.push_u64(width)
+        out.push_str(" B")
+    } else {
+        out.push_str("elided lines ")
+        out.push_u64(top + 1)
+        out.push_byte('-')
+        out.push_u64(last)
+        out.push_str("; More: siso-spill show ")
+        out.push_bytes(handle)
+        out.push_str(" --lines ")
+        out.push_u64(top + 1)
+        out.push_byte(':')
+        out.push_u64(std.num.min(last, top + 81))
+        out.push_str(" | --grep PAT")
+    }
+    out.push_str("; exact bytes: siso-spill cat ")
+    out.push_bytes(handle)
+    out.push_str("]\n")
+    push_lines(body[tail..], width, mut out)
+}
+
+/// Behind the line break of the line that starts at `at`.
+priv fn line_end(d: [u8], at: u64) -> u64 { std.num.min(std.bytes.find_byte(d, at, d.len(), '\n') + 1, d.len()) }
+
+/// Where the line starts that ends just before `end`.
+priv fn line_start(d: [u8], end: u64) -> u64 {
+    if std.bytes.rfind_byte(d[..end - 1], '\n') is .Some(at) { at + 1 } else { 0 }
+}
+
+/// What a line of at most `width` bytes (0: any) leaves out: it is cut where a UTF-8 character starts.
+priv fn dropped(line: [u8], width: u64) -> Part {
+    let end = if line[line.len() - 1] == '\n' { line.len() - 1 } else { line.len() }
+    if width == 0 || end <= width { return Part { from: end, to: end } }
+    let at = width
+    while at > 0 && line[at] >= 0x80 && line[at] < 0xc0 { at = at - 1 }
+    Part { from: at, to: end }
+}
+
+/// How long a line is once it is cut.
+priv fn shown(line: [u8], width: u64) -> u64 {
+    let out = dropped(line, width)
+    let lost = out.to - out.from
+    if lost == 0 { return line.len() }
+    let digits: u64 = 1
+    let rest = lost
+    while rest > 9 {
+        rest = rest / 10
+        digits += 1
+    }
+    line.len() - lost + "[+ B]".len() + digits
+}
+
+priv fn push_lines(d: [u8], width: u64, mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < d.len() {
+        let next = line_end(d, at)
+        let line = d[at..next]
+        let gone = dropped(line, width)
+        out.push_bytes(line[..gone.from])
+        if gone.to > gone.from {
+            out.push_str("[+")
+            out.push_u64(gone.to - gone.from)
+            out.push_str(" B]")
+        }
+        out.push_bytes(line[gone.to..])
+        at = next
+    }
+}
+
+/// 1692 is 1,692.
+priv fn push_commas(n: u64, mut out: std.bytes.Bytes) {
+    if n < 1000 {
+        out.push_u64(n)
+        return
+    }
+    push_commas(n / 1000, mut out)
+    let rest = n % 1000
+    out.push_byte(',')
+    if rest < 100 { out.push_byte('0') }
+    if rest < 10 { out.push_byte('0') }
+    out.push_u64(rest)
+}
