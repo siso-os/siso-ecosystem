@@ -1,0 +1,73 @@
+# A proof on a branch of its own, not for landing: siso-fabric against onepass from zero (packages/engine/fabric).
+name: siso-fabric-proof
+on:
+  push:
+    branches: ['proof/w1-siso-fabric-1225']
+permissions:
+  contents: read
+jobs:
+  race:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TZ: UTC
+      SUM: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Build
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz"
+          echo "$SUM  blood.tgz" | shasum -a 256 -c -
+          mkdir blood out && tar -xzf blood.tgz -C blood
+          bin="$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)"
+          export PATH="$(dirname "$bin"):$PATH"
+          if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
+          cd "$GITHUB_WORKSPACE"
+          node bin/siso-one-pass.ts ready linux-x64
+          cp -R packages/engine/blood "$RUNNER_TEMP/fab"
+          cp packages/engine/fabric/{package.blood,package.lock,fabric.blood} "$RUNNER_TEMP/fab/"
+          (cd packages/engine/blood && blood pkg fetch)
+          cd "$RUNNER_TEMP/fab" && blood pkg fetch
+          O="$RUNNER_TEMP/out"
+          t0=$(date +%s)
+          (cd "$GITHUB_WORKSPACE/packages/engine/blood" && blood --db "$RUNNER_TEMP/db0" build op.main -o "$O/onepass" > "$O/onepass.log" 2>&1) & a=$!
+          blood --db "$RUNNER_TEMP/db1" build op.fabric_main -o "$O/fabricd" > "$O/fabricd.log" 2>&1 & b=$!
+          blood --db "$RUNNER_TEMP/db2" build . --emit cdylib --emit-header "$O/siso_fabric.h" --opt 3 --lto thin -o "$O/libsiso_fabric.so" > "$O/lib.log" 2>&1 & c=$!
+          bad=0
+          wait $a || { bad=1; echo "== onepass"; head -c 6000 "$O/onepass.log"; }
+          wait $b || { bad=1; echo "== fabricd"; head -c 9000 "$O/fabricd.log"; }
+          wait $c || { bad=1; echo "== library"; head -c 9000 "$O/lib.log"; }
+          echo "built in $(($(date +%s) - t0)) s"
+          [ $bad = 0 ]
+          cat "$O/siso_fabric.h"
+          cc -O2 -Wall "$GITHUB_WORKSPACE/packages/engine/fabric/reader.c" -ldl -o "$O/reader"
+          ls -la "$O"; nm -D --defined-only "$O/libsiso_fabric.so"
+      - name: Race
+        run: |
+          set -eu
+          O="$RUNNER_TEMP/out"
+          git clone -q --depth 120 --single-branch --branch main https://github.com/siso-os/siso-ecosystem "$RUNNER_TEMP/tree"
+          sudo sysctl -q fs.inotify.max_queued_events=1024
+          nproc; uname -r; df -T "$RUNNER_TEMP" | tail -1
+          timeout 600 node packages/engine/fabric/torture.mjs "$O/onepass" "$O/fabricd" "$O/reader" "$O/libsiso_fabric.so" "$RUNNER_TEMP/tree" 100 "$SEED" "$RUNNER_TEMP/out/report-$SEED.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: siso-fabric-${{ matrix.seed }}
+          path: |
+            ${{ runner.temp }}/out/*.json
+            ${{ runner.temp }}/out/*.log
+            ${{ runner.temp }}/out/*.h
+          retention-days: 30

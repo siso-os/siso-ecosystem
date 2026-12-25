@@ -1,0 +1,352 @@
+namespace op
+
+// siso-fabric, a proof. One program hears the saves and keeps the answer ready; it puts it into a file that both sides map. Whoever
+// asks reads it there and calls nobody. What was heard is never believed: the asker looks at the tree himself, and the answer counts
+// only when its look has the very digest that the answer was worked out for, and nothing was published while he looked (the protocol
+// of turn-protocol, "one look and nothing settles meanwhile", proved there). So a lost event makes him wait, and never makes him wrong.
+
+const F_MAGIC: u64 = 0x3130464f53495331
+/// The page of numbers, then the words: what else was looked at, and the answer.
+const F_BODY: u64 = 4096
+const F_SIZE: u64 = 1052672
+const F_EPOCH: u64 = 8
+const F_KEY: u64 = 16
+const F_CODE: u64 = 32
+const F_HEAD: u64 = 40
+const F_LEN: u64 = 48
+const F_GOOD: u64 = 56
+const F_WANT: u64 = 64
+/// For the measurements: twelve numbers from here on.
+const F_NOTES: u64 = 128
+/// The kernel's clock for files goes in steps of up to 10 ms: a file written in the last step can be written again and look the same.
+const F_STEP: u64 = 10000000
+
+fn fabric_map(at: str, make: bool) -> std.SharedReadWriteMap needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(at, if make { std.sys.OpenHow.ReadWriteCreate } else { std.sys.OpenHow.ReadWrite })?
+    defer std.sys.close_quiet(move fd)
+    if make { std.sys.Fs.truncate(fd, F_SIZE)? }
+    std.sys.mmap_shm_rw_fd(fd)?
+}
+
+fn fabric_unmap(move m: std.SharedReadWriteMap) { std.SharedReadWriteMap.close(move m) ?? {} }
+
+fn fabric_pin(m: std.SharedReadWriteMap) -> std.SharedRwPin fails { Bad } {
+    match m.handle().try_pin() { .Some(p) => move p, .None => { fail Bad { why: "the shared page is closed" } } }
+}
+
+// ---------- what an answer was worked out for ----------
+
+fn put_stamp(mut b: std.bytes.Bytes, s: Stamp) { b.push_u64_le(s.ino); b.push_u64_le(s.size); b.push_u64_le(s.mtime); b.push_u64_le(s.ctime) }
+
+/// What the disk says now about one thing that the look does not show: `s` a file's stamp, `e` is it there, `k` its kind, `l` a folder's names.
+/// Gives the newest change time it saw.
+fn put_extra(root: str, x: str, mut b: std.bytes.Bytes) -> u64 needs { std.sys.Fs, std.os.Libc, System } {
+    let at = at_root(root, "${x[2..x.len()]}")
+    b.push_str(x)
+    b.push_byte(0)
+    if x.starts_with("l ") {
+        let k = try { names_of(list_dir(at)?) } catch { std.os.Errno { .. } => yes_no(false) }
+        b.push_bytes(key_bytes(k))
+        return 0
+    }
+    let new: u64 = 0
+    let s: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(at)?) } catch { std.sys.IoError { .. } => .None }
+    if s is .Some(v) {
+        b.push_byte(kind_no(v.kind))
+        if x.starts_with("s ") {
+            let own = stamp_of(v)
+            let far = if v.kind == std.sys.FileKind.Symlink { stamp_at(at) ?? NO_STAMP } else { NO_STAMP }
+            put_stamp(mut b, own)
+            put_stamp(mut b, far)
+            new = if own.ctime > far.ctime { own.ctime } else { far.ctime }
+        }
+    } else { b.push_byte(0) }
+    new
+}
+
+/// One name for everything an answer depends on: names, kinds and stamps of the tree, the rest that was read, git's refs, the day and
+/// the program. .None when git's refs cannot be told by stamps, or when something outside the look was written a moment ago.
+fn digest_of(root: str, look: Vec<Listed>, extras: Vec<str>, day: str) -> Option<Key> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    let now = wall()
+    let refs = refs_key(root) ?? { return .None }
+    let b = std.bytes.Bytes.with_capacity(400000)
+    b.push_str(PROGRAM)
+    b.push_byte(0)
+    b.push_str(day)
+    b.push_byte(0)
+    b.push_bytes(key_bytes(refs))
+    for l in look {
+        b.push_str(l.dir)
+        b.push_byte(0)
+        b.push_u32_le(l.bad.to_u32())
+        for e in l.items {
+            b.push_byte(e.kind)
+            b.push_str(e.name)
+            b.push_byte(0)
+            if e.kind == 2 { continue }
+            put_stamp(mut b, Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime })
+            // a link stands for what it leads to
+            if e.kind != 1 { put_stamp(mut b, stamp_at(at_root(root, if l.dir == "" { e.name.clone() } else { "${l.dir}/${e.name}" })) ?? NO_STAMP) }
+        }
+        b.push_byte(0xff)
+    }
+    for x in extras { if put_extra(root, x, mut b) + F_STEP >= now { return .None } }
+    .Some(key_of(b))
+}
+
+/// The questions of these that the look does not answer: all that was not asked of a folder which it lists.
+fn more_extras(mut out: Vec<str>, mut had: std.Set<str>, dirs: std.Map<str, u64>, l: Vec<Probe>) {
+    for p in l {
+        let path = if p.path == "." { "" } else { p.path.clone() }
+        let word = match p.op { .Read => "s", .Never => "s", .Exists => "e", .Kind => "k", .List => "l" }
+        let above = dir_of(path)
+        let inside = if word == "l" { path } else if above == "." { "" } else { above }
+        if !path.starts_with("/") && dirs.lookup(inside) is .Some(_) { continue }
+        let x = "$word $path"
+        if had.insert(x.clone()) { out.push(x.clone()) }
+    }
+}
+
+fn extras_of(look: Vec<Listed>, c: Checkout) -> Vec<str> {
+    let dirs: std.Map<str, u64> = std.Map.new()
+    for i in 0..look.len() { dirs.insert(look[i].dir.clone(), i) }
+    let out: Vec<str> = []
+    let had: std.Set<str> = std.Set.new()
+    for e in c.entered { let x = "d $e"; if had.insert(x.clone()) { out.push(x.clone()) } }
+    more_extras(mut out, mut had, dirs, c.walk_from)
+    more_extras(mut out, mut had, dirs, c.rules_from)
+    more_extras(mut out, mut had, dirs, c.join_from)
+    out
+}
+
+/// The folders that the look goes into beyond its own.
+fn entered_of(extras: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in extras { if x.starts_with("d ") { out.push("${x[2..x.len()]}") } }
+    out
+}
+
+fn same_lines(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+fn newest_of(look: Vec<Listed>) -> u64 {
+    let n: u64 = 0
+    for l in look { for e in l.items { if e.kind != 2 && e.ctime > n { n = e.ctime } } }
+    n
+}
+
+// ---------- the one who keeps it ready ----------
+
+struct Fabric { extras: Vec<str>, last: Key, epoch: u64, settles: u64, kicked: u64, lost: u64, events: u64, broken: u64, heard: u64 }
+
+/// The numbers odd while they are written, the words, then even again.
+fn publish(p: std.SharedRwPin, mut f: Fabric, d: Key, code: u8, out: [u8]) {
+    let body = std.bytes.Bytes.new()
+    for x in f.extras { body.push_str(x); body.push_byte(0) }
+    let head = body.len()
+    body.push_bytes(out)
+    let fits = body.len() + 8 <= F_SIZE - F_BODY
+    f.epoch += 2
+    let _ = p.store_u64_le(F_EPOCH, f.epoch - 1)
+    p.fence_seq_cst()
+    let _ = p.store_u64_le(F_KEY, d.a)
+    let _ = p.store_u64_le(F_KEY + 8, d.b)
+    let _ = p.store_u64_le(F_CODE, code.to_u64())
+    let _ = p.store_u64_le(F_HEAD, head)
+    let _ = p.store_u64_le(F_LEN, out.len())
+    let _ = p.store_u64_le(F_GOOD, if fits { 1 } else { 0 })
+    if fits {
+        let raw: [u8] = body
+        let i: u64 = 0
+        while i < raw.len() {
+            let w: u64 = 0
+            let k: u64 = 0
+            while k < 8 && i + k < raw.len() { w = w | (raw[i + k].to_u64() << (k * 8)); k += 1 }
+            let _ = p.store_u64_le(F_BODY + i, w)
+            i += 8
+        }
+    }
+    p.fence_seq_cst()
+    let _ = p.store_u64_le(F_EPOCH, f.epoch)
+    f.last = d
+}
+
+fn note(p: std.SharedRwPin, i: u64, v: u64) { let _ = p.store_u64_le(F_NOTES + i * 8, v) }
+
+/// The answer for the tree as it is now, published with what it was worked out for. False when it has to be tried again.
+fn fabric_settle(m: std.sync.Mutex<Memory>, q0: Request, p: std.SharedRwPin, mut f: Fabric) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let looked = wall()
+    let look = list_all(q0.root, entered_of(f.extras))
+    let new = newest_of(look)
+    // too new to be told from a second write in the same step of the clock
+    if new + F_STEP >= looked { nap(if new > looked { 1 } else { (new + F_STEP - looked) / 1000000 + 1 }); return false }
+    let t = std.perf.now_ns()
+    let q = Request { root: q0.root.clone(), secrets: q0.secrets.clone(), dir: "", own: false, day: today(), extra: [], home: q0.home.clone() }
+    // before anything is read: whatever is written from here on has another digest
+    let was = digest_of(q.root, look, f.extras, q.day)
+    if was is .Some(k) { if k == f.last { return true } }
+    let opts = opts_of(q)
+    let name = "${q.root}\n$opts"
+    let c = new_checkout("", "")
+    let got = m.with({ mut x => take(mut x, q, opts, LIMIT) })
+    if got is .Some(g) { c = g.clone() } else { return false }
+    let ok = false
+    defer { let back: Option<Checkout> = if ok { .Some(std.mem.replace(mut c, new_checkout("", ""))) } else { .None }; m.with { mut x => give_back(mut x, name, std.mem.replace(mut back, .None)) } }
+    let cost = settle(m, mut c, q, look, looked)?
+    ok = true
+    let extras = extras_of(look, c)
+    // something else was read than was looked at before: once more, with that looked at first
+    if !same_lines(extras, f.extras) { f.extras = extras.clone(); return false }
+    let d = was ?? { fail Bad { why: "git's refs cannot be told by their stamps here" } }
+    publish(p, mut f, d, c.code, c.out)
+    f.settles += 1
+    note(p, 0, (std.perf.now_ns() - t) / 1000)
+    note(p, 1, (std.perf.now_ns() - f.heard) / 1000)
+    note(p, 2, cost.read)
+    note(p, 3, f.settles)
+    note(p, 8, cost.joined)
+    note(p, 9, cost.us[3])
+    note(p, 10, cost.us[4])
+    true
+}
+
+fn fabric_loop(m: std.sync.Mutex<Memory>, q: Request, p: std.SharedRwPin, mut w: watch.Watch, mut f: Fabric) needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError } {
+    let dirty = true
+    let want = p.load_u64_le(F_WANT)
+    f.heard = std.perf.now_ns()
+    while true {
+        if dirty {
+            let done = try { fabric_settle(m, q, p, mut f)? } catch { std.sys.IoError { path, .. } => { f.broken += 1; std.sys.Stdio.eprintln("again: $path"); nap(2); false }, Bad { why } => { f.broken += 1; std.sys.Stdio.eprintln("again: $why"); nap(20); false } }
+            if done { dirty = false }
+        }
+        let batch: Vec<watch.Event> = []
+        let over: Vec<watch.Overflow> = []
+        let n = w.next_batch(mut batch, if dirty { 0 } else { 5 })?
+        let _ = w.take_overflow(mut over)
+        let now = p.load_u64_le(F_WANT)
+        if n > 0 || over.len() > 0 || now != want {
+            if !dirty { f.heard = std.perf.now_ns() }
+            if n == 0 && over.len() == 0 { f.kicked += 1 }
+            f.events += n
+            f.lost += over.len()
+            want = now
+            dirty = true
+            note(p, 4, f.kicked)
+            note(p, 5, f.lost)
+            note(p, 6, f.events)
+            note(p, 7, f.broken)
+        }
+    }
+}
+
+/// fabricd <root> <shared file> [rules for secrets, from the root]
+pub fn fabric_main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, System } {
+        try {
+            let a = std.os.args()
+            if a.len() < 2 || git_elsewhere() { std.sys.Stdio.eprintln("fabricd <root> <shared file> [rules for secrets]"); return 2 }
+            let root = std.sys.Fs.resolve(a[0])?
+            let q = Request { root: root.clone(), secrets: if a.len() > 2 { a[2].clone() } else { "" }, dir: "", own: false, day: "", extra: [], home: std.sys.Env.var("HOME") ?? "" }
+            let map = fabric_map(a[1], true)?
+            defer fabric_unmap(move map)
+            go_to(root)?
+            let p = fabric_pin(map)?
+            defer std.SharedRwPin.release(move p)
+            let m = std.sync.Mutex.new(new_memory())
+            defer drop_memory(std.sync.Mutex.into_inner(move m))
+            // it listens before the first look, so nothing falls in between
+            let w = watch.Watch.open(watch.Config { ignore: [".git", "node_modules"], coalesce_ms: 1, gitignore: false })?
+            defer watch.Watch.close(move w)
+            if w.attach(root) is .None { std.sys.Stdio.eprintln("cannot listen to $root"); return 2 }
+            let f = Fabric { extras: [], last: Key { a: 0, b: 0 }, epoch: p.load_u64_le(F_EPOCH) / 2 * 2, settles: 0, kicked: 0, lost: 0, events: 0, broken: 0, heard: 0 }
+            let _ = p.store_u64_le(0, F_MAGIC)
+            std.sys.Stdio.eprintln("listening")
+            fabric_loop(m, q, p, mut w, mut f)?
+            0
+        } catch { std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("the disk said no: $path"); 2 }, Bad { why } => { std.sys.Stdio.eprintln(why); 2 } }
+    }
+}
+
+// ---------- the one who asks ----------
+
+fn put64(mut s: [u8], i: u64, v: u64) { if i * 8 + 8 <= s.len() { for k in 0..8u64 { s[i * 8 + k] = ((v >> (k * 8)) & 255).to_u8() } } }
+
+/// The length of the answer, its code in `notes`; -1 when nothing here holds for the tree as it is now, and the asker does the work himself.
+/// With `trust` he does not look: the mistake that this is all about, for the race to catch.
+fn fabric_ask(root: str, at: str, wait_ms: u64, trust: bool, mut out: [u8], mut notes: [u8]) -> i64 needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let t = std.perf.now_ns()
+    let map = fabric_map(at, false)?
+    defer fabric_unmap(move map)
+    let p = fabric_pin(map)?
+    defer std.SharedRwPin.release(move p)
+    if p.len() < F_SIZE || p.load_u64_le(0) != F_MAGIC { return -2 }
+    let looks: u64 = 0
+    while true {
+        let e = p.load_u64_le(F_EPOCH)
+        let key = Key { a: p.load_u64_le(F_KEY), b: p.load_u64_le(F_KEY + 8) }
+        let code = p.load_u64_le(F_CODE)
+        let head = p.load_u64_le(F_HEAD)
+        let len = p.load_u64_le(F_LEN)
+        if e > 0 && e % 2 == 0 && p.load_u64_le(F_GOOD) == 1 && head <= F_SIZE - F_BODY && len <= F_SIZE - F_BODY - head {
+            let body: Vec<u8> = Vec.zeroed_u8(head + len)
+            let _ = p.copy_out(F_BODY, mut body)
+            p.fence_seq_cst()
+            if p.load_u64_le(F_EPOCH) == e {
+                let holds = trust
+                if !trust {
+                    let extras: Vec<str> = []
+                    let from: u64 = 0
+                    for i in 0..head { if body[i] == 0 { extras.push(std.text.from_utf8_lossy(body[from..i])); from = i + 1 } }
+                    let look = list_all(root, entered_of(extras))
+                    looks += 1
+                    if digest_of(root, look, extras, today()) is .Some(k) { holds = k == key }
+                    p.fence_seq_cst()
+                    holds = holds && p.load_u64_le(F_EPOCH) == e
+                }
+                if holds {
+                    if len > out.len() { return -3 }
+                    for i in 0..len { out[i] = body[head + i] }
+                    put64(mut notes, 0, code)
+                    put64(mut notes, 1, (std.perf.now_ns() - t) / 1000)
+                    put64(mut notes, 2, looks)
+                    put64(mut notes, 3, e)
+                    for i in 0..12u64 { put64(mut notes, 4 + i, p.load_u64_le(F_NOTES + i * 8)) }
+                    return len.to_i64()
+                }
+            }
+        }
+        if std.perf.now_ns() - t >= wait_ms * 1000000 { put64(mut notes, 1, (std.perf.now_ns() - t) / 1000); put64(mut notes, 2, looks); return -1 }
+        // whoever keeps it may not have heard: he is told, and looked for again when something new is there, or a moment later
+        let _ = p.store_u64_le(F_WANT, p.load_u64_le(F_WANT) + 1)
+        let since = std.perf.now_ns()
+        while p.load_u64_le(F_EPOCH) == e && std.perf.now_ns() - since < 20000000 { nap(1) }
+    }
+    -1
+}
+
+@export("siso_fabric_ask")
+pub fn fabric_ask_c(root: [u8], at: [u8], wait_ms: u64, trust: u32, mut out: [u8], mut notes: [u8]) -> i64 {
+    let r = std.text.from_utf8_lossy(root)
+    let a = std.text.from_utf8_lossy(at)
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.tasks.PoolTasks, std.os.Libc, System } {
+        try { fabric_ask(r, a, wait_ms, trust == 1, mut out, mut notes)? } catch { std.sys.IoError { .. } => -2, Bad { .. } => -2 }
+    }
+}
+
+/// Only the number of the last thing published: what reading the page alone costs.
+@export("siso_fabric_epoch")
+pub fn fabric_epoch_c(at: [u8]) -> u64 {
+    let a = std.text.from_utf8_lossy(at)
+    provide { std.sys.SystemFs } {
+        try {
+            let map = fabric_map(a, false)?
+            defer fabric_unmap(move map)
+            let p = fabric_pin(map)?
+            defer std.SharedRwPin.release(move p)
+            p.load_u64_le(F_EPOCH)
+        } catch { std.sys.IoError { .. } => 0, Bad { .. } => 0 }
+    }
+}
