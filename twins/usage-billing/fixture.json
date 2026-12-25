@@ -1,0 +1,170 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "usage-billing",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "getlago/lago",
+  "plans": [
+    {
+      "id": "plan-starter-usd",
+      "code": "starter_monthly",
+      "name": "Starter Monthly",
+      "interval": "monthly",
+      "baseFee": {
+        "amountMinor": "2900",
+        "currency": "USD"
+      },
+      "billableMetricCode": "api_calls",
+      "unitPrice": {
+        "amountMinor": "2",
+        "currency": "USD"
+      }
+    },
+    {
+      "id": "plan-growth-eur",
+      "code": "growth_monthly_eur",
+      "name": "Growth Monthly EUR",
+      "interval": "monthly",
+      "baseFee": {
+        "amountMinor": "9900",
+        "currency": "EUR"
+      },
+      "billableMetricCode": "compute_seconds",
+      "unitPrice": {
+        "amountMinor": "5",
+        "currency": "EUR"
+      }
+    }
+  ],
+  "customers": [
+    {
+      "externalCustomerId": "cust-syn-01",
+      "contactRef": "contact-synthetic-01",
+      "name": "Northwind Demo Studio",
+      "email": "billing-01@example.com",
+      "currency": "USD"
+    },
+    {
+      "externalCustomerId": "cust-syn-02",
+      "contactRef": "contact-synthetic-02",
+      "name": "Harbor Demo Labs",
+      "email": "billing-02@example.org",
+      "currency": "EUR"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "sub-101",
+      "externalSubscriptionId": "ext-sub-101",
+      "externalCustomerId": "cust-syn-01",
+      "planCode": "starter_monthly",
+      "currency": "USD",
+      "status": "active",
+      "startedAt": "2026-12-01T00:00:00Z",
+      "updatedAt": "2026-12-01T00:00:00Z",
+      "canceledAt": null,
+      "idempotencyKey": "seed-sub-101"
+    },
+    {
+      "id": "sub-102",
+      "externalSubscriptionId": "ext-sub-102",
+      "externalCustomerId": "cust-syn-02",
+      "planCode": "growth_monthly_eur",
+      "currency": "EUR",
+      "status": "paused",
+      "startedAt": "2026-12-01T00:00:00Z",
+      "updatedAt": "2026-12-15T10:00:00Z",
+      "canceledAt": null,
+      "idempotencyKey": "seed-sub-102"
+    }
+  ],
+  "usageEvents": [
+    {
+      "transactionId": "tx-seed-101",
+      "externalSubscriptionId": "ext-sub-101",
+      "metricCode": "api_calls",
+      "units": "150",
+      "timestamp": "2026-12-10T12:00:00Z"
+    },
+    {
+      "transactionId": "tx-seed-102",
+      "externalSubscriptionId": "ext-sub-101",
+      "metricCode": "api_calls",
+      "units": "350",
+      "timestamp": "2026-12-20T18:30:00Z"
+    },
+    {
+      "transactionId": "tx-seed-103",
+      "externalSubscriptionId": "ext-sub-102",
+      "metricCode": "compute_seconds",
+      "units": "40",
+      "timestamp": "2026-12-12T09:00:00Z"
+    }
+  ],
+  "invoices": [
+    {
+      "id": "inv-100",
+      "number": "INV-2026-0100",
+      "externalSubscriptionId": "ext-sub-101",
+      "externalCustomerId": "cust-syn-01",
+      "planCode": "starter_monthly",
+      "periodStart": "2026-11-01T00:00:00Z",
+      "periodEnd": "2026-12-01T00:00:00Z",
+      "status": "finalized",
+      "currency": "USD",
+      "baseAmountMinor": "2900",
+      "meteredUnits": "100",
+      "meteredAmountMinor": "200",
+      "totalAmountMinor": "3100",
+      "wire": "int-string+iso4217",
+      "ledgerSync": "post-journal",
+      "lineItems": [
+        {
+          "kind": "base_fee",
+          "description": "Starter Monthly recurring base fee",
+          "quantity": "1",
+          "unitPriceMinor": "2900",
+          "amountMinor": "2900",
+          "currency": "USD"
+        },
+        {
+          "kind": "metered_usage",
+          "description": "api_calls metered usage",
+          "quantity": "100",
+          "unitPriceMinor": "2",
+          "amountMinor": "200",
+          "currency": "USD"
+        }
+      ],
+      "journal": {
+        "entryId": "jrn-inv-100",
+        "currency": "USD",
+        "wire": "int-string+iso4217",
+        "ledgerSync": "post-journal",
+        "referenceType": "usage_billing.invoice",
+        "referenceId": "inv-100",
+        "totalDebitMinor": "3100",
+        "totalCreditMinor": "3100",
+        "lines": [
+          {
+            "account": "ar:customer",
+            "debitMinor": "3100",
+            "creditMinor": "0"
+          },
+          {
+            "account": "revenue:subscription",
+            "debitMinor": "0",
+            "creditMinor": "2900"
+          },
+          {
+            "account": "revenue:metered",
+            "debitMinor": "0",
+            "creditMinor": "200"
+          }
+        ]
+      },
+      "finalizedAt": "2026-12-01T00:10:00Z",
+      "idempotencyKey": "seed-inv-100"
+    }
+  ]
+}

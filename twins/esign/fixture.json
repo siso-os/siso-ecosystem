@@ -1,0 +1,89 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "esign",
+  "syntheticOnly": true,
+  "upstream": "docusealco/docuseal",
+  "documents": [
+    {
+      "id": "doc-onboarding-01",
+      "templateId": "tpl-onboarding-nda",
+      "title": "Synthetic Client Onboarding Agreement",
+      "version": 1,
+      "bodyDigest": "ac99406a5fc31dd7809f6b29c93b0505b0243d90154e9a8311a4026ebf5afd41",
+      "status": "active",
+      "requiredRoles": ["client", "director"],
+      "createdAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "doc-staff-02",
+      "templateId": "tpl-staff-handbook",
+      "title": "Synthetic Staff Terms Acknowledgement",
+      "version": 1,
+      "bodyDigest": "564c8c010b1130c8b248c1a86178aab23c8b55b27b5849f4d0745cce9d77ecf5",
+      "status": "active",
+      "requiredRoles": ["staff"],
+      "createdAt": "2026-12-02T10:00:00Z"
+    }
+  ],
+  "signatureRequests": [
+    {
+      "id": "sigreq-101",
+      "documentId": "doc-onboarding-01",
+      "templateId": "tpl-onboarding-nda",
+      "subject": "Onboarding Agreement - Demo Client",
+      "status": "completed",
+      "approvalId": "apr-201",
+      "signers": [
+        {
+          "id": "signer-101-a",
+          "role": "client",
+          "email": "client-demo@example.com",
+          "name": "Alex Demo",
+          "status": "signed",
+          "signedAt": "2026-12-03T11:15:00Z",
+          "signatureDigest": "1edfdba81b64b30a00b11c27c53aec3b30384200125222d7dcf4e58bcf30da18"
+        },
+        {
+          "id": "signer-101-b",
+          "role": "director",
+          "email": "director-demo@example.com",
+          "name": "Jordan Sample",
+          "status": "signed",
+          "signedAt": "2026-12-03T12:00:00Z",
+          "signatureDigest": "1a82c42b792c39b22361466ed4da12ac3124295413ddc76f828b1db609d94d3a"
+        }
+      ],
+      "createdAt": "2026-12-03T10:00:00Z",
+      "updatedAt": "2026-12-03T12:00:00Z",
+      "completedAt": "2026-12-03T12:00:00Z",
+      "completionDigest": "f680803dab486876fac66913a141073f62621b0415a24d91a18ced885eb4e847",
+      "declineReason": null,
+      "voidReason": null
+    },
+    {
+      "id": "sigreq-102",
+      "documentId": "doc-staff-02",
+      "templateId": "tpl-staff-handbook",
+      "subject": "Staff Terms - Demo Hire",
+      "status": "sent",
+      "approvalId": null,
+      "signers": [
+        {
+          "id": "signer-102-a",
+          "role": "staff",
+          "email": "staff-demo@example.com",
+          "name": "Taylor Placeholder",
+          "status": "pending",
+          "signedAt": null,
+          "signatureDigest": null
+        }
+      ],
+      "createdAt": "2026-12-04T09:00:00Z",
+      "updatedAt": "2026-12-04T09:05:00Z",
+      "completedAt": null,
+      "completionDigest": null,
+      "declineReason": null,
+      "voidReason": null
+    }
+  ]
+}

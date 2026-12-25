@@ -1,0 +1,81 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "audit-trail",
+  "syntheticOnly": true,
+  "fidelity": "pure-model",
+  "genesisHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "records": [
+    {
+      "sequence": 1,
+      "id": "aud-000001",
+      "idempotencyKey": "seed-audit-0001",
+      "actorId": "seat-owner-01",
+      "action": "rbac.grant.changed",
+      "resourceType": "role_grant",
+      "resourceId": "grant-demo-01",
+      "occurredAt": "2026-12-10T08:00:00Z",
+      "payload": {
+        "capability": "audit.read",
+        "targetSeat": "seat-auditor-01",
+        "note": "synthetic demo grant"
+      },
+      "redactedFields": [],
+      "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entryHash": "3fba41a15190994ff09b5c21d7dc9cc6b09b90095f5935b539c31fb8795ff919"
+    },
+    {
+      "sequence": 2,
+      "id": "aud-000002",
+      "idempotencyKey": "seed-audit-0002",
+      "actorId": "seat-ops-02",
+      "action": "approval.request.approved",
+      "resourceType": "approval_request",
+      "resourceId": "apr-demo-01",
+      "occurredAt": "2026-12-10T08:01:00Z",
+      "payload": {
+        "decision": "approved",
+        "scope": "release-window-01",
+        "ticket": "DEMO-42"
+      },
+      "redactedFields": [],
+      "prevHash": "3fba41a15190994ff09b5c21d7dc9cc6b09b90095f5935b539c31fb8795ff919",
+      "entryHash": "4533bc0d5643e001feea2ed06fe36a443ae6789eb48567e3a2a5d76593c1a02f"
+    },
+    {
+      "sequence": 3,
+      "id": "aud-000003",
+      "idempotencyKey": "seed-audit-0003",
+      "actorId": "seat-release-bot",
+      "action": "deploy.release.applied",
+      "resourceType": "release",
+      "resourceId": "rel-demo-01",
+      "occurredAt": "2026-12-10T08:02:00Z",
+      "payload": {
+        "environment": "dev",
+        "version": "0.1.0",
+        "digest": "sha256-demo-0001"
+      },
+      "redactedFields": [],
+      "prevHash": "4533bc0d5643e001feea2ed06fe36a443ae6789eb48567e3a2a5d76593c1a02f",
+      "entryHash": "5a2e1e6558c465d0b414998d9da2ae7c30464fdc0e2aa2c8be93d3f04be3a049"
+    },
+    {
+      "sequence": 4,
+      "id": "aud-000004",
+      "idempotencyKey": "seed-audit-0004",
+      "actorId": "ledger-poster",
+      "action": "ledger.entry.posted",
+      "resourceType": "journal_entry",
+      "resourceId": "je-demo-01",
+      "occurredAt": "2026-12-10T08:03:00Z",
+      "payload": {
+        "amountMinor": "125000",
+        "currency": "USD",
+        "balanced": true
+      },
+      "redactedFields": [],
+      "prevHash": "5a2e1e6558c465d0b414998d9da2ae7c30464fdc0e2aa2c8be93d3f04be3a049",
+      "entryHash": "b30900800f51f709e2d76c4b12b95119bd107085ae2fbeabea2d325bfd1ebd6b"
+    }
+  ]
+}

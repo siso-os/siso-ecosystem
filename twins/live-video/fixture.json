@@ -1,0 +1,73 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "live-video",
+  "version": "0.1.0",
+  "syntheticOnly": true,
+  "upstream": "livekit/livekit",
+  "rooms": [
+    {
+      "id": "room-consult-101",
+      "name": "consult-apt-101",
+      "kind": "consultation",
+      "status": "scheduled",
+      "appointmentId": "apt-101",
+      "hostRef": "host-synthetic-01@example.com",
+      "maxParticipants": 2,
+      "participantRefs": [],
+      "emptyTimeoutSeconds": 300,
+      "recording": null,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "startedAt": null,
+      "endedAt": null,
+      "durationSeconds": null,
+      "metadata": "Synthetic clinic consultation"
+    },
+    {
+      "id": "room-class-201",
+      "name": "class-cohort-201",
+      "kind": "class",
+      "status": "active",
+      "appointmentId": "apt-201",
+      "hostRef": "coach-synthetic-01@example.com",
+      "maxParticipants": 25,
+      "participantRefs": [
+        "coach-synthetic-01@example.com",
+        "student-synthetic-01@example.com"
+      ],
+      "emptyTimeoutSeconds": 600,
+      "recording": null,
+      "createdAt": "2026-12-25T08:10:00Z",
+      "startedAt": "2026-12-25T08:30:00Z",
+      "endedAt": null,
+      "durationSeconds": null,
+      "metadata": "Synthetic weekly cohort class"
+    },
+    {
+      "id": "room-consult-102",
+      "name": "consult-apt-102",
+      "kind": "consultation",
+      "status": "ended",
+      "appointmentId": "apt-102",
+      "hostRef": "host-synthetic-02@example.com",
+      "maxParticipants": 2,
+      "participantRefs": [
+        "host-synthetic-02@example.com",
+        "client-synthetic-02@example.com"
+      ],
+      "emptyTimeoutSeconds": 300,
+      "recording": {
+        "egressId": "egress-seed-102",
+        "status": "stopped",
+        "outputPath": "recordings/consult-apt-102.mp4",
+        "consentGiven": true,
+        "startedAt": "2026-12-24T10:05:00Z",
+        "stoppedAt": "2026-12-24T10:35:00Z"
+      },
+      "createdAt": "2026-12-24T09:50:00Z",
+      "startedAt": "2026-12-24T10:00:00Z",
+      "endedAt": "2026-12-24T10:35:00Z",
+      "durationSeconds": 2100,
+      "metadata": "Synthetic completed consultation"
+    }
+  ]
+}
