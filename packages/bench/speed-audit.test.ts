@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { mkdirSync } from 'node:fs';
 import { formatSuiteScan, scanSuite, type SuiteScanReport } from './scan-suite.ts';
-import { buildAudit, compareAudits, diagnoseText, formatAudit, parseTimingLog, speedAuditMain } from './speed-audit.ts';
+import {
+  buildAudit, checkAuditBudget, checkBudgetRatchet, CI_BUDGET_SCHEMA, compareAudits, diagnoseText, formatAudit, parseTimingLog, speedAuditMain,
+} from './speed-audit.ts';
 import type { SpeedAuditReport } from './speed-audit.ts';
 
 const TMP = mkdtempSync(join(tmpdir(), 'siso-speed-audit-'));
@@ -175,4 +177,44 @@ test('--probe times the kit\'s TypeScript 7 on a repo that has no compiler of it
   speedAuditMain(['--repo', repo, '--probe', '--json'], kit);
   t.mock.restoreAll();
   assert.match(out.join(''), /probe:tsgo-warm/);
+});
+
+test('--budget enforces total and per-step ceilings and --ratchet-from rejects any loosened ceiling', () => {
+  const repo = mkdtempSync(join(TMP, 'budget-'));
+  writeFileSync(join(repo, 'package.json'), '{"name":"budget-demo","version":"1.0.0"}\n');
+  const log = join(repo, 'ci.log');
+  writeFileSync(log, 'PASS typecheck 4000 ms\nPASS oxlint 1200 ms\n');
+  const prevBudget = join(repo, 'prev-budget.json');
+  const tightBudget = join(repo, 'tight-budget.json');
+  const looseBudget = join(repo, 'loose-budget.json');
+  const base = {
+    schema: CI_BUDGET_SCHEMA, maxPrMinutes: 10, maxCheckSeconds: 10, maxJobTimeoutMinutes: 15,
+    maxStepSeconds: { typecheck: 5, oxlint: 3 },
+  } as const;
+  writeFileSync(prevBudget, JSON.stringify(base));
+  writeFileSync(tightBudget, JSON.stringify({ ...base, maxCheckSeconds: 6, maxStepSeconds: { typecheck: 5, oxlint: 2 } }));
+  writeFileSync(looseBudget, JSON.stringify({ ...base, maxCheckSeconds: 12, maxStepSeconds: { typecheck: 5 } }));
+
+  const rep = buildAudit(
+    repo,
+    [{ id: 'typecheck', kind: 'check', ms: 4000, exit: 0 }, { id: 'oxlint', kind: 'check', ms: 1200, exit: 0 }],
+    { warnMs: 100, hotMs: 1000 },
+  );
+  assert.deepEqual(checkAuditBudget(rep, base), []);
+  assert.deepEqual(checkBudgetRatchet({ ...base, maxCheckSeconds: 6 }, base), []);
+  assert.equal(checkBudgetRatchet({ ...base, maxPrMinutes: 11 }, base)[0]?.field, 'maxPrMinutes');
+
+  // Within budget + strictly tighter ratchet passes exit 0.
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', tightBudget, '--ratchet-from', prevBudget, '--json']), 0);
+  // Loosened budget fails ratchet exit 1 even when timings pass.
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', looseBudget, '--ratchet-from', prevBudget, '--json']), 1);
+  // Over step budget fails exit 1.
+  writeFileSync(log, 'PASS typecheck 7000 ms\nPASS oxlint 1200 ms\n');
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', prevBudget, '--json']), 1);
+  // --ratchet-from without --budget returns usage exit 2.
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--ratchet-from', prevBudget]), 2);
+  // Malformed budget fails closed with exit 1.
+  const badBudget = join(repo, 'bad-budget.json');
+  writeFileSync(badBudget, '{"schema":"wrong"}');
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', badBudget]), 1);
 });

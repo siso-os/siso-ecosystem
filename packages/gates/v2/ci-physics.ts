@@ -22,6 +22,19 @@ const STANDALONE_STATIC_RE = /\bnpm\s+run\s+(?:typecheck|lint|sg)\b/;
 const DOCTOR_ONLY_SCRIPT_RE = /\bsiso-kit\.ts\b[^\n]*\bdoctor\b/;
 const FAST_MAX_TIMEOUT_MIN = 5;
 const PR_MAX_TIMEOUT_MIN = 30;
+export const CI_BUDGET_SCHEMA = 'siso.ci-budget/1';
+export const CI_BUDGET_FILE = '.siso/ci-budget.json';
+
+export interface CiBudget {
+  readonly schema: typeof CI_BUDGET_SCHEMA;
+  readonly maxPrMinutes: number;
+  readonly maxCheckSeconds: number;
+  readonly maxJobTimeoutMinutes: number;
+  readonly maxStepSeconds?: Readonly<Record<string, number>>;
+}
+
+const BUDGET_KEYS = new Set(['schema', 'maxPrMinutes', 'maxCheckSeconds', 'maxJobTimeoutMinutes', 'maxStepSeconds', '$comment']);
+const isPosNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 interface ParsedStep {
   readonly ifExpr: string;
@@ -354,6 +367,7 @@ function checkJobPhysics(
   isPushWorkflow: boolean,
   fastTier: boolean,
   checkFastScript: string,
+  maxPrJobTimeoutMin: number | undefined,
   seenSharedCacheLines: Set<number>,
   out: Finding[],
 ): void {
@@ -404,6 +418,11 @@ function checkJobPhysics(
       const msg = `pull_request job "${job.name}" has timeout-minutes=${numericTimeout} (max ${PR_MAX_TIMEOUT_MIN}).`;
       const fix = `keep pull_request job timeout-minutes <= ${PR_MAX_TIMEOUT_MIN} and move heavy proofs to push/trunk workflows.`;
       out.push(makeFinding('ci-physics/pr-slow-tier', file, job.timeoutLine, msg, fix));
+    }
+    if (maxPrJobTimeoutMin !== undefined && numericTimeout !== null && numericTimeout > maxPrJobTimeoutMin) {
+      const msg = `CI-17 pull_request job "${job.name}" timeout-minutes=${numericTimeout} exceeds ${CI_BUDGET_FILE} cap ${maxPrJobTimeoutMin}.`;
+      const fix = `keep pull_request job timeout-minutes <= ${maxPrJobTimeoutMin} or move heavy proofs to push/trunk workflows.`;
+      out.push(makeFinding('ci-physics/budget-ratchet', file, job.timeoutLine, msg, fix));
     }
   }
   const mixesLightAndTrunk = /\b[a-z0-9_-]+-ci-light\b/.test(job.runsOn) && /\b[a-z0-9_-]+-ci-trunk\b/.test(job.runsOn);
@@ -457,13 +476,18 @@ function readCheckFastScript(repo: string): string {
 }
 
 /** Check one GitHub Actions workflow text against all unexemptible CI physics laws. */
-export function checkWorkflowPhysics(file: string, text: string, opts?: { readonly checkFastScript?: string }): Finding[] {
+export function checkWorkflowPhysics(
+  file: string,
+  text: string,
+  opts?: { readonly checkFastScript?: string; readonly maxPrJobTimeoutMin?: number },
+): Finding[] {
   const lines = text.split('\n');
   const topCompile = parseTopLevelCompileCache(lines);
   const isPrWorkflow = hasPullRequestTrigger(lines);
   const pushTrig = hasPushTrigger(lines);
   const fastTier = FAST_TIER_RE.test(text);
   const checkFastScript = opts?.checkFastScript ?? '';
+  const maxPrJobTimeoutMin = opts?.maxPrJobTimeoutMin;
   const seenSharedCacheLines = new Set<number>();
   const out: Finding[] = [];
   checkTopConcurrency(file, lines, isPrWorkflow, out);
@@ -474,28 +498,67 @@ export function checkWorkflowPhysics(file: string, text: string, opts?: { readon
     const block = lines.slice(job.line - 1, (jobs[i + 1]?.line ?? lines.length + 1) - 1).map(stripInlineComment).join('\n');
     const pr = isPrWorkflow && !NOT_PR_IF_RE.test(job.jobIf);
     out.push(...checkCiSource(file, block, pr, job.line));
-    checkJobPhysics(file, job, topCompile, isPrWorkflow, pushTrig, fastTier, checkFastScript, seenSharedCacheLines, out);
+    checkJobPhysics(file, job, topCompile, isPrWorkflow, pushTrig, fastTier, checkFastScript, maxPrJobTimeoutMin, seenSharedCacheLines, out);
   }
   return out;
+}
+
+export function checkCiBudget(repo: string): { readonly findings: Finding[]; readonly budget?: CiBudget } {
+  const abs = join(repo, CI_BUDGET_FILE);
+  if (!existsSync(abs)) return { findings: [] };
+  const raw = readJsonOrNull(abs);
+  const fail = (why: string): { readonly findings: Finding[] } => ({
+    findings: [makeFinding('ci-physics/budget-ratchet', CI_BUDGET_FILE, 1, `CI-17 invalid ${CI_BUDGET_FILE}: ${why}`,
+      `Commit a valid ${CI_BUDGET_SCHEMA} file with positive bounds and maxJobTimeoutMinutes <= ${PR_MAX_TIMEOUT_MIN}.`)],
+  });
+  if (!isRecord(raw)) return fail('expected a JSON object.');
+  const extra = Object.keys(raw).find((k) => !BUDGET_KEYS.has(k));
+  if (extra !== undefined) return fail(`unknown field "${extra}".`);
+  if (raw['schema'] !== CI_BUDGET_SCHEMA) return fail(`schema must be "${CI_BUDGET_SCHEMA}".`);
+  const maxPr = raw['maxPrMinutes'], maxCheck = raw['maxCheckSeconds'], maxJob = raw['maxJobTimeoutMinutes'];
+  if (!isPosNum(maxPr) || !isPosNum(maxCheck) || !isPosNum(maxJob)) return fail('maxPrMinutes, maxCheckSeconds and maxJobTimeoutMinutes must be > 0.');
+  if (maxPr > PR_MAX_TIMEOUT_MIN) return fail(`maxPrMinutes=${maxPr} exceeds ${PR_MAX_TIMEOUT_MIN}.`);
+  if (maxJob > PR_MAX_TIMEOUT_MIN) return fail(`maxJobTimeoutMinutes=${maxJob} exceeds ${PR_MAX_TIMEOUT_MIN}.`);
+  const stepsRaw = raw['maxStepSeconds'];
+  let maxStepSeconds: Record<string, number> | undefined;
+  if (stepsRaw !== undefined) {
+    if (!isRecord(stepsRaw)) return fail('maxStepSeconds must be an object of positive numbers.');
+    maxStepSeconds = {};
+    for (const [k, v] of Object.entries(stepsRaw)) {
+      if (!isPosNum(v)) return fail(`maxStepSeconds["${k}"] must be a positive number.`);
+      maxStepSeconds[k] = v;
+    }
+  }
+  return {
+    findings: [],
+    budget: {
+      schema: CI_BUDGET_SCHEMA, maxPrMinutes: maxPr, maxCheckSeconds: maxCheck, maxJobTimeoutMinutes: maxJob,
+      ...(maxStepSeconds ? { maxStepSeconds } : {}),
+    },
+  };
 }
 
 /** Discover and check every .github/workflows/*.{yml,yaml} file unconditionally (cannot be bypassed by filename). */
 export function ciPhysicsFindings(repo: string, paths?: ReadonlySet<string>, visible?: readonly string[]): Finding[] {
   const dir = join(repo, WF_DIR);
   const out = checkDaemonParity(repo);
+  const budgetCheck = checkCiBudget(repo);
   const checkFastScript = readCheckFastScript(repo);
   const files = (existsSync(dir) ? readdirSync(dir) : [])
     .filter((name) => /\.ya?ml$/.test(name))
     .map((name) => `${WF_DIR}/${name}`)
     .filter((rel) => WF_RE.test(rel) && (!paths || paths.has(rel)))
     .toSorted();
+  if (!paths || paths.has(CI_BUDGET_FILE) || files.length > 0) out.push(...budgetCheck.findings);
   for (const rel of visible ?? listSources(repo, [], paths).allVisible) {
     if (paths && !paths.has(rel)) continue;
     if (!/\.[cm]?[jt]s$|\.sh$/.test(rel) || /\.(?:spec|test)\.[cm]?[jt]s$/.test(rel)) continue;
     if (!/(?:^|[./_-])(?:ci|test|tests|runner|worker|controller|signer|shadow|daemon|pr|testloop)(?:[./_-]|$)/i.test(rel)) continue;
     out.push(...checkCiSource(rel, readFileSync(join(repo, rel), 'utf8')));
   }
-  for (const rel of files) out.push(...checkWorkflowPhysics(rel, readFileSync(join(repo, rel), 'utf8'), { checkFastScript }));
+  const maxPrJobTimeoutMin = budgetCheck.budget?.maxJobTimeoutMinutes;
+  const wfOpts = maxPrJobTimeoutMin === undefined ? { checkFastScript } : { checkFastScript, maxPrJobTimeoutMin };
+  for (const rel of files) out.push(...checkWorkflowPhysics(rel, readFileSync(join(repo, rel), 'utf8'), wfOpts));
   return out;
 }
 

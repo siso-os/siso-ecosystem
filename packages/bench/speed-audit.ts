@@ -8,6 +8,13 @@ import { parseArgs } from 'node:util';
 import { isRecord, nativeTsc, parseJson } from '../contract/contract.api.ts';
 import { FAKE_PROGRAM_FIX, formatSuiteScan, scanSuite } from './scan-suite.ts';
 export const SPEED_AUDIT_SCHEMA = 'siso.speed-audit/1';
+export const CI_BUDGET_SCHEMA = 'siso.ci-budget/1';
+export interface CiBudgetSpec {
+  readonly schema: typeof CI_BUDGET_SCHEMA; readonly maxPrMinutes: number; readonly maxCheckSeconds: number;
+  readonly maxJobTimeoutMinutes: number; readonly maxStepSeconds?: Readonly<Record<string, number>>;
+}
+export interface BudgetBreach { readonly target: string; readonly actualMs: number; readonly limitMs: number }
+export interface RatchetViolation { readonly field: string; readonly prev: number; readonly curr: number | null }
 export type CauseId = 'NESTED_META_RUNNER' | 'SPAWN_STORM' | 'EXTERNAL_INFRA_BOOT' | 'RECURSIVE_TREE_COPY'
   | 'FULL_REPO_WALK' | 'COLD_COMPILER_OR_NPM' | 'UNSIGNED_REPROOF' | 'SLEEP_OR_SERIAL_WAIT'
   | 'BARREL_TAINT_ISOLATION' | 'UNPOOLED_DB_OR_DISK_TMP' | 'IMMUTABLE_REHASH_LOOP'
@@ -27,6 +34,8 @@ export interface SpeedAuditReport {
   readonly items: readonly AuditedItem[];
   readonly diff?: { readonly prevVersion: string; readonly totalDeltaMs: number; readonly totalSpeedupX: number;
     readonly regressions: readonly SpeedDiffRow[]; readonly speedups: readonly SpeedDiffRow[] };
+  readonly budgetBreaches?: readonly BudgetBreach[];
+  readonly ratchetViolations?: readonly RatchetViolation[];
 }
 interface RawTiming { readonly id: string; readonly kind: 'test' | 'check' | 'cmd'; readonly ms: number; readonly exit: number; readonly cmdText?: string }
 interface RuleSpec { readonly id: CauseId; readonly rx: RegExp; readonly minHits?: number; readonly floorMs: number; readonly fix: string }
@@ -183,10 +192,65 @@ export function formatAudit(r: SpeedAuditReport, topN = 15): string {
     for (const g of r.diff.regressions.slice(0, 5)) out.push(`  REGRESS ${g.id}: ${g.prevMs}ms -> ${g.currMs}ms (${g.ratio}x)`);
     for (const s of r.diff.speedups.slice(0, 5)) out.push(`  SPEEDUP ${s.id}: ${s.prevMs}ms -> ${s.currMs}ms (${s.ratio}x faster, ${s.deltaMs}ms)`);
   }
+  if (r.budgetBreaches) {
+    out.push(`BUDGET: ${r.budgetBreaches.length === 0 ? 'PASS' : `FAIL (${r.budgetBreaches.length} breach(es))`}`);
+    for (const b of r.budgetBreaches) out.push(`  BUDGET BREACH ${b.target}: ${b.actualMs}ms > ${b.limitMs}ms`);
+  }
+  if (r.ratchetViolations) {
+    out.push(`RATCHET: ${r.ratchetViolations.length === 0 ? 'PASS' : `FAIL (${r.ratchetViolations.length} loosened)`}`);
+    for (const v of r.ratchetViolations) out.push(`  RATCHET FAIL ${v.field}: ${v.prev} -> ${v.curr ?? 'removed'}`);
+  }
   return `${out.join('\n')}\n`;
 }
+const isPosNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+function loadCiBudget(filePath: string): CiBudgetSpec {
+  const raw = parseJson(readFileSync(filePath, 'utf8'));
+  if (!isRecord(raw) || raw['schema'] !== CI_BUDGET_SCHEMA) throw new Error(`expected ${CI_BUDGET_SCHEMA} object in ${filePath}`);
+  const maxPr = raw['maxPrMinutes'], maxCheck = raw['maxCheckSeconds'], maxJob = raw['maxJobTimeoutMinutes'];
+  if (!isPosNum(maxPr) || !isPosNum(maxCheck) || !isPosNum(maxJob) || maxPr > 30 || maxJob > 30) {
+    throw new Error(`invalid budget bounds in ${filePath}`);
+  }
+  let maxStepSeconds: Record<string, number> | undefined;
+  if (raw['maxStepSeconds'] !== undefined) {
+    if (!isRecord(raw['maxStepSeconds'])) throw new Error(`invalid maxStepSeconds in ${filePath}`);
+    maxStepSeconds = {};
+    for (const [k, v] of Object.entries(raw['maxStepSeconds'])) {
+      if (!isPosNum(v)) throw new Error(`invalid maxStepSeconds["${k}"] in ${filePath}`);
+      maxStepSeconds[k] = v;
+    }
+  }
+  return {
+    schema: CI_BUDGET_SCHEMA, maxPrMinutes: maxPr, maxCheckSeconds: maxCheck, maxJobTimeoutMinutes: maxJob,
+    ...(maxStepSeconds ? { maxStepSeconds } : {}),
+  };
+}
+export function checkAuditBudget(report: SpeedAuditReport, budget: CiBudgetSpec): BudgetBreach[] {
+  const breaches: BudgetBreach[] = [];
+  const totalCap = Math.round(budget.maxCheckSeconds * 1000);
+  if (report.totalMs > totalCap) breaches.push({ target: 'total', actualMs: report.totalMs, limitMs: totalCap });
+  for (const [stepId, sec] of Object.entries(budget.maxStepSeconds ?? {})) {
+    const cap = Math.round(sec * 1000);
+    const hit = report.items.find((i) => i.id === stepId || i.id === `probe:${stepId}`);
+    if (hit && hit.ms > cap) breaches.push({ target: stepId, actualMs: hit.ms, limitMs: cap });
+  }
+  return breaches;
+}
+export function checkBudgetRatchet(curr: CiBudgetSpec, prev: CiBudgetSpec): RatchetViolation[] {
+  const out: RatchetViolation[] = [];
+  if (curr.maxPrMinutes > prev.maxPrMinutes) out.push({ field: 'maxPrMinutes', prev: prev.maxPrMinutes, curr: curr.maxPrMinutes });
+  if (curr.maxCheckSeconds > prev.maxCheckSeconds) out.push({ field: 'maxCheckSeconds', prev: prev.maxCheckSeconds, curr: curr.maxCheckSeconds });
+  if (curr.maxJobTimeoutMinutes > prev.maxJobTimeoutMinutes) {
+    out.push({ field: 'maxJobTimeoutMinutes', prev: prev.maxJobTimeoutMinutes, curr: curr.maxJobTimeoutMinutes });
+  }
+  for (const [k, prevVal] of Object.entries(prev.maxStepSeconds ?? {})) {
+    const currVal = curr.maxStepSeconds?.[k];
+    if (currVal === undefined) out.push({ field: `maxStepSeconds.${k}`, prev: prevVal, curr: null });
+    else if (currVal > prevVal) out.push({ field: `maxStepSeconds.${k}`, prev: prevVal, curr: currVal });
+  }
+  return out;
+}
 const AUDIT_USAGE = 'usage: siso speed-audit [--repo DIR] [--scan-suite] [--probe] [--measure-tests f1,f2] [--cmd label=cmd]'
-  + ' [--ci-log FILE] [--save FILE] [--compare FILE] [--fail-over-ms N] [--fail-on-regression] [--json]\n';
+  + ' [--ci-log FILE] [--save FILE] [--compare FILE] [--budget FILE] [--ratchet-from FILE] [--fail-over-ms N] [--fail-on-regression] [--json]\n';
 export function speedAuditMain(argv: readonly string[], kitRoot = resolve(import.meta.dirname, '../..')): number {
   let v;
   try {
@@ -195,11 +259,13 @@ export function speedAuditMain(argv: readonly string[], kitRoot = resolve(import
       'timeout-ms': { type: 'string', default: '60000' }, top: { type: 'string', default: '15' }, 'measure-tests': { type: 'string' },
       'ci-log': { type: 'string' }, cmd: { type: 'string', multiple: true }, probe: { type: 'boolean', default: false },
       'scan-suite': { type: 'boolean', default: false },
-      save: { type: 'string' }, compare: { type: 'string' }, 'fail-over-ms': { type: 'string' }, 'fail-on-regression': { type: 'boolean', default: false },
+      save: { type: 'string' }, compare: { type: 'string' }, budget: { type: 'string' }, 'ratchet-from': { type: 'string' },
+      'fail-over-ms': { type: 'string' }, 'fail-on-regression': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false }, help: { type: 'boolean', default: false },
     } }));
   } catch (e) { process.stderr.write(`speed-audit: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   if (v.help) { process.stdout.write(AUDIT_USAGE); return 0; }
+  if (v['ratchet-from'] && !v.budget) { process.stderr.write('speed-audit: --ratchet-from requires --budget\n'); return 2; }
   const repo = resolve(v.repo), warnMs = Number(v['warn-ms']), hotMs = Number(v['hot-ms']), timeoutMs = Number(v['timeout-ms']);
   if (v['scan-suite']) {
     const scan = scanSuite(repo);
@@ -207,6 +273,12 @@ export function speedAuditMain(argv: readonly string[], kitRoot = resolve(import
     process.stdout.write(v.json ? `${JSON.stringify(scan, null, 2)}\n` : formatSuiteScan(scan));
     return 0;
   }
+  let budgetSpec: CiBudgetSpec | undefined;
+  let prevBudget: CiBudgetSpec | undefined;
+  try {
+    if (v.budget) budgetSpec = loadCiBudget(resolve(v.budget));
+    if (v['ratchet-from']) prevBudget = loadCiBudget(resolve(v['ratchet-from']));
+  } catch (e) { process.stderr.write(`speed-audit: ${e instanceof Error ? e.message : String(e)}\n`); return 1; }
   const raw: RawTiming[] = [];
   if (v['ci-log']) raw.push(...parseTimingLog(readFileSync(resolve(v['ci-log']), 'utf8')));
   if (v['measure-tests']) {
@@ -232,11 +304,20 @@ export function speedAuditMain(argv: readonly string[], kitRoot = resolve(import
     raw.push(...probeRepo(repo, kitRoot, timeoutMs));
   }
   const prev = v.compare && existsSync(resolve(v.compare)) ? (parseJson(readFileSync(resolve(v.compare), 'utf8')) as SpeedAuditReport) : undefined;
-  const report = buildAudit(repo, raw, { warnMs, hotMs, ...(prev ? { prev } : {}) });
+  const base = buildAudit(repo, raw, { warnMs, hotMs, ...(prev ? { prev } : {}) });
+  const budgetBreaches = budgetSpec ? checkAuditBudget(base, budgetSpec) : undefined;
+  const ratchetViolations = budgetSpec && prevBudget ? checkBudgetRatchet(budgetSpec, prevBudget) : undefined;
+  const report: SpeedAuditReport = {
+    ...base,
+    ...(budgetBreaches ? { budgetBreaches } : {}),
+    ...(ratchetViolations ? { ratchetViolations } : {}),
+  };
   if (v.save) { mkdirSync(dirname(resolve(v.save)), { recursive: true }); writeFileSync(resolve(v.save), `${JSON.stringify(report, null, 2)}\n`); }
   process.stdout.write(v.json ? `${JSON.stringify(report, null, 2)}\n` : formatAudit(report, Number(v.top)));
   const failedTest = Boolean(v['measure-tests']) && report.items.some((i) => i.kind === 'test' && i.exit !== 0);
   const overCap = v['fail-over-ms'] !== undefined && report.items.some((i) => i.ms > Number(v['fail-over-ms']));
   const regressed = v['fail-on-regression'] && (report.diff?.regressions.length ?? 0) > 0;
-  return failedTest || overCap || regressed ? 1 : 0;
+  const overBudget = (budgetBreaches?.length ?? 0) > 0;
+  const loosened = (ratchetViolations?.length ?? 0) > 0;
+  return failedTest || overCap || regressed || overBudget || loosened ? 1 : 0;
 }
