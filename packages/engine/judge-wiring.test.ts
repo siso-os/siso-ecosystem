@@ -68,8 +68,8 @@ const CASES: Readonly<Record<string, Case>> = {
     run: "for (const g of ['gate-a', \"gate-c\"]) f(`packages/made-path/${g}.ts`);", dead: ['gate-b.ts', 'gate-c.mjs'] },
   tested: { files: { 'x.ts': 'export const x = 1;\n', 'x.test.ts': "import { x } from './x.ts';\n", 'test/y.ts': "import '../x.ts';\n" }, dead: ['x.ts'] },
   island: {
-    files: { 'a.ts': "import './b.ts';\n", 'b.ts': "import './c.ts';\n", 'c.ts': '',
-      'p.ts': "import './q.ts';\n", 'q.ts': "import './p.ts';\n" }, dead: ['a.ts', 'p.ts'] },
+    files: { 'a.ts': "import './b.ts';\n", 'b.ts': "import './c.ts';\n", 'c.ts': '', 'm.ts': '', 'z.ts': "import './m.ts';\n",
+      'p.ts': "import './q.ts';\n", 'q.ts': "import './p.ts';\n" }, dead: ['a.ts', 'p.ts', 'z.ts'] },
   'no-modules': { files: { 'deep/index.ts': '', 'x.api.ts': '', 'x.fixture.ts': '', 'x.d.ts': '', 'test-util.ts': '' }, dead: [] },
   asked: {
     files: { 'index.ts': "const a = await import(\n  './a.ts');\nconst b = require ( \"./b.cjs\" );\nconst t = `import './t.ts'`;\n",
