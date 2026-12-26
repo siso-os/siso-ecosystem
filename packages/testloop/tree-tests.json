@@ -192,6 +192,7 @@
 "specs/scars/adr-name/filename.test.ts": ["bin/**","packages/**"],
 "specs/security/crucible.test.ts": ["packages/code-grader/kit/**","packages/code-grader/signals/**","packages/edg/*"],
 "test/agents-md-congruence-lint.test.ts": [".github/workflows/**","skills/*","spells/*"],
+"test/artifacts-manifest.test.ts": ["./*","packages/**","packs/*"],
 "test/boot-reads.test.ts": ["packages/*","packages/scan/**"],
 "test/bypass-75.test.ts": ["**"],
 "test/ci-preflight-and-scar-rule.test.ts": [".github/workflows/**"],
