@@ -17,3 +17,12 @@ export { buildAudit, compareAudits, diagnoseItem, diagnoseText, formatAudit, par
 export type { AuditedItem, CauseFinding, CauseId, SpeedAuditReport, SpeedDiffRow } from './speed-audit.ts';
 export { formatSuiteScan, scanSuite, SUITE_SCAN_SCHEMA } from './scan-suite.ts';
 export type { SuiteBucket, SuiteFinding, SuiteScanReport } from './scan-suite.ts';
+export {
+  buildBadges, emitBadges, formatAgentNdjson, formatHumanScorecard, parseUnifiedBenchArgs,
+  runUnifiedBench, UNIFIED_AGENT_SCHEMA, UNIFIED_BENCH_SCHEMA, unifiedBenchMain,
+} from './unified.ts';
+export type {
+  AgentFixItem, BenchBadges, BenchHit, BenchMode, CeilingHit, DimensionFinding, DimensionId,
+  DimensionScore, DimensionStatus, PartnerMetric, ShieldsBadge, UnifiedBenchArgs,
+  UnifiedBenchOptions, UnifiedBenchScorecard,
+} from './unified.ts';
