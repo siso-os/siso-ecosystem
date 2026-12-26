@@ -73,6 +73,9 @@ function runCmd(cmd: string, args: readonly string[], cwd: string): { ok: boolea
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
+/** What `node bin/inspect-bedrock.ts --write` renders (bin/inspect-bedrock/inventory.ts `outputs`). */
+const INSPECTED = ['AGENTS.md', 'ECOSYSTEM.json', 'site-facts.json'] as const;
+
 function syncMeta(repo: string, changed: Set<string>): boolean {
   let dirty = false;
   if (existsSync(join(repo, 'shape-budget.json')) && existsSync(join(repo, 'skills'))) {
@@ -91,6 +94,15 @@ function syncMeta(repo: string, changed: Set<string>): boolean {
       checkOrWriteRepoMap(repo, 'write');
       if (readFileSync(join(repo, 'REPO-MAP.md'), 'utf8') !== before) { changed.add('REPO-MAP.md'); dirty = true; }
     }
+  }
+  // The inspector's digest covers package.json and packages/**, so a bump or a radar refresh leaves its outputs stale until it runs again.
+  const inspector = join(repo, 'bin/inspect-bedrock.ts');
+  if (existsSync(inspector) && existsSync(join(repo, 'ECOSYSTEM.json'))) {
+    const read = (rel: string): string => (existsSync(join(repo, rel)) ? readFileSync(join(repo, rel), 'utf8') : '');
+    const before = new Map(INSPECTED.map((rel) => [rel, read(rel)]));
+    const inspected = runCmd(process.execPath, [inspector, '--write'], repo);
+    if (!inspected.ok) throw new Error(`bin/inspect-bedrock.ts --write failed:\n${inspected.out.slice(-800)}`);
+    for (const [rel, text] of before) if (read(rel) !== text) { changed.add(rel); dirty = true; }
   }
   return dirty;
 }
