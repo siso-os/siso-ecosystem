@@ -110,18 +110,26 @@ fn open_repo(move extra: Vec<str>, move day: str, timed: bool, want: Want) -> Re
 /// The whole-repo checks asked for (bit k for said[k]) run again.
 fn whole(mut s: Repo, which: u64) needs { std.sys.Host } fails { std.sys.IoError, Bad } {
     if s.bare { return }
-    for k in 0..5u64 { if which >> k & 1 != 0 { s.said[k] = join(k, s.r, s.md, s.w, s.facts, s.at, s.budget, s.base, s.extra, s.day)? } }
+    let links = no_links()
+    if which & 16 != 0 {
+        let files: Vec<(str, u64)> = []
+        let says: Vec<Option<Says>> = []
+        for i in 0..s.facts.len() { files.push((s.facts[i].path.clone(), i)); says.push(std.mem.replace(mut s.facts[i].says, .None)) }
+        links = links_of(files, says)
+        for i in 0..s.facts.len() { s.facts[i].says = std.mem.replace(mut says[i], .None) }
+    }
+    for k in 0..5u64 { if which >> k & 1 != 0 { s.said[k] = join(k, s.r, s.x.wire, links, s.md, s.w, s.facts, s.at, s.budget, s.base, s.extra, s.day)? } }
 }
 
 /// Whole-repo check k. It can read files and nothing else, so what it read is all its answer depends on besides its arguments.
-fn join(k: u64, r: Rules, md: MdRx, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, budget: Budget, base: Base, extra: Vec<str>, day: str) -> Vec<Finding> needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+fn join(k: u64, r: Rules, x: WireRx, links: Links, md: MdRx, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, budget: Budget, base: Base, extra: Vec<str>, day: str) -> Vec<Finding> needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
     let out: Vec<Finding> = []
     match k {
         0 => { mocks(r, facts, base, mut out)? }
         1 => { shape(w.files, facts, at, budget, base, mut out)? }
         2 => { prompt_docs(md, w, extra, mut out)? }
         3 => { prices(mut out)? }
-        _ => { wiring(w, facts, day, mut out)? }
+        _ => { wiring(x, links, w, facts, day, mut out)? }
     }
     out
 }
@@ -180,13 +188,13 @@ fn edit(mut s: Repo, p: str) -> Option<u64> needs { std.sys.Host } fails { std.s
         let now = std.mem.replace(mut read.facts, none_of(""))
         if mocks_in(s.r, now) != mocks_in(s.r, s.facts[i]) { which |= 1 }
         if now.lines != s.facts[i].lines || now.long.view_of() != s.facts[i].long.view_of() { which |= 2 }
-        if now.imports.view_of() != s.facts[i].imports.view_of() || p == "bin/siso.ts" || p == "bin/siso-check.ts" { which |= 16 }
+        if now.imports.view_of() != s.facts[i].imports.view_of() || now.says != s.facts[i].says || p == "bin/siso.ts" || p == "bin/siso-check.ts" { which |= 16 }
         if p == "packages/cachelint/prices.ts" { which |= 8 }
         s.facts[i] = move now
     } else if known { leaks_again(mut s, w) }
     if p == "packages/lint/mock-allowlist.json" { which |= 1 }
     if p == "package.json" || p == "wiring-allowlist.json" { which |= 18 }
-    if p.starts_with(".github/workflows/") { which |= 16 }
+    if p.starts_with(".github/workflows/") || p.ends_with(".blood") { which |= 16 }
     if p.ends_with(".md") || p == "BEDROCK-STATUS.json" { which |= 20 }
     if p == "STACK-DECISIONS.json" { which |= 8 }
     whole(mut s, which)?

@@ -1,0 +1,354 @@
+namespace op
+
+// Which modules inside a package nothing runs: packages/fleet/bin/wiring-audit-modules.ts, word for word. That one reads text by pattern
+// and not by syntax, so this does too: the tree that the other checks use would answer differently for an import inside a template.
+// What a file says is worked out once, with its other facts. Who calls whom is worked out from all of that, where it is kept: a server
+// that copied it for each answer would grow with every save.
+
+/// Made once: a server that made these again for each answer would grow with every save.
+pub struct WireRx {
+    file: regex.Matcher, made: regex.Matcher, shown: regex.Matcher, imported: regex.Matcher, here: regex.Matcher, listed: regex.Matcher
+    /// In a Blood manifest: its names, and whether it is a program.
+    name: regex.Matcher, entry: regex.Matcher
+    /// In a document: a command, a path in backticks, and a hole in such a path.
+    cmd: regex.Matcher, tick: regex.Matcher, hole: regex.Matcher
+}
+
+/// What a text names: each path as written, and as one beside the file the text is in. `quoted` is the text itself, kept only when a name in it is made from a word that it quotes: `dir/${word}.ts`.
+@derive(Eq)
+pub struct Names { pub paths: Vec<(str, str)>, pub made: Vec<(str, str)>, pub quoted: str }
+
+/// Names of values are kept as hashes: they are only ever compared.
+@derive(Eq)
+pub struct Says {
+    pub names: Names
+    /// The relative modules it imports, from the root.
+    pub uses: Vec<str>
+    /// Every word, in order.
+    pub words: Vec<u64>
+    /// The words that stand alone in quotes.
+    pub alone: Vec<u64>
+    /// The names made here and shown outside.
+    pub makes: Vec<u64>
+    /// Doors: from where, all of it or not, and else each name inside with its name outside.
+    pub shows: Vec<(str, bool, Vec<(u64, u64)>)>
+}
+
+pub fn new_wire() -> WireRx fails { Bad } {
+    WireRx {
+        file: rx(r"[\w./-]+\.[cm]?[jt]sx?\b")?
+        made: rx(r"\bpackages/[\w./-]*\$\{[^{}]*\}[\w.-]*\.[cm]?[jt]sx?\b")?
+        shown: rx(r"\bexport\s+(?:type\s+)?(?:\*|\{[^{}]*\})(?:\s+as\s+\w+)?\s*from\s*['\x22]\.[^'\x22]+['\x22]")?
+        imported: rx(r"\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['\x22]\.[^'\x22]+['\x22]")?
+        here: rx(r"\bexport\s+(?:declare\s+|abstract\s+|async\s+)*(?:const|let|function\*?|class|interface|type|enum)\s+\w+")?
+        listed: rx(r"\bexport\s+(?:type\s+)?\{[^{}]*\}")?
+        name: rx(r"\bname:\s*\x22\w+\x22")?
+        entry: rx(r"\bentry:")?
+        cmd: rx(r"\b(?:node\s+bin/siso\.ts|npm\s+run)\s+(?:<[\w|-]+>|[\w][\w:-]*)")?
+        tick: rx(r"`(?:packages|bin|docs|skills|specs)/[^\s`]*`")?
+        hole: rx(r"<[\w-]+>")?
+    }
+}
+
+/// \w, which has no $ in it as word_byte does.
+fn w_byte(c: u8) -> bool { path_byte(c) && c != '.' && c != '-' }
+fn quote_byte(c: u8) -> bool { c == '\'' || c == '"' }
+
+fn word_hash(d: [u8]) -> u64 { let h: u64 = 14695981039346656037; for c in d { h = (h ^ c.to_u64()).wrapping_mul(1099511628211) }; h }
+
+/// Where the string that opens at i closes, or the end when it does not.
+fn closes(d: [u8], i: u64) -> u64 {
+    let j = i + 1
+    while true {
+        j = std.bytes.find_byte2(d, if j < d.len() { j } else { d.len() }, d.len(), d[i], '\\')
+        if j >= d.len() || d[j] == d[i] { return j }
+        if j + 1 >= d.len() || d[j + 1] == '\n' || d[j + 1] == '\r' { return d.len() }
+        j += 2
+    }
+    d.len()
+}
+
+/// The text with its comments blanked. A quote in a regular expression opens a string here, as it does in the twin.
+fn uncommented(d: [u8]) -> Vec<u8> {
+    let out = d.to_vec()
+    let i: u64 = 0
+    while i < d.len() {
+        let c = d[i]
+        let next = if i + 1 < d.len() { d[i + 1] } else { 0 }
+        let e = i
+        if c == '/' && next == '/' { e = std.bytes.find_byte(d, i, d.len(), '\n') }
+        else if c == '/' && next == '*' { let k = std.bytes.find(d, i + 2, d.len(), b"*/"); if k < d.len() { e = k + 2 } }
+        else if quote_byte(c) || c == '`' { let k = closes(d, i); i = if k < d.len() { k + 1 } else { i + 1 }; continue }
+        if e == i { i += 1; continue }
+        for k in i..e { if d[k] != '\n' { out[k] = ' ' } }
+        i = e
+    }
+    out
+}
+
+fn without(d: [u8], cut: Vec<regex.Span>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let from: u64 = 0
+    for s in cut { out.push_bytes(d[from..s.lo]); from = s.hi }
+    out.push_bytes(d[from..d.len()])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The path between the quotes that a match ends with.
+fn last_quoted(m: [u8]) -> str {
+    let a = m.len() - 1
+    while !quote_byte(m[a - 1]) { a -= 1 }
+    std.text.from_utf8_lossy(m[a..m.len() - 1])
+}
+
+/// A path without what leads to the repo: all before its last packages/, or else its dots and slashes in front.
+fn from_root(p: [u8]) -> str {
+    let s = std.text.from_utf8_lossy(p)
+    let i = s.rfind("/packages/") ?? { return std.text.from_utf8_lossy(p[bare_start(p)..p.len()]) }
+    std.text.from_utf8_lossy(p[i + 1..p.len()])
+}
+
+pub fn text_names(x: WireRx, from: str, d: [u8]) -> Names {
+    let set: std.Set<str> = std.Set.new()
+    for s in spans(x.file, d) { set.insert(from_root(d[s.lo..s.hi])) }
+    let paths: Vec<(str, str)> = []
+    for p in set.items_view() { paths.push((p.clone(), beside(from, p))) }
+    let made: Vec<(str, str)> = []
+    for s in spans(x.made, d) {
+        let a = std.bytes.find_byte(d, s.lo, s.hi, '$')
+        let b = std.bytes.find_byte(d, a, s.hi, '}') + 1
+        made.push((std.text.from_utf8_lossy(d[s.lo..a]), std.text.from_utf8_lossy(d[b..s.hi])))
+    }
+    let quoted = if made.len() > 0 { std.text.from_utf8_lossy(d) } else { "" }
+    Names { paths: move paths, made: move made, quoted }
+}
+
+/// `{ a, type b as c }` as pairs of the name inside and the name outside.
+fn pairs(list: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for part in list.replace("{", "").replace("}", "").split(",") {
+        let w: Vec<str> = []
+        for q in part.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") { if q != "" { w.push(q.clone()) } }
+        if w.len() > 1 && w[0] == "type" { let _ = w.remove(0) ?? "" }
+        // `a as b`, or one word. Anything else the twin keeps as a name with spaces in it, which no word is.
+        if w.len() == 1 { out.push((word_hash(w[0]), word_hash(w[0]))) }
+        else if w.len() == 3 && w[1] == "as" { out.push((word_hash(w[0]), word_hash(w[2]))) }
+    }
+    out
+}
+
+/// What the code file at `path` says.
+pub fn says_of(x: WireRx, path: str, src: [u8]) -> Says {
+    let d = uncommented(src)
+    let makes: Vec<u64> = []
+    for s in spans(x.here, d) { let a = s.hi; while w_byte(d[a - 1]) { a -= 1 }; makes.push(word_hash(d[a..s.hi])) }
+    for s in spans(x.listed, d) {
+        let k = s.hi
+        while k < d.len() && blank(d[k]) { k += 1 }
+        if k + 4 <= d.len() && d[k..k + 4] == b"from" { continue }
+        let open = std.bytes.find_byte(d, s.lo, s.hi, '{')
+        for (_, outer) in pairs(std.text.from_utf8_lossy(d[open..s.hi])) { makes.push(outer) }
+    }
+    let doors = spans(x.shown, d)
+    let shows: Vec<(str, bool, Vec<(u64, u64)>)> = []
+    for s in doors {
+        let a = std.bytes.find_byte2(d, s.lo, s.hi, '*', '{')
+        let all = d[a] == '*'
+        let list = if all { [] } else { pairs(std.text.from_utf8_lossy(d[a..std.bytes.find_byte(d, a, s.hi, '}')])) }
+        shows.push((beside(path, last_quoted(d[s.lo..s.hi])), all, list))
+    }
+    let alone: Vec<u64> = []
+    let i: u64 = 0
+    while i < d.len() {
+        if !w_byte(d[i]) { i += 1; continue }
+        let a = i
+        while i < d.len() && w_byte(d[i]) { i += 1 }
+        if a > 0 && i < d.len() && quote_byte(d[a - 1]) && quote_byte(d[i]) { alone.push(word_hash(d[a..i])) }
+    }
+    alone.sort()
+    alone.dedup()
+    let text = without(d, doors)
+    let words: Vec<u64> = []
+    i = 0
+    while i < text.len() {
+        if !w_byte(text[i]) { i += 1; continue }
+        let a = i
+        while i < text.len() && w_byte(text[i]) { i += 1 }
+        words.push(word_hash(text[a..i]))
+    }
+    words.sort()
+    words.dedup()
+    let used = spans(x.imported, text)
+    let uses: Vec<str> = []
+    for s in used { let p = beside(path, last_quoted(text[s.lo..s.hi])); if !uses.contains(p) { uses.push(p) } }
+    Says { names: text_names(x, path, without(text, used)), uses: move uses, words: move words, alone: move alone, makes: move makes, shows: move shows }
+}
+
+// ---------- all files together ----------
+
+fn says_word(s: Says, w: u64) -> bool {
+    let lo: u64 = 0
+    let hi = s.words.len()
+    while lo < hi { let m = (lo + hi) / 2; if s.words[m] < w { lo = m + 1 } else { hi = m } }
+    lo < s.words.len() && s.words[lo] == w
+}
+
+/// Is this word in the text in quotes? A dot stands for any letter: the twin makes a pattern of it.
+fn is_quoted(d: [u8], w: [u8]) -> bool {
+    let i: u64 = 0
+    while i + w.len() + 1 < d.len() {
+        if quote_byte(d[i]) && quote_byte(d[i + 1 + w.len()]) {
+            let same = true
+            for k in 0..w.len() { if d[i + 1 + k] != w[k] && (w[k] != '.' || d[i + 1 + k] == '\n') { same = false; break } }
+            if same { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+/// The files by number, whom each calls, and the words that stand alone in quotes in it.
+pub struct Links { path: Vec<str>, at: std.Map<str, u64>, by_name: std.Map<str, Vec<u64>>, calls: Vec<Vec<u64>>, alone: Vec<Vec<u64>> }
+pub fn no_links() -> Links { Links { path: [], at: std.Map.new(), by_name: std.Map.new(), calls: [], alone: [] } }
+
+/// What each file shows, as far as somebody asked.
+struct Doors { asked: Vec<bool>, shows: Vec<std.Map<u64, Vec<u64>>> }
+
+fn base_of(p: str) -> str { let i = p.rfind("/") ?? { return p.clone() }; std.text.from_utf8_lossy(p[i + 1..p.len()]) }
+fn beside(from: str, to: str) -> str { normal("${dir_of(from)}/$to") }
+
+/// The files a text names: by a whole path, as a neighbour, or by an end that only they have.
+fn named_files(l: Links, n: Names) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for (p, near_by) in n.paths {
+        let near = false
+        if l.at.lookup(p) is .Some(i) { out.push(i); near = true }
+        if l.at.lookup(near_by) is .Some(i) { out.push(i); near = true }
+        if near { continue }
+        let hits: Vec<u64> = []
+        for i in l.by_name.lookup(base_of(p)) ?? [] { if l.path[i].ends_with("/$p") { hits.push(i) } }
+        if hits.len() == 1 { out.push(hits[0]) }
+    }
+    for (start, end) in n.made {
+        for i in 0..l.path.len() {
+            let p: [u8] = l.path[i]
+            if !l.path[i].starts_with(start) || !l.path[i].ends_with(end) { continue }
+            let to = p.len() - end.len()
+            if is_quoted(n.quoted, if to > start.len() { p[start.len()..to] } else { p[0..0] }) { out.push(i) }
+        }
+    }
+    out
+}
+
+fn shown_by(mut m: std.Map<u64, Vec<u64>>, name: u64, files: Vec<u64>) {
+    let all = m.lookup(name) ?? []
+    for f in files { if !all.contains(f) { all.push(f) } }
+    m.insert(name, move all)
+}
+
+/// Each name that file i shows, with the files it passes through on its way from where it is made.
+fn follow(i: u64, l: Links, says: [Option<Says>], who: [u64], mut d: Doors) {
+    if d.asked[i] { return }
+    d.asked[i] = true // before its doors are read: two that show each other end here
+    if says[who[i]] is .Some(s) { follow_doors(i, s, l, says, who, mut d) }
+}
+fn follow_doors(i: u64, s: Says, l: Links, says: [Option<Says>], who: [u64], mut d: Doors) {
+    for n in s.makes { shown_by(mut d.shows[i], n, [i]) }
+    for (path, all, list) in s.shows {
+        let k = l.at.lookup(path) ?? {
+            // shown from a file that is not there: a name all the same, for whoever shows this one
+            for (_, outer) in list { shown_by(mut d.shows[i], outer, []) }
+            continue
+        }
+        follow(k, l, says, who, mut d)
+        let shown: Vec<(u64, u64)> = []
+        if all { for n in d.shows[k].keys_view() { shown.push((n, n)) } } else { shown = list.clone() }
+        for (inner, outer) in shown {
+            let files: Vec<u64> = [k]
+            for f in d.shows[k].lookup(inner) ?? [] { files.push(f) }
+            shown_by(mut d.shows[i], outer, files)
+        }
+    }
+}
+
+fn reach(mut live: Vec<bool>, move next: Vec<u64>, calls: Vec<Vec<u64>>) {
+    while true {
+        let i = next.pop() ?? { return }
+        if live[i] { continue }
+        live[i] = true
+        for to in calls[i] { if !live[to] { next.push(to) } }
+    }
+}
+
+/// Not a module of its own: a door only shows what others hold, the rest is there for tests.
+fn no_module(p: str) -> bool {
+    let b = base_of(p)
+    b == "index.ts" || b == "test-util.ts" || p.ends_with(".api.ts") || p.ends_with(".fixture.ts") || p.ends_with(".d.ts")
+}
+
+/// Whom each file calls. `files`: each path with its place in `says`.
+pub fn links_of(files: Vec<(str, u64)>, says: [Option<Says>]) -> Links {
+    let l = no_links()
+    let d = Doors { asked: [], shows: [] }
+    let who: Vec<u64> = []
+    for (path, at) in files {
+        if says[at] is .None { continue }
+        l.at.insert(path.clone(), l.path.len())
+        l.by_name.push_entry(base_of(path), l.path.len())
+        l.path.push(path.clone())
+        l.calls.push([])
+        who.push(at)
+        d.asked.push(false)
+        d.shows.push(std.Map.new())
+    }
+    // The order the twin walks in, a folder before a file of the same name: it decides where two doors that show each other end.
+    let order: Vec<(str, u64)> = []
+    for i in 0..l.path.len() { order.push((l.path[i].replace("/", "\0"), i)) }
+    order.sort()
+    for (_, i) in order {
+        if says[who[i]] is .Some(s) {
+            let to: std.Set<u64> = std.Set.new()
+            for k in named_files(l, s.names) { to.insert(k) }
+            for u in s.uses {
+                let door = l.at.lookup(u) ?? { continue }
+                to.insert(door)
+                follow(door, l, says, who, mut d)
+                let names = d.shows[door].keys_view()
+                let files = d.shows[door].values_view()
+                for n in 0..names.len() { if says_word(s, names[n]) { for f in files[n] { to.insert(f) } } }
+            }
+            l.calls[i] = to.items_view().to_vec()
+        }
+    }
+    for i in who { l.alone.push(if says[i] is .Some(s) { s.alone.clone() } else { [] }) }
+    l
+}
+
+/// `roots`: the texts that start programs. `tools`: each Blood program, with the words that ask for it. Code outside packages/ counts as
+/// run. The answer has one name per dead island: whoever wires or deletes that one meets the next.
+fn unwired(l: Links, roots: Vec<Names>, tools: Vec<(str, Vec<u64>)>) -> Vec<str> {
+    let live: Vec<bool> = []
+    let start: Vec<u64> = []
+    for i in 0..l.path.len() { live.push(false); if !l.path[i].starts_with("packages/") { start.push(i) } }
+    for r in roots { for i in named_files(l, r) { start.push(i) } }
+    reach(mut live, move start, l.calls)
+    let out: Vec<str> = []
+    for (tool, asks) in tools {
+        let home = "${dir_of(tool)}/"
+        let asked = false
+        for i in 0..l.path.len() { if live[i] && !l.path[i].starts_with(home) { for w in asks { if l.alone[i].contains(w) { asked = true } } } }
+        if !asked { out.push(tool.clone()) }
+    }
+    let dead: Vec<u64> = []
+    let called: std.Set<u64> = std.Set.new()
+    for i in 0..l.path.len() { if !live[i] && !no_module(l.path[i]) { dead.push(i); for to in l.calls[i] { if to != i { called.insert(to) } } } }
+    for first in [true, false] {
+        for i in dead {
+            if live[i] || first && called.contains(i) { continue }
+            out.push(l.path[i].clone())
+            reach(mut live, [i], l.calls)
+        }
+    }
+    out.sort()
+    out
+}

@@ -10,8 +10,8 @@ test('the pinned release is built from this very source', () => {
   const pin = readPin(KIT_ROOT);
   assert.ok(pin, `${PIN_FILE} is missing or not a pin`);
   assert.equal(pin.source, sourceHash(KIT_ROOT), `packages/engine/blood or gitleaks.toml changed and ${PIN_FILE} did not. `
-    + 'Push the source, take the three onepass-* files that the one-pass workflow built from it, put them in a GitHub release, '
-    + 'then run: node bin/siso-one-pass.ts pin <release> <folder with the three files>');
+    + 'Push the source, take the four onepass-* files that the one-pass workflow built from it, put them in a GitHub release, '
+    + 'then run: node bin/siso-one-pass.ts pin <release> <folder with the four files>');
 });
 
 test('`fetch` leaves the pinned engine on this machine and says where', () => {

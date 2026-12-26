@@ -193,11 +193,13 @@ fn work_out(t: Todo, gone: bool, d: Vec<u8>, key: FactKey, m: std.sync.Mutex<Mem
     let lines: Vec<str> = []
     if j.code { file_lines(s.r, s.own, r.facts, mut lines) }
     leak_lines(t.path, r.leaks, mut lines)
+    let says = std.mem.replace(mut r.facts.says, .None)
     let kept: Option<Facts> = if j.code && !s.bare { .Some(r.facts.clone()) } else { .None }
     m.with { mut x => {
         if x.fact_ids.lookup(key) is .Some(f) { f } else {
             let i = x.facts.len().to_u32()
             x.facts.push(Fact { key, lines: std.mem.take(mut lines), facts: std.mem.replace(mut kept, .None) })
+            x.says.push(std.mem.replace(mut says, .None))
             x.fact_ids.insert(key, i)
             i
         }
@@ -358,15 +360,17 @@ fn from_index(m: Memory, mut c: Checkout, l: Vec<Staged>) -> u64 {
 }
 
 /// The facts of every file, put together for the whole-repo checks.
-fn gather(m: Memory, c: Checkout, bare: bool, mut lines: Vec<str>, mut w: Walk, mut facts: Vec<Facts>, mut at: std.Map<str, u64>) {
+fn gather(m: Memory, c: Checkout, bare: bool, mut lines: Vec<str>, mut w: Walk, mut facts: Vec<Facts>, mut at: std.Map<str, u64>, mut links: Links) {
+    let files: Vec<(str, u64)> = []
     for r in c.recs {
         if r.fact != NONE { for l in m.facts[r.fact.to_u64()].lines { lines.push(l.clone()) } }
         if bare { continue }
         let p = m.paths[r.path.to_u64()].clone()
         w.files.push(fi_of(p, r.bits))
         if !bit(r.bits, B_ONLY) { w.paths.insert(p.clone()) }
-        if r.fact != NONE { if m.facts[r.fact.to_u64()].facts is .Some(f) { at.insert(p.clone(), facts.len()); facts.push(f.clone()) } }
+        if r.fact != NONE { if m.facts[r.fact.to_u64()].facts is .Some(f) { at.insert(p.clone(), facts.len()); files.push((p.clone(), r.fact.to_u64())); facts.push(f.clone()) } }
     }
+    if !bare { links = links_of(files, m.says) }
     if !bare { for d in c.dirs { w.dirs.insert(m.paths[d.to_u64()].clone()) } }
 }
 
@@ -376,14 +380,15 @@ fn answer(m: std.sync.Mutex<Memory>, mut c: Checkout, set: std.sync.Shared<Rules
     let w = Walk { files: [], dirs: std.Set.new(), paths: std.Set.new(), ig: [] }
     let facts: Vec<Facts> = []
     let at: std.Map<str, u64> = std.Map.new()
+    let links = no_links()
     let bare = set.with { s => s.bare }
-    m.with { mut x => gather(x, c, bare, mut lines, mut w, mut facts, mut at) }
+    m.with { mut x => gather(x, c, bare, mut lines, mut w, mut facts, mut at, mut links) }
     if !bare {
         let log = new_log()
         defer drop_log(move log)
         let no: Vec<Listed> = []
         let by: std.Map<str, u64> = std.Map.new()
-        let found = provide { TracedFs(q.root, no, by, log) } { set.with { s => try all_joins(s, w, facts, at, base, q.day) } }
+        let found = provide { TracedFs(q.root, no, by, log) } { set.with { s => try all_joins(s, links, w, facts, at, base, q.day) } }
         if found is .Ok(l) { for x in l { lines.push(x.clone()) } } else { fail Bad { why: "a whole-repo check could not read what it needs" } }
         c.join_from = std.sync.Shared.with_mutex(log) { mut l => std.mem.replace(mut l.probes, []) }
     }
@@ -394,9 +399,9 @@ fn answer(m: std.sync.Mutex<Memory>, mut c: Checkout, set: std.sync.Shared<Rules
     c.out = std.bytes.Bytes.into_vec(move o)
 }
 
-fn all_joins(s: Rules2, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, base: Base, day: str) -> Vec<str> needs { std.sys.Fs } fails { Bad } {
+fn all_joins(s: Rules2, links: Links, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, base: Base, day: str) -> Vec<str> needs { std.sys.Fs } fails { Bad } {
     let out: Vec<str> = []
-    try { for k in 0..5u64 { for f in join(k, s.r, s.md, w, facts, at, s.budget, base, s.extra, day)? { out.push(line_for(f)) } } }
+    try { for k in 0..5u64 { for f in join(k, s.r, s.x.wire, links, s.md, w, facts, at, s.budget, base, s.extra, day)? { out.push(line_for(f)) } } }
     catch { std.sys.IoError { path, .. } => { fail Bad { why: "cannot read $path" } }, Bad { why } => { fail Bad { why: why.clone() } } }
     out
 }
@@ -436,6 +441,7 @@ fn entered_by(m: Memory, q: Request) -> Vec<str> { if find_checkout(m, q.root, o
 fn weight(m: Memory) -> u64 {
     let n = m.paths.len() * 200 + m.shas.len() * 72 + m.facts.len() * 120
     for f in m.facts { for l in f.lines { n += l.len() + 24 }; if f.facts is .Some(x) { n += 200 + x.long.len() * 4 + x.hits.len() * 16 + x.imports.len() * 48 + x.prompt.len() * 200 } }
+    for o in m.says { if o is .Some(s) { n += 200 + (s.words.len() + s.alone.len() + s.makes.len()) * 8 + (s.names.paths.len() * 2 + s.uses.len() + s.shows.len()) * 64 + s.names.quoted.len() } }
     for c in m.checkouts { n += c.recs.len() * 48 + c.pos.len() * 4 + c.dirs.len() * 4 + c.out.len() + 2000 }
     for r in m.ready { n += r.out.len() + r.extras.len() * 60 }
     n + m.sets.len() * 4000000
@@ -452,6 +458,7 @@ fn cut(mut m: Memory, to: u64) {
     let paths = std.mem.replace(mut m.paths, [])
     let shas = std.mem.replace(mut m.shas, [])
     let facts = std.mem.replace(mut m.facts, [])
+    let says = std.mem.replace(mut m.says, [])
     m.path_ids = std.Map.new()
     m.sha_ids = std.Map.new()
     m.fact_ids = std.Map.new()
@@ -467,7 +474,7 @@ fn cut(mut m: Memory, to: u64) {
             if r.fact != NONE {
                 let f = facts[r.fact.to_u64()].clone()
                 let key = FactKey { content: r.content, path: r.path, rules: f.key.rules, bits: f.key.bits }
-                if m.fact_ids.lookup(key) is .Some(j) { r.fact = j } else { r.fact = m.facts.len().to_u32(); m.fact_ids.insert(key, r.fact); m.facts.push(Fact { key, lines: f.lines.clone(), facts: f.facts.clone() }) }
+                if m.fact_ids.lookup(key) is .Some(j) { r.fact = j } else { m.says.push(says[r.fact.to_u64()].clone()); r.fact = m.facts.len().to_u32(); m.fact_ids.insert(key, r.fact); m.facts.push(Fact { key, lines: f.lines.clone(), facts: f.facts.clone() }) }
             }
             c.recs[k] = r
         }

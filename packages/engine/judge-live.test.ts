@@ -97,6 +97,10 @@ async function judgeCheck(bin: string, say: Say): Promise<boolean> {
     same('a finding for a rule', true);
     writeFileSync(rule, said.replace(/^ignores:$/m, `ignores:\n  - "${file}"`));
     same('the rule lets the file off', true);
+    writeFileSync(join(a, 'packages/contract/lonely.ts'), 'export const lonely = 1;\n');
+    same('a module that nothing runs', true);
+    appendFileSync(join(a, 'bin/siso.ts'), "import '../packages/contract/lonely.ts';\n");
+    same('and now something runs it', true);
     // A caller whose git reads other settings than the server's gets its own answer: here one that ignores the new file.
     writeFileSync(join(a, 'packages/contract/more.ts'), `${plant}\n`);
     same('one more file', true);
