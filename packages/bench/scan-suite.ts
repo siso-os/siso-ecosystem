@@ -4,7 +4,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { classify, DEFAULT_GLOBS, discover, makeGraph, testGlobs } from '../testloop/index.ts';
-import type { CauseId } from './speed-audit.ts';
+import type { CauseId } from './ci-detectors/timing-rules.ts';
+import { launches, missingStrip } from './ci-detectors/commands.ts';
 export const SUITE_SCAN_SCHEMA = 'siso.suite-scan/1';
 export type SuiteBucket = 'pureFastUnit' | 'dbPooled' | 'dbUnpooled' | 'browserE2e' | 'compilerSpawn' | 'heavySim' | 'immutableHash' | 'otherIo';
 export interface SuiteFinding {
@@ -32,13 +33,6 @@ const RX = {
   fakeNode: /#!\/usr\/bin\/env node\b|#!\$\{\s*process\.execPath\s*\}/,
   promiseSim: /\b(?:simulat\w*|fuzz\w*|chaos|scenarios?|every(?:Ordered)?Pair\w*)\b/i, awaitLoop: /\bfor\s*(?:await\s*)?\([^)]*\)\s*\{?[^}]*\bawait\b/,
 } as const;
-/** The oldest Node major a repository says it runs on (its version files and workflows, else package.json engines), else Infinity. */
-function nodeMajor(repo: string, workflows: string, pkg: unknown): number {
-  const pins = ['.nvmrc', '.node-version'].map((f) => join(repo, f)).filter((f) => existsSync(f)).map((f) => String(readFileSync(f)));
-  const said = [...pins, ...[...workflows.matchAll(/node-version:\s*['"]?([\w.]+)/g)].map((m) => m[1] ?? '')];
-  const engines = isRecord(pkg) && isRecord(pkg['engines']) ? String(pkg['engines']['node']) : '';
-  return Math.min(...(said.length > 0 ? said : [engines]).flatMap((v) => /\d+/.exec(v)?.[0] ?? []).map(Number));
-}
 function readPkg(repo: string): { pkg: unknown; scripts: Record<string, string> } {
   const p = join(repo, 'package.json');
   if (!existsSync(p)) return { pkg: null, scripts: {} };
@@ -56,7 +50,7 @@ const bucketOf = (src: string, pure: boolean): SuiteBucket =>
   RX.browser.test(src) ? 'browserE2e' : (RX.compiler.test(src) && RX.spawn.test(src)) ? 'compilerSpawn'
     : RX.sim.test(src) ? 'heavySim' : RX.hash.test(src) ? 'immutableHash'
       : RX.dbUnpooled.test(src) ? 'dbUnpooled' : RX.dbPooled.test(src) ? 'dbPooled' : pure ? 'pureFastUnit' : 'otherIo';
-export function scanSuite(repo: string): SuiteScanReport {
+function classifySuite(repo: string) {
   const { pkg, scripts } = readPkg(repo);
   const globs = testGlobs(pkg);
   const files = discover(repo, globs.length > 0 ? globs : DEFAULT_GLOBS);
@@ -83,6 +77,10 @@ export function scanSuite(repo: string): SuiteScanReport {
     if (RX.promiseSim.test(src) && RX.awaitLoop.test(src) && !/\bWorker\s*\(|\bworker_threads\b/.test(src)) promiseSims.push(f);
     if (RX.rateSleep.test(src) && rateSleepSamples.length < 5) rateSleepSamples.push(f);
   }
+  return { files, scripts, isoNone, isoProc, barrelRescued, barrelSamples, rateSleepSamples, fakeNode, promiseSims, buckets, samples };
+}
+export function scanSuite(repo: string, steps = launches(repo)): SuiteScanReport {
+  const { files, scripts, isoNone, isoProc, barrelRescued, barrelSamples, rateSleepSamples, fakeNode, promiseSims, buckets, samples } = classifySuite(repo);
   const findings: SuiteFinding[] = [];
   const push = (id: CauseId, severity: 'high' | 'medium', count: number, summary: string, fix: string, s: readonly string[]): void => {
     findings.push({ id, severity, count, summary, fix, samples: s.slice(0, 5) });
@@ -121,12 +119,9 @@ export function scanSuite(repo: string): SuiteScanReport {
       `${rateSleepSamples.length}+ file(s) contain 429/rate-limit or multi-second wall sleeps.`,
       'Inject fake clocks or disable local rate-limiter sleeps under test mode.', rateSleepSamples);
   }
-  const typed = files.filter((f) => /\.[mc]?tsx?$/.test(f)), flow = wfText(repo), major = nodeMajor(repo, flow, pkg);
-  const called = new Set([...flow.matchAll(/(?<![\w./-])(?:\.\/)?([\w-][\w./-]*\.sh)\b/g)].map((m) => join(repo, m[1] ?? '')));
-  const setup = [flow, scripts['test'] ?? '', ...[...called].filter((f) => existsSync(f)).map((f) => String(readFileSync(f)))].join('\n');
-  const preloads = setup.includes('strip-cache') || /\bsiso-test\b|\btsx\b|\bvitest\b|\bbun\b/.test(scripts['test'] ?? '');
-  if (typed.length >= 20 && major < 24 && !preloads) {
-    push('TYPES_STRIPPED_EVERY_PROCESS', 'high', typed.length, `Node ${major} strips every .ts file again in each of ${typed.length} test processes.`,
+  const typed = files.filter((f) => /\.[mc]?ts$/.test(f));
+  if (typed.length >= 20 && missingStrip(steps)) {
+    push('TYPES_STRIPPED_EVERY_PROCESS', 'high', typed.length, `Node 22 strips every .ts file again in each of ${typed.length} test processes.`,
       'Run them with siso-test, or set NODE_OPTIONS to what packages/testloop/strip-cache.ts prints, or move to Node 24.', typed);
   }
   if (fakeNode.length > 0) {
