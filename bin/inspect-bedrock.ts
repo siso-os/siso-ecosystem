@@ -98,7 +98,9 @@ export function inspect(root: string, check: boolean): void {
 }
 
 if (import.meta.main) {
-  const args = process.argv.slice(2);
-  if (args.length && args.join(' ') !== '--check') throw new Error('usage: node bin/inspect-bedrock.ts [--check]');
-  inspect(process.cwd(), args.length > 0);
+  const [mode = '--write', ...extra] = process.argv.slice(2);
+  if (extra.length || (mode !== '--write' && mode !== '--check')) {
+    throw new Error('usage: node bin/inspect-bedrock.ts [--write | --check]');
+  }
+  inspect(process.cwd(), mode === '--check');
 }

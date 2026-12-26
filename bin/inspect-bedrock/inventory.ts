@@ -113,7 +113,7 @@ export function project(root: string, template: string, inputsSha256: string, po
   const facts = { schema: 'siso.site-facts/2', id: inspection.id, domain: inspection.domain, inputsSha256,
     inventorySha256: sha256(raw), license: pkg['license'], version: pkg['version'], siteUrl: null, demoUrl: null,
     docsUrl: 'https://github.com/siso-os/siso-ecosystem#readme',
-    counts: Object.entries(inspection.counts).toSorted().map(([id, value]) => ({
+    counts: Object.entries(inspection.counts).toSorted(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, value]) => ({
       id, value, rule: id, evidence: ref('ECOSYSTEM.json', '/inspection/counts/' + id, line),
     })),
     results: inspection.benchmarks.map(({ id, unit, evidence }) => ({ id, unit, evidence, status: 'unavailable',
