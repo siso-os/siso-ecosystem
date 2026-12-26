@@ -36,6 +36,7 @@ export function parsePartnerLedger(jsonlText: string): PartnerLedger {
 }
 
 export type ReleaseCode =
+  | 'UNCLASSIFIED_FILE'
   | 'CLIENT_DERIVED_IN_PUBLIC' | 'INTERNAL_OPS_IN_PUBLIC' | 'BRAND_LEAK' | 'ALIAS_SCOPE_COLLISION' | 'MISSING_LICENSE' | 'DIRECTIVE_STRIPPED';
 export interface ReleaseFinding { readonly code: ReleaseCode; readonly path: string; readonly message: string }
 export interface ReleaseFile { readonly path: string; readonly content: string; readonly preRenderContent?: string }
@@ -43,6 +44,8 @@ export interface ReleaseInput {
   readonly audience: 'public' | 'private';
   readonly files: readonly ReleaseFile[];
   readonly provenanceMap?: Readonly<Record<string, ProvenanceClass>>;
+  /** Require an explicit map entry for every file, for either audience and regardless of partner sign-off. */
+  readonly strictUnclassified?: boolean;
   readonly partnerDerivedPaths?: ReadonlySet<string>;
   /** Matched in any letter case, anywhere in the path or content. */
   readonly brandWords?: readonly string[];
@@ -90,7 +93,7 @@ export function evaluateReleaseAudience(input: ReleaseInput): ReleaseVerdict {
   const brands = tokens('brandWords', input.brandWords), scopes = tokens('aliasScopes', input.aliasScopes);
   const classes = new Map<string, ProvenanceClass>();
 
-  const checkPublic = (file: ReleaseFile, key: string, kind: ProvenanceClass): void => {
+  const checkPublic = (file: ReleaseFile, key: string, kind: ProvenanceClass | undefined): void => {
     if (kind === 'internal-ops') report('INTERNAL_OPS_IN_PUBLIC', file.path, 'internal operations file in a public release');
     if (kind === 'client-derived') {
       if (input.ownerPublicSignOff === true) warnings.push(`${file.path}: client-derived, released on the owner's sign-off`);
@@ -105,14 +108,18 @@ export function evaluateReleaseAudience(input: ReleaseInput): ReleaseVerdict {
 
   for (const file of input.files) {
     const key = pathKey(file.path), tag = tags.get(key);
-    // A tag read from a file may be misspelt: treat an unknown one as the strictest class.
-    const tagged: ProvenanceClass = tag === undefined ? 'public-clean' : CLASSES.has(tag) ? tag : 'internal-ops';
-    const kind = derived.has(key) ? 'client-derived' : tagged;
-    classes.set(file.path, kind);
-    if (!isPrivate) {
-      if (tag === undefined && !derived.has(key)) warnings.push(`${file.path}: no provenance tag, treated as public-clean`);
-      checkPublic(file, key, kind);
+    // A misspelt tag gets the strictest class. An absent tag needs a decision before a strict release.
+    let kind = tag !== undefined && !CLASSES.has(tag) ? 'internal-ops' : tag;
+    if (tag === undefined && input.strictUnclassified === true) {
+      report('UNCLASSIFIED_FILE', file.path, `${file.path}:1 has no provenance tag. `
+        + `Fix: classify "${key}" in provenanceMap as public-clean, client-derived or internal-ops.`);
+    } else if (tag === undefined && !derived.has(key)) {
+      kind = 'public-clean';
+      if (!isPrivate) warnings.push(`${file.path}: no provenance tag, treated as public-clean`);
     }
+    if (derived.has(key)) kind = 'client-derived';
+    if (kind !== undefined) classes.set(file.path, kind);
+    if (!isPrivate) checkPublic(file, key, kind);
     for (const scope of scopes) {
       if (file.content.includes(scope)) report('ALIAS_SCOPE_COLLISION', file.path, `alias scope "${scope}" is in the rendered output`);
     }

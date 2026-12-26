@@ -211,6 +211,32 @@ test('old bugs: ship and a pull request put back the ones a change can reach, ce
   assert.deepEqual(cmd(certSteps(none)), [], 'a repo that keeps no ledger has nothing to put back');
 });
 
+test('--require-scars rejects missing, empty and malformed ledgers even in a filtered check', async (t) => {
+  const repo = makeTmp(t, 'require-scars');
+  put(repo, { 'README.md': '# Sample' });
+  const run = (...args: string[]) => here(main, '--repo', repo, '--fast', '--only-tests', 'README.md', ...args);
+  assert.equal((await run()).status, 0);
+  for (const ledger of [undefined, { schema: 'siso.scars/1', scars: [] }, '{', { schema: 'siso.scars/1', scars: [{}] }]) {
+    if (ledger !== undefined) put(repo, { 'SCARS.json': ledger });
+    const result = await run('--require-scars');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /SCARS\.json:1 .*Fix: .*machineGuard/);
+  }
+});
+
+test('--require-scars runs client guards and propagates their failures', async (t) => {
+  const repo = makeTmp(t, 'client-scars');
+  const run = () => here(main, '--repo', repo, '--require-scars', '--only', 'old-bugs');
+  put(repo, { 'SCARS.json': { schema: 'siso.scars/1', scars: [{ id: 'S', title: 'Regression', machineGuard: 'guard.test.ts' }] } });
+  assert.equal((await run()).status, 1, 'missing guard');
+  put(repo, { 'guard.test.ts': "import { test } from 'node:test'; test('regression', () => {});\n" });
+  const green = await run();
+  assert.equal(green.status, 0, green.stdout + green.stderr);
+  assert.match(green.stdout, /PASS old-bugs/);
+  put(repo, { 'guard.test.ts': "import { test } from 'node:test'; test('regression', () => { throw Error('broken'); });\n" });
+  assert.equal((await run()).status, 1);
+});
+
 test('industry-gold walls are wired into verify and --push (not --inner), and every file they name exists', () => {
   const gold = ['knip-production', 'ast-grep-coverage', 'gold-suites'];
   for (const list of [allSteps(KIT_ROOT), pushSteps(KIT_ROOT)]) assert.deepEqual(gold.filter((n) => !list.some((s) => s.name === n)), []);

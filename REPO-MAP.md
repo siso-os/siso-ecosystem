@@ -75,7 +75,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 50)
+## CLIs (`bin/`, 51)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
@@ -112,6 +112,7 @@
 - `bin/siso-pre-push.ts` — siso-pre-push: git pre-push gate that scans commits being pushed for private deny-list terms
 - `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-promote-gate.ts.
 - `bin/siso-proof-passport.ts` — siso-proof-passport: compact (<) Ed25519-signed Proof Passport CLI (siso.proof-passport/1).
+- `bin/siso-provenance.ts` — Check the listed public release files against a JSON object keyed by their paths.
 - `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on any machine, however bus
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: stamps a vertical slice tha
 - `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/compound/scar-to-rule.api.ts.
