@@ -244,7 +244,8 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
         if (!upd.ok) return fail(formatFailure('UPDATE_REF_FAILED', upd, 5));
       }
       const topRules = [...counts].toSorted((x, y) => y[1] - x[1]).slice(0, 5);
-      return done({ ok: true, ...meta, findings: total, topRules, first: firstOfEach(found), kept, ms: Math.round(performance.now() - t0),
+      return done({ ok: true, ...meta, findings: total, topRules, kept, ms: Math.round(performance.now() - t0),
+        first: firstOfEach(found),
         readyToAutoMerge, proven, testCount, ...(existing ? { existing: true } : {}), ...(verifyReason ? { verifyReason } : {}) });
     } catch (err) { return fail(`UNEXPECTED_ERROR: ${err instanceof Error ? err.message : String(err)}`); }
   } finally { kit.cleanup(); }
