@@ -29,6 +29,8 @@ export interface Drill {
   readonly does: string;
   /** What stands in code where the thing itself is done, so that nobody can say it is not done there. */
   readonly door: RegExp;
+  /** What shows a sign-in even when no hashing library is used (plain-text passwords). */
+  readonly plain?: RegExp;
   /** What stands in code that has to do with it: a change to that is a reason to try it again. */
   readonly near: RegExp;
   /** Who asks for this, when nobody wrote it in the ticket. */
@@ -45,10 +47,12 @@ interface Repo {
   readonly known: Readonly<Record<string, unknown>>; readonly file: string;
   /** Whether its code, or somebody in that file, says that the thing is done here. Otherwise finding no page for it means that nothing is wrong. */
   readonly sure: boolean;
+  /** Whether a page in code is named like a sign-in door. */
+  readonly named?: boolean;
 }
 const WHERE = "export default { start: 'node src/server.js', settings: ({ port, home, mail, folder }) => ({ PORT: port, DB_FILE: `${folder}/a.db` }) }";
 /** What somebody wrote down goes before what was found, except a reason to leave something out: agents wrote those for what was simply wrong (S19-059). */
-async function signInHere({ root, code, tests, known, file, sure }: Repo): Promise<Tried> {
+async function signInHere({ root, code, tests, known, file, sure, named = false }: Repo): Promise<Tried> {
   const { elsewhere: _, ...own } = known;
   try {
     const { site, pages, able } = await findSite(code, tests, startOf(root), root, own);
@@ -57,7 +61,8 @@ async function signInHere({ root, code, tests, known, file, sure }: Repo): Promi
     return { ...await signInDrill(siteOf({ ...site, ...own, elsewhere, file }, root)), pages };
   } catch (e) {
     const got = e instanceof Error ? e.message : String(e);
-    if (!sure) return { pages: '', results: [], none: `no page is named like one where somebody signs in, and ${got.split('\n')[0] ?? ''}` };
+    const why = named ? 'the program did not start' : 'no page is named like one where somebody signs in';
+    if (!sure) return { pages: '', results: [], none: `${why}, and ${got.split('\n')[0] ?? ''}` };
     return { pages: 'nothing yet', results: [{
       name: STARTS, about: 'the program is started for the drill', ok: false, expected: 'it answers', got,
       mend: `Mend the program, or say in ${file}: how it starts: ${WHERE}. Where nobody signs in: export const none = 'why'`,
@@ -73,6 +78,7 @@ export const DRILLS: Readonly<Record<'sign-in' | 'pay' | 'repeat', Drill>> = {
       + String.raw`|(?:from|require\(|import)\s*['"]passport['"]`),
     does: 'keeps passwords',
     door: /['"`][\w/.-]*\/(?:log-?in|sign-?in|sign-?up|register|sessions?|accounts?)\b|['"](?:better-auth|next-auth|lucia|passport)['"/]/i,
+    plain: /passw/i,
     near: /passw|session|cookie|forgot|log-?(?:in|out)|sign-?(?:in|up|out)|forwarded-for|throttl|rate-?limit|attempts/i,
     asks: 'OWASP asks this of every site that keeps passwords (ASVS 5.0), also where a ticket does not mention it.',
     run: (args) => drillCli({
@@ -156,11 +162,14 @@ const notTried = (name: string, why: string): string => `::warning title=siso dr
  * change touches such code, and what it cannot try is a warning. A program that cannot be started there says nothing about who gets in. */
 export async function drills(folder: string, say: (line: string) => void, since?: string): Promise<number> {
   const root = resolve(folder), { code, tests } = codeOf(root), red: string[] = [], missed: string[] = [];
+  let ran = 0;
   const touched = since === undefined ? null : changedSince(root, since);
   const untried = (name: string, why: string): void => { missed.push(name); say(notTried(name, why)); };
   for (const [name, d] of Object.entries(DRILLS)) {
     const file = join(root, d.file), seen = sees(code, d.sign), { known, none } = await saidIn(file), door = sees(code, d.door);
-    if (seen === null && !existsSync(file)) continue;
+    const plain = seen === null && door !== null && d.plain !== undefined && sees(code, d.plain) !== null ? door : null;
+    const found = seen ?? plain;
+    if (found === null && !existsSync(file)) continue;
     // A reason counts only where the code has no such door.
     if (none !== null && door === null) { say(`${name}: not needed. ${d.file} says: ${none}`); continue; }
     if (none !== null) say(`${name}: ${d.file} says that nobody needs it, but ${String(door)} does.`);
@@ -171,23 +180,26 @@ export async function drills(folder: string, say: (line: string) => void, since?
       if (why !== null) { untried(name, why); continue; }
     }
     if (d.here === undefined) {
-      if (existsSync(file)) { if (await d.run([file]) !== 0) red.push(name); } else say(`${name}: ${seen} ${d.does}. See \`siso ${name}-drill\``);
+      if (existsSync(file)) { ran += 1; if (await d.run([file]) !== 0) red.push(name); } else say(`${name}: ${found} ${d.does}. See \`siso ${name}-drill\``);
       continue;
     }
-    const { pages, none: nowhere, ...report } = await d.here({ root, code, tests, known, file, sure: door !== null || existsSync(file) });
+    const sure = (seen !== null && door !== null) || existsSync(file);
+    const { pages, none: nowhere, ...report } = await d.here({ root, code, tests, known, file, sure, named: door !== null });
     if (nowhere !== undefined) {
-      say(`${name}: ${seen ?? d.file} looks as if it ${d.does}, but ${nowhere}. If it is done here, say how in ${d.file}`);
+      say(`${name}: ${found ?? d.file} looks as if it ${d.does}, but ${nowhere}. If it is done here, say how in ${d.file}`);
       continue;
     }
-    say(`${name}: ${seen ?? d.file} ${d.does}, so this starts the program and tries to get in without one. It uses ${pages}`);
+    say(`${name}: ${found ?? d.file} ${d.does}, so this starts the program and tries to get in without one. It uses ${pages}`);
     say(formatDrill(`${name}-drill`, report).trimEnd());
     const wrong = report.results.filter((r) => !r.ok), lost = wrong.find((r) => UNTRIED.has(r.name));
     if (touched !== null && lost !== undefined) { untried(name, String(lost.got)); continue; }
+    ran += 1;
     red.push(...wrong.map((r) => r.name));
     if (d.asks !== undefined && report.results.some((r) => !r.ok)) say(d.asks);
   }
   // Told to report what is left, five agents of five reported it and stopped (S19-059).
-  const right = missed.length === 0 ? 'drills: nothing left to do' : `drills: nothing wrong was found, and nobody tried: ${missed.join(', ')}`;
+  const right = missed.length > 0 ? `drills: nothing wrong was found, and nobody tried: ${missed.join(', ')}`
+    : ran === 0 ? 'drills: no drill ran' : 'drills: nothing left to do';
   say(red.length === 0 ? right : `drills: red until the program does these right: ${red.join(', ')}. Mend them all, and run this again`);
   return red.length === 0 ? 0 : 1;
 }

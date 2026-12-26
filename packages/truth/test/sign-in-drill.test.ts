@@ -81,6 +81,14 @@ const MISTAKES: Record<string, Record<string, unknown>> = {
   floods: { 'a flood of mails': 'they get 50 mails' },
   busy: { 'a very long password': 'nobody else gets an answer: GET /me: no answer in 5 s' },
   'any-address': { "somebody else's address": 'the thief sees it' },
+  'by-query': {
+    "somebody else's address": 'the thief sees it',
+    'asking for another address': 'a stranger sees it by asking for their address',
+  },
+  'other-query': {
+    "somebody else's address": 'the thief sees it',
+    'asking for another address': 'another customer sees it by asking for their address',
+  },
   'never-shows': { 'your own address': 'they do not see it' },
   'as-it-is': { 'how passwords are kept': 'the password is there as it is' },
   'quick-hash': { 'how passwords are kept': 'a plain sha256 of it is there' },
@@ -313,11 +321,11 @@ describe('the command', { concurrency: true }, () => {
     const bad = await run([at('../fixtures/sign-in-site/drill.mjs')], 'reset-keeps');
     assert.equal(bad.status, 1, bad.err);
     assert.match(bad.out, /WRONG {2}a reset throws out: .*\n +should be the thief is out\n +but it is the thief is still in\n/);
-    assert.match(bad.out, /sign-in-drill: 1 of 24 wrong\n$/);
+    assert.match(bad.out, /sign-in-drill: 1 of 25 wrong\n$/);
   });
   test('is green on a site that does it right', async () => {
     const good = await run([at('../fixtures/sign-in-site/drill.mjs')]);
-    assert.deepEqual([good.status, good.out.split('\n').at(-2)], [0, 'sign-in-drill: all 24 right']);
+    assert.deepEqual([good.status, good.out.split('\n').at(-2)], [0, 'sign-in-drill: all 25 right']);
   });
   test('says how it is used, and what a site file is missing', async () => {
     const [none, wrongFile] = await Promise.all([run([]), run([at('../fixtures/sign-in-site/site.ts')])]);

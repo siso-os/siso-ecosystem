@@ -111,9 +111,9 @@ export function site(world: World, fault = ''): { readonly server: Server; reado
     for await (const c of q) text += String(c);
     if (busy) return new Promise(() => undefined);
     const said = text === '' ? {} : parseJson(text), get = (k: string): string => (isRecord(said) && typeof said[k] === 'string' ? said[k] : '');
-    const user = who(q), email = get('email'), password = get('password');
+    const user = who(q), email = get('email'), password = get('password'), url = new URL(q.url ?? '/', world.home);
     if (q.method !== 'GET' && q.headers.origin !== world.home) return no(403, 'Another site sent you.');
-    switch (`${q.method} ${q.url}`) {
+    switch (`${q.method} ${url.pathname}`) {
       case 'POST /signup': return await signUp(email, password);
       case 'POST /login':
         // Some sites refuse here what nobody could have chosen, and do not count it. The guesses of the drill must not be such ones.
@@ -125,6 +125,10 @@ export function site(world: World, fault = ''): { readonly server: Server; reado
       case 'POST /reset': return await reset(get('token'), password);
       case 'POST /orders': { const o = { id: randomUUID(), email: known(email) }; orders.push(o); return { status: 201, body: { id: o.id } }; }
       case 'GET /orders': {
+        const ask = url.searchParams.get('email');
+        if (ask !== null && (fault === 'by-query' || (fault === 'other-query' && user !== undefined))) {
+          return { status: 200, body: { orders: orders.filter((o) => o.email === known(ask)).map((o) => o.id) } };
+        }
         const own = user && fault !== 'never-shows' && (user.proven || fault === 'any-address') ? orders.filter((o) => o.email === user.email) : [];
         return { status: 200, body: { orders: own.map((o) => o.id) } };
       }
