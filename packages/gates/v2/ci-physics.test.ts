@@ -4,7 +4,9 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkDaemonParity, checkCiSource, checkWorkflowPhysics, ciPhysicsFindings, DAEMON_POLICY } from './ci-physics.ts';
+import {
+  checkCiBudget, checkCiSource, checkDaemonParity, checkWorkflowPhysics, CI_BUDGET_FILE, CI_BUDGET_SCHEMA, ciPhysicsFindings, DAEMON_POLICY,
+} from './ci-physics.ts';
 import { runV2 } from './engine.ts';
 import { applyExemptions, isUnexemptibleRule, scanExemptions } from './exemptions.ts';
 import { kitFiles } from '../../kit/kit.ts';
@@ -596,4 +598,54 @@ test('only PR jobs apply shared-cache write restrictions and retain workflow lin
   const hits = (s: string) => checkWorkflowPhysics('pr.yml', s).filter(f => f.rule === 'ci-physics/pr-writable-compile-cache');
   assert.deepEqual(hits(workflow).map(f => f.line), [CLEAN_PR_WORKFLOW.split('\n').length]);
   assert.deepEqual(hits(workflow.replace('pull_request:', 'push:').replace('TZ: UTC', 'TZ: UTC\n  PROOF_CACHE_DIR: /cache')), []);
+});
+
+test('CI-17 budget-ratchet validates ci-budget.json, caps PR job timeouts, and cannot be waived', (t) => {
+  const rule = 'ci-physics/budget-ratchet';
+  assert.ok(isUnexemptibleRule(rule));
+  const root = mkdtempSync(join(tmpdir(), 'ci-budget-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
+  const prWf = [
+    'name: pr', 'on:', '  pull_request:',
+    'env:', '  NODE_COMPILE_CACHE: ${{ github.workspace }}/../.cc',
+    'jobs:', '  check:', '    runs-on: ubuntu-latest', '    timeout-minutes: 15',
+    '    steps:', '      - run: node --test', '',
+  ].join('\n');
+  writeFileSync(join(root, '.github/workflows/pr.yml'), prWf);
+  assert.deepEqual(ciPhysicsFindings(root), [], 'without budget file, 15m PR job is within default 30m cap');
+
+  const valid = { schema: CI_BUDGET_SCHEMA, maxPrMinutes: 10, maxCheckSeconds: 240, maxJobTimeoutMinutes: 10, maxStepSeconds: { tsgo: 15 } };
+  writeFileSync(join(root, CI_BUDGET_FILE), JSON.stringify(valid));
+  const over = ciPhysicsFindings(root);
+  assert.equal(over.length, 1);
+  assert.equal(over[0]?.rule, rule);
+  assert.equal(over[0]?.file, '.github/workflows/pr.yml');
+
+  writeFileSync(join(root, '.github/workflows/pr.yml'), prWf.replace('timeout-minutes: 15', 'timeout-minutes: 10'));
+  assert.deepEqual(ciPhysicsFindings(root), []);
+  // Exact 30-minute boundary is allowed and maxStepSeconds entries survive parsing.
+  const atCap = { schema: CI_BUDGET_SCHEMA, maxPrMinutes: 30, maxCheckSeconds: 300, maxJobTimeoutMinutes: 30, maxStepSeconds: { tsgo: 15 } };
+  writeFileSync(join(root, CI_BUDGET_FILE), JSON.stringify(atCap));
+  const parsed = checkCiBudget(root);
+  assert.deepEqual(parsed.findings, []);
+  assert.deepEqual(parsed.budget?.maxStepSeconds, { tsgo: 15 });
+
+  for (const bad of [
+    'not-json',
+    JSON.stringify({ ...valid, schema: 'wrong/1' }),
+    JSON.stringify({ ...valid, maxPrMinutes: 31 }),
+    JSON.stringify({ ...valid, maxJobTimeoutMinutes: 31 }),
+    JSON.stringify({ ...valid, maxPrMinutes: 0 }),
+    JSON.stringify({ ...valid, maxStepSeconds: { tsgo: -1 } }),
+    JSON.stringify({ ...valid, disabled: true }),
+  ]) {
+    writeFileSync(join(root, CI_BUDGET_FILE), bad);
+    const hits = checkCiBudget(root).findings;
+    assert.equal(hits.length, 1, `expected failure for ${bad}`);
+    assert.equal(hits[0]?.rule, rule);
+    assert.match(hits[0]?.fix ?? '', new RegExp(CI_BUDGET_SCHEMA));
+  }
+  // Path-scoped scan on an unrelated non-workflow file skips budget findings.
+  assert.deepEqual(ciPhysicsFindings(root, new Set(['unrelated.ts'])), []);
 });

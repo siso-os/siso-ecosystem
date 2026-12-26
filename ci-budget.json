@@ -1,0 +1,11 @@
+{
+  "$comment": "Ratchet-only CI wall-clock budget enforced by CI-17 (ci-physics/budget-ratchet) and siso speed-audit --budget.",
+  "schema": "siso.ci-budget/1",
+  "maxPrMinutes": 10,
+  "maxCheckSeconds": 300,
+  "maxJobTimeoutMinutes": 30,
+  "maxStepSeconds": {
+    "tsgo-warm": 15,
+    "oxlint": 15
+  }
+}
