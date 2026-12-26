@@ -6,6 +6,7 @@ import { classify, verdict, type Run } from './classify.ts';
 import { addTest, commit, environment, rootOf, snapshot } from './snapshot.ts';
 
 export { classify, verdict };
+export { classifyRun, missingTests, tapNames } from './classify.ts';
 
 export interface Options {
   readonly repo: string;

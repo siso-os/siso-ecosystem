@@ -175,3 +175,46 @@ describe('siso-cache-lint never reports what it cannot judge as 0', () => {
     }
   });
 });
+
+describe('standalone cache lint', () => {
+  it('catches inline prompts and Python f-strings without charging unrelated calls', () => {
+    const r = lint(fixture({
+      'agent.ts': [
+        'client.messages.create({system: `now ${new Date()}`, metadata: randomUUID()});',
+        'const system = `nonce ${crypto.randomUUID()}`;',
+        'const prompt: string = `today ${Date.now()}`;',
+        'client.messages.create({"system": [{type: "text", text: String(Date.now())}]});',
+        'client.messages.create({messages: [{role: "user", content: `id ${randomUUID()}`}]});',
+        'client.messages.create({system: "fixed", metadata: Date.now()});',
+      ].join('\n'),
+      'agent.py': [
+        'client.messages.create(system=f"now {datetime.now()}")',
+        'system_prompt = f"""at\n{datetime.utcnow()}"""',
+        'prompt = f"clock {time.time()}"',
+        'system = f"key {uuid.uuid4()}"',
+        'prompt = f"sample {random.choice(options)}"',
+        'prompt = "literal random.random()" # datetime.now()',
+        'log(time.time())',
+      ].join('\n'),
+    }));
+    assert.equal(r.code, 1, r.err);
+    assert.deepEqual(r.codes, ['volatile-time', 'volatile-time', 'volatile-time', 'entropy', 'entropy',
+      'volatile-time', 'entropy', 'volatile-time', 'volatile-time', 'entropy'], r.err);
+  });
+
+  it('makes budgets opt-in and prices both providers at the long-context boundary', () => {
+    const repo = fixture({ 'AGENTS.md': rows(101, 'Stable') });
+    const run = (...args: string[]) => spawnSync(process.execPath, [join(here, 'packages/cachelint/public.ts'), '--repo', repo, ...args], { encoding: 'utf8' });
+    for (const tokens of [272000, 272001]) {
+      const r = run('--cost-report', '--tokens', String(tokens), '--json');
+      assert.equal(r.status, 0, r.stderr);
+      const report = JSON.parse(r.stdout) as { cost: { costs: { model: string; missUsd: number }[] } };
+      assert.equal(report.cost.costs.find((c) => c.model === 'gpt-6.3-astra')?.missUsd, tokens * (tokens > 272000 ? 16000 : 8000) / 1e9);
+      assert.match(r.stdout, /claude-opus-5-6/);
+      assert.match(r.stdout, /claude-sonnet-5-6/);
+    }
+    const strict = run('--strict-budget');
+    assert.equal(strict.status, 1);
+    assert.match(strict.stderr, /over-budget/);
+  });
+});

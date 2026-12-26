@@ -3,12 +3,18 @@
 // or a --prompts file (never reported as 0).
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { priceDrift } from './drift.ts';
 import { surface } from './files.ts';
-import { costs, estimateTokens, PRICE_SOURCE, TOKEN_FORMULA, type Cost } from './prices.ts';
+import { estimateTokens, TOKEN_FORMULA, type Cost } from './pricing.ts';
 import { budget, lintCode, lintMarkdown, type Finding } from './rules.ts';
 
-export interface CacheLintOptions { readonly repo: string; readonly prompts: readonly string[]; readonly costReport: boolean; readonly tokens: number | null }
+export interface Policy {
+  readonly costs: (tokens: number) => readonly Cost[];
+  readonly source: string;
+  readonly drift?: (root: string) => readonly Finding[];
+  readonly strictBudget?: boolean;
+}
+
+export interface CacheLintOptions { readonly strictBudget?: boolean; readonly repo: string; readonly prompts: readonly string[]; readonly costReport: boolean; readonly tokens: number | null }
 
 export interface PrefixCost {
   readonly files: readonly { readonly file: string; readonly bytes: number }[];
@@ -31,14 +37,14 @@ export interface CacheLintReport {
 const failed = (error: string): CacheLintReport => ({ exit: 2, error, markdown: 0, code: 0, findings: [], cost: null });
 const byPlace = (a: Finding, b: Finding): number => a.file.localeCompare(b.file) || a.line - b.line || a.code.localeCompare(b.code);
 
-function prefixCost(root: string, boot: readonly string[], tokens: number | null): PrefixCost {
+function prefixCost(root: string, boot: readonly string[], tokens: number | null, policy: Policy): PrefixCost {
   const files = boot.map((file) => ({ file, bytes: statSync(join(root, file)).size }));
   const bytes = files.reduce((n, f) => n + f.bytes, 0);
   const t = tokens ?? estimateTokens(bytes);
-  return { files, bytes, tokens: t, tokensGrade: tokens === null ? TOKEN_FORMULA : 'MEASURED: --tokens', costs: costs(t), source: PRICE_SOURCE };
+  return { files, bytes, tokens: t, tokensGrade: tokens === null ? TOKEN_FORMULA : 'MEASURED: --tokens', costs: policy.costs(t), source: policy.source };
 }
 
-export function runCacheLint(o: CacheLintOptions): CacheLintReport {
+export function scan(o: CacheLintOptions, policy: Policy): CacheLintReport {
   if (!existsSync(o.repo) || !statSync(o.repo).isDirectory()) return failed(`--repo ${o.repo} is not a directory`);
   const extra: string[] = [];
   for (const p of o.prompts) {
@@ -51,13 +57,13 @@ export function runCacheLint(o: CacheLintOptions): CacheLintReport {
   const findings = [
     ...s.markdown.flatMap((f) => {
       const text = read(f);
-      return [...budget(f, text), ...lintMarkdown(f, text)];
+      return [...(o.strictBudget || policy.strictBudget ? budget(f, text) : []), ...lintMarkdown(f, text)];
     }),
     ...s.code.flatMap((f) => lintCode(f, read(f), extra.includes(f))),
-    ...priceDrift(o.repo),
+    ...(policy.drift?.(o.repo) ?? []),
   ].toSorted(byPlace);
   return {
     exit: findings.length ? 1 : 0, error: null, markdown: s.markdown.length, code: s.code.length, findings,
-    cost: o.costReport ? prefixCost(o.repo, s.boot, o.tokens) : null,
+    cost: o.costReport ? prefixCost(o.repo, s.boot, o.tokens, policy) : null,
   };
 }

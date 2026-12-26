@@ -1,3 +1,4 @@
+import { failedOnAssertion, INFRA_FAILURE } from '../truth/kill.api.ts';
 import { stripVTControlCharacters } from 'node:util';
 
 export interface Run {
@@ -11,12 +12,17 @@ const CRASH = /command not found|: not found\b|No such file or directory|\b(?:EN
 const TIMEOUT = /timed out|testTimeoutFailure|timeout exceeded|exceeded timeout|cancelledByParent/i;
 const EMPTY = /\b(?:0 tests? (?:executed|run)|all (?:tests? )?skipped|no tests? (?:found|ran|to run|collected)|collected 0 items)\b/i;
 
-function evidence(out: string) {
+export function tapNames(out: string) {
   const failed: string[] = [], passed: string[] = [];
   for (const [, no, title = ''] of out.matchAll(/^[ \t]*(not )?ok +\d+\b(?: +-)?[ \t]*([^\n]*)$/gm)) {
     if (/#\s*(?:skip|todo)\b/i.test(title)) continue;
     (no ? failed : passed).push(title.trim());
   }
+  return { failed, passed };
+}
+
+function evidence(out: string) {
+  const { failed, passed } = tapNames(out);
   for (const [, result, title = ''] of out.matchAll(/^\s*--- (PASS|FAIL): (\S+)/gm)) (result === 'FAIL' ? failed : passed).push(title);
   // Jest and Vitest count tests separately from suites. Pytest has a final result line.
   const summaries = out.split('\n').filter((line) => /^\s*(?:Tests\s*:?\s+\d|=+ +\d|\d+ (?:passed|failed|skipped)\b)/.test(line));
@@ -46,25 +52,46 @@ export function classify(run: Run) {
   if (empty || (!fail && !pass)) return invalid('no executed tests detected');
   if (status === 0 && !fail && pass) return { ...result, outcome: 'pass', summary: `${pass} passed` } as const;
   if (status === 0 || !fail || /failureType: 'hookFailed'|error: 'test failed'|\bexitCode: \d+/m.test(out)) return invalid('inconsistent test result');
-  if (/failureType: 'testCodeFailure'/.test(out) && !/ERR_ASSERTION|AssertionError|^\s*\+ actual - expected$/m.test(out)) {
+  if (/^ *---$|failureType: 'testCodeFailure'/m.test(out) && !failedOnAssertion(out)) {
     return invalid('no assertion failure detected');
   }
   const label = failed[0] ? ` — ${failed[0].slice(0, 120)}` : '';
   return { ...result, outcome: 'fail', summary: `${fail} failed${label}` } as const;
 }
 
-type Side = ReturnType<typeof classify>;
+// Testloop also accepts plain assertion scripts. Its TAP mode uses exactly the standalone evidence.
+export function classifyRun(r: { readonly status: number | null; readonly timedOut: boolean; readonly out: string }, tap: boolean) {
+  if (r.timedOut || /failureType: 'testTimeoutFailure'/.test(r.out)) return 'timeout';
+  if (!tap) {
+    if (r.status === 0) return 'pass';
+    return !INFRA_FAILURE.test(r.out) && /AssertionError|ERR_ASSERTION/.test(r.out) ? 'assertion' : 'crash';
+  }
+  const result = classify({ status: r.status, output: r.out });
+  if (result.outcome === 'pass') return 'pass';
+  if (result.outcome === 'fail' && failedOnAssertion(r.out)) return 'assertion';
+  return r.status === 0 && result.executed === 0 ? 'empty' : 'crash';
+}
+
+type Side = Pick<ReturnType<typeof classify>, 'outcome' | 'status' | 'executed'> & {
+  readonly failed: readonly string[];
+  readonly passed: readonly string[];
+};
+
+export function missingTests(failed: readonly string[], passed: readonly string[]): string[] {
+  const unmatched = [...passed];
+  return failed.filter((title) => {
+    const i = unmatched.indexOf(title);
+    if (i < 0) return true;
+    unmatched.splice(i, 1);
+    return false;
+  });
+}
 
 export function verdict(base: Side, head: Side) {
   if (base.outcome === 'pass') return { exit: 1, reason: 'vacuous-test' } as const;
   if (base.outcome !== 'fail') return { exit: 2, reason: 'invalid-base-failure' } as const;
   if (head.status !== 0) return { exit: 1, reason: 'head-failed' } as const;
   if (head.outcome !== 'pass' || head.executed < base.executed) return { exit: 1, reason: 'vacuous-head-pass' } as const;
-  const unmatched = [...head.passed];
-  for (const title of base.failed) {
-    const i = unmatched.indexOf(title);
-    if (i < 0) return { exit: 1, reason: 'vacuous-head-pass' } as const;
-    unmatched.splice(i, 1);
-  }
+  if (missingTests(base.failed, head.passed).length) return { exit: 1, reason: 'vacuous-head-pass' } as const;
   return { exit: 0, reason: 'proven' } as const;
 }

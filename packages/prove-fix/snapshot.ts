@@ -16,12 +16,20 @@ function git(repo: string, ...args: string[]): string {
 }
 
 export function rootOf(repo: string): string {
-  return git(repo, 'rev-parse', '--show-toplevel').trimEnd();
+  try {
+    return git(repo, 'rev-parse', '--show-toplevel').trimEnd();
+  } catch {
+    throw new Error(`expected a Git working tree at "${repo}"`);
+  }
 }
 
 export function commit(repo: string, ref: string): string {
   if (!/^[\w][\w./~^-]*$/.test(ref) || ref.includes('..')) throw new Error('invalid Git revision');
-  return git(repo, 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim();
+  try {
+    return git(repo, 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim();
+  } catch {
+    throw new Error(`unknown commit "${ref}" — check the branch and commit history`);
+  }
 }
 
 function inside(root: string, file: string): boolean {
@@ -73,7 +81,7 @@ function testPath(root: string, file: string): string {
 
 export function addTest(head: string, base: string, file: string): void {
   const source = testPath(head, file), target = testPath(base, file);
-  if (!lstatSync(source).isFile()) throw new Error('expected a test file');
+  if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`expected a test file at "${file}"`);
   if (lstatSync(target, { throwIfNoEntry: false })) return;
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(source, target);

@@ -16,7 +16,7 @@ export const FIX: Readonly<Record<Code, string>> = {
   entropy: 'derive the value from stable input (a content hash), or move it after the cached prefix',
   'unsorted-keys': 'sort the keys first (Object.keys(x).toSorted(), readdirSync(d).toSorted())',
   'over-budget': 'move detail into a linked doc or a machine-read registry; keep the prompt file a map',
-  'price-drift': 're-read the pricing page, then update packages/cachelint/prices.ts and STACK-DECISIONS.json promptCachePricing together',
+  'price-drift': 'compare the cache multipliers with the current provider pricing',
 };
 
 const CLOCK: readonly (readonly [RegExp, string])[] = [
@@ -31,7 +31,10 @@ const KEYS = /\bObject\.(?:keys|entries|values)\s*\(|\breaddir(?:Sync)?\s*\(/g;
 const FOR_IN = /\bfor\s*\(\s*(?:const|let|var)\s+[\w$]+\s+in\b/g;
 const SORTED = /\b(?:sort|toSorted|sorted|sortBy)\s*\(/;
 const DECL = /^export\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)/gm;
-const CANDIDATE = /export\s[^\n]*?(?:prompt|preamble|instruction|system|boot|cache)/i;
+const CANDIDATE = /prompt|preamble|instruction|system|boot|cache|messages/i;
+const VALUE = /\b([\w$]*(?:prompt|instructions|system|messages)[\w$]*)["']?\s*(?::\s*string\s*)?(?:=(?![=>])|:)\s*/gi;
+const PY_CLOCK = /\b(?:datetime\.(?:utc)?now|time\.time)\s*\(/g;
+const PY_RANDOM = /\b(?:uuid\.uuid4|random\.\w+)\s*\(/g;
 const PROMPT_WORDS: ReadonlySet<string> = new Set(['prompt', 'prompts', 'preamble', 'instruction', 'instructions']);
 const PAIRS: readonly (readonly [string, string])[] = [['system', 'message'], ['system', 'text'], ['system', 'block'], ['boot', 'prefix'], ['boot', 'context'], ['cache', 'prefix']];
 
@@ -44,16 +47,43 @@ export const isPromptName = (name: string): boolean => {
 
 const dedupe = (fs: readonly Finding[]): Finding[] => [...new Map(fs.map((f) => [`${f.code} ${f.line}`, f])).values()].toSorted((a, b) => a.line - b.line || a.code.localeCompare(b.code));
 
-/** Code findings inside every exported prompt builder, or across the whole file when `whole`. */
+// Only scan the value of a prompt field. A sibling request id or a logging call can vary freely.
+function promptSpans(code: string, python: boolean, src: string) {
+  const spans = [...code.matchAll(DECL)].filter((m) => isPromptName(m[1] ?? ''))
+    .map((m) => ({ name: m[1] ?? '', from: m.index, to: extent(code, m.index) }));
+  for (const m of code.matchAll(VALUE)) {
+    const name = m[1] ?? '';
+    if (!isPromptName(name) && !/^(system|messages)$/i.test(name)) continue;
+    if (!python && /:\s*$/.test(code.slice(Math.max(0, m.index - 12), m.index))) continue;
+    const from = m.index + m[0].length;
+    if (/^messages$/i.test(name) && !/\b(?:role|content)\b/.test(src.slice(from, extent(code, from, true)))) continue;
+    if (spans.some((s) => s.from <= from && from < s.to)) continue;
+    spans.push({ name, from, to: extent(code, from, true) });
+  }
+  if (python) for (const m of code.matchAll(/^([ \t]*)(?:async +)?def +(\w+)\s*\(/gm)) {
+    const name = m[2] ?? '';
+    if (!isPromptName(name)) continue;
+    const next = new RegExp(`\\n[ \\t]{0,${m[1]?.length ?? 0}}\\S`).exec(code.slice(m.index));
+    spans.push({ name, from: m.index, to: next ? m.index + next.index : code.length });
+  }
+  return spans;
+}
+
 export function lintCode(file: string, src: string, whole: boolean): Finding[] {
-  if (!whole && !CANDIDATE.test(src)) return [];
-  const code = maskCode(src);
-  const spans = whole ? [{ name: file, from: 0, to: code.length }]
-    : [...code.matchAll(DECL)].filter((m) => isPromptName(m[1] ?? '')).map((m) => ({ name: m[1] ?? '', from: m.index, to: extent(code, m.index) }));
+  const python = file.endsWith('.py');
+  const promptFile = python && /(?:^|\/)prompts?(?:\/|\.py$)/i.test(file);
+  if (!whole && !promptFile && !CANDIDATE.test(src)) return [];
+  const code = maskCode(src, python);
+  const spans = whole || promptFile ? [{ name: file, from: 0, to: code.length }] : promptSpans(code, python, src);
   const out: Finding[] = [];
   const at = (c: Code, i: number, message: string): void => { out.push({ code: c, file, line: lineOf(src, i), message, fix: FIX[c] }); };
   for (const { name, from, to } of spans) {
     const body = code.slice(from, to);
+    if (python) {
+      for (const m of body.matchAll(PY_CLOCK)) at('volatile-time', from + m.index, `${m[0]}) in prompt builder ${name}`);
+      for (const m of body.matchAll(PY_RANDOM)) at('entropy', from + m.index, `${m[0]}) in prompt builder ${name}`);
+      continue;
+    }
     for (const [rx, what] of CLOCK) for (const m of body.matchAll(rx)) at('volatile-time', from + m.index, `${what} in prompt builder ${name}: the prefix changes on every call`);
     for (const [rx, what] of RANDOM) for (const m of body.matchAll(rx)) at('entropy', from + m.index, `${what} in prompt builder ${name}: the prefix changes on every call`);
     for (const m of body.matchAll(KEYS)) {

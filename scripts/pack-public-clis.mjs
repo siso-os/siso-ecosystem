@@ -1,9 +1,11 @@
-// Build from the two public source directories only. Execute each installed bin link from outside the package.
+// Follow static ESM imports from each public entry. Never ship workspace-only modules or execute TypeScript in node_modules.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { isBuiltin, stripTypeScriptTypes } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
+import ts from 'typescript';
+import { reactRuntime } from '../packs/ui-bank/bin/react-runtime.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const out = '/tmp/siso-public-packs';
@@ -15,33 +17,57 @@ function directory(path) {
   assert.ok(stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o022), 'expected a private staging directory');
 }
 
-function compile(stage, source) {
-  const text = readFileSync(join(root, source), 'utf8');
-  const js = stripTypeScriptTypes(text).replace(/(\bfrom\s+['"])([^'"]+)(['"])/g, (_, start, path, end) => {
-    assert.ok(isBuiltin(path) || /^\.{1,2}\//.test(path), `unexpected import ${path}`);
-    return start + path.replace(/\.ts$/, '.mjs') + end;
-  });
-  const file = source.replace(/\.ts$/, '.mjs');
-  const dest = join(stage, file);
-  mkdirSync(dirname(dest), { recursive: true });
-  writeFileSync(dest, js, { flag: 'wx' });
-  return file;
-}
-
-function pack(name, slice) {
+function pack(name, entry) {
+  const source = name.startsWith('siso-ui') ? join(root, 'packs/ui-bank') : root;
   const stage = join(out, name);
   directory(stage);
-  // Rebuild only our generated package, leaving unrelated entries in /tmp alone.
-  for (const file of ['bin', 'packages', 'package.json', 'LICENSE']) rmSync(join(stage, file), { force: true, recursive: true });
-  const bin = compile(stage, `bin/${name}.ts`);
+  for (const file of ['bin', 'packages', 'examples', 'package.json', 'LICENSE', 'NOTICE']) {
+    rmSync(join(stage, file), { force: true, recursive: true });
+  }
+  const files = new Set();
+  const output = path => path.replace(/\.ts$/, '.mjs');
+  function compile(path) {
+    const file = output(path);
+    assert.match(file, /^(?:bin|packages|examples)\/[\w./-]+\.(?:mjs|json)$/);
+    if (files.has(file)) return;
+    files.add(file);
+    const dest = join(stage, file);
+    mkdirSync(dirname(dest), { recursive: true });
+    // These are editable templates for the user's project, never imported as code by the CLI.
+    if (path === 'bin/react-runtime.ts') {
+      writeFileSync(dest, `export function reactRuntime() { return ${JSON.stringify(reactRuntime())}; }\n`);
+      return;
+    }
+    if (path.endsWith('.json')) {
+      copyFileSync(join(source, path), dest);
+      return;
+    }
+    let js = stripTypeScriptTypes(readFileSync(join(source, path), 'utf8'));
+    // Resolve actual module specifiers, leaving generated JSX and its example imports untouched.
+    const ast = ts.createSourceFile(file, js, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+    for (const statement of ast.statements.toReversed()) {
+      const spec = statement.moduleSpecifier;
+      if (!spec || isBuiltin(spec.text)) continue;
+      assert.match(spec.text, /^\.{1,2}\//);
+      compile(join(dirname(path), spec.text));
+      js = js.slice(0, spec.getStart(ast)) + JSON.stringify(output(spec.text)) + js.slice(spec.end);
+    }
+    writeFileSync(dest, js, { flag: 'wx' });
+  }
+  compile(entry);
+  const bin = output(entry);
   chmodSync(join(stage, bin), 0o755);
-  const src = `packages/${slice}`;
-  const files = [bin];
-  for (const file of readdirSync(join(root, src)).toSorted()) {
-    if (/^[\w-]+\.ts$/.test(file)) files.push(compile(stage, join(src, file)));
+  if (name === 'siso-ui') {
+    for (const file of readdirSync(join(source, 'examples'), { recursive: true }).toSorted()) {
+      if (/^[\w-]+\/(?:brand|data|edg|screens\/[\w-]+\.spec)\.json$/.test(file)) compile(join('examples', file));
+    }
+  }
+  if (source !== root) {
+    copyFileSync(join(source, 'NOTICE'), join(stage, 'NOTICE'));
+    files.add('NOTICE');
   }
   copyFileSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
-  const manifest = { name, version, type: 'module', license: 'MIT', engines: { node: '>=22.18' }, bin: { [name]: bin }, files };
+  const manifest = { name, version, type: 'module', license: 'MIT', engines: { node: '>=22.18' }, bin: { [name]: bin }, files: [...files].toSorted() };
   writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   const tarball = execFileSync('npm', ['pack', '--ignore-scripts', '--silent', '--offline'], { cwd: stage, encoding: 'utf8' }).trim();
   assert.equal(tarball, `${name}-${version}.tgz`);
@@ -52,21 +78,44 @@ function smoke({ tarball, manifest }) {
   const { name } = manifest;
   const home = mkdtempSync('/tmp/public-cli-smoke-');
   try {
-    const env = { HOME: home, PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, TZ: 'UTC', GIT_CONFIG_NOSYSTEM: '1' };
-    const cwd = join(home, 'repo'), cli = join(home, name);
+    const env = { HOME: home, PATH: process.env.PATH };
+    const cwd = join(home, 'empty repo');
     mkdirSync(cwd);
     execFileSync('tar', ['-xzf', tarball], { cwd: home, env });
     const pkg = join(home, 'package');
     assert.equal(readFileSync(join(pkg, 'package.json'), 'utf8'), JSON.stringify(manifest, null, 2) + '\n');
     assert.equal(manifest.dependencies, undefined);
     assert.match(readFileSync(join(pkg, 'LICENSE'), 'utf8'), /MIT License/);
-    symlinkSync(join(pkg, manifest.bin[name]), cli);
+    for (const file of readdirSync(pkg, { recursive: true, withFileTypes: true })) {
+      if (!file.isFile()) continue;
+      assert.match(file.name, /^(?:LICENSE|NOTICE|[\w.-]+\.(?:json|mjs))$/);
+    }
     const run = (cmd, ...args) => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', timeout: 15_000 });
+    const cli = (...args) => run('npm', 'exec', '--yes', `--package=${tarball}`, '--', name, ...args);
+    if (name === 'siso-ui-check') {
+      writeFileSync(join(cwd, 'button.tsx'), '<button style={{color:"#123456"}}>Open</button>');
+      const text = cli('.');
+      assert.equal(text, '1 file(s), 0 finding(s)\n');
+      return text.trimEnd();
+    }
+    if (name === 'siso-ui') {
+      const listing = JSON.parse(cli('list', '--json'));
+      assert.equal(listing.looks.length, 137);
+      assert.ok(listing.looks.includes('stripe'));
+      cli('add', 'agency-ops', '--look', 'stripe');
+      assert.match(readFileSync(join(cwd, 'siso-ui/agency-ops/Ledger.tsx'), 'utf8'), /DNA_ID = "stripe"/);
+      assert.ok(lstatSync(join(cwd, 'siso-ui/agency-ops/runtime/contract/index.ts')).isFile());
+      const text = cli('showcase');
+      assert.match(readFileSync(text.trim(), 'utf8'), /<select id="look">/);
+      return text.trimEnd();
+    }
     if (name === 'siso-cache-lint') {
       writeFileSync(join(cwd, 'AGENTS.md'), 'Stable.\n');
-      const text = run(cli, '--cost-report');
+      const text = cli('--cost-report');
       assert.match(text, /^siso-cache-lint: ok, .*no finding\nboot prefix: AGENTS\.md \(8 B\)/);
-      assert.match(text, /claude-fable-5-2/);
+      assert.match(text, /claude-opus-5-6/);
+      assert.match(text, /claude-sonnet-5-6/);
+      assert.match(text, /gpt-6/);
       return text.trimEnd();
     }
     run('git', 'init', '-q');
@@ -79,7 +128,7 @@ function smoke({ tarball, manifest }) {
       run('git', 'add', '.');
       run('git', '-c', 'user.name=fixture', '-c', 'user.email=fixture', 'commit', '-qm', 'fixture');
     }
-    const text = run(cli, '--test', 'node --test answer.mjs', '--test-file', 'answer.mjs');
+    const text = cli('--test', 'node --test answer.mjs', '--test-file', 'answer.mjs');
     assert.match(text, /^Before ❌ 1 failed — answer\nAfter  ✅ 1 passed\nReproduce: npx siso-prove-fix .*--test-file "answer.mjs"\n$/);
     assert.equal(run('git', 'status', '--porcelain'), '');
     return text.trimEnd();
@@ -89,7 +138,7 @@ function smoke({ tarball, manifest }) {
 }
 
 directory(out);
-for (const [name, slice] of [['siso-cache-lint', 'cachelint'], ['siso-prove-fix', 'prove-fix']]) {
-  const built = pack(name, slice);
+for (const name of ['siso-prove-fix', 'siso-cache-lint', 'siso-ui', 'siso-ui-check']) {
+  const built = pack(name, name === 'siso-cache-lint' ? 'packages/cachelint/public.ts' : `bin/${name}.ts`);
   process.stdout.write(`${built.tarball}\n${smoke(built)}\n`);
 }

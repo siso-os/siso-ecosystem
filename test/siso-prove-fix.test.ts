@@ -142,3 +142,31 @@ test('a summary cannot hide a missing test or an all-skipped run', () => {
   assert.equal(verdict(base, head).reason, 'vacuous-head-pass');
   assert.equal(classify({ output: 'ok 1 - suite\n# tests 1\n# skipped 1', status: 0 }).outcome, 'invalid');
 });
+
+test('empty, non-Git and invalid invocations give a single usage error, even with spaces', t => {
+  const cwd = mkdtempSync('/tmp/proof with spaces-');
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  function invalid(message: RegExp, ...args: string[]) {
+    const r = spawnSync(process.execPath, [CLI, '--repo', cwd, '--test', command, ...args], { cwd, encoding: 'utf8' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, message);
+    assert.doesNotMatch(r.stderr, /\n\s+at |Command failed|fatal:/);
+  }
+  invalid(/Git working tree/);
+  writeFileSync(join(cwd, 'file'), 'text');
+  invalid(/Git working tree/);
+  invalid(/Unknown option/, '--bogus');
+  execFileSync('git', ['init', '-q'], { cwd });
+  invalid(/unknown commit/);
+});
+
+test('a quoted test path with spaces can prove a fix', t => {
+  const { repo, expect } = fixture(t);
+  writeFileSync(join(repo, 'new test.mjs'), check);
+  expect(0, 'proven', 'node --test "new test.mjs"', '--worktree', '--test-file', 'new test.mjs');
+});
+
+test('an error mentioning an assertion is not TAP assertion evidence', () => {
+  const output = "not ok 1 - result\n  ---\n  failureType: 'testCodeFailure'\n  error: 'AssertionError'\n  name: 'Error'\n  ...\n# fail 1";
+  assert.equal(classify({ status: 1, output }).outcome, 'invalid');
+});
