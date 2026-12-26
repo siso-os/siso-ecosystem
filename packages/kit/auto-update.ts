@@ -27,6 +27,8 @@ export interface DeliverOptions {
 export interface DeliverResult {
   readonly ok: boolean; readonly reason?: string; readonly ref?: string; readonly from?: string; readonly base?: string
   readonly branch?: string; readonly ms?: number; readonly findings?: number; readonly topRules?: readonly (readonly [string, number])[]
+  /** The first finding of each rule, whole: who has to mend it reads the file and the fix here, and runs nothing to learn them. */
+  readonly first?: readonly Readonly<Record<string, string>>[]
   readonly kept?: readonly string[]; readonly readyToAutoMerge?: boolean; readonly existing?: boolean
   readonly proven?: boolean; readonly testCount?: number; readonly verifyReason?: string; readonly dryRun?: boolean
 }
@@ -162,6 +164,17 @@ function resolveClientBase(repo: string): { ok: true; sha: string } | { ok: fals
   const sha = ref ? revOk(repo, `refs/remotes/${ref}^{commit}`).out : '';
   return SHA40.test(sha) ? { ok: true, sha } : { ok: false, reason: 'BASE_NOT_FOUND: cannot resolve origin default branch' };
 }
+/** The first finding of each rule, at most five: the words of it, for a message to whoever has to mend it. */
+function firstOfEach(found: readonly unknown[]): Record<string, string>[] {
+  const seen = new Set<unknown>(), first: Record<string, string>[] = [];
+  for (const f of found) {
+    if (!isRecord(f) || seen.has(f['rule'])) continue;
+    seen.add(f['rule']);
+    first.push(Object.fromEntries(['rule', 'file', 'message', 'fix'].flatMap((k) => { const v = f[k]; return typeof v === 'string' ? [[k, v]] : []; })));
+  }
+  return first.slice(0, 5);
+}
+
 /** Stage a kit commit from client origin/<default> in a detached worktree, install, run doctor and verify, update branch idempotently. */
 export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverResult {
   const t0 = performance.now(), kit = resolveTargetKit(opts.kitRoot ?? KIT_ROOT, opts.ref);
@@ -232,6 +245,7 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
       }
       const topRules = [...counts].toSorted((x, y) => y[1] - x[1]).slice(0, 5);
       return done({ ok: true, ...meta, findings: total, topRules, kept, ms: Math.round(performance.now() - t0),
+        first: firstOfEach(found),
         readyToAutoMerge, proven, testCount, ...(existing ? { existing: true } : {}), ...(verifyReason ? { verifyReason } : {}) });
     } catch (err) { return fail(`UNEXPECTED_ERROR: ${err instanceof Error ? err.message : String(err)}`); }
   } finally { kit.cleanup(); }
