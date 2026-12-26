@@ -1,0 +1,1 @@
+Controls host deployment slots and requires a host process.

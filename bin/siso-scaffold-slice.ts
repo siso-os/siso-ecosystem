@@ -56,6 +56,7 @@ test('${name}: refuses anything else with a message naming the value', () => {
   assert.match(r.ok ? '' : r.error, /expected non-empty strings, got 7/);
 });
 `,
+    'no-app.txt': 'Nothing here runs inside an app yet: an app.ts beside this line would.\n',
   };
 }
 

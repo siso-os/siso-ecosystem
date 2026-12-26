@@ -77,8 +77,10 @@ export function audit(root: string, day = new Date().toISOString().slice(0, 10),
   const flows = '.github/workflows';
   const roots = [...Object.values(manifest.scripts), ...Object.values(manifest.bin ?? {}), read('bin/siso-check.ts'), read('bin/siso.ts'),
     ...globSync(flows + '/*.yml', { cwd: root }).map(read)];
+  // Whoever runs the foundation builder runs each pack's app.ts: it bundles every one it finds.
+  const plugs = roots.some(text => text.includes('bin/foundation.ts')) ? globSync('packages/*/app.ts', { cwd: root }) : [];
   // A Set gives what is added while it is read, so walking it to its end is the fixpoint.
-  const live = new Set(roots.flatMap(text => [...named(text)]));
+  const live = new Set([...roots, ...plugs].flatMap(text => [...named(text)]));
   const imported = new Map<string, Set<string>>();
   const findings: Finding[] = [];
   const add = (kind: string, file: string, detail: string, line = 1) => findings.push({ code: 'WIRING_' + kind, file, detail, line });
@@ -129,7 +131,7 @@ export function audit(root: string, day = new Date().toISOString().slice(0, 10),
       'nothing that runs imports it (an export is no caller): wire it, or name its consumer or reviewBy in ' + allowFile);
   }
   // A package that is unwired, or allowed to be, answers for its modules.
-  const starts = [...Object.values(manifest.scripts), ...Object.values(manifest.bin ?? {}),
+  const starts = [...plugs, ...Object.values(manifest.scripts), ...Object.values(manifest.bin ?? {}),
     ...globSync([flows + '/*.yml', 'skills/*/SKILL.md'], { cwd: root }).map(file => read(file).replace(/^\s*#.*$/gm, ''))];
   for (const file of unwired(sources, starts)) {
     const [, name = ''] = file.split('/');

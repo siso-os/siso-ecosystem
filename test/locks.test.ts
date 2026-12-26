@@ -731,6 +731,9 @@ test('the tag job releases the commit that set the version, also when another ch
   const fake = (name: string, body: string): void => { writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 }); };
   fake('node', `echo "node at $(git rev-parse HEAD): $*" >> "${calls}"`);
   fake('sleep', '');
+  // What the builder leaves behind: the three files the archive takes in.
+  fake('npm', `echo "npm at $(git rev-parse HEAD): $*" >> "${calls}"
+if [ "$*" = "run foundation" ]; then mkdir -p .out/app; touch .out/app/foundation.js .out/app/foundation.d.ts .out/app/foundation.js.sha256; fi`);
   const run = (certified: string, tagged: 0 | 1, open = 0, ended = 'success'): { status: number | null; out: string; calls: string } => {
     git('checkout', '-q', '--force', 'main');
     writeFileSync(calls, '');
@@ -758,7 +761,11 @@ esac`);
   assert.ok(pair.calls.includes(`git/refs -f ref=refs/tags/v1.0.1 -f sha=${release}`), pair.calls);
   assert.match(pair.calls, /release create v1\.0\.1 /);
   const checks = pair.calls.split('\n').filter((l) => l.startsWith('node at '));
-  assert.deepEqual(checks.map((l) => l.slice(8, 48)), [release, release], 'both checks read the released tree, not the tip');
+  assert.deepEqual(checks.map((l) => l.slice(8, 48)), [release, release, release], 'every check reads the released tree, not the tip');
+  assert.match(checks[2] ?? '', /strict-test-assert\.ts -- packages\/app\/app\.test\.ts$/);
+  const made = pair.calls.split('\n').filter((l) => l.startsWith('npm at '));
+  assert.deepEqual(made.map((l) => l.slice(7, 47)), [release, release], 'the foundation is built from the released tree');
+  assert.match(made[1] ?? '', /run foundation$/);
   assert.ok(checks[0]?.includes(`--sha ${release}`));
 
   const never = run('nothing', 0);

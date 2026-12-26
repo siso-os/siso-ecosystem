@@ -1,6 +1,6 @@
 // The forms a text is checked in, so a word dressed up to slip past a check is still the word: look-alike letters, digits
 // for letters, spaced-out, dotted and zero-width spellings. Folding only feeds the checks; nothing folded is shown or kept.
-import { foldForMatching } from '../contract/contract.api.ts';
+import { foldForMatching } from '../contract/fold.api.ts';
 
 /** Nothing past this is read, by a check or by a model: inert cuts there too. */
 export const READ_MAX = 16_384;

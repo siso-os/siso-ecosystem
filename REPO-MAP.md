@@ -16,10 +16,11 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (56) — run `npm run ctx <pkg>` for full signatures
+## Packages (57) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
-- **`approvals`** (`packages/approvals/index.ts`): 2 ts files
+- **`app`** (`packages/app/index.ts`): The host owns transactions and business records. Hooks run synchronously inside its write bounda
+- **`approvals`** (`packages/approvals/index.ts`): 3 ts files
 - **`archive`** (`packages/archive/index.ts`): archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
 - **`bench`** (`packages/bench/index.ts`): The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.
 - **`blood-next`** (`packages/blood-next/`): 0 ts files
@@ -47,7 +48,7 @@
 - **`gates`** (`packages/gates/index.ts`): The gate engine's front door.
 - **`god-questions`** (`packages/god-questions/index.ts`): The god-questions door: the registry reader other packages use. Reach nothing else past it.
 - **`healer`** (`packages/healer/index.ts`): The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h
-- **`hear-users`** (`packages/hear-users/index.ts`): 2 ts files
+- **`hear-users`** (`packages/hear-users/index.ts`): 3 ts files
 - **`host`** (`packages/host/index.ts`): The host door: read-only probes of the machine a check runs on. Tool lookup and version probes (
 - **`kb`** (`packages/kb/index.ts`): The knowledge base's door: the names bin/siso-kb.ts and the tests import. Reach nothing else pas
 - **`kit`** (`packages/kit/index.ts`): The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, v
@@ -75,8 +76,9 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 8 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 51)
+## CLIs (`bin/`, 52)
 
+- `bin/foundation.ts` — Build only from the checked-out release. No application ever executes this directory walk.
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
 - `bin/siso-agent-kit.ts` — siso-agent-kit: birth agent homes (spawn), keep owner stores, check reasoning cards, pack and ch

@@ -5,6 +5,7 @@
     "packages/*/bin/*.ts!",
     "packages/*/index.ts!",
     "packages/*/*.api.ts!",
+    "packages/*/app.ts!",
     "packs/*/bin/*.ts!",
     "packs/*/packages/*/index.ts!",
     "packs/business-starter/*/index.ts!",
@@ -58,6 +59,7 @@
     "type": true
   },
   "ignoreDependencies": [
-    "tsc-rs"
+    "tsc-rs",
+    "@noble/hashes"
   ]
 }

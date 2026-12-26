@@ -69,6 +69,8 @@ const REPO: Record<string, string> = {
   'workers/wrangler.x.toml': 'name = "probe"\nmain = "worker.ts"\ncompatibility_date = "2026-01-01"\n',
   'workers/worker.ts': 'export default { fetch() { return new Response(\'ok\'); }, scheduled() { return undefined; } };\n',
   'workers/stray.ts': 'export const trulyDead = 1;\n',
+  'packages/pack/app.ts': 'export default 1;\n',
+  'packages/pack/sql.d.ts': "declare module '*.sql' { const text: string; export default text; }\n",
   'edge/wrangler.jsonc': '{\n  // the edge app\n  "name": "edge", "main": "./src/app.ts"\n}\n',
   'edge/src/app.ts': 'export default { fetch() { return new Response(\'edge\'); } };\n',
   'svc/server.ts': 'export const start = (): number => 1;\n',
