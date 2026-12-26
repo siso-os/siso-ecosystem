@@ -29,7 +29,7 @@ test('agent-browser-driver binds --allowed-domains, parses both ref formats, cli
   const SNAP = [
     '- navigation "Main":',
     '  - tab "Workloads" [ref=e14]',
-    '  - tab "Active Alerts" [ref=e15]',
+    '  - tab "Active Alerts" [selected, ref=e15]',
     '- button "Acknowledge ALRT-901" [ref=e308]',
     '@e9 link "Docs"',
   ].join('\n');

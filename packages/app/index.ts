@@ -5,7 +5,7 @@ export interface Ports {
   random(): string;
   report(id: string, socket: string): void;
   /** Bound values only. The adapter translates ? placeholders for its driver. */
-  sql?(statement: string, ...args: (string | number | null)[]): readonly StoreRow[];
+  sql?: (statement: string, ...args: (string | number | null)[]) => readonly StoreRow[];
 }
 export interface Words { en: string; vi: string }
 export interface Evidence extends Words { at?: number; actor?: string; alert?: boolean }
@@ -33,7 +33,10 @@ export interface Plug {
 export interface RecordOfWork { id: string; does: Words; evidence: readonly Evidence[]; unavailable: boolean }
 export const counts = 'CREATE TABLE IF NOT EXISTS foundation_count (id text primary key, total integer not null, at bigint not null);';
 export function count(p: Ports, id: string): void {
-  p.sql?.('INSERT INTO foundation_count (id,total,at) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET total=foundation_count.total+1, at=excluded.at', id, p.now());
+  p.sql?.(
+    'INSERT INTO foundation_count (id,total,at) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET total=foundation_count.total+1, at=excluded.at',
+    id, p.now(),
+  );
 }
 export function counted(p: Ports, id: string, text: Words): Evidence[] {
   const row = p.sql?.('SELECT total,at FROM foundation_count WHERE id=?', id)[0];

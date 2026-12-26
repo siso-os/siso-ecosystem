@@ -1,6 +1,6 @@
 // Build only from the checked-out release. No application ever executes this directory walk.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -8,7 +8,7 @@ import { generateDtsBundle } from 'dts-bundle-generator'
 
 export function discover(root) {
   const found = []
-  for (const entry of readdirSync(root, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
+  for (const entry of readdirSync(root, { withFileTypes: true }).toSorted((a,b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue
     const here = resolve(root, entry.name), reason = resolve(here, 'no-app.txt')
     const app = existsSync(resolve(here, 'app.ts'))
@@ -32,7 +32,8 @@ export async function bundle() {
     ${imports.join('\n')}
     const plugs = ordered([${names.map((_, i) => 'p'+i).join(',')}].flat() as Plug[])
     export const catalog = plugs.map(({id, does, guard, tables = []}) => ({id, does, guard, tables}))
-    export const schema = (dialect: 'sqlite' | 'postgres' = 'sqlite') => [counts, ...catalog.flatMap(p => p.tables.map(t => t[dialect] ?? t.sqlite))].join('\\n')
+    export const schema = (dialect: 'sqlite' | 'postgres' = 'sqlite') =>
+      [counts, ...catalog.flatMap(p => p.tables.map(t => t[dialect] ?? t.sqlite))].join('\\n')
     export const createFoundation = (ports: Ports) => connect(plugs, ports)
     export function checkFoundation(): string[] {
       return plugs.filter(p => p.check).map(p => {
@@ -70,4 +71,4 @@ export async function bundle() {
   writeFileSync(file + '.sha256', checksum + '\n')
   console.log('App plugs', built.catalog.map(p => p.id).join(', '), '· checks', passed.length)
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await bundle()
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await bundle()

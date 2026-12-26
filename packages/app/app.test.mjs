@@ -22,7 +22,10 @@ test('a new pack must opt in or explain itself', () => {
 })
 test('one plug reaches every socket in order and is absent on removal', () => {
   const calls = [], reports = []
-  const events = { action: {phase:'before',kinds:[]}, answer: 'text', outside: 'message', job: {name:'copy',outcome:'ok'}, trouble:{source:'server'}, version:{phase:'start',version:'1'} }
+  const events = {
+    action: { phase: 'before', kinds: [] }, answer: 'text', outside: 'message',
+    job: { name: 'copy', outcome: 'ok' }, trouble: { source: 'server' }, version: { phase: 'start', version: '1' },
+  }
   const plug = { id: 'probe', does: {en:'Probe',vi:'Thử'}, guard:false, evidence: () => [],
     sockets: Object.fromEntries(Object.keys(events).map(key => [key, () => { calls.push(key) }])) }
   for (const set of [[plug], []]) {

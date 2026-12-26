@@ -104,6 +104,16 @@ const modules = (root: string): string[] => audit(root, TODAY).filter((f) => f.c
 /** What is unwired in packages/a, which bin/run.ts runs, once these files are in it. */
 const inA = (t: TestContext, more: Record<string, string>): string[] => modules(repo(t, more));
 
+test('the foundation builder runs the app.ts of every pack, and nothing else in it', (t) => {
+  const packs = { 'packages/new/app.ts': "import { own } from './own.ts';\nown();\n", 'packages/new/own.ts': 'export const own = () => 1;\n',
+    'packages/new/idle.ts': 'export const idle = 1;\n', 'packages/a/app.ts': 'export default 1;\n' };
+  const built = { 'package.json': '{"scripts":{"foundation":"node bin/foundation.mjs"}}', 'bin/foundation.mjs': '' };
+  assert.deepEqual(orphans(repo(t, packs)), ['packages/new'], 'without the builder nobody runs them');
+  assert.deepEqual(modules(repo(t, packs)), ['packages/a/app.ts']);
+  assert.deepEqual(orphans(repo(t, { ...packs, ...built })), []);
+  assert.deepEqual(modules(repo(t, { ...packs, ...built })), ['packages/new/idle.ts']);
+});
+
 test('an unused module is found inside a package that is wired, behind a door too', (t) => {
   const pool = { 'packages/a/pool.ts': 'export const pool = 1;\n' };
   const shown = { 'packages/a/index.ts': `${CHAIN['packages/a/index.ts']}export { pool } from './pool.ts';\n` };

@@ -4,7 +4,10 @@ import { READ_MAX } from './words.core.ts';
 
 const plug: Plug = {
   id: 'llm-fence', guard: true,
-  does: { en: 'Outside messages are marked as information, so an agent can tell them apart from instructions.', vi: 'Tin nhắn bên ngoài được đánh dấu là thông tin để trợ lý phân biệt với chỉ dẫn.' },
+  does: {
+    en: 'Outside messages are marked as information, so an agent can tell them apart from instructions.',
+    vi: 'Tin nhắn bên ngoài được đánh dấu là thông tin để trợ lý phân biệt với chỉ dẫn.',
+  },
   sockets: {
     outside(text, ports) {
       const line = inert(text, READ_MAX);

@@ -16,7 +16,8 @@ const approvals: Plug = {
   evidence({ sql }) {
     if (!sql) return [];
     const n = Number(sql("SELECT count(*) AS n FROM approval_state WHERE state='waiting'")[0]?.['n']);
-    const rows = sql("SELECT d.actor,d.at,p.kind,p.subject FROM approval_decision d JOIN approval_proposal p ON p.id=d.proposal_id WHERE d.verdict='approve' ORDER BY d.at DESC LIMIT 3");
+    const rows = sql(`SELECT d.actor,d.at,p.kind,p.subject FROM approval_decision d
+      JOIN approval_proposal p ON p.id=d.proposal_id WHERE d.verdict='approve' ORDER BY d.at DESC LIMIT 3`);
     return [
       ...(n ? [{ en: `${n} waiting for approval`, vi: `${n} đang chờ phê duyệt` }] : []),
       ...rows.map((row) => {

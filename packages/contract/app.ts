@@ -14,7 +14,10 @@ const plugs: Plug[] = [
   {
     id: 'do-once', guard: true,
     does: { en: 'Sending the same order twice keeps just one order.', vi: 'Gửi lại cùng một đơn hàng chỉ tạo một đơn.' },
-    tables: [{ number: 1, sqlite: ONCE_TABLE_SQLITE + ';', postgres: ONCE_TABLE_SQLITE.replace(' WITHOUT ROWID', ';').replace('held_until INTEGER', 'held_until bigint') }],
+    tables: [{
+      number: 1, sqlite: ONCE_TABLE_SQLITE + ';',
+      postgres: ONCE_TABLE_SQLITE.replace(' WITHOUT ROWID', ';').replace('held_until INTEGER', 'held_until bigint'),
+    }],
     sockets: { action(event, ports) {
       if (event.phase === 'after' && event.replay) count(ports, event.kinds.includes('order') ? 'order-repeat' : 'repeat');
     } },
