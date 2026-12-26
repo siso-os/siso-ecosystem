@@ -1,6 +1,7 @@
 // Real runners for the ratchet: argv arrays straight to spawnSync (shell: false), so a goal can never inject shell.
 // The oracle is read through node:test's own summary; the bench must print JSON with a numeric `value`.
 import { spawnSync } from 'node:child_process';
+import { isRecord, parseStrictJson } from '../contract/contract.api.ts';
 
 export interface OracleResult {
   readonly ok: boolean;
@@ -44,12 +45,10 @@ export function parseBenchOutput(out: string): number {
   for (const line of lines) {
     const t = line.trim();
     if (!t.startsWith('{')) continue;
-    try {
-      const v: unknown = JSON.parse(t);
-      if (typeof v === 'object' && v !== null && 'value' in v && typeof v.value === 'number') return v.value;
-    } catch (e) {
-      if (!(e instanceof SyntaxError)) throw e;
-    }
+    const result = parseStrictJson(t);
+    if (!result.ok || !isRecord(result.value)) return Number.NaN;
+    const value = result.value['value'];
+    return typeof value === 'number' ? value : Number.NaN;
   }
   return Number.NaN;
 }

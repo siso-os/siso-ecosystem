@@ -4,7 +4,7 @@
   "reviewBy": "2027-03-09",
   "roles": {
     "core": {
-      "what": "siso-ecosystem (Bedrock core kernel): the scanner (packages/scan), gates (T3 + T4-REALITY), contract, EDG, DB, deploy, UI layer, Software Store blocks, Cyto cockpit, Corpus reasoner, kit/adopt, and every tool stamped repos run from it.",
+      "what": "siso-ecosystem (Bedrock core kernel): the scanner (packages/scan), signed benchmark ratchet (packages/miner), gates (T3 + T4-REALITY), contract, EDG, DB, deploy, UI layer, Software Store blocks, Cyto cockpit, Corpus reasoner, kit/adopt, and every tool stamped repos run from it.",
       "mayImport": [],
       "stampedBy": null
     },

@@ -5,13 +5,15 @@
 //                          [--goals F] [--tombstones F] [--log IMPROVEMENT-LOG.jsonl] [--write]
 //   siso-evolve tombstones [--tombstones F] [--goal ID]
 // evaluate prints the JSON verdict; with --write a KEEP ratchets the goals file and appends the improvement log, and a
-// REVERT appends its tombstone. Exit: 0 = ok / KEEP, 1 = any non-KEEP verdict, 2 = usage or input error.
+// REVERT appends its tombstone. Exit: 0 = ok / KEEP / PASS, 1 = rejected or reverted, 2 = usage or input error.
+import { createPublicKey } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { buildBrief, estimateTokens, renderBrief } from './brief.ts';
+import { briefPacket, buildBrief, estimateTokens, renderBrief } from './brief.ts';
 import { achievedMultiplier, gapMultiplier, goalScore, parseGoals, progressToFloorPct, rankGoals, remainingMultiplier } from './goals.ts';
 import type { GoalsFile } from './goals.ts';
 import { evaluateCandidate } from './ratchet.ts';
+import { judge } from '../miner/index.ts';
 import { parseJson } from '../contract/contract.api.ts';
 import { defaultRunners } from './runners.ts';
 import type { Runners } from './runners.ts';
@@ -19,7 +21,8 @@ import { parseTombstones, recentTombstones } from './tombstones.ts';
 import type { Tombstone } from './tombstones.ts';
 
 const USAGE = 'usage: siso-evolve status|next|evaluate|tombstones [--goals F] [--tombstones F] '
-  + '[--goal ID --diff-file P.. --hypothesis-id ID --summary TEXT [--log F] [--write]]';
+  + '[--goal ID --diff-file P.. --hypothesis-id ID --summary TEXT [--log F] [--write]]'
+  + '\nor: siso-evolve judge --suite FILE --ledger JSONL --receipt FILE --public-key PEM --revision SHA --expected-head HASH|genesis';
 
 export interface Io {
   readonly out: (line: string) => void;
@@ -38,16 +41,25 @@ function loadGoals(file: string): GoalsFile {
 }
 const loadTombstones = (file: string): Tombstone[] => (existsSync(file) ? parseTombstones(readFileSync(file, 'utf8')) : []);
 
+function display(value: number | null, floor = false): string {
+  if (value === null || !Number.isFinite(value)) return floor ? 'at floor' : 'undefined';
+  return `${r2(value)}x`;
+}
+
 function status(goals: GoalsFile, io: Io): number {
   io.out('rank  goal                          metric                  best/floor                   achieved  remaining  progress');
+  let total = 1, won = 1, excluded = 0;
   for (const [i, g] of rankGoals(goals.goals).entries()) {
+    const achieved = achievedMultiplier(g), gap = gapMultiplier(g);
+    if (achieved === null || gap === null) excluded++;
+    else { won *= achieved; total *= gap; }
+    const atFloor = g.currentBest === g.physicalFloor;
     const best = `${g.currentBest}/${g.physicalFloor} ${g.unit}`;
     io.out(`${String(i + 1).padEnd(6)}${g.id.padEnd(30)}${g.metric.padEnd(24)}${best.padEnd(29)}`
-      + `${`${r2(achievedMultiplier(g))}x`.padEnd(10)}${`${r2(remainingMultiplier(g))}x`.padEnd(11)}${r2(progressToFloorPct(g))}%`);
+      + `${display(achieved, atFloor).padEnd(10)}${display(remainingMultiplier(g), atFloor).padEnd(11)}${r2(progressToFloorPct(g))}%`);
   }
-  const total = goals.goals.reduce((n, g) => n + Math.log(gapMultiplier(g)), 0);
-  const won = goals.goals.reduce((n, g) => n + Math.log(achievedMultiplier(g)), 0);
-  io.out(`compound: ${r2(Math.exp(won))}x achieved of ${r2(Math.exp(total))}x physically possible`);
+  const note = excluded ? ` (excluded ${excluded} for undefined ratios)` : '';
+  io.out(`compound: ${display(won)} achieved of ${display(total)} physically possible${note}`);
   return 0;
 }
 
@@ -56,7 +68,9 @@ function next(goals: GoalsFile, stones: readonly Tombstone[], io: Io): number {
   if (!top) throw new UsageError('no goals');
   if (goalScore(top) <= 0) { io.out(JSON.stringify({ done: true, reason: 'every goal sits on its physical floor' })); return 0; }
   const brief = buildBrief(top, stones);
-  io.out(JSON.stringify({ goal: top.id, score: Number(goalScore(top).toFixed(4)), briefTokens: estimateTokens(renderBrief(brief)), brief }));
+  io.out(JSON.stringify({
+    goal: top.id, score: Number(goalScore(top).toFixed(4)), briefTokens: estimateTokens(renderBrief(brief)), brief: briefPacket(brief),
+  }));
   return 0;
 }
 
@@ -86,11 +100,29 @@ function evaluate(v: Record<string, string | boolean | string[] | undefined>, io
     if (verdict.tombstone) appendFileSync(tombFile, `${JSON.stringify(verdict.tombstone)}\n`);
   }
   io.out(JSON.stringify(verdict, null, 2));
-  return verdict.verdict === 'KEEP' ? 0 : 1;
+  return verdict.verdict === 'KEEP' || verdict.verdict === 'PASS' ? 0 : 1;
+}
+
+// Read-only: the deployment supplies its own public key, revision and last trusted witness.
+function judgeFiles(argv: readonly string[], io: Io): number {
+  const file = { type: 'string' } as const;
+  const { values } = parseArgs({ args: [...argv], options: {
+    suite: file, ledger: file, receipt: file, 'public-key': file, revision: file, 'expected-head': file,
+  } });
+  const { suite, ledger, receipt, 'public-key': key, revision, 'expected-head': head } = values;
+  if (!suite || !ledger || !receipt || !key || !revision || !head) throw new UsageError('missing judge input');
+  const result = judge({
+    suite: readFileSync(suite, 'utf8'), publicKey: createPublicKey(readFileSync(key)),
+    ledger: readFileSync(ledger, 'utf8').split('\n').filter(line => line.trim() !== ''),
+    expectedHead: head === 'genesis' ? null : head, revision, candidate: readFileSync(receipt, 'utf8'),
+  });
+  io.out(JSON.stringify(result));
+  return result.verdict === 'REVERT' ? 1 : 0;
 }
 
 export function main(argv: readonly string[], io: Io = defaultIo): number {
   try {
+    if (argv[0] === 'judge') return judgeFiles(argv.slice(1), io);
     const { values, positionals } = parseArgs({
       args: [...argv], allowPositionals: true, options: {
         goals: { type: 'string', default: 'IMPOSSIBLE-GOALS.json' }, tombstones: { type: 'string', default: 'EVOLVE-TOMBSTONES.jsonl' },

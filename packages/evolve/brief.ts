@@ -30,9 +30,9 @@ export interface Brief {
   readonly baseline: number;
   readonly currentBest: number;
   readonly physicalFloor: number;
-  readonly gapMultiplier: number;
-  readonly achievedMultiplier: number;
-  readonly remainingMultiplier: number;
+  readonly gapMultiplier: number | null;
+  readonly achievedMultiplier: number | null;
+  readonly remainingMultiplier: number | null;
   readonly progressToFloorPct: number;
   readonly minGainPct: number;
   readonly oracleCmd: readonly string[];
@@ -44,6 +44,7 @@ export interface Brief {
 }
 
 const r2 = (n: number): number => Number(n.toFixed(2));
+const roundedRatio = (value: number | null): number | null => value === null ? null : r2(value);
 const RULES: readonly string[] = [
   'oracle x2 must pass: 0 fail, 0 skip',
   'median of 3 bench runs must gain >= minGainPct',
@@ -61,9 +62,12 @@ export function buildBrief(goal: Goal, tombstones: readonly Tombstone[], cast: r
   const make = (deadEnds: readonly string[]): Brief => ({
     schema: BRIEF_SCHEMA, goal: goal.id, title: goal.title, metric: `${goal.metric} (${goal.unit})`, direction: goal.direction,
     baseline: goal.baseline, currentBest: goal.currentBest, physicalFloor: goal.physicalFloor,
-    gapMultiplier: r2(gapMultiplier(goal)), achievedMultiplier: r2(achievedMultiplier(goal)),
-    remainingMultiplier: r2(remainingMultiplier(goal)), progressToFloorPct: r2(progressToFloorPct(goal)),
-    minGainPct: goal.minGainPct, oracleCmd: goal.oracleCmd, benchCmd: goal.benchCmd, banned, rules: RULES, cast, deadEnds,
+    gapMultiplier: roundedRatio(gapMultiplier(goal)), achievedMultiplier: roundedRatio(achievedMultiplier(goal)),
+    remainingMultiplier: roundedRatio(remainingMultiplier(goal)), progressToFloorPct: r2(progressToFloorPct(goal)),
+    minGainPct: goal.minGainPct, oracleCmd: goal.oracleCmd, benchCmd: goal.benchCmd, banned, cast, deadEnds,
+    rules: goal.domain === 'nonnegative-count'
+      ? [...RULES, goal.hardZero ? 'all 3 counts must be zero' : 'claim or hold zero only with 3 zero counts']
+      : RULES,
   });
   let kept = ends;
   let brief = make(kept);
@@ -74,7 +78,16 @@ export function buildBrief(goal: Goal, tombstones: readonly Tombstone[], cast: r
   return brief;
 }
 
+// Keep ratios nullable for arithmetic and spell out the reason in the rendered prompt.
+export function briefPacket(b: Brief) {
+  const unavailable = b.currentBest === b.physicalFloor ? 'at floor' : 'undefined';
+  return {
+    ...b, gapMultiplier: b.gapMultiplier ?? unavailable, achievedMultiplier: b.achievedMultiplier ?? unavailable,
+    remainingMultiplier: b.remainingMultiplier ?? unavailable,
+  };
+}
+
 /** Compact single-line JSON: the exact packet handed to each cast member. */
 export function renderBrief(b: Brief): string {
-  return JSON.stringify(b);
+  return JSON.stringify(briefPacket(b));
 }

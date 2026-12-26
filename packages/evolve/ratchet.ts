@@ -4,7 +4,7 @@
 //   3. the median of 3 benchmark runs beats currentBest by >= minGainPct (or reaches the physical floor);
 //   4. the median does not beat the physical floor (a measurement better than physics is a lying benchmark).
 // KEEP ratchets currentBest (never backward) and emits a siso.improvement/1 record; REVERT emits a tombstone.
-import { gainPct, isBetter } from './goals.ts';
+import { achievedMultiplier, gainPct, isBetter, metricDomain, validSample } from './goals.ts';
 import type { Goal } from './goals.ts';
 import { matchesAny } from './glob.ts';
 import { findTombstone, hypothesisSignature, TOMBSTONE_SCHEMA } from './tombstones.ts';
@@ -12,7 +12,7 @@ import type { Tombstone } from './tombstones.ts';
 import { defaultRunners } from './runners.ts';
 import type { OracleResult, Runners } from './runners.ts';
 
-export type VerdictKind = 'KEEP' | 'REVERT' | 'REJECT_CHEAT' | 'REJECT_ORACLE' | 'REJECT_TOMBSTONE';
+export type VerdictKind = 'KEEP' | 'PASS' | 'REVERT' | 'REJECT_CHEAT' | 'REJECT_ORACLE' | 'REJECT_TOMBSTONE';
 
 export interface ImprovementRecord {
   readonly schema: 'siso.improvement/1';
@@ -25,7 +25,10 @@ export interface ImprovementRecord {
   readonly before: number;
   readonly after: number;
   readonly netDeltaPct: number;
-  readonly multiplier: number;
+  readonly multiplier: number | null;
+  readonly gainPct: number;
+  readonly absoluteDelta: number;
+  readonly atFloor: boolean;
   readonly hypothesisId: string;
   readonly summary: string;
   readonly samples: readonly number[];
@@ -130,21 +133,31 @@ export function evaluateCandidate(c: Candidate, runners: Runners = defaultRunner
   }
   for (let i = 0; i < BENCH_RUNS; i++) {
     const v = runners.bench(g.benchCmd);
-    if (!Number.isFinite(v) || v <= 0) return out('REJECT_ORACLE', `bench run ${i + 1}/${BENCH_RUNS} produced no positive finite value`);
+    if (!validSample(metricDomain(g), v)) return out('REJECT_ORACLE', `bench run ${i + 1}/${BENCH_RUNS} invalid for ${metricDomain(g)}`);
     samples.push(v);
   }
   const med = median(samples);
   if (isBetter(g, med, g.physicalFloor)) {
     return out('REJECT_CHEAT', `median ${med}${g.unit} beats the physical floor ${g.physicalFloor}${g.unit}: the measurement is lying`, med);
   }
+  if (metricDomain(g) === 'nonnegative-count') {
+    if ((g.hardZero || med === 0 || g.currentBest === 0) && samples.some(v => v !== 0)) {
+      const why = (g.currentBest === 0 ? 'regression: ' : '') + 'zero invariant or floor not sustained';
+      return revert(c, out('REVERT', why, med), med, now());
+    }
+    if (med === g.currentBest) return out('PASS', 'unchanged count', med);
+    if (med > g.currentBest) return revert(c, out('REVERT', 'regression', med), med, now());
+  }
   const gain = gainPct(g, med, g.currentBest);
   const atFloor = med === g.physicalFloor;
   if (gain >= g.minGainPct || (atFloor && gain > 0)) {
     const goal: Goal = { ...g, currentBest: med };
+    const multiplier = achievedMultiplier({ ...goal, baseline: g.currentBest });
     const improvement: ImprovementRecord = {
       schema: 'siso.improvement/1', timestamp: now().toISOString(), owner: c.owner ?? 'siso-evolve', status: 'verified',
       goalId: g.id, metric: g.metric, unit: g.unit, before: g.currentBest, after: med, netDeltaPct: round(gain, 2),
-      multiplier: round(g.direction === 'min' ? g.currentBest / med : med / g.currentBest), hypothesisId: c.hypothesisId,
+      gainPct: gain, absoluteDelta: Math.abs(g.currentBest - med), atFloor, hypothesisId: c.hypothesisId,
+      multiplier: multiplier === null || metricDomain(g) === 'nonnegative-count' ? multiplier : round(multiplier),
       summary: c.hypothesisSummary, samples,
     };
     return { ...base, goal, verdict: 'KEEP', reason: `median ${med}${g.unit} beats ${g.currentBest}${g.unit} by ${round(gain, 2)}%`, median: med, improvement };
@@ -152,9 +165,13 @@ export function evaluateCandidate(c: Candidate, runners: Runners = defaultRunner
   const why = gain < 0
     ? `regression: median ${med}${g.unit} is ${round(-gain, 2)}% worse than ${g.currentBest}${g.unit}`
     : `gain ${round(gain, 2)}% < minGainPct ${g.minGainPct}% (noise, not progress)`;
+  return revert(c, out('REVERT', why, med), med, now());
+}
+
+function revert(c: Candidate, verdict: Verdict, measured: number, now: Date): Verdict {
   const tombstone: Tombstone = {
-    schema: TOMBSTONE_SCHEMA, goalId: g.id, hypothesisId: c.hypothesisId, signature, summary: c.hypothesisSummary,
-    reason: why, median: med, currentBest: g.currentBest, timestamp: now().toISOString(),
+    schema: TOMBSTONE_SCHEMA, goalId: c.goal.id, hypothesisId: c.hypothesisId, signature: verdict.signature,
+    summary: c.hypothesisSummary, reason: verdict.reason, median: measured, currentBest: c.goal.currentBest, timestamp: now.toISOString(),
   };
-  return { ...base, verdict: 'REVERT', reason: why, median: med, tombstone };
+  return { ...verdict, tombstone };
 }
