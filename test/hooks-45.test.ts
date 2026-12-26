@@ -396,6 +396,27 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
     assert.match(said, own === null ? new RegExp(`it matches PID \\d+ in ${shared}; yours are PID \\d+ \\d+\\.$`) : /other agents' processes too\.$/);
   });
 
+  test('on macOS ps says which chat started a process and lsof where it runs, and what neither shows is not yours', () => {
+    const asked: string[] = [];
+    const mac = (command: string, starter: string, folder: string): string => {
+      const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: lane, session_id: chat }));
+      const look = (program: string, args: readonly string[]): string => {
+        const pids = args[args.indexOf('-p') + 1]?.split(',') ?? [];
+        asked.push([program, ...args].join(' ').replace(/[\d,]{2,}/, 'PIDS'));
+        if (program === '/bin/ps') return pids.map((pid) => `  ${pid} node x A=1 CLAUDE_CODE_SESSION_ID=${starter} B=2`).join('\n');
+        return pids.map((pid) => `p${pid}\nfcwd\nn${folder}\nn.`).join('\n');
+      };
+      const ctx = { ...loadContext(p, { ...env, CLAUDE_PROJECT_DIR: lane }), platform: 'darwin', look };
+      return evaluate('worktree-guard', p, ctx)?.what ?? 'pass';
+    };
+    const kill = `pkill -f ${tag}-other1`;
+    assert.equal(mac(kill, chat, other), 'pass', 'this chat started it');
+    assert.equal(mac(kill, randomUUID(), lane), 'pass', 'it runs in this lane');
+    assert.match(mac(kill, randomUUID(), other), new RegExp(`it matches PID \\d+ in ${other}\\.$`), "another chat's, in another lane");
+    assert.match(mac(kill, `${chat}0`, `${lane}/gone`), /it matches PID \d+ in a folder it does not show\.$/, 'an id that only begins the same');
+    assert.deepEqual([...new Set(asked)], ['/bin/ps -Eww -o pid=,command= -p PIDS', '/usr/sbin/lsof -a -d cwd -p PIDS -Fpn']);
+  });
+
   test("a pkill that matches only this lane's processes, or none, passes", () => {
     for (const c of [`pkill -f ${tag}-lane`, `pkill -TERM -f ${tag}-lane`, `pkill -9 --full -- ${tag}-lane`, `pkill --signal KILL -fe ${tag}-lane`,
       `timeout 5 pkill -f ${tag}-lane`, `cd ${lane} && pkill -f ${tag}-lane`, `pkill -f ${tag}-nothing-runs`, `pkill -f -n ${tag}-lane`]) {

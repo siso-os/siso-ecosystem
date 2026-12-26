@@ -48,6 +48,8 @@ export interface Context {
   /** process.platform, injectable so a test can stand in for macOS (no bwrap exists there). */
   readonly platform: string;
   readonly session?: string;
+  /** What a program prints, injectable so a test on Linux can stand in for the ps and lsof of macOS. */
+  readonly look?: (program: string, args: readonly string[]) => string;
 }
 
 // ---- small helpers ---------------------------------------------------------------------------------------------------
@@ -1062,16 +1064,18 @@ const PKILL_WRAPPERS = new Set(['timeout', 'gtimeout', 'nice', 'ionice', 'nohup'
 const EVERYBODYS = new Set(['node', 'bun', 'deno', 'python', 'ruby', 'java', 'npm', 'npx', 'pnpm', 'yarn', 'tsx', 'tsc', 'vite', 'next', 'sh', 'bash', 'zsh',
   'dash', 'git', 'gh', 'ssh', 'claude', 'codex', 'gemini', 'agy', 't3', 'chrome', 'chromium']);
 
+const printed = (program: string, args: readonly string[]): string =>
+  spawnSync(program, [...args], { encoding: 'utf8', timeout: 5_000, maxBuffer: 1 << 26 }).stdout ?? '';
+
 /** The folder each process runs in, from /proc on Linux and lsof on macOS. A process that is gone or another user's is left out. */
-function foldersOf(pids: readonly string[], platform: string): Map<string, string> {
+function foldersOf(pids: readonly string[], ctx: Context): Map<string, string> {
   const out = new Map<string, string>();
   const real = (dir: string): string => { try { return realpathSync(dir); } catch { return ''; } }; // gone, or another user's
   const put = (pid: string, dir: string): void => { const d = real(dir); if (d !== '') out.set(pid, d); };
-  if (platform === 'linux') for (const pid of pids) put(pid, `/proc/${pid}/cwd`);
-  if (platform !== 'darwin') return out;
+  if (ctx.platform === 'linux') for (const pid of pids) put(pid, `/proc/${pid}/cwd`);
+  if (ctx.platform !== 'darwin') return out;
   let pid = '';
-  const listed = spawnSync('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-p', pids.join(','), '-Fpn'], { encoding: 'utf8', timeout: 5_000 });
-  for (const line of listed.stdout?.split('\n') ?? []) {
+  for (const line of (ctx.look ?? printed)('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-p', pids.join(','), '-Fpn']).split('\n')) {
     if (line.startsWith('p')) pid = line.slice(1);
     else if (line.startsWith('n/')) put(pid, line.slice(1));
   }
@@ -1086,8 +1090,7 @@ function startedHere(pids: readonly string[], ctx: Context): Set<string> {
   const environ = (pid: string): string => { try { return readFileSync(`/proc/${pid}/environ`, 'utf8'); } catch { return ''; } };
   if (ctx.platform === 'linux') return new Set(pids.filter((pid) => mark.test(environ(pid))));
   if (ctx.platform !== 'darwin') return new Set();
-  const shown = spawnSync('/bin/ps', ['-Eww', '-o', 'pid=,command=', '-p', pids.join(',')], { encoding: 'utf8', timeout: 5_000, maxBuffer: 1 << 26 });
-  const lines = shown.stdout?.split('\n') ?? [];
+  const lines = (ctx.look ?? printed)('/bin/ps', ['-Eww', '-o', 'pid=,command=', '-p', pids.join(',')]).split('\n');
   return new Set(lines.filter((l) => mark.test(l)).map((l) => /^\s*(\d+)/.exec(l)?.[1] ?? ''));
 }
 
@@ -1134,7 +1137,7 @@ function killReach(c: Cmd, ctx: Context): string | null | undefined {
     return r;
   };
   const lane = singleSession(ctx.cwd, ctx) ? topOf(ctx.cwd) : '';
-  const folders = foldersOf(rest, ctx.platform);
+  const folders = foldersOf(rest, ctx);
   const inLane = (d: string): boolean => lane !== '' && (d === lane || d.startsWith(`${lane}/`)) && topOf(d) === lane;
   const away = rest.filter((pid) => !inLane(folders.get(pid) ?? ''));
   if (away.length === 0) return null;
