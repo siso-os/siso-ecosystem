@@ -14,7 +14,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, existsSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { failedOnAssertion, INFRA_FAILURE } from '../truth/index.ts';
+import { classifyRun, missingTests, tapNames, verdict as decide } from '../prove-fix/index.ts';
+export { classifyRun, tapNames };
 
 export type Outcome = 'pass' | 'assertion' | 'crash' | 'timeout' | 'missing' | 'empty';
 export interface Side {
@@ -34,41 +35,23 @@ const BROKE: Readonly<Record<Outcome, string>> = {
   missing: 'has no such test', empty: 'ran no test',
 };
 
-/** One run's outcome from its exit, output and whether it was cut off. Pure. */
-export function classifyRun(r: { readonly status: number | null; readonly timedOut: boolean; readonly out: string }, tap: boolean): Outcome {
-  if (r.timedOut || /failureType: 'testTimeoutFailure'/.test(r.out)) return 'timeout';
-  if (r.status === 0) {
-    const passed = /^# pass (\d+)$/m.exec(r.out);
-    return tap && (passed === null || Number(passed[1]) === 0) ? 'empty' : 'pass';
-  }
-  if (failedOnAssertion(r.out)) return 'assertion';
-  // A plain script (no TAP): an AssertionError with no missing module or file behind it.
-  return !tap && !INFRA_FAILURE.test(r.out) && /AssertionError|ERR_ASSERTION/.test(r.out) ? 'assertion' : 'crash';
-}
-
-/** The names of the tests that failed and of those that really passed, at every depth of a TAP report. Pure. */
-export function tapNames(out: string): { readonly failed: readonly string[]; readonly passed: readonly string[] } {
-  const failed: string[] = [], passed: string[] = [];
-  for (const [, not, name = '', directive] of out.matchAll(/^ *(not )?ok \d+ - (.*?)( # (?:SKIP|TODO)\b.*)?$/gm)) {
-    if (directive === undefined) (not === undefined ? passed : failed).push(name);
-  }
-  return { failed, passed };
-}
-
-/** The verdict from the two sides. Pure: an assertion on base, a pass on head, and by the same tests. */
+// Preserve testloop's diagnostic text and exit 2 for a dead run on either side.
 export function verdict(base: Side, head: Side): Pick<Proof, 'proven' | 'exit' | 'why'> {
-  if (base.outcome === 'assertion' && head.outcome === 'pass') {
-    const lost = base.failed.filter((name) => !head.passed.includes(name));
-    if (lost.length > 0) {
-      const names = lost.map((n) => `"${n}"`).join(', ');
-      return { proven: false, exit: 1, why: `not proven: ${names} failed on base but did not run and pass on head (skipped, todo, renamed or gone)` };
-    }
-    return { proven: true, exit: 0, why: 'fails on base on an assertion, passes on head' };
-  }
   for (const [name, s] of [['base', base], ['head', head]] as const) {
     if (BROKEN.has(s.outcome)) return { proven: false, exit: 2, why: `not proven: ${name} ${BROKE[s.outcome]}; a dead run is never "failed on base"` };
   }
-  if (base.outcome === 'pass') return { proven: false, exit: 1, why: 'not proven: the test passes on base, so it does not catch the bug' };
+  const evidence = (side: Side) => ({
+    ...side, outcome: side.outcome === 'pass' ? 'pass' as const : 'fail' as const,
+    status: side.outcome === 'pass' ? 0 : 1, executed: side.failed.length + side.passed.length,
+  });
+  const decision = decide(evidence(base), evidence(head));
+  if (decision.reason === 'proven') return { proven: true, exit: 0, why: 'fails on base on an assertion, passes on head' };
+  if (decision.reason === 'vacuous-head-pass') {
+    const names = missingTests(base.failed, head.passed).map((n) => `"${n}"`).join(', ');
+    const why = names ? `${names} failed on base but did not run and pass on head (skipped, todo, renamed or gone)` : 'fewer tests ran on head';
+    return { proven: false, exit: 1, why: `not proven: ${why}` };
+  }
+  if (decision.reason === 'vacuous-test') return { proven: false, exit: 1, why: 'not proven: the test passes on base, so it does not catch the bug' };
   return { proven: false, exit: 1, why: 'not proven: the test fails on head, so the fix does not make it pass' };
 }
 

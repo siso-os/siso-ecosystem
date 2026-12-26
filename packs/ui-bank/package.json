@@ -20,6 +20,8 @@
     "./crucible": "./packages/crucible/index.ts"
   },
   "bin": {
+    "siso-ui": "./bin/siso-ui.ts",
+    "siso-ui-check": "./bin/siso-ui-check.ts",
     "siso-ui-bank-mcp": "./bin/siso-ui-bank-mcp.ts",
     "siso-ui-gate": "./bin/siso-ui-gate.ts"
   },

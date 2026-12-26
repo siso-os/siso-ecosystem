@@ -88,6 +88,14 @@ export function scanTags(source: string, baseOffset = 0): TagToken[] {
     if (lt < 0) break;
     const head = /^<(\/?)([A-Za-z][\w.-]*)(?=[\s/>])/.exec(source.slice(lt, lt + 96));
     if (head === null) { i = lt + 1; continue; }
+    const lineStart = source.lastIndexOf("\n", lt - 1) + 1;
+    const before = source.slice(lineStart, lt);
+    const strQuote = /(?:^|[=(,:?]|return\s)\s*(["'`])[^"'`>]*$/.exec(before)?.[1];
+    if (strQuote !== undefined) {
+      const lineEnd = source.indexOf("\n", lt);
+      const after = source.slice(lt, lineEnd < 0 ? source.length : lineEnd);
+      if (after.includes(strQuote)) { i = lt + 1; continue; }
+    }
     const closing = head[1] === "/";
     const name = head[2] ?? "";
     const attrStart = lt + head[0].length;
@@ -147,7 +155,7 @@ export function parseAttrs(attrs: string): ParsedAttrs {
       i = after;
       continue;
     }
-    const nameMatch = /^[\w:-]+/.exec(attrs.slice(i));
+    const nameMatch = /^[@\w.:-]+/.exec(attrs.slice(i));
     if (nameMatch === null) { i++; continue; }
     const key = (nameMatch[0] ?? "").toLowerCase();
     i += (nameMatch[0] ?? "").length;

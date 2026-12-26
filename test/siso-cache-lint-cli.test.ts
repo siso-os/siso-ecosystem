@@ -99,6 +99,14 @@ describe('siso-cache-lint: each rule bites on its planted fault', { concurrency:
     assert.match(r.out, /ok, 4 prompt doc\(s\), 1 code file\(s\), no finding/);
   });
 
+  it('prices an external repo without STACK-DECISIONS.json and reports no drift', () => {
+    const r = lint(fixture({ 'AGENTS.md': 'Stable.\n' }), '--cost-report');
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.err, '');
+    assert.match(r.out, /^siso-cache-lint: ok, 1 prompt doc\(s\), 0 code file\(s\), no finding\nboot prefix: AGENTS\.md \(8 B\)/);
+    assert.match(r.out, /claude-fable-5-2/);
+  });
+
   it('volatile date: a skill injecting !`date` exits 1 at that line', () => {
     bites(lint(fixture({ ...CLEAN, 'skills/daily/SKILL.md': '# Daily\nToday is !`date +%F`.\n' })), 'volatile-time', 'skills/daily/SKILL.md:2',
       /!`date \+%F` injects the clock/);
@@ -165,5 +173,68 @@ describe('siso-cache-lint never reports what it cannot judge as 0', () => {
       assert.equal(r.code, 2, `${name}: ${r.err}`);
       assert.match(r.err, why, name);
     }
+  });
+});
+
+describe('standalone cache lint', () => {
+  it('catches inline prompts, local aliases, unexported builders and Python APIs without flagging the last user turn', () => {
+    const r = lint(fixture({
+      'agent.ts': [
+        'const today = new Date().toISOString();',
+        'function buildSystemPrompt() { return `Now ${Date()}`; }',
+        'client.messages.create({system: `now ${new Date()}`, metadata: randomUUID()});',
+        'client.messages.create({system: `day ${today}`, messages: [{role: "user", content: `today ${new Date()}`}]});',
+        'const system = `nonce ${crypto.randomUUID()}`;',
+        'const prompt: string = `today ${Date.now()}`;',
+        'client.messages.create({"system": [{type: "text", text: String(Date.now())}]});',
+        'client.messages.create({messages: [{role: "system", content: `id ${randomUUID()}`}, {role: "user", content: `ok ${Date.now()}`}]});',
+        'client.messages.create({messages: [{role: "user", content: `id ${randomUUID()}`, cache_control: {type: "ephemeral"}}]});',
+        'client.messages.create({system: "fixed", metadata: Date.now()});',
+      ].join('\n'),
+      'agent.py': [
+        'from datetime import date',
+        'from uuid import uuid4',
+        'client.messages.create(system=f"now {datetime.now()}")',
+        'system_prompt = f"""at\n{datetime.utcnow()}"""',
+        'prompt = f"clock {time.time()}"',
+        'system = f"day {date.today()}"',
+        'instructions = f"fmt {time.strftime(\'%Y-%m-%d\')}"',
+        'system = f"key {uuid.uuid4()}"',
+        'prompt = f"bare {uuid4()}"',
+        'prompt = f"sample {random.choice(options)}"',
+        'client.messages.create(system="fixed", messages=[{"role": "user", "content": f"now {date.today()}"}])',
+        'prompt = "literal random.random()" # datetime.now()',
+        'log(time.time())',
+      ].join('\n'),
+    }));
+    assert.equal(r.code, 1, r.err);
+    assert.deepEqual(r.codes, [
+      'volatile-time', 'volatile-time', 'volatile-time', 'volatile-time', 'volatile-time', 'entropy', 'entropy', 'entropy',
+      'volatile-time', 'volatile-time', 'volatile-time', 'entropy', 'volatile-time', 'volatile-time', 'entropy', 'entropy',
+    ], r.err);
+  });
+
+  it('allows a volatile date in the last uncached user turn (the recommended fix)', () => {
+    const r = lint(fixture({
+      'ok.ts': 'client.messages.create({ system: "Stable instructions.", messages: [{ role: "user", content: `Today is ${new Date().toISOString()}` }] });\n',
+      'ok.py': 'client.messages.create(system="Stable.", messages=[{"role": "user", "content": f"Today {date.today()}"}])\n',
+    }));
+    assert.equal(r.code, 0, r.err);
+  });
+
+  it('makes budgets opt-in and prices both providers at the long-context boundary', () => {
+    const repo = fixture({ 'AGENTS.md': rows(101, 'Stable') });
+    const run = (...args: string[]) => spawnSync(process.execPath, [join(here, 'packages/cachelint/public.ts'), '--repo', repo, ...args], { encoding: 'utf8' });
+    for (const tokens of [272000, 272001]) {
+      const r = run('--cost-report', '--tokens', String(tokens), '--json');
+      assert.equal(r.status, 0, r.stderr);
+      const report = JSON.parse(r.stdout) as { cost: { costs: { model: string; missUsd: number }[] } };
+      assert.equal(report.cost.costs.find((c) => c.model === 'gpt-6.3-astra')?.missUsd, tokens * (tokens > 272000 ? 16000 : 8000) / 1e9);
+      assert.match(r.stdout, /claude-opus-5-6/);
+      assert.match(r.stdout, /claude-sonnet-5-6/);
+    }
+    const strict = run('--strict-budget');
+    assert.equal(strict.status, 1);
+    assert.match(strict.stderr, /over-budget/);
   });
 });
