@@ -116,7 +116,8 @@ test('its bytes are read once, and again when the file or its stamp is another',
   // A stamp that fits the file, for other bytes than the pinned ones, is no stamp; one for the pinned ones is believed.
   await ask();
   writeFileSync(bin, wrong);
-  const now = statSync(bin, { bigint: true }), at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
+  const now = statSync(bin, { bigint: true });
+  const at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
   const fits = `${String(now.size)} ${String(now.ino)} ${at(now.mtimeNs)} ${at(now.ctimeNs)}\n`;
   writeFileSync(stamp, `${sum} ${fits}`);
   await ask();
@@ -166,7 +167,8 @@ test('the shell asks the program itself: no Node for an answer, and errors keep 
 
 test('the shell: anything but an answer is one line of reason, and the fast compiler', async () => {
   assert.deepEqual((await fast('sh-busy', 'echo "live-types: no room" >&2; exit 75')).ask(), slowly('no room'));
-  for (const code of [1, 70, 75]) assert.deepEqual((await fast(`sh-${String(code)}`, `exit ${String(code)}`)).ask(), slowly(`it failed (exit ${String(code)})`));
+  for (const code of [1, 70, 75])
+    assert.deepEqual((await fast(`sh-${String(code)}`, `exit ${String(code)}`)).ask(), slowly(`it failed (exit ${String(code)})`));
   const { ask, home } = await fast('sh-off', 'exit 0'), off = slowly('a test asks');
   assert.deepEqual(ask({ SISO_LIVE: '0', NODE_TEST_CONTEXT: 'child' }), off);
   assert.deepEqual(ask({ SISO_LIVE: undefined, NODE_TEST_CONTEXT: undefined, SISO_LIVE_OFF: '1' }), off);
