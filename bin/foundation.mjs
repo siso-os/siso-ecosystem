@@ -18,7 +18,8 @@ export function discover(root) {
   }
   return found
 }
-export async function bundle(out = '.out/app') {
+export async function bundle() {
+  const out = '.out/app'
   const names = discover('packages')
   mkdirSync(out, { recursive: true })
   const entry = resolve(out, 'entry.ts'), file = resolve(out, 'foundation.js')
@@ -41,6 +42,7 @@ export async function bundle(out = '.out/app') {
   `)
   await build({
     entryPoints: [entry], outfile: file, platform: 'browser', format: 'esm', bundle: true, minify: true,
+    banner: { js: '/*! @noble/hashes\n' + readFileSync('node_modules/@noble/hashes/LICENSE', 'utf8') + '*/' },
     target: 'es2022', loader: { '.sql': 'text' }, legalComments: 'inline',
     plugins: [{ name: 'portable-builtins', setup(b) {
       b.onResolve({filter: /^node:(crypto|timers\/promises)$/}, ({path}) => ({path, namespace: 'web'}))

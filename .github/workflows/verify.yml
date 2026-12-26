@@ -97,6 +97,7 @@ jobs:
         if: steps.nm_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - run: npm run typecheck
+      - run: npm run foundation && node --test packages/app/app.test.mjs
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (the tests jobs run them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
       - run: npm run verify:ci

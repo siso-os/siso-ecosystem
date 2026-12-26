@@ -114,7 +114,7 @@ test('verify.yml never writes caches on pull_request or merge_group runs', () =>
 
 test('tag job publishes deterministic siso-kit-runtime tarball and sha256 without folded packs', () => {
   const own = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
-  assert.match(own, /git archive --format=tar "\$RELEASE_SHA" "\$\{runtime_paths\[@\]\}" \| gzip -n > "\$RUNNER_TEMP\/siso-kit-runtime-\$v\.tar\.gz"/);
+  assert.match(own, /git archive --format=tar --add-file=\.out\/app\/foundation\.js --add-file=\.out\/app\/foundation\.d\.ts --add-file=\.out\/app\/foundation\.js\.sha256 "\$RELEASE_SHA" "\$\{runtime_paths\[@\]\}" \| gzip -n > "\$RUNNER_TEMP\/siso-kit-runtime-\$v\.tar\.gz"/);
   assert.match(own, /sha256sum "siso-kit-runtime-\$v\.tar\.gz".*"siso-kit-runtime-\$v\.tar\.gz\.sha256"/);
   assert.match(own, /"\$RUNNER_TEMP\/siso-kit-runtime-\$v\.tar\.gz\.sha256"/);
 });
