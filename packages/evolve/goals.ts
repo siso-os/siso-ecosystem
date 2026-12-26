@@ -3,6 +3,7 @@
 // best value ever verified. `currentBest` only ever moves toward `physicalFloor` (see ratchet.ts).
 // IMPOSSIBLE-GOALS.json: { "schema": "siso.impossible-goals/1", "goals": [Goal, ...] }
 
+export type MetricDomain = 'positive' | 'nonnegative-count';
 export type Direction = 'min' | 'max';
 
 export interface AntiCheatChecks {
@@ -21,7 +22,9 @@ export interface AntiCheatChecks {
 export interface Goal {
   readonly id: string;
   readonly title: string;
-  readonly domain: string;
+  /** Legacy descriptive labels are positive metrics. Only nonnegative-count opts into zero. */
+  readonly domain?: string;
+  readonly hardZero?: boolean;
   readonly metric: string;
   readonly unit: string;
   readonly direction: Direction;
@@ -57,7 +60,7 @@ function str(o: Obj, k: string, where: string): string {
   return v;
 }
 function num(o: Obj, k: string, where: string, fallback?: number): number {
-  const v = o[k] ?? fallback;
+  const v = o[k] === undefined ? fallback : o[k];
   if (typeof v !== 'number' || !Number.isFinite(v)) return fail(where, `"${k}" must be a finite number`);
   return v;
 }
@@ -97,6 +100,14 @@ function parseAntiCheat(v: unknown, where: string): AntiCheatChecks {
   };
 }
 
+export function metricDomain(g: Pick<Goal, 'domain'>): MetricDomain {
+  return g.domain === 'nonnegative-count' ? g.domain : 'positive';
+}
+
+export function validSample(domain: MetricDomain, v: number): boolean {
+  return domain === 'nonnegative-count' ? Number.isSafeInteger(v) && v >= 0 : Number.isFinite(v) && v > 0;
+}
+
 /** Validates one goal. Throws GoalError naming the goal and field on any defect. */
 export function parseGoal(v: unknown, index = 0): Goal {
   const at = `goals[${index}]`;
@@ -111,7 +122,16 @@ export function parseGoal(v: unknown, index = 0): Goal {
   const currentBest = num(o, 'currentBest', where, baseline);
   const minGainPct = num(o, 'minGainPct', where, DEFAULT_MIN_GAIN_PCT);
   const roiWeight = num(o, 'roiWeight', where, 1);
-  if (baseline <= 0 || physicalFloor <= 0 || currentBest <= 0) fail(where, 'baseline, physicalFloor and currentBest must be > 0');
+  const domain = o['domain'] === undefined ? 'positive' : str(o, 'domain', where);
+  const hardZero = o['hardZero'];
+  if (hardZero !== undefined && typeof hardZero !== 'boolean') return fail(where, 'hardZero must be a boolean');
+  if (domain === 'nonnegative-count') {
+    if (direction !== 'min' || physicalFloor !== 0) fail(where, 'counts require min and a physicalFloor of 0');
+    if (!validSample(domain, baseline) || !validSample(domain, currentBest)) fail(where, 'counts must be nonnegative safe integers');
+  } else {
+    if (hardZero) fail(where, 'hardZero requires nonnegative-count');
+    if (baseline <= 0 || physicalFloor <= 0 || currentBest <= 0) fail(where, 'baseline, physicalFloor and currentBest must be > 0');
+  }
   if (minGainPct <= 0 || minGainPct >= 100) fail(where, '"minGainPct" must be in (0, 100)');
   if (roiWeight <= 0) fail(where, '"roiWeight" must be > 0');
   const better = (a: number, b: number): boolean => (direction === 'min' ? a <= b : a >= b);
@@ -119,7 +139,7 @@ export function parseGoal(v: unknown, index = 0): Goal {
   if (!better(currentBest, baseline)) fail(where, '"currentBest" can never be worse than "baseline"');
   if (!better(physicalFloor, currentBest)) fail(where, '"currentBest" cannot beat the physical floor');
   return {
-    id, title: str(o, 'title', where), domain: str(o, 'domain', where), metric: str(o, 'metric', where), unit: str(o, 'unit', where),
+    id, title: str(o, 'title', where), domain, ...(hardZero === undefined ? {} : { hardZero }), metric: str(o, 'metric', where), unit: str(o, 'unit', where),
     direction, baseline, physicalFloor, currentBest, minGainPct, roiWeight,
     oracleCmd: argv(o, 'oracleCmd', where), benchCmd: argv(o, 'benchCmd', where),
     antiCheatChecks: parseAntiCheat(o['antiCheatChecks'], where),
@@ -141,31 +161,26 @@ export function parseGoals(doc: unknown): GoalsFile {
   return { schema: GOALS_SCHEMA, goals };
 }
 
-/** How far the floor is from the baseline: the total multiplier physics allows (>= 1). */
-export function gapMultiplier(g: Goal): number {
-  return g.direction === 'min' ? g.baseline / g.physicalFloor : g.physicalFloor / g.baseline;
+function ratio(g: Goal, from: number, to: number): number | null {
+  if (to === 0) return null;
+  const value = g.direction === 'min' ? from / to : to / from;
+  return Number.isFinite(value) ? value : null;
 }
 
-/** How much of that multiplier is already banked (>= 1). */
-export function achievedMultiplier(g: Goal): number {
-  return g.direction === 'min' ? g.baseline / g.currentBest : g.currentBest / g.baseline;
-}
+export const gapMultiplier = (g: Goal): number | null => ratio(g, g.baseline, g.physicalFloor);
+export const achievedMultiplier = (g: Goal): number | null => ratio(g, g.baseline, g.currentBest);
+export const remainingMultiplier = (g: Goal): number | null => ratio(g, g.currentBest, g.physicalFloor);
 
-/** The multiplier still on the table between currentBest and the floor (>= 1). */
-export function remainingMultiplier(g: Goal): number {
-  return g.direction === 'min' ? g.currentBest / g.physicalFloor : g.physicalFloor / g.currentBest;
-}
-
-/** Progress toward the floor on a log scale (multipliers compound), 0..100. */
+/** Counts use a linear scale. Log differences keep positive metrics finite even at extreme ratios. */
 export function progressToFloorPct(g: Goal): number {
-  const gap = Math.log(gapMultiplier(g));
-  if (gap <= 0) return 100;
-  return Math.min(100, Math.max(0, (Math.log(achievedMultiplier(g)) / gap) * 100));
+  if (metricDomain(g) === 'nonnegative-count') return g.baseline === 0 ? 100 : 100 * (1 - g.currentBest / g.baseline);
+  const gap = Math.log(g.physicalFloor) - Math.log(g.baseline);
+  return gap === 0 ? 100 : 100 * ((Math.log(g.currentBest) - Math.log(g.baseline)) / gap);
 }
 
-/** Compounding ROI: log of the remaining multiplier, weighted. A goal sitting on its floor scores 0. */
 export function goalScore(g: Goal): number {
-  return Math.log(remainingMultiplier(g)) * g.roiWeight;
+  if (metricDomain(g) === 'nonnegative-count') return g.roiWeight * (1 - progressToFloorPct(g) / 100);
+  return Math.abs(Math.log(g.physicalFloor) - Math.log(g.currentBest)) * g.roiWeight;
 }
 
 /** Highest remaining compounding gap x roiWeight first; ties broken by id for a deterministic order. */
@@ -180,5 +195,7 @@ export function isBetter(g: Goal, value: number, than: number): boolean {
 
 /** Percentage gain of `value` over `from` in the goal's direction (negative = regression). */
 export function gainPct(g: Goal, value: number, from: number): number {
+  if (from === 0) return 0;
+  if (metricDomain(g) === 'nonnegative-count') return 100 * (from - value) / from;
   return g.direction === 'min' ? ((from - value) / from) * 100 : ((value - from) / from) * 100;
 }

@@ -28,6 +28,7 @@
     "packages/knowledge": "foundation",
     "packages/engine": "foundation",
     "packages/live-types": "foundation",
+    "packages/miner": "foundation",
     "packages/radar": "foundation",
     "packages/rewrite-gates": "foundation",
     "packages/scan": "foundation",

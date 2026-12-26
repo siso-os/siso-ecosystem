@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (57) — run `npm run ctx <pkg>` for full signatures
+## Packages (58) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`app`** (`packages/app/index.ts`): The host owns transactions and business records. Hooks run synchronously inside its write bounda
@@ -40,7 +40,7 @@
 - **`edg`** (`packages/edg/index.ts`): Public surface of the multi-entity EDG compiler.
 - **`engine`** (`packages/engine/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
 - **`equiv`** (`packages/equiv/index.ts`): 2 ts files
-- **`evolve`** (`packages/evolve/index.ts`): @siso/ecosystem/evolve: k-monotone deflation + Autonomous Impossible-Goal Ratchet.
+- **`evolve`** (`packages/evolve/index.ts`): Goal ratchets and deflation.
 - **`fix`** (`packages/fix/index.ts`): The autofix engine's door: the pure planner (packages/fix/autofix.core.ts) and the tree runner. 
 - **`fleet`** (`packages/fleet/index.ts`): Fleet velocity & legibility front door: leaf worktree scopes, RAM guard, merge train, map-gen, p
 - **`flywheel`** (`packages/flywheel/index.ts`): The flywheel package's front door: GQ-023 cost ledger and router exports.
@@ -57,6 +57,7 @@
 - **`lint`** (`packages/lint/`): 4 ts files
 - **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
 - **`llm-fence`** (`packages/llm-fence/index.ts`): Keep strangers' words from steering a model, and a model's answer from telling what it should no
+- **`miner`** (`packages/miner/index.ts`): Signed benchmark ratchets.
 - **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
 - **`race`** (`packages/race/index.ts`): Race today's code against a rewrite in any language: is it right, does it follow edits, how much
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 

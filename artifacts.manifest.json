@@ -36,9 +36,8 @@
   "ratchets": {
     "maxLegacyViolations": 0,
     "legacyPartsViolations": [],
-    "maxLegacyShippingViolations": 5,
+    "maxLegacyShippingViolations": 4,
     "legacyShippingViolations": [
-      "packages/bench -> packages/evolve",
       "packages/ci -> packages/fleet",
       "packages/edg -> packages/blood-tools",
       "packages/kit -> packages/radar",
@@ -279,6 +278,12 @@
       "artifact": "bedrock-parts",
       "shipsToClients": true,
       "reason": "Zero-dep runtime prompt-injection and output-leakage fence copied into apps."
+    },
+    "packages/miner": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Verifies signed benchmark receipts and enforces suite-wide promotion rules."
     },
     "packages/proved-skip": {
       "bucket": "check",
