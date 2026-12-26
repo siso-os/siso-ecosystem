@@ -17,7 +17,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `node bin/siso.ts ship`: refresh proofs and verify a commit. Enforcement changes certify in the merge queue.
 - `node bin/siso.ts release <patch|minor>`: bump, metadata, stale receipts.
 - `npm run check:fast -- <file>...`: typecheck, lint and ast-grep on those files, then sibling tests.
-- `node --run typecheck:quick`: type errors in ms. `node bin/siso.ts types --proof`: Microsoft's compiler, which has the last word.
+- `node --run typecheck:quick`: type errors in ms.
 - `npm test`: changed suites. `npm run test:cold` runs all. Zero failed, skipped or todo.
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests, rubric.
 - `npm run gates`: require Trust Tier T3. `npm run oss-check`: publish check with external `SISO_OSS_DENY_FILE`.
