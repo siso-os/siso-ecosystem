@@ -179,7 +179,7 @@ test('--probe times the kit\'s TypeScript 7 on a repo that has no compiler of it
   assert.match(out.join(''), /probe:tsgo-warm/);
 });
 
-test('--budget enforces total and per-step ceilings and --ratchet-from rejects any loosened ceiling', () => {
+test('--budget enforces total and per-step ceilings and --ratchet-from rejects any loosened ceiling', (t) => {
   const repo = mkdtempSync(join(TMP, 'budget-'));
   writeFileSync(join(repo, 'package.json'), '{"name":"budget-demo","version":"1.0.0"}\n');
   const log = join(repo, 'ci.log');
@@ -195,26 +195,74 @@ test('--budget enforces total and per-step ceilings and --ratchet-from rejects a
   writeFileSync(tightBudget, JSON.stringify({ ...base, maxCheckSeconds: 6, maxStepSeconds: { typecheck: 5, oxlint: 2 } }));
   writeFileSync(looseBudget, JSON.stringify({ ...base, maxCheckSeconds: 12, maxStepSeconds: { typecheck: 5 } }));
 
-  const rep = buildAudit(
+  // Exact boundary equality passes (both totalMs === limitMs and step ms === limitMs).
+  const atEdge = buildAudit(
     repo,
-    [{ id: 'typecheck', kind: 'check', ms: 4000, exit: 0 }, { id: 'oxlint', kind: 'check', ms: 1200, exit: 0 }],
+    [
+      { id: 'typecheck', kind: 'check', ms: 5000, exit: 0 },
+      { id: 'oxlint', kind: 'check', ms: 3000, exit: 0 },
+      { id: 'other', kind: 'check', ms: 2000, exit: 0 },
+    ],
     { warnMs: 100, hotMs: 1000 },
   );
-  assert.deepEqual(checkAuditBudget(rep, base), []);
+  assert.deepEqual(checkAuditBudget(atEdge, base), []);
+  assert.deepEqual(checkBudgetRatchet(base, base), []);
   assert.deepEqual(checkBudgetRatchet({ ...base, maxCheckSeconds: 6 }, base), []);
   assert.equal(checkBudgetRatchet({ ...base, maxPrMinutes: 11 }, base)[0]?.field, 'maxPrMinutes');
+  assert.equal(checkBudgetRatchet({ ...base, maxJobTimeoutMinutes: 16 }, base)[0]?.field, 'maxJobTimeoutMinutes');
+  assert.deepEqual(
+    checkBudgetRatchet({ ...base, maxStepSeconds: { typecheck: 6 } }, base).map((v) => v.field),
+    ['maxStepSeconds.typecheck', 'maxStepSeconds.oxlint'],
+  );
 
-  // Within budget + strictly tighter ratchet passes exit 0.
-  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', tightBudget, '--ratchet-from', prevBudget, '--json']), 0);
-  // Loosened budget fails ratchet exit 1 even when timings pass.
-  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', looseBudget, '--ratchet-from', prevBudget, '--json']), 1);
-  // Over step budget fails exit 1.
+  // Within budget + strictly tighter ratchet passes exit 0 and formats PASS lines.
+  const passOut = join(repo, 'pass.json');
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', tightBudget, '--ratchet-from', prevBudget, '--save', passOut, '--json']), 0);
+  const passRep = JSON.parse(readFileSync(passOut, 'utf8')) as SpeedAuditReport;
+  assert.deepEqual(passRep.budgetBreaches, []);
+  assert.deepEqual(passRep.ratchetViolations, []);
+  assert.match(formatAudit(passRep), /BUDGET: PASS[\s\S]*RATCHET: PASS/);
+
+  // Loosened budget fails ratchet exit 1 and records/formats RATCHET FAIL lines.
+  const looseOut = join(repo, 'loose.json');
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', looseBudget, '--ratchet-from', prevBudget, '--save', looseOut, '--json']), 1);
+  const looseRep = JSON.parse(readFileSync(looseOut, 'utf8')) as SpeedAuditReport;
+  assert.equal(looseRep.ratchetViolations?.length, 2);
+  assert.match(formatAudit(looseRep), /RATCHET: FAIL \(2 loosened\)[\s\S]*RATCHET FAIL maxCheckSeconds: 10 -> 12[\s\S]*maxStepSeconds\.oxlint: 3 -> removed/);
+
+  // Over step budget fails exit 1 and formats BUDGET BREACH line; --fail-over-ms fails independently of --measure-tests.
   writeFileSync(log, 'PASS typecheck 7000 ms\nPASS oxlint 1200 ms\n');
-  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', prevBudget, '--json']), 1);
-  // --ratchet-from without --budget returns usage exit 2.
+  const failOut = join(repo, 'fail.json');
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', prevBudget, '--save', failOut, '--json']), 1);
+  const failRep = JSON.parse(readFileSync(failOut, 'utf8')) as SpeedAuditReport;
+  assert.equal(failRep.budgetBreaches?.length, 1);
+  assert.match(formatAudit(failRep), /BUDGET: FAIL \(1 breach\(es\)\)[\s\S]*BUDGET BREACH typecheck: 7000ms > 5000ms/);
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--fail-over-ms', '100', '--json']), 1);
+
+  // --compare without --fail-on-regression returns 0 even on regressions.
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--compare', passOut, '--json']), 0);
+
+  // Exact 30m cap passes; >30m cap fails with invalid budget bounds; --help prints budget flags.
+  const cap30 = join(repo, 'cap30.json');
+  writeFileSync(cap30, JSON.stringify({ ...base, maxPrMinutes: 30, maxJobTimeoutMinutes: 30 }));
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', cap30, '--json']), 1);
+  writeFileSync(log, 'PASS typecheck 1000 ms\n');
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', cap30, '--json']), 0);
+
+  const errLines: string[] = [];
+  const outLines: string[] = [];
+  t.mock.method(process.stderr, 'write', (s: string) => { errLines.push(s); return true; });
+  t.mock.method(process.stdout, 'write', (s: string) => { outLines.push(s); return true; });
+  assert.equal(speedAuditMain(['--help']), 0);
+  const over30 = join(repo, 'over30.json');
+  writeFileSync(over30, JSON.stringify({ ...base, maxPrMinutes: 31 }));
+  assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', over30]), 1);
   assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--ratchet-from', prevBudget]), 2);
-  // Malformed budget fails closed with exit 1.
   const badBudget = join(repo, 'bad-budget.json');
   writeFileSync(badBudget, '{"schema":"wrong"}');
   assert.equal(speedAuditMain(['--repo', repo, '--ci-log', log, '--budget', badBudget]), 1);
+  t.mock.restoreAll();
+  assert.match(outLines.join(''), /--budget FILE.*--ratchet-from FILE/);
+  assert.match(errLines.join(''), /speed-audit: invalid budget bounds/);
+  assert.match(errLines.join(''), /speed-audit: expected siso\.ci-budget\/1/);
 });

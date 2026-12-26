@@ -624,11 +624,18 @@ test('CI-17 budget-ratchet validates ci-budget.json, caps PR job timeouts, and c
 
   writeFileSync(join(root, '.github/workflows/pr.yml'), prWf.replace('timeout-minutes: 15', 'timeout-minutes: 10'));
   assert.deepEqual(ciPhysicsFindings(root), []);
+  // Exact 30-minute boundary is allowed and maxStepSeconds entries survive parsing.
+  const atCap = { schema: CI_BUDGET_SCHEMA, maxPrMinutes: 30, maxCheckSeconds: 300, maxJobTimeoutMinutes: 30, maxStepSeconds: { tsgo: 15 } };
+  writeFileSync(join(root, CI_BUDGET_FILE), JSON.stringify(atCap));
+  const parsed = checkCiBudget(root);
+  assert.deepEqual(parsed.findings, []);
+  assert.deepEqual(parsed.budget?.maxStepSeconds, { tsgo: 15 });
 
   for (const bad of [
     'not-json',
     JSON.stringify({ ...valid, schema: 'wrong/1' }),
-    JSON.stringify({ ...valid, maxJobTimeoutMinutes: 35 }),
+    JSON.stringify({ ...valid, maxPrMinutes: 31 }),
+    JSON.stringify({ ...valid, maxJobTimeoutMinutes: 31 }),
     JSON.stringify({ ...valid, maxPrMinutes: 0 }),
     JSON.stringify({ ...valid, maxStepSeconds: { tsgo: -1 } }),
     JSON.stringify({ ...valid, disabled: true }),
@@ -637,5 +644,8 @@ test('CI-17 budget-ratchet validates ci-budget.json, caps PR job timeouts, and c
     const hits = checkCiBudget(root).findings;
     assert.equal(hits.length, 1, `expected failure for ${bad}`);
     assert.equal(hits[0]?.rule, rule);
+    assert.match(hits[0]?.fix ?? '', new RegExp(CI_BUDGET_SCHEMA));
   }
+  // Path-scoped scan on an unrelated non-workflow file skips budget findings.
+  assert.deepEqual(ciPhysicsFindings(root, new Set(['unrelated.ts'])), []);
 });
