@@ -5,8 +5,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discover } from '../../bin/foundation.mjs'
-import { catalog, checkFoundation, connect, createFoundation, schema, onceHere, digestOf, emptyLedger, postEntry } from '../../.out/app/foundation.js'
 import { digestOf as original } from '../approvals/index.ts'
+
+// The built file itself, as an app takes it: `npm run foundation` makes it, so nothing here can name it before that.
+const {
+  catalog, checkFoundation, connect, createFoundation, schema, onceHere, digestOf, emptyLedger, postEntry,
+} = await import(new URL('../../.out/app/foundation.js', import.meta.url).href)
 
 const ports = { now: () => 42, random: () => 'unique', report: () => {} }
 test('a new pack must opt in or explain itself', () => {
