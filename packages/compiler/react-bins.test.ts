@@ -208,15 +208,16 @@ test('a mistake of the program itself is not taken for a story', () => {
 test('without brc it is oxc that is judged: against the source, and against what React makes of it', () => {
   const [agrees, differs] = without;
   assert.deepEqual({ code: agrees?.code, err: agrees?.err }, { code: 0, err: '' });
-  assert.equal(agrees?.out.slice(agrees.out.indexOf('== real code')), `== real code: agrees: ${
-    '2 files with something to draw (of 2), 2 components, 2 drawn without an error'}
-  babel              same 2  as React 0  differs 0  broken 0  refused 0
-  oxc                same 1  as React 0  differs 0  broken 0  refused 1
-  in the files oxc answered, imported components were drawn this often: source 5, babel 5, oxc 5
-  [oxc] refused.tsx: refused:   oxc would not take it
-
-PASS: every answer oxc gave told the story of the source, or of React's own compiler.
-`);
+  assert.equal(agrees?.out.slice(agrees.out.indexOf('== real code')), [
+    '== real code: agrees: 2 files with something to draw (of 2), 2 components, 2 drawn without an error',
+    '  babel              same 2  as React 0  differs 0  broken 0  refused 0',
+    '  oxc                same 1  as React 0  differs 0  broken 0  refused 1',
+    '  in the files oxc answered, imported components were drawn this often: source 5, babel 5, oxc 5',
+    '  [oxc] refused.tsx: refused:   oxc would not take it',
+    '',
+    "PASS: every answer oxc gave told the story of the source, or of React's own compiler.",
+    '',
+  ].join('\n'));
   assert.doesNotMatch(agrees.out, /brc|guard/);
   const report = parseJson(readFileSync(join(box, 'without.json'), 'utf8'));
   assert.ok(isRecord(report));
