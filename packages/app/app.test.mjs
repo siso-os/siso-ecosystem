@@ -1,0 +1,68 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { discover } from '../../bin/foundation.mjs'
+import { catalog, checkFoundation, connect, createFoundation, schema, onceHere, digestOf, emptyLedger, postEntry } from '../../.out/app/foundation.js'
+import { digestOf as original } from '../approvals/index.ts'
+
+const ports = { now: () => 42, random: () => 'unique', report: () => {} }
+test('a new pack must opt in or explain itself', () => {
+  const root = mkdtempSync(join(tmpdir(), 'discovery-'))
+  try {
+    mkdirSync(join(root, 'new'))
+    assert.throws(() => discover(root), /new needs/)
+    writeFileSync(join(root, 'new/app.ts'), '')
+    assert.deepEqual(discover(root), ['new'])
+    writeFileSync(join(root, 'new/no-app.txt'), 'not both')
+    assert.throws(() => discover(root), /new needs/)
+  } finally { rmSync(root, { recursive: true }) }
+})
+test('one plug reaches every socket in order and is absent on removal', () => {
+  const calls = [], reports = []
+  const events = { action: {phase:'before',kinds:[]}, answer: 'text', outside: 'message', job: {name:'copy',outcome:'ok'}, trouble:{source:'server'}, version:{phase:'start',version:'1'} }
+  const plug = { id: 'probe', does: {en:'Probe',vi:'Thử'}, guard:false, evidence: () => [],
+    sockets: Object.fromEntries(Object.keys(events).map(key => [key, () => { calls.push(key) }])) }
+  for (const set of [[plug], []]) {
+    const app = connect(set, ports)
+    for (const [key,value] of Object.entries(events)) app.run(key,value)
+    assert.equal(app.describe().length, set.length)
+  }
+  assert.deepEqual(calls, Object.keys(events))
+  const bad = { ...plug, sockets: { answer() { throw Error('broken') } } }
+  for (const guard of [false, true]) {
+    const app = connect([{...bad, guard}], {...ports, report: id => reports.push(id)})
+    for (let n=0; n<2; n++) {
+      if (guard) assert.throws(() => app.run('answer', 'a'), /broken/)
+      else assert.equal(app.run('answer','a'), 'a')
+    }
+  }
+  assert.deepEqual(reports, ['probe','probe','probe'])
+})
+test('the shipped guards retain legacy digests, rows, repeat detection and balanced books', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(schema())
+    const sql = (text,...args) => db.prepare(text).all(...args)
+    const app = createFoundation({...ports, sql})
+    const gates = checkFoundation()
+    for (const id of ['approvals','do-once','horizontal-physics','secret-patterns']) {
+      assert.ok(catalog.find(p => p.id === id && p.guard))
+      assert.ok(gates.includes(id))
+    }
+    const ask = {scope:'house',kind:'sale',subject:'one',body:{total:32}}
+    assert.equal(digestOf(ask), original(ask))
+    assert.throws(() => app.run('action',{phase:'before',kinds:[],approve() { throw Error('no permission') }}), /no permission/)
+    const once = () => onceHere((q,p) => sql(q,...p), {key:'one',fingerprint:'a'}, () => 'kept', 10)
+    assert.equal(once().kind,'applied')
+    db.exec(schema())
+    assert.equal(once().kind,'replayed')
+    app.run('action',{phase:'after',kinds:['order'],replay:true})
+    app.run('action',{phase:'after',kinds:['payment']})
+    assert.throws(() => postEntry(emptyLedger('USD'), {id:'one',currency:'USD',lines:[{account:'cash',debitMinor:10}]}))
+    assert.throws(() => app.run('answer',['-----BEGIN','PRIVATE KEY-----'].join(' ')), /Private key/)
+    for (const id of ['do-once','horizontal-physics','secret-patterns']) assert.equal(app.describe().find(p => p.id===id).evidence.length,1)
+  } finally { db.close() }
+})

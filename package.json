@@ -79,6 +79,7 @@
     "siso-vault": "./bin/siso-vault.ts"
   },
   "scripts": {
+    "foundation": "node bin/foundation.mjs",
     "verify": "TZ=UTC node bin/siso-check.ts",
     "verify:push": "TZ=UTC node bin/siso-check.ts --push",
     "verify:ci": "TZ=UTC node bin/siso-check.ts --ci",
@@ -154,8 +155,10 @@
   "dependencies": {},
   "devDependencies": {
     "@ast-grep/cli": "0.51.3",
+    "@noble/hashes": "2.5.1",
     "@types/node": "22.20.7",
     "@typescript/native": "npm:typescript@7.1.2",
+    "dts-bundle-generator": "10.0.0",
     "esbuild": "0.28.2",
     "knip": "6.55.0",
     "oxlint": "1.97.0",

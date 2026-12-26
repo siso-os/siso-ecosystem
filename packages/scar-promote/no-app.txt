@@ -1,0 +1,1 @@
+Turns regressions into build checks.
