@@ -23,7 +23,7 @@ const DOCTOR_ONLY_SCRIPT_RE = /\bsiso-kit\.ts\b[^\n]*\bdoctor\b/;
 const FAST_MAX_TIMEOUT_MIN = 5;
 const PR_MAX_TIMEOUT_MIN = 30;
 export const CI_BUDGET_SCHEMA = 'siso.ci-budget/1';
-export const CI_BUDGET_FILE = '.siso/ci-budget.json';
+export const CI_BUDGET_FILE = 'ci-budget.json';
 
 export interface CiBudget {
   readonly schema: typeof CI_BUDGET_SCHEMA;

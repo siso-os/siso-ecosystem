@@ -600,12 +600,11 @@ test('only PR jobs apply shared-cache write restrictions and retain workflow lin
   assert.deepEqual(hits(workflow.replace('pull_request:', 'push:').replace('TZ: UTC', 'TZ: UTC\n  PROOF_CACHE_DIR: /cache')), []);
 });
 
-test('CI-17 budget-ratchet validates .siso/ci-budget.json, caps PR job timeouts, and cannot be waived', (t) => {
+test('CI-17 budget-ratchet validates ci-budget.json, caps PR job timeouts, and cannot be waived', (t) => {
   const rule = 'ci-physics/budget-ratchet';
   assert.ok(isUnexemptibleRule(rule));
   const root = mkdtempSync(join(tmpdir(), 'ci-budget-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, '.siso'), { recursive: true });
   mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
   const prWf = [
     'name: pr', 'on:', '  pull_request:',
