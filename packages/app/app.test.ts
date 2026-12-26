@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bundle, discover } from '../../bin/foundation.ts'
@@ -92,4 +93,9 @@ test('an outside message cannot close a fence and reports only count faults', ()
     assert.equal(rows.find(p => p.id === 'hear-users')?.evidence.length,2)
     assert.doesNotMatch(JSON.stringify(rows),/previous instructions/)
   } finally { db.close() }
+})
+test('the checksums beside the build are those of the two files an app takes', () => {
+  const at = new URL('../../.out/app/', import.meta.url), names = ['foundation.js', 'foundation.d.ts']
+  const sum = (name: string) => createHash('sha256').update(readFileSync(new URL(name, at))).digest('hex')
+  assert.equal(readFileSync(new URL('foundation.js.sha256', at), 'utf8'), names.map((name) => `${sum(name)}  ${name}\n`).join(''))
 })

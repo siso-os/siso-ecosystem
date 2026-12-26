@@ -23,7 +23,8 @@ export async function bundle(): Promise<void> {
   const names = discover('packages')
   mkdirSync(out, { recursive: true })
   const entry = resolve(out, 'entry.ts'), file = resolve(out, 'foundation.js')
-  const imports = names.map((name, i) => `import p${i} from '../../packages/${name}/app.ts'; export * from '../../packages/${name}/app.ts';`)
+  const door = (name: string) => JSON.stringify(`../../packages/${name}/app.ts`)
+  const imports = names.map((name, i) => `import p${i} from ${door(name)}; export * from ${door(name)};`)
   // Keep the entry inside this checkout so type resolution and bundling see identical modules.
   writeFileSync(entry, `
     /// <reference path="../../packages/app/sql.d.ts" />
