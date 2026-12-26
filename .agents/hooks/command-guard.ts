@@ -1092,8 +1092,8 @@ function startedHere(pids: readonly string[], ctx: Context): Set<string> {
 }
 
 /** The processes a `pkill` would signal, or a `pgrep` would hand to kill, that are not this chat's ("PID 123 in /dir"), or
- *  null when none is: each one was started by this chat's shell or runs in the session's linked worktree, or nothing
- *  matches. pgrep lists what the same matchers select now. Undefined, so the kill stays judged by name, for an option beyond
+ *  null when none is: each one was started by this chat's shell or runs in the session's linked worktree, or that worktree
+ *  asks and nothing matches. pgrep lists what the same matchers select now. Undefined, so the kill stays judged by name, for an option beyond
  *  those matchers, a program everybody runs, more than one pattern, an expansion or glob, a wrapper that changes the match, a nested or repeated
  *  `pkill` (`watch`, `sh -c`), or a pgrep that fails. */
 function killReach(c: Cmd, ctx: Context): string | null | undefined {
@@ -1120,7 +1120,7 @@ function killReach(c: Cmd, ctx: Context): string | null | undefined {
   const [pattern] = words;
   if (pattern === undefined || words.length !== 1 || EVERYBODYS.has(pattern.toLowerCase().replace(/^(python)[\d.]+$/, '$1'))) return undefined;
   const found = spawnSync('pgrep', [...[...flags].map((f) => `-${f}`), '--', pattern], { encoding: 'utf8', timeout: 5_000 });
-  if (found.status === 1) return null;
+  if (found.status === 1) return singleSession(ctx.cwd, ctx) ? null : 'nothing that runs now, so there is nothing to end';
   if (found.status !== 0) return undefined;
   const pids = found.stdout.split('\n').filter((x) => /^\d+$/.test(x) && Number(x) !== process.pid);
   const mine = startedHere(pids, ctx);

@@ -391,6 +391,7 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
       `kill $(pgrep -u root -f ${mark}-chat-a)`, `kill $(pidof ${mark}-chat-a)`, 'pkill -f node', 'kill $(pgrep -f vite)']) {
       assert.equal(asChat(c, chat)?.guard, 'worktree-guard', c);
     }
+    assert.match(asChat(`pkill -f ${mark}-gone`, chat)?.what ?? '', own === null ? /it matches nothing that runs now/ : /processes too\.$/);
     const said = asChat(`pkill -f ${mark}-chat`, chat)?.what ?? '';
     assert.match(said, own === null ? new RegExp(`it matches PID \\d+ in ${shared}; yours are PID \\d+ \\d+\\.$`) : /other agents' processes too\.$/);
   });
