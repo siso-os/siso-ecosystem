@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -88,6 +89,19 @@ test('what the measured checker learnt is kept for each project, in a file no ot
   // The one behind it, and a port whose notes were never measured, are not told to keep any.
   assert.equal(await told({ fast: 'no' }), `asked: ${plain} tsconfig.json`);
   assert.equal(await told({ fast: { name: 'other', exe: says.exe, args: [] } }), `error TS1: ${plain} tsconfig.json`);
+});
+
+test('the command keeps what was learnt unless it is told not to', () => {
+  const { exe } = pretend('command', sees, 'echo "error TS1: $*"; exit 1');
+  const cwd = project('command-line', {
+    'node_modules/tsc-rs/package.json': '{ "type": "module", "version": "0.9.0" }',
+    'node_modules/tsc-rs/lib/getExePath.js': `export default () => ${JSON.stringify(exe)};\n`,
+  });
+  const command = (...args: readonly string[]): string =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('bin/fast-typecheck.ts', import.meta.url)), ...args], { cwd, encoding: 'utf8' }).stdout.trim();
+  const plain = 'error TS1: --noEmit --pretty false -p tsconfig.json';
+  assert.equal(command(), `${plain} --incremental --tsBuildInfoFile .out/tsc-rs/tsconfig.json.tsbuildinfo`);
+  assert.equal(command('--no-incremental'), plain);
 });
 
 test('a mistake is found, found again and gone again when the checker starts from what it learnt', async () => {
