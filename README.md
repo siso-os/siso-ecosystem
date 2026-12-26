@@ -1,30 +1,30 @@
 # Bedrock
 
-**The search for perfect software.** Bedrock is a list of hard questions about software, the best answer we have to each, and
-checks that hold your project to those answers.
+Bedrock turns bugs that slipped past a test suite into checks you can run on your own project.
 
 [![Eighteen small shops. All eighteen say their own tests pass. Then a stranger types somebody else's email address, and all eighteen turn red and show that person's orders. With Bedrock's check in the tests, five of five stay shut.](.github/assets/eighteen-shops.webp)](https://bedrock.sisolabs.space/#try)
 
-We asked 18 AI agents to add sign-in to the same small shop. All 18 said their tests passed, and all 18 showed a stranger
-somebody else's orders. Five more agents had Bedrock's check in their tests, and every one of their shops stayed shut.
-[Watch it in 32 seconds](https://youtu.be/rwNWvQcKzP4), [try the doors yourself](https://bedrock.sisolabs.space/#try), or read the record: `S19-057` in
-[agents at work](corpus/strata/19-agents-at-work.json). It is one AI model and one shop, on 23 December 2026.
+We asked 18 AI agents to add sign-in to the same shop. All 18 reported passing tests. In every shop, a stranger could
+see someone else's orders by typing their email address. When we put Bedrock's sign-in check in the test suite,
+all five agents in the next group blocked that access.
+
+[Watch the experiment](https://youtu.be/rwNWvQcKzP4) · [Try it yourself](https://bedrock.sisolabs.space/#try) ·
+[Read the evidence for `S19-057`](corpus/strata/19-agents-at-work.json#L212) (one model, one shop, 23 December 2026).
 
 ## Try it
 
-You need git and Node.js 22.18 or newer. These commands install nothing else.
+You need Git and [Node.js 22.18 or newer](package.json). Replace `../your-project` with the path to your checkout.
 
 ```sh
 git clone https://github.com/siso-os/siso-ecosystem.git bedrock && cd bedrock
-node bin/siso.ts ask "how do I stop charging a customer twice"   # the best answer we know, and what we tried that failed
-node bin/siso.ts drills ../your-project                          # tries to get past its sign-in and its payments
+node bin/siso.ts ask "how do I stop charging a customer twice"
+node bin/siso.ts drills ../your-project
 ```
 
-Or give this to your agent:
+`ask` explains what has worked and links to the evidence. `drills` checks sign-in and payments where they apply.
+Add the drill to your project's test command so the same mistake fails the next build.
 
-> Use Bedrock in this project. Clone https://github.com/siso-os/siso-ecosystem beside it and read GOALS/BEDROCK.md. Run
-> `node bin/siso.ts drills` on this project from there, fix what it finds, and add that command to npm test so it runs on every
-> change. Before you build something new, run `node bin/siso.ts ask` with the problem in plain words.
+[Agency OS](https://business-os.sisolabs.space/) uses Bedrock's checks to catch regressions in the software it builds for businesses.
 
 <!-- siso-bigger:start siso-ecosystem. Written by bigger.py from bigger.json in SISO's platform repo. Edit it there, not here. -->
 ## The bigger picture
@@ -55,14 +55,8 @@ The last two rows are where we're heading, not what it does yet. [See how all th
 
 ## Why we make it
 
-If God handed down the code, finished and flawless, what would it look like? Bedrock works backwards from there. It takes
-every problem in software, asks what the perfect answer would be, finds the best answer anyone has today, and keeps closing
-the distance.
-
-- **God Questions** are the biggest of those problems. They are never closed, only answered better.
-- **The raw material is everything:** white papers, philosophy, first principles, debates, other teams' code, our mistakes.
-- **Answers become real things:** checks that refuse a mistake for good, benchmarks, infrastructure, shared code, knowledge.
-- **It compounds.** A better answer lifts everything built on it, and each stronger model attacks the questions again.
+The shop's tests never tried signing in as someone else. When we find a gap like that, we write a check,
+put the bug back to prove the check catches it, and share it with other projects.
 
 ## Work on Bedrock itself
 
@@ -114,6 +108,16 @@ boot file; `GOALS/INTENT.md` says what is built, partial or not wired yet.
 
 `node bin/siso-kit.ts init ../my-app --name my-app` stamps a new repo with the checks, the hooks and the agent files.
 Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/README.md).
+
+For public releases, map paths in `provenance.json` to `public-clean`, `client-derived` or `internal-ops`.
+Strict mode blocks files missing from the map. To require regression tests, record past bugs in `SCARS.json`
+with schema `siso.scars/1` and a nonempty `scars` array. Each entry names an `id`, `title` and `machineGuard`.
+The check runs the named `.test.ts` guards and fails if none are available.
+
+```sh
+node bin/siso-provenance.ts --strict-unclassified --map provenance.json README.md LICENSE
+node bin/siso-check.ts --repo ../your-project --require-scars --only old-bugs
+```
 
 ## Agent CLIs
 

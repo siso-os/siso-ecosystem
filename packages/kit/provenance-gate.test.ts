@@ -51,6 +51,30 @@ test('a public file with no tag is named in a warning', () => {
   assert.deepEqual(verdict.warnings, ['src/a.ts: no provenance tag, treated as public-clean']);
 });
 
+test('strict releases need an explicit classification for every file, even with partner sign-off', () => {
+  for (const audience of ['public', 'private'] as const) {
+    const verdict = evaluateReleaseAudience(clean({
+      audience, strictUnclassified: true, provenanceMap: {}, partnerDerivedPaths: new Set(['src/a.ts']), ownerPublicSignOff: true,
+    }));
+    assert.equal(verdict.ok, false);
+    assert.deepEqual(verdict.findings.map((f) => [f.path, f.code]), [['src/a.ts', 'UNCLASSIFIED_FILE'], ['LICENSE', 'UNCLASSIFIED_FILE']]);
+    for (const f of verdict.findings) {
+      assert.ok(f.message.includes(`${f.path}:1`));
+      assert.match(f.message, /Fix: .*provenanceMap/);
+    }
+    assert.equal(verdict.classes.get('src/a.ts'), 'client-derived');
+    assert.equal(verdict.classes.has('LICENSE'), false);
+    assert.equal(verdict.warnings.some((w) => w.includes('public-clean')), false);
+  }
+});
+
+test('strict releases accept normalized paths and still check other rules on unclassified files', () => {
+  const strict = clean({ strictUnclassified: true, provenanceMap: { './src\\a.ts': 'public-clean', LICENSE: 'public-clean' } });
+  assert.equal(evaluateReleaseAudience(strict).ok, true);
+  assert.deepEqual(codes(withFile('example-brand', { strictUnclassified: true, provenanceMap: { LICENSE: 'public-clean' } })),
+    ['UNCLASSIFIED_FILE', 'BRAND_LEAK']);
+});
+
 test('BRAND_LEAK: any letter case, in content or path, unless exempted; private releases may carry the brand', () => {
   const leaky = withFile('const x = "Example-Brand";');
   assert.deepEqual(codes(leaky), ['BRAND_LEAK']);

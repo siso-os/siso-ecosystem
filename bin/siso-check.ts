@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
-//   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR]
+//   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR] [--require-scars]
 //   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, then their sibling tests
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
 //   siso-check.ts --push                  before a push: every wall but bench; proofs checked fresh
@@ -32,6 +32,7 @@ export interface StepResult {
 }
 
 const NODE = process.execPath;
+const GUARD_RUNNER = 'packages/vaccines/bin/siso-scar-guards.ts';
 
 /** The tool, from node_modules/.bin, or null when it is not installed. */
 const tool = (repo: string, name: string): string | null => { const p = join(repo, 'node_modules', '.bin', name); return existsSync(p) ? p : null; };
@@ -114,7 +115,7 @@ export function steps(repo: string): Step[] {
     // A repo with SCARS.json executes each `.test.ts` machineGuard it names (every-test-runs only proves something runs it), and each
     // again with its own old bug put back: then it must go red. A new row has to bring its bug.
     ...(existsSync(join(repo, 'SCARS.json'))
-      ? [{ name: 'old-bugs', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--guards', '--base', 'last-release'] }] : []),
+      ? [{ name: 'old-bugs', cmd: [NODE, GUARD_RUNNER, '--replant', '--guards', '--base', 'last-release'] }] : []),
     { name: 'fixtures-immutability', cmd: [NODE, '.agents/hooks/fixtures-immutability.ts', '--', NODE, '--test', 'packages/gates/gate-fixtures.test.ts'] },
     { name: 'unsourced-numbers', cmd: [NODE, 'bin/siso-unsourced-numbers.ts', '--check', '--retired',
       'corpus/RETIRED-CLAIMS.json', 'AGENTS.md', 'GOALS', 'GOD-QUESTIONS', 'FIRST-PRINCIPLES-OS.md'] },
@@ -322,18 +323,28 @@ function treeSha(repo: string, given: string | undefined): string | null {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+/** A client can run Bedrock's guards without vendoring the runner or keeping Bedrock release tags. */
+async function scarProblem(repo: string): Promise<string | null> {
+  const { loadRepoVaccines } = await import('../packages/vaccines/index.ts');
+  const { scarCount, malformedScars, guardPaths } = loadRepoVaccines(repo);
+  if (!existsSync(join(repo, 'SCARS.json'))) return 'missing ledger';
+  if (malformedScars > 0) return 'invalid ledger or scar entry';
+  if (scarCount === 0) return 'ledger contains no scars';
+  return guardPaths.some((path) => path.endsWith('.test.ts')) ? null : 'no executable test guard';
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
-      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
+      + ' [--no-cache] [--only a,b] [--repo DIR] [--require-scars] [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
     );
     return 0;
   }
   let v: {
     json?: boolean; compact?: boolean; runs?: string; out?: string; tree?: string; 'no-cache'?: boolean; only?: string;
     repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean;
-    cert?: boolean; pr?: boolean; full?: boolean;
+    cert?: boolean; pr?: boolean; full?: boolean; 'require-scars'?: boolean;
   };
   let positionals: string[];
   try {
@@ -342,13 +353,22 @@ export async function main(argv: readonly string[]): Promise<number> {
       tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
       'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
       inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' },
-      cert: { type: 'boolean' }, pr: { type: 'boolean' }, full: { type: 'boolean' },
+      cert: { type: 'boolean' }, pr: { type: 'boolean' }, full: { type: 'boolean' }, 'require-scars': { type: 'boolean' },
     } }));
   } catch (e) {
     process.stderr.write(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;
   }
   const repo = resolve(v.repo ?? '.');
+  const requireScars = v['require-scars'] === true;
+  if (requireScars) {
+    const problem = await scarProblem(repo);
+    if (problem) {
+      process.stderr.write(`SCARS.json:1 [REQUIRE_SCARS] ${problem}. `
+        + 'Fix: add a siso.scars/1 ledger with a scars entry naming id, title and a .test.ts machineGuard.\n');
+      return 1;
+    }
+  }
   const runs = Number(v.runs ?? 1);
   if (!Number.isInteger(runs) || runs < 1 || runs > 10) { process.stderr.write('siso-check: --runs takes 1..10\n'); return 2; }
   // --fast with no file checks what the work tree changed (git status): the Stop hook's `npm run check:fast`.
@@ -382,8 +402,13 @@ export async function main(argv: readonly string[]): Promise<number> {
       list = [{ name: 'tests', cmd: [NODE, testBin, '--changed'] }];
     }
   }
+  if (requireScars && (!list.some((s) => s.name === 'old-bugs') || !existsSync(join(repo, GUARD_RUNNER)))) {
+    list = list.filter((s) => s.name !== 'old-bugs');
+    list.push({ name: 'old-bugs', cmd: [NODE, resolve(import.meta.dirname, '..', GUARD_RUNNER), '--repo', repo] });
+  }
   if (v.only) {
     const want = v.only.split(',');
+    if (requireScars) want.push('old-bugs');
     const unknown = want.filter((n) => !list.some((s) => s.name === n));
     if (unknown.length) { process.stderr.write(`siso-check: unknown step(s) ${unknown.join(', ')}; known: ${list.map((s) => s.name).join(', ')}\n`); return 2; }
     list = list.filter((s) => want.includes(s.name));
