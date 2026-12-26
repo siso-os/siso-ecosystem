@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { compare, inspect, render } from '../bin/inspect-bedrock.ts';
+import { project } from '../bin/inspect-bedrock/inventory.ts';
+import { isRecord, parseJson, sha256 } from '../packages/contract/contract.api.ts';
+import { canonicalJson } from '../packages/contract/reliability.api.ts';
+
+const temp = mkdtempSync(join(tmpdir(), 'inspection-test-'));
+after(() => rmSync(temp, { recursive: true, force: true }));
+const template = 'bin/inspect-bedrock/agents.in.md';
+const ecosystem = 'ECOSYSTEM.json';
+const artifacts = 'artifacts.manifest.json';
+const policy = { schema: 'siso.ecosystem/1', roles: { core: {}, pack: { mayImport: ['core'] } }, laws: [{ id: 'boot' }] };
+const layers = { order: ['core', 'shell'], packages: { 'packages/a': 'core', 'packages/b': 'shell', 'packages/c': 'shell' } };
+const manifest = {
+  artifacts: { 'bedrock-check': { repo: 'siso-os/siso-ecosystem' } },
+  entries: {
+    'packages/b': { bucket: 'check', shipsToClients: true },
+    'packs/a': { bucket: 'lab', shipsToClients: false },
+    'packages/a': { bucket: 'parts', shipsToClients: true },
+  },
+};
+const files: Record<string, string> = {
+  [ecosystem]: JSON.stringify(policy), [artifacts]: JSON.stringify(manifest), [template]: 'Modules {{packages}}\n',
+  'layers.json': JSON.stringify(layers), 'package.json': '{"version":"1.2.3","license":"MIT","scripts":{"verify":"check"}}',
+  'bin/inspect-bedrock.ts': 'inspect', 'bin/bedrock-bench.ts': 'bench', 'bin/inspect-bedrock/inventory.ts': 'inventory',
+  'packages/a/index.ts': 'export const a = 1;\n', 'packages/b/nested/package.json': '{}',
+  'packages/b/nested/index.ts': "// uses core\nimport { a } from '../../a/index.ts';\nexport const b = a;\n",
+  'packages/c/index.ts': 'export const c = 1;\n', 'packs/a/index.ts': 'export const d = 1;\n',
+};
+function git(root: string, ...args: string[]): void {
+  execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' });
+}
+function put(root: string, path: string, text: string): void {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
+function fixture(): string {
+  const root = mkdtempSync(join(temp, 'repo-'));
+  git(root, 'init', '-q');
+  for (const [path, text] of Object.entries(files)) put(root, path, text);
+  git(root, 'add', '.');
+  git(root, 'update-index', '--chmod=+x', 'bin/bedrock-bench.ts');
+  return root;
+}
+function record(value: unknown) {
+  assert.ok(isRecord(value));
+  return value;
+}
+function inventory(bytes: string) {
+  return record(record(parseJson(bytes))['inspection']);
+}
+function rows(value: unknown) {
+  assert.ok(Array.isArray(value));
+  return value.map(record);
+}
+
+test('inspection joins full paths, keeps layer-only and artifact-only records, and distinguishes import and allowed edges', () => {
+  const root = fixture();
+  const out = render(root);
+  const info = inventory(out[ecosystem]);
+  const envelope = record(parseJson(out[ecosystem]));
+  delete envelope['inspection'];
+  assert.deepEqual(envelope, policy);
+  assert.equal(out['AGENTS.md'], 'Modules `a`, `b`, `c`\n');
+  assert.equal(info['boot_bytes'], Buffer.byteLength(out['AGENTS.md']));
+  assert.deepEqual(rows(info['components']).map((r) => [r['id'], r['layer'], r['bucket'], r['ships'], record(r['evidence'])['pointer']]), [
+    ['packages.a', 'core', 'parts', true, '/entries/packages~1a'], ['packages.b', 'shell', 'check', true, '/entries/packages~1b'],
+    ['packages.c', 'shell', null, null, '/packages/packages~1c'], ['packs.a', null, 'lab', false, '/entries/packs~1a'],
+  ]);
+  const edges = rows(info['edges']);
+  assert.deepEqual(edges.map((r) => [r['from'], r['to'], r['kind']]), [
+    ['bedrock/packages.b', 'bedrock/packages.a', 'allows'], ['bedrock/packages.b', 'bedrock/packages.a', 'imports'],
+    ['bedrock/packages.b', 'bedrock/packages.c', 'allows'], ['bedrock/packages.c', 'bedrock/packages.a', 'allows'],
+    ['bedrock/packages.c', 'bedrock/packages.b', 'allows'],
+  ]);
+  assert.deepEqual(edges[1]?.['evidence'], { path: 'packages/b/nested/index.ts', line: 2, pointer: null });
+  assert.deepEqual(edges[0]?.['evidence'], { path: 'layers.json', line: 1, pointer: '/order' });
+  assert.deepEqual(info['outputs'], ['AGENTS.md', 'ECOSYSTEM.json', 'site-facts.json']);
+  assert.deepEqual(info['counts'], { components: 4, edges: 5, sources: 1, capabilities: 4, checks: 2, benchmarks: 1,
+    'capabilities.cli': 0, 'capabilities.hook': 0, 'capabilities.mcp': 0, 'capabilities.part': 1,
+    'capabilities.shelf': 0, 'capabilities.skill': 0, 'capabilities.unit': 3 });
+  assert.deepEqual(rows(info['capabilities']).map((r) => r['owner']), ['packages.a', 'packages.b', 'packages.c', 'packs.a']);
+});
+
+test('the v1 Git-mode digest excludes generated bytes, includes canonical policy, and binds the exact v2 inventory', () => {
+  const root = fixture();
+  put(root, 'packages/b/untracked.ts', "import { c } from '../c/index.ts';");
+  const out = render(root);
+  const info = inventory(out[ecosystem]);
+  const data: Record<string, string> = { ...files, [ecosystem]: canonicalJson(policy) + '\n' };
+  delete data['packs/a/index.ts'];
+  const expected = Object.entries(data).toSorted(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b))).map(([path, text]) =>
+    [path, path === 'bin/bedrock-bench.ts' ? '100755' : '100644', sha256(text)].join('\0') + '\n').join('');
+  assert.equal(info['inputsSha256'], sha256(expected));
+  assert.equal(info['schema'], 'siso.inspection/1');
+  assert.equal(info['repository'], 'siso-os/bedrock');
+  assert.equal(info['source'], 'siso-os/siso-ecosystem');
+  assert.equal(info['status'], 'verified');
+  assert.deepEqual(info['receipts'], {});
+  assert.deepEqual(info['sources'], [{ id: 'bedrock', kind: 'local', repo: 'siso-os/siso-ecosystem', license: 'MIT',
+    pin: null, into: Object.keys(layers.packages).concat('packs/a'),
+    evidence: { path: artifacts, line: 1, pointer: '/artifacts/bedrock-check/repo' } }]);
+  assert.deepEqual(rows(info['checks']).map((r) => r['argv']), [['node', 'bin/inspect-bedrock.ts', '--check'], ['npm', 'run', 'verify']]);
+  assert.deepEqual(rows(info['benchmarks'])[0]?.['argv'], ['node', 'bin/bedrock-bench.ts', '.', '--fast', '--json']);
+  const facts = record(parseJson(out['site-facts.json']));
+  assert.equal(out['site-facts.json'], canonicalJson(facts) + '\n');
+  assert.equal(facts['schema'], 'siso.site-facts/2');
+  assert.equal(facts['inputsSha256'], info['inputsSha256']);
+  assert.equal(facts['inventorySha256'], sha256(canonicalJson(info) + '\n'));
+  assert.equal(facts['version'], '1.2.3');
+  assert.equal(facts['license'], 'MIT');
+  assert.equal(facts['docsUrl'], 'https://github.com/siso-os/siso-ecosystem#readme');
+  assert.deepEqual(rows(facts['results'])[0], { id: 'readiness', status: 'unavailable', value: null, unit: 'score',
+    receipt: null, sha256: null, measuredInputsSha256: null, measuredAt: null, evidence: { path: 'bin/bedrock-bench.ts', line: 1, pointer: null } });
+  const counts = rows(facts['counts']);
+  assert.deepEqual(Object.fromEntries(counts.map((r) => [r['id'], r['value']])), info['counts']);
+  assert.deepEqual(counts[0]?.['evidence'], { path: ecosystem, pointer: '/inspection/counts/benchmarks', line: 14 });
+  assert.equal(counts[0]?.['rule'], 'benchmarks');
+  assert.equal(rows(info['edges']).length, 5);
+  put(root, ecosystem, JSON.stringify({ ...policy, reviewBy: '2027-01-01' }));
+  assert.notEqual(inventory(render(root)[ecosystem])['inputsSha256'], info['inputsSha256']);
+});
+
+test('byte check rejects unchanged totals with a missing path, edge substitution, unstaged bytes and stale Git blobs', () => {
+  const root = fixture();
+  inspect(root, false);
+  git(root, 'add', 'AGENTS.md', ecosystem, 'site-facts.json');
+  inspect(root, true);
+  const clean = readFileSync(join(root, ecosystem), 'utf8');
+  const info = inventory(clean);
+  const components = rows(info['components']).filter((c) => c['path'] !== 'packs/a');
+  put(root, ecosystem, JSON.stringify({ ...policy, inspection: { ...info, components } }));
+  assert.throws(() => inspect(root, true), /drift missing packs\/a/);
+  const edges = rows(info['edges']);
+  edges[0] = { ...edges[0], to: 'bedrock/packages.c' };
+  put(root, ecosystem, clean.replace(canonicalJson(info), canonicalJson({ ...info, edges })));
+  assert.throws(() => inspect(root, true), /ECOSYSTEM.json:\d+ drift/);
+  put(root, ecosystem, clean);
+  put(root, 'layers.json', JSON.stringify({ ...layers, order: ['shell', 'core'] }));
+  assert.throws(() => inspect(root, true), /ECOSYSTEM.json:\d+ drift/);
+  put(root, 'layers.json', JSON.stringify(layers));
+  const facts = readFileSync(join(root, 'site-facts.json'), 'utf8');
+  put(root, 'site-facts.json', facts + '\n');
+  assert.throws(() => inspect(root, true), /site-facts.json:2 drift/);
+  git(root, 'add', 'site-facts.json');
+  put(root, 'site-facts.json', facts);
+  assert.throws(() => inspect(root, true), /site-facts.json:2 drift/);
+  git(root, 'add', 'site-facts.json');
+  inspect(root, true);
+  assert.throws(() => compare('AGENTS.md', Buffer.from('a\nb'), Buffer.from('a\nc')), /AGENTS.md:2 drift.*expected .*got .*inspect-bedrock.ts/);
+});
+
+test('boot bytes count UTF-8 after template expansion, accepting exactly 4096 and rejecting 4097', () => {
+  const root = fixture();
+  const bytes = 'é'.repeat(2048);
+  assert.equal(inventory(project(root, bytes, 'x', policy)[ecosystem])['boot_bytes'], 4096);
+  assert.throws(() => project(root, bytes + '!', 'x', policy), /boot-bytes: 4097/);
+  assert.throws(() => project(root, '', 'x', policy), /boot-bytes: 0/);
+});
+
+test('invalid or untracked evidence cannot produce a verified inventory', () => {
+  const root = fixture();
+  put(root, artifacts, '[]');
+  assert.throws(() => render(root), /invalid artifacts.manifest.json/);
+  put(root, artifacts, '{"entries":{}}');
+  assert.throws(() => render(root), /missing artifact entries/);
+  put(root, artifacts, '{"entries":{"../x":{}}}');
+  assert.throws(() => render(root), /invalid component/);
+  put(root, artifacts, '{"entries":{"packages/a":{}}}');
+  assert.throws(() => render(root), /invalid artifact/);
+  put(root, artifacts, JSON.stringify({ entries: manifest.entries }));
+  assert.throws(() => render(root), /invalid Bedrock source/);
+  put(root, artifacts, JSON.stringify(manifest));
+  put(root, 'package.json', '{"license":"MIT","version":"1.2.3"}');
+  assert.throws(() => render(root), /invalid package metadata/);
+  put(root, 'package.json', files['package.json'] ?? '');
+  put(root, ecosystem, '{"schema":"wrong"}');
+  assert.throws(() => render(root), /invalid ecosystem policy/);
+  put(root, ecosystem, JSON.stringify(policy));
+  git(root, 'rm', '--cached', template);
+  assert.throws(() => render(root), /missing tracked input/);
+  git(root, 'add', template);
+  symlinkSync('layers.json', join(root, 'AGENTS.md'));
+  assert.throws(() => inspect(root, false), /unsafe output/);
+  git(root, 'add', 'AGENTS.md');
+  assert.throws(() => render(root), /unsafe or duplicate Git path/);
+});
+
+test('graph rejects a tracked import whose endpoint is absent from both registries', () => {
+  const root = fixture();
+  put(root, 'packages/other/index.ts', "import { a } from '../a/index.ts';");
+  git(root, 'add', 'packages/other/index.ts');
+  assert.throws(() => render(root), /unregistered import packages\/other -> packages\/a/);
+});

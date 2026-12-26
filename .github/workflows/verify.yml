@@ -190,6 +190,7 @@ jobs:
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
       - run: npm run locks
+      - run: node bin/inspect-bedrock.ts --check
       # Every wall of a certification that needs no scanner; early-red stops paying for slow walls once a fast one turns red.
       - name: Parallel PR checks (EIG early-red, typecheck, lint, gates, certification walls, oss-check)
         run: |
