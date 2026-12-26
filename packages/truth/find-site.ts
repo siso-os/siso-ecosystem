@@ -59,6 +59,8 @@ const changing = ({ old, next }: Names, was: string, now: string): Sent => ({ ..
 const renewing = (names: readonly string[], token: string, now: string): Sent => ({ token, ...each(names, now) });
 /** A page such as /reset/:token has the token in its address. */
 const filled = ({ method, path }: Page, token: string): Page => ({ method, path: path.replace(/:\w+/, encodeURIComponent(token)) });
+const queried = ({ method, path }: Page, email: string): Page =>
+  ({ method, path: `${path}${path.includes('?') ? '&' : '?'}email=${encodeURIComponent(email)}` });
 
 /** What somebody wrote in a test, as a thing. It is only words and numbers (read-code.ts), so loading it runs nothing. */
 async function told(object: string | undefined): Promise<Readonly<Record<string, unknown>>> {
@@ -210,18 +212,23 @@ class Finder {
   private async left(by: Entry, owner: Person, used: readonly (Page | undefined)[]): Promise<Kept | undefined> {
     const free = this.all.filter((p) => !p.path.includes(':') && !used.some((u) => u !== undefined && same(u)(p))), byName = keptIn(free);
     const lists = free.filter((p) => p.method === 'GET').slice(0, MANY), v = this.visitor(), stranger = this.visitor(), samples = samplesIn(this.tests, false);
+    const tries: readonly (string | undefined)[] = samples.length > 0 ? samples.slice(0, SAMPLES) : [undefined];
     const count = async (who: Visitor, page: Page): Promise<number> => {
       const { ok, body } = await this.asks(page, who);
       return ok ? listIn(body)?.length ?? 0 : 0;
     };
     await this.does(by.signIn, v, owner);
-    for (const object of samples.slice(0, SAMPLES)) {
+    for (const object of tries) {
       const sends = await told(object);
       for (const left of free.filter((p) => p.method === 'POST').slice(0, MANY)) {
-        const before = new Map<Page, number>();
-        for (const l of lists) before.set(l, await count(v, l));
-        if (!(await this.asks(left, this.visitor(), { ...sends, email: owner.email })).ok) continue;
-        for (const shown of lists) if (await count(v, shown) > (before.get(shown) ?? 0) && await count(stranger, shown) === 0) return { left, shown, sends };
+        const before = new Map<Page, readonly [number, number]>();
+        for (const l of lists) before.set(l, [await count(v, l), await count(stranger, l)]);
+        if (!(await this.asks(left, this.visitor(), { name: 'Ann', ...sends, email: owner.email })).ok) continue;
+        for (const shown of lists) {
+          const [vBefore, sBefore] = before.get(shown) ?? [0, 0];
+          if (await count(v, shown) > vBefore && await count(stranger, shown) === sBefore) return { left, shown, sends };
+          if (sBefore === 0 && await count(stranger, queried(shown, owner.email)) > 0) return { left, shown, sends };
+        }
         // It was left, and its owner is not shown it: then the names say where it should be, unless that page is for everybody.
         if (byName !== undefined && same(byName.left)(left) && await count(stranger, byName.shown) === 0) return { ...byName, sends };
       }
