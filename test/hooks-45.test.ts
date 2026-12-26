@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { GUARDS, PLANE, evaluate, loadContext, parsePayload, plane, runHook, type Context, type Guard, type Payload } from '../.agents/hooks/command-guard.ts';
@@ -332,19 +332,22 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
   let lane = '';
   let other = '';
   const tag = `siso-kill-probe-${randomUUID().slice(0, 8)}`;
+  const mark = `siso-chat-probe-${randomUUID().slice(0, 8)}`;
   const kids: ChildProcess[] = [];
   const git = (dir: string, ...a: string[]): void => {
     spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { cwd: dir, encoding: 'utf8' });
   };
   // A sleeper whose command line names the tag and the lane it runs in; it says when it is up, so no wait is guessed.
-  const sleeper = (cwd: string, name: string): Promise<ChildProcess> => new Promise((res, rej) => {
-    const kid = spawn(process.execPath, ['-e', "process.stdout.write('up'); setInterval(() => {}, 1000)", name], { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+  const chat = randomUUID();
+  const sleeper = (cwd: string, name: string, session: string = randomUUID()): Promise<ChildProcess> => new Promise((res, rej) => {
+    const kid = spawn(process.execPath, ['-e', "process.stdout.write('up'); setInterval(() => {}, 1000)", name],
+      { cwd, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CLAUDE_CODE_SESSION_ID: session } });
     kids.push(kid);
     kid.once('error', rej);
     kid.stdout?.once('data', () => res(kid));
   });
   before(async () => {
-    shared = mkdtempSync('/tmp/harden-kill-shared-');
+    shared = realpathSync(mkdtempSync('/tmp/harden-kill-shared-'));
     lane = `${shared}-lane`;
     other = `${shared}-other`;
     git(shared, 'init', '-q', '-b', 'main');
@@ -356,7 +359,8 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
     // A worktree nested inside the lane is another checkout, though its folder is under the lane's.
     git(shared, 'worktree', 'add', '-q', '-b', 'nested', `${lane}/nested`);
     await Promise.all([sleeper(lane, `${tag}-lane`), sleeper(other, `${tag}-other1`), sleeper(other, `${tag}-other2`),
-      sleeper(other, `${tag}-other3`), sleeper(other, `${tag}-other4`), sleeper(`${lane}/nested`, `${tag}-nested`)]);
+      sleeper(other, `${tag}-other3`), sleeper(other, `${tag}-other4`), sleeper(`${lane}/nested`, `${tag}-nested`),
+      sleeper(shared, `${mark}-chat-a`, chat), sleeper(tmpdir(), `${mark}-chat-b`, chat), sleeper(shared, `${mark}-chatty-stranger`)]);
   });
   after(() => {
     for (const kid of kids) kid.kill();
@@ -366,8 +370,30 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
     const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }));
     return evaluate('worktree-guard', p, loadContext(p, { ...env, CLAUDE_PROJECT_DIR: cwd }));
   };
-  // /proc names a process's directory on Linux only; elsewhere every kill by name stays blocked.
-  const own = process.platform === 'linux' ? null : 'worktree-guard';
+  const asChat = (command: string, session: string, cwd = shared) => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd, session_id: session }));
+    return evaluate('worktree-guard', p, loadContext(p, { ...env, CLAUDE_PROJECT_DIR: cwd }));
+  };
+  // Linux and macOS both say where a process runs and who started it; elsewhere every kill by name stays blocked.
+  const own = process.platform === 'linux' || process.platform === 'darwin' ? null : 'worktree-guard';
+
+  test('a chat may end by name what its own shell started, from any folder, and nobody else may', () => {
+    for (const c of [`pkill -f ${mark}-chat-`, `pkill -9 -f ${mark}-chat-a; sleep 1`, `kill $(pgrep -f ${mark}-chat-)`,
+      `for p in $(pgrep -f ${mark}-chat-b); do kill "$p"; done`,
+      `pgrep -f ${mark}-chat-a | xargs kill -9`]) {
+      assert.equal(asChat(c, chat)?.guard ?? null, own, c);
+      assert.equal(asChat(c, randomUUID())?.guard, 'worktree-guard', `another chat: ${c}`);
+      assert.equal(asChat(c, '')?.guard, 'worktree-guard', `no chat named: ${c}`);
+      assert.equal(asChat(c, '.*')?.guard, 'worktree-guard', `an id that is a pattern: ${c}`);
+    }
+    for (const c of [`pkill -f ${mark}-chat`, `kill $(pgrep -f ${mark}-chat)`, `kill $(pgrep -f ${mark}-chat-a) $(pgrep -f ${tag}-other1)`,
+      `ps aux | grep ${mark}-chat-a | xargs kill`,
+      `kill $(pgrep -u root -f ${mark}-chat-a)`, `kill $(pidof ${mark}-chat-a)`, 'pkill -f node', 'kill $(pgrep -f vite)']) {
+      assert.equal(asChat(c, chat)?.guard, 'worktree-guard', c);
+    }
+    const said = asChat(`pkill -f ${mark}-chat`, chat)?.what ?? '';
+    assert.match(said, own === null ? new RegExp(`it matches PID \\d+ in ${shared}; yours are PID \\d+ \\d+\\.$`) : /other agents' processes too\.$/);
+  });
 
   test("a pkill that matches only this lane's processes, or none, passes", () => {
     for (const c of [`pkill -f ${tag}-lane`, `pkill -TERM -f ${tag}-lane`, `pkill -9 --full -- ${tag}-lane`, `pkill --signal KILL -fe ${tag}-lane`,
@@ -381,12 +407,12 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
     const nested = `PID \\d+ in ${lane}/nested`;
     const any = `PID \\d+ in (?:${other}|${lane}/nested)`;
     for (const [c, named] of [[`pkill -f ${tag}-other1`, pid], [`pkill -f '${tag}-other[123]'`, `${pid}, ${pid}, ${pid}`], [`pkill -f ${tag}-nested`, nested],
-      [`pkill -f ${tag}`, `${any}, ${any}, ${any} and 2 more`]] as const) {
+      [`pkill -f ${tag}`, `${any}, ${any}, ${any} and 2 more; yours are PID \\d+`]] as const) {
       const v = wt(c, lane);
       assert.equal(v?.guard, 'worktree-guard', c);
       if (own === null) assert.match(v?.what ?? '', new RegExp(`which hits other agents' processes too: it matches ${named}\\.$`), c);
     }
-    assert.match(wt(`pkill -f ${tag}-other1`, lane)?.fix ?? '', /In a linked worktree only you use, pkill -f passes/);
+    assert.match(wt(`pkill -f ${tag}-other1`, lane)?.fix ?? '', /pkill -f passes when this chat started every process it matches/);
   });
 
   test('pkill stays judged by name outside a lane, after a cd out of it, and for any form pgrep cannot mirror', () => {
