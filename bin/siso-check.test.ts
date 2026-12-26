@@ -507,3 +507,15 @@ test('cli: --help lists --cert and each preset flag dispatches its own step list
     assert.ok(r.stderr.includes(`known: ${expected.map((s) => s.name).join(', ')}`), `${flag}: ${r.stderr}`);
   }
 });
+
+test('heavy retains both typecheck failure signals across the intervening build and the cold matrices stay independent', () => {
+  const workflow = readFileSync(join(KIT_ROOT, '.github/workflows/verify.yml'), 'utf8');
+  const job = (name: string): string => workflow.split('\n  ' + name + ':\n')[1]?.split(/\n  [\w-]+:\n/)[0] ?? '';
+  assert.match(job('heavy'), /- run: npm run typecheck\n[\s\S]*npm run foundation[\s\S]*- run: npm run verify:ci/);
+  assert.equal(ciSteps(KIT_ROOT).filter(s => s.name === 'typecheck').length, 1);
+  assert.match(job('tests'), /shard: \[1\/8, 2\/8, 3\/8, 4\/8, 5\/8, 6\/8, 7\/8, 8\/8\][\s\S]*npm run test:cold/);
+  assert.match(job('certify-pass-k'), /run: \[1, 2, 3\][\s\S]*shard: \[1\/2, 2\/2\]/);
+  assert.match(job('tree-list'), /siso-tree-tests\.ts --all/);
+  assert.match(job('tree-tests'), /event=push&branch=main&head_sha=\$base&status=success/);
+  assert.doesNotMatch(job('tree-tests'), /SIGNING_KEY|secrets\.|--publish-base|actions: write/);
+});

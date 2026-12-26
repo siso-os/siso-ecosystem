@@ -278,6 +278,9 @@ jobs:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
@@ -292,6 +295,19 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      # Pin the public signer to a successful main push at the exact first parent. A PR cache or artifact is never a publisher.
+      - name: Fetch verified base inputs when available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(git rev-parse HEAD^1)
+          dir=$(mktemp -d)
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?event=push&branch=main&head_sha=$base&status=success"
+          if id=$(gh api "$runs" --jq '.workflow_runs[0].id // empty') && [ -n "$id" ] &&
+             gh run download "$id" -R "$GITHUB_REPOSITORY" -n "tree-base-$base" -D "$dir"; then
+            echo "SISO_CI_TRUNK_CAS_DIR=$dir" >> "$GITHUB_ENV"
+            echo "SISO_CI_SIGNER_PUB_FILE=$dir/signer.json" >> "$GITHUB_ENV"
+          fi
       - *nm-key
       - *nm-cache
       - *tools-cache
@@ -569,6 +585,19 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
           key: ${{ steps.main_tools.outputs.cache-primary-key }}
+      # No persistent key. Publication happens on the push after merge, and only for eligible folder readers.
+      - if: github.event_name == 'push'
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/siso-node-compile-cache
+          SISO_TIME_SCALE: '4'
+        run: node packages/testloop/bin/siso-tree-tests.ts --publish-base "$RUNNER_TEMP/tree-base"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tree-base-${{ github.sha }}
+          path: ${{ runner.temp }}/tree-base/
+          retention-days: 1
+          overwrite: true
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"

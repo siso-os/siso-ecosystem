@@ -20,7 +20,7 @@ function share(root: string, files: readonly string[], shard: string): string[] 
 
 test('the shares of this repo hold every test file exactly once, for any number of runners', () => {
   const files = discover(ROOT, DEFAULT_GLOBS);
-  for (const n of [1, 2, 3, 5]) {
+  for (const n of [1, 2, 3, 5, 8]) {
     const all = Array.from({ length: n }, (_, i) => share(ROOT, files, `${i + 1}/${n}`));
     assert.deepEqual(all.flat().toSorted(), files.toSorted(), `${n} runners`);
   }

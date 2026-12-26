@@ -6,11 +6,10 @@
 // --all-tests includes the separate product integration suites and requires their external fixtures.
 // A mutant whose tests hang is caught only when it hangs again beside the same tests without it, and those finish.
 // --jobs N clones trees; a mutant stops at its first red test file; --cache-dir replays exact-key verdicts.
-// The plan and the cache are read from git objects (or the working tree) first: a change with nothing to mutate, or one
-// whose every verdict replays, never copies a tree. git is initialised in the copy only when a test that runs reaches it.
+// The baseline always runs cold for every covered mutant, even if all verdicts replay.
 // bin/siso-diff-mutants.ts is the CLI.
-import { DEFAULT_GLOBS, discover, loadMemory } from '../testloop/index.ts'
-import { inShard, mapBounded, parseShard, type Shard } from '../contract/contract.api.ts'
+import { DEFAULT_GLOBS, discover, loadMemory, makeGraph, runnerHash, testCosts } from '../testloop/index.ts'
+import { inShard, mapBounded, parseShard, writeFileWhole, type Shard } from '../contract/contract.api.ts'
 import { buildSchemataPatch, canUseSchemata, fastClone, removeCopy, schemataEnv, writeMutatedFile } from '../truth/index.ts'
 import { atLeast, draw } from './mutant-draw.ts'
 import { ceilingOver, outOfMemory, refused, watch, type Ceiling, type Crowd, type Over } from './mutant-ceiling.ts'
@@ -284,8 +283,7 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
     let block: { ms: number; loc: string } | null = null
     const scan = (b: Buffer): void => {
       if (durations === undefined) return
-      const lines = `${partial}${b.toString('utf8')}`.split('\n')
-      partial = lines.pop() ?? ''
+      const lines = (partial + b.toString('utf8')).split('\n'); partial = lines.pop() ?? ''
       for (const line of lines) {
         if (/^(?:not )?ok \d+ - /.test(line)) { block = { ms: Number.NaN, loc: '' }; continue }
         if (block === null) continue
@@ -355,7 +353,7 @@ export type MutantStatus = 'killed' | 'hung' | Over | 'timeout' | 'infra' | 'sur
 type Judged = 'timeout' | 'infra' | 'killed' | 'survived'
 export function mutationVerdict(r: Pick<RunResult, 'code' | 'timedOut'>): Judged {
   if (r.timedOut || r.code === 124) return 'timeout'
-  if (r.code === null || r.code === 126 || r.code === 127 || r.code >= 128) return 'infra'
+  if (r.code !== 0 && r.code !== 1) return 'infra'
   return r.code === 0 ? 'survived' : 'killed'
 }
 export interface MutantResult extends PlannedMutant { readonly status: MutantStatus; readonly tests: readonly string[]; readonly ms: number }
@@ -405,10 +403,51 @@ function insideWorkspace(ws: string, file: string): string {
   return abs
 }
 
-/** A cached verdict for `cached` (a key file), or null. */
-function cachedVerdict(cached: string | null): 'killed' | 'survived' | null {
-  const hit = cached !== null && existsSync(cached) ? /^(killed|survived)\n$/.exec(readFileSync(cached, 'utf8')) : null
-  return hit?.[1] === 'killed' ? 'killed' : hit?.[1] === 'survived' ? 'survived' : null
+// Only literal reads of measured files and append-only logging have known inputs. Other filesystem calls,
+// external packages and computed loads can observe state that neither a Git tree nor a copy can prove.
+function verifiedReads(src: string, files: ReadonlySet<string>): string | null {
+  const rest = src.replace(/\bimport\s*\{\s*(?:readFileSync|appendFileSync)\s*\}\s*from\s*['"]node:fs['"]/g, '')
+    .replace(/\breadFileSync\(\s*(['"])([^'"]+)\1\s*(?=[,)])/g, (call, _quote, path: string) => files.has(path) ? '' : call)
+    .replace(/\bappendFileSync\(\s*process\.env\[['"]\w+['"]\]\s*(?:\?\?\s*['"]\/dev\/null['"])?\s*,/g, '')
+  if (/\b(?:readFileSync|appendFileSync|getBuiltinModule|require|eval|chdir|fetch|Date|performance|random\w*|hrtime)\b/.test(rest)) return null
+  return /\b(?:from|import)\s*\(?\s*['"](?!(?:\.{1,2}\/|node:(?:test|assert(?:\/strict)?|path|url|util)['"]))/.test(rest) ? null : rest
+}
+
+// Local, opt-in verdicts. The CI gate never imports this writable cache across trust boundaries.
+function verdictKeys(o: Options, dir: string, env: NodeJS.ProcessEnv, view: TreeView, testsFor: (f: string) => string[]) {
+  const cache = o.cacheDir, dynamicInputClosure = cache && o.testCmd === null ? view.digest() : null
+  if (!cache || !dynamicInputClosure) return () => null
+  mkdirSync(cache, { recursive: true })
+  const graph = makeGraph(dir), keys = new Map<string, string | null>(), files = new Set(view.files)
+  const engineVersion = [import.meta.dirname, join(import.meta.dirname, '../truth/lib'), join(import.meta.dirname, '../testloop')].map(runnerHash)
+  const policy = [o.direct, o.allTests, o.linkNodeModules, o.timeoutMs, o.threshold]
+  const environment = [process.version, process.arch, process.platform, Object.entries(env)
+    .filter(([k]) => /^(?:SISO_|NODE_|LC_|PATH$|TZ$|LANG$)/.test(k)).toSorted(([a], [b]) => a.localeCompare(b))]
+  const salt = sha(JSON.stringify({ engineVersion, policy, dynamicInputClosure, environment }))
+  function inputs(file: string): string | null {
+    const tests = testsFor(file), variables = new Set<string>()
+    for (const c of tests.map(graph.closure)) {
+      if (c.spawns || c.unresolved.length || c.envOpaque || c.env.includes('SISO_DIFF_MUTANT_TIMEOUT_MS')) return null
+      for (const f of c.files) {
+        const reads = verifiedReads(graph.text(f), files)
+        if (reads === null) return null
+        for (const name of c.env) if (reads.includes(name)) variables.add(name)
+      }
+    }
+    return sha(JSON.stringify([salt, tests, [...variables].map(k => [k, env[k]])]))
+  }
+  return (m: PlannedMutant): string | null => {
+    if (!keys.has(m.file)) keys.set(m.file, inputs(m.file))
+    const key = keys.get(m.file)
+    return key ? join(cache, sha(JSON.stringify([key, m]))) : null
+  }
+}
+
+const receipt = (file: string, status: string): string => status + ' ' + sha(file + status) + '\n'
+function cachedVerdict(file: string | null): 'killed' | 'survived' | null {
+  if (!file || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null
+  const raw = readFileSync(file, 'utf8')
+  return raw === receipt(file, 'killed') ? 'killed' : raw === receipt(file, 'survived') ? 'survived' : null
 }
 
 /** The verdict a mutant gets without running anything (no operator, no covering test, a cached verdict), or null. */
@@ -442,6 +481,13 @@ export async function afterOver(over: Over, clean: () => Promise<RunResult>): Pr
  *  `lease` hands out a tree no other run touches until `release`, which puts the file back, or drops a tree that has lost any. */
 interface Trees { readonly shared: string; readonly lease: () => Promise<string>; readonly release: (tree: string, back: () => void) => void }
 
+function completeAttempt(r: RunResult): boolean {
+  if (r.timedOut || r.over || r.byWords || /# (?:skipped|todo) [1-9]|# (?:SKIP|TODO)\b/.test(r.tail)) return false
+  if (r.code === 0) return /^ok \d+ - /m.test(r.tail)
+  return r.code === 1 && Boolean(r.failure) && /^\s*not ok \d+ - /m.test(r.tail)
+    && !/exitCode:|signal:|hookFailed|cancelledByParent|\bcode: (?!['"]?(?:ERR_ASSERTION|ERR_TEST_FAILURE)\b)/.test(r.tail)
+}
+
 /** Test files run one at a time, the file's own test first; the first red one kills the mutant. A schemata mutant (every
  *  covering test an I/O-free closure) runs in RAM in the shared tree; one whose run never loaded the target goes to disk.
  *  A closure that touches the file system stays on disk: it may read the target's source text, and needs a private tree
@@ -450,9 +496,13 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
   env: NodeJS.ProcessEnv, timeoutMs: number,
   firstLimit: (test: string) => number, cached: string | null, timings: ReadonlyMap<string, number>, useSchemata: boolean,
   sticky: ReturnType<typeof stickyKiller>): Promise<MutantResult> {
-  const settled = settledResult(m, tests, cached)
-  if (settled !== null) return settled
-  const { group } = o // behind the wall, or a test's own
+  // Track every attempt, including sticky probes. A later success cannot erase a timeout or tool error.
+  let reusable = true
+  const group: typeof runGroup = async (...args) => {
+    const r = await o.group(...args)
+    if (!completeAttempt(r)) reusable = false
+    return r
+  }
   const own = m.file.replace(/\.ts$/, '.test.ts')
   const order = tests.toSorted((a, b) => Number(b === own) - Number(a === own) || (timings.get(a) ?? 99_999) - (timings.get(b) ?? 99_999))
   const run = async (cwd: string, active: NodeJS.ProcessEnv, i = 0, ms = 0): Promise<{ status: MutantStatus; ms: number }> => {
@@ -474,7 +524,7 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
     return status !== 'survived' ? { status, ms: ms + r.ms + more } : run(cwd, active, i + 1, ms + r.ms + more)
   }
   const done = (status: MutantStatus, ms: number): MutantResult => {
-    if (cached !== null && (status === 'killed' || status === 'survived')) writeFileSync(cached, `${status}\n`)
+    if (cached && reusable && (status === 'killed' || status === 'survived')) writeFileWhole(cached, receipt(cached, status))
     return { ...m, status, tests, ms }
   }
   const mutatedOf = (original: string): string => {
@@ -558,7 +608,7 @@ export function planChange(o: Pick<Options, 'repo' | 'base' | 'diffFile' | 'merg
     diff = d.out.toString('utf8')
   }
   // Plan from the measured tree as it stands (git objects for --base, the working tree for --diff-file): a change with
-  // nothing to mutate never copies a tree or runs git init, nor does a --base change whose every verdict is cached.
+  // nothing to mutate never copies a tree or runs git init.
   const live = o.diffFile === null ? gitView(repo, head) : workingView(repo, true)
   const plan = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants, seed: changeSum(diff) })
   if (plan.unsafe.length > 0) throw new UsageError(`the diff names paths outside the tree: ${plan.unsafe.slice(0, 3).join(', ')}`)
@@ -567,6 +617,120 @@ export function planChange(o: Pick<Options, 'repo' | 'base' | 'diffFile' | 'merg
     throw new UsageError(`the diff does not describe this tree: ${plan.stale.length} changed line(s) differ, first ${firstStale.file}:${firstStale.line}`)
   }
   return { base, head, live, plan }
+}
+
+// Coverage is fixed before consulting any receipt. Even a fully warm share runs its entire clean baseline.
+function prepareShare(o: Options, env: NodeJS.ProcessEnv, plan: Plan, view: TreeView, workspace: () => string, head: string) {
+  const repo = resolve(o.repo)
+  const files = [...new Set([...view.tsFiles, ...plan.mutants.map((m) => m.file)])].toSorted(), set = new Set(files)
+  const texts = view.texts(files), info = new Map(files.map(f => [f, moduleInfo(f, texts.get(f) ?? '', set)]))
+  const closures = o.direct ? new Map<string, Set<string>>() : importClosures(info)
+  const allTests = files.filter((f) => TEST_FILE.test(f)), tests = o.direct ? discover(workspace(), DEFAULT_GLOBS) : allTests
+  const reach = new Map(tests.map(t => [t, o.direct
+    ? directReach(t, texts.get(t) ?? '', files, info)
+    : coverage(t, files, texts, closures)]))
+  const nearest = o.direct ? measuredBy(reach, info) : null
+  const testsFor = (file: string): string[] => o.allTests ? allTests : nearest?.(file) ?? tests.filter(t => reach.get(t)?.has(file))
+  const childEnv: NodeJS.ProcessEnv = { ...env }
+  delete childEnv['NODE_TEST_CONTEXT'] // a parent `node --test` must not capture the runs below
+  const jobs = o.jobs ?? defaultJobs(env, o.testCmd)
+  const needed = [...new Set(plan.mutants.flatMap(m => m.operator === 'none' ? [] : testsFor(m.file)))].toSorted()
+  if (!needed.length) return { covered: false as const, testsFor }
+  const dir = workspace()
+  // git only when a test that will run can reach it (always for a custom command, which nothing here can read, and for
+  // --direct, whose reach is direct imports only)
+  if (o.testCmd !== null || o.direct === true || needed.some((t) => [...(reach.get(t) ?? []), t].some((f) => NEEDS_GIT.test(texts.get(f) ?? '')))) {
+    initGit(dir, repo, o.diffFile === null && view.complete ? head : null)
+  }
+  // A run never finds a repository above the trees (a TMPDIR inside a checkout would otherwise reach the live repo).
+  childEnv['GIT_CEILING_DIRECTORIES'] = dirname(dir)
+  if (o.linkNodeModules && existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir')
+  return { covered: true as const, dir, repo, view, testsFor, childEnv, jobs, needed }
+}
+
+type Covered = Extract<ReturnType<typeof prepareShare>, { covered: true }>
+async function coldBaseline(o: Options, share: Covered, trees: string[]) {
+  const { repo, dir, childEnv: env, jobs, needed } = share
+  const fileMs = new Map<string, number>()
+  // The wall is asked for here, where the first test would start: a change with nothing to run needs none.
+  const wall = o.group === undefined ? findWall(env) : 'none'
+  if (wall === null) throw new UsageError(NO_WALL)
+  const cache = { dir: mkdtempSync(join(tmpdir(), 'siso-diff-mutants-')), filled: false }
+  trees.push(cache.dir)
+  const read = [repo, join(repo, 'node_modules'), gitRead(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out.toString('utf8').trim()]
+  /** Only the copy is writable; a run that takes its mutant from RAM shares its tree, and writes to the patch's folder alone. */
+  let ceiling: Ceiling | null = null // set by the baseline: until then no mistake runs
+  const group: typeof runGroup = o.group ?? ((argv, cwd, active, limit, stop, durations) => {
+    const patch = active['SISO_SCHEMATA_PATCH']
+    return walled(wall, argv, cwd, active, [patch === undefined ? cwd : dirname(patch)], read, cache, async (w) => {
+      const r = await runGroup(w.argv, cwd, w.env, limit, stop, durations, ceiling)
+      return wallFailed(r) || refused(r) ? { ...r, code: null } : r
+    }, ceiling === null ? null : ceiling.tasks * 2)
+  })
+  const b = await group(testArgv(o.testCmd, needed), dir, { ...env, SISO_DIFF_MUTANT: 'baseline' },
+    Math.max(o.timeoutMs ?? 0, BASELINE_TIMEOUT_MS), false, fileMs)
+  if (b.timedOut || b.code !== 0) {
+    // A test that writes outside its copy is green for its author and red here: say that it is the wall, and which file.
+    const asked = wall === 'none' || o.testCmd !== null || b.timedOut ? [] : await mapBounded(needed, Math.max(jobs, 1), (t) => {
+      const run = (go: typeof runGroup): Promise<RunResult> => go(testArgv(null, [t]), dir, env, BASELINE_TIMEOUT_MS)
+      return judge(t, () => run(group), () => run(runGroup))
+    })
+    const broken = asked.filter((x) => x.said === 'the wall breaks it')
+    if (broken.length > 0) {
+      throw new UsageError(`the wall breaks ${broken.map((x) => x.file).join(' ')}: green without it, red behind it. ${WALL_RULE}\n`
+        + broken.map((x) => x.why).join('\n'))
+    }
+    throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
+      + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
+  }
+  ceiling = ceilingOver(b.most ?? { processes: 0, tasks: 0, bytes: 0 })
+  cache.filled = true
+  return { group, fileMs, ms: b.ms, wall, complete: completeAttempt(b) }
+}
+
+function requiredResult(m: PlannedMutant, result: MutantResult | null | undefined): MutantResult {
+  if (!result) throw new UsageError('missing mutant ' + m.id)
+  return result
+}
+
+async function measureCases(o: Options, plan: Plan, share: Covered, trees: string[],
+  b: Awaited<ReturnType<typeof coldBaseline>>): Promise<MutantResult[]> {
+  const { repo, dir, view, testsFor, childEnv, jobs } = share, { group, fileMs } = b
+  const all = view.files.filter((f) => existsSync(join(dir, f)))
+  const keyOf = b.complete ? verdictKeys(o, dir, childEnv, view, testsFor) : () => null
+  const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
+  const timeoutFor = (m: PlannedMutant): number => mutantTimeout(o.timeoutMs, ownMs(testsFor(m.file), fileMs, dir, b.ms))
+  const firstLimit = (t: string): number => Math.ceil(ownMs([t], fileMs, dir, b.ms) * 2) + 1_000
+  const timings = loadMemory(join(repo, '.out', 'test-cache')).timings
+  const settled = plan.mutants.map(m => settledResult(m, testsFor(m.file), keyOf(m)))
+  const runnableUncached = plan.mutants.filter((_, i) => settled[i] === null)
+  for (const m of runnableUncached) insideWorkspace(dir, m.file)
+  const pureSet = new Set(runnableUncached.filter(m => o.testCmd === null &&
+    testsFor(m.file).every(t => canUseSchemata(dir, m.file, `node --test ${t}`))))
+  // Keep ws pristine for isolated baseline probes, including during physical fallback from schemata.
+  const sticky = stickyKiller((args) => group(testArgv(null, args), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' }, timeoutMs))
+  // One tree per concurrent disk run: pure schemata mutants share ws and need none. No mistake is ever written to ws, so a tree can be made new.
+  const cloneCount = Math.min(jobs, runnableUncached.length - pureSet.size)
+  const clone = async (): Promise<string> => {
+    const dst = mkdtempSync(join(tmpdir(), 'siso-diff-mutants-'))
+    trees.push(dst)
+    await fastClone(dir, dst, { hardlink: true })
+    return dst
+  }
+  const free = await mapBounded(Array.from({ length: cloneCount }, (_, i) => i), Math.max(jobs, 1), clone)
+  // A schemata mutant that falls back to disk takes a free tree, or one more made on demand.
+  const pool: Trees = { shared: dir, lease: async () => free.pop() ?? clone(), release: (t, back) => {
+    if (allThere(t, all)) { back(); free.push(t) }
+  } }
+  // Share membership and report order are fixed before scheduling. Start the costliest outstanding cases first.
+  const committed = testCosts(repo)
+  const cost = (m: PlannedMutant): number => testsFor(m.file).reduce((sum, t) =>
+    sum + ownMs([t], fileMs, dir, timings.get(t) ?? committed(t)), 0)
+  const queue = runnableUncached.map(m => ({ m, ms: cost(m) })).toSorted((left, right) => right.ms - left.ms)
+  const results = await mapBounded(queue, Math.max(jobs, 1), async ({ m }) =>
+    runMutant(m, pool, testsFor(m.file), { ...o, group }, childEnv, timeoutFor(m), firstLimit, keyOf(m), timings, pureSet.has(m), sticky))
+  const byCase = new Map(queue.map(({ m }, i) => [m, results[i]]))
+  return plan.mutants.map((m, i) => requiredResult(m, settled[i] ?? byCase.get(m)))
 }
 
 /** Measure the change. Throws UsageError for anything that must not be half-measured (exit 2). */
@@ -602,104 +766,10 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     const view = o.diffFile === null ? live : workingView(workspace(), false)
     const moved = o.diffFile === null ? undefined : plan.mutants.find((m) => view.read(m.file)?.split('\n')[m.line - 1] !== m.original)
     if (moved !== undefined) throw new UsageError(`the working tree changed while it was copied: ${moved.file}:${moved.line}`)
-    // walkTs's rule (no dot or node_modules directory); a mutated file in a dot directory (.agents/hooks) still needs the
-    // tests that import it
-    const files = [...new Set([...view.tsFiles, ...plan.mutants.map((m) => m.file)])].toSorted(), set = new Set(files)
-    const texts = view.texts(files), info = new Map(files.map(f => [f, moduleInfo(f, texts.get(f) ?? '', set)]))
-    const closures = o.direct && !o.cacheDir ? new Map<string, Set<string>>() : importClosures(info)
-    const allTests = files.filter((f) => TEST_FILE.test(f)), tests = o.direct ? discover(workspace(), DEFAULT_GLOBS) : allTests
-    const reach = new Map(tests.map(t => [t, o.direct
-      ? directReach(t, texts.get(t) ?? '', files, info)
-      : coverage(t, files, texts, closures)]))
-    const nearest = o.direct ? measuredBy(reach, info) : null
-    const testsFor = (file: string): string[] => o.allTests ? allTests : nearest?.(file) ?? tests.filter(t => reach.get(t)?.has(file))
-    const childEnv: NodeJS.ProcessEnv = { ...env }
-    delete childEnv['NODE_TEST_CONTEXT'] // a parent `node --test` must not capture the runs below
-    const jobs = o.jobs ?? defaultJobs(env, o.testCmd)
-    const env1 = Object.entries(childEnv).filter(([k]) => /^(?:SISO_|NODE_|TZ$)/.test(k)).map(String).toSorted()
-    const salt = o.cacheDir ? sha(JSON.stringify(['verdict-v3', process.version, process.arch, o.testCmd, o.timeoutMs, o.linkNodeModules, env1,
-      view.nonTsShas()])) : ''
-    const reached = new Map<string, string[]>(), reachKey = (t: string): string[] => reached.get(t) ?? reached.set(t, [...coverage(t, files,
-      texts, closures).add(t)].toSorted().flatMap((f) => [f, sha(texts.get(f) ?? '')])).get(t) ?? []
-    if (o.cacheDir) mkdirSync(o.cacheDir, { recursive: true })
-    const keyOf = (m: PlannedMutant): string | null => (o.cacheDir
-      ? join(o.cacheDir, sha(JSON.stringify([salt, m, sha(texts.get(m.file) ?? ''), testsFor(m.file).map(reachKey)]))) : null)
-    const settled = plan.mutants.map((m) => settledResult(m, testsFor(m.file), keyOf(m)))
-    // Every verdict is known (no operator, no covering test, or cached): no tree, no baseline, no git.
-    if (settled.every((r) => r !== null)) return report(settled.filter((r): r is MutantResult => r !== null), null)
-    const runnableUncached = plan.mutants.filter((_, i) => settled[i] === null)
-    const needed = [...new Set(runnableUncached.flatMap((m) => testsFor(m.file)))].toSorted()
-    const dir = workspace()
-    // git only when a test that will run can reach it (always for a custom command, which nothing here can read, and for
-    // --direct, whose reach is direct imports only)
-    if (o.testCmd !== null || o.direct === true || needed.some((t) => [...(reach.get(t) ?? []), t].some((f) => NEEDS_GIT.test(texts.get(f) ?? '')))) {
-      initGit(dir, repo, o.diffFile === null && view.complete ? head : null)
-    }
-    // A run never finds a repository above the trees (a TMPDIR inside a checkout would otherwise reach the live repo).
-    childEnv['GIT_CEILING_DIRECTORIES'] = dirname(dir)
-    if (o.linkNodeModules && existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir')
-    const fileMs = new Map<string, number>()
-    // The wall is asked for here, where the first test would start: a change with nothing to run needs none.
-    const wall = o.group === undefined ? findWall(env) : 'none'
-    if (wall === null) throw new UsageError(NO_WALL)
-    const cache = { dir: mkdtempSync(join(tmpdir(), 'siso-diff-mutants-')), filled: false }
-    trees.push(cache.dir)
-    const read = [repo, join(repo, 'node_modules'), gitRead(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out.toString('utf8').trim()]
-    /** Only the copy is writable; a run that takes its mutant from RAM shares its tree, and writes to the patch's folder alone. */
-    let ceiling: Ceiling | null = null // set by the baseline: until then no mistake runs
-    const group: typeof runGroup = o.group ?? ((argv, cwd, active, limit, stop, durations) => {
-      const patch = active['SISO_SCHEMATA_PATCH']
-      return walled(wall, argv, cwd, active, [patch === undefined ? cwd : dirname(patch)], read, cache, async (w) => {
-        const r = await runGroup(w.argv, cwd, w.env, limit, stop, durations, ceiling)
-        return wallFailed(r) || refused(r) ? { ...r, code: null } : r
-      }, ceiling === null ? null : ceiling.tasks * 2)
-    })
-    const b = await group(testArgv(o.testCmd, needed), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' },
-      Math.max(o.timeoutMs ?? 0, BASELINE_TIMEOUT_MS), false, fileMs)
-    if (b.timedOut || b.code !== 0) {
-      // A test that writes outside its copy is green for its author and red here: say that it is the wall, and which file.
-      const asked = wall === 'none' || o.testCmd !== null || b.timedOut ? [] : await mapBounded(needed, Math.max(jobs, 1), (t) => {
-        const run = (go: typeof runGroup): Promise<RunResult> => go(testArgv(null, [t]), dir, childEnv, BASELINE_TIMEOUT_MS)
-        return judge(t, () => run(group), () => run(runGroup))
-      })
-      const broken = asked.filter((x) => x.said === 'the wall breaks it')
-      if (broken.length > 0) {
-        throw new UsageError(`the wall breaks ${broken.map((x) => x.file).join(' ')}: green without it, red behind it. ${WALL_RULE}\n`
-          + broken.map((x) => x.why).join('\n'))
-      }
-      throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
-        + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
-    }
-    ceiling = ceilingOver(b.most ?? { processes: 0, tasks: 0, bytes: 0 })
-    cache.filled = true
-    const baseline = { tests: needed, ms: b.ms, wall }, all = view.files.filter((f) => existsSync(join(dir, f)))
-    const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
-    const timeoutFor = (m: PlannedMutant): number => mutantTimeout(o.timeoutMs, ownMs(testsFor(m.file), fileMs, dir, b.ms))
-    const firstLimit = (t: string): number => Math.ceil(ownMs([t], fileMs, dir, b.ms) * 2) + 1_000
-    const timings = loadMemory(join(repo, '.out', 'test-cache')).timings
-    for (const m of runnableUncached) insideWorkspace(dir, m.file)
-    const pureSet = new Set(o.testCmd === null
-      ? runnableUncached.filter((m) => testsFor(m.file).every((t) => canUseSchemata(dir, m.file, `node --test ${t}`))).map((m) => m.id)
-      : [])
-    // Keep ws pristine for isolated baseline probes, including during physical fallback from schemata.
-    const sticky = stickyKiller((args) => group(testArgv(null, args), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' }, timeoutMs))
-    // One tree per concurrent disk run: pure schemata mutants share ws and need none. No mistake is ever written to ws, so a tree can be made new.
-    const onDisk = runnableUncached.filter((m) => !pureSet.has(m.id)).length
-    const cloneCount = Math.min(jobs, onDisk)
-    const clone = async (): Promise<string> => {
-      const dst = mkdtempSync(join(tmpdir(), 'siso-diff-mutants-'))
-      trees.push(dst)
-      await fastClone(dir, dst, { hardlink: true })
-      return dst
-    }
-    const free = await mapBounded(Array.from({ length: cloneCount }, (_, i) => i), Math.max(jobs, 1), clone)
-    // A schemata mutant that falls back to disk takes a free tree, or one more made on demand.
-    const pool: Trees = { shared: dir, lease: async () => free.pop() ?? clone(), release: (t, back) => {
-      if (allThere(t, all)) { back(); free.push(t) }
-    } }
-    const results = await mapBounded(plan.mutants, Math.max(jobs, 1), async (m, i) => settled[i]
-      ?? await runMutant(m, pool, testsFor(m.file), { ...o, group }, childEnv, timeoutFor(m), firstLimit, keyOf(m), timings, pureSet.has(m.id), sticky))
-    return report(results, baseline)
+    const share = prepareShare(o, env, plan, view, workspace, head)
+    if (!share.covered) return report(plan.mutants.map(m => requiredResult(m, settledResult(m, share.testsFor(m.file), null))), null)
+    const b = await coldBaseline(o, share, trees)
+    return report(await measureCases(o, plan, share, trees, b), { tests: share.needed, ms: b.ms, wall: b.wall })
   } finally {
     for (const t of trees) removeCopy(t)
   }
@@ -737,8 +807,8 @@ interface TreeView {
   /** Every regular file. */
   readonly files: readonly string[]
   readonly texts: (files: readonly string[]) => Map<string, string>
-  /** [path, content hash] for every regular non-.ts file, the cache salt's view of fixtures and config. */
-  readonly nonTsShas: () => [string, string][]
+  /** Full measured tree, including membership, modes and dynamic reads outside static imports. */
+  readonly digest: () => string | null
   /** The copy holds every file of the tree (checkoutTree skipped none), so its index can be the tree itself. */
   complete: boolean
 }
@@ -768,7 +838,7 @@ function gitView(repo: string, head: string): TreeView {
     tsFiles: [...blobs.keys()].filter(walkTsVisible),
     files: [...blobs.keys()],
     texts,
-    nonTsShas: () => [...blobs].filter(([f]) => !f.endsWith('.ts')).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    digest: () => blobs.size === r.out.toString('utf8').split('\0').length - 1 ? sha(r.out) : null,
     complete: true,
   }
 }
@@ -785,7 +855,8 @@ function workingView(repo: string, useGit: boolean): TreeView {
     tsFiles: [...regular].filter(walkTsVisible),
     files: [...regular],
     texts: (files) => new Map(files.map((f) => [f, read(f) ?? ''])),
-    nonTsShas: () => [...regular].filter((f) => !f.endsWith('.ts')).toSorted().map((f): [string, string] => [f, sha(readFileSync(join(repo, f)))]),
+    digest: () => regular.size !== paths.length ? null : sha(JSON.stringify([...regular].toSorted().map(f =>
+      [f, statSync(join(repo, f)).mode, sha(readFileSync(join(repo, f)))]))),
     complete: false,
   }
 }
