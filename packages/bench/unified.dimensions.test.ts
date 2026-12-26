@@ -70,7 +70,7 @@ function checkDimShape(d: DimensionScore): void {
   assert.ok(d.summary.length > 0 && !d.summary.includes('NaN'));
   for (const f of d.findings) {
     assert.equal(typeof f.id, 'string');
-    assert.ok(f.id.includes(':'), `bad finding id: ${String(f.id)}`);
+    assert.ok(f.id.includes(':'), `bad finding id: ${f.id}`);
     assert.ok(['critical', 'high', 'medium', 'low'].includes(f.severity));
     assert.equal(typeof f.message, 'string');
     assert.ok(f.message.length > 0);
