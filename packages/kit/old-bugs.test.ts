@@ -173,6 +173,9 @@ test('the command says what it put back, and exits 0 only when every bug asked f
   };
   const typed = spawnSync(process.execPath, [kit, 'old-bugs', dir], { encoding: 'utf8' }); // the real command, that puts both back itself
   assert.deepEqual([typed.status, last(typed.stdout)], [1, 'old bugs: 1 not noticed or not shown']);
+  assert.deepEqual(await run(dir, '--preview', '--only', 'GOOD'), [0, 'preview GOOD: paid']);
+  assert.deepEqual(await run(dir, '--preview'), [1, 'preview HOLLOW: no failed assertion']);
+  assert.equal((await run(dir, '--preview', '--only', 'TYPO'))[0], 2);
   assert.deepEqual(await run(dir, '--only', 'GOOD'), [0, 'old bugs: 1 put back, 1 noticed']);
   assert.deepEqual(await run(dir), [1, 'old bugs: 1 not noticed or not shown']);
   assert.deepEqual((await run(dir, '--only', ' GOOD , HOLLOW'))[0], 1, 'spaces in the list are no part of a name');

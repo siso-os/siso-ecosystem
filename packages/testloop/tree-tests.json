@@ -134,6 +134,7 @@
 "packages/truth/test/take-out.test.ts": ["packages/contract/**","packages/scan/**","packages/testloop/*","packages/truth/lib/**"],
 "packages/ui-recipes/ui-recipes.test.ts": ["packages/ui-recipes/templates/**"],
 "packages/vaccines/door.test.ts": ["packages/contract/**","packages/deploy/*","packages/gates/*","packages/gates/gates/**","packages/gates/v2/*","packages/host/*","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/teeth/*","packages/testloop/*","packages/truth/lib/**","packages/vaccines/*"],
+"packages/vaccines/in-one.test.ts": [],
 "packages/vaccines/scar-guards.test.ts": ["./*",".agents/hooks/**","GOALS/**","GOD-QUESTIONS/**","packages/bench/*","packages/ci/**","packages/code-grader/kit/**","packages/code-grader/signals/**","packages/compound/*","packages/contract/**","packages/db/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/evolve/*","packages/fleet/*","packages/gates/**","packages/host/*","packages/kit/*","packages/lint/ast-grep/rules/**","packages/rewrite-gates/*","packages/rewrite-gates/v22/gates/**","packages/scan/**","packages/teeth/*","packages/testloop/*","packages/think/*","packages/truth/lib/**","packages/ui-verify/*","packages/vaccines/*"],
 "packs/agent-stack/test/adopt-kit.test.ts": ["packs/agent-stack/clients/*","packs/agent-stack/packets/*","packs/agent-stack/skills/*"],
 "packs/agent-stack/test/adopt.test.ts": ["packs/agent-stack/clients/**","packs/agent-stack/packets/**","packs/agent-stack/skills/**"],
