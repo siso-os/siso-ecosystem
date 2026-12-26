@@ -1,0 +1,1 @@
+Compiles design descriptions at build time.

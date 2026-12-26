@@ -1,0 +1,1 @@
+Maps application source files for browser tests.

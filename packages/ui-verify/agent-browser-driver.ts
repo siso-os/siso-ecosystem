@@ -10,7 +10,7 @@ import { assertDrillOrigin, classifyOrigin } from './dev-fuzz-guard.ts';
 
 const execFileAsync = promisify(execFile);
 const TIMEOUT_MS = 30_000;
-const REF_LINE = /^\s*-\s+([a-z][a-z0-9_-]*)(?:\s+"([^"]*)")?[^\n]*\[ref=(e\d+)\]/i;
+const REF_LINE = /^\s*-\s+([a-z][a-z0-9_-]*)(?:\s+"([^"]*)")?[^\n]*\[(?:[^\]\n]*,\s*)?ref=(e\d+)\]/i;
 const AT_REF_LINE = /^\s*(@e\d+)\s+([a-z][a-z0-9_-]*)(?:\s+"([^"]*)")?/i;
 
 export interface AgentBrowserRef {

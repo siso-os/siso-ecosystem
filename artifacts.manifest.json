@@ -52,6 +52,12 @@
       "shipsToClients": false,
       "reason": "Agent workspace spawning and seat storage belong in Agent OS."
     },
+    "packages/app": {
+      "bucket": "parts",
+      "artifact": "bedrock-parts",
+      "shipsToClients": true,
+      "reason": "The six sockets a pack plugs into; every app.ts is bundled into the one foundation file of a release."
+    },
     "packages/approvals": {
       "bucket": "parts",
       "artifact": "bedrock-parts",

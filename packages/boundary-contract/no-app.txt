@@ -1,0 +1,1 @@
+Tests agreement between server errors and screens at build time.

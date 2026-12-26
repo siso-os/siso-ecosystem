@@ -7,6 +7,7 @@
     "shell"
   ],
   "packages": {
+    "packages/app": "core",
     "packages/contract": "core",
     "packages/archive": "foundation",
     "packages/bench": "foundation",

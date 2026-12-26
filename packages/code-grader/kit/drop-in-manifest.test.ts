@@ -29,7 +29,7 @@ describe('DROP-IN-MANIFEST.json', () => {
 
   test('every shipped file is mapped (only the manifest, its test and the self-run gates config are exempt)', () => {
     const mapped = new Set(pairs.map((p) => p.source));
-    const exempt = new Set(['DROP-IN-MANIFEST.json', 'kit/drop-in-manifest.test.ts', 'gates.config.json']);
+    const exempt = new Set(['DROP-IN-MANIFEST.json', 'kit/drop-in-manifest.test.ts', 'gates.config.json', 'no-app.txt']);
     assert.deepEqual(allFiles(root).filter((f) => !mapped.has(f) && !exempt.has(f)), []);
   });
 

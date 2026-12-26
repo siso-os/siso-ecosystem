@@ -1,6 +1,6 @@
 {
   "name": "@siso/ecosystem",
-  "version": "3.34.1",
+  "version": "3.35.0",
   "private": true,
   "type": "module",
   "description": "SISO Ecosystem: one clean MIT-ready monorepo unifying the Bedrock core physics kernel, EDG compiler, T3 + T4-REALITY gates, 3-tier SISO Agent Kit, real headless Chromium UI Crucible & 4 WCAG-AA SISO Labs OKLCH themes, Software Store blocks, Cyto client cockpit, Universal Day-0 Business Starter Kit, TB Data-Drive locator, and 12-stratum corpus intelligence. Zero runtime dependencies.",
@@ -79,6 +79,7 @@
     "siso-vault": "./bin/siso-vault.ts"
   },
   "scripts": {
+    "foundation": "node bin/foundation.ts",
     "verify": "TZ=UTC node bin/siso-check.ts",
     "verify:push": "TZ=UTC node bin/siso-check.ts --push",
     "verify:ci": "TZ=UTC node bin/siso-check.ts --ci",
@@ -154,8 +155,10 @@
   "dependencies": {},
   "devDependencies": {
     "@ast-grep/cli": "0.51.3",
+    "@noble/hashes": "2.5.1",
     "@types/node": "22.20.7",
     "@typescript/native": "npm:typescript@7.1.2",
+    "dts-bundle-generator": "10.0.0",
     "esbuild": "0.28.2",
     "knip": "6.55.0",
     "oxlint": "1.97.0",

@@ -182,7 +182,9 @@ const WRANGLER = /(^|\/)wrangler(\.[\w-]+)?\.(toml|json|jsonc)$/, WRANGLER_MAIN 
 function entryTest(repo: string, hints: EntryHints): (f: string) => boolean {
   const declared = (hints.declared ?? []).map((d) => posix.normalize(d));
   const globs = [
-    '**/index.ts', '**/index.tsx', '**/index.js', 'bin/**', '**/bin/**', '**/*.config.ts', '**/*.config.js', '**/*.tla.ts', ...declared,
+    '**/index.ts', '**/index.tsx', '**/index.js', 'bin/**', '**/bin/**', '**/*.config.ts', '**/*.config.js', '**/*.tla.ts',
+    'packages/*/app.ts', '**/*.d.ts', // the foundation builder bundles the first, the compiler reads the second
+    ...declared,
   ].map(globTest);
   const named = new Set<string>(), pkg = existsSync(join(repo, 'package.json')) ? parseJson(readFileSync(join(repo, 'package.json'), 'utf8')) : null;
   const collect = (v: unknown): void => {

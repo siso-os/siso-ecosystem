@@ -1,0 +1,1 @@
+Stores developer knowledge outside business data.
