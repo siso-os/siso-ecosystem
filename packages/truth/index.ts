@@ -1,5 +1,5 @@
 // The truth package's door: the names other packages import. Reach nothing else past it.
-export { runCmd } from './lib/run.ts';
+export { markOwner, reapNaming, runCmd } from './lib/run.ts';
 export type { RunResult } from './lib/run.ts';
 export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, removeCopy, writeMutatedFile } from './lib/fast-clone.ts';
 export type { FastCloneOptions } from './lib/fast-clone.ts';
@@ -25,7 +25,7 @@ export type {
 export { harnessVerdict, notEnded } from './lib/harness.ts';
 export { greensFile } from './lib/greens.ts';
 export type { CleanRun } from './lib/greens.ts';
-export { treeSha } from './lib/tree.ts';
+export { LINKED, SKIP_COPY, treeSha } from './lib/tree.ts';
 export { ASSERTION_FAILURE, failedOnAssertion, INFRA_FAILURE, killedByAssertion, ON_ASSERTION } from './lib/kill.ts';
 export { proveCosts } from './lib/prove-cost.ts';
 export { normalizeSource } from './lib/strip.ts';

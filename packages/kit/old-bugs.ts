@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { scarRatchet } from '../formal/cores.api.ts';
 import type { V2Finding } from '../gates/index.ts';
-import { goneSince, PUT_BACK, readPlants, replantScars, touchedSince, unfit, type PlantedScar } from '../vaccines/index.ts';
+import { askInOne, goneSince, PUT_BACK, readPlants, replantScars, touchedSince, unfit, type PlantedScar } from '../vaccines/index.ts';
 
 const LEDGER = 'SCARS.json', SEE = 'packages/kit/old-bugs.ts';
 const HOW = 'add "plant": { "file": …, "search": …, "replace": … }, the one edit that puts the bug back';
@@ -86,14 +86,33 @@ export const oldBugsFor = (dir: string, env: NodeJS.ProcessEnv = process.env, no
   return lands ? [] : findings;
 };
 
+// Quick local feedback only. This path cannot issue the ratchet verdict used by verify.
+function preview(dir: string, only: readonly string[] | undefined): number {
+  const rows = readPlants(readFileSync(join(dir, LEDGER), 'utf8'));
+  const selected = only === undefined ? rows : rows.filter((r) => only.includes(r.key));
+  const unknown = only?.find((id) => !selected.some((r) => r.key === id));
+  if (unknown !== undefined) throw new Error(`${unknown}: no such row`);
+  if (selected.length === 0) throw new Error('no bugs to preview');
+  const asks = selected.map(({ key, guard, plant, problem }) => {
+    if (problem !== null || plant === null) throw new Error(`${key}: ${problem ?? 'no plant'}`);
+    return { id: key, guard, plant };
+  });
+  const { red, why } = askInOne(dir, asks);
+  if (why !== null) throw new Error(`preview discarded: ${why}`);
+  for (const { id } of asks) process.stdout.write(`preview ${id}: ${Object.hasOwn(red, id) ? red[id] : 'no failed assertion'}\n`);
+  return asks.every(({ id }) => Object.hasOwn(red, id)) ? 0 : 1;
+}
+
 /** `siso-kit.ts old-bugs <dir> [--only ID,..]`: the same check by itself, for the moment a mistake is written down. */
 export function oldBugsMain(argv: readonly string[], print: (f: V2Finding) => string, replant = replantScars): number {
   let only: readonly string[] | undefined, dir: string | undefined;
   try {
-    const { values, positionals } = parseArgs({ args: [...argv], allowPositionals: true, options: { only: { type: 'string' } } });
+    const options = { only: { type: 'string' }, preview: { type: 'boolean' } } as const;
+    const { values, positionals } = parseArgs({ args: [...argv], allowPositionals: true, options });
     only = values.only?.split(',').map((id) => id.trim()).filter(Boolean); dir = positionals[0];
+    if (dir === undefined || only?.length === 0) throw new Error('usage: siso-kit.ts old-bugs <dir> [--only ID,..] [--preview]');
+    if (values.preview) return preview(resolve(dir), only);
   } catch (e) { process.stderr.write(`siso-kit: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
-  if (dir === undefined || only?.length === 0) { process.stderr.write('usage: siso-kit.ts old-bugs <dir> [--only ID,..]\n'); return 2; }
   const { ran, findings, lands } = oldBugs(resolve(dir), process.env, only === undefined ? { all: true, replant } : { only, replant });
   const sum = findings.length > 0 ? `${String(findings.length)} not noticed or not shown` : `${String(ran)} put back, ${String(ran)} noticed`;
   process.stdout.write(`${findings.map((f) => `${print(f)}\n`).join('')}old bugs: ${sum}\n`);
