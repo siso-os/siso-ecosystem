@@ -24,7 +24,7 @@ export interface ToolSpec {
 }
 
 export interface ProbeResult {
-  readonly code: number;
+  readonly code: number | null;
   readonly output: string;
 }
 export type ToolProbeFn = (bin: string, args: readonly string[]) => ProbeResult | null;
@@ -78,7 +78,7 @@ function semverGte(actual: string, min: string): boolean {
 export const defaultProbe: ToolProbeFn = (bin, args) => {
   const r = spawnSync(bin, [...args], { encoding: 'utf8', timeout: 10_000 });
   if (isMissing(r.error)) return null;
-  return { code: r.status ?? 1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+  return { code: args[0] === '--help' ? r.status : r.status ?? 1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 };
 
 export function installHint(spec: ToolSpec, platform: string = process.platform): string | null {
@@ -104,8 +104,11 @@ function probeOne(spec: ToolSpec, probe: ToolProbeFn, platform: string): ToolSta
     return mkStatus(spec, hint, true, version, false, `${spec.id} ${version} < min ${spec.minVersion}${hint ? ` (upgrade: ${hint})` : ''}`);
   }
   if (spec.cliShape !== undefined && spec.cliShape.length > 0) {
-    const helpOut = probe(spec.bin, ['--help'])?.output ?? '';
-    const missingSub = spec.cliShape.filter((sub) => !new RegExp(`\\b${sub}\\b`).test(helpOut));
+    const help = probe(spec.bin, ['--help']);
+    if (help?.code !== 0) {
+      return mkStatus(spec, hint, true, version, false, `"${spec.bin}" --help failed (exit ${String(help?.code ?? null)})`);
+    }
+    const missingSub = spec.cliShape.filter((sub) => !new RegExp(`\\b${sub}\\b`).test(help.output));
     if (missingSub.length > 0) {
       return mkStatus(spec, hint, true, version, false, `${spec.id} ${version} CLI drift: missing subcommand(s) ${missingSub.join(', ')}`);
     }

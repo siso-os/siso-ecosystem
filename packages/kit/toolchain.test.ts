@@ -82,6 +82,21 @@ test('probeToolchain flags missing binaries, version check errors, stale/exact v
   assert.equal(probeToolchain(undefined, fake, 'linux').length, TOOLCHAIN.length);
 });
 
+test('failed --help probes reject misleading tokens without echoing output', () => {
+  for (const help of [null, { code: null, output: 'test browser scan' }, { code: 17, output: 'test browser scan' }]) {
+    const probe: ToolProbeFn = (_, args) => args[0] === '--help' ? help : { code: 0, output: '999.0.0' };
+    const results = probeToolchain(['ui', 'lint'], probe);
+    for (const id of ['ast-grep', 'bombadil']) {
+      const tool = results.find((p) => p.id === id);
+      assert.equal(tool?.found, true);
+      assert.equal(tool?.ok, false);
+      assert.equal(tool?.reason, `"${id}" --help failed (exit ${String(help?.code ?? null)})`);
+    }
+    assert.equal(toolchainMain(['--track=lint'], () => {}, probe), 0);
+    assert.equal(toolchainMain(['--track=lint', '--strict'], () => {}, probe), 2);
+  }
+});
+
 test('toolchainReport, CLI main (--json/--strict/--track), direct CLI run and kit tools verb work cleanly', async () => {
   const fake: ToolProbeFn = (bin) => (bin === 'squawk' ? { code: 0, output: 'squawk 2.75.0\n' } : null);
   const probes = probeToolchain(['sql'], fake, 'linux');
