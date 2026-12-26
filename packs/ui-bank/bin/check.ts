@@ -22,6 +22,11 @@ export function check(dir: string, asJson: boolean, brand: boolean): number {
   }
   if (statSync(dir).isDirectory()) visit(dir);
   else inspect(dir);
+  if (files === 0) {
+    if (asJson) console.log(JSON.stringify({ files, findings, error: "no scannable UI files found" }));
+    else console.error(`siso-ui-check: no scannable UI files found in ${dir}`);
+    return 2;
+  }
   if (asJson) console.log(JSON.stringify({ files, findings }));
   else {
     for (const f of findings) console.log(`${f.file}:${f.line} [${f.rule}] ${f.message} — ${f.suggest}`);

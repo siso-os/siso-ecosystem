@@ -177,29 +177,49 @@ describe('siso-cache-lint never reports what it cannot judge as 0', () => {
 });
 
 describe('standalone cache lint', () => {
-  it('catches inline prompts and Python f-strings without charging unrelated calls', () => {
+  it('catches inline prompts, local aliases, unexported builders and Python APIs without flagging the last user turn', () => {
     const r = lint(fixture({
       'agent.ts': [
+        'const today = new Date().toISOString();',
+        'function buildSystemPrompt() { return `Now ${Date()}`; }',
         'client.messages.create({system: `now ${new Date()}`, metadata: randomUUID()});',
+        'client.messages.create({system: `day ${today}`, messages: [{role: "user", content: `today ${new Date()}`}]});',
         'const system = `nonce ${crypto.randomUUID()}`;',
         'const prompt: string = `today ${Date.now()}`;',
         'client.messages.create({"system": [{type: "text", text: String(Date.now())}]});',
-        'client.messages.create({messages: [{role: "user", content: `id ${randomUUID()}`}]});',
+        'client.messages.create({messages: [{role: "system", content: `id ${randomUUID()}`}, {role: "user", content: `ok ${Date.now()}`}]});',
+        'client.messages.create({messages: [{role: "user", content: `id ${randomUUID()}`, cache_control: {type: "ephemeral"}}]});',
         'client.messages.create({system: "fixed", metadata: Date.now()});',
       ].join('\n'),
       'agent.py': [
+        'from datetime import date',
+        'from uuid import uuid4',
         'client.messages.create(system=f"now {datetime.now()}")',
         'system_prompt = f"""at\n{datetime.utcnow()}"""',
         'prompt = f"clock {time.time()}"',
+        'system = f"day {date.today()}"',
+        'instructions = f"fmt {time.strftime(\'%Y-%m-%d\')}"',
         'system = f"key {uuid.uuid4()}"',
+        'prompt = f"bare {uuid4()}"',
         'prompt = f"sample {random.choice(options)}"',
+        'client.messages.create(system="fixed", messages=[{"role": "user", "content": f"now {date.today()}"}])',
         'prompt = "literal random.random()" # datetime.now()',
         'log(time.time())',
       ].join('\n'),
     }));
     assert.equal(r.code, 1, r.err);
-    assert.deepEqual(r.codes, ['volatile-time', 'volatile-time', 'volatile-time', 'entropy', 'entropy',
-      'volatile-time', 'entropy', 'volatile-time', 'volatile-time', 'entropy'], r.err);
+    assert.deepEqual(r.codes, [
+      'volatile-time', 'volatile-time', 'volatile-time', 'volatile-time', 'volatile-time', 'entropy', 'entropy', 'entropy',
+      'volatile-time', 'volatile-time', 'volatile-time', 'entropy', 'volatile-time', 'volatile-time', 'entropy', 'entropy',
+    ], r.err);
+  });
+
+  it('allows a volatile date in the last uncached user turn (the recommended fix)', () => {
+    const r = lint(fixture({
+      'ok.ts': 'client.messages.create({ system: "Stable instructions.", messages: [{ role: "user", content: `Today is ${new Date().toISOString()}` }] });\n',
+      'ok.py': 'client.messages.create(system="Stable.", messages=[{"role": "user", "content": f"Today {date.today()}"}])\n',
+    }));
+    assert.equal(r.code, 0, r.err);
   });
 
   it('makes budgets opt-in and prices both providers at the long-context boundary', () => {

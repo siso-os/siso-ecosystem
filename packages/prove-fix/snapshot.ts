@@ -65,6 +65,11 @@ export function snapshot(repo: string, dest: string, sha: string | null): void {
       throw new Error('link escapes the snapshot');
     }
   }
+  const deps = join(repo, 'node_modules');
+  const depsStat = lstatSync(deps, { throwIfNoEntry: false });
+  if (depsStat?.isDirectory() && !lstatSync(join(dest, 'node_modules'), { throwIfNoEntry: false })) {
+    symlinkSync(deps, join(dest, 'node_modules'), 'dir');
+  }
 }
 
 // Never follow a link when reading a test or creating its destination.
@@ -82,7 +87,8 @@ function testPath(root: string, file: string): string {
 export function addTest(head: string, base: string, file: string): void {
   const source = testPath(head, file), target = testPath(base, file);
   if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`expected a test file at "${file}"`);
-  if (lstatSync(target, { throwIfNoEntry: false })) return;
+  const existing = lstatSync(target, { throwIfNoEntry: false });
+  if (existing && !existing.isFile()) throw new Error(`cannot replace non-file test path "${file}"`);
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(source, target);
 }

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classify, verdict, type Run } from './classify.ts';
@@ -16,6 +16,7 @@ export interface Options {
   readonly testFiles: readonly string[];
   readonly name: string;
   readonly timeoutMs: number;
+  readonly runs?: number;
 }
 
 // The test is a trusted shell command. Bound the whole process group, including test workers.
@@ -48,20 +49,43 @@ function run(cwd: string, options: Options): Promise<Run> {
   });
 }
 
+async function runSide(cwd: string, options: Options, runs: number, want: 'fail' | 'pass') {
+  let first: ReturnType<typeof classify> | null = null;
+  for (let i = 0; i < runs; i++) {
+    const current = classify(await run(cwd, options));
+    if (first === null) first = current;
+    if (current.outcome !== want) return { ...current, flaky: i > 0 };
+  }
+  return { ...(first as ReturnType<typeof classify>), flaky: false };
+}
+
 export async function proveFix(options: Options) {
   const repo = rootOf(options.repo);
   const before = commit(repo, options.base), after = options.head === null ? null : commit(repo, options.head);
   if (before === after) throw new Error('base and head resolve to the same commit');
-  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1 || options.timeoutMs > 2_147_483_647) throw new Error('invalid timeout');
+  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1 || options.timeoutMs > 2_147_483_647) {
+    throw new Error('invalid timeout');
+  }
+  const runs = options.runs ?? 1;
+  if (!Number.isSafeInteger(runs) || runs < 1 || runs > 20) throw new Error('invalid runs (expected 1..20)');
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'prove-fix-'));
   try {
-    const old = join(dir, 'base'), current = join(dir, 'head');
+    const oldRoot = join(dir, 'a'), newRoot = join(dir, 'b');
+    mkdirSync(oldRoot);
+    mkdirSync(newRoot);
+    const old = join(oldRoot, 'repo'), current = join(newRoot, 'repo');
     snapshot(repo, old, before);
     snapshot(repo, current, after);
     for (const file of options.testFiles) addTest(current, old, file);
-    const base = { sha: before, ...classify(await run(old, options)) };
-    const head = { sha: after, ...classify(await run(current, options)) };
-    const result = verdict(base, head);
+    const baseRun = await runSide(old, options, runs, 'fail');
+    const headRun = await runSide(current, options, runs, 'pass');
+    const base = { sha: before, ...baseRun };
+    const head = { sha: after, ...headRun };
+    const result = baseRun.flaky
+      ? ({ exit: 1, reason: 'flaky-base' } as const)
+      : headRun.flaky
+        ? ({ exit: 1, reason: 'flaky-head' } as const)
+        : verdict(base, head);
     return { schema: 'siso.prove-fix-report/1', name: options.name, ...result, proven: result.exit === 0, base, head } as const;
   } finally {
     rmSync(dir, { recursive: true, force: true });

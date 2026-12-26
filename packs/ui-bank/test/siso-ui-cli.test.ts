@@ -192,5 +192,15 @@ test("both check commands ignore brand tokens by default and catch inaccessible 
     const output = check(1);
     assert.match(output, /UIB-27.*keyboard/);
     assert.match(output, /UIB-28.*alt/);
+    writeFileSync(file, 'export const literal = "<img src=x>";\nexport const Card = () => <button>Open</button>;\n');
+    assert.equal(check(0), "1 file(s), 0 finding(s)\n");
+    const vue = join(cwd, "Panel.vue");
+    writeFileSync(vue, '<template><div @click="open">Open</div></template>\n');
+    assert.match(check(1), /UIB-27.*keyboard/);
+    rmSync(vue);
   }
+  const empty = join(cwd, "empty");
+  mkdirSync(empty);
+  const res = spawnSync(process.execPath, [resolve(import.meta.dirname, "../bin/siso-ui-check.ts"), empty], { cwd, encoding: "utf8" });
+  assert.equal(res.status, 2);
 });

@@ -170,3 +170,73 @@ test('an error mentioning an assertion is not TAP assertion evidence', () => {
   const output = "not ok 1 - result\n  ---\n  failureType: 'testCodeFailure'\n  error: 'AssertionError'\n  name: 'Error'\n  ...\n# fail 1";
   assert.equal(classify({ status: 1, output }).outcome, 'invalid');
 });
+
+test('overwrites an existing test file on base when a regression test is added to it', (t) => {
+  const existing = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { value } from './value.mjs';
+test('already green', () => assert.ok(typeof value === 'number'));
+`;
+  const updated = existing + "test('regression', () => assert.equal(value, 42));\n";
+  fixture(t, bad, existing, updated).expect(0, 'proven', command, '--test-file', 'check.test.mjs');
+});
+
+test('a test titled with "timed out" is not misclassified as a crash on pass or fail', (t) => {
+  const titled = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { value } from './value.mjs';
+test('retries when the request timed out', () => assert.equal(value, 42));
+`;
+  fixture(t, bad, titled, titled).expect(0, 'proven', command);
+});
+
+test('links repo node_modules into snapshots without deleting them on cleanup', (t) => {
+  const usesDep = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { target } from 'demo-dep';
+import { value } from './value.mjs';
+test('dep check', () => assert.equal(value, target));
+`;
+  const { repo, expect } = fixture(t, bad, usesDep, usesDep);
+  writeFileSync(join(repo, '.gitignore'), 'node_modules\n');
+  mkdirSync(join(repo, 'node_modules/demo-dep'), { recursive: true });
+  writeFileSync(join(repo, 'node_modules/demo-dep/package.json'), '{"type":"module","main":"index.mjs"}\n');
+  writeFileSync(join(repo, 'node_modules/demo-dep/index.mjs'), 'export const target = 42;\n');
+  expect(0, 'proven', command);
+  assert.ok(readdirSync(join(repo, 'node_modules/demo-dep')).includes('index.mjs'));
+});
+
+test('accepts fixing a TypeError crash inside a test case', (t) => {
+  const nullBug = 'export const count = (x) => x.items.length;\n';
+  const nullFix = 'export const count = (x) => x?.items?.length ?? 0;\n';
+  const nullTest = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { count } from './value.mjs';
+test('handles null input', () => assert.equal(count(null), 0));
+`;
+  const { repo, expect } = fixture(t, nullBug, nullTest, nullTest);
+  writeFileSync(join(repo, 'value.mjs'), nullFix);
+  expect(0, 'proven', command, '--base', 'HEAD~1', '--worktree');
+});
+
+test('neutral directory names prevent folder-name cheating and --runs catches flaky tests', (t) => {
+  const dirCheat = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { basename } from 'node:path';
+test('no cheat', () => assert.equal(basename(process.cwd()), 'head'));
+`;
+  fixture(t, bad, dirCheat, dirCheat).expect(1, 'head-failed', command);
+  const { repo, expect } = fixture(t);
+  const flipFile = join(repo, '..', 'flip.count');
+  const flakyTest = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, writeFileSync } from 'node:fs';
+test('flaky', () => {
+  const f = ${JSON.stringify(flipFile)};
+  if (!existsSync(f)) { writeFileSync(f, '1'); assert.fail('first run'); }
+  assert.ok(true);
+});
+`;
+  writeFileSync(join(repo, 'flaky.test.mjs'), flakyTest);
+  expect(1, 'flaky-base', 'node --test flaky.test.mjs', '--worktree', '--test-file', 'flaky.test.mjs', '--runs', '2');
+});

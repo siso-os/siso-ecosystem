@@ -6,10 +6,30 @@ import { isBuiltin, stripTypeScriptTypes } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
 import { reactRuntime } from '../packs/ui-bank/bin/react-runtime.ts';
+import { isList, isRecord, parseJson } from '../packs/ui-bank/packages/contract/index.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const out = '/tmp/siso-public-packs';
 const version = '0.1.0';
+const repository = { type: 'git', url: 'https://github.com/siso-os/siso-ecosystem.git' };
+const META = {
+  'siso-prove-fix': {
+    description: 'Prove a bug fix actually fixes the bug: fail on base, pass on head, reject vacuous runs.',
+    usage: 'npx siso-prove-fix --base HEAD~1 --test "node --test fix.test.mjs" --test-file fix.test.mjs',
+  },
+  'siso-cache-lint': {
+    description: 'Catch dates, random values and unsorted keys breaking LLM prompt caching before you pay for them.',
+    usage: 'npx siso-cache-lint --cost-report',
+  },
+  'siso-ui': {
+    description: 'Export editable React and HTML business screens across 137 looks and validate UI accessibility.',
+    usage: 'npx siso-ui add agency-ops --look stripe',
+  },
+  'siso-ui-check': {
+    description: 'Deterministic accessibility and UI craft linter for HTML, React, Vue and Svelte source files.',
+    usage: 'npx siso-ui-check src',
+  },
+};
 
 function directory(path) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -21,7 +41,7 @@ function pack(name, entry) {
   const source = name.startsWith('siso-ui') ? join(root, 'packs/ui-bank') : root;
   const stage = join(out, name);
   directory(stage);
-  for (const file of ['bin', 'packages', 'examples', 'package.json', 'LICENSE', 'NOTICE']) {
+  for (const file of ['bin', 'packages', 'examples', 'package.json', 'README.md', 'LICENSE', 'NOTICE']) {
     rmSync(join(stage, file), { force: true, recursive: true });
   }
   const files = new Set();
@@ -67,7 +87,14 @@ function pack(name, entry) {
     files.add('NOTICE');
   }
   copyFileSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
-  const manifest = { name, version, type: 'module', license: 'MIT', engines: { node: '>=22.18' }, bin: { [name]: bin }, files: [...files].toSorted() };
+  const meta = META[name];
+  writeFileSync(join(stage, 'README.md'), `# ${name}\n\n${meta.description}\n\n\`\`\`sh\n${meta.usage}\n\`\`\`\n\nMIT License — https://sisolabs.space\n`);
+  files.add('README.md');
+  const manifest = {
+    name, version, description: meta.description, type: 'module', license: 'MIT',
+    homepage: 'https://sisolabs.space', repository, engines: { node: '>=22.18' },
+    bin: { [name]: bin }, files: [...files].toSorted(),
+  };
   writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   const tarball = execFileSync('npm', ['pack', '--ignore-scripts', '--silent', '--offline'], { cwd: stage, encoding: 'utf8' }).trim();
   assert.equal(tarball, `${name}-${version}.tgz`);
@@ -88,7 +115,7 @@ function smoke({ tarball, manifest }) {
     assert.match(readFileSync(join(pkg, 'LICENSE'), 'utf8'), /MIT License/);
     for (const file of readdirSync(pkg, { recursive: true, withFileTypes: true })) {
       if (!file.isFile()) continue;
-      assert.match(file.name, /^(?:LICENSE|NOTICE|[\w.-]+\.(?:json|mjs))$/);
+      assert.match(file.name, /^(?:LICENSE|NOTICE|README\.md|[\w.-]+\.(?:json|mjs))$/);
     }
     const run = (cmd, ...args) => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', timeout: 15_000 });
     const cli = (...args) => run('npm', 'exec', '--yes', `--package=${tarball}`, '--', name, ...args);
@@ -99,7 +126,8 @@ function smoke({ tarball, manifest }) {
       return text.trimEnd();
     }
     if (name === 'siso-ui') {
-      const listing = JSON.parse(cli('list', '--json'));
+      const listing = parseJson(cli('list', '--json'));
+      assert.ok(isRecord(listing) && isList(listing.looks));
       assert.equal(listing.looks.length, 137);
       assert.ok(listing.looks.includes('stripe'));
       cli('add', 'agency-ops', '--look', 'stripe');

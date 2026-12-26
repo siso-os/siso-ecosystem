@@ -8,9 +8,23 @@ export interface Run {
 }
 
 const LOAD = /SyntaxError|ImportError|ModuleNotFoundError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|ERR_REQUIRE_ESM|Cannot find (?:module|package)/i;
+const MISSING_DEP = /ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|ModuleNotFoundError/i;
 const CRASH = /command not found|: not found\b|No such file or directory|\b(?:ENOENT|EACCES)\b|failed to load|build failed|failed to compile|error collecting/i;
-const TIMEOUT = /timed out|testTimeoutFailure|timeout exceeded|exceeded timeout|cancelledByParent/i;
+const TIMEOUT = /testTimeoutFailure|cancelledByParent|timeout(?: of \d+\s*m?s)? exceeded|exceeded timeout|(?:test|command|operation) timed out/i;
+const HARD_TIMEOUT = /testTimeoutFailure|cancelledByParent/;
 const EMPTY = /\b(?:0 tests? (?:executed|run)|all (?:tests? )?skipped|no tests? (?:found|ran|to run|collected)|collected 0 items)\b/i;
+const TITLE_LINE = /^[ \t]*(?:(?:not )?ok +\d+\b|--- (?:PASS|FAIL): |[✔✖✓✗] |# Subtest:)/;
+const TAP_REPORT = /^( *)not ok \d+[^\n]*\n\1 {2}---\n([^]*?)\n\1 {2}\.\.\.$/gm;
+
+const nonTitle = (out: string): string => out.split('\n').filter((line) => !TITLE_LINE.test(line)).join('\n');
+
+function runtimeExceptionInTest(out: string): boolean {
+  return [...out.matchAll(TAP_REPORT)].some(([, pad = '', report = '']) => {
+    const has = (field: string): boolean => `\n${report}\n`.includes(`\n${pad}  ${field}`);
+    if (INFRA_FAILURE.test(report) || /\bexitCode: \d+/.test(report)) return false;
+    return has("failureType: 'testCodeFailure'\n") && (has("name: 'TypeError'\n") || has("name: 'RangeError'\n"));
+  });
+}
 
 export function tapNames(out: string) {
   const failed: string[] = [], passed: string[] = [];
@@ -46,13 +60,18 @@ export function classify(run: Run) {
   const { fail, pass, failed, passed, empty } = evidence(out);
   const result = { status, failed, passed, executed: fail + pass };
   const invalid = (summary: string) => ({ ...result, outcome: 'invalid', summary } as const);
+  const body = nonTitle(out);
   if (problem) return invalid(problem);
   if (status === null || status === 126 || status === 127 || status >= 128) return invalid('command failed to run');
-  if (LOAD.test(out) || CRASH.test(out) || TIMEOUT.test(out)) return invalid('load error, crash or timeout');
+  if (HARD_TIMEOUT.test(body)) return invalid('load error, crash or timeout');
+  if (status === 0 && !fail && pass && !empty) return { ...result, outcome: 'pass', summary: `${pass} passed` } as const;
+  if (MISSING_DEP.test(body)) return invalid('missing module or dependency (install dependencies in the repo first)');
+  if (LOAD.test(body) || CRASH.test(body) || TIMEOUT.test(body)) return invalid('load error, crash or timeout');
   if (empty || (!fail && !pass)) return invalid('no executed tests detected');
-  if (status === 0 && !fail && pass) return { ...result, outcome: 'pass', summary: `${pass} passed` } as const;
-  if (status === 0 || !fail || /failureType: 'hookFailed'|error: 'test failed'|\bexitCode: \d+/m.test(out)) return invalid('inconsistent test result');
-  if (/^ *---$|failureType: 'testCodeFailure'/m.test(out) && !failedOnAssertion(out)) {
+  if (status === 0 || !fail || /failureType: 'hookFailed'|error: 'test failed'|\bexitCode: \d+/m.test(body)) {
+    return invalid('inconsistent test result');
+  }
+  if (/^ *---$|failureType: 'testCodeFailure'/m.test(out) && !failedOnAssertion(out) && !runtimeExceptionInTest(out)) {
     return invalid('no assertion failure detected');
   }
   const label = failed[0] ? ` — ${failed[0].slice(0, 120)}` : '';

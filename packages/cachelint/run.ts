@@ -14,7 +14,13 @@ export interface Policy {
   readonly strictBudget?: boolean;
 }
 
-export interface CacheLintOptions { readonly strictBudget?: boolean; readonly repo: string; readonly prompts: readonly string[]; readonly costReport: boolean; readonly tokens: number | null }
+export interface CacheLintOptions {
+  readonly strictBudget?: boolean;
+  readonly repo: string;
+  readonly prompts: readonly string[];
+  readonly costReport: boolean;
+  readonly tokens: number | null;
+}
 
 export interface PrefixCost {
   readonly files: readonly { readonly file: string; readonly bytes: number }[];
@@ -49,7 +55,10 @@ export function scan(o: CacheLintOptions, policy: Policy): CacheLintReport {
   const extra: string[] = [];
   for (const p of o.prompts) {
     const rel = relative(o.repo, resolve(o.repo, p)).split('\\').join('/');
-    if (rel.startsWith('..') || isAbsolute(rel) || !existsSync(join(o.repo, rel)) || !statSync(join(o.repo, rel)).isFile()) return failed(`--prompts ${p} is not a file inside the repo`);
+    const inside = !rel.startsWith('..') && !isAbsolute(rel);
+    if (!inside || !existsSync(join(o.repo, rel)) || !statSync(join(o.repo, rel)).isFile()) {
+      return failed(`--prompts ${p} is not a file inside the repo`);
+    }
     extra.push(rel);
   }
   const s = surface(o.repo, extra);

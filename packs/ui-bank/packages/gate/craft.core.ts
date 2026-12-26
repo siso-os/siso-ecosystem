@@ -82,11 +82,15 @@ function linearGradientHits(source: string, sealed: boolean, add: (rule: RuleId,
 }
 
 function inaccessibleClick(tag: TagToken, parsed: ParsedAttrs, source: string): boolean {
-  if ((tag.name !== "div" && tag.name !== "span") || !parsed.values.has("onclick") || parsed.hasSpread) return false;
+  const keys = [...parsed.values.keys()];
+  const hasClick = parsed.values.has("onclick") || keys.some((k) => /^(?:@|v-on:)click(?:\.|$)/.test(k));
+  if ((tag.name !== "div" && tag.name !== "span") || !hasClick || parsed.hasSpread) return false;
   // A pointer-only backdrop can dismiss a dialog that already handles Escape.
   if (tag.selfClosing && /^\s*<div\b[^>]*role="dialog"[^>]*onKeyDown=[\s\S]{0,100}Escape/.test(source.slice(tag.end, tag.end + 400))) return false;
-  const keyboard = parsed.values.has("onkeydown") || parsed.values.has("onkeyup");
-  return parsed.values.get("tabindex") !== "0" || !keyboard || !parsed.values.has("role");
+  const keyboard = parsed.values.has("onkeydown") || parsed.values.has("onkeyup")
+    || keys.some((k) => /^(?:@|v-on:)key(?:down|up)(?:\.|$)/.test(k));
+  const focusable = parsed.values.get("tabindex") === "0" || parsed.values.get(":tabindex") === "0";
+  return !focusable || !keyboard || !parsed.values.has("role");
 }
 
 export function craftHits(source: string, dna: boolean, sealed: boolean, legacyLines: ReadonlySet<number>, bank = sealed, brand = true): RawHit[] {

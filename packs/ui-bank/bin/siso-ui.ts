@@ -62,15 +62,16 @@ function main(args: string[]): number {
     args: rest, allowPositionals: true,
     options: { "siso-brand": { type: "boolean" }, json: { type: "boolean" }, out: { type: "string" }, format: { type: "string" }, look: { type: "string" } },
   });
-  const allowed = command === "add" ? ["out", "format", "look"] : command === "check" ? ["json", "siso-brand"] : command === "list" ? ["json"] : ["out"];
+  const allow = command === "add" ? ["out", "format", "look"] : command === "check" ? ["json", "siso-brand"] : command === "list" ? ["json"] : ["out"];
   for (const key of Object.keys(values)) {
-    if (!allowed.includes(key)) throw new Error(`Unexpected --${key} for ${command}`);
+    if (!allow.includes(key)) throw new Error(`Unexpected --${key} for ${command}`);
   }
   const [target] = positionals;
   if (command === "check" ? positionals.length > 1 : positionals.length !== (command === "add" ? 1 : 0)) throw new Error(help);
   if (command === "list") {
-    console.log(values.json ? JSON.stringify({ examples: EXAMPLE_APPS, looks: [...PRESET_IDS, ...LOOK_IDS] })
-      : `Examples\n  ${EXAMPLE_APPS.join("\n  ")}\nCore presets (${PRESET_IDS.length})\n  ${PRESET_IDS.join("\n  ")}\nLooks (${LOOK_IDS.length})\n  ${LOOK_IDS.join("\n  ")}`);
+    const text = `Examples\n  ${EXAMPLE_APPS.join("\n  ")}\nCore presets (${PRESET_IDS.length})\n  ${PRESET_IDS.join("\n  ")}`
+      + `\nLooks (${LOOK_IDS.length})\n  ${LOOK_IDS.join("\n  ")}`;
+    console.log(values.json ? JSON.stringify({ examples: EXAMPLE_APPS, looks: [...PRESET_IDS, ...LOOK_IDS] }) : text);
   } else if (command === "check") {
     return check(resolve(target ?? "."), values.json === true, values["siso-brand"] === true);
   } else if (command === "add" && target) {

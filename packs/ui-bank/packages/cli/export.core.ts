@@ -38,6 +38,8 @@ function editableReact(source: string, spec: ScreenSpec, data: Dataset): string 
   const body = source.slice(source.indexOf("\n") + 1)
     .replace(/^\/\/ Do not edit by hand:.*\n/m, "")
     .replaceAll('from "@siso/ui-bank/', 'from "./runtime/');
+  const rowsProp = wizard ? "" : "\n      rows={previewRows}";
+  const relProp = fields.length === 0 ? "" : "\n      relations={relations}";
   return `"use client";
 import "./tokens.css";
 ${body}
@@ -46,7 +48,12 @@ ${body}
 const previewGrants = new Set<Capability>(${wizard ? "[]" : `[${name.toUpperCase()}_CAPABILITY]`});
 ${wizard ? "" : `const previewRows = ${sampleRows(data[spec.entity])};\n`}${fields.length === 0 ? "" : `const relations = {\n${fields.join(",\n")}\n};\n`}
 export default function ${name}Preview(): ReactElement {
-  return <${name} grants={previewGrants} send={async () => { throw new Error("Connect a write handler first"); }}${wizard ? "" : " rows={previewRows}"}${fields.length === 0 ? "" : " relations={relations}"} />;
+  return (
+    <${name}
+      grants={previewGrants}
+      send={async () => { throw new Error("Connect a write handler first"); }}${rowsProp}${relProp}
+    />
+  );
 }
 `;
 }
