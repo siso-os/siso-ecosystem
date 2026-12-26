@@ -130,34 +130,37 @@ async function engine(): Promise<string | null> {
   return null;
 }
 
-test('both wiring audits name every module nothing runs, and no other', async (t) => {
-  const repo = tree(t), bin = await engine();
-  assert.deepEqual(typescript(repo), WANT);
-  if (bin === null) return;
-  const r = spawnSync(bin, ['check'], { cwd: repo, encoding: 'utf8', timeout: 60_000 });
-  assert.equal(r.status, 1, r.stderr);
-  assert.deepEqual(native(r.stdout), WANT);
+test('the TypeScript audit names every module nothing runs, and no other', (t) => {
+  assert.deepEqual(typescript(tree(t)), WANT);
 });
 
-test('the engine that waits for edits sees a module lose its caller, though no import changed', { timeout: 60_000 }, async (t) => {
-  const repo = tree(t), bin = await engine();
-  if (bin === null) return;
-  const child = spawn(bin, ['serve'], { cwd: repo, stdio: ['pipe', 'pipe', 'ignore'] });
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  t.after(() => { child.kill(); });
-  assert.equal((await lines.next()).value, 'ready');
-  const edit = async (file: string, text: string): Promise<string[]> => {
-    const said: string[] = [];
-    writeFileSync(join(repo, file), text);
-    child.stdin.write(`${file}\n`);
-    for (let l = await lines.next(); l.done !== true && !l.value.startsWith('done '); l = await lines.next()) said.push(l.value);
-    return native(said.join('\n'));
-  };
-  assert.deepEqual(await edit('packages/shown-and-used/pool.ts', 'export const other = 1;\n'), [...WANT].toSorted(), 'the door still names it');
-  assert.deepEqual(await edit('packages/neighbour/index.ts', "run('x.ts');\n"), [...WANT, 'WIRING_ORPHAN_MODULE packages/neighbour/deep/y.ts'].toSorted());
-  const tool = 'packages/tools/shared/package.blood';
-  assert.deepEqual(await edit(tool, blood('lib', '    entry: "lib.main"\n')),
-    [...WANT, 'WIRING_ORPHAN_MODULE packages/neighbour/deep/y.ts', 'WIRING_ORPHAN_MODULE packages/tools/shared'].toSorted());
-  child.stdin.end();
-  await once(child, 'exit');
-});
+const bin = await engine();
+if (bin !== null) {
+  test('the engine names the same', (t) => {
+    const r = spawnSync(bin, ['check'], { cwd: tree(t), encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 1, r.stderr);
+    assert.deepEqual(native(r.stdout), WANT);
+  });
+
+  test('the engine that waits for edits sees a module lose its caller, though no import changed', { timeout: 60_000 }, async (t) => {
+    const repo = tree(t);
+    const child = spawn(bin, ['serve'], { cwd: repo, stdio: ['pipe', 'pipe', 'ignore'] });
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    t.after(() => { child.kill(); });
+    assert.equal((await lines.next()).value, 'ready');
+    const edit = async (file: string, text: string): Promise<string[]> => {
+      const said: string[] = [];
+      writeFileSync(join(repo, file), text);
+      child.stdin.write(`${file}\n`);
+      for (let l = await lines.next(); l.done !== true && !l.value.startsWith('done '); l = await lines.next()) said.push(l.value);
+      return native(said.join('\n'));
+    };
+    assert.deepEqual(await edit('packages/shown-and-used/pool.ts', 'export const other = 1;\n'), [...WANT].toSorted(), 'the door still names it');
+    assert.deepEqual(await edit('packages/neighbour/index.ts', "run('x.ts');\n"), [...WANT, 'WIRING_ORPHAN_MODULE packages/neighbour/deep/y.ts'].toSorted());
+    const tool = 'packages/tools/shared/package.blood';
+    assert.deepEqual(await edit(tool, blood('lib', '    entry: "lib.main"\n')),
+      [...WANT, 'WIRING_ORPHAN_MODULE packages/neighbour/deep/y.ts', 'WIRING_ORPHAN_MODULE packages/tools/shared'].toSorted());
+    child.stdin.end();
+    await once(child, 'exit');
+  });
+}
