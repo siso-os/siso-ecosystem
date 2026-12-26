@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { askLint, askLive, askOxlint, liveBinary, makePin, sameAsPinned, sourceHash } from './index.ts';
@@ -13,14 +14,14 @@ const box = mkdtempSync(join(tmpdir(), 'live-types-'));
 after(() => { rmSync(box, { recursive: true, force: true }); });
 
 /** A copy of the source with a pin for a program made of these lines of shell. */
-function pinned(name: string, lines: string): { home: string; cache: string; machine: string; get: () => Promise<Uint8Array> } {
+function pinned(name: string, lines: string, machine = 'here'): { home: string; cache: string; machine: string; get: () => Promise<Uint8Array> } {
   const home = join(box, name), dir = join(home, 'builds');
   for (const f of ['build.sh', 'fork.patch', 'crate']) cpSync(join(HERE, f), join(home, f), { recursive: true });
   mkdirSync(dir);
   const program = Buffer.from(`#!/bin/sh\n${lines}\n`);
-  writeFileSync(join(dir, 'live-types-here'), program);
+  writeFileSync(join(dir, `live-types-${machine}`), program);
   writeFileSync(join(home, 'pin.json'), JSON.stringify(makePin('live-types-test', dir, home)));
-  return { home, cache: join(home, 'cache'), machine: 'here', get: () => Promise.resolve(program) };
+  return { home, cache: join(home, 'cache'), machine, get: () => Promise.resolve(program) };
 }
 
 test('its answer is passed on with the status of tsc, and a reason is not an answer', async () => {
@@ -86,6 +87,112 @@ test('it is fetched once, and again when somebody changed it', async () => {
   await liveBinary({ ...ways, get });
   assert.equal(fetched, 2);
   assert.equal(createHash('sha256').update(readFileSync(got.bin)).digest('hex'), createHash('sha256').update(await ways.get()).digest('hex'));
+});
+
+test('its bytes are read once, and again when the file or its stamp is another', async () => {
+  const ways = pinned('stamp', 'exit 0'), right = await ways.get();
+  let fetched = 0;
+  const ask = async (): Promise<string> => {
+    const got = await liveBinary({ ...ways, get: () => { fetched += 1; return ways.get(); } });
+    assert.ok('bin' in got);
+    return got.bin;
+  };
+  const bin = await ask(), stamp = `${bin}.stamp`, wrong = Buffer.from(right).fill('#', 10);
+  await ask();
+  const [sum = '', size, ino, ...times] = readFileSync(stamp, 'utf8').trimEnd().split(' '), s = statSync(bin, { bigint: true });
+  assert.deepEqual([size, ino, ...times.map((t) => BigInt(t.replace('.', '')))], [String(s.size), String(s.ino), s.mtimeNs, s.ctimeNs]);
+  assert.equal(sum, createHash('sha256').update(right).digest('hex'));
+  // In place, with the same size and the old time: only the time of the change tells.
+  writeFileSync(bin, wrong);
+  utimesSync(bin, s.atime, s.mtime);
+  // Wrong bytes get no stamp: without a network they are refused, and refused again.
+  const offline = { ...ways, get: () => Promise.reject(new Error('offline')) }, refused = { why: 'its program could not be fetched (offline)' };
+  assert.deepEqual([await liveBinary(offline), await liveBinary(offline)], [refused, refused]);
+  await ask();
+  assert.deepEqual([fetched, readFileSync(bin)], [2, right]);
+  // Another file under its name.
+  await ask();
+  writeFileSync(`${bin}.new`, wrong);
+  renameSync(`${bin}.new`, bin);
+  await ask();
+  assert.deepEqual([fetched, readFileSync(bin)], [3, right]);
+  // A stamp that fits the file, for other bytes than the pinned ones, is no stamp; one for the pinned ones is believed.
+  await ask();
+  writeFileSync(bin, wrong);
+  const now = statSync(bin, { bigint: true });
+  const at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
+  const fits = `${String(now.size)} ${String(now.ino)} ${at(now.mtimeNs)} ${at(now.ctimeNs)}\n`;
+  writeFileSync(stamp, `${sum} ${fits}`);
+  await ask();
+  assert.equal(fetched, 3, 'the bytes were not read');
+  writeFileSync(stamp, `${'0'.repeat(64)} ${fits}`);
+  await ask();
+  assert.deepEqual([fetched, readFileSync(bin)], [4, right]);
+  // Where no stamp can be written, the bytes are read every time.
+  rmSync(stamp, { force: true });
+  mkdirSync(stamp);
+  await ask();
+  assert.equal(fetched, 4);
+});
+
+interface Asked { readonly status: number | null; readonly out: string; readonly err: string; readonly node: string }
+/** bin/live-types-fast.sh in a kit of its own. In place of the two commands that need Node stand scripts, and `node` notes what it ran. */
+async function fast(name: string, lines: string): Promise<{ kit: string; home: string; bin: string; ask: (env?: NodeJS.ProcessEnv) => Asked }> {
+  const ways = pinned(name, lines, `${process.platform}-${process.arch}`), kit = join(ways.home, 'kit'), home = join(kit, 'packages/live-types');
+  for (const f of ['build.sh', 'fork.patch', 'crate']) cpSync(join(ways.home, f), join(home, f), { recursive: true });
+  cpSync(join(HERE, 'bin'), join(home, 'bin'), { recursive: true });
+  writeFileSync(join(home, 'pin.json'), JSON.stringify(JSON.parse(readFileSync(join(ways.home, 'pin.json'), 'utf8')), null, 2));
+  const tools = join(kit, 'tools'), ran = join(kit, 'ran');
+  mkdirSync(tools);
+  writeFileSync(join(tools, 'node'), `#!/bin/sh
+f=$1; shift; echo "\${f##*/} $*" >>'${ran}'
+case $f in */bin/siso-types.ts) [ -f '${kit}/refuse' ] || exit 0; echo 'not used: refused'; exit 1;; */compiler/bin/fast-typecheck.ts) echo slow; exit 9;; esac
+exit 64\n`, { mode: 0o755 });
+  const got = await liveBinary({ ...ways, cache: join(kit, 'cache/live-types') });
+  assert.ok('bin' in got);
+  await liveBinary({ ...ways, cache: join(kit, 'cache/live-types') });
+  const ask = (more: NodeJS.ProcessEnv = {}): Asked => {
+    rmSync(ran, { force: true });
+    const env = { ...process.env, PATH: `${tools}${delimiter}${process.env['PATH'] ?? ''}`, XDG_CACHE_HOME: join(kit, 'cache'), SISO_LIVE: '1', ...more };
+    const r = spawnSync('sh', [join(home, 'bin/live-types-fast.sh'), '-p', 'a b.json'], { cwd: box, encoding: 'utf8', env });
+    return { status: r.status, out: r.stdout, err: r.stderr, node: existsSync(ran) ? readFileSync(ran, 'utf8') : '' };
+  };
+  return { kit, home, bin: got.bin, ask };
+}
+const slowly = (why: string, before = ''): Asked =>
+  ({ status: 9, out: 'slow\n', err: `live-types is not used: ${why}\n`, node: `${before}fast-typecheck.ts -p a b.json\n` });
+
+test('the shell asks the program itself: no Node for an answer, and errors keep their words and their status', async () => {
+  const says = 'echo "$#: $*"; echo noise >&2';
+  assert.deepEqual((await fast('sh-clean', says)).ask(), { status: 0, out: '3: check -p a b.json\n', err: '', node: '' });
+  assert.deepEqual((await fast('sh-errors', `${says}; exit 2`)).ask(), { status: 2, out: '3: check -p a b.json\n', err: '', node: '' });
+});
+
+test('the shell: anything but an answer is one line of reason, and the fast compiler', async () => {
+  assert.deepEqual((await fast('sh-busy', 'echo "live-types: no room" >&2; exit 75')).ask(), slowly('no room'));
+  for (const code of [1, 70, 75])
+    assert.deepEqual((await fast(`sh-${String(code)}`, `exit ${String(code)}`)).ask(), slowly(`it failed (exit ${String(code)})`));
+  const { ask, home } = await fast('sh-off', 'exit 0'), off = slowly('a test asks');
+  assert.deepEqual(ask({ SISO_LIVE: '0', NODE_TEST_CONTEXT: 'child' }), off);
+  assert.deepEqual(ask({ SISO_LIVE: undefined, NODE_TEST_CONTEXT: undefined, SISO_LIVE_OFF: '1' }), off);
+  assert.equal(ask({ SISO_LIVE: undefined, NODE_TEST_CONTEXT: undefined }).status, 0);
+  writeFileSync(join(home, 'crate/src/new.rs'), '');
+  assert.deepEqual(ask(), slowly('its source changed since its last release'));
+});
+
+test('the shell: a program without a stamp that fits is run only after index.ts has read it', async () => {
+  const { ask, kit, bin, home } = await fast('sh-stamp', 'echo right'), why = 'siso-types.ts why\n', right = { status: 0, out: 'right\n', err: '' };
+  assert.deepEqual(ask(), { ...right, node: '' });
+  chmodSync(bin, 0o755);
+  assert.deepEqual(ask(), { ...right, node: why }, 'it changed, and was found to be right');
+  writeFileSync(join(kit, 'refuse'), '');
+  assert.deepEqual(ask(), slowly('refused', why));
+  rmSync(`${bin}.stamp`);
+  assert.deepEqual(ask(), slowly('refused', why), 'no stamp');
+  rmSync(dirname(bin), { recursive: true });
+  assert.deepEqual(ask(), slowly('refused', why), 'no program');
+  writeFileSync(join(home, 'pin.json'), '{}\n');
+  assert.deepEqual(ask(), slowly('refused', why), 'no pin');
 });
 
 test('a swapped program, a changed source, another machine and no network are reasons', async () => {
