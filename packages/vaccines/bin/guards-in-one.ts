@@ -38,7 +38,7 @@ async function answerTo(repo: string, asks: readonly Ask[], timeout: number, don
   process.chdir(root);
   const asTheyAre = [...new Set(asks.map((a) => a.guard))].map((guard): Run => ({ guard })), runs: readonly Run[] = [...asTheyAre, ...asks, ...asTheyAre];
   const file = join(temp, 'runs', 'runs.mjs'), sha = treeSha(root);
-  writeFileSync(file, `import { inOrder } from ${JSON.stringify(new URL('./one-by-one.ts', import.meta.url).href)};\ninOrder();\n`);
+  writeFileSync(file, `import { inOrder } from ${JSON.stringify(new URL('./one-by-one.ts', import.meta.url).href)};\nawait inOrder();\n`);
   prepare({ root, temp, runs, spoiled: (why) => { end({}, why); } });
   const said = runs.map(() => ({ passed: 0, other: 0, red: null as string | null }));
   let at = -1;

@@ -74,17 +74,21 @@ function leave(i: number, when: string): void {
 
 /** Tells the runs, then hands over to runs.mjs, which node:test loads. */
 export function prepare(w: Work): void { work = w; loadFresh(w); }
-export function inOrder(): void {
+export async function inOrder(): Promise<void> {
   look(); // some globals become what they are when they are first looked at
   clean = look();
+  // node:test builds async suites concurrently. Serialize imports too, before another guard can change TMPDIR.
   for (const [i, { guard, plant }] of work.runs.entries()) {
-    describe(`@@${String(i)}`, async () => {
-      before(() => { enter(i); });
-      enter(i);
-      try { await import(`${pathToFileURL(join(work.root, guard)).href}?run=${String(i)}`); }
-      catch (e) { if (plant === undefined) work.spoiled(`${guard} did not load: ${String(e)}`); }
-      leave(i, 'while it was loaded');
-      after(() => { leave(i, 'after its tests'); });
+    await new Promise<void>((loaded) => {
+      describe(`@@${String(i)}`, async () => {
+        before(() => { enter(i); });
+        enter(i);
+        try { await import(`${pathToFileURL(join(work.root, guard)).href}?run=${String(i)}`); }
+        catch (e) { if (plant === undefined) work.spoiled(`${guard} did not load: ${String(e)}`); }
+        leave(i, 'while it was loaded');
+        after(() => { leave(i, 'after its tests'); });
+        loaded();
+      });
     });
   }
 }

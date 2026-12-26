@@ -1,9 +1,11 @@
 // Many old bugs in one thread: a run may not see what the one before it left, and a thread that cannot be trusted names no bug at all.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parseJson } from '../contract/contract.api.ts';
 import { askInOne } from './index.ts';
 import type { Ask } from './in-one.ts';
 
@@ -16,6 +18,7 @@ const FILES: Readonly<Record<string, string>> = {
     + 'let hooks = 0;\nbeforeEach(() => { hooks++; });\n'
     + "test('nothing is left from before', () => {\n  assert.deepEqual([state.left, hooks, readdirSync(tmpdir())], [undefined, 1, []]);\n"
     + "  state.left = 1; writeFileSync(join(tmpdir(), 'left'), '');\n});\ntest('the price is two', () => { assert.equal(price(), 2); });\n",
+  'dirty.test.ts': "Reflect.set(globalThis, 'dirty', true);\n",
   'other.test.ts': `${HEAD}test('the other price', () => { assert.equal(price(), 2); });\n`,
   'throws.test.ts': `${HEAD}test('ends', () => { if (price() !== 2) throw new Error('not an assertion'); });\n`,
   'disk.test.ts': HEAD
@@ -82,4 +85,35 @@ test('a run cannot write through the copy into the original file', () => {
   assert.deepEqual(answer.red, {});
   assert.ok(answer.why);
   assert.equal(readFileSync(join(repo, 'code.ts'), 'utf8'), CODE);
+});
+
+// Invoke the worker itself so its file protocol and cleanup are checked separately from the caller's timeout handling.
+test('the worker publishes a complete answer and removes its copy before it exits', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'preview-worker-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const input = join(dir, 'asks.json'), output = join(dir, 'out.json');
+  writeFileSync(input, JSON.stringify([wrong('A', 'other.test.ts')]));
+  const worker = join(import.meta.dirname, 'bin', 'guards-in-one.ts');
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir };
+  delete env['NODE_TEST_CONTEXT'];
+  const r = spawnSync(process.execPath, [worker, repo, input, output, '10000'], { env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(parseJson(readFileSync(output, 'utf8')), { red: { A: 'the other price' }, why: null });
+  assert.deepEqual(readdirSync(dir).toSorted(), ['asks.json', 'out.json']);
+});
+
+test('the suite loader stops at an import side effect before loading the next guard', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'preview-loader-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const loader = new URL('./bin/one-by-one.ts', import.meta.url);
+  const suite = join(dir, 'runs.mjs');
+  const options = { root: repo, temp: dir, runs: [{ guard: 'dirty.test.ts' }, { guard: 'missing.test.ts' }] };
+  writeFileSync(suite, `import { prepare, inOrder } from ${JSON.stringify(loader.href)};\n`
+    + `prepare({ ...${JSON.stringify(options)}, spoiled(why) { console.error(why); process.exit(3); } });\nawait inOrder();\n`);
+  const env = { ...process.env };
+  delete env['NODE_TEST_CONTEXT'];
+  const r = spawnSync(process.execPath, ['--test', '--test-isolation=none', suite], { env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stderr, /run 0 .*dirty changed while it was loaded/);
+  assert.doesNotMatch(r.stderr, /missing\.test\.ts/);
 });
