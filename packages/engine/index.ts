@@ -27,7 +27,7 @@ const HOME = 'packages/engine', RULES = `${HOME}/gitleaks.toml`;
 export const PIN_FILE = `${HOME}/pin.json`;
 /** What a change to today's tools can touch; the ast-grep rules and the budgets are read from the tree on every run. */
 const TWINS = ['packages/lint/mock-ratchet.ts', 'bin/siso-format-check.ts', 'bin/siso-cache-lint.ts', 'packages/fleet/bin/wiring-audit.ts',
-  'packages/lint/ast-grep/ast-grep-bin.ts', 'packages/lint/ast-grep/opt-in/sgconfig.yml', 'sgconfig.yml'];
+  'packages/fleet/bin/wiring-audit-modules.ts', 'packages/lint/ast-grep/ast-grep-bin.ts', 'packages/lint/ast-grep/opt-in/sgconfig.yml', 'sgconfig.yml'];
 
 /** The files of a folder; a build leaves a folder named .blood among them. */
 function under(repo: string, dir: string, want: RegExp): string[] {

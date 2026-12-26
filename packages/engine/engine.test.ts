@@ -16,7 +16,7 @@ const names = (l: readonly { readonly name: string }[]): string[] => l.map((s) =
 
 /** Today's tools, by hand: each one that changes has to make the binary stale. */
 const TOOLS = ['packages/lint/mock-ratchet.ts', 'bin/siso-format-check.ts', 'bin/siso-cache-lint.ts', 'packages/fleet/bin/wiring-audit.ts',
-  'packages/lint/ast-grep/ast-grep-bin.ts', 'packages/lint/ast-grep/opt-in/sgconfig.yml', 'sgconfig.yml'];
+  'packages/fleet/bin/wiring-audit-modules.ts', 'packages/lint/ast-grep/ast-grep-bin.ts', 'packages/lint/ast-grep/opt-in/sgconfig.yml', 'sgconfig.yml'];
 
 /** A small repo with a One Pass of its own: its "binary" is a shell script, its pin is right, and `fetched` counts the downloads. */
 function small(t: TestContext): { repo: string; ways: Ways; fetched: string[]; bytes: { now: Uint8Array } } {
@@ -311,10 +311,11 @@ const PLANTED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'packages/kit/planted-prompt.ts': 'export const systemPrompt = (): string => `Today is ${new Date().toISOString()}`;\n',
     'skills/planted/SKILL.md': 'line\n'.repeat(121),
   },
-  // Two that only have each other: neither runs.
+  // Two packages that only have each other: neither runs. And a module that nothing asks for, in a package that is wired.
   'wiring-audit': {
     'packages/planted-orphan/index.ts': "export { b } from '../planted-friend/index.ts';\n",
     'packages/planted-friend/index.ts': "import '../planted-orphan/index.ts';\nexport const b = 1;\n",
+    'packages/kit/planted-module.ts': 'export const plantedModule = 1;\n',
   },
   gitleaks: {
     'packages/kit/planted-secret.ts': `export const k = '${['ghp', createHash('sha256').update('planted').digest('hex').slice(0, 36)].join('_')}';\n`,
@@ -365,7 +366,7 @@ test('every planted mistake that today\'s tools catch, the pinned binary catches
     const old = name === 'gitleaks' ? null : run(steps(repo).find((s) => s.name === name)?.cmd ?? []);
     if (old) assert.equal(old.status, 1, old.out);
     for (const f of Object.keys(files)) {
-      const it = name === 'wiring-audit' ? dirname(f) : f;
+      const it = f.endsWith('/index.ts') ? dirname(f) : f;
       if (old) assert.ok(old.out.includes(it), `today's ${name} does not catch ${f}: not a planted mistake\n${old.out.slice(0, 2000)}`);
       assert.ok(said.some((l) => pointsAt(l).has(name) && l.includes(it)), `one-pass misses ${name} ${f}\n${said.join('\n')}`);
     }

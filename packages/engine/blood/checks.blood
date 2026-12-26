@@ -13,11 +13,13 @@ pub struct Facts {
     pub hits: Vec<(u32, u32, u32, u32)>
     /// Relative modules it imports, exports from or requires.
     pub imports: Vec<str>
+    /// What it says to the wiring audit, .None when that does not read it.
+    pub says: Option<Says> = .None
     pub prompt: Vec<Finding>
 }
 
 /// The compiled patterns of the cache lint.
-pub struct Rx { pub clock: Vec<(regex.Matcher, str)>, pub random: Vec<(regex.Matcher, str)>, pub keys: regex.Matcher, pub for_in: regex.Matcher, pub sorted: regex.Matcher }
+pub struct Rx { pub clock: Vec<(regex.Matcher, str)>, pub random: Vec<(regex.Matcher, str)>, pub keys: regex.Matcher, pub for_in: regex.Matcher, pub sorted: regex.Matcher, pub wire: WireRx }
 
 pub fn rx(p: str) -> regex.Matcher fails { Bad } {
     try { regex.Matcher.compile(p, regex.CompileOptions { budget: .Runtime })? } catch { regex.Refused { .. } => { fail Bad { why: "the regex engine refuses $p" } } }
@@ -32,6 +34,7 @@ pub fn new_rx() -> Rx fails { Bad } {
         keys: rx(r"\bObject\.(?:keys|entries|values)\s*\(|\breaddir(?:Sync)?\s*\(")?
         for_in: rx(r"\bfor\s*\(\s*(?:const|let|var)\s+[\w$]+\s+in\b")?
         sorted: rx(r"\b(?:sort|toSorted|sorted|sortBy)\s*\(")?
+        wire: new_wire()?
     }
 }
 
@@ -69,7 +72,7 @@ pub fn facts(f: Fi, move src: Vec<u8>, r: Rules, x: Rx, max: u64, whole: bool, l
             out.hits.push((h.rule, line_of(t.src, n.start.to_u64()).to_u32(), n.start, n.end))
         }
     }
-    if f.wi && !is_test_path(f.path) { imports(t, mut out) }
+    if f.wi && !is_test_path(f.path) { imports(t, mut out); out.says = .Some(says_of(x.wire, f.path, t.src)) }
     if (f.cl || whole) && is_prompt_code(f.path) { prompts(t, x, whole, mut out) }
     out
 }
