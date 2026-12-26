@@ -105,6 +105,9 @@ test('its bytes are read once, and again when the file or its stamp is another',
   // In place, with the same size and the old time: only the time of the change tells.
   writeFileSync(bin, wrong);
   utimesSync(bin, s.atime, s.mtime);
+  // Wrong bytes get no stamp: without a network they are refused, and refused again.
+  const offline = { ...ways, get: () => Promise.reject(new Error('offline')) }, refused = { why: 'its program could not be fetched (offline)' };
+  assert.deepEqual([await liveBinary(offline), await liveBinary(offline)], [refused, refused]);
   await ask();
   assert.deepEqual([fetched, readFileSync(bin)], [2, right]);
   // Another file under its name.
