@@ -168,3 +168,17 @@ test('one signed 1,000-action batch resolves each shared input once', t => {
   assert.deepEqual(result?.misses, []);
   t.diagnostic('1,000 actions, 100 files, one Ed25519 verification in ' + elapsed.toFixed(3) + ' ms');
 });
+
+test('a signed table cannot substitute another action hash or discard a traced directory input', t => {
+  const root = makeTmp(t, 'proof-binding'), digest = inputDigester(root);
+  put(root, { 'test.ts': 'source', 'data/a': 'a' });
+  const ctx = manifestContext(root, trunk, day);
+  const inputs = [spec('O', 'test.ts', digest), spec('D', 'data', digest)];
+  const m = mintManifestV2(ctx, signer.kid, { unit: { ...pass, inputs } }, now);
+  const unit = m.actions['unit'];
+  assert.ok(unit);
+  for (const change of [{ inputHash: sha256('stale') }, { inputIds: [0] }, { inputIds: [1, 1] }]) {
+    const bad = signManifestV2({ ...m, actions: { unit: { ...unit, ...change } } }, key);
+    assert.equal(verifyManifestV2(bad, signer, ctx, now, digest), null);
+  }
+});

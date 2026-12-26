@@ -2,7 +2,7 @@
 // directory is still measured against the tests that import it.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -72,7 +72,7 @@ test('a changed file in a dot directory is measured against the test that import
 })
 
 test('V-08 timeouts, missing commands and signals are never assertion kills', async (t) => {
-  for (const code of [null, 126, 127, 128, 137]) assert.equal(mutationVerdict({ code, timedOut: false }), 'infra')
+  for (const code of [null, 2, 126, 127, 128, 137]) assert.equal(mutationVerdict({ code, timedOut: false }), 'infra')
   assert.equal(mutationVerdict({ code: 124, timedOut: false }), 'timeout')
   assert.equal(mutationVerdict({ code: null, timedOut: true }), 'timeout')
   assert.equal(mutationVerdict({ code: 0, timedOut: false }), 'survived')
@@ -102,10 +102,11 @@ test('V-08 timeouts, missing commands and signals are never assertion kills', as
     assert.equal(r.ok, RESULT === '1')
     if (RESULT === '1') {
       const warm = await measure(opts, { ...process.env, RESULT, T_OUT: tOut })
-      assert.equal(warm.baseline, null)
-      assert.equal(warm.mutants[0]?.ms, 0)
+      assert.ok(warm.baseline)
+      assert.ok((warm.mutants[0]?.ms ?? 0) > 0, 'an opaque command never supplies a deterministic receipt')
       assert.equal(warm.counts.killed, 1)
     }
+    assert.deepEqual(readdirSync(opts.cacheDir ?? ''), [])
     assert.ok(formatReport(r).at(-1)?.includes(RESULT === '1' ? '1 of 1 killed' : '0 of 1 killed'))
   }
 })

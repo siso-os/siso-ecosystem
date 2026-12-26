@@ -1,8 +1,6 @@
-// diff-mutants fast paths that must not touch the disk: a change with nothing to mutate and a fully cached change finish
-// with no workspace (TMPDIR points nowhere, so any mkdtemp would fail the run), the workspace's git is a clean one-commit
-// repo when a test needs it, and each mutant's timeout comes from its own tests' baseline, not the whole change's.
+// Replay never omits the clean baseline. No-work plans avoid making a tree.
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
@@ -24,7 +22,7 @@ function repoWithChange(t: Parameters<typeof makeTmp>[0], extra: Readonly<Record
   return repo
 }
 // os.tmpdir() reads process.env.TMPDIR, so these run one at a time: each points it at a missing directory for a while.
-describe('diff-mutants: no-op and warm runs make no workspace', () => {
+describe('diff-mutants: no-op, cold and warm runs', () => {
   test('a docs-only change plans nothing and returns before any temp dir or git init', async (t) => {
     const repo = repoWithChange(t)
     put(repo, { 'README.md': 'y\n', 'docs/a.json': '{"a":1}\n' })
@@ -41,7 +39,7 @@ describe('diff-mutants: no-op and warm runs make no workspace', () => {
     }
   })
 
-  test('a fully cached change replays every verdict with no workspace; --no-cache runs again', async (t) => {
+  test('a fully cached change still requires a fresh baseline and replays every complete verdict', async (t) => {
     const repo = repoWithChange(t), cache = makeTmp(t, 'dm-cache'), scratch = makeTmp(t, 'dm-scratch')
     const args = ['--repo', repo, '--base', 'HEAD~1', '--cache-dir', cache, '--jobs', '2']
     const before = process.env['TMPDIR']
@@ -51,20 +49,25 @@ describe('diff-mutants: no-op and warm runs make no workspace', () => {
       assert.ok(cold.mutants.length >= 2, JSON.stringify(cold.mutants))
       assert.notEqual(cold.baseline, null)
       assert.deepEqual(readdirSync(scratch), [], 'every tree is removed')
-      process.env['TMPDIR'] = join(scratch, 'missing')
       const warm = await measure(parseArgs(args))
-      assert.equal(warm.baseline, null, 'no baseline ran')
+      assert.deepEqual(warm.baseline?.tests, cold.baseline?.tests)
+      assert.ok(warm.baseline && warm.baseline.ms > 0)
+      assert.ok(cold.mutants.every(m => m.ms > 0))
+      assert.deepEqual(warm.counts, cold.counts)
+      assert.deepEqual([warm.score, warm.bound, warm.ok], [cold.score, cold.bound, cold.ok])
+      t.diagnostic(JSON.stringify({ coldMs: cold.baseline?.ms, warmMs: warm.baseline.ms,
+        coldMutants: cold.mutants.length, warmHits: warm.mutants.filter(m => m.ms === 0).length }))
       assert.deepEqual(warm.mutants.map((m) => [m.id, m.status, m.ms]), cold.mutants.map((m) => [m.id, m.status, 0]))
-      // Partial cache: deleting one verdict runs only the uncached mutant while settledResult replays the cached one at 0 ms.
-      process.env['TMPDIR'] = scratch
+      // Partial cache: corrupting one verdict runs only the uncached mutant while settledResult replays the cached one at 0 ms.
       const cachedFiles = readdirSync(cache).toSorted()
       assert.ok(cachedFiles.length >= 2, `expected cached verdict files, got ${JSON.stringify(cachedFiles)}`)
-      rmSync(join(cache, cachedFiles[0] ?? ''), { recursive: true, force: true })
+      writeFileSync(join(cache, cachedFiles[0] ?? ''), 'survived\n')
       const partial = await measure(parseArgs(args))
       assert.equal(partial.mutants.filter((m) => m.ms === 0).length, cachedFiles.length - 1)
       assert.ok(partial.mutants.every((m) => typeof m.ms === 'number' && m.ms >= 0))
       process.env['TMPDIR'] = join(scratch, 'missing')
-      await assert.rejects(measure(parseArgs([...args, '--no-cache'])), /ENOENT/, 'an uncached run needs a workspace')
+      await assert.rejects(measure(parseArgs(args)), /ENOENT/, 'even a warm run needs a clean baseline')
+      await assert.rejects(measure(parseArgs([...args, '--no-cache'])), /ENOENT/)
     } finally {
       if (before === undefined) delete process.env['TMPDIR']
       else process.env['TMPDIR'] = before
@@ -173,4 +176,69 @@ describe('diff-mutants: per-test timeouts', () => {
     writeFileSync(join(repo, 'src/age.ts'), 'export const isAdult = (age: number): boolean => age >= 99\n')
     await assert.rejects(measure(parseArgs(['--repo', repo, '--diff-file', diffPath, '--no-cache'])), /does not describe this tree/)
   })
+})
+
+test('a survivor stays a survivor, and a policy, environment or dynamically read file edit forces a fresh run', async t => {
+  const weak = TEST.replace('isAdult(18)', 'isAdult(20)').replace('isAdult(17)', 'isAdult(16)')
+  const repo = repoWithChange(t, { 'src/age.test.ts': weak + "import {readFileSync} from 'node:fs'\n" +
+    "test('extra', () => { if (readFileSync('policy.ts', 'utf8').includes(process.env.PIN)) assert.ok(isAdult(18)) })\n",
+    'policy.ts': '// loose' })
+  const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--cache-dir', join(makeTmp(t, 'verdicts'), 'entries')])
+  const run = (pin: string, timeoutMs: number | null = null) => measure({ ...opts, timeoutMs }, { ...process.env, PIN: pin })
+  const cold = await run('tight'), warm = await run('tight')
+  assert.equal(cold.counts.survived, 1)
+  assert.equal(cold.ok, false)
+  assert.deepEqual(warm.counts, cold.counts)
+  assert.ok(warm.mutants.every(m => m.ms === 0))
+  assert.equal((await run('loose')).counts.killed, 2)
+  assert.ok((await run('tight', 10_000)).mutants.every(m => m.ms > 0))
+  assert.ok((await measure(opts, { ...process.env, PIN: 'tight', SISO_TIME_SCALE: '42' })).mutants.every(m => m.ms > 0))
+  put(repo, { 'policy.ts': '// tight' })
+  git(repo, 'commit', '-qam', 'new fixture')
+  const fresh = await measure({ ...opts, base: 'HEAD~2' }, { ...process.env, PIN: 'tight' })
+  assert.equal(fresh.counts.killed, 2)
+  assert.equal(fresh.ok, true)
+})
+
+test('a failed attempt never leaves a verdict, even when a second attempt kills the mutant', async t => {
+  const repo = repoWithChange(t), cache = makeTmp(t, 'never-keep')
+  const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--cache-dir', cache, '--jobs', '1', '--max-mutants', '1'])
+  const pass = { code: 0, timedOut: false, tail: 'ok 1 - age', ms: 11 }
+  const kill = { ...pass, code: 1, failure: 'age', tail: 'not ok 1 - age' }
+  for (const error of [{ code: 127 }, { code: null }, { code: 2 }, { code: 1, tail: 'tool failed' },
+    { code: 124 }, { code: null, timedOut: true }, { code: 0, tail: '' }]) {
+    let attempts = 0
+    const group: typeof runGroup = async (_argv, _dir, e) =>
+      e['SISO_DIFF_MUTANT'] === 'baseline' ? pass : ++attempts === 1 ? { ...pass, ...error } : kill
+    for (let i = 0; i < 2; i++) {
+      attempts = 0
+      const r = await measure({ ...opts, group })
+      assert.ok(attempts > 0 && (r.mutants[0]?.ms ?? 0) > 0)
+      assert.deepEqual(readdirSync(cache), [], JSON.stringify(error))
+    }
+  }
+  const group: typeof runGroup = async (_argv, _dir, e) => e['SISO_DIFF_MUTANT'] === 'baseline' ? pass : kill
+  await measure({ ...opts, group })
+  assert.equal(readdirSync(cache).length, 1)
+  await assert.rejects(measure({ ...opts, group: async () => kill }), /baseline is red/)
+})
+
+test('slowest baseline first within a fixed share, returning every verdict in plan order', async t => {
+  const repo = repoWithChange(t, { 'src/z.ts': SRC, 'src/z.test.ts': TEST.replace('./age.ts', './z.ts') })
+  const order: string[] = []
+  const group: typeof runGroup = async (argv, _cwd, env, _timeout, _stop, costs) => {
+    if (costs) { costs.set('src/age.test.ts', 10); costs.set('src/z.test.ts', 3000) }
+    if (env['SISO_DIFF_MUTANT'] !== 'baseline') order.push(argv.at(-1) ?? '')
+    return { code: 0, timedOut: false, tail: 'ok 1 - age', ms: 13 }
+  }
+  for (const shard of ['1/2', '2/2']) {
+    order.length = 0
+    const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--shard', shard, '--jobs', '1', '--test-cmd', 'node --test'])
+    const report = await measure({ ...opts, group })
+    assert.deepEqual(order, ['src/z.test.ts', 'src/age.test.ts'])
+    assert.deepEqual(report.mutants.map(m => m.file), ['src/age.ts', 'src/z.ts'])
+    assert.equal(report.counts.survived, 2)
+    assert.equal(report.baseline?.ms, 13)
+    assert.ok(report.mutants.every(m => m.ms === 13))
+  }
 })

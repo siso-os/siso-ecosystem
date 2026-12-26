@@ -1,6 +1,6 @@
 // A test that reads a folder is run by a change in that folder, and one that nobody said this of is named by the check that runs it.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { git, makeTmp, put, ROOT, runTs, type Ran } from '../../test-support/harness.ts';
@@ -129,4 +129,51 @@ test('the map of this repo has the test that reads every source', () => {
   const map = parseJson(readFileSync(join(ROOT, 'packages/testloop/tree-tests.json'), 'utf8'));
   assert.ok(isRecord(map));
   assert.deepEqual(map['packages/contract/write-file-callers.test.ts'], ['bin/**', 'packages/**']);
+});
+
+test('a signed folder read replays only on the same base and complete inputs, even with a warm local checkout', t => {
+  const cwd = makeTmp(t, 'verified-tree'), dir = makeTmp(t, 'tree-proof'), file = 'packages/walk/w.test.ts';
+  const script = 'packages/testloop/bin/siso-tree-tests.ts', table = 'packages/testloop/tree-tests.json';
+  const walks = WALKS.replace(", { recursive: true }", "")
+    .replace("test('no", "import {good} from './barrel.ts'; test('no").replace('assert.ok(!', 'assert.ok(good && !');
+  const barrel = 'packages/walk/barrel.ts', leaf = 'packages/walk/leaf.ts', data = 'packages/lib/a.ts';
+  put(cwd, { '.gitignore': '.out\n', 'package.json': { type: 'module' }, [file]: walks, [barrel]: "export {good} from './leaf.ts';",
+    [leaf]: 'export const good = true;', [table]: { [file]: ['packages/lib/**'] }, [data]: 'base' });
+  git(cwd, 'init', '-q'); git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', 'base');
+  const env = { GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: git(cwd, 'rev-parse', 'HEAD').trim(),
+    SISO_CI_TRUNK_CAS_DIR: dir, SISO_CI_SIGNER_PUB_FILE: join(dir, 'signer.json') };
+  const cli = (...args: string[]) => runTs(script, args, { cwd, env });
+  const check = (exit: number, hits: number, reason?: string) => {
+    const r = cli('--base', 'HEAD');
+    assert.equal(r.status, exit, r.stdout + r.stderr);
+    const misses = { closure: 0, trace: 0, volatility: 0, 'whole-tree': 0, 'missing-manifest': 0, ...(reason ? { [reason]: 1 } : {}) };
+    assert.ok(r.stdout.includes(JSON.stringify({ reached: 1, hits, misses })), r.stdout);
+    assert.equal(r.stdout.includes('1 ran'), hits === 0);
+    return r;
+  };
+  assert.equal(cli('--publish-base', dir).status, 2);
+  put(cwd, { [data]: 'body edit' });
+  check(0, 0, 'missing-manifest');
+  assert.equal(runTs(script, ['--publish-base', dir], { cwd, env: { ...env, GITHUB_EVENT_NAME: 'push' } }).status, 2);
+  put(cwd, { [data]: 'base' });
+  const mint = runTs(script, ['--publish-base', dir], { cwd, env: { ...env, GITHUB_EVENT_NAME: 'push' } });
+  if (process.platform !== 'linux') { assert.equal(mint.status, 2); return; }
+  assert.equal(mint.status, 0, mint.stdout + mint.stderr);
+  assert.match(mint.stdout, /signed 1 of 1/);
+  put(cwd, { [data]: 'body edit' });
+  check(0, 1);
+  const batch = join(dir, 'manifest-trunk'), raw = readFileSync(batch);
+  writeFileSync(batch, raw.subarray(0, -1));
+  check(0, 0, 'missing-manifest');
+  writeFileSync(batch, raw);
+  put(cwd, { [leaf]: 'export const good = false;' });
+  check(1, 0, 'closure');
+  put(cwd, { [leaf]: 'export const good = true;', 'packages/lib/bad.ts': 'new' });
+  check(1, 0, 'trace');
+  put(cwd, { [file]: walks + '// own change' });
+  const own = cli('--base', 'HEAD');
+  assert.equal(own.status, 1, own.stdout);
+  assert.match(own.stdout, /1 changed tests, 0 reached/);
+  assert.equal(cli('--all').status, 1);
+  t.diagnostic('reached 1, cold 0 hits / 1 run, verified warm 1 hit / 0 runs');
 });
