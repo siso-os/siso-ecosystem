@@ -13,133 +13,62 @@ import { buildAgentPunchList, buildBadges, emitBadges, formatAgentNdjson, format
 import { scoreScars } from './unified/scars.ts';
 import { scoreSecurity } from './unified/security.ts';
 import { round2, UNIFIED_AGENT_SCHEMA, UNIFIED_BENCH_SCHEMA } from './unified/types.ts';
-import type {
-  AgentFixItem,
-  BenchBadges,
-  BenchHit,
-  BenchMode,
-  CeilingHit,
-  DimensionFinding,
-  DimensionId,
-  DimensionScore,
-  DimensionStatus,
-  PartnerMetric,
-  ShieldsBadge,
-  UnifiedBenchArgs,
-  UnifiedBenchOptions,
-  UnifiedBenchScorecard,
-} from './unified/types.ts';
+import type { AgentFixItem, BenchBadges, BenchHit, BenchMode, CeilingHit, DimensionFinding, DimensionId } from './unified/types.ts';
+import type { DimensionScore, DimensionStatus, PartnerMetric, ShieldsBadge } from './unified/types.ts';
+import type { UnifiedBenchArgs, UnifiedBenchOptions, UnifiedBenchScorecard } from './unified/types.ts';
 import { scoreWeb } from './unified/web.ts';
 import { scoreWeight } from './unified/weight.ts';
 
 export { buildBadges, emitBadges, formatAgentNdjson, formatHumanScorecard, UNIFIED_AGENT_SCHEMA, UNIFIED_BENCH_SCHEMA };
-export type {
-  AgentFixItem,
-  BenchBadges,
-  BenchHit,
-  BenchMode,
-  CeilingHit,
-  DimensionFinding,
-  DimensionId,
-  DimensionScore,
-  DimensionStatus,
-  PartnerMetric,
-  ShieldsBadge,
-  UnifiedBenchArgs,
-  UnifiedBenchOptions,
-  UnifiedBenchScorecard,
-};
+export type { AgentFixItem, BenchBadges, BenchHit, BenchMode, CeilingHit, DimensionFinding, DimensionId };
+export type { DimensionScore, DimensionStatus, PartnerMetric, ShieldsBadge, UnifiedBenchArgs, UnifiedBenchOptions, UnifiedBenchScorecard };
 
-const USAGE = [
-  'usage: bedrock-bench [dir] [--fast | --full] [--json] [--agent] [--min-score N] [--emit-badges <dir>] [--top N]',
-  '',
-  '  [dir]                Target repository directory (default: .)',
-  '  --fast               Static zero-RAM audit across all 7 dimensions (default)',
-  '  --full               Adds timed compiler/lint probes when locally available',
-  '  --json               Emit canonical siso.bench-scorecard/1 JSON to stdout',
-  '  --agent              Emit NDJSON punch list ranked by pointsPerEdit',
-  '  --min-score N        Exit 1 if overall score is below N',
-  '  --emit-badges <dir>  Write Shields.io schemaVersion 1 JSON badges',
-  '  --top N              Max fix lines in --agent output (default: 10)',
-  '',
-].join('\n');
+const USAGE = 'usage: bedrock-bench [dir] [--fast | --full] [--json] [--agent] [--min-score N] [--emit-badges <dir>] [--top N]\n';
 
 function resolveTargetMeta(root: string, factsJson: unknown, displayTarget: string | undefined): { readonly name: string; readonly path: string } {
-  const pkgName = isRecord(factsJson) && typeof factsJson['name'] === 'string' && factsJson['name'].trim() !== ''
-    ? factsJson['name'].trim()
-    : null;
+  const pkgName = isRecord(factsJson) && typeof factsJson['name'] === 'string' && factsJson['name'].trim() !== '' ? factsJson['name'].trim() : null;
   const name = pkgName ?? (basename(root) || 'repo');
   const relToCwd = relative(process.cwd(), root);
-  const pathShown = displayTarget
-    ?? (relToCwd === '' ? '.' : (!relToCwd.startsWith('..') && !relToCwd.startsWith('/') ? relToCwd : name));
+  const pathShown = displayTarget ?? (relToCwd === '' ? '.' : !relToCwd.startsWith('..') && !relToCwd.startsWith('/') ? relToCwd : name);
   return { name, path: pathShown };
 }
 
 export function runUnifiedBench(targetDir: string, options: UnifiedBenchOptions = {}): UnifiedBenchScorecard {
   const mode: BenchMode = options.mode ?? 'fast';
   const root = resolve(targetDir);
-  if (!existsSync(root) || !statSync(root).isDirectory()) {
-    throw new Error(`target directory does not exist: ${targetDir}`);
-  }
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`target directory does not exist: ${targetDir}`);
   const t0 = performance.now();
   const facts = collectFacts(root);
   const grade = scoreFacts(facts, SIGNALS_L1_TO_4, CAPS_UNIFIED);
   const jsSkipHits = scanJsSkippedTests(facts);
   const totalSkipCount = (grade.caps.find((c) => c.id === 'skipped-test')?.count ?? 0) + jsSkipHits.length;
-
   const latency = scoreLatency(root, facts, totalSkipCount, mode);
   const hygieneRes = scoreHygiene(grade, jsSkipHits);
   const securityRes = scoreSecurity(root, facts, grade);
   const dimensions: DimensionScore[] = [
-    latency,
-    hygieneRes.dimension,
-    securityRes.dimension,
-    scoreScars(root, facts),
-    scoreWeight(root, facts),
-    scoreWeb(facts),
-    scoreAgentReadiness(root),
+    latency, hygieneRes.dimension, securityRes.dimension, scoreScars(root, facts), scoreWeight(root, facts), scoreWeb(facts), scoreAgentReadiness(root),
   ];
-  const ceilings = [...securityRes.ceilings, ...hygieneRes.ceilings].toSorted(
-    (a, b) => a.ceiling - b.ceiling || a.id.localeCompare(b.id),
-  );
+  const ceilings = [...securityRes.ceilings, ...hygieneRes.ceilings].toSorted((a, b) => a.ceiling - b.ceiling || a.id.localeCompare(b.id));
   const measured = dimensions.filter((d) => d.status === 'MEASURED' && d.score !== null);
-  const rawOverall = measured.length === 0
-    ? 0
-    : round2(measured.reduce((sum, d) => sum + (d.score ?? 0), 0) / measured.length);
+  const rawOverall = measured.length === 0 ? 0 : round2(measured.reduce((sum, d) => sum + (d.score ?? 0), 0) / measured.length);
   const overall = round2(ceilings.reduce((acc, c) => (c.binding ? Math.min(acc, c.ceiling) : acc), rawOverall));
   const gradeLetter = letter(overall);
   const meta = resolveTargetMeta(root, facts.json('package.json'), options.displayTarget);
-
-  return {
-    schema: UNIFIED_BENCH_SCHEMA,
-    generatedAt: new Date().toISOString(),
-    target: {
-      name: meta.name,
-      path: meta.path,
-      files: facts.files.length,
-      tsFiles: facts.code.length,
-      testFiles: Math.max(Number(latency.metrics['detectedTestFiles'] ?? 0), facts.tests.length),
-    },
-    mode,
-    elapsedMs: Math.round(performance.now() - t0),
-    rawOverall,
-    overall,
-    grade: gradeLetter,
-    ceilings,
-    dimensions,
-    agentPunchList: buildAgentPunchList(rawOverall, overall, ceilings, dimensions, grade, facts, measured.length),
-    badges: buildBadges(overall, gradeLetter),
-  };
+  const testFiles = Number(latency.metrics['detectedTestFiles'] ?? 0);
+  const target = { name: meta.name, path: meta.path, files: facts.files.length, tsFiles: facts.code.length, testFiles };
+  const agentPunchList = buildAgentPunchList(rawOverall, overall, ceilings, dimensions, grade, facts, measured.length);
+  const badges = buildBadges(overall, gradeLetter);
+  const elapsedMs = Math.round(performance.now() - t0);
+  const metaFields = { generatedAt: new Date().toISOString(), target, mode, elapsedMs, rawOverall, overall, grade: gradeLetter };
+  return { schema: UNIFIED_BENCH_SCHEMA, ...metaFields, ceilings, dimensions, agentPunchList, badges };
 }
 
 function parseNumericArg(flag: string, value: string | undefined, min: number, max: number | null): number | string {
   const re = max === null ? /^[1-9]\d*$/ : /^\d+(?:\.\d+)?$/;
-  if (value === undefined || !re.test(value)) {
-    return max === null ? `${flag} requires a positive integer` : `${flag} requires a number between ${min} and ${max}`;
-  }
+  const badMsg = max === null ? `${flag} requires a positive integer` : `${flag} requires a number between ${min} and ${max}`;
+  if (value === undefined || !re.test(value)) return badMsg;
   const n = Number(value);
-  if (n < min || (max !== null && n > max)) return `${flag} must be between ${min} and ${max}`;
-  return n;
+  return n < min || (max !== null && n > max) ? `${flag} must be between ${min} and ${max}` : n;
 }
 
 export function parseUnifiedBenchArgs(argv: readonly string[]): UnifiedBenchArgs | string {
@@ -151,73 +80,57 @@ export function parseUnifiedBenchArgs(argv: readonly string[]): UnifiedBenchArgs
   let emitBadgesDir: string | null = null;
   let top = 10;
   let help = false;
-
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] ?? '';
-    switch (a) {
-      case '--help':
-      case '-h': help = true; break;
-      case '--fast': mode = 'fast'; break;
-      case '--full': mode = 'full'; break;
-      case '--json': json = true; break;
-      case '--agent': agent = true; break;
-      case '--repo': {
-        const v = argv[++i];
-        if (!v) return '--repo requires a directory path';
-        dir = v;
-        break;
-      }
-      case '--min-score': {
-        const parsed = parseNumericArg('--min-score', argv[++i], 0, 100);
-        if (typeof parsed === 'string') return parsed;
-        minScore = parsed;
-        break;
-      }
-      case '--emit-badges': {
-        const v = argv[++i];
-        if (!v) return '--emit-badges requires an output directory';
-        emitBadgesDir = v;
-        break;
-      }
-      case '--top': {
-        const parsed = parseNumericArg('--top', argv[++i], 1, null);
-        if (typeof parsed === 'string') return parsed;
-        top = parsed;
-        break;
-      }
-      default:
-        if (a.startsWith('-')) return `unknown option: ${a}`;
-        if (dir !== null) return `unexpected extra positional argument: ${a}`;
-        dir = a;
-        break;
-    }
+    if (a === '--help' || a === '-h') help = true;
+    else if (a === '--fast') mode = 'fast';
+    else if (a === '--full') mode = 'full';
+    else if (a === '--json') json = true;
+    else if (a === '--agent') agent = true;
+    else if (a === '--repo') {
+      const v = argv[++i];
+      if (!v) return '--repo requires a directory path';
+      dir = v;
+    } else if (a === '--min-score') {
+      const parsed = parseNumericArg('--min-score', argv[++i], 0, 100);
+      if (typeof parsed === 'string') return parsed;
+      minScore = parsed;
+    } else if (a === '--emit-badges') {
+      const v = argv[++i];
+      if (!v) return '--emit-badges requires an output directory';
+      emitBadgesDir = v;
+    } else if (a === '--top') {
+      const parsed = parseNumericArg('--top', argv[++i], 1, null);
+      if (typeof parsed === 'string') return parsed;
+      top = parsed;
+    } else if (a.startsWith('-')) return `unknown option: ${a}`;
+    else if (dir !== null) return `unexpected extra positional argument: ${a}`;
+    else dir = a;
   }
   return { dir: dir ?? '.', mode, json, agent, minScore, emitBadges: emitBadgesDir, top, help };
 }
 
-export function unifiedBenchMain(argv: readonly string[]): number {
+interface UnifiedBenchIo {
+  readonly out: (s: string) => void;
+  readonly err: (s: string) => void;
+}
+const DEFAULT_IO: UnifiedBenchIo = { out: (s) => { process.stdout.write(s); }, err: (s) => { process.stderr.write(s); } };
+
+export function unifiedBenchMain(argv: readonly string[], io: UnifiedBenchIo = DEFAULT_IO): number {
   const parsed = parseUnifiedBenchArgs(argv);
-  if (typeof parsed === 'string') {
-    process.stderr.write(`bedrock-bench: ${parsed}\n${USAGE}`);
-    return 2;
-  }
-  if (parsed.help) {
-    process.stdout.write(USAGE);
-    return 0;
-  }
+  if (typeof parsed === 'string') { io.err(`bedrock-bench: ${parsed}\n${USAGE}`); return 2; }
+  if (parsed.help) { io.out(USAGE); return 0; }
   let card: UnifiedBenchScorecard;
-  try {
-    card = runUnifiedBench(parsed.dir, { mode: parsed.mode });
-  } catch (err: unknown) {
-    process.stderr.write(`bedrock-bench: ${err instanceof Error ? err.message : String(err)}\n`);
+  try { card = runUnifiedBench(parsed.dir, { mode: parsed.mode }); } catch (err: unknown) {
+    io.err(`bedrock-bench: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
   }
   if (parsed.emitBadges !== null) emitBadges(card, parsed.emitBadges);
-  if (parsed.agent) process.stdout.write(formatAgentNdjson(card, parsed.top));
-  else if (parsed.json) process.stdout.write(`${JSON.stringify(card, null, 2)}\n`);
-  else process.stdout.write(formatHumanScorecard(card));
+  if (parsed.agent) io.out(formatAgentNdjson(card, parsed.top));
+  else if (parsed.json) io.out(`${JSON.stringify(card, null, 2)}\n`);
+  else io.out(formatHumanScorecard(card));
   if (parsed.minScore !== null && card.overall < parsed.minScore) {
-    process.stderr.write(`bedrock-bench: overall score ${card.overall.toFixed(2)} is below --min-score ${parsed.minScore}\n`);
+    io.err(`bedrock-bench: overall score ${card.overall.toFixed(2)} is below --min-score ${parsed.minScore}\n`);
     return 1;
   }
   return 0;

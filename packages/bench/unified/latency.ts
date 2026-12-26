@@ -6,28 +6,27 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { Facts } from '../../code-grader/index.ts';
 import { nativeTsc } from '../../contract/contract.api.ts';
-import { scanSuite } from '../scan-suite.ts';
-import type { SuiteScanReport } from '../scan-suite.ts';
+import { scanSuite, type SuiteScanReport } from '../scan-suite.ts';
 import { diagnoseText } from '../speed-audit.ts';
-import { ANY_TEST_RE, clamp100, JS_TEST_RE, lineAtOffset } from './types.ts';
+import { ANY_TEST_RE, clamp100, JS_TEST_RE, lineAtOffset, mkDim, mkFinding, mkHit, mkPartner } from './types.ts';
 import type { BenchHit, BenchMode, DimensionFinding, DimensionScore } from './types.ts';
 
 const SKIP_CALL_RE = /\b(?:it|test|describe|suite)\.(?:skip|todo)\s*\(|\b(?:xit|xdescribe|xtest)\s*\(/g;
-const SKIP_OPTION_RE = new RegExp(
-  String.raw`\b(?:it|test|describe|suite)(?:\.only)?\s*\(\s*(?:'[^'\n]*'|"[^"\n]*"|\x60[^\x60]*\x60|[\w$.]+)\s*,`
-    + String.raw`\s*\{[^{}]*?\b(?:skip|todo)\s*:\s*(?!false\b|undefined\b|null\b|0\b|!)[^,}\s]`,
-  'g',
-);
+const SKIP_OPT_SRC = String.raw`\b(?:it|test|describe|suite)(?:\.only)?\s*\(\s*(?:'[^'\n]*'|"[^"\n]*"|` + '`[^`]*`|'
+  + String.raw`[\w$.]+)\s*,\s*\{[^{}]*?\b(?:skip|todo)\s*:\s*(?!false\b|undefined\b|null\b|0\b|!)[^,}\s]`;
+const SKIP_OPTION_RE = new RegExp(SKIP_OPT_SRC, 'g');
+const FIX_SCAN_ERR = 'Fix malformed package.json or unreadable test paths so static latency scanning succeeds.';
+const FIX_NO_TESTS = 'Add fast deterministic unit tests alongside production modules.';
+const FIX_SKIP_TESTS = 'Remove .skip/.todo so every test runs honestly in the latency budget.';
+const PARTNER_OK_LAT = 'Tests present with zero skipped/todo calls.';
+const PARTNER_BAD_LAT = 'Refuses skipped tests or zero-test latency gaming.';
 
 export function scanJsSkippedTests(facts: Facts): BenchHit[] {
   const hits: BenchHit[] = [];
   for (const f of facts.files) {
     if (f.kind === 'fixture' || f.ts || !JS_TEST_RE.test(f.rel)) continue;
     for (const re of [SKIP_CALL_RE, SKIP_OPTION_RE]) {
-      re.lastIndex = 0;
-      for (const m of f.text.matchAll(re)) {
-        hits.push({ file: f.rel, line: lineAtOffset(f.text, m.index), detail: m[0].trim().slice(0, 60) });
-      }
+      for (const m of f.text.matchAll(re)) hits.push(mkHit(f.rel, lineAtOffset(f.text, m.index), m[0].trim().slice(0, 60)));
     }
   }
   return hits;
@@ -39,65 +38,36 @@ interface ProbeSummary {
   readonly probeTotalMs: number;
   readonly probePenalty: number;
 }
+interface ProbeRun { readonly ms: number; readonly penalty: number; readonly finding: DimensionFinding | null }
+interface SuiteBase { readonly suite: SuiteScanReport | null; readonly findings: DimensionFinding[]; readonly penalty: number }
+interface PartnerPen { readonly findings: DimensionFinding[]; readonly penalty: number }
 
-function executeProbe(
-  root: string,
-  id: string,
-  bin: string,
-  args: readonly string[],
-  warnMs: number,
-): { readonly ms: number; readonly penalty: number; readonly finding: DimensionFinding | null } {
+function executeProbe(root: string, id: string, bin: string, args: readonly string[], warnMs: number): ProbeRun {
   const t0 = performance.now();
-  const res = spawnSync(bin, args, {
-    cwd: root,
-    encoding: 'utf8',
-    timeout: 30_000,
-    env: { ...process.env, TZ: 'UTC' },
-  });
+  const res = spawnSync(bin, args, { cwd: root, encoding: 'utf8', timeout: 30_000, env: { ...process.env, TZ: 'UTC' } });
   const ms = Math.round(performance.now() - t0);
   const exit = res.status ?? 1;
   if (exit !== 0) {
-    return {
-      ms,
-      penalty: 12,
-      finding: {
-        id: `latency:probe-fail:${id}`,
-        severity: 'high',
-        message: `Full-mode probe ${id} exited ${exit} (${ms}ms).`,
-        fix: `Fix errors reported by ${id} so timed checks pass cleanly.`,
-        count: 1,
-        penalty: 12,
-        samples: [{ file: 'package.json', line: 1, detail: `${id} exit=${exit} (${ms}ms)` }],
-      },
-    };
+    const msg = `Full-mode probe ${id} exited ${exit} (${ms}ms).`;
+    const fix = `Fix errors reported by ${id} so timed checks pass cleanly.`;
+    const hits = [mkHit('package.json', 1, `${id} exit=${exit} (${ms}ms)`)];
+    return { ms, penalty: 12, finding: mkFinding(`latency:probe-fail:${id}`, 'high', msg, fix, 1, 12, hits) };
   }
   if (ms > warnMs) {
-    const causes = diagnoseText(`${bin} ${args.join(' ')}`, ms);
-    const fix = causes[0]?.fix ?? `Profile ${id} (${ms}ms > ${warnMs}ms) and enable incremental caching.`;
-    return {
-      ms,
-      penalty: 8,
-      finding: {
-        id: `latency:probe-slow:${id}`,
-        severity: 'medium',
-        message: `Full-mode probe ${id} took ${ms}ms (budget <= ${warnMs}ms).`,
-        fix,
-        count: 1,
-        penalty: 8,
-        samples: [{ file: 'package.json', line: 1, detail: `${id}=${ms}ms` }],
-      },
-    };
+    const msg = `Full-mode probe ${id} took ${ms}ms (budget <= ${warnMs}ms).`;
+    const fix = diagnoseText(`${bin} ${args.join(' ')}`, ms)[0]?.fix ?? `Profile ${id} (${ms}ms > ${warnMs}ms) and enable incremental caching.`;
+    return { ms, penalty: 8, finding: mkFinding(`latency:probe-slow:${id}`, 'medium', msg, fix, 1, 8, [mkHit('package.json', 1, `${id}=${ms}ms`)]) };
   }
   return { ms, penalty: 0, finding: null };
 }
 
-function runFullProbes(root: string): ProbeSummary {
+export function runFullProbes(root: string, warnBudgetMs?: number): ProbeSummary {
   const findings: DimensionFinding[] = [];
   let probeCount = 0;
   let probeTotalMs = 0;
   let probePenalty = 0;
   const record = (id: string, bin: string, args: readonly string[], warnMs: number): void => {
-    const r = executeProbe(root, id, bin, args, warnMs);
+    const r = executeProbe(root, id, bin, args, warnBudgetMs ?? warnMs);
     probeCount += 1;
     probeTotalMs += r.ms;
     probePenalty += r.penalty;
@@ -106,11 +76,9 @@ function runFullProbes(root: string): ProbeSummary {
   if (existsSync(join(root, 'tsconfig.json'))) {
     const tsgo = nativeTsc(root);
     const localTsc = join(root, 'node_modules/.bin/tsc');
-    if (tsgo !== null) {
-      record('tsgo-warm', tsgo, ['-p', 'tsconfig.json', '--noEmit', '--incremental', '--tsBuildInfoFile', '.out/bench-tsgo.tsbuildinfo'], 2500);
-    } else if (existsSync(localTsc)) {
-      record('tsc', localTsc, ['-p', 'tsconfig.json', '--noEmit'], 5000);
-    }
+    const tsgoArgs = ['-p', 'tsconfig.json', '--noEmit', '--incremental', '--tsBuildInfoFile', '.out/bench-tsgo.tsbuildinfo'];
+    if (tsgo !== null) record('tsgo-warm', tsgo, tsgoArgs, 2500);
+    else if (existsSync(localTsc)) record('tsc', localTsc, ['-p', 'tsconfig.json', '--noEmit'], 5000);
   }
   const localOxlint = join(root, 'node_modules/.bin/oxlint');
   if (existsSync(localOxlint)) {
@@ -121,77 +89,38 @@ function runFullProbes(root: string): ProbeSummary {
   return { findings, probeCount, probeTotalMs, probePenalty };
 }
 
-function collectSuiteFindings(root: string): {
-  readonly suite: SuiteScanReport | null;
-  readonly findings: DimensionFinding[];
-  readonly penalty: number;
-} {
+function collectSuiteFindings(root: string): SuiteBase {
   const findings: DimensionFinding[] = [];
-  let suite: SuiteScanReport | null = null;
-  let penalty = 0;
+  let suite: SuiteScanReport;
   try {
     suite = scanSuite(root);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    findings.push({
-      id: 'latency:scan-error',
-      severity: 'high',
-      message: `Static suite X-ray failed: ${msg.slice(0, 120)}`,
-      fix: 'Fix malformed package.json or unreadable test paths so static latency scanning succeeds.',
-      count: 1,
-      penalty: 20,
-      samples: [{ file: 'package.json', line: 1, detail: msg.slice(0, 100) }],
-    });
+    const hits = [mkHit('package.json', 1, msg.slice(0, 100))];
+    findings.push(mkFinding('latency:scan-error', 'high', `Static suite X-ray failed: ${msg.slice(0, 120)}`, FIX_SCAN_ERR, 1, 20, hits));
     return { suite: null, findings, penalty: 20 };
   }
+  let penalty = 0;
   for (const f of suite.findings) {
     const p = f.severity === 'high' ? 18 : 9;
     penalty += p;
-    findings.push({
-      id: `latency:${f.id}`,
-      severity: f.severity,
-      message: f.summary,
-      fix: f.fix,
-      count: f.count,
-      penalty: p,
-      samples: f.samples.slice(0, 3).map((file) => ({ file, line: 1, detail: f.id })),
-    });
+    findings.push(mkFinding(`latency:${f.id}`, f.severity, f.summary, f.fix, f.count, p, f.samples.slice(0, 3).map((file) => mkHit(file, 1, f.id))));
   }
   return { suite, findings, penalty };
 }
 
-function collectPartnerPenalties(
-  facts: Facts,
-  totalTestFiles: number,
-  hasProdCode: boolean,
-  skipCount: number,
-): { readonly findings: DimensionFinding[]; readonly penalty: number } {
+function collectPartnerPenalties(facts: Facts, totalTestFiles: number, hasProdCode: boolean, skipCount: number): PartnerPen {
   const findings: DimensionFinding[] = [];
   let penalty = 0;
   if (hasProdCode && totalTestFiles === 0) {
     penalty += 35;
-    findings.push({
-      id: 'latency:no-tests',
-      severity: 'high',
-      message: `0 test files found for ${facts.prod.length} production file(s); cannot score fast by omitting tests.`,
-      fix: 'Add fast deterministic unit tests alongside production modules.',
-      count: 1,
-      penalty: 35,
-      samples: [{ file: facts.prod[0]?.rel ?? 'package.json', line: 1, detail: '0 test files' }],
-    });
+    const msg = `0 test files found for ${facts.prod.length} production file(s); cannot score fast by omitting tests.`;
+    findings.push(mkFinding('latency:no-tests', 'high', msg, FIX_NO_TESTS, 1, 35, [mkHit(facts.prod[0]?.rel ?? 'package.json', 1, '0 test files')]));
   }
   if (skipCount > 0) {
     const p = Math.min(25, skipCount * 10);
     penalty += p;
-    findings.push({
-      id: 'latency:skipped-tests',
-      severity: 'high',
-      message: `${skipCount} skipped/todo test(s) invalidate latency claims.`,
-      fix: 'Remove .skip/.todo so every test runs honestly in the latency budget.',
-      count: skipCount,
-      penalty: p,
-      samples: [],
-    });
+    findings.push(mkFinding('latency:skipped-tests', 'high', `${skipCount} skipped/todo test(s) invalidate latency claims.`, FIX_SKIP_TESTS, skipCount, p));
   }
   return { findings, penalty };
 }
@@ -200,8 +129,7 @@ export function scoreLatency(root: string, facts: Facts, skipCount: number, mode
   const base = collectSuiteFindings(root);
   const detectedTests = facts.files.filter((f) => f.kind !== 'fixture' && ANY_TEST_RE.test(f.rel)).length;
   const totalTestFiles = Math.max(base.suite?.defaultTestFiles ?? 0, facts.tests.length, detectedTests);
-  const hasProdCode = facts.prod.length > 0
-    || facts.files.some((f) => f.kind === 'other' && /\.[cm]?jsx?$/.test(f.rel) && !JS_TEST_RE.test(f.rel));
+  const hasProdCode = facts.prod.length > 0 || facts.files.some((f) => f.kind === 'other' && /\.[cm]?jsx?$/.test(f.rel) && !JS_TEST_RE.test(f.rel));
   const partnerPen = collectPartnerPenalties(facts, totalTestFiles, hasProdCode, skipCount);
   const probes = mode === 'full' ? runFullProbes(root) : { findings: [], probeCount: 0, probeTotalMs: 0, probePenalty: 0 };
   const findings = [...base.findings, ...partnerPen.findings, ...probes.findings];
@@ -209,31 +137,13 @@ export function scoreLatency(root: string, facts: Facts, skipCount: number, mode
   if (hasProdCode && totalTestFiles === 0) score = Math.min(score, 65);
   const partnerOk = skipCount === 0 && (!hasProdCode || totalTestFiles > 0);
   const killerCount = base.suite?.findings.length ?? 0;
-
-  return {
-    id: 'latency',
-    label: 'Build & Test Latency',
-    status: 'MEASURED',
-    score,
-    summary: `${killerCount} static physics killer(s), ${totalTestFiles} test file(s)`
-      + (mode === 'full' ? `, ${probes.probeCount} timed probe(s)` : ''),
-    partner: {
-      name: 'test-coverage-guard',
-      value: `${totalTestFiles} test file(s), ${skipCount} skipped/todo`,
-      ok: partnerOk,
-      detail: partnerOk ? 'Tests present with zero skipped/todo calls.' : 'Refuses skipped tests or zero-test latency gaming.',
-    },
-    findings,
-    metrics: {
-      defaultTestFiles: base.suite?.defaultTestFiles ?? 0,
-      detectedTestFiles: totalTestFiles,
-      physicsKillers: killerCount,
-      isolationNone: base.suite?.isolation.none ?? 0,
-      isolationProcess: base.suite?.isolation.process ?? 0,
-      barrelRescued: base.suite?.isolation.barrelRescued ?? 0,
-      skippedTests: skipCount,
-      timedProbes: probes.probeCount,
-      probeTotalMs: probes.probeTotalMs,
-    },
+  const summary = `${killerCount} static physics killer(s), ${totalTestFiles} test file(s)${mode === 'full' ? `, ${probes.probeCount} timed probe(s)` : ''}`;
+  const pVal = `${totalTestFiles} test file(s), ${skipCount} skipped/todo`;
+  const partner = mkPartner('test-coverage-guard', pVal, partnerOk, partnerOk ? PARTNER_OK_LAT : PARTNER_BAD_LAT);
+  const defaultTestFiles = base.suite?.defaultTestFiles ?? 0;
+  const metrics = {
+    defaultTestFiles, detectedTestFiles: totalTestFiles, physicsKillers: killerCount,
+    skippedTests: skipCount, timedProbes: probes.probeCount, probeTotalMs: probes.probeTotalMs,
   };
+  return mkDim('latency', 'Build & Test Latency', 'MEASURED', score, summary, partner, findings, metrics);
 }

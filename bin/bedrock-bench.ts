@@ -7,13 +7,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unifiedBenchMain } from '../packages/bench/index.ts';
 
-export function main(argv: readonly string[]): number {
-  return unifiedBenchMain(argv);
-}
+export const main = unifiedBenchMain;
 
-if (
-  process.argv[1] !== undefined
-  && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
-) {
+if (process.argv[1] !== undefined && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
   process.exitCode = unifiedBenchMain(process.argv.slice(2));
 }

@@ -9,10 +9,12 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { timeBudget } from '../../test-support/time-budget.ts';
+import { main as cliMain } from '../../bin/bedrock-bench.ts';
 import {
   runUnifiedBench,
   UNIFIED_AGENT_SCHEMA,
   UNIFIED_BENCH_SCHEMA,
+  unifiedBenchMain,
   type UnifiedBenchScorecard,
 } from './index.ts';
 
@@ -80,6 +82,13 @@ function runCli(args: readonly string[], cwd = REPO_ROOT): {
   return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
 }
 
+function runInProcess(args: readonly string[]): { readonly status: number; readonly stdout: string; readonly stderr: string } {
+  let stdout = '';
+  let stderr = '';
+  const status = unifiedBenchMain(args, { out: (s) => { stdout += s; }, err: (s) => { stderr += s; } });
+  return { status, stdout, stderr };
+}
+
 function isScorecard(v: unknown): v is UnifiedBenchScorecard {
   return isRecord(v)
     && typeof v['schema'] === 'string'
@@ -133,7 +142,7 @@ test('planted-bug #1: hardcoded secret caps overall <= 55, redacts value, and fa
     ...cleanSyntheticFiles(),
     'src/secrets.ts': `export const TOKEN = '${fakeToken}';\n`,
   });
-  const res = runCli([repo, '--fast', '--json', '--min-score', '60']);
+  const res = runInProcess([repo, '--fast', '--json', '--min-score', '60']);
   assert.equal(res.status, 1, 'expected non-zero exit when capped below --min-score 60');
   assert.match(res.stderr, /below --min-score 60/);
   assert.ok(!res.stdout.includes(fakeToken), 'stdout must never echo raw secret');
@@ -153,7 +162,7 @@ test('planted-bug #1b: SQL string concat and shell injection cap overall <= 55 a
     'src/query.ts': `${sqlLine}\n`,
     'src/shell.ts': `${shellLine}\n`,
   });
-  const res = runCli([repo, '--fast', '--json', '--min-score', '60']);
+  const res = runInProcess([repo, '--fast', '--json', '--min-score', '60']);
   assert.equal(res.status, 1);
   const card = parseScorecard(res.stdout);
   assert.ok(card.overall <= 55, `expected <= 55, got ${card.overall}`);
@@ -186,7 +195,7 @@ test('planted-bug #3: denied BSL-1.1 and AGPL-3.0 licenses in package.json trigg
     const files = cleanSyntheticFiles();
     files['package.json'] = files['package.json']?.replace('"MIT"', `"${badLicense}"`) ?? '';
     const repo = makeRepo(files);
-    const res = runCli([repo, '--fast', '--json', '--min-score', '60']);
+    const res = runInProcess([repo, '--fast', '--json', '--min-score', '60']);
     assert.equal(res.status, 1, `${badLicense} must fail --min-score 60`);
     const card = parseScorecard(res.stdout);
     assert.ok(card.overall <= 55, `${badLicense} expected <= 55, got ${card.overall}`);
@@ -235,7 +244,7 @@ test('--agent NDJSON ranks fixes by pointsPerEdit and --emit-badges writes valid
     'src/leak.ts': `export const KEY = '${fakeToken}';\n`,
   });
   const badgeDir = join(TMP, 'badges-out');
-  const res = runCli([repo, '--fast', '--agent', '--emit-badges', badgeDir]);
+  const res = runInProcess([repo, '--fast', '--agent', '--emit-badges', badgeDir]);
   assert.equal(res.status, 0, res.stderr);
 
   const lines = res.stdout.trim().split('\n').filter((l) => l.length > 0);
@@ -260,18 +269,21 @@ test('--agent NDJSON ranks fixes by pointsPerEdit and --emit-badges writes valid
   assert.match(String(gradeBadge['message']), /^[A-F][+-]?$/);
 });
 
-test('CLI default human output, --help, and bad usage exit codes behave cleanly', () => {
+test('CLI default human output, shebang, exported main, --help, and bad usage exit codes behave cleanly', () => {
+  assert.ok(readFileSync(CLI, 'utf8').startsWith('#!/usr/bin/env node\n'));
   const repo = makeRepo(cleanSyntheticFiles());
-  const human = runCli([repo, '--fast']);
+  const human = runInProcess([repo, '--fast']);
   assert.equal(human.status, 0, human.stderr);
   assert.match(human.stdout, /^BEDROCK BENCH \| clean-demo/m);
   assert.match(human.stdout, /^OVERALL: /m);
   assert.match(human.stdout, /^DIMENSIONS:/m);
   assert.match(human.stdout, /^TOP 3 FIXES:/m);
 
-  assert.equal(runCli(['--help']).status, 0);
-  assert.equal(runCli(['--bogus-flag']).status, 2);
-  assert.equal(runCli([join(TMP, 'does-not-exist')]).status, 2);
+  let out = '';
+  assert.equal(cliMain(['--help'], { out: (s) => { out += s; }, err: () => {} }), 0);
+  assert.match(out, /^usage: bedrock-bench/);
+  assert.equal(runInProcess(['--bogus-flag']).status, 2);
+  assert.equal(runInProcess([join(TMP, 'does-not-exist')]).status, 2);
 });
 
 test('self-run against siso-ecosystem produces a valid measured scorecard with zero binding ceilings', () => {

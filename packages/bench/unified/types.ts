@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Shared types, constants, and pure helpers for the unified `bedrock bench` orchestrator.
+// Shared types, constants, and compact constructors for the unified `bedrock bench` orchestrator.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { parseJson } from '../../contract/contract.api.ts';
 
@@ -9,6 +9,7 @@ export const UNIFIED_AGENT_SCHEMA = 'siso.bench-agent/1';
 export type BenchMode = 'fast' | 'full';
 export type DimensionId = 'latency' | 'hygiene' | 'security' | 'scars' | 'weight' | 'web' | 'agentReadiness';
 export type DimensionStatus = 'MEASURED' | 'UNMEASURED' | 'N/A';
+type FindingSeverity = 'critical' | 'high' | 'medium' | 'low';
 
 export interface BenchHit {
   readonly file: string;
@@ -25,7 +26,7 @@ export interface PartnerMetric {
 
 export interface DimensionFinding {
   readonly id: string;
-  readonly severity: 'critical' | 'high' | 'medium' | 'low';
+  readonly severity: FindingSeverity;
   readonly message: string;
   readonly fix: string;
   readonly count: number;
@@ -85,13 +86,7 @@ export interface BenchBadges {
 export interface UnifiedBenchScorecard {
   readonly schema: typeof UNIFIED_BENCH_SCHEMA;
   readonly generatedAt: string;
-  readonly target: {
-    readonly name: string;
-    readonly path: string;
-    readonly files: number;
-    readonly tsFiles: number;
-    readonly testFiles: number;
-  };
+  readonly target: { readonly name: string; readonly path: string; readonly files: number; readonly tsFiles: number; readonly testFiles: number };
   readonly mode: BenchMode;
   readonly elapsedMs: number;
   readonly rawOverall: number;
@@ -119,16 +114,9 @@ export interface UnifiedBenchArgs {
   readonly help: boolean;
 }
 
-export const MAX_LOCK_BYTES = 32 * 1024 * 1024;
+const MAX_LOCK_BYTES = 33_554_432;
 export const JS_TEST_RE = /\.(?:test|spec)\.[cm]?jsx?$|(?:^|\/)(?:__tests__|tests?|e2e)\/.*\.[cm]?jsx?$/;
-export const ANY_TEST_RE = new RegExp(
-  [
-    String.raw`\.(?:test|spec)\.[cm]?[jt]sx?$`,
-    String.raw`(?:^|\/)test_[^/]+\.py$`,
-    String.raw`_test\.(?:py|go)$`,
-    String.raw`(?:^|\/)(?:__tests__|tests?|e2e)\/[^/]+\.[cm]?[jt]sx?$`,
-  ].join('|'),
-);
+export const ANY_TEST_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)test_[^/]+\.py$|_test\.(?:py|go)$|(?:^|\/)(?:__tests__|tests?|e2e)\/[^/]+\.[cm]?[jt]sx?$/;
 export const SECRET_SKIP_FILES = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$|\.sha256$/i;
 
 export function round2(n: number): number {
@@ -141,15 +129,11 @@ export function clamp100(n: number): number {
 
 export function lineAtOffset(text: string, index: number): number {
   let line = 1;
-  for (let i = 0; i < index && i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) line += 1;
-  }
+  for (let i = 0; i < index && i < text.length; i++) if (text.charCodeAt(i) === 10) line += 1;
   return line;
 }
 
-export function safeParseJson(
-  raw: string,
-): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string } {
+export function safeParseJson(raw: string): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string } {
   try {
     return { ok: true, value: parseJson(raw) };
   } catch (err: unknown) {
@@ -157,9 +141,35 @@ export function safeParseJson(
   }
 }
 
-export function safeReadUtf8(path: string, maxBytes: number): string | null {
+export function safeReadUtf8(path: string, maxBytes = MAX_LOCK_BYTES): string | null {
   if (!existsSync(path)) return null;
   const st = statSync(path);
-  if (!st.isFile() || st.size > maxBytes) return null;
-  return readFileSync(path, 'utf8');
+  return st.isFile() && st.size <= maxBytes ? readFileSync(path, 'utf8') : null;
+}
+
+export function mkHit(file: string, line: number, detail: string): BenchHit {
+  return { file, line, detail };
+}
+
+export function mkPartner(name: string, value: string, ok: boolean, detail: string): PartnerMetric {
+  return { name, value, ok, detail };
+}
+
+export function mkFinding(
+  id: string, severity: FindingSeverity, message: string, fix: string, count: number, penalty: number, samples: readonly BenchHit[] = [],
+): DimensionFinding {
+  return { id, severity, message, fix, count, penalty, samples };
+}
+
+export function mkCeiling(
+  id: string, ceiling: number, dimension: DimensionId, reason: string, fix: string, count: number, samples: readonly BenchHit[],
+): CeilingHit {
+  return { id, ceiling, dimension, reason, fix, count, binding: true, samples };
+}
+
+export function mkDim(
+  id: DimensionId, label: string, status: DimensionStatus, score: number | null, summary: string,
+  partner: PartnerMetric, findings: readonly DimensionFinding[], metrics: Readonly<Record<string, number | string | boolean>>,
+): DimensionScore {
+  return { id, label, status, score, summary, partner, findings, metrics };
 }
