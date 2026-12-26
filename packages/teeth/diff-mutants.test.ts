@@ -71,6 +71,34 @@ test('a changed file in a dot directory is measured against the test that import
   assert.equal(code, 0)
 })
 
+test('a working-copy receipt covers dynamic data and cannot be swapped between mutants', async t => {
+  const repo = makeTmp(t, 'dm-copy'), cache = makeTmp(t, 'dm-kept'), diff = join(makeTmp(t, 'dm-plan'), 'change.diff')
+  gitAt(repo, 'init', '-q')
+  put(repo, { 'package.json': { type: 'module' }, 'src/m.ts': 'export {}\n', 'policy.txt': 'strict',
+    'src/m.test.ts': "import {test} from 'node:test'\nimport assert from 'node:assert/strict'\nimport {readFileSync} from 'node:fs'\n" +
+      "import {first, second} from './m.ts'\ntest('policy', () => { assert.ok(second(3)); " +
+      "if (readFileSync('policy.txt', 'utf8') === 'strict') assert.ok(first(2)) })\n" })
+  gitAt(repo, 'add', '.'); gitAt(repo, 'commit', '-qm', 'before')
+  put(repo, { 'src/m.ts': 'export const first = (n: number) => n >= 2\nexport const second = (n: number) => n >= 2\n' })
+  writeFileSync(diff, gitAt(repo, 'diff', '--unified=0', '--src-prefix=a/', '--dst-prefix=b/', '--no-ext-diff'))
+  const opts = parseArgs(['--repo', repo, '--diff-file', diff, '--cache-dir', cache])
+  const before = await measure(opts)
+  assert.equal(before.counts.killed, 1)
+  assert.equal(before.counts.survived, 1)
+  assert.ok((await measure(opts)).mutants.every(m => m.ms === 0))
+  const [a, b] = readdirSync(cache).map(f => join(cache, f))
+  assert.ok(a && b)
+  const receipt = readFileSync(a)
+  writeFileSync(a, readFileSync(b)); writeFileSync(b, receipt)
+  const repaired = await measure(opts)
+  assert.deepEqual(repaired.counts, before.counts)
+  assert.ok(repaired.mutants.every(m => m.ms > 0))
+  put(repo, { 'policy.txt': 'relaxed' })
+  const after = await measure(opts)
+  assert.equal(after.counts.survived, 2)
+  assert.ok(after.mutants.every(m => m.ms > 0))
+})
+
 test('V-08 timeouts, missing commands and signals are never assertion kills', async (t) => {
   for (const code of [null, 2, 126, 127, 128, 137]) assert.equal(mutationVerdict({ code, timedOut: false }), 'infra')
   assert.equal(mutationVerdict({ code: 124, timedOut: false }), 'timeout')

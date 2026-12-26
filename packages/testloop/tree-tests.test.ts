@@ -66,6 +66,7 @@ test('planted: a new test that walks a folder is named until the map has it; the
   const reached = check();
   assert.deepEqual([reached.status, /: 0 changed tests, 1 reached [^]*\nsiso-tree-tests: PASS\n$/.test(reached.stdout)], [0, true],
     reached.stdout + reached.stderr);
+  assert.match(reached.stdout, /mode=cold/);
   commit();
   put(repo, { 'packages/other/b.ts': 'export const b = 2;\n' });
   assert.doesNotMatch(check('--list').stdout, /w\.test\.ts/);
@@ -160,6 +161,8 @@ test('a signed folder read replays only on the same base and complete inputs, ev
   if (process.platform !== 'linux') { assert.equal(mint.status, 2); return; }
   assert.equal(mint.status, 0, mint.stdout + mint.stderr);
   assert.match(mint.stdout, /signed 1 of 1/);
+  assert.match(mint.stdout, /mode=cold trace=ftrace isolation=process/);
+  assert.doesNotMatch(cli('--base', 'HEAD').stdout, /"reached":/);
   put(cwd, { [data]: 'body edit' });
   check(0, 1);
   const batch = join(dir, 'manifest-trunk'), raw = readFileSync(batch);
@@ -176,4 +179,16 @@ test('a signed folder read replays only on the same base and complete inputs, ev
   assert.match(own.stdout, /1 changed tests, 0 reached/);
   assert.equal(cli('--all').status, 1);
   t.diagnostic('reached 1, cold 0 hits / 1 run, verified warm 1 hit / 0 runs');
+});
+
+test('whole-tree and volatile readers without receipts have separate cold counts', t => {
+  const cwd = makeTmp(t, 'unverified-tree'), all = 'packages/walk/all.test.ts', clock = 'packages/walk/time.test.ts';
+  put(cwd, { '.gitignore': '.out\n', 'package.json': { type: 'module' }, [all]: WALKS, [clock]: WALKS + 'Date.now();\n',
+    'packages/lib/a.ts': 'base', 'packages/testloop/tree-tests.json': { [all]: ['**'], [clock]: ['packages/lib/**'] } });
+  git(cwd, 'init', '-q'); git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', 'base');
+  put(cwd, { 'packages/lib/a.ts': 'changed' });
+  const r = runTs('packages/testloop/bin/siso-tree-tests.ts', ['--base', 'HEAD'], { cwd });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /"reached":2,"hits":0,"misses":\{"closure":0,"trace":0,"volatility":1,"whole-tree":1,"missing-manifest":0\}/);
+  assert.match(r.stdout, /0 cached, 2 ran/);
 });

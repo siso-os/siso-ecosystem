@@ -200,13 +200,40 @@ test('a survivor stays a survivor, and a policy, environment or dynamically read
   assert.equal(fresh.ok, true)
 })
 
+test('a file outside the measured tree cannot pin yesterday’s kill over a survivor', async t => {
+  const repo = repoWithChange(t, { 'src/age.test.ts': "import {test} from 'node:test'\nimport assert from 'node:assert/strict'\n" +
+    "import {readFileSync} from 'node:fs'\nimport {isAdult} from './age.ts'\n" +
+    "test('external', () => { if (readFileSync(process.env.RULE, 'utf8') === 'strict') assert.ok(isAdult(18)) })\n" })
+  const cache = makeTmp(t, 'dm-outside'), rule = join(repo, 'untracked-rule')
+  const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--cache-dir', cache])
+  const run = () => measure(opts, { ...process.env, RULE: rule })
+  writeFileSync(rule, 'strict')
+  assert.equal((await run()).counts.killed, 1)
+  writeFileSync(rule, 'relaxed')
+  assert.equal((await run()).counts.killed, 0)
+  assert.deepEqual(readdirSync(cache), [])
+})
+
+test('a tool error inside a real TAP failure is never a reusable kill', async t => {
+  const repo = repoWithChange(t, { 'src/age.test.ts': "import {test} from 'node:test'\nimport {isAdult} from './age.ts'\n" +
+    "test('tool', () => { if (!isAdult(18)) throw Object.assign(new Error('tool unavailable'), {code:'ENOENT'}) })\n" })
+  const cache = makeTmp(t, 'dm-tool'), opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--cache-dir', cache])
+  const first = await measure(opts)
+  const failed = first.mutants.find(m => m.line === 1)
+  assert.ok(failed && failed.ms > 0)
+  const second = await measure(opts)
+  assert.ok(second.mutants.some(m => m.id === failed.id && m.ms > 0))
+  assert.equal(readdirSync(cache).length, 1, 'only the other, complete survivor can replay')
+})
+
 test('a failed attempt never leaves a verdict, even when a second attempt kills the mutant', async t => {
   const repo = repoWithChange(t), cache = makeTmp(t, 'never-keep')
   const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--cache-dir', cache, '--jobs', '1', '--max-mutants', '1'])
   const pass = { code: 0, timedOut: false, tail: 'ok 1 - age', ms: 11 }
   const kill = { ...pass, code: 1, failure: 'age', tail: 'not ok 1 - age' }
   for (const error of [{ code: 127 }, { code: null }, { code: 2 }, { code: 1, tail: 'tool failed' },
-    { code: 124 }, { code: null, timedOut: true }, { code: 0, tail: '' }]) {
+    { code: 124 }, { code: null, timedOut: true }, { code: 0, tail: '' }, { ...kill, tail: 'tool failed' },
+    { ...pass, tail: 'ok 1 - age # SKIP' }, { ...pass, tail: 'ok 1 - age\n# skipped 1' }, { ...pass, tail: 'ok 1 - age\n# todo 1' }]) {
     let attempts = 0
     const group: typeof runGroup = async (_argv, _dir, e) =>
       e['SISO_DIFF_MUTANT'] === 'baseline' ? pass : ++attempts === 1 ? { ...pass, ...error } : kill
@@ -220,6 +247,9 @@ test('a failed attempt never leaves a verdict, even when a second attempt kills 
   const group: typeof runGroup = async (_argv, _dir, e) => e['SISO_DIFF_MUTANT'] === 'baseline' ? pass : kill
   await measure({ ...opts, group })
   assert.equal(readdirSync(cache).length, 1)
+  const partial = await measure({ ...opts, group: async (_argv, _dir, e) => e['SISO_DIFF_MUTANT'] === 'baseline'
+    ? { ...pass, tail: 'ok 1 - age\n# skipped 1' } : kill })
+  assert.equal(partial.mutants[0]?.ms, kill.ms)
   await assert.rejects(measure({ ...opts, group: async () => kill }), /baseline is red/)
 })
 

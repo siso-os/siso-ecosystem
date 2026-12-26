@@ -403,14 +403,22 @@ function insideWorkspace(ws: string, file: string): string {
   return abs
 }
 
+// Only literal reads of measured files and append-only logging have known inputs. Other filesystem calls,
+// external packages and computed loads can observe state that neither a Git tree nor a copy can prove.
+function verifiedReads(src: string, files: ReadonlySet<string>): string | null {
+  const rest = src.replace(/\bimport\s*\{\s*(?:readFileSync|appendFileSync)\s*\}\s*from\s*['"]node:fs['"]/g, '')
+    .replace(/\breadFileSync\(\s*(['"])([^'"]+)\1\s*(?=[,)])/g, (call, _quote, path: string) => files.has(path) ? '' : call)
+    .replace(/\bappendFileSync\(\s*process\.env\[['"]\w+['"]\]\s*(?:\?\?\s*['"]\/dev\/null['"])?\s*,/g, '')
+  if (/\b(?:readFileSync|appendFileSync|getBuiltinModule|require|eval|chdir|fetch|Date|performance|random\w*|hrtime|SISO_DIFF_MUTANT_TIMEOUT_MS)\b/.test(rest)) return null
+  return /\b(?:from|import)\s*\(?\s*['"](?!(?:\.{1,2}\/|node:(?:test|assert(?:\/strict)?|path|url|util)['"]))/.test(rest) ? null : rest
+}
+
 // Local, opt-in verdicts. The CI gate never imports this writable cache across trust boundaries.
 function verdictKeys(o: Options, dir: string, env: NodeJS.ProcessEnv, view: TreeView, testsFor: (f: string) => string[]) {
-  const cache = o.cacheDir
-  if (!cache || o.testCmd !== null) return () => null
-  const dynamicInputClosure = view.digest()
-  if (!dynamicInputClosure) return () => null
+  const cache = o.cacheDir, dynamicInputClosure = cache && o.testCmd === null ? view.digest() : null
+  if (!cache || !dynamicInputClosure) return () => null
   mkdirSync(cache, { recursive: true })
-  const graph = makeGraph(dir), keys = new Map<string, string | null>()
+  const graph = makeGraph(dir), keys = new Map<string, string | null>(), files = new Set(view.files)
   const engineVersion = [import.meta.dirname, join(import.meta.dirname, '../truth/lib'), join(import.meta.dirname, '../testloop')].map(runnerHash)
   const policy = [o.direct, o.allTests, o.linkNodeModules, o.timeoutMs, o.threshold]
   const environment = [process.version, process.arch, process.platform, Object.entries(env)
@@ -418,14 +426,11 @@ function verdictKeys(o: Options, dir: string, env: NodeJS.ProcessEnv, view: Tree
   const salt = sha(JSON.stringify({ engineVersion, policy, dynamicInputClosure, environment }))
   function inputs(file: string): string | null {
     const tests = testsFor(file), variables = new Set<string>()
-    for (const t of tests) {
-      const c = graph.closure(t)
+    for (const c of tests.map(graph.closure)) {
       if (c.spawns || c.unresolved.length || c.envOpaque) return null
       for (const f of c.files) {
-        const src = graph.text(f)
-        if (/\b(?:Date|performance|random\w*|hrtime|fetch|SISO_DIFF_MUTANT_TIMEOUT_MS)\b|node:(?:net|https?|os|dns)\b/.test(src)) return null
-        // An append destination is an output. Bind environment reads that can influence the verdict.
-        const reads = src.replace(/\bappendFileSync\(\s*process\.env\[['"]\w+['"]\]/g, '')
+        const reads = verifiedReads(graph.text(f), files)
+        if (reads === null) return null
         for (const name of c.env) if (reads.includes(name)) variables.add(name)
       }
     }
@@ -476,6 +481,13 @@ export async function afterOver(over: Over, clean: () => Promise<RunResult>): Pr
  *  `lease` hands out a tree no other run touches until `release`, which puts the file back, or drops a tree that has lost any. */
 interface Trees { readonly shared: string; readonly lease: () => Promise<string>; readonly release: (tree: string, back: () => void) => void }
 
+function completeAttempt(r: RunResult): boolean {
+  if (r.timedOut || r.over || r.byWords || /# (?:skipped|todo) [1-9]|# (?:SKIP|TODO)\b/.test(r.tail)) return false
+  if (r.code === 0) return /^ok \d+ - /m.test(r.tail)
+  return r.code === 1 && Boolean(r.failure) && /^\s*not ok \d+ - /m.test(r.tail)
+    && !/exitCode:|signal:|hookFailed|cancelledByParent|\bcode: (?!['"]?(?:ERR_ASSERTION|ERR_TEST_FAILURE)\b)/.test(r.tail)
+}
+
 /** Test files run one at a time, the file's own test first; the first red one kills the mutant. A schemata mutant (every
  *  covering test an I/O-free closure) runs in RAM in the shared tree; one whose run never loaded the target goes to disk.
  *  A closure that touches the file system stays on disk: it may read the target's source text, and needs a private tree
@@ -488,8 +500,7 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
   let reusable = true
   const group: typeof runGroup = async (...args) => {
     const r = await o.group(...args)
-    if (r.timedOut || r.over || r.byWords || /# (?:skipped|todo) [1-9]/.test(r.tail) || (r.code === 0 ? !/^ok \d+ - /m.test(r.tail)
-      : r.code !== 1 || !r.failure || /exitCode:|signal:|hookFailed|cancelledByParent|ERR_MODULE_NOT_FOUND/.test(r.tail))) reusable = false
+    if (!completeAttempt(r)) reusable = false
     return r
   }
   const own = m.file.replace(/\.ts$/, '.test.ts')
@@ -623,8 +634,7 @@ function prepareShare(o: Options, env: NodeJS.ProcessEnv, plan: Plan, view: Tree
   const childEnv: NodeJS.ProcessEnv = { ...env }
   delete childEnv['NODE_TEST_CONTEXT'] // a parent `node --test` must not capture the runs below
   const jobs = o.jobs ?? defaultJobs(env, o.testCmd)
-  const runnable = plan.mutants.filter(m => m.operator !== 'none' && testsFor(m.file).length > 0)
-  const needed = [...new Set(runnable.flatMap(m => testsFor(m.file)))].toSorted()
+  const needed = [...new Set(plan.mutants.flatMap(m => m.operator === 'none' ? [] : testsFor(m.file)))].toSorted()
   if (!needed.length) return { covered: false as const, testsFor }
   const dir = workspace()
   // git only when a test that will run can reach it (always for a custom command, which nothing here can read, and for
@@ -675,14 +685,19 @@ async function coldBaseline(o: Options, share: Covered, trees: string[]) {
   }
   ceiling = ceilingOver(b.most ?? { processes: 0, tasks: 0, bytes: 0 })
   cache.filled = true
-  return { group, fileMs, ms: b.ms, wall }
+  return { group, fileMs, ms: b.ms, wall, complete: completeAttempt(b) }
+}
+
+function requiredResult(m: PlannedMutant, result: MutantResult | null | undefined): MutantResult {
+  if (!result) throw new UsageError('missing mutant ' + m.id)
+  return result
 }
 
 async function measureCases(o: Options, plan: Plan, share: Covered, trees: string[],
   b: Awaited<ReturnType<typeof coldBaseline>>): Promise<MutantResult[]> {
   const { repo, dir, view, testsFor, childEnv, jobs } = share, { group, fileMs } = b
   const all = view.files.filter((f) => existsSync(join(dir, f)))
-  const keyOf = verdictKeys(o, dir, childEnv, view, testsFor)
+  const keyOf = b.complete ? verdictKeys(o, dir, childEnv, view, testsFor) : () => null
   const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
   const timeoutFor = (m: PlannedMutant): number => mutantTimeout(o.timeoutMs, ownMs(testsFor(m.file), fileMs, dir, b.ms))
   const firstLimit = (t: string): number => Math.ceil(ownMs([t], fileMs, dir, b.ms) * 2) + 1_000
@@ -690,14 +705,12 @@ async function measureCases(o: Options, plan: Plan, share: Covered, trees: strin
   const settled = plan.mutants.map(m => settledResult(m, testsFor(m.file), keyOf(m)))
   const runnableUncached = plan.mutants.filter((_, i) => settled[i] === null)
   for (const m of runnableUncached) insideWorkspace(dir, m.file)
-  const pureSet = new Set(o.testCmd === null
-    ? runnableUncached.filter((m) => testsFor(m.file).every((t) => canUseSchemata(dir, m.file, `node --test ${t}`))).map((m) => m.id)
-    : [])
+  const pureSet = new Set(runnableUncached.filter(m => o.testCmd === null &&
+    testsFor(m.file).every(t => canUseSchemata(dir, m.file, `node --test ${t}`))))
   // Keep ws pristine for isolated baseline probes, including during physical fallback from schemata.
   const sticky = stickyKiller((args) => group(testArgv(null, args), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' }, timeoutMs))
   // One tree per concurrent disk run: pure schemata mutants share ws and need none. No mistake is ever written to ws, so a tree can be made new.
-  const onDisk = runnableUncached.filter((m) => !pureSet.has(m.id)).length
-  const cloneCount = Math.min(jobs, onDisk)
+  const cloneCount = Math.min(jobs, runnableUncached.length - pureSet.size)
   const clone = async (): Promise<string> => {
     const dst = mkdtempSync(join(tmpdir(), 'siso-diff-mutants-'))
     trees.push(dst)
@@ -715,13 +728,9 @@ async function measureCases(o: Options, plan: Plan, share: Covered, trees: strin
     sum + ownMs([t], fileMs, dir, timings.get(t) ?? committed(t)), 0)
   const queue = runnableUncached.map(m => ({ m, ms: cost(m) })).toSorted((left, right) => right.ms - left.ms)
   const results = await mapBounded(queue, Math.max(jobs, 1), async ({ m }) =>
-    runMutant(m, pool, testsFor(m.file), { ...o, group }, childEnv, timeoutFor(m), firstLimit, keyOf(m), timings, pureSet.has(m.id), sticky))
-  const byId = new Map(results.map(r => [r.id, r]))
-  return plan.mutants.map((m, i) => {
-    const result = settled[i] ?? byId.get(m.id)
-    if (!result) throw new UsageError('missing mutant ' + m.id)
-    return result
-  })
+    runMutant(m, pool, testsFor(m.file), { ...o, group }, childEnv, timeoutFor(m), firstLimit, keyOf(m), timings, pureSet.has(m), sticky))
+  const byCase = new Map(queue.map(({ m }, i) => [m, results[i]]))
+  return plan.mutants.map((m, i) => requiredResult(m, settled[i] ?? byCase.get(m)))
 }
 
 /** Measure the change. Throws UsageError for anything that must not be half-measured (exit 2). */
@@ -758,14 +767,9 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     const moved = o.diffFile === null ? undefined : plan.mutants.find((m) => view.read(m.file)?.split('\n')[m.line - 1] !== m.original)
     if (moved !== undefined) throw new UsageError(`the working tree changed while it was copied: ${moved.file}:${moved.line}`)
     const share = prepareShare(o, env, plan, view, workspace, head)
-    if (!share.covered) return report(plan.mutants.map(m => {
-      const r = settledResult(m, share.testsFor(m.file), null)
-      if (!r) throw new UsageError('missing coverage decision for ' + m.id)
-      return r
-    }), null)
+    if (!share.covered) return report(plan.mutants.map(m => requiredResult(m, settledResult(m, share.testsFor(m.file), null))), null)
     const b = await coldBaseline(o, share, trees)
-    const results = await measureCases(o, plan, share, trees, b)
-    return report(results, { tests: share.needed, ms: b.ms, wall: b.wall })
+    return report(await measureCases(o, plan, share, trees, b), { tests: share.needed, ms: b.ms, wall: b.wall })
   } finally {
     for (const t of trees) removeCopy(t)
   }
