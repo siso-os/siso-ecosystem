@@ -2,12 +2,12 @@
 // compiler, with our changes (fork.patch) and our own crate (crate/). pin.json names the release that holds the builds and the sha256 of
 // each. The program is used only when all of this holds; anything else is a reason in words, and the caller runs the ordinary compiler:
 //   - fork.patch, crate/ and build.sh are the ones it was built from (pin.source);
-//   - its bytes have the pinned sha256, checked on every run;
+//   - its bytes have the pinned sha256, read again when the file is not the one that its stamp was made for;
 //   - it answers. Worktrees of one repo share one program, and each file is held once for equal text. Exit 75 is its own word for "I cannot say".
 // It is off unless somebody asks, and it never has the last word: a gate asks Microsoft's compiler.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +73,19 @@ export function sameAsPinned(build: Uint8Array, machine: string, home = HERE): {
   return { ok, line: `the pinned ${machine} program is ${ok ? '' : 'NOT '}a build of this source (${got})` };
 }
 
+/** Has this file the pinned bytes? They are read once: the stamp beside it says which file had them, down to its last change (ctime, which
+ *  nobody can set back). bin/live-types-fast.sh reads the same stamp. */
+function isPinned(bin: string, want: string): boolean {
+  if (!existsSync(bin)) return false;
+  const s = statSync(bin, { bigint: true }), file = `${bin}.stamp`;
+  const [written, changed] = [s.mtimeNs, s.ctimeNs].map((ns) => String(ns).replace(/(\d{9})$/, '.$1'));
+  const stamp = `${want} ${String(s.size)} ${String(s.ino)} ${written} ${changed}\n`;
+  if (statSync(file, { throwIfNoEntry: false })?.isFile() && readFileSync(file, 'utf8') === stamp) return true;
+  const right = sha(readFileSync(bin)) === want;
+  try { if (right) writeFileWhole(file, stamp); } catch { return right; }   // no stamp can be kept here: its bytes are read every time
+  return right;
+}
+
 /** The pinned program for this machine, fetched once, or why there is none. */
 export async function liveBinary(ways: Ways = {}): Promise<Binary> {
   const home = ways.home ?? HERE, pin = readPin(home);
@@ -81,7 +94,7 @@ export async function liveBinary(ways: Ways = {}): Promise<Binary> {
   const machine = ways.machine ?? `${process.platform}-${process.arch}`, want = pin.binaries[machine];
   if (want === undefined) return { why: `there is no build for ${machine}` };
   const dir = join(ways.cache ?? join(process.env['XDG_CACHE_HOME'] || join(homedir(), '.cache'), 'live-types'), want), bin = join(dir, 'live-types');
-  if (existsSync(bin) && sha(readFileSync(bin)) === want) return { bin };
+  if (isPinned(bin, want)) return { bin };
   try {
     const bytes = await (ways.get ?? download)(assetUrl(pin.release, machine));
     if (sha(bytes) !== want) return { why: 'the program in the release is not the pinned one' };

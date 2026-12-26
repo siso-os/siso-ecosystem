@@ -95,7 +95,7 @@
 "packages/lint/mock-ratchet.test.ts": [".agents/hooks/**"],
 "packages/lint/oxlint-v22/oxlint-config.test.ts": ["**"],
 "packages/lint/rule-pruner.test.ts": ["packages/lint/ast-grep/rules/**"],
-"packages/live-types/live-types.test.ts": ["packages/live-types/crate/**"],
+"packages/live-types/live-types.test.ts": ["packages/live-types/bin/**","packages/live-types/crate/**"],
 "packages/live-types/race/lint.test.ts": ["packages/live-types/race/lint/**"],
 "packages/live-types/race/ox.test.ts": ["packages/live-types/crate/src/**","packages/live-types/race/lint/**"],
 "packages/live-types/race/race.test.ts": ["packages/live-types/race/*"],

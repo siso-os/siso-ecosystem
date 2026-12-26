@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { babel, call, filesIn, forgetReact, load, oxc, parser, read } from './bench/contenders.ts';
 import { say, stub } from './bench/stubs.ts';
-import { Hung, World, type Entry, type Import, type Story } from './bench/world.ts';
+import { Hung, plain, World, type Entry, type Import, type Story } from './bench/world.ts';
 import { installStandIns } from './fixtures/bench/small-brc.ts';
 
 const box = mkdtempSync(join(tmpdir(), 'world-test-'));
@@ -46,6 +46,20 @@ test('a drawing or a press that throws is part of the story, and nothing is draw
     lines: ['<i id="bad">1</i>', 'click #bad threw {odd:1}', '<i id="bad">1</i>', 'render threw TypeError: too many', ''],
   });
   assert.equal((await story('export const One = () => <p />;', [[{}]])).threw, false);
+});
+
+test('what Node says of a mistake is kept without the names a compiler may change, and what an author says is kept whole', async () => {
+  for (const [said, kept] of [
+    ['(intermediate value).filter is not a function', 'something is not a function'],
+    ['t2.filter is not a function', 'something is not a function'],
+    ["Cannot read properties of undefined (reading 'share')", 'Cannot read properties of undefined'],
+    ["Cannot read properties of null (reading 'share')", 'Cannot read properties of null'],
+    ['x is not a function, said the author', 'x is not a function, said the author'],
+    ["Oh: Cannot read properties of null (reading 'a')", "Oh: Cannot read properties of null (reading 'a')"],
+    ["Cannot read properties of null (reading 'a') again", "Cannot read properties of null (reading 'a') again"],
+  ] as const) assert.equal(plain(said), kept);
+  const { lines } = await story('export const One = ({ a }) => <p>{a.b.c}</p>;', [[{ a: {} }]]);
+  assert.equal(lines[0], 'render threw TypeError: Cannot read properties of undefined');
 });
 
 test('what is not a component is told about too: whatever it gives back is written down', async () => {
@@ -117,6 +131,7 @@ test('a value is written down the same way every time, and never without end', (
 });
 
 test('a stand-in answers to every name, and says where it came from', () => {
+  assert.equal(Reflect.get(stub('lib.Chart'), 'displayName'), 'lib.Chart', 'React copies this name, and a function cannot be copied');
   const app = stub('app');
   const get = (path: readonly string[]): unknown => path.reduce((from: unknown, key) => (typeof from === 'function' ? Reflect.get(from, key) : null), app);
   assert.equal(stub('app'), app);
