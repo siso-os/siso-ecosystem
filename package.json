@@ -116,6 +116,7 @@
     "ctx": "node bin/siso-ctx.ts",
     "sync-meta": "node bin/siso-sync-meta.ts",
     "bench": "TZ=UTC node bin/siso-bench.ts",
+    "bench:unified": "node bin/bedrock-bench.ts",
     "scaffold:slice": "node bin/siso-scaffold-slice.ts",
     "prove": "node packages/truth/bin/siso-prove.ts --repo .",
     "name-killers": "node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json --out - --name-killers",
