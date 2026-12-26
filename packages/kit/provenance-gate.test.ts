@@ -134,3 +134,9 @@ test('BRAND_ALLOW_GREW: the allow list may shrink or hold, never grow', () => {
     assert.equal(r.ok ? 'ok' : r.code, 'BRAND_ALLOW_GREW');
   }
 });
+
+test('unclassified non-strict files record public-clean in classes map', () => {
+  const verdict = evaluateReleaseAudience(clean({ provenanceMap: {} }));
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.classes.get('src/a.ts'), 'public-clean');
+});
