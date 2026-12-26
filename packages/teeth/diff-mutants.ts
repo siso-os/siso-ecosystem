@@ -409,7 +409,7 @@ function verifiedReads(src: string, files: ReadonlySet<string>): string | null {
   const rest = src.replace(/\bimport\s*\{\s*(?:readFileSync|appendFileSync)\s*\}\s*from\s*['"]node:fs['"]/g, '')
     .replace(/\breadFileSync\(\s*(['"])([^'"]+)\1\s*(?=[,)])/g, (call, _quote, path: string) => files.has(path) ? '' : call)
     .replace(/\bappendFileSync\(\s*process\.env\[['"]\w+['"]\]\s*(?:\?\?\s*['"]\/dev\/null['"])?\s*,/g, '')
-  if (/\b(?:readFileSync|appendFileSync|getBuiltinModule|require|eval|chdir|fetch|Date|performance|random\w*|hrtime|SISO_DIFF_MUTANT_TIMEOUT_MS)\b/.test(rest)) return null
+  if (/\b(?:readFileSync|appendFileSync|getBuiltinModule|require|eval|chdir|fetch|Date|performance|random\w*|hrtime)\b/.test(rest)) return null
   return /\b(?:from|import)\s*\(?\s*['"](?!(?:\.{1,2}\/|node:(?:test|assert(?:\/strict)?|path|url|util)['"]))/.test(rest) ? null : rest
 }
 
@@ -427,7 +427,7 @@ function verdictKeys(o: Options, dir: string, env: NodeJS.ProcessEnv, view: Tree
   function inputs(file: string): string | null {
     const tests = testsFor(file), variables = new Set<string>()
     for (const c of tests.map(graph.closure)) {
-      if (c.spawns || c.unresolved.length || c.envOpaque) return null
+      if (c.spawns || c.unresolved.length || c.envOpaque || c.env.includes('SISO_DIFF_MUTANT_TIMEOUT_MS')) return null
       for (const f of c.files) {
         const reads = verifiedReads(graph.text(f), files)
         if (reads === null) return null

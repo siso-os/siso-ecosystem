@@ -214,6 +214,15 @@ test('a file outside the measured tree cannot pin yesterday’s kill over a surv
   assert.deepEqual(readdirSync(cache), [])
 })
 
+test('a test that reads its own mutant time limit never leaves a receipt', async t => {
+  const repo = repoWithChange(t, { 'src/age.test.ts': TEST
+    + "test('limit', () => { assert.ok(Number(process.env.SISO_DIFF_MUTANT_TIMEOUT_MS ?? '1') > 0) })\n" })
+  const cache = makeTmp(t, 'dm-limit')
+  const r = await measure(parseArgs(['--repo', repo, '--base', 'HEAD^', '--cache-dir', cache]))
+  assert.equal(r.counts.killed, 2)
+  assert.deepEqual(readdirSync(cache), [])
+})
+
 test('a tool error inside a real TAP failure is never a reusable kill', async t => {
   const repo = repoWithChange(t, { 'src/age.test.ts': "import {test} from 'node:test'\nimport {isAdult} from './age.ts'\n" +
     "test('tool', () => { if (!isAdult(18)) throw Object.assign(new Error('tool unavailable'), {code:'ENOENT'}) })\n" })

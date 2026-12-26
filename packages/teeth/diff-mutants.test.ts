@@ -2,9 +2,10 @@
 // directory is still measured against the tests that import it.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { test } from 'node:test'
 import { git as gitAt, makeTmp, put } from '../../test-support/harness.ts'
 import {
@@ -88,15 +89,68 @@ test('a working-copy receipt covers dynamic data and cannot be swapped between m
   assert.ok((await measure(opts)).mutants.every(m => m.ms === 0))
   const [a, b] = readdirSync(cache).map(f => join(cache, f))
   assert.ok(a && b)
+  for (const f of [a, b]) assert.match(readFileSync(f, 'utf8'), /^(killed|survived) [a-f0-9]{64}\n$/)
   const receipt = readFileSync(a)
   writeFileSync(a, readFileSync(b)); writeFileSync(b, receipt)
   const repaired = await measure(opts)
   assert.deepEqual(repaired.counts, before.counts)
   assert.ok(repaired.mutants.every(m => m.ms > 0))
+  chmodSync(join(repo, 'policy.txt'), 0o755)
+  assert.ok((await measure(opts)).mutants.every(m => m.ms > 0), 'the input mode changed')
   put(repo, { 'policy.txt': 'relaxed' })
   const after = await measure(opts)
   assert.equal(after.counts.survived, 2)
   assert.ok(after.mutants.every(m => m.ms > 0))
+})
+
+test('an uncovered change keeps every survivor without starting an empty baseline', async t => {
+  const repo = makeTmp(t, 'dm-uncovered')
+  gitAt(repo, 'init', '-q')
+  put(repo, { 'README.md': 'base' })
+  gitAt(repo, 'add', '.'); gitAt(repo, 'commit', '-qm', 'base')
+  put(repo, { 'src/a.ts': 'export const first = true\nexport const second = false\n' })
+  gitAt(repo, 'add', '.'); gitAt(repo, 'commit', '-qm', 'no tests')
+  const r = await measure(parseArgs(['--repo', repo, '--base', 'HEAD^', '--direct']))
+  assert.deepEqual([r.counts['no-coverage'], r.bound, r.baseline, r.ok], [2, 0, null, false])
+  assert.deepEqual(r.mutants.map(m => m.tests), [[], []])
+})
+
+test('the baseline runs to completion in an isolated checkout and damaged copies are retired', async t => {
+  const repo = makeTmp(t, 'dm-copies'), trees = new Set<string>()
+  let running = 0
+  gitAt(repo, 'init', '-q')
+  put(repo, { 'keep.txt': 'intact' })
+  gitAt(repo, 'add', '.'); gitAt(repo, 'commit', '-qm', 'base')
+  put(repo, { 'packages/a/a.ts': 'export const first = true\nexport const second = false\n', 'packages/a/a.test.ts': "import './a.ts'\n" })
+  gitAt(repo, 'add', '.'); gitAt(repo, 'commit', '-qm', 'cases')
+  mkdirSync(join(repo, 'node_modules'))
+  const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--direct', '--no-node-modules'])
+  const env = { ...process.env }
+  delete env['SISO_MUTANT_JOBS']
+  const group: typeof runGroup = async (_argv, cwd, e, _limit, stop) => {
+    assert.equal(e['GIT_CEILING_DIRECTORIES'], dirname(cwd))
+    assert.equal(existsSync(join(cwd, 'node_modules')), false)
+    if (e['SISO_DIFF_MUTANT'] === 'baseline') {
+      assert.equal(stop, false)
+      const alternates = readFileSync(join(cwd, '.git/objects/info/alternates'), 'utf8').trim()
+      assert.equal(realpathSync(alternates), realpathSync(join(repo, '.git/objects')))
+    } else {
+      assert.equal(trees.has(cwd), false, 'a damaged copy is never handed out again')
+      trees.add(cwd)
+      assert.equal(readFileSync(join(cwd, 'keep.txt'), 'utf8'), 'intact')
+      rmSync(join(cwd, 'keep.txt'))
+      running++
+      await setImmediate()
+      assert.equal(running, 1, 'custom commands run serially')
+      running--
+    }
+    return { code: 0, timedOut: false, tail: 'ok 1 - x', ms: 12 }
+  }
+  const first = await measure({ ...opts, group, testCmd: ['custom'] }, env)
+  assert.deepEqual(first.mutants.map(m => [m.status, m.tests]), [['survived', ['packages/a/a.test.ts']], ['survived', ['packages/a/a.test.ts']]])
+  assert.equal(trees.size, 2)
+  await assert.rejects(measure({ ...opts, group: async (...args) => ({ ...await group(...args), timedOut: true }) }, env),
+    /baseline is red \(timed out\)/)
 })
 
 test('V-08 timeouts, missing commands and signals are never assertion kills', async (t) => {
