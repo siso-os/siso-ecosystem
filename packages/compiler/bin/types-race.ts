@@ -28,9 +28,10 @@ const { values: args, positionals: [mode, repo] } = parseArgs({
 });
 const { referee, others, next } = await checkers(args.bloody);
 const QUIET = ['--noEmit', '--pretty', 'false'];
-/** What a user of this package waits for: Node, the planted mistake and the checker, all of it. */
+/** What a user of this package waits for: Node, the planted mistake and the checker, all of it. From nothing, as everybody else here starts. */
 const ours: Checker = {
-  name: 'fastTypecheck', exe: process.execPath, args: [fileURLToPath(new URL('fast-typecheck.ts', import.meta.url)), '-p', 'tsconfig.json'],
+  name: 'fastTypecheck', exe: process.execPath,
+  args: [fileURLToPath(new URL('fast-typecheck.ts', import.meta.url)), '-p', 'tsconfig.json', '--no-incremental'],
 };
 const work = mkdtempSync(join(tmpdir(), 'types-race-'));
 

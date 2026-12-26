@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Does a compiled component still do what its author wrote? Draws the source and every compiler's output side by side and compares their stories.
-//   node packages/compiler/bin/react-differential.ts --wasm brc.wasm [--native brc] [--react <facebook/react>] [--real <dir> ...] [--out report.json]
+//   node packages/compiler/bin/react-differential.ts [--react <facebook/react>] [--real <dir> ...] [--out report.json]
+//   ... --wasm brc.wasm [--native brc]   also asks brc, alone and through the guard
 //   ... --record packages/compiler/fixtures/react/brc-answers.json   also keeps there what brc said to our own cases, which is what
 //   brc-guard.test.ts replays: the test needs no wasm
-// Exits 1 if one answer that came from brc through the guard told another story.
+// Exits 1 if one answer that came from brc through the guard told another story. Without brc it is oxc that is judged: 1 if one of its answers
+// told a story that is neither the source's nor Babel's, or did not run. What it refused is counted, and is not a failure.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,10 +29,18 @@ const { values: args } = parseArgs({
     patience: { type: 'string', default: '2000' },
   },
 });
-if (args.wasm === undefined) throw new Error('--wasm <brc.wasm> is needed');
+if (args.wasm === undefined && (args['own-build'] || args.native !== undefined || args.record !== undefined)) {
+  throw new Error('--own-build, --native and --record are about brc: they need --wasm <brc.wasm>');
+}
 
 const parse = parser();
-const brc = (args['own-build'] ? startBrc : loadBrc)(readFileSync(args.wasm));
+const absent = (): never => {
+  throw new Error('there is no brc here');
+};
+const brc = args.wasm === undefined ? absent : (args['own-build'] ? startBrc : loadBrc)(readFileSync(args.wasm));
+/** The lane whose wrong answers fail the run, by the name it is counted under. */
+const JUDGED = args.wasm === undefined ? 'oxc' : 'guard, by brc';
+const COMPARED = args.wasm === undefined ? ['babel', 'oxc'] : ['babel', 'oxc', 'guard'];
 const [react, port] = [babel(), oxc()];
 const heard = new Map<string, string>();
 const tools = {
@@ -161,7 +171,7 @@ async function section(title: string, cases: readonly Case[], lanes: readonly Co
         if (lane === react) official = story;
         verdict = story === source ? 'same' : story === official && lane !== react ? 'as React' : 'differs';
         draws.set(lane.name, drawsOf(made));
-        taken ||= name === 'guard, by brc';
+        taken ||= name === JUDGED;
         if (verdict === 'differs') detail = parting(truth.stories, made.stories);
       } catch (error) {
         detail = error instanceof Error ? (error.message.split('\n').find((line) => line.trim() !== '') ?? '') : 'failed';
@@ -172,10 +182,10 @@ async function section(title: string, cases: readonly Case[], lanes: readonly Co
       row.push(`${name === 'guard, by brc' ? 'guard(brc)' : name}=${verdict}`);
       if (verdict === 'same' || verdict === 'as React') continue;
       examples.set(name, [...(examples.get(name) ?? []), `${basename(one.file)}: ${verdict}: ${detail.slice(0, 400)}`]);
-      if (name === 'guard, by brc') wrong += 1;
+      if (name === JUDGED && verdict !== 'refused') wrong += 1;
     }
     // Only where everybody drew it to the end, or the counts are of different things.
-    if (taken && ['babel', 'oxc', 'guard'].every((name) => draws.has(name))) {
+    if (taken && COMPARED.every((name) => draws.has(name))) {
       for (const [name, n] of draws) saved.set(name, (saved.get(name) ?? 0) + n);
     }
     if (each) console.log(`  ${basename(one.file).padEnd(34)} ${row.join('  ')}`);
@@ -186,11 +196,11 @@ async function section(title: string, cases: readonly Case[], lanes: readonly Co
   }
   for (const [name, n] of lost) console.log(`  ${name} dropped the word export in ${n} files, which was put back before drawing`);
   lost.clear();
-  const often = ['source', 'babel', 'oxc', 'guard'].map((name) => `${name} ${saved.get(name) ?? 0}`).join(', ');
-  console.log(`  in the files brc answered, imported components were drawn this often: ${often}`);
-  console.log(`  the guard's answers came from ${JSON.stringify(by)}`);
+  const often = ['source', ...COMPARED].map((name) => `${name} ${saved.get(name) ?? 0}`).join(', ');
+  console.log(`  in the files ${args.wasm === undefined ? 'oxc' : 'brc'} answered, imported components were drawn this often: ${often}`);
+  if (args.wasm !== undefined) console.log(`  the guard's answers came from ${JSON.stringify(by)}`);
   for (const [why, n] of [...reasons].toSorted((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`    ${n} x ${why}`);
-  for (const [name, all] of examples) for (const text of all.slice(0, name === 'guard, by brc' ? 50 : show)) console.log(`  [${name}] ${text}`);
+  for (const [name, all] of examples) for (const text of all.slice(0, name === JUDGED ? 50 : show)) console.log(`  [${name}] ${text}`);
   report[title] = { told, components, drawn, lanes: Object.fromEntries(tally), by, reasons: Object.fromEntries(reasons), draws: Object.fromEntries(saved) };
   return wrong;
 }
@@ -301,8 +311,8 @@ function nativeLane(bin: string, dir: string, files: readonly string[]): Compile
 }
 
 const guard: Compiler = { name: 'guard', compile: () => '' };
-const lanesFor = (dir: string, files: readonly string[]): readonly Compiler[] =>
-  [react, raw, ...(args.native === undefined ? [] : [nativeLane(args.native, dir, files)]), guard, port];
+const lanesFor = (dir: string, files: readonly string[]): readonly Compiler[] => args.wasm === undefined ? [react, port]
+  : [react, raw, ...(args.native === undefined ? [] : [nativeLane(args.native, dir, files)]), guard, port];
 
 let wrong = 0;
 const nothing: Import = (name) => {
@@ -348,7 +358,8 @@ for (const dir of args.real ?? []) {
 }
 
 if (args.out !== undefined) writeFileSync(args.out, `${JSON.stringify(report, null, 1)}\n`);
-console.log(wrong === 0
-  ? '\nPASS: every answer the guard took from brc told the same story as the source.'
-  : `\nFAIL: ${wrong} answers from brc got past the guard and told another story.`);
+const [pass, fail] = args.wasm === undefined
+  ? ["every answer oxc gave told the story of the source, or of React's own compiler.", `${wrong} answers from oxc told another story, or did not run.`]
+  : ['every answer the guard took from brc told the same story as the source.', `${wrong} answers from brc got past the guard and told another story.`];
+console.log(wrong === 0 ? `\nPASS: ${pass}` : `\nFAIL: ${fail}`);
 process.exit(wrong === 0 ? 0 : 1);

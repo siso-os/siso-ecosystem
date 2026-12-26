@@ -129,7 +129,7 @@ export class World {
       return true;
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new Hung('it never comes back');
-      this.lines.push(`${what} threw ${error instanceof Error ? `${error.name}: ${error.message}` : say(error)}`);
+      this.lines.push(`${what} threw ${error instanceof Error ? `${error.name}: ${plain(error.message)}` : say(error)}`);
       return false;
     }
   }
@@ -186,6 +186,11 @@ const isDocument = (value: unknown): value is { readonly body: { append(node: un
 const isElement = (value: unknown): boolean => isObject(value) && '$$typeof' in value;
 const isDrawable = (value: unknown): boolean =>
   value === null || isElement(value) || (Array.isArray(value) && value.length > 0 && value.every(isElement));
+
+/** Node words these two itself, from the names of variables and from which property was read first. A compiler may change both. */
+export const plain = (message: string): string => message
+  .replace(/^.* is not a function$/, 'something is not a function')
+  .replace(/^Cannot read properties of (undefined|null) \(reading '.*'\)$/, 'Cannot read properties of $1');
 
 /** `useId` counts across the whole page, so its numbers depend on what was drawn before. */
 function tidy(html: string): string {

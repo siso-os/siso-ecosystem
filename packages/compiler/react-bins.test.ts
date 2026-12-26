@@ -102,6 +102,10 @@ import { forwardRef, useState } from 'react';\nexport const useNames = () => use
 };
 for (const [name, text] of Object.entries(APP)) write(`app stops/${name}`, text);
 
+// An app that oxc does right by, but for a file it will not take.
+write('agrees/card.tsx', APP['card.tsx'] ?? '');
+write('agrees/refused.tsx', `// oxc: refuse\nexport ${brief('Klass()', '<p />')}\n`);
+
 // Three that go wrong in their own way: one that loops for ever, one that is never the same twice, and one that comes after.
 const LOOP = brief('Loop({ to })', '<p>{count(to)}</p>');
 const ENTRY = "params: [{ name: 'a' }]";
@@ -149,14 +153,18 @@ const differential = (...args: readonly string[]): Promise<Ran> => run(DIFFERENT
 const speed = (...args: readonly string[]): Promise<Ran> => run(SPEED, ['--wasm', wasm, ...args]);
 
 // All at once: each is a program of its own, and one of them waits for a component that never comes back.
-const [all, wrong, stray, unpinned, nothing, quick, still] = await Promise.all([
+const [all, wrong, stray, unpinned, nothing, quick, still, ...without] = await Promise.all([
   differential('--native', native, '--react', join(box, 'react'), '--real', join(box, 'app stops'), '--out', join(box, 'report.json')),
   differential('--react', join(box, 'wrong'), '--patience', '1000', '--show', '1', '--record', join(box, 'heard.json')),
   differential('--real', join(box, 'stray')),
   run(DIFFERENTIAL, ['--wasm', wasm]),
-  run(DIFFERENTIAL, []),
+  run(DIFFERENTIAL, ['--record', join(box, 'never.json')]),
   speed('--own-build', '--native', native, '--rounds', '4', '--out', join(box, 'speed.json'), join(box, 'app stops'), join(box, 'wrong')),
   speed('--own-build'),
+  run(DIFFERENTIAL, ['--real', join(box, 'agrees'), '--out', join(box, 'without.json')]),
+  run(DIFFERENTIAL, ['--react', join(box, 'react')]),
+  run(DIFFERENTIAL, ['--native', native]),
+  run(DIFFERENTIAL, ['--own-build']),
 ]);
 
 test('every way an answer can turn out is told apart, and counted', () => {
@@ -190,8 +198,34 @@ test('a mistake of the program itself is not taken for a story', () => {
   assert.deepEqual([stray.code, unpinned.code, nothing.code, still.code], [3, 1, 1, 1]);
   assert.match(stray.err, /^Error: Should not already be working\.\n/);
   assert.match(unpinned.err, /Error: brc\.wasm is \w{64}, not the pinned/);
-  assert.match(nothing.err, /Error: --wasm <brc\.wasm> is needed/);
+  for (const each of [nothing, ...without.slice(2)]) {
+    assert.equal(each.code, 1);
+    assert.match(each.err, /Error: --own-build, --native and --record are about brc: they need --wasm <brc\.wasm>/);
+  }
   assert.match(still.err, /Error: --wasm <brc\.wasm> and at least one directory are needed/);
+});
+
+test('without brc it is oxc that is judged: against the source, and against what React makes of it', () => {
+  const [agrees, differs] = without;
+  assert.deepEqual({ code: agrees?.code, err: agrees?.err }, { code: 0, err: '' });
+  assert.equal(agrees?.out.slice(agrees.out.indexOf('== real code')), [
+    '== real code: agrees: 2 files with something to draw (of 2), 2 components, 2 drawn without an error',
+    '  babel              same 2  as React 0  differs 0  broken 0  refused 0',
+    '  oxc                same 1  as React 0  differs 0  broken 0  refused 1',
+    '  in the files oxc answered, imported components were drawn this often: source 5, babel 5, oxc 5',
+    '  [oxc] refused.tsx: refused:   oxc would not take it',
+    '',
+    "PASS: every answer oxc gave told the story of the source, or of React's own compiler.",
+    '',
+  ].join('\n'));
+  assert.doesNotMatch(agrees.out, /brc|guard/);
+  const report = parseJson(readFileSync(join(box, 'without.json'), 'utf8'));
+  assert.ok(isRecord(report));
+  assert.deepEqual(Object.keys(report), ['our cases', 'real code: agrees']);
+  // One that told another story and one that did not run. The one that says what React's own compiler says, and the one it refused, are no mistakes.
+  assert.deepEqual({ code: differs?.code, err: differs?.err }, { code: 1, err: '' });
+  assert.match(differs?.out ?? '', /\n {2}oxc +same 4 {2}as React 1 {2}differs 1 {2}broken 1 {2}refused 1\n/);
+  assert.match(differs?.out ?? '', /\nFAIL: 2 answers from oxc told another story, or did not run\.\n$/);
 });
 
 test('the time each compiler takes, by a clock that is the same every time', () => {

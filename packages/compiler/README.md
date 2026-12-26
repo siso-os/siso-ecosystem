@@ -12,9 +12,10 @@ const { code: exit, output, by: checker } = await fastTypecheck({ cwd, project: 
 - **`compileReactFast`** does React Compiler's job with [brc](https://github.com/saadel/blood-react-compiler) 0.4.0. It keeps brc's answer
   only when that answer is proven to be the author's program with memo guards around it. Any doubt sends the file to the next compiler.
 - **`fastTypecheck`** runs `tsc-rs` 0.9.0 in place of `tsgo`. It hears the answer only from the version that was measured, and only if the same
-  binary sees a mistake planted beside the project. Otherwise `tsgo` answers.
+  binary sees a mistake planted beside the project. Otherwise `tsgo` answers. What `tsc-rs` learnt is kept for the next run in
+  `.out/tsc-rs/<project>.tsbuildinfo`, which no other checker reads or writes; `--no-incremental` (`incremental: false`) starts from nothing.
 
-Every number below is from [run 51789976454](https://github.com/siso-os/siso-ecosystem/actions/runs/51789976454) of
+Unless it says otherwise, every number below is from [run 51789976454](https://github.com/siso-os/siso-ecosystem/actions/runs/51789976454) of
 [`compiler-bench.yml`](../../.github/workflows/compiler-bench.yml), on GitHub's clean runners.
 
 ## React: is brc as fast as it says?
@@ -77,6 +78,24 @@ mends 226 of the 2,387 files. What stays broken is how brc decides what depends 
 How the proof works is at the top of [`brc-guard.ts`](brc-guard.ts), [`memo-proof.core.ts`](memo-proof.core.ts) and [`same.core.ts`](same.core.ts).
 `brc-guard.test.ts` puts more than 1,200 lies into brc's recorded answers, and none is believed.
 
+### oxc on our own code
+
+`react-differential.ts --real <dir>` needs no brc: it then holds `oxc-transform-react` against the source and against Babel, and ends with 1 if
+one answer of oxc's told another story or did not run. siso at `826d2e03`, files with a component
+to draw:
+
+| folder | files | as the source | as React's own compiler, not the source | wrong | does not run | refused |
+|---|---|---|---|---|---|---|
+| `packages/siso-blocks/bos/src` | 268 | 268 | 0 | 0 | 0 | 0 |
+| `packages/siso-blocks/bos/workspace/src` | 610 | 606 | 4 | 0 | 0 | 0 |
+| `packages/ui/packages/siso-charts/src` | 299 | 299 | 0 | 0 | 0 | 0 |
+
+[MEASURED: 2026-12-25, Apple M4, oxc-transform-react 0.164.0]. The files are drawn with stand-ins for all they import, and 968 of the 1,720 components
+were drawn to the end without an error. For the rest this says only that both stop at the same step in the same way.
+
+Two faults of the harness had to go first, and run 51789976454 was made before they were mended: a stand-in's `displayName` was not text, which stopped React
+half way through drawing it again, and Node's wording of a `TypeError`, which holds the names of a compiler's own variables, counted as part of the story.
+
 ## TypeScript: tsgo, or one of the ports?
 
 **`tsc-rs` is the fastest, and in 12,523 programs no port passed one that `tsgo` refuses.** This repo, ten times each, taking turns:
@@ -92,6 +111,22 @@ How the proof works is at the top of [`brc-guard.ts`](brc-guard.ts), [`memo-proo
 | **`fastTypecheck`**: Node, the planted mistake and tsc-rs | **430 / 493** | **1280 / 1300** | 278 / 280 |
 
 Against `tsgo`, `tsc-rs` is 3.59x as fast on 3.87x less CPU. `fastTypecheck` is 2.80x as fast on 3.54x less [MEASURED: compiler-bench run 51789976454].
+
+Everybody above starts from nothing. With what each learnt last time (`--incremental`, a build-info file each), on an Apple M4 with other work
+going on, wall ms, median / p95, each going first in turn:
+
+| this repo | n | `tsgo --incremental` | **`fast-typecheck.ts`** | `tsc-rs --incremental` alone | `fast-typecheck.ts` before `tsgo` |
+|---|---|---|---|---|---|
+| no build info yet | 3 | 636 / 875 | **281 / 314** | 220 / 228 | 3 of 3 |
+| nothing edited | 10 | 257 / 286 | **149 / 182** | 84 / 109 | 10 of 10 |
+| a comment in `quantile.core.ts` | 10 | 348 / 611 | **213 / 274** | 110 / 304 | 10 of 10 |
+| a new export in `contract.api.ts` | 10 | 841 / 1509 | **321 / 735** | 265 / 448 | 10 of 10 |
+
+[MEASURED: 2026-12-25, this package's change on `d17a9b92`, Node 22.23.3, `tsgo` through its npm launcher as `npm run typecheck` starts it]
+
+Old notes must not hide a new mistake. 48 mistakes were planted in this repo one at a time and taken away again, with one build-info file kept
+throughout: every answer was, byte for byte, that of a `tsgo` that started from nothing, 45 of them errors, and all 48 times it was green again after
+[MEASURED: 2026-12-25, the same machine and commit].
 
 Asked about TypeScript's own 12,441 test programs (7,089 of them wrong, 35,249 errors), 34 hard cases of ours, and this repo with one mistake
 planted in it, 48 times:
@@ -118,9 +153,10 @@ npm ci --prefix packages/compiler/bench
 packages/compiler/bench/fetch.sh /tmp/bench linux-x86_64
 node packages/compiler/bin/react-differential.ts --wasm /tmp/bench/brc.wasm --native /tmp/bench/brc-native \
   --react /tmp/bench/react --real /tmp/bench/shadcn/apps/v4/registry
+node packages/compiler/bin/react-differential.ts --real <a folder of .tsx>   # oxc and Babel only, no brc
 node packages/compiler/bin/react-speed.ts --wasm /tmp/bench/brc.wasm --rounds 10 /tmp/bench/shadcn/apps/v4/registry
 packages/compiler/bench/fetch.sh /tmp/types types
 node packages/compiler/bin/types-race.ts parity --typescript /tmp/types/typescript --bloody /tmp/types/bloody-tsc
 node packages/compiler/bin/types-race.ts repo "$PWD" --rounds 10 --planted 48 --bloody /tmp/types/bloody-tsc
-node packages/compiler/bin/fast-typecheck.ts -p tsconfig.json
+node packages/compiler/bin/fast-typecheck.ts -p tsconfig.json --no-incremental
 ```

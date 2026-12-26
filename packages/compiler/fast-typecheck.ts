@@ -11,7 +11,13 @@ import * as url from 'node:url';
 import { parseJson, isRecord } from '../contract/contract.api.ts';
 import pin from './pin.json' with { type: 'json' };
 
-export interface Checker { readonly name: string; readonly exe: string; readonly args: readonly string[] }
+export interface Checker {
+  readonly name: string;
+  readonly exe: string;
+  readonly args: readonly string[];
+  /** The folder in .out/ where it keeps what it learnt, for the next run. Its own: another checker's notes can hide an error. None, and it starts afresh. */
+  readonly keeps?: string;
+}
 export interface Checked {
   /** The compiler's exit code: 0 when there is nothing wrong. */
   readonly code: number;
@@ -47,7 +53,7 @@ export async function fastChecker(from: string): Promise<Checker | string> {
   const exe = await programOf(name, from);
   if (exe === null) return `${name} is not installed`;
   const found = versionOf(name, from);
-  return found === version ? { name: `${name} ${version}`, exe, args } : `${name} is ${found}, and only ${version} was measured`;
+  return found === version ? { name: `${name} ${version}`, exe, args, keeps: name } : `${name} is ${found}, and only ${version} was measured`;
 }
 
 /** For `fast`, if you want it: TypeScript 7.1.2 in Blood, which no registry has. Only the program that was measured is heard, byte for byte. */
@@ -106,6 +112,7 @@ function oddity({ code, text }: Ran): string | null {
   if (code === null) return STOPPED;
   if (code === 0) return text.trim() === '' ? null : 'it says all is well and yet has something to say';
   if (code !== 1 && code !== 2) return `it ended with ${code}`;
+  if (/\berror TS5033: /.test(text)) return 'it could not write its build info';
   return /\berror TS\d+: /.test(text) ? null : `it ended with ${code} and named no error`;
 }
 
@@ -116,9 +123,18 @@ export interface Asked {
   readonly slow?: Checker;
   /** How long the fast one may take before the slow one is asked. */
   readonly patience?: number;
+  /** Whether the fast one may start from what it learnt last time. It may, unless this is false. */
+  readonly incremental?: boolean;
 }
 
-export async function fastTypecheck({ cwd, project = 'tsconfig.json', patience = 120_000, ...given }: Asked): Promise<Checked> {
+/** One file for each project, so that two of them do not take turns throwing the other's away. */
+function buildInfo({ keeps }: Checker, cwd: string, project: string): readonly string[] {
+  if (keeps === undefined) return [];
+  const name = encodeURIComponent(path.relative(cwd, path.resolve(cwd, project)));
+  return ['--incremental', '--tsBuildInfoFile', path.join('.out', keeps, `${name}.tsbuildinfo`)];
+}
+
+export async function fastTypecheck({ cwd, project = 'tsconfig.json', patience = 120_000, incremental = true, ...given }: Asked): Promise<Checked> {
   const from = path.join(path.resolve(cwd), 'package.json');
   const line = ['--noEmit', '--pretty', 'false', '-p', project];
   const slowly = async (why: string): Promise<Checked> => {
@@ -129,8 +145,9 @@ export async function fastTypecheck({ cwd, project = 'tsconfig.json', patience =
   };
   const fast = given.fast ?? await fastChecker(from);
   if (typeof fast === 'string') return slowly(fast);
+  const kept = incremental ? buildInfo(fast, cwd, project) : [];
   // Both at once: the planted mistake is found long before the project is read, so it costs nothing to wait for.
-  const [blind, answer] = await Promise.all([blindness(fast, patience), run(fast, line, cwd, patience)]);
+  const [blind, answer] = await Promise.all([blindness(fast, patience), run(fast, [...line, ...kept], cwd, patience)]);
   const why = blind ?? oddity(answer);
   return why === null && answer.code !== null ? { code: answer.code, output: answer.text, by: fast.name, why } : slowly(why ?? STOPPED);
 }
