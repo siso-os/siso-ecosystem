@@ -1,4 +1,3 @@
-/// <reference path="./sql.d.ts" />
 import sqlite from './approvals.sqlite.sql';
 import postgres from './approvals.pg.sql';
 import type { Plug } from '../app/index.ts';

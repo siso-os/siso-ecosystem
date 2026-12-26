@@ -26,6 +26,7 @@ export async function bundle() {
   const imports = names.map((name, i) => `import p${i} from '../../packages/${name}/app.ts'; export * from '../../packages/${name}/app.ts';`)
   // Keep the entry inside this checkout so type resolution and bundling see identical modules.
   writeFileSync(entry, `
+    /// <reference path="../../packages/app/sql.d.ts" />
     import { connect, ordered, counts, type Ports, type Plug } from '../../packages/app/index.ts'
     export * from '../../packages/app/index.ts'
     ${imports.join('\n')}

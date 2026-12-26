@@ -42,7 +42,7 @@ export function counted(p: Ports, id: string, text: Words): Evidence[] {
   return [{ en: text.en.replace('{n}', n), vi: text.vi.replace('{n}', n), at: Number(row['at']) }];
 }
 export function ordered(input: readonly Plug[]): Plug[] {
-  const sorted = [...input].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const sorted = input.toSorted((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   for (const [index, plug] of sorted.entries()) {
     if (!/^[a-z][a-z0-9-]*$/.test(plug.id) || sorted[index - 1]?.id === plug.id ||
       !plug.does.en.trim() || !plug.does.vi.trim() || typeof plug.guard !== 'boolean' ||
@@ -54,10 +54,10 @@ export function ordered(input: readonly Plug[]): Plug[] {
   return sorted;
 }
 export function connect(input: readonly Plug[], ports: Ports) {
-  const plugs = ordered(input), off = new Set<string>();
+  const plugs = ordered(input), off = new Set<string>(), unreported = new Set<string>();
   function failed(plug: Plug, socket: string): void {
     if (!plug.guard) off.add(plug.id);
-    try { ports.report(plug.id, socket); } catch { /* reporting cannot change a safety decision */ }
+    try { ports.report(plug.id, socket); } catch { unreported.add(plug.id); }
   }
   function run<K extends Socket>(socket: K, value: Events[K]): Events[K] {
     let next = value;
@@ -79,7 +79,7 @@ export function connect(input: readonly Plug[], ports: Ports) {
   }
   function describe(): RecordOfWork[] {
     return plugs.map((plug) => {
-      let evidence: readonly Evidence[] = [], unavailable = off.has(plug.id);
+      let evidence: readonly Evidence[] = [], unavailable = off.has(plug.id) || unreported.has(plug.id);
       if (!unavailable) {
         try { evidence = plug.evidence(ports); } catch { failed(plug, 'evidence'); unavailable = true; }
       }
