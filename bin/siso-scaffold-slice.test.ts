@@ -10,11 +10,11 @@ const bin = (name: string): string => join(KIT_ROOT, 'node_modules/.bin', name);
 
 test('a stamped slice has a door, a pure core and a test; its test passes and every wall is green on it', (t) => {
   const repo = makeTmp(t, 'slice');
-  // The contract without its own tests: they import packages this temp tree does not have.
-  cpSync(join(KIT_ROOT, 'packages/contract'), join(repo, 'packages/contract'), { recursive: true, filter: (src) => !src.endsWith('.test.ts') });
+  // The contract without its own tests and its plug: they import packages this temp tree does not have.
+  cpSync(join(KIT_ROOT, 'packages/contract'), join(repo, 'packages/contract'), { recursive: true, filter: (src) => !src.endsWith('.test.ts') && !src.endsWith('/app.ts') });
   put(repo, { 'gates.config.json': { layout: { slices: ['packages/*'], processRoots: [], sharedRoots: ['packages/*'] }, audit: { doctrineFiles: [], productGlobs: ['packages/**'] }, roles: { allow: ['packages/contract/**'] } } });
   const r = scaffold(repo, 'packages', 'order-book');
-  assert.deepEqual(r, { ok: true, files: ['packages/order-book/order-book.core.ts', 'packages/order-book/order-book.api.ts', 'packages/order-book/order-book.test.ts'] });
+  assert.deepEqual(r, { ok: true, files: ['packages/order-book/order-book.core.ts', 'packages/order-book/order-book.api.ts', 'packages/order-book/order-book.test.ts', 'packages/order-book/no-app.txt'] });
   assert.match(readFileSync(join(repo, 'packages/order-book/order-book.api.ts'), 'utf8'), /export \{ planOrderBook \} from '\.\/order-book\.core\.ts';/);
   const env = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
@@ -23,7 +23,7 @@ test('a stamped slice has a door, a pure core and a test; its test passes and ev
   assert.match(tests.stdout, /# pass 2\n# fail 0/);
   const gates = runTs('packages/gates/bin/siso-gates.ts', ['--repo', repo, '--only', 'slice-layout,float-money,capability-not-role,poteto-audit', '--fail-below', 'T3'], { cwd: repo });
   assert.equal(gates.status, 0, gates.stdout + gates.stderr);
-  const files = r.ok ? r.files.map((f) => join(repo, f)) : [];
+  const files = r.ok ? r.files.filter((f) => f.endsWith('.ts')).map((f) => join(repo, f)) : [];
   const ox = spawnSync(bin('oxlint'), ['-c', join(KIT_ROOT, 'packages/lint/oxlint.json'), '--deny-warnings', ...files], { encoding: 'utf8' });
   assert.equal(ox.status, 0, ox.stdout + ox.stderr);
   const sg = spawnSync(bin('ast-grep'), ['scan', '--error', '-c', join(KIT_ROOT, 'sgconfig.yml'), ...files], { cwd: KIT_ROOT, encoding: 'utf8' });
@@ -45,7 +45,8 @@ test('--rubric adds a done-list whose every line names the command that checks i
   const repo = makeTmp(t, 'slice-rubric');
   const r = scaffold(repo, 'packages', 'refund-queue', { rubric: true });
   assert.ok(r.ok);
-  assert.deepEqual(r.files.toSorted(), ['packages/refund-queue/RUBRIC.md', 'packages/refund-queue/refund-queue.api.ts', 'packages/refund-queue/refund-queue.core.ts', 'packages/refund-queue/refund-queue.test.ts']);
+  const stamped = ['RUBRIC.md', 'no-app.txt', 'refund-queue.api.ts', 'refund-queue.core.ts', 'refund-queue.test.ts'];
+  assert.deepEqual(r.files.toSorted(), stamped.map((f) => `packages/refund-queue/${f}`));
   const items = readFileSync(join(repo, 'packages/refund-queue/RUBRIC.md'), 'utf8').split('\n').filter((l) => l.startsWith('- [ ] '));
   assert.ok(items.length >= 6, `${items.length} rubric items`);
   for (const item of items) assert.match(item, /\(`(?:npm (?:test|run [a-z:-]+)|node --test)[^`]*`/, `every item names its check: ${item}`);

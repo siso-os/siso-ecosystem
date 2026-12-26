@@ -97,7 +97,7 @@ jobs:
         if: steps.nm_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - run: npm run typecheck
-      - run: npm run foundation && node packages/teeth/strict-test-assert.ts -- packages/app/app.test.mjs
+      - run: npm run foundation && node packages/teeth/strict-test-assert.ts -- packages/app/app.test.ts
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (the tests jobs run them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
       - run: npm run verify:ci
@@ -492,7 +492,7 @@ jobs:
           done
           npm ci --ignore-scripts --no-audit --no-fund
           npm run foundation
-          node packages/teeth/strict-test-assert.ts -- packages/app/app.test.mjs
+          node packages/teeth/strict-test-assert.ts -- packages/app/app.test.ts
           git archive --format=tar --add-file=.out/app/foundation.js --add-file=.out/app/foundation.d.ts --add-file=.out/app/foundation.js.sha256 "$RELEASE_SHA" "${runtime_paths[@]}" | gzip -n > "$RUNNER_TEMP/siso-kit-runtime-$v.tar.gz"
           (cd "$RUNNER_TEMP" && if command -v sha256sum >/dev/null 2>&1; then sha256sum "siso-kit-runtime-$v.tar.gz"; else shasum -a 256 "siso-kit-runtime-$v.tar.gz"; fi > "siso-kit-runtime-$v.tar.gz.sha256")
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$RELEASE_SHA" --jq .ref

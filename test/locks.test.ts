@@ -762,7 +762,7 @@ esac`);
   assert.match(pair.calls, /release create v1\.0\.1 /);
   const checks = pair.calls.split('\n').filter((l) => l.startsWith('node at '));
   assert.deepEqual(checks.map((l) => l.slice(8, 48)), [release, release, release], 'every check reads the released tree, not the tip');
-  assert.match(checks[2] ?? '', /strict-test-assert\.ts -- packages\/app\/app\.test\.mjs$/);
+  assert.match(checks[2] ?? '', /strict-test-assert\.ts -- packages\/app\/app\.test\.ts$/);
   const made = pair.calls.split('\n').filter((l) => l.startsWith('npm at '));
   assert.deepEqual(made.map((l) => l.slice(7, 47)), [release, release], 'the foundation is built from the released tree');
   assert.match(made[1] ?? '', /run foundation$/);

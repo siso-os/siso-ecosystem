@@ -79,7 +79,7 @@
     "siso-vault": "./bin/siso-vault.ts"
   },
   "scripts": {
-    "foundation": "node bin/foundation.mjs",
+    "foundation": "node bin/foundation.ts",
     "verify": "TZ=UTC node bin/siso-check.ts",
     "verify:push": "TZ=UTC node bin/siso-check.ts --push",
     "verify:ci": "TZ=UTC node bin/siso-check.ts --ci",

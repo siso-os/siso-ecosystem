@@ -78,7 +78,7 @@ export function audit(root: string, day = new Date().toISOString().slice(0, 10),
   const roots = [...Object.values(manifest.scripts), ...Object.values(manifest.bin ?? {}), read('bin/siso-check.ts'), read('bin/siso.ts'),
     ...globSync(flows + '/*.yml', { cwd: root }).map(read)];
   // Whoever runs the foundation builder runs each pack's app.ts: it bundles every one it finds.
-  const plugs = roots.some(text => text.includes('bin/foundation.mjs')) ? globSync('packages/*/app.ts', { cwd: root }) : [];
+  const plugs = roots.some(text => text.includes('bin/foundation.ts')) ? globSync('packages/*/app.ts', { cwd: root }) : [];
   // A Set gives what is added while it is read, so walking it to its end is the fixpoint.
   const live = new Set([...roots, ...plugs].flatMap(text => [...named(text)]));
   const imported = new Map<string, Set<string>>();

@@ -107,7 +107,7 @@ const inA = (t: TestContext, more: Record<string, string>): string[] => modules(
 test('the foundation builder runs the app.ts of every pack, and nothing else in it', (t) => {
   const packs = { 'packages/new/app.ts': "import { own } from './own.ts';\nown();\n", 'packages/new/own.ts': 'export const own = () => 1;\n',
     'packages/new/idle.ts': 'export const idle = 1;\n', 'packages/a/app.ts': 'export default 1;\n' };
-  const built = { 'package.json': '{"scripts":{"foundation":"node bin/foundation.mjs"}}', 'bin/foundation.mjs': '' };
+  const built = { 'package.json': '{"scripts":{"foundation":"node bin/foundation.ts"}}', 'bin/foundation.ts': '' };
   assert.deepEqual(orphans(repo(t, packs)), ['packages/new'], 'without the builder nobody runs them');
   assert.deepEqual(modules(repo(t, packs)), ['packages/a/app.ts']);
   assert.deepEqual(orphans(repo(t, { ...packs, ...built })), []);

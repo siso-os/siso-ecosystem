@@ -6,8 +6,8 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { generateDtsBundle } from 'dts-bundle-generator'
 
-export function discover(root) {
-  const found = []
+export function discover(root: string): string[] {
+  const found: string[] = []
   for (const entry of readdirSync(root, { withFileTypes: true }).toSorted((a,b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue
     const here = resolve(root, entry.name), reason = resolve(here, 'no-app.txt')
@@ -18,7 +18,7 @@ export function discover(root) {
   }
   return found
 }
-export async function bundle() {
+export async function bundle(): Promise<void> {
   const out = '.out/app'
   const names = discover('packages')
   mkdirSync(out, { recursive: true })
@@ -62,13 +62,14 @@ export async function bundle() {
       }))
     }}]
   })
-  const built = await import(pathToFileURL(file))
+  const built: { checkFoundation(): string[]; catalog: { id: string }[] } = await import(pathToFileURL(file).href)
   const passed = built.checkFoundation()
   const [types] = generateDtsBundle([{ filePath: entry, output: { noBanner: true } }], { preferredConfigPath: resolve('tsconfig.json') })
+  if (!types) throw Error('No declarations came out')
   writeFileSync(resolve(out, 'foundation.d.ts'), types)
   const checksum = ['foundation.js', 'foundation.d.ts'].map(name =>
     createHash('sha256').update(readFileSync(resolve(out, name))).digest('hex') + '  ' + name).join('\n')
   writeFileSync(file + '.sha256', checksum + '\n')
-  console.log('App plugs', built.catalog.map(p => p.id).join(', '), '· checks', passed.length)
+  process.stdout.write(`App plugs ${built.catalog.map(p => p.id).join(', ')} · checks ${passed.length}\n`)
 }
-if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await bundle()
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await bundle()
