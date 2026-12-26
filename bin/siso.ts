@@ -158,7 +158,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'deliver': return (await import('../packages/kit/index.ts')).deliverMain(rest);
     case 'test-fast': return (await import('../packages/fleet/index.ts')).runFastTests(ROOT, rest);
     case 'speed-audit': return (await import('../packages/bench/index.ts')).speedAuditMain(rest, ROOT);
-    case 'prove-fix': return runNode('packages/testloop/prove-fix.ts', rest);
+    case 'prove-fix': {
+      // Keep the original FILE and -- CMD forms available to existing callers.
+      const file = rest.includes('--test') && /^\S+\.[cm]?[jt]sx?$/.test(rest[rest.indexOf('--test') + 1] ?? '');
+      const legacy = !rest.length || rest.includes('--') || file;
+      return runNode(legacy ? 'packages/testloop/prove-fix.ts' : 'bin/siso-prove-fix.ts', rest);
+    }
     case 'collect-labs': return runNode('packages/radar/collect-labs.ts', rest);
     case 'map': return runNode('packages/fleet/map-gen.ts', rest.length ? rest : ['--repo', '.', '--check']);
     case 'ask': return runNode('bin/siso-kb.ts', ['ask', '--repo', ROOT, ...rest]);

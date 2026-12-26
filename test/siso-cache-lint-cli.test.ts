@@ -99,6 +99,14 @@ describe('siso-cache-lint: each rule bites on its planted fault', { concurrency:
     assert.match(r.out, /ok, 4 prompt doc\(s\), 1 code file\(s\), no finding/);
   });
 
+  it('prices an external repo without STACK-DECISIONS.json and reports no drift', () => {
+    const r = lint(fixture({ 'AGENTS.md': 'Stable.\n' }), '--cost-report');
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.err, '');
+    assert.match(r.out, /^siso-cache-lint: ok, 1 prompt doc\(s\), 0 code file\(s\), no finding\nboot prefix: AGENTS\.md \(8 B\)/);
+    assert.match(r.out, /claude-fable-5-2/);
+  });
+
   it('volatile date: a skill injecting !`date` exits 1 at that line', () => {
     bites(lint(fixture({ ...CLEAN, 'skills/daily/SKILL.md': '# Daily\nToday is !`date +%F`.\n' })), 'volatile-time', 'skills/daily/SKILL.md:2',
       /!`date \+%F` injects the clock/);
