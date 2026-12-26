@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Web dimension: auto-activates when HTML/CSS/JSX/TSX assets exist; checks viewport, alt, doc metadata, unsafe links, and unsourced hype.
-import type { Facts, SourceFile } from '../../code-grader/index.ts';
+import type { Facts } from '../../code-grader/index.ts';
+type SourceFile = Facts['files'][number];
 import { lintText } from '../../scan/scan.api.ts';
 import { clamp100, lineAtOffset } from './types.ts';
 import type { BenchHit, DimensionFinding, DimensionScore } from './types.ts';
