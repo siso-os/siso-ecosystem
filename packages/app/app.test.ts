@@ -4,12 +4,13 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discover } from '../../bin/foundation.ts'
+import { bundle, discover } from '../../bin/foundation.ts'
 import type * as App from './index.ts'
 import type * as Contract from '../contract/app.ts'
 import { digestOf as original } from '../approvals/index.ts'
 
-// The built file itself, as an app takes it: `npm run foundation` makes it, so nothing here can name it before that.
+// The built file itself, as an app takes it, made here from the source as it stands: a change to any plug is a change to it.
+await bundle()
 const built: typeof App & typeof Contract & {
   catalog: Pick<App.Plug, 'id' | 'does' | 'guard' | 'tables'>[]; checkFoundation(): string[]; schema(): string; digestOf: typeof original;
   createFoundation(ports: App.Ports): ReturnType<typeof App.connect>;
