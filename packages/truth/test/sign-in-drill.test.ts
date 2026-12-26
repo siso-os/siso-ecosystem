@@ -92,7 +92,8 @@ const MISTAKES: Record<string, Record<string, unknown>> = {
 /** Every site drilled once, by the first test that asks: both tests below read the same reports. */
 let drilled: Promise<ReadonlyMap<string, DrillReport>> | undefined;
 const reports = (): Promise<ReadonlyMap<string, DrillReport>> => (drilled ??=
-  mapBounded(Object.keys(MISTAKES), 8, async (fault) => [fault, await drill(sample(fault), fault === 'busy' ? 5_000 : undefined)] as const).then((all) => new Map(all)));
+  mapBounded(Object.keys(MISTAKES), 8, async (fault) => [fault, await drill(sample(fault), fault === 'busy' ? 5_000 : undefined)] as const)
+    .then((all) => new Map(all)));
 
 describe('sign-in-drill', { concurrency: 6 }, () => {
 test('a site that does it right passes, and each mistake is found by the case made for it', async () => {
