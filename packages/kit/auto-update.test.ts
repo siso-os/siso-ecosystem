@@ -182,7 +182,8 @@ test('5: child env is allowlisted (no GH_TOKEN or secrets) unless listed in SISO
   const doctor = node(`
     const bad = ['GH_TOKEN', 'SECRET_KEY'].filter((x) => process.env[x] !== undefined);
     const findings = bad.map((x) => ({ rule: 'LEAK_' + x }));
-    if (process.env.CUSTOM_OK) findings.push({ rule: 'SAW_CUSTOM_OK' });
+    const seen = { rule: 'SAW_CUSTOM_OK', file: 'web/package.json', message: 'old', fix: 'take new' };
+    if (process.env.CUSTOM_OK) findings.push({ ...seen, line: 1 }, { ...seen, line: 2 });
     if (process.env.TZ !== 'UTC') findings.push({ rule: 'BAD_TZ' });
     if (!process.env.SISO_KIT) findings.push({ rule: 'NO_SISO_KIT' });
     console.log(JSON.stringify({ ok: findings.length === 0, findings }));
@@ -206,7 +207,10 @@ test('5: child env is allowlisted (no GH_TOKEN or secrets) unless listed in SISO
   assert.equal(r1.readyToAutoMerge, true, r1.verifyReason);
   process.env['SISO_DELIVER_ENV'] = 'CUSTOM_OK';
   const r2 = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd: doctor });
-  assert.deepEqual(r2.topRules, [['SAW_CUSTOM_OK', 1]]);
+  assert.deepEqual(r2.topRules, [['SAW_CUSTOM_OK', 2]]);
+  const words = { rule: 'SAW_CUSTOM_OK', file: 'web/package.json', message: 'old', fix: 'take new' };
+  assert.deepEqual(r2.first, [words], 'one of each rule, with the file and the fix');
+  assert.deepEqual(r1.first, []);
 });
 
 describe('deliverEdge parallel checks', { concurrency: 4 }, () => {
