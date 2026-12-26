@@ -1,0 +1,404 @@
+{
+  "schema": "siso.artifacts-manifest/1",
+  "adr": "docs/adr/ADR-012-bedrock-two-kernels-three-artifacts.md",
+  "artifacts": {
+    "bedrock-check": {
+      "repo": "siso-os/siso-ecosystem",
+      "buckets": ["check", "ship"],
+      "description": "Developer and CI checks, gates, scanners, proof engines, and kit tooling."
+    },
+    "bedrock-parts": {
+      "repo": "siso-os/siso-ecosystem",
+      "buckets": ["parts"],
+      "description": "Zero-dependency runtime primitives copied and hash-locked into apps via kit.lock."
+    },
+    "bedrock-machine": {
+      "repo": "siso-os/siso-disk-os",
+      "buckets": [],
+      "description": "Host, disk, memory, backup, and DB-aware release receiver with zero coding-agent code."
+    }
+  },
+  "buckets": [
+    "parts",
+    "check",
+    "ship",
+    "lab",
+    "extract-agent-os",
+    "extract-ui",
+    "archive"
+  ],
+  "nonShippingBuckets": [
+    "lab",
+    "extract-agent-os",
+    "extract-ui",
+    "archive"
+  ],
+  "ratchets": {
+    "maxLegacyViolations": 0,
+    "legacyPartsViolations": [],
+    "maxLegacyShippingViolations": 5,
+    "legacyShippingViolations": [
+      "packages/bench -> packages/evolve",
+      "packages/ci -> packages/fleet",
+      "packages/edg -> packages/blood-tools",
+      "packages/kit -> packages/radar",
+      "packages/ui-verify -> packages/ui-recipes"
+    ]
+  },
+  "entries": {
+    "packages/agent-kit": {
+      "bucket": "extract-agent-os",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Agent workspace spawning and seat storage belong in Agent OS."
+    },
+    "packages/approvals": {
+      "bucket": "parts",
+      "artifact": "bedrock-parts",
+      "shipsToClients": true,
+      "reason": "Zero-dep DB-enforced approval state machine copied into apps."
+    },
+    "packages/archive": {
+      "bucket": "ship",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Deterministic tar.gz release archive writer and fail-closed extractor."
+    },
+    "packages/bench": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Wall-clock and token-weight budget ratchets run in verify."
+    },
+    "packages/blood-next": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Experimental Blood SIMD and hot-swap engines not wired into shipping checks."
+    },
+    "packages/blood-tools": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Experimental native Blood/WASM companion tool prototypes."
+    },
+    "packages/boundary-contract": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Test-time boundary assertion checking server alert kinds against UI remedies."
+    },
+    "packages/cachelint": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Static cache-hygiene linter enforced in verify."
+    },
+    "packages/ci": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Signed proof-store helpers, volatility policy, and CI preflight checks."
+    },
+    "packages/cockpit": {
+      "bucket": "extract-agent-os",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Thin re-export shim to packs/agent-stack cockpit policy compiler."
+    },
+    "packages/code-grader": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Deterministic zero-AI repository code grading signals."
+    },
+    "packages/compiler": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Fast untrusted compiler guards backed by authoritative verification."
+    },
+    "packages/compound": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Deterministic scar distillation and promotion helpers."
+    },
+    "packages/contract": {
+      "bucket": "parts",
+      "artifact": "bedrock-parts",
+      "shipsToClients": true,
+      "reason": "Core zero-dep branded types, parseJson, integer money, RBAC capabilities, and resilience guards."
+    },
+    "packages/db": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Database grants-matrix checker, non-superuser guard, SQL safety gate, and rollback test harness."
+    },
+    "packages/deploy": {
+      "bucket": "ship",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Release gate, signed pull-deploy manifest helpers, bwrap sandbox, and release receipts."
+    },
+    "packages/docgc": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Documentation GC and ADR line-budget enforcement."
+    },
+    "packages/dst": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Deterministic simulation testing harness with seeded clocks and chaos."
+    },
+    "packages/edg": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Multi-entity EDG domain compiler and static prover."
+    },
+    "packages/engine": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Fused one-pass static wall runner."
+    },
+    "packages/equiv": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Database Merkle diff and ddmin shrinker for equivalence proofs."
+    },
+    "packages/evolve": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Experimental k-monotone deflation and autonomous evolution harness."
+    },
+    "packages/fix": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Deterministic autofix planner for static gate violations."
+    },
+    "packages/fleet": {
+      "bucket": "extract-agent-os",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Agent worktree admission, merge-train velocity, and fleet control belong in Agent OS."
+    },
+    "packages/flywheel": {
+      "bucket": "extract-agent-os",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Agent token-cost ledger and task router belong in Agent OS."
+    },
+    "packages/formal": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Rattle and TLA+ formal contract verification cores."
+    },
+    "packages/gates": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Core T3 static gate engine, layer-order checks, and strictness ratchets."
+    },
+    "packages/god-questions": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Research question registry, falsifier, and judge calibration experiments."
+    },
+    "packages/healer": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Deterministic zero-LLM single-file auto-healer for DB/check failures."
+    },
+    "packages/hear-users": {
+      "bucket": "parts",
+      "artifact": "bedrock-parts",
+      "shipsToClients": true,
+      "reason": "Zero-dep runtime user-feedback intake primitive."
+    },
+    "packages/host": {
+      "bucket": "ship",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Read-only host tool probes and cap-box sandbox helpers (disk ops move to bedrock-machine)."
+    },
+    "packages/kb": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Local corpus knowledge-base CLI; research/reference tooling."
+    },
+    "packages/kit": {
+      "bucket": "ship",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Repo stamper, kit.lock sync, doctor, federated laws, and adopt tooling."
+    },
+    "packages/knowledge": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Corpus compiler and forensic inventory indexer."
+    },
+    "packages/labs-gen": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Static documentation site generator from internal registries."
+    },
+    "packages/lint": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Oxlint configs, ast-grep rules, mock ratchet, and deadcode checks."
+    },
+    "packages/live-types": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "In-memory TypeScript typecheck server for inner-loop verification."
+    },
+    "packages/llm-fence": {
+      "bucket": "parts",
+      "artifact": "bedrock-parts",
+      "shipsToClients": true,
+      "reason": "Zero-dep runtime prompt-injection and output-leakage fence copied into apps."
+    },
+    "packages/proved-skip": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Cage-recorded deterministic skip prover converging into unified testloop cache."
+    },
+    "packages/race": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Experimental multi-language rewrite racer."
+    },
+    "packages/radar": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "OSS tool discovery and candidate benchmark radar."
+    },
+    "packages/rewrite-gates": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Rewrite-hardening gate pack and OSS leak boundary checks."
+    },
+    "packages/scan": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Single-pass repo walker, JS/SQL lexer, and unsourced-number scanner."
+    },
+    "packages/scar-promote": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Promotes verified repo scars into universal Bedrock guards."
+    },
+    "packages/screen-map": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Deterministic headless browser screen walker."
+    },
+    "packages/shadow": {
+      "bucket": "ship",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Three-way wire diff for shadow cutovers."
+    },
+    "packages/spells": {
+      "bucket": "extract-agent-os",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Agent spell manifests, realm prompts, and skill projections belong in Agent OS."
+    },
+    "packages/teeth": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Enforcement locks, anti-forge proofs, strict test assert, and supply-lock."
+    },
+    "packages/testloop": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Affected test selector, WarpClock, and unified Ed25519 proof envelope lineage."
+    },
+    "packages/think": {
+      "bucket": "extract-agent-os",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Problem graph, Prompting IR, and agent dispatch guards belong in Agent OS."
+    },
+    "packages/trace-compile": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Token-to-Code Ratchet compiler turning repeated traces into zero-LLM-token spells."
+    },
+    "packages/truth": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Live feature proofs, mutation testing, rewrite parity, and pass-k verifiers."
+    },
+    "packages/ui-recipes": {
+      "bucket": "extract-ui",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "UI recipe templates and 15-Organ UI Bank contract extract to UI layer."
+    },
+    "packages/ui-verify": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "UI verification gates: dev-fuzz-guard, Bombadil, odiff, and CSP lint."
+    },
+    "packages/vaccines": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "SCARS.json planted-bug guard runner (old-bugs)."
+    },
+    "packages/vault": {
+      "bucket": "lab",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Spec vault checker and audit-to-scar ingestor."
+    },
+    "packs/agent-stack": {
+      "bucket": "extract-agent-os",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Agent Kit stack extracts to Agent OS."
+    },
+    "packs/business-starter": {
+      "bucket": "archive",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "Legacy business starter pack superseded by standalone Business OS; retire after last caller migrates."
+    },
+    "packs/ui-bank": {
+      "bucket": "extract-ui",
+      "artifact": "none",
+      "shipsToClients": false,
+      "reason": "UI component bank extracts to UI / Great Library separation."
+    }
+  }
+}

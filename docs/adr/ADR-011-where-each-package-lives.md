@@ -1,5 +1,7 @@
 # ADR-011 · Where each of Bedrock's packages lives
 
+> **Status: Superseded by [ADR-012](ADR-012-bedrock-two-kernels-three-artifacts.md) (2026-12-26).** Package placement, artifact boundaries, and the shrink-only import ratchet are now governed by ADR-012 and machine-verified via `artifacts.manifest.json`.
+
 Adopted 2026-12-25 (task T-365). The founder, 11 Dec: "Bedrock isn't the immune system." Bedrock is what helps us **build** the
 best, non-slop code. Each package was asked the questions in `sisodias/siso` `agency/hq/direction/SYSTEMS.md`, "Where a
 new thing goes", in that order. The first yes decides:

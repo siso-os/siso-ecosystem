@@ -1,27 +1,27 @@
 # ADR-010 · Hardened Hybrid Open-Core Super-Repo Topology
 
-Adopted 2026-12-25. Supersedes prior ad-hoc topology proposals across the estate so agents and humans never re-litigate monorepo vs multi-repo.
+Adopted 2026-12-25 (amended 2026-12-26 alongside ADR-012). Supersedes prior ad-hoc topology proposals so agents and humans never re-litigate monorepo vs multi-repo.
 
 ## Decision
 
-SISO runs a **Hardened Hybrid Open-Core Super-Repo** with four strict tiers and zero copy-paste bridges:
+SISO runs a **Hardened Hybrid Open-Core Topology** with direct public authoring and zero two-writer mirrors:
 
-1. **Public Open-Core Super-Repo (`siso-os/siso-ecosystem`, stays in the `siso-os` organization):**
-   - **Why it stays in an organization:** GitHub Merge Queue (`merge_group:`) is organization-only and unavailable on personal user accounts (`sisodias`). Keeping `siso-ecosystem` in `siso-os` preserves `HEADGREEN` merge-queue certification and every `uses: siso-os/siso-ecosystem/.github/workflows/...` caller.
-   - **One-paid-account runner strategy:** Moving the single `$4/mo` subscription from personal `sisodias` Pro to 1-seat `siso-os` Team unlocks 60 concurrent free 4-vCPU public runners with native Merge Queue on `siso-ecosystem`, plus 20 free concurrent runners on `sisodias` Free and 20 on `sisolabs` Free (100 concurrent free public runners total for `$4/mo`).
-   - **Layer 0 (`packages/*`, `bin/*`, `.agents/*`, `skills/*`):** Bedrock physics kernel, Blood `onepass`, Rattle WASM cores, `WarpClock v5`, gates, scars, `siso-kit` stamper, and signed CI receipts.
-   - **Layer 1 (`packs/*`):** Standalone MIT OS packs folded in cleanly (`packs/ui-bank`, `packs/agent-stack`, `packs/disk-os`, `packs/task-os`, generic `packs/data-os`), each with its own entry point and zero-history export manifest.
-   - **Business OS is not a layer here.** It stays private in `sisodias/siso` (amended 2026-12-25): its ledger marks it strictly private and 446 of its files came from a partner, so it is never folded into `packs/`, never checked on public runners and never mirrored.
-2. **Public Community Showcase Mirrors (`siso-os/*`):**
-   - Every green landing on `main` exports each standalone pack (`siso-os/siso-ui-bank`, `siso-os/siso-agent-stack`, `siso-os/siso-disk-os`, `siso-os/siso-voice`, `siso-os/siso-task-os`) as a clean, zero-history snapshot (`git archive`) after passing fail-closed `siso-oss-check` (blocking secrets, private terms, non-public hosts, and incompatible licenses).
-   - No bot rollout PRs run against auto-exported mirrors (prevents dual-writer races).
-3. **Private Company, Machine Ops, and Regulated Data Repos (3 repos):**
-   - Private company workspace (`sisodias/siso`): agency ops, brand, private apps, and media stripped to object storage; never flipped public in place because historical commits hold private terms and large assets.
-   - Machine & fleet orchestration (`sisodias/siso-omarchy`): host scripts, LaunchAgents, and throttled `siso-kit-rollout`.
-   - Private people dataset (`sisodias/siso-people-graph-data`): isolated on dedicated self-hosted CI.
-4. **Hard Client Walls (isolated private repos per client):**
-   - Clients never clone full super-repo history and never mix data across boundaries.
-   - Clients hydrate Bedrock via single-commit `--depth=1` remote fetch (`#423`) or deterministic `siso-kit-runtime-<version>.tar.gz` release assets (`#424`, excluding `packs/`), consume immutable white-label packages via `kit.lock`, keep local overrides in `patches/`, and promote sanitized lessons/scars back upstream.
+1. **Public Open-Core Bedrock Kernel (`siso-os/siso-ecosystem`, stays in the `siso-os` organization):**
+   - **Why it stays in an organization:** GitHub Merge Queue (`merge_group:`) is organization-only and unavailable on personal user accounts (`sisodias`) [PRIMARY: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue]. Keeping `siso-ecosystem` in `siso-os` preserves `HEADGREEN` merge-queue certification and every `uses: siso-os/siso-ecosystem/.github/workflows/...` caller.
+   - **Runner and ruleset plan strategy (amended 2026-12-26):** Keep paid GitHub Pro on the private personal account (`sisodias`) so branch-protection rulesets stay active on private repositories (private-repo rulesets require a paid plan [PRIMARY: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets]). Add a paid Team seat on the public `siso-os` organization (unlocking 60 concurrent public runner slots vs 20 on Free [PRIMARY: https://docs.github.com/en/actions/reference/limits]) when 7-day p95 runner queue wait exceeds `60 s`.
+   - **Code kernel (`packages/*`, `bin/*`, `.agents/*`, `skills/*`):** Bedrock checks (`bedrock-check`) and zero-dep runtime parts (`bedrock-parts`), governed by the four internal folder tiers and `artifacts.manifest.json` in ADR-012.
+   - **Legacy `packs/*` folders:** Existing `packs/*` directories are classified for extraction or archival in `artifacts.manifest.json` (ADR-012). Standalone private application workspaces stay in private repos and are never folded into `packs/` or checked on public runners.
+2. **Direct Public Authoring (`siso-os/*`, zero two-writer mirrors; amended 2026-12-26):**
+   - Public open-source code is authored directly in its canonical `siso-os/*` repository (including the two Bedrock kernel repos `siso-os/siso-ecosystem` and `siso-os/siso-disk-os`; see ADR-012).
+   - Zero mirror-on-green bots and zero two-writer mirrors: every public package has exactly one authoritative git repository.
+   - A one-way cleared export is permitted only where an application originates inside a private monorepo, exported as a clean zero-history tree only after passing fail-closed `siso-oss-check` (blocking secrets, private terms, non-public hosts, and incompatible licenses).
+3. **Private Company, Operator, and Regulated Data Repos:**
+   - Private company workspace (`sisodias/siso`): internal operations, brand, and private apps; never flipped public in place because historical commits hold private terms and large assets.
+   - Private operator scripts (`sisodias/siso-omarchy`): private host automation and throttled rollout tooling (portable machine-kernel primitives live directly in `siso-os/siso-disk-os`, ADR-012).
+   - Private datasets (`sisodias/siso-people-graph-data`): isolated on private self-hosted CI.
+4. **Hard Client Walls (isolated private repos per client deployment):**
+   - Client deployments never clone full super-repo history and never mix data across boundaries.
+   - Client repos hydrate Bedrock via single-commit `--depth=1` remote fetch (`#423`) or deterministic `siso-kit-runtime-<version>.tar.gz` release assets (`#424`, excluding `packs/`), consume immutable hash-locked parts via `kit.lock`, keep local overrides in `patches/`, and promote sanitized lessons/scars back upstream.
 
 ## Measured Drivers (2026-12-25)
 
