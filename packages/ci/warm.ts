@@ -30,13 +30,14 @@ function cleanGitEnv(): NodeJS.ProcessEnv {
   delete env['GIT_WORK_TREE'];
   delete env['GIT_COMMON_DIR'];
   delete env['GIT_INDEX_FILE'];
+  env['GIT_OPTIONAL_LOCKS'] = '0';
   return env;
 }
 
 /** Resolve the cache identity for `repo`: its git common dir (shared across sibling worktrees), else its realpath. */
 function warmIdentity(repo: string): string {
   const real = realpathSync(repo);
-  const r = spawnSync('git', ['-C', real, 'rev-parse', '--git-common-dir'], {
+  const r = spawnSync('git', ['--no-optional-locks', '-C', real, 'rev-parse', '--git-common-dir'], {
     encoding: 'utf8',
     env: cleanGitEnv(),
     timeout: 10_000,
