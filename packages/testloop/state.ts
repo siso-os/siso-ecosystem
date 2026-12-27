@@ -2,7 +2,7 @@
 // stamp is unchanged, so a warm lookup stats instead of reading; ctime moves on every write and `touch -d` cannot set
 // it back. The whole-tree key (input kind T) hashes every file outside the generated and vendored directories.
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileWhole } from '../contract/contract.api.ts';
 import { listFiles } from './glob.ts';
@@ -27,7 +27,7 @@ export function covers(root: string, graph: readonly Input[], traced: readonly I
   });
 }
 export interface Hashes {
-  readonly file: (abs: string) => string | null; // file mode and content digest, or null for non-files
+  readonly file: (abs: string, st?: Stats) => string | null; // file mode and content digest, or null for non-files
   readonly tree: () => string; // memoized between async phases
   readonly refresh: () => void;
   readonly save: () => void;
@@ -36,13 +36,18 @@ export interface Hashes {
 export function openHashes(root: string, storeFile: string, portable = false): Hashes {
   const stamps = parseStamps(readJson(storeFile));
   let treeKey: string | null = null;
-  const file = (abs: string): string | null => {
-    const st = statSync(abs, { throwIfNoEntry: false });
+  let dirty = false;
+  const file = (abs: string, known?: Stats): string | null => {
+    const st = known ?? statSync(abs, { throwIfNoEntry: false });
     if (!st?.isFile()) return null;
     const old = stamps.get(abs);
-    const sha = old && old[0] === st.size && old[1] === st.mtimeMs && old[2] === st.ctimeMs && old[3] === st.ino ? old[4] : sha256(readFileSync(abs));
+    if (old && old[0] === st.size && old[1] === st.mtimeMs && old[2] === st.ctimeMs && old[3] === st.ino) {
+      return `${st.mode & 0o111}:${old[4]}`;
+    }
+    const sha = sha256(readFileSync(abs));
     const stamp: Stamp = [st.size, st.mtimeMs, st.ctimeMs, st.ino, sha];
     stamps.set(abs, stamp);
+    dirty = true;
     return `${st.mode & 0o111}:${sha}`;
   };
   const tree = (): string => {
@@ -51,7 +56,9 @@ export function openHashes(root: string, storeFile: string, portable = false): H
     return treeKey;
   };
   const save = (): void => {
+    if (!dirty && existsSync(storeFile)) return;
     writeFileWhole(storeFile, `${JSON.stringify({ schema: 'siso.test-hashes/1', files: Object.fromEntries(stamps) })}\n`);
+    dirty = false;
   };
   return { file, tree, save, refresh: () => { treeKey = null; } };
 }
@@ -62,7 +69,7 @@ export function inputState(root: string, input: Input, hashes: Hashes): string {
   const abs = join(root, input.path);
   const st = statSync(abs, { throwIfNoEntry: false });
   if (!st) return 'missing';
-  if (st.isFile()) return `file:${hashes.file(abs) ?? 'unreadable'}`;
+  if (st.isFile()) return `file:${hashes.file(abs, st) ?? 'unreadable'}`;
   if (!st.isDirectory()) return 'other';
   if (input.kind === 'S' || input.kind === 'X') return 'dir';
   return `dir:${readdirSync(abs, { withFileTypes: true }).map((e) => `${e.name}${e.isDirectory() ? '/' : ''}`).toSorted().join('|')}`;

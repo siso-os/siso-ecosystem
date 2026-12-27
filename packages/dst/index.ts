@@ -31,3 +31,27 @@ export { VNet } from './vnet.ts';
 export type { Faults } from './vnet.ts';
 export { runChaosSweep, shrinkTrace } from './runner.ts';
 export type { ChaosWorld, Failure, SweepOptions } from './runner.ts';
+export { EXHAUSTIVE_UP_TO, minimizeTrace, prefixTo } from './minimize.ts';
+export type { MinimizeMetrics, MinimizeOptions, MinimizedTrace } from './minimize.ts';
+export {
+  defaultBatchSize,
+  digestSeedOutcome,
+  mergeBatchDigests,
+  partitionSeedRanges,
+  runShardPool,
+  runSimulationShard,
+  startShardWorker,
+} from './shard-pool.ts';
+export type {
+  BatchShardResult,
+  BuiltinShardPoolOptions,
+  BuiltinSimProfile,
+  InlineShardPoolOptions,
+  MergedCampaign,
+  SeedRangeBatch,
+  ShardFailure,
+  ShardPoolOptions,
+  ShardPoolResult,
+  SimShardFailure,
+  WorkerUrlShardPoolOptions,
+} from './shard-pool.ts';

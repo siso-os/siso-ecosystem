@@ -45,13 +45,15 @@ const posixRel = (root: string, abs: string): string => relative(root, abs).spli
 const isRange = (v: unknown): v is LineRange =>
   Array.isArray(v) && v.length === 2 && Number.isInteger(v[0]) && Number.isInteger(v[1]);
 
+const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
+
 /** Git blob ids for files on disk (single `git hash-object --stdin-paths` call); absent/unreadable files omitted. */
 function gitBlobShas(root: string, rels: readonly string[]): Map<string, string> {
   const out = new Map<string, string>();
   const present = rels.filter((r) => existsSync(join(root, r)));
   if (present.length === 0) return out;
-  const r = spawnSync('git', ['hash-object', '--stdin-paths'], {
-    cwd: root, input: `${present.join('\n')}\n`, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT_MS,
+  const r = spawnSync('git', ['--no-optional-locks', 'hash-object', '--stdin-paths'], {
+    cwd: root, input: `${present.join('\n')}\n`, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT_MS, env: gitEnv(),
   });
   if (r.status !== 0) throw new Error(`git hash-object: ${r.stderr.trim()}`);
   const shas = r.stdout.trim().split('\n');
@@ -64,7 +66,9 @@ function gitBlobShas(root: string, rels: readonly string[]): Map<string, string>
 
 /** Git top-level worktree root when inside a git repo, else `resolve(from)`. */
 export function repoRoot(from: string): string {
-  const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: from, encoding: 'utf8', timeout: 15_000 });
+  const r = spawnSync('git', ['--no-optional-locks', 'rev-parse', '--show-toplevel'], {
+    cwd: from, encoding: 'utf8', timeout: 15_000, env: gitEnv(),
+  });
   return r.status === 0 ? r.stdout.trim() : resolve(from);
 }
 
@@ -336,8 +340,8 @@ export function parseUnifiedDiff(patch: string): Change[] {
 }
 
 const git = (root: string, args: readonly string[]): string => {
-  const r = spawnSync('git', ['-c', 'core.quotePath=false', ...args], {
-    cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: GIT_TIMEOUT_MS,
+  const r = spawnSync('git', ['--no-optional-locks', '-c', 'core.quotePath=false', ...args], {
+    cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: GIT_TIMEOUT_MS, env: gitEnv(),
   });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim()}`);
   return r.stdout;

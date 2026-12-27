@@ -358,8 +358,8 @@
     {
      "id": "M-X04",
      "file": "packages/scan/unsourced.ts",
-     "from": "if (new RegExp(r.pattern, 'iu').test(l)) out.push(",
-     "to": "if (!new RegExp(r.pattern, 'iu').test(l)) out.push("
+     "from": "if (r.rx.test(l)) out.push(",
+     "to": "if (!r.rx.test(l)) out.push("
     }
    ]
   },

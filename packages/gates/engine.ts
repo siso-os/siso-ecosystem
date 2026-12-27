@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { parseJson } from '../contract/contract.api.ts';
+import { mapBounded, parseJson } from '../contract/contract.api.ts';
 import { walk } from '../scan/scan.api.ts';
 import { scopeExcludes } from './file-scope.ts';
 import { globMatcher, scan } from '../scan/index.ts';
@@ -57,7 +57,7 @@ export interface RunResult {
 function gitTracked(root: string): Promise<Set<string> | null> {
   if (!existsSync(join(root, '.git'))) return Promise.resolve(null);
   return new Promise((done) => {
-    const child = spawn('git', ['-C', root, 'ls-files', '-z'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn('git', ['-C', root, '--no-optional-locks', 'ls-files', '-z'], { stdio: ['ignore', 'pipe', 'ignore'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (c: Buffer) => chunks.push(c));
     child.on('error', () => done(null));
@@ -137,22 +137,43 @@ export async function runGates(rootIn: string, config: EngineConfig, options: Ru
   const metrics: Record<string, Record<string, number | string | null>> = {};
   const perGate: GateTiming[] = [];
   let frozenSkipped = 0;
-  // Gates run one at a time, in order: they share the scan result and the timings are per gate. Depth is gates.length.
-  const runGate = async (i: number): Promise<void> => {
+  // Start async subprocess-backed gates first so their I/O overlaps with synchronous gates; assemble outputs in original order.
+  interface GateSlot {
+    readonly id: string;
+    readonly findings: readonly Finding[];
+    readonly metrics: Record<string, number | string | null>;
+    readonly frozenSkipped: number;
+    readonly ms: number;
+  }
+  const launchOrder = gates.map((_, i) => i).toSorted((a, b) => Number(gates[b]?.id === 'poteto-audit') - Number(gates[a]?.id === 'poteto-audit'));
+  const slots: Array<GateSlot | undefined> = Array.from({ length: gates.length });
+  const errors: Array<{ readonly err: unknown } | undefined> = Array.from({ length: gates.length });
+  await mapBounded(launchOrder, GATE_IDS.length, async (i) => {
     const g = gates[i];
     if (!g) return;
-    const s = performance.now();
-    const out = await g.run(ctx);
-    for (const f of out.findings) {
-      if (paths && !paths.has(f.file)) continue;
-      if (f.kind === 'rewrite' && isFrozen(f.file)) frozenSkipped++;
-      else findings.push(f);
+    try {
+      const s = performance.now();
+      const out = await g.run(ctx);
+      const localFindings: Finding[] = [];
+      let localFrozen = 0;
+      for (const f of out.findings) {
+        if (paths && !paths.has(f.file)) continue;
+        if (f.kind === 'rewrite' && isFrozen(f.file)) localFrozen++;
+        else localFindings.push(f);
+      }
+      slots[i] = { id: g.id, findings: localFindings, metrics: { ...out.metrics }, frozenSkipped: localFrozen, ms: Math.round(performance.now() - s) };
+    } catch (err) {
+      errors[i] = { err };
     }
-    metrics[g.id] = { ...out.metrics };
-    perGate.push({ gate: g.id, ms: Math.round(performance.now() - s) });
-    await runGate(i + 1);
-  };
-  await runGate(0);
+  });
+  for (const e of errors) if (e) throw e.err;
+  for (const slot of slots) {
+    if (!slot) continue;
+    findings.push(...slot.findings);
+    frozenSkipped += slot.frozenSkipped;
+    metrics[slot.id] = slot.metrics;
+    perGate.push({ gate: slot.id, ms: slot.ms });
+  }
   const t2 = performance.now();
   return {
     gates: gates.map((g) => g.id),
