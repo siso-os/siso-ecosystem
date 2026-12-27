@@ -83,3 +83,50 @@ export type {
   VerifyV2FailureReason,
   VerifyV2Result,
 } from './ci-proof-v2.ts';
+export {
+  buildNamingQuery,
+  diskReader,
+  FACT_INDEX_SOURCES,
+  filesNaming,
+  filesNamingJs,
+  filesNamingNative,
+  findFactIndexBin,
+  isFactCodeFile,
+  isFactTestFile,
+  isNativeBinFresh,
+  testsNamingRows,
+} from './fact-index.ts';
+export type {
+  ClosureRow,
+  NamingChange,
+  NamingQuery,
+  NativeFactOptions,
+  RootedReader,
+} from './fact-index.ts';
+export {
+  buildSymbolMap,
+  executedLines,
+  explicitChanges,
+  gitBaseShas,
+  gitChanges,
+  hunkLines,
+  parseUnifiedDiff,
+  readSymbolMap,
+  repoRoot,
+  selectSymbolTests,
+  SYMBOL_MAP_SCHEMA,
+  symbolCacheDir,
+  toRanges,
+  writeSymbolMap,
+} from './symbol-select.ts';
+export type {
+  BuildOptions,
+  BuildRun,
+  Change,
+  CoverEntry,
+  LineRange,
+  SelectInput,
+  SymbolMap,
+  SymbolSelection,
+  TestEntry,
+} from './symbol-select.ts';
