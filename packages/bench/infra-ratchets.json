@@ -1,0 +1,232 @@
+{
+  "schema": "siso.bench-ratchet/1",
+  "capturedAt": "2026-12-27T09:42:00Z",
+  "notes": "Ratchetable 100x benchmark registry for CI physics, cloud NAT bandwidth, cache hit rates, conflict magnets, and zero-token fleet telemetry. Repo probes run deterministically on every --ratchet --check; telemetry metrics ingest spend.json, checks.jsonl, and truth.json when --telemetry-dir is supplied.",
+  "probes": {
+    "monolithPaths": [
+      { "metric": "repo.registry_monolith_bytes", "path": "SCARS.json" },
+      { "metric": "repo.gates_monolith_bytes", "path": "gates.config.json" }
+    ],
+    "settleDelay": {
+      "metric": "ci.settle_delay_ms",
+      "path": "packages/ci/landing-line.ts",
+      "pattern": "SETTLE_MS\\s*=\\s*([0-9_]+)"
+    },
+    "migrationLists": {
+      "metric": "repo.hardcoded_migration_lists",
+      "targets": [
+        { "path": "packages/db/sql-safety-gate.ts", "pattern": "const\\s+FORWARD\\s*=" }
+      ]
+    },
+    "globalFullTrigger": {
+      "metric": "repo.contract_global_full_trigger",
+      "path": "packages/testloop/select.ts",
+      "pattern": "'packages/contract/\\*\\*'"
+    }
+  },
+  "benchmarks": {
+    "net.cloud_nat_gb_per_day": {
+      "category": "network-bandwidth",
+      "unit": "GB/day",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 10,
+      "baseline": 81.48,
+      "currentBest": 81.48,
+      "target10x": 8,
+      "target100x": 0.5,
+      "source": "spend.json daily cloud NAT egress GB (net GBP / NAT rate per GB)",
+      "recipe": { "kind": "telemetry", "source": "spend", "metric": "net.cloud_nat_gb_per_day" }
+    },
+    "net.cloud_nat_gb_per_boot": {
+      "category": "network-bandwidth",
+      "unit": "GB/boot",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 10,
+      "baseline": 7.14,
+      "currentBest": 7.14,
+      "target10x": 0.7,
+      "target100x": 0.05,
+      "source": "spend.json cloud NAT egress GB per ephemeral runner boot",
+      "recipe": { "kind": "telemetry", "source": "spend", "metric": "net.cloud_nat_gb_per_boot" }
+    },
+    "net.cloud_spend_gbp_per_day": {
+      "category": "network-bandwidth",
+      "unit": "GBP/day",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 10,
+      "baseline": 4.4,
+      "currentBest": 4.4,
+      "target10x": 0.45,
+      "target100x": 0.05,
+      "source": "spend.json combined daily compute and NAT egress spend (GBP)",
+      "recipe": { "kind": "telemetry", "source": "spend", "metric": "net.cloud_spend_gbp_per_day" }
+    },
+    "ci.settle_delay_ms": {
+      "category": "ci-flow-and-cache",
+      "unit": "ms",
+      "direction": "lower",
+      "mode": "repo",
+      "tolerancePct": 0,
+      "baseline": 180000,
+      "currentBest": 180000,
+      "target10x": 18000,
+      "target100x": 10000,
+      "source": "Merge-queue settle delay constant (SETTLE_MS) probed from CI scheduler source"
+    },
+    "ci.ready_to_merged_p50_s": {
+      "category": "ci-flow-and-cache",
+      "unit": "s",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 15,
+      "baseline": 4602,
+      "currentBest": 4602,
+      "target10x": 460,
+      "target100x": 120,
+      "source": "checks.jsonl median seconds from PR ready to merged across recent runs",
+      "recipe": { "kind": "telemetry", "source": "checks", "metric": "ci.ready_to_merged_p50_s" }
+    },
+    "ci.first_green_to_merged_p50_s": {
+      "category": "ci-flow-and-cache",
+      "unit": "s",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 15,
+      "baseline": 2507,
+      "currentBest": 2507,
+      "target10x": 250,
+      "target100x": 25,
+      "source": "checks.jsonl median wait seconds from first green proof to merge",
+      "recipe": { "kind": "telemetry", "source": "checks", "metric": "ci.first_green_to_merged_p50_s" }
+    },
+    "ci.static_cache_hit_pct": {
+      "category": "ci-flow-and-cache",
+      "unit": "%",
+      "direction": "higher",
+      "mode": "telemetry",
+      "tolerancePct": 10,
+      "baseline": 43,
+      "currentBest": 43,
+      "target10x": 85,
+      "target100x": 95,
+      "source": "checks.jsonl share of CI runs achieving cross-PR static-check cache hits",
+      "recipe": { "kind": "telemetry", "source": "checks", "metric": "ci.static_cache_hit_pct" }
+    },
+    "ci.test_cas_hit_pct": {
+      "category": "ci-flow-and-cache",
+      "unit": "%",
+      "direction": "higher",
+      "mode": "telemetry",
+      "tolerancePct": 10,
+      "baseline": 18.3,
+      "currentBest": 18.3,
+      "target10x": 80,
+      "target100x": 92,
+      "source": "checks.jsonl content-addressed test cache hit ratio across test executions",
+      "recipe": { "kind": "telemetry", "source": "checks", "metric": "ci.test_cas_hit_pct" }
+    },
+    "ci.remote_fail_waste_pct": {
+      "category": "ci-flow-and-cache",
+      "unit": "%",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 10,
+      "baseline": 22.3,
+      "currentBest": 22.3,
+      "target10x": 4,
+      "target100x": 2,
+      "source": "checks.jsonl share of remote CI runs failing checks catchable by local pre-push gates",
+      "recipe": { "kind": "telemetry", "source": "checks", "metric": "ci.remote_fail_waste_pct" }
+    },
+    "repo.registry_monolith_bytes": {
+      "category": "conflict-magnets",
+      "unit": "bytes",
+      "direction": "lower",
+      "mode": "repo",
+      "tolerancePct": 15,
+      "baseline": 243477,
+      "currentBest": 243477,
+      "target10x": 24000,
+      "target100x": 0,
+      "source": "Byte size of configured single-file JSON registry monolith (0 once sharded per entry)"
+    },
+    "repo.gates_monolith_bytes": {
+      "category": "conflict-magnets",
+      "unit": "bytes",
+      "direction": "lower",
+      "mode": "repo",
+      "tolerancePct": 15,
+      "baseline": 144231,
+      "currentBest": 144231,
+      "target10x": 15000,
+      "target100x": 0,
+      "source": "Byte size of configured single-file gate registry monolith (0 once sharded by area)"
+    },
+    "repo.hardcoded_migration_lists": {
+      "category": "conflict-magnets",
+      "unit": "count",
+      "direction": "lower",
+      "mode": "repo",
+      "tolerancePct": 0,
+      "baseline": 3,
+      "currentBest": 3,
+      "target10x": 1,
+      "target100x": 0,
+      "source": "Number of test or gate files hardcoding sequential migration lists instead of directory discovery"
+    },
+    "repo.contract_global_full_trigger": {
+      "category": "conflict-magnets",
+      "unit": "count",
+      "direction": "lower",
+      "mode": "repo",
+      "tolerancePct": 0,
+      "baseline": 1,
+      "currentBest": 1,
+      "target10x": 0,
+      "target100x": 0,
+      "source": "Flag (0 or 1) for coarse impact trigger forcing full-suite runs on any contract package edit"
+    },
+    "repo.pr_conflict_rate_pct": {
+      "category": "conflict-magnets",
+      "unit": "%",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 15,
+      "baseline": 17.4,
+      "currentBest": 17.4,
+      "target10x": 2,
+      "target100x": 0.5,
+      "source": "truth.json percentage of open pull requests in merge-conflict state",
+      "recipe": { "kind": "telemetry", "source": "truth", "metric": "repo.pr_conflict_rate_pct" }
+    },
+    "ops.truth_ledger_wall_ms": {
+      "category": "parallel-fleet",
+      "unit": "ms",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 15,
+      "baseline": 600000,
+      "currentBest": 600000,
+      "target10x": 15000,
+      "target100x": 2500,
+      "source": "truth.json wall time for deterministic zero-token fleet truth ledger sweep",
+      "recipe": { "kind": "telemetry", "source": "truth", "metric": "ops.truth_ledger_wall_ms" }
+    },
+    "ops.split_lease_slug_count": {
+      "category": "parallel-fleet",
+      "unit": "count",
+      "direction": "lower",
+      "mode": "telemetry",
+      "tolerancePct": 0,
+      "baseline": 19,
+      "currentBest": 19,
+      "target10x": 0,
+      "target100x": 0,
+      "source": "truth.json count of unnormalized split repository slugs in coordinator lease table",
+      "recipe": { "kind": "telemetry", "source": "truth", "metric": "ops.split_lease_slug_count" }
+    }
+  }
+}

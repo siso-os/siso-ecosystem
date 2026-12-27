@@ -1,19 +1,69 @@
 // Which files run: every file whose cached verdict is missing or stale, or all of them with --mode=cold. With
 // --changed, a miss runs only when a git change since --base reaches it (the file, its import closure, its last traced
 // inputs, the whole tree for a file keyed on it, or a manifest); a still-valid cached verdict is served whatever git says.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Lookup } from './cache.ts';
 import { affected, changedPaths } from './changed.ts';
 import type { Changed } from './changed.ts';
+import { diskReader, testsNamingRows } from './fact-index.ts';
+import type { NativeFactOptions } from './fact-index.ts';
 import type { Closure } from './graph.ts';
+import { gitBaseShas, gitChanges, selectSymbolTests } from './symbol-select.ts';
+import type { SymbolMap } from './symbol-select.ts';
 
 export interface Candidate { readonly file: string; readonly closure: Closure; readonly found: Lookup }
-export interface SelectOptions { readonly root: string; readonly mode: 'cached' | 'cold'; readonly changed: boolean; readonly base: string }
+export interface SelectOptions {
+  readonly root: string;
+  readonly mode: 'cached' | 'cold';
+  readonly changed: boolean;
+  readonly base: string;
+  /** Also select tests whose source or import closure references a changed path via string literals. */
+  readonly factIndex?: boolean | NativeFactOptions;
+  /** Refine changed-mode selection using a V8 block-coverage symbol map (fail-closed on unknown/manifest/parse drift). */
+  readonly symbolMap?: SymbolMap | null;
+}
 export interface Selected<T> { readonly toRun: readonly T[]; readonly unaffected: ReadonlySet<string> }
 export type Selection<T> = Selected<T> | { readonly error: string };
 
+const readOptional = (root: string, rel: string): string | null => {
+  try { return readFileSync(join(root, rel), 'utf8'); } catch { return null; }
+};
+
 export function select<T extends Candidate>(rows: readonly T[], o: SelectOptions): Selection<T> {
   const ch = o.changed ? changedPaths(o.root, o.base) : null;
-  return ch !== null && 'error' in ch ? { error: ch.error } : selectFor(rows, ch, o.mode);
+  if (ch !== null && 'error' in ch) return { error: ch.error };
+  const base = selectFor(rows, ch, o.mode);
+  if (ch === null) return base;
+  const useFact = o.factIndex !== undefined && o.factIndex !== false;
+  const symMap = o.symbolMap ?? null;
+  if (!useFact && symMap === null) return base;
+
+  const stale = (r: T): boolean => o.mode === 'cold' || !r.found.hit;
+  const unaffected = new Set(base.unaffected);
+  const named = useFact && ch.paths.length > 0
+    ? testsNamingRows(rows, diskReader(o.root), { changed: ch.paths }, o.factIndex === true ? {} : o.factIndex)
+    : new Set<string>();
+  for (const file of named) unaffected.delete(file);
+
+  if (symMap !== null) {
+    const changes = gitChanges(o.root, o.base);
+    const shas = gitBaseShas(o.root, o.base);
+    const sym = selectSymbolTests({
+      map: symMap,
+      changes,
+      baseSha: (f) => shas.get(f) ?? null,
+      currentText: (f) => readOptional(o.root, f),
+    });
+    if (sym.mode === 'symbol') {
+      const picked = new Set(sym.tests);
+      for (const r of rows) {
+        if (!stale(r) || unaffected.has(r.file) || named.has(r.file)) continue;
+        if (Object.hasOwn(symMap.tests, r.file) && !picked.has(r.file)) unaffected.add(r.file);
+      }
+    }
+  }
+  return { toRun: rows.filter((r) => stale(r) && !unaffected.has(r.file)), unaffected };
 }
 /** The same, told what changed; null: whatever changed. */
 export function selectFor<T extends Candidate>(rows: readonly T[], ch: Changed | null, mode: SelectOptions['mode']): Selected<T> {

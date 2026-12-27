@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/harness.ts';
 import { parseJson } from '../contract/contract.api.ts';
-import { inputDigester, manifestContext } from './cache.ts';
+import { inputDigester, manifestContext, runnerHash } from './cache.ts';
 import { invoke } from './exec.ts';
 import { makeGraph } from './graph.ts';
 import { mintManifestV2, signManifestV2, verifyManifestV2, type InputSpec, type ManifestContext } from './manifest.ts';
@@ -181,4 +181,15 @@ test('a signed table cannot substitute another action hash or discard a traced d
     const bad = signManifestV2({ ...m, actions: { unit: { ...unit, ...change } } }, key);
     assert.equal(verifyManifestV2(bad, signer, ctx, now, digest), null);
   }
+});
+
+test('manifestContext with an explicit runner matches the default byte-for-byte', (t) => {
+  const root = makeTmp(t, 'explicit-runner');
+  put(root, { 'rules.json': '{}' });
+  const runner = runnerHash(import.meta.dirname);
+  const implicit = manifestContext(root, trunk, day, service, 'trunk');
+  const explicit = manifestContext(root, trunk, day, service, 'trunk', runner);
+  assert.equal(JSON.stringify(explicit), JSON.stringify(implicit));
+  const other = manifestContext(root, trunk, day, service, 'trunk', sha256('other-runner'));
+  assert.notEqual(other.policyHash, implicit.policyHash);
 });

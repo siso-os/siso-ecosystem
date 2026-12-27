@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -460,4 +461,172 @@ test('digest: an unsettled >=1 MiB binary is neither persisted nor trusted from 
   mkdirSync(exactCache2, { recursive: true });
   writeFileSync(exactBinFile2, JSON.stringify({ [exactReal2]: { stamp: stampOf(exactReal2), hash: 'f'.repeat(64) } }));
   assert.notEqual(exactKey2(exactKit2, exactEnv2, 'cfg', settledClock), exactUnsettled, 'exact 1 MiB binary must trust seeded .bin-hashes');
+});
+
+const diskSha256 = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+test('contents: fresh worktrees and clones share .blob-sha256 immediately after read-tree without writing .contents-*', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-blob-share-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = makeRepo(root), wt = join(root, 'wt'), clone = join(root, 'clone');
+  const cacheBase = join(root, 'cache'), dir = join(cacheBase, 'k'.repeat(64)), blobPath = join(cacheBase, '.blob-sha256');
+  writeFileSync(join(repo, 'src/exec.sh'), '#!/bin/sh\necho ok\n', { mode: 0o755 });
+  execFileSync('git', ['add', '-A'], { cwd: repo });
+  execFileSync('git', ['commit', '-q', '-m', 'add exec'], { cwd: repo });
+  const files = ['package.json', 'gates.config.json', 'src/ok.ts', 'src/index.ts', 'src/exec.sh'];
+
+  // Prime .blob-sha256 from repo 1 (freshly committed, unsettled).
+  const c1 = openContents(dir, repo), now = Date.now();
+  for (const f of files) assert.equal(c1.of(f, lstatSync(join(repo, f), { bigint: true }), now), diskSha256(join(repo, f)));
+  c1.save();
+  assert.equal(existsSync(blobPath), true);
+  assert.deepEqual(readdirSync(cacheBase).filter((n) => n.startsWith('.contents-')), [], 'clean blobs must not churn .contents-*');
+
+  // Materialize a separate worktree (.git file) and clone (.git dir) with read-tree --reset -u.
+  execFileSync('git', ['-C', repo, 'worktree', 'add', '--no-checkout', '--detach', '-q', wt, 'HEAD']);
+  execFileSync('git', ['-C', wt, 'read-tree', '--reset', '-u', 'HEAD']);
+  execFileSync('git', ['clone', '--no-checkout', '-q', repo, clone]);
+  execFileSync('git', ['-C', clone, 'read-tree', '--reset', '-u', 'HEAD']);
+  for (const target of [wt, clone]) {
+    const c = openContents(dir, target), at = Date.now();
+    for (const f of files) assert.equal(c.of(f, lstatSync(join(target, f), { bigint: true }), at), diskSha256(join(target, f)));
+    c.save();
+  }
+  assert.deepEqual(readdirSync(cacheBase).filter((n) => n.startsWith('.contents-')), []);
+
+  // Prove the fast-path served the hit from .blob-sha256 when seen is provided, while of(file) without seen re-reads disk.
+  const okReal = diskSha256(join(wt, 'src/ok.ts')), sentinel = 'e'.repeat(64);
+  const raw = JSON.parse(readFileSync(blobPath, 'utf8')) as Record<string, string>;
+  const okKey = Object.keys(raw).find((k) => raw[k] === okReal);
+  assert.ok(okKey);
+  writeFileSync(blobPath, JSON.stringify({ ...raw, [okKey]: sentinel }));
+  const cHit = openContents(dir, wt);
+  assert.equal(cHit.of('src/ok.ts', lstatSync(join(wt, 'src/ok.ts'), { bigint: true }), Date.now()), sentinel);
+  assert.equal(cHit.of('src/ok.ts'), okReal, 'omitting seen must bypass .blob-sha256 and read from disk');
+
+  // tidy() must preserve .blob-sha256.
+  const oldKey = '0'.repeat(64);
+  mkdirSync(join(cacheBase, oldKey), { recursive: true });
+  utimesSync(join(cacheBase, oldKey), 1000, 1000);
+  tidy(dir);
+  assert.equal(existsSync(blobPath), true);
+  assert.equal(existsSync(join(cacheBase, oldKey)), false);
+});
+
+test('contents: dirty, staged-then-edited, same-size, untracked, symlink, index-flag, mid-run, non-git and corrupt blob cache all fail closed', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-blob-fail-closed-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = makeRepo(root), nonGit = join(root, 'plain');
+  mkdirSync(nonGit, { recursive: true });
+  const cacheBase = join(root, 'cache'), dir = join(cacheBase, 'a'.repeat(64)), blobPath = join(cacheBase, '.blob-sha256');
+  const writeTracked = (rel: string, text: string): void => { writeFileSync(join(repo, rel), text); };
+  writeTracked('src/dirty.ts', 'export const a = 1;\n');
+  writeTracked('src/staged.ts', 'export const b = 1;\n');
+  writeTracked('src/same.ts', 'export const c = 1;\n');
+  writeTracked('src/assume.ts', 'export const d = 1;\n');
+  writeTracked('src/skip.ts', 'export const e = 1;\n');
+  symlinkSync('ok.ts', join(repo, 'src/link.ts'));
+  execFileSync('git', ['add', '-A'], { cwd: repo });
+  execFileSync('git', ['commit', '-q', '-m', 'cases'], { cwd: repo });
+
+  // Prime clean blob cache.
+  const tracked = ['src/ok.ts', 'src/dirty.ts', 'src/staged.ts', 'src/same.ts', 'src/assume.ts', 'src/skip.ts'];
+  const c0 = openContents(dir, repo), now = Date.now();
+  for (const f of tracked) assert.equal(c0.of(f, lstatSync(join(repo, f), { bigint: true }), now), diskSha256(join(repo, f)));
+  c0.save();
+  const seeded = JSON.parse(readFileSync(blobPath, 'utf8')) as Record<string, string>;
+  assert.equal(Object.keys(seeded).length, tracked.length);
+
+  // Poison every entry with a valid 64-hex sentinel so any mistaken fast-path hit is caught loudly.
+  const sentinel = 'f'.repeat(64);
+  const poisoned = Object.fromEntries(Object.keys(seeded).map((k) => [k, sentinel]));
+  writeFileSync(blobPath, JSON.stringify(poisoned));
+
+  // Mutate every edge case on disk.
+  const oldTime = Math.floor(statSync(join(repo, 'src/same.ts')).mtimeMs / 1000);
+  writeTracked('src/dirty.ts', 'export const a = 999;\n');
+  writeTracked('src/staged.ts', 'export const b = 2;\n');
+  execFileSync('git', ['add', 'src/staged.ts'], { cwd: repo });
+  writeTracked('src/staged.ts', 'export const b = 333;\n');
+  writeTracked('src/same.ts', 'export const c = 2;\n');
+  utimesSync(join(repo, 'src/same.ts'), oldTime, oldTime);
+  writeTracked('src/untracked.ts', 'export const u = 1;\n');
+  execFileSync('git', ['update-index', '--assume-unchanged', 'src/assume.ts'], { cwd: repo });
+  execFileSync('git', ['update-index', '--skip-worktree', 'src/skip.ts'], { cwd: repo });
+  writeTracked('src/assume.ts', 'export const d = 9;\n');
+  writeTracked('src/skip.ts', 'export const e = 9;\n');
+
+  const c1 = openContents(dir, repo), at = Date.now();
+  for (const f of ['src/dirty.ts', 'src/staged.ts', 'src/same.ts', 'src/untracked.ts', 'src/assume.ts', 'src/skip.ts']) {
+    assert.equal(c1.of(f, lstatSync(join(repo, f), { bigint: true }), at), diskSha256(join(repo, f)), f);
+  }
+  // Symlink must not hit cleanBlobs or poison .blob-sha256.
+  const linkHash = c1.of('src/link.ts', lstatSync(join(repo, 'src/link.ts'), { bigint: true }), at);
+  assert.equal(linkHash, diskSha256(join(repo, 'src/ok.ts')));
+  // Clean file edited mid-run after openContents: of(file) without seen must see the edit immediately.
+  const okBefore = diskSha256(join(repo, 'src/ok.ts'));
+  assert.equal(c1.of('src/ok.ts', lstatSync(join(repo, 'src/ok.ts'), { bigint: true }), at), sentinel);
+  writeTracked('src/ok.ts', 'export const add = (a: number, b: number): number => a - b;\n');
+  const okAfter = diskSha256(join(repo, 'src/ok.ts'));
+  assert.notEqual(okAfter, okBefore);
+  assert.equal(c1.of('src/ok.ts'), okAfter, 'mid-run edit must be caught when seen is omitted');
+
+  // Non-git directory ignores and never writes .blob-sha256.
+  writeFileSync(join(nonGit, 'plain.ts'), 'export const p = 1;\n');
+  const plainCache = join(root, 'plain-cache'), plainDir = join(plainCache, 'b'.repeat(64));
+  const cPlain = openContents(plainDir, nonGit);
+  assert.equal(cPlain.of('plain.ts', lstatSync(join(nonGit, 'plain.ts'), { bigint: true }), Date.now()), diskSha256(join(nonGit, 'plain.ts')));
+  cPlain.save();
+  assert.equal(existsSync(join(plainCache, '.blob-sha256')), false);
+
+  // Synthetic mismatched seen size on miss must not poison .blob-sha256.
+  writeFileSync(blobPath, '{}');
+  const realIndexStat = lstatSync(join(repo, 'src/index.ts'), { bigint: true });
+  const fakeStat = { ...realIndexStat, size: realIndexStat.size + 1n, isFile: () => true };
+  const cMismatch = openContents(dir, repo);
+  assert.equal(cMismatch.of('src/index.ts', fakeStat, Date.now()), diskSha256(join(repo, 'src/index.ts')));
+  cMismatch.save();
+  assert.equal(existsSync(blobPath) ? Object.keys(JSON.parse(readFileSync(blobPath, 'utf8'))).length : 0, 0);
+
+  // Corrupt JSON and invalid entries in .blob-sha256 fail closed and heal on save().
+  for (const bad of ['{broken', JSON.stringify({ notablob: 'f'.repeat(64), ['a'.repeat(40) + ':1']: 'badhex' })]) {
+    writeFileSync(blobPath, bad);
+    const cCorrupt = openContents(dir, repo);
+    assert.equal(cCorrupt.of('src/index.ts', realIndexStat, Date.now()), diskSha256(join(repo, 'src/index.ts')));
+    cCorrupt.save();
+    const healed = JSON.parse(readFileSync(blobPath, 'utf8')) as Record<string, string>;
+    assert.deepEqual(Object.values(healed), [diskSha256(join(repo, 'src/index.ts'))]);
+  }
+});
+
+test('contents: concurrent save() merges newly learned blobs and caps .blob-sha256 at 65536 entries', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-blob-merge-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = makeRepo(root), cacheBase = join(root, 'cache'), dir = join(cacheBase, 'c'.repeat(64));
+  const blobPath = join(cacheBase, '.blob-sha256');
+
+  // Open two Contents instances before either writes, learn distinct blobs, save both.
+  const cA = openContents(dir, repo), cB = openContents(dir, repo), now = Date.now();
+  const hOk = cA.of('src/ok.ts', lstatSync(join(repo, 'src/ok.ts'), { bigint: true }), now);
+  const hIdx = cB.of('src/index.ts', lstatSync(join(repo, 'src/index.ts'), { bigint: true }), now);
+  cA.save();
+  cB.save();
+  const merged = JSON.parse(readFileSync(blobPath, 'utf8')) as Record<string, string>;
+  assert.deepEqual(new Set(Object.values(merged)), new Set([hOk, hIdx]));
+
+  // Seed 65536 entries, learn one new blob, verify cap stays at 65536 with oldest evicted and newest kept.
+  const full: Record<string, string> = {};
+  const val = 'a'.repeat(64);
+  for (let i = 0; i < 65_536; i++) full[`${i.toString(16).padStart(40, '0')}:1`] = val;
+  const oldestKey = `${(0).toString(16).padStart(40, '0')}:1`;
+  writeFileSync(blobPath, JSON.stringify(full));
+  writeFileSync(join(repo, 'src/new.ts'), 'export const n = 42;\n');
+  execFileSync('git', ['add', 'src/new.ts'], { cwd: repo });
+  const cCap = openContents(dir, repo);
+  const hNew = cCap.of('src/new.ts', lstatSync(join(repo, 'src/new.ts'), { bigint: true }), Date.now());
+  cCap.save();
+  const capped = JSON.parse(readFileSync(blobPath, 'utf8')) as Record<string, string>;
+  assert.equal(Object.keys(capped).length, 65_536);
+  assert.equal(Object.hasOwn(capped, oldestKey), false);
+  assert.equal(Object.values(capped).includes(hNew), true);
 });

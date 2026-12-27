@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeTmp, put } from '../test-support/harness.ts';
+import { resolveLintTargets } from './siso-types.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), MACHINE = `${process.platform}-${process.arch}`;
 const PROGRAM = `#!/bin/sh
@@ -15,6 +16,7 @@ case "$*" in
   "lint --program "*" --config clean.yml --ignore fixtures src") echo "3 files, state 0123456789abcdef0123456789abcdef"; exit 0;;
   "lint --program "*" --config wrong.yml --ignore fixtures src") echo src/b.ts; exit 2;;
   "lint --program "*" --config late.yml --ignore fixtures src") echo src/a.ts; exit 2;;
+  "lint --program "*" --config zero.yml --ignore fixtures src") echo "0 files, state 0123456789abcdef0123456789abcdef"; exit 0;;
   "oxlint --node "*" --script "*"/oxlint/bin/oxlint --library "*.node" --config ox-clean.json src") echo "$ok"; exit 0;;
   "oxlint --node "*" --config ox-told.json --ignore-pattern **/left/** src lib") echo "$ok"
     for f in src/b.ts src/ignored.ts; do
@@ -128,4 +130,43 @@ test('types oxlint: the whole answer comes from memory, as oxlint prints it, and
   assert.deepEqual(lint('ox-clean.json', '--quiet', 'src'), { ...cold, err: only });
   const json = ask('oxlint', '-c', 'ox-clean.json', '--format', 'json', 'src');
   assert.deepEqual([json.status, json.err, json.out.includes('"number_of_files": 1')], [1, only, true]);
+});
+
+test('types lint: file-level targets collapse to plain folders, catch planted errors with --error, and fail closed on 0-file or root files', (t) => {
+  const { root, ask } = world(t), project = join(root, '../project');
+  const rule = "id: no-empty-catch\nlanguage: typescript\nseverity: error\nmessage: empty\nrule:\n  pattern: 'try { $$$A } catch {}'\n";
+  const config = 'ruleDirs:\n  - rules\n', wrong = 'try { f(); } catch {}\n';
+  put(project, {
+    'rules/r.yml': rule, 'clean.yml': config, 'wrong.yml': config, 'zero.yml': config,
+    'src/a.ts': 'export {};\n', 'src/b.ts': wrong, 'src/sub/c.ts': 'export {};\n',
+    'src/data.json': '{}\n', 'src/fixtures/d.ts': wrong, 'root-bad.ts': wrong,
+  });
+  assert.deepEqual(resolveLintTargets(['src/a.ts', 'src/sub/c.ts'], ['fixtures'], project), {
+    roots: ['src'], requested: ['src/a.ts', 'src/sub/c.ts'], hasFiles: true,
+  });
+  assert.ok('why' in resolveLintTargets(['src/data.json'], ['fixtures'], project));
+  assert.ok('why' in resolveLintTargets(['root-bad.ts'], ['fixtures'], project));
+  assert.ok('why' in resolveLintTargets(['src/fixtures/d.ts'], ['fixtures'], project));
+
+  const cleanFile = ask('lint', '--config', 'clean.yml', '--error', '--ignore', 'fixtures', 'src/a.ts');
+  assert.equal(cleanFile.status, 0);
+  assert.match(cleanFile.out, /^ast-grep: nothing in 3 files, state /);
+
+  const badFile = ask('lint', '--config', 'wrong.yml', '--error', '--ignore', 'fixtures', 'src/b.ts');
+  assert.equal(badFile.status, 1, 'planted error in named file must fail loudly');
+  assert.match(badFile.out, /src\/b\.ts/);
+
+  const unrelatedClean = ask('lint', '--config', 'wrong.yml', '--error', '--ignore', 'fixtures', 'src/a.ts');
+  assert.equal(unrelatedClean.status, 0, 'unrelated error in sibling file does not fail clean named file');
+  assert.equal(unrelatedClean.out, 'ast-grep: nothing in requested files\n');
+
+  const zeroFailClosed = ask('lint', '--config', 'zero.yml', '--error', '--ignore', 'fixtures', 'src/b.ts');
+  assert.equal(zeroFailClosed.status, 1, '0-file clean answer for named file must fall back and catch planted error');
+  assert.match(zeroFailClosed.err, /live-types is not used: it read 0 files for named targets/);
+  assert.match(zeroFailClosed.out, /src\/b\.ts/);
+
+  const rootFallback = ask('lint', '--config', 'clean.yml', '--error', '--ignore', 'fixtures', 'root-bad.ts');
+  assert.equal(rootFallback.status, 1, 'root-level file must fall back to cold ast-grep and catch planted error');
+  assert.match(rootFallback.err, /live-types is not used: root-level file root-bad\.ts/);
+  assert.match(rootFallback.out, /root-bad\.ts/);
 });
