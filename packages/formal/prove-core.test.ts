@@ -11,8 +11,11 @@ import { makeTmp, put } from '../../test-support/harness.ts'
 
 test('rattle-guard is asked before the proof, its no is a no, and only the pinned one is fetched; the only core of a slice stands in core/', (t) => {
   const named = { 'a-core/src/main.rt': '' }, only = { 'core/src/main.rt': '' }, says = 'echo "$@"; exit '
-  const run = (cores: Readonly<Record<string, string>>, guard?: string, curl = 'exit 22', kept: readonly string[] = [], withProver = true): [number | null, string] => {
-    const dir = makeTmp(t, 'prove'), bin = { ...(withProver ? { 'cargo-rattle': 'echo "to be proved"; exit 1' } : {}), curl, ...(guard === undefined ? {} : { 'rattle-guard': guard }) }
+  const run = (
+    cores: Readonly<Record<string, string>>, guard?: string, curl = 'exit 22', kept: readonly string[] = [], withProver = true,
+  ): [number | null, string] => {
+    const dir = makeTmp(t, 'prove'), prover = withProver ? { 'cargo-rattle': 'echo "to be proved"; exit 1' } : {}
+    const bin = { ...prover, curl, ...(guard === undefined ? {} : { 'rattle-guard': guard }) }
     put(dir, { ...cores, ...Object.fromEntries(Object.entries(bin).map(([name, does]) => [`bin/${name}`, `#!/bin/sh\n${does}\n`])) })
     for (const name of Object.keys(bin)) chmodSync(join(dir, 'bin', name), 0o755)
     for (const sum of kept) {
