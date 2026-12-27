@@ -44,14 +44,16 @@ export interface AnalyzeUiImpactOptions {
 }
 
 const normalizePath = (p: string): string => p.replaceAll('\\', '/').replace(/^\.\//, '');
+/** Dependency manifests and lockfiles change what ships to every page, wherever they sit and whatever uiInputPaths says. */
+const DEPENDENCY_FILE_RE = /(?:^|\/)(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|deno\.lock|\.npmrc)$/;
 
-/** True when a repo-relative path belongs to the configured UI input paths (excluding build output and node_modules). */
+/** True when a repo-relative path belongs to the configured UI input paths or is a dependency manifest (excluding build output and node_modules). */
 export function isUiInputPath(relPath: string, uiInputPaths: readonly string[]): boolean {
   const norm = normalizePath(relPath);
   if (norm === '' || norm.includes('/.out/') || norm.startsWith('.out/') || norm.includes('/node_modules/') || norm.startsWith('node_modules/')) {
     return false;
   }
-  if (uiInputPaths.length === 0) return true;
+  if (uiInputPaths.length === 0 || DEPENDENCY_FILE_RE.test(norm)) return true;
   return uiInputPaths.some((raw) => {
     const p = normalizePath(raw).replace(/\/+$/, '');
     return norm === p || norm.startsWith(`${p}/`);
@@ -172,10 +174,8 @@ function runGit(repoRoot: string, args: readonly string[]): { readonly ok: boole
 }
 
 function readBaseEntries(repoRoot: string, baseRef: string, uiInputPaths: readonly string[]): Map<string, string> | null {
-  const args = uiInputPaths.length > 0
-    ? ['ls-tree', '-r', '-z', baseRef, '--', ...uiInputPaths]
-    : ['ls-tree', '-r', '-z', baseRef];
-  const raw = runGit(repoRoot, args);
+  // No pathspec: dependency manifests outside uiInputPaths count too, and isUiInputPath filters the listing.
+  const raw = runGit(repoRoot, ['ls-tree', '-r', '-z', baseRef]);
   if (!raw.ok) return null;
   const items: { readonly path: string; readonly oid: string }[] = [];
   for (const entry of raw.stdout.split('\0')) {
@@ -213,10 +213,7 @@ function readBaseEntries(repoRoot: string, baseRef: string, uiInputPaths: readon
 }
 
 function readWorkingEntries(repoRoot: string, uiInputPaths: readonly string[]): Map<string, string> | null {
-  const args = uiInputPaths.length > 0
-    ? ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...uiInputPaths]
-    : ['ls-files', '-z', '--cached', '--others', '--exclude-standard'];
-  const raw = runGit(repoRoot, args);
+  const raw = runGit(repoRoot, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
   if (!raw.ok) return null;
   const out = new Map<string, string>();
   for (const filePath of raw.stdout.split('\0')) {

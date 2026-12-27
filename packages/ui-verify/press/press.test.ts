@@ -287,15 +287,17 @@ test('compare: uses pixel-diff.ts and accepted-differences ledger', () => {
         differs: '^(words|picture)',
         why: 'Intentional redesign of the orders header button styling and label',
         since: '#142',
+        until: '2027-01-31',
       },
       {
         step: '^unused$',
         differs: '^words$',
         why: 'Stale entry that no longer matches any step in the run',
         since: '#100',
+        until: '2027-01-31',
       },
     ]), 'utf8');
-    const accepted = readAccepted(file);
+    const accepted = readAccepted(file, Date.parse('2026-12-27T00:00:00Z'));
     const res = classifyAccepted(
       [{ step: 'orders', page: { name: 'orders', path: '/orders' }, viewport: 'desktop', path: [], differs: cmp.differs }],
       accepted,

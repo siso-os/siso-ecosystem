@@ -51,7 +51,7 @@ const USAGE = [
   '  --slice <at>/<of>       Shard slice, e.g. 0/4',
   '  --block-words <csv>     Extra words or phrases never to press',
   '  --block-roles <csv>     Extra ARIA roles never to press',
-  '  --accepted <file>       Accepted-differences JSON file (compare mode)',
+  '  --accepted <file>       Accepted-differences JSON (compare mode): step, differs, why, since, until (<= 90 days ahead)',
   '  --impact-base <ref>     Git base ref for UI-impact page selection',
   '  --impact-config <file>  JSON file with { uiInputPaths, rules } for --impact-base',
   '  --repo <dir>            Repository root for --impact-base (default cwd)',

@@ -91,6 +91,8 @@ const DEFAULT_SEED = 0x5eed;
 const QUIET_MS = 220;
 const STEP_MS = 30_000;
 const LOADED_MS = 6_000;
+/** A press's own timers up to this delay are waited for, so a failure they throw lands on that press. */
+const LATE_MS = 3_000;
 
 const rec = (v: unknown): CdpFields => (isRecord(v) ? v : {});
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -113,6 +115,17 @@ export function determinismInitScript(fixedNowMs = DEFAULT_FROZEN_NOW_MS, seed =
       static now() { return FIXED; }
     }
     globalThis.Date = FixedDate;
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
+    const timers = { armed: false, pending: new Set() };
+    Object.defineProperty(globalThis, '__pressTimers', { value: timers, configurable: true });
+    globalThis.setTimeout = function (fn, ms, ...rest) {
+      if (!timers.armed || typeof fn !== 'function' || (Number(ms) || 0) > ${String(LATE_MS)}) return realSetTimeout.call(globalThis, fn, ms, ...rest);
+      const id = realSetTimeout.call(globalThis, function (...a) { timers.pending.delete(id); return fn.apply(this, a); }, ms, ...rest);
+      timers.pending.add(id);
+      return id;
+    };
+    globalThis.clearTimeout = function (id) { timers.pending.delete(id); return realClearTimeout.call(globalThis, id); };
     let s = ${String(seed >>> 0)};
     Math.random = () => {
       s = (s + 0x6d2b79f5) >>> 0;
@@ -160,6 +173,33 @@ export function told(requests: readonly string[]): string[] {
     .toSorted();
 }
 
+/** Every open shadow root and same-origin frame document under `document`, each with a live offset to page coordinates. */
+const ROOTS_JS = `(() => {
+  const roots = [];
+  const walk = (root, off) => {
+    roots.push([root, off]);
+    for (const host of root.querySelectorAll('*')) {
+      if (host.shadowRoot) walk(host.shadowRoot, off);
+      if (host.tagName !== 'IFRAME' && host.tagName !== 'FRAME') continue;
+      let doc = null;
+      try { doc = host.contentDocument; } catch { doc = null; }
+      const box = host.getBoundingClientRect();
+      if (!doc || !doc.documentElement || box.width < 2 || box.height < 2) continue;
+      walk(doc, () => {
+        const o = off();
+        const b = host.getBoundingClientRect();
+        const cs = (host.ownerDocument.defaultView || window).getComputedStyle(host);
+        return {
+          x: o.x + b.left + host.clientLeft + (parseFloat(cs.paddingLeft) || 0),
+          y: o.y + b.top + host.clientTop + (parseFloat(cs.paddingTop) || 0),
+        };
+      });
+    }
+  };
+  walk(document, () => ({ x: 0, y: 0 }));
+  return roots;
+})()`;
+
 const FIND_SCRIPT = `(() => {
   const SEL = [
     'button', '[role="button"]', 'a[href]', '[role="tab"]',
@@ -189,38 +229,47 @@ const FIND_SCRIPT = `(() => {
   const FIELD = /^(input:(?!button|submit|reset|image)|textarea$|select$|combobox$|checkbox$|radio$)/;
   const seen = new Map();
   const out = [];
-  for (const el of document.querySelectorAll(SEL)) {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    if (r.width < 2 || r.height < 2 || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || cs.pointerEvents === 'none') continue;
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
-    if (el.closest('[inert],[aria-hidden="true"],[hidden]')) continue;
-    const kind = kindOf(el);
-    const name = nameOf(el);
-    const key = kind + '|' + name;
-    const nth = seen.get(key) || 0;
-    seen.set(key, nth + 1);
-    let group = kind;
-    let up = el;
-    for (let i = 0; i < 6 && up; i++, up = up.parentElement) {
-      group += '>' + up.tagName + '.' + (typeof up.className === 'string' ? up.className : '').slice(0, 40);
+  for (const [root, off] of ${ROOTS_JS}) {
+    for (const el of root.querySelectorAll(SEL)) {
+      const r = el.getBoundingClientRect();
+      const cs = (el.ownerDocument.defaultView || window).getComputedStyle(el);
+      if (r.width < 2 || r.height < 2 || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || cs.pointerEvents === 'none') continue;
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+      if (el.closest('[inert],[aria-hidden="true"],[hidden]')) continue;
+      const kind = kindOf(el);
+      const name = nameOf(el);
+      const key = kind + '|' + name;
+      const nth = seen.get(key) || 0;
+      seen.set(key, nth + 1);
+      let group = kind;
+      let up = el;
+      for (let i = 0; i < 6 && up; i++, up = up.parentElement) {
+        group += '>' + up.tagName + '.' + (typeof up.className === 'string' ? up.className : '').slice(0, 40);
+      }
+      const inDialog = openDialog !== undefined && openDialog.contains(el);
+      const front = openDialog === undefined || inDialog;
+      const selected = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page';
+      const at = () => {
+        const o = off();
+        const b = el.getBoundingClientRect();
+        return { x: o.x + b.left + b.width / 2, y: o.y + b.top + b.height / 2 };
+      };
+      const p = at();
+      out.push({
+        el,
+        at,
+        kind,
+        name,
+        nth,
+        group,
+        front,
+        inDialog,
+        selected,
+        field: front && FIELD.test(kind) && !el.readOnly,
+        x: Math.round(p.x),
+        y: Math.round(p.y),
+      });
     }
-    const inDialog = openDialog !== undefined && openDialog.contains(el);
-    const front = openDialog === undefined || inDialog;
-    const selected = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page';
-    out.push({
-      el,
-      kind,
-      name,
-      nth,
-      group,
-      front,
-      inDialog,
-      selected,
-      field: front && FIELD.test(kind) && !el.readOnly,
-      x: Math.round(r.left + r.width / 2),
-      y: Math.round(r.top + r.height / 2),
-    });
   }
   return out;
 })()`;
@@ -242,7 +291,7 @@ const DOM_SUMMARY_SCRIPT = `JSON.stringify((() => {
   }
   const interSel = 'button,a[href],[role="button"],[role="tab"],[role="menuitem"],input:not([type="hidden"]),select,textarea,summary';
   const allInter = [...document.querySelectorAll(interSel)];
-  const domInteractiveCount = allInter.length;
+  const domInteractiveCount = ${ROOTS_JS}.reduce((n, [root]) => n + root.querySelectorAll(interSel).length, 0);
   const seenCutoff = new Set();
   const pushCut = (kind, detail) => {
     const key = kind + '|' + detail;
@@ -339,21 +388,47 @@ const ARM_EFFECT_SCRIPT = `(() => {
   };
   window.__pressState = state;
   const obs = new MutationObserver(() => { state.mutated = true; });
-  obs.observe(document.documentElement || document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const markInput = () => { if (window.__pressState) window.__pressState.inputChanged = true; };
+  const listened = window.__pressListened || (window.__pressListened = new WeakSet());
+  for (const [root] of ${ROOTS_JS}) {
+    obs.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+    if (!listened.has(root)) {
+      listened.add(root);
+      root.addEventListener('input', markInput, true);
+      root.addEventListener('change', markInput, true);
+    }
+  }
   window.__pressObs = obs;
   const markHist = () => { if (window.__pressState) window.__pressState.historyChanged = true; };
   if (!window.__pressListenersArmed) {
     window.__pressListenersArmed = true;
-    document.addEventListener('input', () => { if (window.__pressState) window.__pressState.inputChanged = true; }, true);
-    document.addEventListener('change', () => { if (window.__pressState) window.__pressState.inputChanged = true; }, true);
     window.addEventListener('hashchange', markHist);
     window.addEventListener('popstate', markHist);
+  }
+  if (window.__pressTimers) {
+    window.__pressTimers.pending.clear();
+    window.__pressTimers.armed = true;
   }
   return true;
 })()`;
 
+/** Stop tracking new timers and wait (bounded) for the ones the press scheduled; true when any were pending. */
+const LATE_SCRIPT = `new Promise((done) => {
+  const t = window.__pressTimers;
+  if (!t) { done(false); return; }
+  t.armed = false;
+  if (t.pending.size === 0) { done(false); return; }
+  const until = performance.now() + ${String(LATE_MS + 200)};
+  const tick = () => {
+    if (t.pending.size === 0 || performance.now() >= until) done(true);
+    else setTimeout(tick, 25);
+  };
+  tick();
+})`;
+
 const READ_EFFECT_SCRIPT = `JSON.stringify((() => {
   if (window.__pressObs) { try { window.__pressObs.disconnect(); } catch {} window.__pressObs = null; }
+  if (window.__pressTimers) window.__pressTimers.armed = false;
   const s = window.__pressState || { mutated: false, inputChanged: false, historyChanged: false, startScrollX: 0, startScrollY: 0, startHref: '' };
   return {
     mutated: Boolean(s.mutated),
@@ -657,6 +732,12 @@ export class PressPage {
     } while (await this.#eval(LOADING_SCRIPT, false, true) === true && Date.now() - started < LOADED_MS);
   }
 
+  /** Settle after a press, then wait for the timers the press itself scheduled and settle again if there were any. */
+  async #settlePress(): Promise<void> {
+    await this.#settle();
+    if (await this.#eval(LATE_SCRIPT, true, true) === true) await this.#settle();
+  }
+
   #clearStepState(): void {
     this.#requests = [];
     this.#failedRequests = [];
@@ -720,7 +801,7 @@ export class PressPage {
 
   /** Return all visible, enabled interactive controls currently on screen in reading order. */
   async found(): Promise<readonly Found[]> {
-    const raw = str(await this.#eval(`JSON.stringify(${FIND_SCRIPT}.map(({ el, ...rest }) => rest))`, false)) || '[]';
+    const raw = str(await this.#eval(`JSON.stringify(${FIND_SCRIPT}.map(({ el, at, ...rest }) => rest))`, false)) || '[]';
     const parsed = parseJson(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.map((item) => {
@@ -768,7 +849,7 @@ export class PressPage {
         const { el, kind, name, nth } = hit;
         did.add(el);
         el.scrollIntoView({ block: 'center', inline: 'nearest' });
-        const r = el.getBoundingClientRect();
+        const p = hit.at();
         const value = ${JSON.stringify(TYPED_VALUES)}[kind];
         if (${String(SET_INPUT_RE)}.test(kind)) {
           const next = kind !== 'select' ? value : ([...el.options].find((o) => !o.selected && !o.disabled && o.value !== '') || {}).value;
@@ -782,8 +863,8 @@ export class PressPage {
         }
         return JSON.stringify({
           kind, name, nth,
-          x: r.left + r.width / 2,
-          y: r.top + r.height / 2,
+          x: p.x,
+          y: p.y,
           on: el.checked === true || el.getAttribute('aria-checked') === 'true',
           number: /^(decimal|numeric)$/.test(el.inputMode || ''),
         });
@@ -802,7 +883,7 @@ export class PressPage {
       }
       await this.#eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))', true);
     }
-    await this.#settle();
+    await this.#settlePress();
     const effectRaw = str(await this.#eval(READ_EFFECT_SCRIPT, false)) || '{}';
     this.#lastEffect = parsePressEffect(effectRaw);
     return filled > 0;
@@ -815,18 +896,31 @@ export class PressPage {
       this.#clearStepState();
       await this.#eval(ARM_EFFECT_SCRIPT, false);
       await this.#pressKey(t.name);
-      await this.#settle();
+      await this.#settlePress();
       const effectRaw = str(await this.#eval(READ_EFFECT_SCRIPT, false)) || '{}';
       this.#lastEffect = parsePressEffect(effectRaw);
       return true;
     }
 
+    // A control under another element (a fixed bar, a banner) would hand the click to that element: refuse rather than
+    // press the wrong thing, so the step is reported NOT MEASURED instead of passing on someone else's effect.
     const locateExpr = `(() => {
       const hit = (${thingFor.toString()})(${FIND_SCRIPT}, ${JSON.stringify(t)});
       if (!hit) return '';
-      hit.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      const r = hit.el.getBoundingClientRect();
-      return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      const el = hit.el;
+      const onTop = () => {
+        const b = el.getBoundingClientRect();
+        const root = el.getRootNode();
+        const from = typeof root.elementFromPoint === 'function' ? root : el.ownerDocument;
+        const top = from.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        if (top === null || top === el || el.contains(top)) return true;
+        const label = typeof top.closest === 'function' ? top.closest('label') : null;
+        return label !== null && (label.control === el || [...(el.labels || [])].includes(label));
+      };
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (!onTop()) el.scrollIntoView({ block: 'center', inline: 'center' });
+      if (!onTop()) return '';
+      return JSON.stringify(hit.at());
     })()`;
 
     if (t.kind === 'option' && str(await this.#eval(locateExpr, false)) !== '') {
@@ -842,7 +936,7 @@ export class PressPage {
     if ((t.kind.startsWith('input:') && !PRESSED_INPUTS.has(t.kind)) || t.kind === 'textarea') {
       await this.#page.send('Input.insertText', { text: TYPED_VALUES[t.kind] ?? 'Sample 1' });
     }
-    await this.#settle();
+    await this.#settlePress();
     const effectVal = await this.#eval(READ_EFFECT_SCRIPT, false, true);
     this.#lastEffect = effectVal === undefined
       ? { mutated: true, scrolled: false, inputChanged: false, historyChanged: true }
