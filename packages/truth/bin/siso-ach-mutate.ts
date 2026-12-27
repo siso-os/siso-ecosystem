@@ -16,7 +16,8 @@
 //     never reaches the copy), runs with a fresh TMPDIR, and restores the original in finally; the clone's .out is
 //     dropped between runs, and a clone whose files a run added, removed or rewrote (a snapshot check) is discarded.
 //     Children run with TZ=UTC and a shared NODE_COMPILE_CACHE; the slowest commands start first.
-//   - Verdict cache (--cache-dir, default <repo>/.out/ach-cache; --cache-read-only reads without writing; --no-cache turns it off): a KILLED or SURVIVED verdict
+//   - Verdict cache (--cache-dir, default <repo>/.out/ach-cache; --cache-read-only reads
+//     without writing; --no-cache turns it off): a KILLED or SURVIVED verdict
 //     whose baseline was green is replayed when node, arch, this runner, the mutant, its target file, the UTC date and what its
 //     test can read hash the same. A test that reads nothing but its imports (`readsOf`) is keyed on those and on the package.json and
 //     tsconfig files above them; one that also loads an installed package, on every non-.ts file too; any other on every file in
@@ -76,7 +77,8 @@ import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
 const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | [--since COMMIT] [--shard i/n] | --merge F,..] '
-  + '[--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR [--cache-read-only] | --no-cache] [--with-parent PID] '
+  + '[--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] '
+  + '[--jobs N] [--cache-dir DIR [--cache-read-only] | --no-cache] [--with-parent PID] '
   + '[--name-killers] [--check-names all|COMMIT] [--also-clean COMMAND ..] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
@@ -98,7 +100,8 @@ try {
       only: { type: 'string' }, since: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' },
       timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
-      'cache-dir': { type: 'string' }, 'cache-read-only': { type: 'boolean', default: false }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
+      'cache-dir': { type: 'string' }, 'cache-read-only': { type: 'boolean', default: false },
+      'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
       'name-killers': { type: 'boolean', default: false }, 'check-names': { type: 'string' }, 'also-clean': { type: 'string', multiple: true },
     },
   }).values;

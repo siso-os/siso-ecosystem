@@ -228,7 +228,10 @@ describe('its clean runs, for a prover that counts them', () => {
         "import assert from 'node:assert/strict';",
         "import { writeFileSync } from 'node:fs';",
         "import { add } from './m.ts';",
-        `test('checks compile cache', () => { writeFileSync(${JSON.stringify(seenCompileCache)}, process.env['NODE_COMPILE_CACHE'] ?? ''); assert.equal(add(2, 3), 5); });`,
+        `test('checks compile cache', () => {
+          writeFileSync(${JSON.stringify(seenCompileCache)}, process.env['NODE_COMPILE_CACHE'] ?? '');
+          assert.equal(add(2, 3), 5);
+        });`,
         '',
       ].join('\n'));
       writeFileSync(envTest, JSON.stringify({ mutants: [mut('E1', { test: 'node --test src/env.test.ts' })] }));

@@ -334,7 +334,9 @@ test('--cache-read-only replays warm 0o555 caches, handles missing cache dirs, a
         assert.deepEqual(hit.clean, {}, 'read-only cache hit did not re-run the guard');
         assert.deepEqual(snapshotCache(cache), before, 'read-only cache hit wrote nothing to cacheDir');
 
-        const cliHit = spawnSync(process.execPath, [CLI, '--replant', '--repo', repo, '--mode', 'auto', '--cache-dir', cache, '--cache-read-only', '--jobs', '1'],
+        const cliHit = spawnSync(
+          process.execPath,
+          [CLI, '--replant', '--repo', repo, '--mode', 'auto', '--cache-dir', cache, '--cache-read-only', '--jobs', '1'],
           { encoding: 'utf8' });
         assert.equal(cliHit.status, 0, cliHit.stdout + cliHit.stderr);
         assert.deepEqual(snapshotCache(cache), before, 'CLI read-only cache hit wrote nothing to cacheDir');
