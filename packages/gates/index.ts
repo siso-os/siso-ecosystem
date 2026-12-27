@@ -28,3 +28,21 @@ export { applyHeld, HELD_FILE, heldMain, movedInProblem, tsconfigProblems, valid
 export type { MovedIn } from './held.ts';
 export { laidAtInit, laidBy, laidPinProblem, provenLaid, readLaid, validLaidPin } from './laid.ts';
 export type { Laid, LaidPin } from './laid.ts';
+export {
+  compareLintCounts, LINT_RATCHET_BASELINE, LINT_RATCHET_SCHEMA, lintRatchetMain, parseCustomGatesJson,
+  parseKnipJson, parseLintBaseline, parseLintRatchetArgs, parseOxlintUnix, parseRewriteGatesJson,
+  readLintBaseline, runLintRatchet, scopedLintFiles, tallyFindings, tightenLintCounts, TSCONFIG_ERROR_RULE,
+} from './lint-ratchet.ts';
+export type {
+  CommandResult, CommandRunner, LintBaselineDoc, LintCounts, LintExcess, LintFinding, LintRatchetOpts,
+  LintTool, LintVerdict, ParsedFindings, RatchetProblem, TightenResult,
+} from './lint-ratchet.ts';
+export {
+  checkCeilingRatchet, checkGitCeilingRatchet, checkLogicalLoc, countLogicalLoc, HARD_LOGICAL_LOC,
+  isLogicalLocSource, LOGICAL_LOC_CEILINGS_SCHEMA, logicalLocMain, measureLogicalLocMap, parseCeilingsLiteral,
+  readCeilingsFile, scanPgLocks, scanPgLocksText, tightenCeilings, WARN_LOGICAL_LOC, writeCeilingsFile,
+} from './gates/logical-loc.ts';
+export type {
+  CeilingRatchetOptions, LogicalLocFailure, LogicalLocFile, LogicalLocOptions, LogicalLocReport,
+  PgLocksFinding, PgLocksOptions, PgLocksReport, TightenCeilingsResult,
+} from './gates/logical-loc.ts';
