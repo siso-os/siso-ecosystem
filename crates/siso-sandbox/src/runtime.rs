@@ -48,5 +48,8 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 extern "C" fn rust_eh_personality() -> ! {
     unsafe { _exit(78) }
 }
-#[link(name = "gcc_s")]
-unsafe extern "C" {}
+// The static musl build has no unwinder library to take this from.
+#[unsafe(no_mangle)]
+extern "C" fn _Unwind_Resume() -> ! {
+    unsafe { _exit(78) }
+}

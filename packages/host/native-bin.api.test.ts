@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test'
 import { sha256 } from '../contract/contract.api.ts'
 import { main as ossCheck } from '../../bin/siso-oss-check.ts'
 import { checkSqlSafety, PoolDaemon } from '../db/index.ts'
-import { resolveNativeBinary } from './native-bin.ts'
+import { resolveNativeBinary } from './native-bin.api.ts'
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'native-bin-'))

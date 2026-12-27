@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { findSecrets, isRecord, parseJson, redact, SECRET_RULES, sha256 } from '../packages/contract/contract.api.ts'
 import { mayGrant, type Artifact } from '../packages/formal/cores.api.ts'
-import { resolveNativeBinary } from '../packages/host/native-bin.ts'
+import { resolveNativeBinary } from '../packages/host/native-bin.api.ts'
 import { LIMITS as KIT_LIMITS } from '../packages/kit/index.ts'
 import { isManifest, licenseFindings, licenseLines } from '../packages/radar/license-deny.api.ts'
 

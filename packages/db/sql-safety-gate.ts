@@ -15,7 +15,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isRecord, parseJson } from '../contract/contract.api.ts'
-import { resolveNativeBinary } from '../host/native-bin.ts'
+import { resolveNativeBinary } from '../host/native-bin.api.ts'
 import { assertAdditiveMigration } from './block-migrations.ts'
 import { findOnPath, keptRun, upwards } from '../host/index.ts'
 
