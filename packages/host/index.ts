@@ -42,3 +42,5 @@ export type {
 export { canonicalDiskFloor, FALLBACK_FLOOR_GIB, probeDisk } from './disk-probe.ts';
 export type { DiskFloor, DiskProbe, DiskRun, DiskRunner } from './disk-probe.ts';
 export { main as diskMain } from './bin/siso-disk.ts';
+export { cloneFixture as cloneFixtureNative, gitGuard as gitGuardNative, hashInputs as hashInputsNative } from './git-guard-native.ts';
+export type { GitQuery, HashInputsOptions, InputDigest } from './git-guard-native.ts';

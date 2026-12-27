@@ -1,10 +1,19 @@
 # proved-skip
 
-Says whether a command that passed before would pass again, because everything it took from outside itself is the same. In shadow: the
-command always runs. Off unless you call it. Linux with gcc.
+Checks whether a previous pass still holds by comparing the inputs the command used. By default the command always runs in shadow.
+Recording needs Linux and gcc. Only Linux x64 can reuse a pass.
 
     node packages/proved-skip/bin/siso-proved-skip.ts <store> [--world=<second>-<seed>] -- <command...>
+    node packages/proved-skip/bin/siso-proved-skip.ts <store> --apply -- <command...>
     node packages/proved-skip/bin/siso-proved-worlds.ts <store> -- <command...>   # in a cage, in all four worlds
+
+Use `--apply` only for deterministic checks whose exit code is all you need. Use a trusted local store outside the inputs of the check.
+A hit returns 0 without starting the command, replaying its output or creating its files. A miss runs under the recorder. If the recorder
+cannot be built, `--apply` runs the command uncached. Fixed worlds always run and cannot be combined with `--apply`.
+
+Run the same command without `--apply` to audit a hit. A red or incomplete real-world run discards the previous pass.
+For paired measurements, time the command directly, then the wrapper twice with `--apply` and a fresh store, then the shadow audit.
+The first wrapper invocation builds the recorder unless it is already in the store. Keep the environment and output redirection identical.
 
 - `recorder.c` writes down every file, folder, program, port and host fact that the command and all it starts look at. `ready.ts`, loaded
   into every node, adds what no system call shows.
@@ -41,4 +50,5 @@ command always runs. Off unless you call it. Linux with gcc.
   the kernel (`rdtsc`), the order of threads, and what stands behind /proc of the run itself.
 - What a skipped command would have written is not written. That is not looked at here.
 
-`said.jsonl` in the store has a line for each run. `"wrong":true` is a run that would have been skipped and went red: one is enough to not use this.
+`said.jsonl` records each decision. `"skipped":true` is an applied hit and `ms` counts only time under the recorder, so it is zero on a hit.
+An audit with `"would":"skip"` and `"skipped":false` actually ran the check. Stop using `--apply` if an audit reports `"wrong":true`.

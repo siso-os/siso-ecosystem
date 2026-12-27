@@ -43,6 +43,7 @@
     "packages/deploy": "engine",
     "packages/dst": "engine",
     "packages/formal": "engine",
+    "packages/formal-lean": "engine",
     "packages/gates": "engine",
     "packages/healer": "engine",
     "packages/host": "engine",
