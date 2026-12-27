@@ -4,9 +4,10 @@
 //   siso-shadow-diff.ts <trace.json> [--json]   exit 0 equivalent, 1 a finding (one line each), 2 usage or unreadable
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { parseTrace, shadowDiff } from '../packages/shadow/index.ts'
+import { parityRatchetMain, parseTrace, shadowDiff } from '../packages/shadow/index.ts'
 
 export function main(argv: readonly string[]): number {
+  if (argv[0] === 'ratchet' || argv[0] === '--parity-ratchet') return parityRatchetMain(argv.slice(1))
   let file: string | undefined, json = false
   try {
     const options = { json: { type: 'boolean', default: false } } as const
