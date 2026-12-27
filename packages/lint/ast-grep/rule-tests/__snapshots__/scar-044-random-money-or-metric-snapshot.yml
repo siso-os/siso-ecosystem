@@ -1,0 +1,74 @@
+id: scar-044-random-money-or-metric
+snapshots:
+  "const idempotencyKey = `save-${Date.now()}-${Math.random().toString(36).slice(2)}`;":
+    labels:
+    - source: idempotencyKey = `save-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      style: primary
+      start: 6
+      end: 82
+    - source: idempotencyKey
+      style: secondary
+      start: 6
+      end: 20
+    - source: Math.random
+      style: secondary
+      start: 45
+      end: 56
+    - source: Math.random()
+      style: secondary
+      start: 45
+      end: 58
+  "const row = { income: Math.round(Math.random() * 1000) };":
+    labels:
+    - source: "income: Math.round(Math.random() * 1000)"
+      style: primary
+      start: 14
+      end: 54
+    - source: income
+      style: secondary
+      start: 14
+      end: 20
+    - source: Math.random
+      style: secondary
+      start: 33
+      end: 44
+    - source: Math.random()
+      style: secondary
+      start: 33
+      end: 46
+  const subscriptions = Math.floor(Math.random() * 200) + 100;:
+    labels:
+    - source: subscriptions = Math.floor(Math.random() * 200) + 100
+      style: primary
+      start: 6
+      end: 59
+    - source: subscriptions
+      style: secondary
+      start: 6
+      end: 19
+    - source: Math.random
+      style: secondary
+      start: 33
+      end: 44
+    - source: Math.random()
+      style: secondary
+      start: 33
+      end: 46
+  const tips = Math.floor(Math.random() * 150);:
+    labels:
+    - source: tips = Math.floor(Math.random() * 150)
+      style: primary
+      start: 6
+      end: 44
+    - source: tips
+      style: secondary
+      start: 6
+      end: 10
+    - source: Math.random
+      style: secondary
+      start: 24
+      end: 35
+    - source: Math.random()
+      style: secondary
+      start: 24
+      end: 37
