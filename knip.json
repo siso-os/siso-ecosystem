@@ -32,7 +32,8 @@
     "packages/deploy/toxiproxy-chaos.ts!",
     "packages/ui-verify/openapi-export.ts!",
     "packages/live-types/race/{door,lint,names,ox,random}.ts!",
-    "test-support/*.ts"
+    "test-support/*.ts",
+    "crates/siso-leak-scan/generate.ts!"
   ],
   "project": [
     "**/*.{ts,tsx}!",
@@ -52,7 +53,8 @@
     "cargo-rattle",
     "gcc",
     "systemd-run",
-    "t3"
+    "t3",
+    "unshare"
   ],
   "ignoreExportsUsedInFile": {
     "interface": true,

@@ -1,0 +1,12 @@
+[package]
+name = "siso-seam-xray"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Zero-dependency pure-Rust single-pass TS/JS + PostgreSQL Static Seam X-Ray engine"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+strip = "symbols"

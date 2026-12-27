@@ -34,6 +34,7 @@ const admissionFile = (store: string, key: string): string => join(store, `${key
 
 /** A kept pass, or null. */
 export const keptIn = (store: string, key: string): Kept | null => whole(passFile(store, key));
+export const forget = (store: string, key: string): void => { rmSync(passFile(store, key), { force: true }); };
 export const keep = (store: string, key: string, inputs: readonly Input[], states: readonly (string | null)[], by = NOBODY): void => {
   writeFileWhole(passFile(store, key), JSON.stringify({ inputs, record: recordOf(true, inputs, states), ...by }));
 };

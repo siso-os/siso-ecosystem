@@ -70,7 +70,10 @@ export function saidSince(store: string, command: readonly string[], world: Worl
  *  never end on a sped-up clock (they wait for a moment on it, or run after their own timers): a world that takes 30 s and ten times as long as the
  *  first did is stopped, and so says nothing. */
 export function cageOf(store: string, tree: string, command: readonly string[], longest = LONGEST_MS): ((world: World) => Said) | null {
-  const lib = process.platform === 'linux' && recorderIn(store) !== null ? libraryIn(store) : null;
+  // A Linux host can have bwrap installed but forbid the uid mapping cage.sh needs.
+  if (process.platform !== 'linux' || spawnSync('unshare',
+    ['--user', '--map-root-user', '--mount', '--propagation', 'private', '--', 'bwrap', '--version']).status !== 0) return null;
+  const lib = recorderIn(store) === null ? null : libraryIn(store);
   if (lib === null) return null;
   let most: number | null = null;
   return (world) => {
