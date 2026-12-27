@@ -184,6 +184,25 @@ describe('the oxlint race', { concurrency: true }, () => {
     assert.equal(ok.code, 0);
   });
 
+  test('tree: repeated >256KB oxlint JSON responses never truncate on non-blocking stdout', async (t) => {
+    // Regression: calling process.stdout.write in the worker flips fd 1 to O_NONBLOCK, truncating native oxlint JSON > pipe buffer.
+    const box = makeTmp(t, 'ox-large'), tree = join(box, 'tree');
+    const git = async (...a: string[]): Promise<string> => (await run('git', ['-C', tree, '-c', 'user.name=r', '-c', 'user.email=r@localhost', ...a], box)).out;
+    const files: Record<string, string> = { 'c.json': '{ "plugins": ["import"], "rules": { "import/no-cycle": "error" } }' };
+    const n = 100;
+    for (let i = 0; i < n; i++) {
+      files[`src/f${String(i)}.ts`] = `import { v as x } from './f${String((i + 1) % n)}.ts';\nexport const v = ${String(i)};\nvoid x;\n`;
+    }
+    mkdirSync(tree);
+    put(tree, files);
+    await git('init', '-q', '--template=');
+    await git('add', '-A');
+    await git('commit', '-qm', 'cycle');
+    const r = await race(t, 'honest', 'tree', '1', '3', tree, 'c.json', 'src', '**/none/**');
+    assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+    assert.match(r.out, /^seed 1: 3 edits, 0 different; /, r.err);
+  });
+
   test('a verb it does not know is told how it is used', async () => {
     const r = await run(process.execPath, [OX, 'trees'], HERE);
     assert.equal(r.code, 64);

@@ -16,9 +16,10 @@ const bindings = join(dirname(script), '../dist/bindings.js');
 let worker = null, wbuf = '', wdone = null;
 const ensureWorker = () => {
   if (worker) return worker;
-  const code = `import { r as lint } from ${JSON.stringify(pathToFileURL(bindings).href)};\nconst n = () => null, a = async () => null;\n` +
+  // Write the frame marker via writeSync(1, ...) so fd 1 stays blocking for native oxlint JSON writes > pipe buffer.
+  const code = `import { writeSync } from "node:fs";\nimport { r as lint } from ${JSON.stringify(pathToFileURL(bindings).href)};\nconst n = () => null, a = async () => null;\n` +
     'process.on("message", async ({ cwd, args }) => {\n' +
-    '  try { process.chdir(cwd); await lint(args, a, n, n, a, n, a); } catch {}\n  process.stdout.write("\\0\\n");\n});\n';
+    '  try { process.chdir(cwd); await lint(args, a, n, n, a, n, a); } catch {}\n  writeSync(1, "\\0\\n");\n});\n';
   worker = spawn(node, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   worker.stdout.setEncoding('utf8').on('data', (c) => {
     wbuf += c;
