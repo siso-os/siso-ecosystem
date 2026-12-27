@@ -7,6 +7,9 @@ on:
   pull_request:
     paths: ['packages/live-types/**', 'bin/siso-types.ts', '.github/workflows/live-types.yml']
   workflow_dispatch:
+concurrency:
+  group: live-types-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
 jobs:
