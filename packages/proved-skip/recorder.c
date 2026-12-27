@@ -771,7 +771,9 @@ int main(int argc, char **argv) {
       if (!some) fprintf(out, "R\t-\ta program it left running\n");
       struct rusage used;
       if (!getrusage(RUSAGE_CHILDREN, &used)) fprintf(out, "U\t-\t%ld\n", (used.ru_utime.tv_sec + used.ru_stime.tv_sec) * 1000 + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1000);
-      fclose(out);
+      // A full disk can leave a valid-looking prefix. Never certify a pass from a partial trace.
+      int failed = ferror(out);
+      if ((fclose(out) || failed) && st == 0) { fprintf(stderr, "ftrace: incomplete trace\n"); st = 125 << 8; }
       out = NULL;
       // A server the test left running lives on as it would untraced, and still needs its calls answered.
       if (fork() == 0) {

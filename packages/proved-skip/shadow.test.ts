@@ -53,7 +53,7 @@ test('the proved program answers here, and what it does not say, or says against
   writeFileSync(liar, '#!/bin/sh\ncat > /dev/null\necho 0\n', { mode: 0o755 }); writeFileSync(dead, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const by = (p: string | null): Shadow | null => recorder === null ? null : shadow(join(dir, 'store'), recorder, ['true'], env, p);
   const got = [by(program), by(program), by(liar), by(dead), by(join(dir, 'none')), by(null)];
-  expect(got, ['run 0 kept', 'skip 0 kept', 'run 0 kept', 'run 0 kept', 'run 0 kept', 'run 0 kept']);
+  expect(got, ['run 0 kept', 'skip 0 kept', 'run 0', 'run 0 kept', 'run 0 kept', 'run 0 kept']);
   // Only the liar is told apart, and only where there is a proved program to compare with or a stand-in for one.
   assert.deepEqual(got.map((s) => s?.apart ?? false), [false, false, linux, false, false, false]);
 });
@@ -184,6 +184,20 @@ function standIns(): { ends: (code: number) => void; blind: string; yes: string 
   return { ends, blind, yes };
 }
 
+test('PLANTED: a red shadow retires a real-world hit, and a stand-in can never apply one', () => {
+  const { ends, blind, yes } = standIns(), store = join(dir, 'store');
+  const ask = (program: string | null): Shadow => shadow(store, blind, ['blind'], env, program, '', '', 'apply');
+  assert.equal(ask(yes).would, 'run');
+  ends(7);
+  const red = ask(yes);
+  assert.deepEqual([red.would, red.skipped, red.exit, red.wrong], ['skip', false, 7, true]);
+  ends(0);
+  assert.deepEqual(ask(provedHere()).why, ['no pass is kept']);
+  ends(8);
+  const missing = ask(null);
+  assert.deepEqual([missing.skipped, missing.exit, missing.why], [false, 8, ['the proved program gave no answer']]);
+});
+
 test('what a command takes over from whoever starts it is part of what its pass is kept for', () => {
   const { blind, yes } = standIns(), own = process.umask();
   const ask = (): string => says(shadow(join(dir, 'store'), blind, ['taken over'], env, yes));
@@ -282,4 +296,10 @@ test('nothing comes in on standard input', () => {
 test('a second tracer inside is named, not only failed', () => {
   const got = run(recorder ?? '', join(dir, 'inner'), 'true');
   assert.equal(got?.lost.some((l) => l.startsWith('a tracer of its own')) ?? false, linux, JSON.stringify(got));
+});
+
+test('a trace that cannot be flushed cannot certify a green command', () => {
+  if (recorder === null) { assert.equal(linux, false); return; }
+  const done = spawnSync(recorder, ['/dev/full', 'true'], { encoding: 'utf8' });
+  assert.deepEqual([done.status, done.stderr], [125, 'ftrace: incomplete trace\n']);
 });
