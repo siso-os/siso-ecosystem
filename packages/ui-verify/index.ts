@@ -1,7 +1,7 @@
 // Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint, and agent-browser.
 export { loadAuthHeaders, parseHeaderSpec, readCookieFileLines } from './auth-headers.ts';
 export type { ParsedHeader } from './auth-headers.ts';
-export { assertDrillOrigin, assertLoopbackOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
+export { assertDrillOrigin, assertLoopbackOrigin as assertGuardLoopbackOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
 export type { OriginKind, Plan as FuzzPlan, Verdict as OriginVerdict } from './dev-fuzz-guard.ts';
 export { exportOpenApi, s as openApiSchema, schemathesisCommand, validateOpenApi } from './openapi-export.ts';
 export type {
@@ -33,7 +33,7 @@ export type { SmokeDriver, SmokeFinding, SmokeOptions, SmokeReport, SmokeViewpor
 export { formatCutReport, mayVisit, runCutOff } from './cut-off.ts';
 export type { Cut, CutFinding, CutReport } from './cut-off.ts';
 export { openChrome } from './chrome.ts';
-export type { Browser, Page, PageRequest } from './chrome.ts';
+export type { Browser, CdpFields, CdpPage, Page, PageRequest, PageSize } from './chrome.ts';
 export { auditHtmlLayerOrder, auditResetCascadeRegression } from './css-layer-order-guard.ts';
 export type {
   ComputedControlSample,
@@ -229,3 +229,79 @@ export type {
   PixelJudgeReasonCode,
   PixelJudgeVerdict,
 } from './pixel-judge.ts';
+export {
+  analyzeUiImpact,
+  assertLoopbackOrigin,
+  blockReason,
+  classifyAccepted,
+  classifyPageImpact,
+  comparePress,
+  compareShots,
+  compareVerdict,
+  contentSha256,
+  cut,
+  DEFAULT_BLOCKED_WORDS,
+  DEFAULT_LIMITS,
+  DEFAULT_VIEWPORTS,
+  determinismInitScript,
+  ESCAPE,
+  EVERY_LIMITS,
+  explorePage,
+  FILL,
+  formatPressReport,
+  frameOf,
+  hashEntryMap,
+  isLoopbackRequestUrl,
+  isUiInputPath,
+  NetIdle,
+  normalizePages,
+  pageWords,
+  pressAll,
+  PressPage,
+  readAccepted,
+  signedOut,
+  spot,
+  stepName,
+  thingFor,
+  told,
+  walkTo,
+} from './press/index.ts';
+export type {
+  AcceptedDifference,
+  AcceptedRow,
+  AnalyzeUiImpactOptions,
+  ClassifyPageImpactInput,
+  ComparePressOptions,
+  ComparePressReport,
+  CompareVerdict,
+  CutoffIssue,
+  DialogState,
+  DiffRow,
+  DomSummary,
+  FailedRequest,
+  Found,
+  ImpactRule,
+  Limits,
+  NotMeasuredPage,
+  OmittedControl,
+  OmittedReason,
+  PageCoverageStatus,
+  PagePressReport,
+  PageTarget,
+  PressAllOptions,
+  PressBlockPolicy,
+  PressEffect,
+  PressFault,
+  PressFaultCode,
+  PressPageOptions,
+  PressReport,
+  PressViewport,
+  Screen,
+  SeenStep,
+  Shot,
+  Slice,
+  Step,
+  Target,
+  UiImpactReport,
+  Visitor,
+} from './press/index.ts';

@@ -31,6 +31,7 @@ import { diffAria } from './route-har-replay.ts';
 import { formatSmokeReport, parseRoutes, parseViewports, runSmoke } from './smoke.ts';
 import { auditMatrixReceiptFile, auditRepoUi } from './ui-parity-vaccines.ts';
 import { controlsOf, type Control } from './ui-structure-lock.ts';
+import { main as runPressMain } from './bin/run-press.ts';
 
 // A small HTML tree builder of our own (ui-structure-lock keeps its parser private): tags, attributes, text; scripts and comments dropped.
 interface El { tag: string; attrs: Record<string, string>; kids: El[]; text: string; parent: El | null }
@@ -546,6 +547,9 @@ const SISO_UI_USAGE = [
 ].join('\n');
 
 export async function runCli(argv: readonly string[], deps: CliDeps = realDeps): Promise<number> {
+  if (argv[0] === 'press') {
+    return runPressMain(argv.slice(1), { out: deps.out, err: deps.err });
+  }
   let parsed;
   try {
     const cliOptions = {

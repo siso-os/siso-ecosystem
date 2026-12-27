@@ -406,3 +406,191 @@ describe('door-tester: clean server, 6 planted faults, NOT_MEASURED and run time
     }
   });
 });
+
+interface OneShotServerOpts {
+  readonly forgotDeleteOwner?: boolean;
+  readonly forgotCancelOwner?: boolean;
+  readonly secondCancelStatus?: 404 | 409;
+  readonly startMissing?: boolean;
+  readonly hideWith404?: boolean;
+}
+
+const CANCEL_RECORD_ROUTE = {
+  summary: 'Cancel a personal record once',
+  capability: 'records.manage',
+  params: { recordId: s.string() },
+  body: s.object({ reason: s.string({ minLength: 1 }) }),
+  responses: { 200: { description: 'cancelled', schema: s.object({ cancelled: s.bool() }) } },
+};
+
+const DELETE_RECORD_ROUTE = {
+  summary: 'Delete a personal record',
+  capability: 'records.manage',
+  params: { recordId: s.string() },
+  responses: { 200: { description: 'deleted', schema: s.object({ deleted: s.bool() }) } },
+};
+
+const ONE_SHOT_ROUTES: Routes = {
+  'GET /api/records/:recordId': {
+    summary: 'Read a personal record',
+    capability: 'records.manage',
+    params: { recordId: s.string() },
+    responses: { 200: { description: 'record', schema: s.object({ id: s.string(), note: s.string() }) } },
+  },
+  'POST /api/records/:recordId/cancel': CANCEL_RECORD_ROUTE,
+  'DELETE /api/records/:recordId': DELETE_RECORD_ROUTE,
+};
+
+async function startOneShotServer(opts: OneShotServerOpts = {}): Promise<{ readonly origin: string; readonly close: () => Promise<void> }> {
+  const store = new Map<string, { readonly id: string; readonly owner: string; readonly note: string; cancelled: boolean }>();
+  if (opts.startMissing !== true) {
+    store.set('rec-alice', { id: 'rec-alice', owner: 'alice', note: 'canary-single-record-7733', cancelled: false });
+  }
+  const denyStatus = opts.hideWith404 === true ? 404 : 403;
+  const secondStatus = opts.secondCancelStatus ?? 409;
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const [pathname = '/'] = (req.url ?? '/').split('?');
+    const method = req.method ?? 'GET';
+    const auth = req.headers['authorization'] ?? '';
+    const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    const principal = TOKENS.get(bearer) ?? null;
+
+    const cancelMatch = /^\/api\/records\/([^/]+)\/cancel$/.exec(pathname);
+    if (method === 'POST' && cancelMatch !== null) {
+      if (principal === null) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      const body = await readBody(req);
+      if (!body.ok) { sendJson(res, 413, { code: 'too_large' }); return; }
+      let parsed: unknown;
+      try { parsed = parseJson(body.text); } catch { sendJson(res, 400, { code: 'bad_json' }); return; }
+      if (!isRecord(parsed) || typeof parsed['reason'] !== 'string' || parsed['reason'].length === 0) {
+        sendJson(res, 400, { code: 'bad_reason' }); return;
+      }
+      let recId: string;
+      try { recId = decodeURIComponent(cancelMatch[1] ?? ''); } catch { sendJson(res, 400, { code: 'bad_encoding' }); return; }
+      const rec = store.get(recId);
+      if (rec === undefined) { sendJson(res, 404, { code: 'not_found' }); return; }
+      if (opts.forgotCancelOwner !== true && rec.owner !== principal.id) { sendJson(res, denyStatus, { code: 'denied' }); return; }
+      if (rec.cancelled) { sendJson(res, secondStatus, { code: 'already_cancelled' }); return; }
+      rec.cancelled = true;
+      sendJson(res, 200, { cancelled: true });
+      return;
+    }
+
+    const recMatch = /^\/api\/records\/([^/]+)$/.exec(pathname);
+    if ((method === 'GET' || method === 'DELETE') && recMatch !== null) {
+      if (principal === null) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      let recId: string;
+      try { recId = decodeURIComponent(recMatch[1] ?? ''); } catch { sendJson(res, 400, { code: 'bad_encoding' }); return; }
+      if (recId.includes('\u0000')) { sendJson(res, 400, { code: 'bad_input' }); return; }
+      const rec = store.get(recId);
+      if (rec === undefined) { sendJson(res, 404, { code: 'not_found' }); return; }
+      if (method === 'GET') {
+        if (rec.owner !== principal.id) { sendJson(res, denyStatus, { code: 'denied' }); return; }
+        sendJson(res, 200, { id: rec.id, note: rec.note });
+        return;
+      }
+      if (opts.forgotDeleteOwner !== true && rec.owner !== principal.id) { sendJson(res, denyStatus, { code: 'denied' }); return; }
+      store.delete(recId);
+      sendJson(res, 200, { deleted: true });
+      return;
+    }
+
+    sendJson(res, 404, { code: 'not_found' });
+  };
+
+  const srv: Server = createServer((req, res) => {
+    void handle(req, res).catch(() => { if (!res.headersSent) sendJson(res, 500, { code: 'internal_error' }); });
+  });
+  await new Promise<void>((resolve) => { srv.listen(0, '127.0.0.1', () => resolve()); });
+  const addr = srv.address();
+  assert.ok(addr !== null && typeof addr === 'object');
+  return {
+    origin: `http://127.0.0.1:${addr.port}`,
+    close: () => new Promise<void>((resolve) => { srv.close(() => resolve()); srv.closeAllConnections(); }),
+  };
+}
+
+function makeOneShotSpec(origin: string, routes: Routes = ONE_SHOT_ROUTES): DoorTargetSpec {
+  return {
+    title: 'One-Record App',
+    version: '1.0.0',
+    origin,
+    routes,
+    roles: { member: { capabilities: ['records.manage'] } },
+    actors: [
+      { id: 'alice', role: 'member', authHeaders: { authorization: 'Bearer alice-session-0001' } },
+      { id: 'bob', role: 'member', authHeaders: { authorization: 'Bearer bob-session-0002' } },
+    ],
+    records: [
+      { id: 'rec-alice', ownerActorId: 'alice', params: { recordId: 'rec-alice' }, canaries: { note: 'canary-single-record-7733' } },
+    ],
+    oversizeBytes: 80 * 1024,
+    runTimeoutMs: 15_000,
+  };
+}
+
+describe('door-tester: consumable routes & owner-after-stranger 404 rule (single record)', () => {
+  test('planted #7: DELETE missing owner check with ONE record (rec-alice) and two members is caught, never CLEAN', async () => {
+    const deleteOnly: Routes = { 'DELETE /api/records/:recordId': DELETE_RECORD_ROUTE };
+    const srv = await startOneShotServer({ forgotDeleteOwner: true });
+    try {
+      const r = await runDoorTester(makeOneShotSpec(srv.origin, deleteOnly));
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
+      const hit = r.faults.find((f) => f.payloadClass === 'idor.cross-actor-access'
+        && f.route === 'DELETE /api/records/{recordId}' && f.actor === 'bob');
+      assert.ok(hit !== undefined, formatDoorReport(r));
+      assert.equal(hit.request.method, 'DELETE');
+      assert.equal(hit.request.path, '/api/records/rec-alice');
+      assert.equal(hit.status, 200);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('planted #8: POST /records/:id/cancel missing owner check (404 or 409 on 2nd call) with ONE record is caught', async () => {
+    const cancelOnly: Routes = { 'POST /api/records/:recordId/cancel': CANCEL_RECORD_ROUTE };
+    for (const secondCancelStatus of [404, 409] as const) {
+      const srv = await startOneShotServer({ forgotCancelOwner: true, secondCancelStatus });
+      try {
+        const r = await runDoorTester(makeOneShotSpec(srv.origin, cancelOnly));
+        assert.equal(r.verdict, 'VULN_FOUND', `second=${secondCancelStatus}\n${formatDoorReport(r)}`);
+        const hit = r.faults.find((f) => f.payloadClass === 'idor.cross-actor-access'
+          && f.route === 'POST /api/records/{recordId}/cancel' && f.actor === 'bob');
+        assert.ok(hit !== undefined && hit.status === 200, formatDoorReport(r));
+        assert.equal(hit.request.method, 'POST');
+        assert.equal(hit.request.path, '/api/records/rec-alice/cancel');
+      } finally {
+        await srv.close();
+      }
+    }
+  });
+
+  test('unverified 404 when record is already absent marks route+record NOT_MEASURED and does not count 404 as defended', async () => {
+    const deleteOnly: Routes = { 'DELETE /api/records/:recordId': DELETE_RECORD_ROUTE };
+    const srv = await startOneShotServer({ startMissing: true, hideWith404: true });
+    try {
+      const r = await runDoorTester(makeOneShotSpec(srv.origin, deleteOnly));
+      assert.equal(r.verdict, 'NOT_MEASURED', formatDoorReport(r));
+      assert.ok(r.notMeasured.some((nm) => nm.route === 'DELETE /api/records/{recordId}' && nm.record === 'rec-alice' && nm.status === 404),
+        formatDoorReport(r));
+      assert.ok(r.totals.defended < r.totals.probes, 'unverified 404 must not increment defended count');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('safe server with ONE record (GET, one-shot POST cancel, DELETE hiding records with 404) is CLEAN', async () => {
+    const srv = await startOneShotServer({ hideWith404: true, secondCancelStatus: 409 });
+    try {
+      const r = await runDoorTester(makeOneShotSpec(srv.origin));
+      assert.deepEqual(r.openapiErrors, []);
+      assert.deepEqual(r.notMeasured, [], formatDoorReport(r));
+      assert.equal(r.verdict, 'CLEAN', formatDoorReport(r));
+      assert.equal(r.totals.faults, 0);
+      assert.equal(r.totals.defended, r.totals.probes);
+    } finally {
+      await srv.close();
+    }
+  });
+});

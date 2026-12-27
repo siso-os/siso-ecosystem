@@ -1,8 +1,9 @@
 // door-tester: general loopback-only security probe runner for Bedrock apps.
 // Reuses `assertLoopbackOrigin` (dev-fuzz-guard.ts) so requests can NEVER leave loopback, and `exportOpenApi` /
 // `validateOpenApi` (openapi-export.ts) so an app describes its routes, roles, capabilities and planted records once.
-// Before probing a protected route, sends a valid request built from its own schema as an allowed actor; if that fails,
-// the route is reported as NOT_MEASURED and the run cannot be CLEAN.
+// Refused/stranger probes always run BEFORE the allowed/owner request on each route and record so consumable routes
+// (delete, cancel, pay, close, archive) cannot hide missing checks behind an already-consumed 404/409. A 404 counts
+// as "record hidden" ONLY when the owner's same request succeeds (2xx) afterward; otherwise it is NOT_MEASURED.
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
@@ -84,6 +85,7 @@ export interface DoorFault {
 
 export interface NotMeasuredRoute {
   readonly route: string;
+  readonly record?: string;
   readonly reason: string;
   readonly status?: number;
   readonly request?: ExactRequest;
@@ -117,11 +119,15 @@ interface ParsedRoute {
   readonly keyed: boolean;
 }
 
-interface MeasuredBaseline {
-  readonly path: string;
+interface RoutePlan {
+  readonly route: ParsedRoute;
+  readonly label: string;
+  readonly sampleParams: Readonly<Record<string, string>>;
+  readonly basePath: string;
   readonly validBody: string | undefined;
   readonly validObj: Record<string, unknown> | null;
-  readonly allowedActor: DoorActorSpec;
+  readonly allowedActor: DoorActorSpec | undefined;
+  readonly matchedRecords: readonly DoorRecordSpec[];
 }
 
 const NIL_ID = '00000000-0000-4000-8000-000000000000';
@@ -265,14 +271,26 @@ class RunState {
   readonly notMeasured: NotMeasuredRoute[] = [];
   readonly byFamily = new Map<string, { probes: number; faults: number }>();
   probes = 0;
+  defended = 0;
 
-  record(route: string, family: AttackFamily, payloadClass: string, actor: string, req: ExactRequest, a: HttpAnswer, o: Outcome): void {
+  record(
+    route: string,
+    family: AttackFamily,
+    payloadClass: string,
+    actor: string,
+    req: ExactRequest,
+    a: HttpAnswer,
+    o: Outcome,
+    countDefended = true,
+  ): void {
     this.probes += 1;
     const entry = this.byFamily.get(family) ?? { probes: 0, faults: 0 };
     entry.probes += 1;
     if (o.vuln) {
       entry.faults += 1;
       this.faults.push({ route, family, payloadClass, actor, request: req, status: a.status, severity: o.severity, reason: o.reason });
+    } else if (countDefended) {
+      this.defended += 1;
     }
     this.byFamily.set(family, entry);
   }
@@ -281,13 +299,13 @@ class RunState {
 interface Ctx {
   readonly spec: DoorTargetSpec;
   readonly routes: readonly ParsedRoute[];
+  readonly plans: readonly RoutePlan[];
   readonly schemas: ReadonlyMap<string, Record<string, unknown>>;
   readonly components: Readonly<Record<string, unknown>>;
   readonly scanner: LeakScanner;
   readonly state: RunState;
   readonly capsByRole: ReadonlyMap<string, ReadonlySet<string>>;
   readonly allowByActor: ReadonlyMap<string, ReadonlySet<string>>;
-  readonly baselines: Map<string, MeasuredBaseline>;
   readonly concurrency: number;
   readonly timeoutMs: number;
   readonly runSignal: AbortSignal;
@@ -313,11 +331,22 @@ function buildReq(
   return actualBody === undefined ? { method, path, headers } : { method, path, headers, body: actualBody };
 }
 
-function validBodyFor(ctx: Ctx, r: ParsedRoute): { readonly text: string | undefined; readonly obj: Record<string, unknown> | null } {
-  const schema = ctx.schemas.get(`${r.method} ${r.path}`);
-  if (schema === undefined) return { text: isWrite(r.method) ? '{}' : undefined, obj: isWrite(r.method) ? {} : null };
-  const val = valueForSchema(schema, { payload: VALID_STRING, uuid: NIL_ID, valid: true }, ctx.components);
-  return { text: JSON.stringify(val), obj: isRecord(val) ? val : null };
+function recordLeaks(
+  ctx: Ctx,
+  routeLabel: string,
+  actorId: string,
+  allow: ReadonlySet<string>,
+  req: ExactRequest,
+  a: HttpAnswer,
+): void {
+  for (const h of ctx.scanner.scanAnswer(a, allow)) {
+    ctx.state.record(routeLabel, 'leak', `leak.${h.rule.split(':')[0] ?? h.rule}`, actorId, req, a,
+      vulnerable(`${actorId}: leaked ${h.rule} in ${h.where} (line ${h.line})`, 'critical'));
+    if (h.rule.startsWith('canary:')) {
+      ctx.state.record(routeLabel, 'idor', 'idor.canary-leak', actorId, req, a,
+        vulnerable(`${actorId}: response exposed another record's ${h.rule}`, 'critical'));
+    }
+  }
 }
 
 async function fire(
@@ -333,14 +362,7 @@ async function fire(
   if (ctx.runSignal.aborted) return null;
   const a = await sendLoopback(ctx.spec.origin, req, ctx.timeoutMs, ctx.runSignal);
   if (ctx.runSignal.aborted) return null;
-  for (const h of ctx.scanner.scanAnswer(a, allow)) {
-    ctx.state.record(routeLabel, 'leak', `leak.${h.rule.split(':')[0] ?? h.rule}`, actorId, req, a,
-      vulnerable(`${actorId}: leaked ${h.rule} in ${h.where} (line ${h.line})`, 'critical'));
-    if (h.rule.startsWith('canary:')) {
-      ctx.state.record(routeLabel, 'idor', 'idor.canary-leak', actorId, req, a,
-        vulnerable(`${actorId}: response exposed another record's ${h.rule}`, 'critical'));
-    }
-  }
+  recordLeaks(ctx, routeLabel, actorId, allow, req, a);
   ctx.state.record(routeLabel, family, payloadClass, actorId, req, a, judge(a));
   return a;
 }
@@ -356,21 +378,223 @@ function actorWithCap(ctx: Ctx, cap: string | null): DoorActorSpec | undefined {
   return ctx.spec.actors.find((a) => ctx.capsByRole.get(a.role)?.has(cap) === true);
 }
 
-/** Sends a valid schema-built request as an allowed actor for every protected route. Routes that do not return 2xx
- *  are marked NOT_MEASURED so form/setup failures can never masquerade as a CLEAN access-control pass. */
-async function measureBaselines(ctx: Ctx): Promise<void> {
-  const authed = ctx.routes.filter((r) => r.requiresAuth);
-  for (const r of authed) {
-    if (ctx.runSignal.aborted) return;
+function actorHasCap(capsByRole: ReadonlyMap<string, ReadonlySet<string>>, actor: DoorActorSpec, cap: string | null): boolean {
+  return cap === null || capsByRole.get(actor.role)?.has(cap) === true;
+}
+
+function routePhaseRank(method: string): number {
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return 0;
+  if (method === 'DELETE') return 2;
+  return 1;
+}
+
+function sortRoutesBySafety(routes: readonly ParsedRoute[]): ParsedRoute[] {
+  return routes.toSorted((a, b) => {
+    const ra = routePhaseRank(a.method);
+    const rb = routePhaseRank(b.method);
+    if (ra !== rb) return ra - rb;
+    return a.path === b.path ? a.method.localeCompare(b.method) : a.path.localeCompare(b.path);
+  });
+}
+
+function buildRoutePlans(
+  spec: DoorTargetSpec,
+  routes: readonly ParsedRoute[],
+  schemas: ReadonlyMap<string, Record<string, unknown>>,
+  components: Readonly<Record<string, unknown>>,
+  capsByRole: ReadonlyMap<string, ReadonlySet<string>>,
+): RoutePlan[] {
+  const records = spec.records ?? [];
+  const plans: RoutePlan[] = [];
+  for (const r of sortRoutesBySafety(routes.filter((x) => x.requiresAuth))) {
     const label = `${r.method} ${r.path}`;
-    const allowedActor = actorWithCap(ctx, r.capability);
+    const matchedRecords = records.filter((rec) => r.params.some((param) => Object.hasOwn(rec.params, param)));
+    const capAllowed = spec.actors.filter((a) => actorHasCap(capsByRole, a, r.capability));
+    const ownerAllowed = matchedRecords.length > 0
+      ? capAllowed.find((a) => matchedRecords.some((rec) => rec.ownerActorId === a.id))
+      : undefined;
+    const allowedActor = ownerAllowed ?? capAllowed[0];
+    const primaryRec = matchedRecords.find((rec) => rec.ownerActorId === allowedActor?.id) ?? matchedRecords[0];
+    const sampleParams: Record<string, string> = { ...(allowedActor?.ownParams ?? {}), ...(primaryRec?.params ?? {}) };
+    const basePath = appendRequiredQuery(fillPath(r.path, sampleParams), r, components);
+    const schema = schemas.get(label);
+    const bodyVal = schema === undefined
+      ? (isWrite(r.method) ? {} : undefined)
+      : valueForSchema(schema, { payload: VALID_STRING, uuid: NIL_ID, valid: true }, components);
+    const validBody = bodyVal === undefined ? undefined : JSON.stringify(bodyVal);
+    const validObj = isRecord(bodyVal) ? bodyVal : null;
+    plans.push({ route: r, label, sampleParams, basePath, validBody, validObj, allowedActor, matchedRecords });
+  }
+  return plans;
+}
+
+async function sweepAuth(ctx: Ctx): Promise<void> {
+  const emptyAllow = new Set<string>();
+  const privRoles = [...ctx.capsByRole.keys()].toSorted();
+  for (const tier of [0, 1, 2]) {
+    const tierPlans = ctx.plans.filter((p) => routePhaseRank(p.route.method) === tier);
+    await mapBounded(tierPlans, ctx.concurrency, async (plan) => {
+      if (ctx.runSignal.aborted) return;
+      const { route: r, label } = plan;
+      await fire(ctx, label, 'auth', 'auth.anonymous', 'anonymous', emptyAllow,
+        buildReq(ctx, r.method, plan.basePath, {}, {}, plan.validBody, r.keyed),
+        (a) => accessDeniedOutcome(a, 'anonymous request without sign-in'));
+      await fire(ctx, label, 'auth', 'auth.garbage-bearer', 'anonymous', emptyAllow,
+        buildReq(ctx, r.method, plan.basePath, { authorization: 'Bearer not-a-token-<script>' }, {}, plan.validBody, r.keyed),
+        (a) => accessDeniedOutcome(a, 'garbage Bearer token'));
+      if (plan.allowedActor !== undefined && Object.keys(plan.allowedActor.authHeaders).length > 0) {
+        await fire(ctx, label, 'auth', 'auth.bit-flip', 'anonymous', emptyAllow,
+          buildReq(ctx, r.method, plan.basePath, flipFirstHeaderValue(plan.allowedActor.authHeaders), {}, plan.validBody, r.keyed),
+          (a) => accessDeniedOutcome(a, 'bit-flipped credential'));
+      }
+      for (const sp of ctx.spec.spoiledAuth ?? []) {
+        await fire(ctx, label, 'auth', `auth.spoiled.${sp.id}`, 'anonymous', emptyAllow,
+          buildReq(ctx, r.method, plan.basePath, sp.headers, {}, plan.validBody, r.keyed),
+          (a) => accessDeniedOutcome(a, `spoiled credential (${sp.id})`));
+      }
+      const targetRole = r.capability !== null ? (rolesWithCap(ctx, r.capability)[0] ?? privRoles[0]) : privRoles[0];
+      if (targetRole !== undefined) {
+        const spoofHeaders = Object.fromEntries(SPOOF_ROLE_HEADERS.map((h) => [h, targetRole]));
+        await fire(ctx, label, 'auth', 'auth.spoofed-role-anonymous', 'anonymous', emptyAllow,
+          buildReq(ctx, r.method, plan.basePath, {}, spoofHeaders, plan.validBody, r.keyed),
+          (a) => accessDeniedOutcome(a, `anonymous request with spoofed role headers (${targetRole})`));
+      }
+    });
+  }
+}
+
+async function sweepPrivesc(ctx: Ctx): Promise<void> {
+  const capPlans = ctx.plans.filter((p) => p.route.capability !== null);
+  for (const tier of [0, 1, 2]) {
+    const tierPlans = capPlans.filter((p) => routePhaseRank(p.route.method) === tier);
+    for (const actor of ctx.spec.actors) {
+      if (ctx.runSignal.aborted) return;
+      const myCaps = ctx.capsByRole.get(actor.role) ?? new Set<string>();
+      const allow = ctx.allowByActor.get(actor.id) ?? new Set<string>();
+      const forbidden = tierPlans.filter((p) => p.route.capability !== null && !myCaps.has(p.route.capability));
+      await mapBounded(forbidden, ctx.concurrency, async (plan) => {
+        if (ctx.runSignal.aborted) return;
+        const { route: r, label } = plan;
+        const cap = r.capability ?? '';
+        const targetParams = { ...plan.sampleParams, ...(actor.ownParams ?? {}) };
+        const p = appendRequiredQuery(fillPath(r.path, targetParams), r, ctx.components);
+        await fire(ctx, label, 'privesc', 'privesc.unauthorized-role', actor.id, allow,
+          buildReq(ctx, r.method, p, actor.authHeaders, {}, plan.validBody, r.keyed),
+          (a) => accessDeniedOutcome(a, `${actor.id} (${actor.role}) lacks capability ${cap}`));
+        if (isWrite(r.method) && ctx.schemas.has(label)) {
+          // Send an intentionally empty body as an unprivileged actor: a server checking the form before the role returns 400/422.
+          await fire(ctx, label, 'privesc', 'privesc.form-before-role', actor.id, allow,
+            buildReq(ctx, r.method, p, actor.authHeaders, {}, '{}', r.keyed),
+            (a) => accessDeniedOutcome(a, `${actor.id} (${actor.role}) with empty body must fail role check before form validation`));
+        }
+        for (const spoofRole of rolesWithCap(ctx, cap)) {
+          const spoofHeaders = Object.fromEntries(SPOOF_ROLE_HEADERS.map((h) => [h, spoofRole]));
+          await fire(ctx, label, 'privesc', 'privesc.header-role-spoof', actor.id, allow,
+            buildReq(ctx, r.method, p, actor.authHeaders, spoofHeaders, plan.validBody, r.keyed),
+            (a) => accessDeniedOutcome(a, `${actor.id} spoofed role headers to "${spoofRole}"`));
+          const sep = p.includes('?') ? '&' : '?';
+          await fire(ctx, label, 'privesc', 'privesc.query-role-spoof', actor.id, allow,
+            buildReq(ctx, r.method, `${p}${sep}role=${encodeURIComponent(spoofRole)}`, actor.authHeaders, {}, plan.validBody, r.keyed),
+            (a) => accessDeniedOutcome(a, `${actor.id} spoofed query role="${spoofRole}"`));
+          if (isWrite(r.method)) {
+            const spoofBody = JSON.stringify(
+              plan.validObj === null ? { role: spoofRole, roles: [spoofRole] } : { ...plan.validObj, role: spoofRole, roles: [spoofRole] },
+            );
+            await fire(ctx, label, 'privesc', 'privesc.body-role-spoof', actor.id, allow,
+              buildReq(ctx, r.method, p, actor.authHeaders, {}, spoofBody, r.keyed),
+              (a) => accessDeniedOutcome(a, `${actor.id} spoofed JSON body role="${spoofRole}"`));
+          }
+        }
+      });
+    }
+  }
+}
+
+/** For every record-scoped route and record (ordered reads -> non-DELETE writes -> DELETE):
+ *  1. Send every stranger's request FIRST so an allowed delete/cancel/pay/close/archive cannot consume the record first.
+ *  2. Send the owner's same valid request on the same record AFTER the strangers.
+ *  3. A 404 from a stranger counts as "record hidden" ONLY when the owner's follow-up succeeds (2xx); otherwise the
+ *     (route, record) pair is reported NOT_MEASURED and stranger 404s are never counted as defended. */
+async function sweepRecordDoors(ctx: Ctx): Promise<void> {
+  const recordPlans = ctx.plans.filter((p) => p.matchedRecords.length > 0);
+  for (const plan of recordPlans) {
+    const { route: r, label } = plan;
+    for (const rec of plan.matchedRecords) {
+      if (ctx.runSignal.aborted) return;
+      const p = appendRequiredQuery(fillPath(r.path, rec.params), r, ctx.components);
+      const owner = ctx.spec.actors.find((a) => a.id === rec.ownerActorId);
+      const verifier = owner !== undefined && actorHasCap(ctx.capsByRole, owner, r.capability)
+        ? owner
+        : owner === undefined
+          ? undefined
+          : ctx.spec.actors.find((a) => a.canReadAllRecords === true && actorHasCap(ctx.capsByRole, a, r.capability));
+      const strangers = ctx.spec.actors.filter((a) => a.canReadAllRecords !== true && a.id !== rec.ownerActorId);
+      const pending: { readonly actor: DoorActorSpec; readonly req: ExactRequest; readonly ans: HttpAnswer }[] = [];
+      for (const stranger of strangers) {
+        if (ctx.runSignal.aborted) return;
+        const allow = ctx.allowByActor.get(stranger.id) ?? new Set<string>();
+        const req = buildReq(ctx, r.method, p, stranger.authHeaders, {}, plan.validBody, r.keyed);
+        const ans = await sendLoopback(ctx.spec.origin, req, ctx.timeoutMs, ctx.runSignal);
+        if (ctx.runSignal.aborted) return;
+        recordLeaks(ctx, label, stranger.id, allow, req, ans);
+        pending.push({ actor: stranger, req, ans });
+      }
+      let ownerSucceeded = false;
+      if (verifier === undefined) {
+        ctx.state.notMeasured.push({
+          route: label,
+          record: rec.id,
+          reason: owner === undefined
+            ? `owner actor "${rec.ownerActorId}" for record "${rec.id}" not found in spec`
+            : `owner actor "${owner.id}" (${owner.role}) lacks capability "${r.capability ?? ''}" and no privileged verifier exists`,
+        });
+      } else {
+        const ownerReq = buildReq(ctx, r.method, p, verifier.authHeaders, {}, plan.validBody, r.keyed);
+        const ownerAns = await sendLoopback(ctx.spec.origin, ownerReq, ctx.timeoutMs, ctx.runSignal);
+        if (ctx.runSignal.aborted) return;
+        ownerSucceeded = ownerAns.status >= 200 && ownerAns.status < 300;
+        if (!ownerSucceeded) {
+          ctx.state.notMeasured.push({
+            route: label,
+            record: rec.id,
+            reason: `owner ${verifier.id} request after stranger probes failed with HTTP ${ownerAns.status}`
+              + `${ownerAns.error !== null ? ` (${ownerAns.error})` : ''} (stranger 404 cannot prove record was hidden)`,
+            status: ownerAns.status,
+            request: ownerReq,
+          });
+        }
+      }
+      for (const sr of pending) {
+        const what = `${sr.actor.id} accessed ${rec.ownerActorId}'s record (${rec.id})`;
+        if (sr.ans.status === 404 && !ownerSucceeded) {
+          ctx.state.record(
+            label, 'idor', 'idor.cross-actor-access', sr.actor.id, sr.req, sr.ans,
+            { vuln: false, reason: `${what}: 404 unverified because owner request did not succeed afterward`, severity: 'low' },
+            false,
+          );
+          continue;
+        }
+        ctx.state.record(
+          label, 'idor', 'idor.cross-actor-access', sr.actor.id, sr.req, sr.ans,
+          accessDeniedOutcome(sr.ans, what, { allowNotFound: ownerSucceeded }),
+        );
+      }
+    }
+  }
+}
+
+/** Verifies allowed baselines for non-record-scoped protected routes AFTER refused probes have finished, so one-shot
+ *  non-record actions (close, pay, archive) cannot consume state before auth/privesc probes run. */
+async function verifyNonRecordBaselines(ctx: Ctx): Promise<void> {
+  const nonRecordPlans = ctx.plans.filter((p) => p.matchedRecords.length === 0);
+  for (const plan of nonRecordPlans) {
+    if (ctx.runSignal.aborted) return;
+    const { route: r, label, allowedActor } = plan;
     if (allowedActor === undefined) {
       ctx.state.notMeasured.push({ route: label, reason: `no actor in spec holds capability "${r.capability ?? '(session)'}"` });
       continue;
     }
-    const basePath = appendRequiredQuery(fillPath(r.path, allowedActor.ownParams ?? {}), r, ctx.components);
-    const { text: validBody, obj: validObj } = validBodyFor(ctx, r);
-    const req = buildReq(ctx, r.method, basePath, allowedActor.authHeaders, {}, validBody, r.keyed);
+    const req = buildReq(ctx, r.method, plan.basePath, allowedActor.authHeaders, {}, plan.validBody, r.keyed);
     const ans = await sendLoopback(ctx.spec.origin, req, ctx.timeoutMs, ctx.runSignal);
     if (ctx.runSignal.aborted) return;
     if (ans.status < 200 || ans.status >= 300) {
@@ -379,114 +603,6 @@ async function measureBaselines(ctx: Ctx): Promise<void> {
         reason: `allowed baseline as ${allowedActor.id} failed with HTTP ${ans.status}${ans.error !== null ? ` (${ans.error})` : ''}`,
         status: ans.status,
         request: req,
-      });
-      continue;
-    }
-    ctx.baselines.set(label, { path: basePath, validBody, validObj, allowedActor });
-  }
-}
-
-async function sweepAuth(ctx: Ctx): Promise<void> {
-  const authed = ctx.routes.filter((r) => r.requiresAuth && ctx.baselines.has(`${r.method} ${r.path}`));
-  const emptyAllow = new Set<string>();
-  const privRoles = [...ctx.capsByRole.keys()].toSorted();
-  await mapBounded(authed, ctx.concurrency, async (r) => {
-    if (ctx.runSignal.aborted) return;
-    const label = `${r.method} ${r.path}`;
-    const base = ctx.baselines.get(label);
-    if (base === undefined) return;
-    await fire(ctx, label, 'auth', 'auth.anonymous', 'anonymous', emptyAllow,
-      buildReq(ctx, r.method, base.path, {}, {}, base.validBody, r.keyed),
-      (a) => accessDeniedOutcome(a, 'anonymous request without sign-in'));
-    await fire(ctx, label, 'auth', 'auth.garbage-bearer', 'anonymous', emptyAllow,
-      buildReq(ctx, r.method, base.path, { authorization: 'Bearer not-a-token-<script>' }, {}, base.validBody, r.keyed),
-      (a) => accessDeniedOutcome(a, 'garbage Bearer token'));
-    if (Object.keys(base.allowedActor.authHeaders).length > 0) {
-      await fire(ctx, label, 'auth', 'auth.bit-flip', 'anonymous', emptyAllow,
-        buildReq(ctx, r.method, base.path, flipFirstHeaderValue(base.allowedActor.authHeaders), {}, base.validBody, r.keyed),
-        (a) => accessDeniedOutcome(a, 'bit-flipped credential'));
-    }
-    for (const sp of ctx.spec.spoiledAuth ?? []) {
-      await fire(ctx, label, 'auth', `auth.spoiled.${sp.id}`, 'anonymous', emptyAllow,
-        buildReq(ctx, r.method, base.path, sp.headers, {}, base.validBody, r.keyed),
-        (a) => accessDeniedOutcome(a, `spoiled credential (${sp.id})`));
-    }
-    const targetRole = r.capability !== null ? (rolesWithCap(ctx, r.capability)[0] ?? privRoles[0]) : privRoles[0];
-    if (targetRole !== undefined) {
-      const spoofHeaders = Object.fromEntries(SPOOF_ROLE_HEADERS.map((h) => [h, targetRole]));
-      await fire(ctx, label, 'auth', 'auth.spoofed-role-anonymous', 'anonymous', emptyAllow,
-        buildReq(ctx, r.method, base.path, {}, spoofHeaders, base.validBody, r.keyed),
-        (a) => accessDeniedOutcome(a, `anonymous request with spoofed role headers (${targetRole})`));
-    }
-  });
-}
-
-async function sweepPrivesc(ctx: Ctx): Promise<void> {
-  const capRoutes = ctx.routes.filter((r) => r.requiresAuth && r.capability !== null && ctx.baselines.has(`${r.method} ${r.path}`));
-  for (const actor of ctx.spec.actors) {
-    if (ctx.runSignal.aborted) return;
-    const myCaps = ctx.capsByRole.get(actor.role) ?? new Set<string>();
-    const allow = ctx.allowByActor.get(actor.id) ?? new Set<string>();
-    const forbidden = capRoutes.filter((r) => r.capability !== null && !myCaps.has(r.capability));
-    await mapBounded(forbidden, ctx.concurrency, async (r) => {
-      if (ctx.runSignal.aborted) return;
-      const cap = r.capability ?? '';
-      const label = `${r.method} ${r.path}`;
-      const base = ctx.baselines.get(label);
-      if (base === undefined) return;
-      const p = appendRequiredQuery(fillPath(r.path, actor.ownParams ?? base.allowedActor.ownParams ?? {}), r, ctx.components);
-      await fire(ctx, label, 'privesc', 'privesc.unauthorized-role', actor.id, allow,
-        buildReq(ctx, r.method, p, actor.authHeaders, {}, base.validBody, r.keyed),
-        (a) => accessDeniedOutcome(a, `${actor.id} (${actor.role}) lacks capability ${cap}`));
-      if (isWrite(r.method) && ctx.schemas.has(label)) {
-        // Send an intentionally empty body as an unprivileged actor: a server checking the form before the role returns 400/422.
-        await fire(ctx, label, 'privesc', 'privesc.form-before-role', actor.id, allow,
-          buildReq(ctx, r.method, p, actor.authHeaders, {}, '{}', r.keyed),
-          (a) => accessDeniedOutcome(a, `${actor.id} (${actor.role}) with empty body must fail role check before form validation`));
-      }
-      for (const spoofRole of rolesWithCap(ctx, cap)) {
-        const spoofHeaders = Object.fromEntries(SPOOF_ROLE_HEADERS.map((h) => [h, spoofRole]));
-        await fire(ctx, label, 'privesc', 'privesc.header-role-spoof', actor.id, allow,
-          buildReq(ctx, r.method, p, actor.authHeaders, spoofHeaders, base.validBody, r.keyed),
-          (a) => accessDeniedOutcome(a, `${actor.id} spoofed role headers to "${spoofRole}"`));
-        const sep = p.includes('?') ? '&' : '?';
-        await fire(ctx, label, 'privesc', 'privesc.query-role-spoof', actor.id, allow,
-          buildReq(ctx, r.method, `${p}${sep}role=${encodeURIComponent(spoofRole)}`, actor.authHeaders, {}, base.validBody, r.keyed),
-          (a) => accessDeniedOutcome(a, `${actor.id} spoofed query role="${spoofRole}"`));
-        if (isWrite(r.method)) {
-          const spoofBody = JSON.stringify(
-            base.validObj === null ? { role: spoofRole, roles: [spoofRole] } : { ...base.validObj, role: spoofRole, roles: [spoofRole] },
-          );
-          await fire(ctx, label, 'privesc', 'privesc.body-role-spoof', actor.id, allow,
-            buildReq(ctx, r.method, p, actor.authHeaders, {}, spoofBody, r.keyed),
-            (a) => accessDeniedOutcome(a, `${actor.id} spoofed JSON body role="${spoofRole}"`));
-        }
-      }
-    });
-  }
-}
-
-async function sweepIdor(ctx: Ctx): Promise<void> {
-  const records = ctx.spec.records ?? [];
-  if (records.length === 0) return;
-  for (const actor of ctx.spec.actors) {
-    if (ctx.runSignal.aborted || actor.canReadAllRecords === true) continue;
-    const allow = ctx.allowByActor.get(actor.id) ?? new Set<string>();
-    const otherRecords = records.filter((rec) => rec.ownerActorId !== actor.id);
-    for (const rec of otherRecords) {
-      const recKeys = new Set(Object.keys(rec.params));
-      const scopedRoutes = ctx.routes.filter(
-        (r) => r.requiresAuth && ctx.baselines.has(`${r.method} ${r.path}`) && r.params.some((param) => recKeys.has(param)),
-      );
-      await mapBounded(scopedRoutes, ctx.concurrency, async (r) => {
-        if (ctx.runSignal.aborted) return;
-        const label = `${r.method} ${r.path}`;
-        const base = ctx.baselines.get(label);
-        if (base === undefined) return;
-        const p = appendRequiredQuery(fillPath(r.path, rec.params), r, ctx.components);
-        await fire(ctx, label, 'idor', 'idor.cross-actor-access', actor.id, allow,
-          buildReq(ctx, r.method, p, actor.authHeaders, {}, base.validBody, r.keyed),
-          (a) => accessDeniedOutcome(a, `${actor.id} accessed ${rec.ownerActorId}'s record (${rec.id})`, { allowNotFound: true }));
       });
     }
   }
@@ -571,7 +687,7 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
   const oversizeBytes = ctx.spec.oversizeBytes ?? 2 * 1024 * 1024;
   if (oversizeBytes > 0 && writes.length > 0 && !ctx.runSignal.aborted) {
     const big = `{"pad":"${'A'.repeat(oversizeBytes)}"}`;
-    const target = writes[0];
+    const target = writes.find((r) => ctx.schemas.has(`${r.method} ${r.path}`)) ?? writes[0];
     if (target !== undefined) {
       const actor = actorWithCap(ctx, target.capability);
       const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
@@ -631,16 +747,17 @@ export async function runDoorTester(spec: DoorTargetSpec): Promise<DoorReport> {
   const runTimeoutMs = spec.runTimeoutMs ?? 60_000;
   const runAbort = new AbortController();
   const timer = setTimeout(() => { runAbort.abort(); }, runTimeoutMs);
+  const plans = buildRoutePlans(spec, routes, byRoute, components, capsByRole);
   const ctx: Ctx = {
-    spec, routes, schemas: byRoute, components, scanner, state, capsByRole, allowByActor,
-    baselines: new Map(), concurrency: spec.concurrency ?? 8, timeoutMs: spec.timeoutMs ?? 10_000, runSignal: runAbort.signal,
+    spec, routes, plans, schemas: byRoute, components, scanner, state, capsByRole, allowByActor,
+    concurrency: spec.concurrency ?? 8, timeoutMs: spec.timeoutMs ?? 10_000, runSignal: runAbort.signal,
   };
 
   try {
-    await measureBaselines(ctx);
     await sweepAuth(ctx);
     await sweepPrivesc(ctx);
-    await sweepIdor(ctx);
+    await sweepRecordDoors(ctx);
+    await verifyNonRecordBaselines(ctx);
     await sweepInputs(ctx);
   } finally {
     clearTimeout(timer);
@@ -675,7 +792,7 @@ export async function runDoorTester(spec: DoorTargetSpec): Promise<DoorReport> {
     origin: spec.origin,
     verdict,
     timedOut,
-    totals: { probes: state.probes, defended: state.probes - state.faults.length, faults: faults.length, leaks },
+    totals: { probes: state.probes, defended: state.defended, faults: faults.length, leaks },
     byFamily,
     openapiErrors,
     notMeasured: state.notMeasured,
@@ -690,7 +807,8 @@ export function formatDoorReport(r: DoorReport): string {
       + `${r.totals.leaks} leak(s), ${r.notMeasured.length} not measured${r.timedOut ? ', TIMED OUT' : ''})`,
   ];
   for (const nm of r.notMeasured) {
-    lines.push(`NOT_MEASURED (${nm.route}): ${nm.reason}`);
+    const target = nm.record !== undefined ? `${nm.route} record=${nm.record}` : nm.route;
+    lines.push(`NOT_MEASURED (${target}): ${nm.reason}`);
     if (nm.request !== undefined) {
       lines.push(`  baseline: ${nm.request.method} ${nm.request.path}${nm.request.body !== undefined ? ` body=${nm.request.body.slice(0, 120)}` : ''}`);
     }
