@@ -5,7 +5,11 @@ const fields = 'PRIMARY KEY, kind text not null, en text not null, vi text not n
 export const activityTable = 'CREATE TABLE IF NOT EXISTS foundation_activity (n INTEGER ' + fields;
 function remember(p: Ports, kind: 'job' | 'version', line: Words) {
   p.sql?.('INSERT INTO foundation_activity (kind,en,vi,at) VALUES (?,?,?,?)', kind, line.en, line.vi, p.now());
-  p.sql?.('DELETE FROM foundation_activity WHERE kind=? AND n <= (SELECT n FROM foundation_activity WHERE kind=? ORDER BY n DESC LIMIT 1 OFFSET 60)', kind, kind);
+  p.sql?.(
+    'DELETE FROM foundation_activity WHERE kind=?'
+      + ' AND n <= (SELECT n FROM foundation_activity WHERE kind=? ORDER BY n DESC LIMIT 1 OFFSET 60)',
+    kind, kind,
+  );
 }
 function recent(p: Ports, kind: string) {
   return (p.sql?.('SELECT en,vi,at FROM foundation_activity WHERE kind=? ORDER BY n DESC LIMIT 5', kind) ?? [])
@@ -15,7 +19,10 @@ function recent(p: Ports, kind: string) {
 // The host already receives browser reports. Never take a URL, message or visitor identifier.
 const plug: Plug = {
   id: 'hear-users', guard: false,
-  does: { en: 'You can see failed tasks, version changes and problems reported by visitors or the server.', vi: 'Bạn có thể xem tác vụ thất bại, thay đổi phiên bản và lỗi do khách hoặc máy chủ báo.' },
+  does: {
+    en: 'You can see failed tasks, version changes and problems reported by visitors or the server.',
+    vi: 'Bạn có thể xem tác vụ thất bại, thay đổi phiên bản và lỗi do khách hoặc máy chủ báo.',
+  },
   tables: [{ number: 1, sqlite: activityTable, postgres: activityTable.replace('INTEGER', 'bigserial') }],
   sockets: {
     job(event, p) {
@@ -30,7 +37,10 @@ const plug: Plug = {
       if (!/^v?[0-9]+(?:\.[0-9]+){0,3}$/.test(version) || version.length > 48) return;
       if (phase === 'start') remember(p, 'version', { en: 'Started version ' + version, vi: 'Đã khởi động phiên bản ' + version });
       if (phase === 'worked') remember(p, 'version', { en: 'Version ' + version + ' is working', vi: 'Phiên bản ' + version + ' đang hoạt động' });
-      if (phase === 'rollback') remember(p, 'version', { en: 'Returned to the previous version after ' + version, vi: 'Đã quay lại phiên bản trước sau ' + version });
+      if (phase === 'rollback') remember(p, 'version', {
+        en: 'Returned to the previous version after ' + version,
+        vi: 'Đã quay lại phiên bản trước sau ' + version,
+      });
     },
     trouble(event, ports) {
       const seen = [{ kind: event.source === 'visitor' ? 'crash' : 'logged', words: '' }];

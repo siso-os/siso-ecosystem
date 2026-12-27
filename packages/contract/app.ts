@@ -18,7 +18,11 @@ const retryTable = 'CREATE TABLE IF NOT EXISTS foundation_retry (id text primary
 const usual = { burst: 20, perMs: 60_000, cooldownMs: 60_000, failures: 3 };
 const state = (p: Ports, id: string) => p.sql?.('SELECT units,at,paused FROM foundation_retry WHERE id=?', id)[0];
 const save = (p: Ports, id: string, units: number, at: number, paused: number) => {
-  p.sql?.('INSERT INTO foundation_retry (id,units,at,paused) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET units=excluded.units,at=excluded.at,paused=excluded.paused', id, units, at, paused);
+  p.sql?.(
+    'INSERT INTO foundation_retry (id,units,at,paused) VALUES (?,?,?,?)'
+      + ' ON CONFLICT(id) DO UPDATE SET units=excluded.units,at=excluded.at,paused=excluded.paused',
+    id, units, at, paused,
+  );
 };
 
 /** Inside the host transaction. Zero allows the request. Otherwise wait until
