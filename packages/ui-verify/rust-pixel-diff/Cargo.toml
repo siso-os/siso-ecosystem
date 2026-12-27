@@ -1,0 +1,30 @@
+[package]
+name = "siso-pixel-diff"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Zero-dependency Rust pixel-diff engine: RGBA vacuity, YIQ/AA perceptual diff, heatmap, PNG row filter/unfilter, and slice-by-8 CRC-32"
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+
+[lib]
+name = "siso_pixel_diff"
+
+[[bin]]
+name = "siso-pixel-diff"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
