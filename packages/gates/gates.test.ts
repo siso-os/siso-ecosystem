@@ -9,6 +9,7 @@ import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { ConfigError, DEFAULTS, loadConfig, loadRepoConfig, parseConfig } from './config.ts';
 import type { EngineConfig } from './config.ts';
 import { check, GATE_IDS, runGates } from './engine.ts';
+import { docLinks } from './gates/doc-links.ts';
 import { sliceLayout } from './gates/slice-layout.ts';
 import { ENGINE_ROOT, formatText } from './report.ts';
 import { readClaims } from './prepare.ts';
@@ -377,4 +378,90 @@ test('architectural boundary rules stay hard errors and fail a T3 floor', async 
   const cli = gatesCli(root, '--fail-below', 'T3');
   assert.equal(cli.status, 1, cli.stdout + cli.stderr);
   assert.doesNotMatch(cli.stdout, /Trust Tier T3/);
+});
+
+test('slice-layout memoizes door, pure, contract and manifest ancestor checks with exact metrics parity', async () => {
+  const root = repo({
+    'packages/parent/slice.json': JSON.stringify({ name: 'parent' }),
+    'packages/parent/index.ts': "export * from './child/door.api.ts';\nexport * from './x.contract.ts';\n",
+    'packages/parent/x.contract.ts': 'export type Contract = string;\n',
+    'packages/parent/data.json': '{"ok":true}\n',
+    'packages/parent/impure.ts': 'export const io = 1;\n',
+    'packages/parent/a.core.ts': [
+      "import type { Contract } from './x.contract.ts';",
+      "import data from './data.json';",
+      "import { io } from './impure.ts';",
+      'export const a = (c: Contract) => ({ c, data, io });',
+    ].join('\n'),
+    'packages/parent/b.core.ts': [
+      "import { cVal } from './contracts/types.ts';",
+      "import { io } from './impure.ts';",
+      'export const b = () => cVal + io;',
+    ].join('\n'),
+    'packages/parent/contracts/types.ts': 'export const cVal = 1;\n',
+    'packages/parent/child/door.api.ts': 'export const d = 1;\n',
+    'packages/parent/child/secret.ts': 'export const s = 1;\n',
+    'packages/caller/index.ts': [
+      "import { d } from '../parent/child/door.api.ts';",
+      "import { s } from '../parent/child/secret.ts';",
+      'export const both = d + s;',
+    ].join('\n'),
+    'packages/caller/second.ts': [
+      "import { d } from '../parent/child/door.api.ts';",
+      "import { s } from '../parent/child/secret.ts';",
+      'export const again = d + s;',
+    ].join('\n'),
+    'cfg.json': JSON.stringify({ layout: { slices: ['packages/*', 'packages/parent/child'] } }),
+  });
+  const cfg = loadConfig(join(root, 'cfg.json'));
+  const r = await sliceBudgetHits(root, cfg);
+  assert.deepEqual(r.metrics['slice-layout'], {
+    sourceFiles: 10,
+    inSlice: 10,
+    coveragePct: 100,
+    inManifestSlice: 8,
+    slices: 3,
+    edges: 11,
+    resolvedEdges: 11,
+    externalEdges: 0,
+    unresolvedEdges: 0,
+    maxSliceCodeLoc: 12,
+  });
+  const hits = r.findings.map((f) => `${f.rule} ${f.file}`).toSorted();
+  assert.deepEqual(hits, [
+    'layout/deep-import packages/caller/index.ts',
+    'layout/deep-import packages/caller/second.ts',
+    'layout/pure-imports-impure packages/parent/a.core.ts',
+    'layout/pure-imports-impure packages/parent/b.core.ts',
+  ]);
+});
+
+test('doc-links builds trackedDirs lazily, decodes %20, keeps invalid escapes and finds sparse tracked dirs', async () => {
+  class CountingSet extends Set<string> {
+    iterations = 0;
+    override [Symbol.iterator](): SetIterator<string> {
+      this.iterations++;
+      return super[Symbol.iterator]();
+    }
+  }
+  const root = repo({
+    'docs/a.md': '[ok](./b%20c.md) [bad](./%ZZ.md) [dir](./sub/)\n',
+    'docs/b c.md': '# BC\n',
+    'docs/%ZZ.md': '# Escaped\n',
+    'docs/sub/page.md': '# Page\n',
+  });
+  const clean = await runGates(root, DEFAULTS, { only: ['doc-links'], today: TODAY });
+  const trackedOnDisk = new CountingSet(['docs/a.md', 'docs/b c.md', 'docs/%ZZ.md', 'docs/sub/page.md']);
+  const hit = await docLinks.run({ root, fileLocal: false, scan: clean.scan, config: DEFAULTS, tracked: trackedOnDisk, today: TODAY, runFixture: null });
+  assert.deepEqual(hit.findings, []);
+  assert.equal(trackedOnDisk.iterations, 0, 'trackedDirs must not be materialized when every link exists on disk');
+
+  const sparseRoot = repo({
+    'docs/a.md': '[sparse](./remote/dir/) [missing](./nope/)\n',
+  });
+  const sparse = await runGates(sparseRoot, DEFAULTS, { only: ['doc-links'], today: TODAY });
+  const trackedSparse = new CountingSet(['docs/a.md', 'docs/remote/dir/file.md']);
+  const miss = await docLinks.run({ root: sparseRoot, fileLocal: false, scan: sparse.scan, config: DEFAULTS, tracked: trackedSparse, today: TODAY, runFixture: null });
+  assert.equal(trackedSparse.iterations, 1, 'trackedDirs is materialized at most once when a link misses disk');
+  assert.deepEqual(miss.findings.map((f) => `${f.rule} ${f.message}`), ['doc-links/broken link target does not exist: ./nope/']);
 });
