@@ -192,13 +192,21 @@ test('doctor overlaps configured gold checks, reuses visible file list for stati
   const dir = makeTmp(t, 'doctor-gold-overlap');
   init(dir, params);
   const binDir = join(dir, '.out/fake-bin');
-  const pgReport = JSON.stringify({ coverage: { dynamicStatements: 0 }, results: [{ filePath: 'db/migrations/0001_init.sql', checks: [], policyViolations: [], maxRisk: 'LOW' }] });
-  const sqFinding = JSON.stringify([{ rule_name: 'require-concurrent-index-creation', file: 'db/migrations/0001_init.sql', line: 1, message: 'planted sql lock finding' }]);
+  const pgReport = JSON.stringify({
+    coverage: { dynamicStatements: 0 },
+    results: [{ filePath: 'db/migrations/0001_init.sql', checks: [], policyViolations: [], maxRisk: 'LOW' }],
+  });
+  const sqFinding = JSON.stringify([{
+    rule_name: 'require-concurrent-index-creation', file: 'db/migrations/0001_init.sql', line: 1, message: 'planted sql lock finding',
+  }]);
   put(dir, {
     'package.json': JSON.stringify({ name: 'demo-gold', dependencies: { 'unleash-server': '5.0.0' } }),
     'gates.local.json': JSON.stringify({ gold: { sql: true, ci: true } }),
     'db/migrations/0001_init.sql': "BEGIN;\nCREATE INDEX idx_t ON t(x);\nCOMMIT;\n",
-    '.github/workflows/ci.yml': 'name: ci\non:\n  push:\n    branches: [main]\njobs:\n  t:\n    runs-on: ubuntu-24.04\n    env:\n      TZ: UTC\n    steps:\n      - run: echo ok\n',
+    '.github/workflows/ci.yml': [
+      'name: ci', 'on:', '  push:', '    branches: [main]', 'jobs:', '  t:',
+      '    runs-on: ubuntu-24.04', '    env:', '      TZ: UTC', '    steps:', '      - run: echo ok',
+    ].join('\n') + '\n',
     '.out/fake-bin/pgfence': `#!/bin/sh\nprintf '%s' '${pgReport}'\n`,
     '.out/fake-bin/squawk': `#!/bin/sh\nprintf '%s' '${sqFinding}'\nexit 1\n`,
     '.out/fake-bin/actionlint': `#!/bin/sh\nprintf '.github/workflows/ci.yml:1:1: planted workflow finding\\n'\nexit 1\n`,

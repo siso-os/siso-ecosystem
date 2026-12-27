@@ -225,7 +225,12 @@ test('runGoldGate starts ci supply gate before synchronous sql checks and keeps 
       { rule_name: 'require-concurrent-index-creation', file: 'db/migrations/0001_init.sql', line: 1, message: 'planted sql finding' },
     ]);
     const scripts: ReadonlyArray<readonly [string, string]> = [
-      ['pgfence', `#!/usr/bin/env bash\nread -r -t 3 ready < '${fifo}' || { echo 'ci task did not start before sql check' >&2; exit 2; }\n[ "$ready" = "ready" ] || exit 2\nprintf '%s' '${pgReport}'\n`],
+      ['pgfence', [
+        '#!/usr/bin/env bash',
+        `read -r -t 3 ready < '${fifo}' || { echo 'ci task did not start before sql check' >&2; exit 2; }`,
+        '[ "$ready" = "ready" ] || exit 2',
+        `printf '%s' '${pgReport}'`,
+      ].join('\n') + '\n'],
       ['squawk', `#!/bin/sh\nprintf '%s' '${sqFinding}'\nexit 1\n`],
       ['actionlint', `#!/bin/sh\nprintf 'ready\\n' > '${fifo}'\nprintf '.github/workflows/ci.yml:1:1: planted ci finding\\n'\nexit 1\n`],
       ['zizmor', '#!/bin/sh\nexit 0\n'],
