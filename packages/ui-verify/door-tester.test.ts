@@ -173,7 +173,10 @@ function makeSpec(origin: string): DoorTargetSpec {
     actors: [
       { id: 'alice', role: 'viewer', authHeaders: { authorization: 'Bearer tok-alice-secret-111111' }, ownParams: { recordId: 'rec-alice' } },
       { id: 'bob', role: 'viewer', authHeaders: { authorization: 'Bearer tok-bob-secret-22222222' }, ownParams: { recordId: 'rec-bob' } },
-      { id: 'op', role: 'operator', authHeaders: { authorization: 'Bearer tok-op-secret-333333333' }, ownParams: { recordId: 'rec-alice' }, canReadAllRecords: true },
+      {
+        id: 'op', role: 'operator', authHeaders: { authorization: 'Bearer tok-op-secret-333333333' },
+        ownParams: { recordId: 'rec-alice' }, canReadAllRecords: true,
+      },
     ],
     records: [
       { id: 'rec-alice', ownerActorId: 'alice', params: { recordId: 'rec-alice' }, canaries: { note: 'canary-alice-private-9911' } },

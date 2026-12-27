@@ -185,12 +185,15 @@ export class LeakScanner {
     const lines = text.split('\n');
     for (const r of LEAK_RULES) {
       if (r.id === 'stack-trace') { if (r.re.test(text)) add(r.id, 0); continue; }
-      lines.forEach((l, i) => { if (r.re.test(l)) add(r.id, i + 1); });
+      for (let i = 0; i < lines.length; i += 1) if (r.re.test(lines[i] ?? '')) add(r.id, i + 1);
     }
     for (const [label, value] of this.#canaries) {
       if (allow.has(label)) continue;
       const forms = [value, encodeURIComponent(value), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')];
-      lines.forEach((l, i) => { if (forms.some((f) => l.includes(f))) add(`canary:${label}`, i + 1); });
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i] ?? '';
+        if (forms.some((f) => line.includes(f))) add(`canary:${label}`, i + 1);
+      }
     }
     return hits;
   }

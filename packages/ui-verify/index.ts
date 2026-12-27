@@ -4,7 +4,10 @@ export type { ParsedHeader } from './auth-headers.ts';
 export { assertDrillOrigin, assertLoopbackOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
 export type { OriginKind, Plan as FuzzPlan, Verdict as OriginVerdict } from './dev-fuzz-guard.ts';
 export { exportOpenApi, s as openApiSchema, schemathesisCommand, validateOpenApi } from './openapi-export.ts';
-export type { ExportInput as OpenApiExportInput, Method as OpenApiMethod, RouteDef as OpenApiRouteDef, Routes as OpenApiRoutes, Schema as OpenApiSchema } from './openapi-export.ts';
+export type {
+  ExportInput as OpenApiExportInput, Method as OpenApiMethod, RouteDef as OpenApiRouteDef,
+  Routes as OpenApiRoutes, Schema as OpenApiSchema,
+} from './openapi-export.ts';
 export { formatDoorReport, runDoorTester, sendLoopback } from './door-tester.ts';
 export type {
   DoorActorSpec, DoorFault, DoorRecordSpec, DoorReport, DoorRoleSpec, DoorSpoiledAuth, DoorTargetSpec, ExactRequest,

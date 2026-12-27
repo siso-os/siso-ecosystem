@@ -134,8 +134,12 @@ export function sendLoopback(origin: string, reqSpec: ExactRequest, timeoutMs = 
       req = request({ host, port, method: reqSpec.method, path: reqSpec.path, headers, signal: AbortSignal.timeout(timeoutMs) }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => { chunks.push(c); });
-        res.on('end', () => { done({ status: res.statusCode ?? 0, headers: flattenHeaders(res.headers), body: Buffer.concat(chunks).toString('utf8'), error: null }); });
-        res.on('error', (e) => { done({ status: res.statusCode ?? 0, headers: flattenHeaders(res.headers), body: Buffer.concat(chunks).toString('utf8'), error: e.name }); });
+        res.on('end', () => {
+          done({ status: res.statusCode ?? 0, headers: flattenHeaders(res.headers), body: Buffer.concat(chunks).toString('utf8'), error: null });
+        });
+        res.on('error', (e) => {
+          done({ status: res.statusCode ?? 0, headers: flattenHeaders(res.headers), body: Buffer.concat(chunks).toString('utf8'), error: e.name });
+        });
       });
     } catch (e) {
       done({ status: 0, headers: {}, body: '', error: e instanceof Error ? e.name : 'refused' });
@@ -440,8 +444,11 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
     }
     if (ctx.spec.healthPath !== undefined) {
       const req = buildReq(ctx, 'GET', ctx.spec.healthPath, {});
-      await fire(ctx, `GET ${ctx.spec.healthPath}`, 'oversize', 'oversize.still-serving', 'anonymous', new Set(), req,
-        (a) => (a.status >= 200 && a.status < 300 ? { vuln: false, reason: `serving (${a.status})`, severity: 'low' } : vulnerable(`unhealthy after oversize (${a.status})`, 'high')));
+      await fire(ctx, `GET ${ctx.spec.healthPath}`, 'oversize', 'oversize.still-serving', 'anonymous', new Set(), req, (a) => (
+        a.status >= 200 && a.status < 300
+          ? { vuln: false, reason: `serving (${a.status})`, severity: 'low' }
+          : vulnerable(`unhealthy after oversize (${a.status})`, 'high')
+      ));
     }
   }
 }
@@ -517,7 +524,8 @@ export async function runDoorTester(spec: DoorTargetSpec): Promise<DoorReport> {
 
 export function formatDoorReport(r: DoorReport): string {
   const lines: string[] = [
-    `door-tester: ${r.verdict} on ${r.origin} (${r.totals.probes} probes, ${r.totals.defended} defended, ${r.totals.faults} fault(s), ${r.totals.leaks} leak(s))`,
+    `door-tester: ${r.verdict} on ${r.origin} `
+      + `(${r.totals.probes} probes, ${r.totals.defended} defended, ${r.totals.faults} fault(s), ${r.totals.leaks} leak(s))`,
   ];
   for (const f of r.faults) {
     const hdrs = Object.entries(f.request.headers).toSorted(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}: ${v}`).join('; ');

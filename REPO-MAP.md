@@ -78,7 +78,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 8 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 54)
+## CLIs (`bin/`, 55)
 
 - `bin/bedrock-bench.ts` — SPDX-License-Identifier: MIT
 - `bin/foundation.ts` — Build only from the checked-out release. No application ever executes this directory walk.
@@ -101,6 +101,7 @@
 - `bin/siso-diff-mutants.ts` — Mutation score of a change: one mutant per changed line, killed by its covering tests (packages/
 - `bin/siso-disk.ts` — siso-bedrock-disk: root shim; the CLI lives in packages/host/bin/siso-disk.ts.
 - `bin/siso-doc-gc.ts` — siso-doc-gc: DOC-GC-POLICY.json as a gate. Every check the policy names runs here:
+- `bin/siso-door-tester.ts` — siso-door-tester: loopback-only security probe runner on dev-fuzz-guard and openapi-export.
 - `bin/siso-evolve.ts` — siso-evolve: Impossible-Goal ratchet CLI shim. Lives at bin/siso-evolve.ts; the logic is package
 - `bin/siso-flywheel-fresh.ts` — siso-flywheel-fresh: release certification planner, RUN record writer and artifact verifier.
 - `bin/siso-format-check.ts` — siso-format-check: two shape rules with a shrink-only baseline (shape-budget.json), the size gua
