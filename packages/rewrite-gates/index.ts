@@ -31,3 +31,69 @@ export type {
   SettingDisposition,
   StepReceipt,
 } from './cutover-gate.ts';
+export {
+  DEFAULT_SEAM_SKIP_DIRS,
+  SOURCE_EXTENSIONS,
+  dedupeSorted,
+  extractSqlLiterals,
+  formatSeamReport,
+  isSourcePath,
+  isTestPath,
+  lineOfOffset,
+  matchesAnyGlob,
+  matchesGlob,
+  normalizeRelPath,
+  normalizeSqlIdent,
+  readSeamTree,
+  seamFinding,
+  seamReport,
+  splitSqlStatements,
+  stripCodeComments,
+  stripSqlComments,
+} from './seams/common.ts';
+export type { SeamFinding, SeamReport, SeamSeverity, SeamStatus, SourceTree, SqlLiteral } from './seams/common.ts';
+export {
+  checkSqlWriterCoverage,
+  checkSqlWriterCoverageAt,
+  parseSqlSchema,
+} from './seams/sql-writer-coverage.ts';
+export type {
+  ParsedColumn,
+  ParsedInsert,
+  ParsedSqlFunction,
+  ParsedSqlSchema,
+  ParsedTable,
+  ParsedTrigger,
+  ParsedUpdate,
+  ParsedView,
+  SqlWriterCoverageConfig,
+} from './seams/sql-writer-coverage.ts';
+export {
+  checkEntrypointReachability,
+  checkEntrypointReachabilityAt,
+  extractExecStartTargets,
+  extractImportTargets,
+} from './seams/entrypoint-reachability.ts';
+export type { EntrypointReachabilityConfig, EntrypointWaiver } from './seams/entrypoint-reachability.ts';
+export {
+  checkEventQueueCoverage,
+  checkEventQueueCoverageAt,
+  extractEventFacts,
+} from './seams/event-queue-coverage.ts';
+export type { EventFacts, EventQueueCoverageConfig } from './seams/event-queue-coverage.ts';
+export {
+  auditNeatnessDiff,
+  auditNeatnessFiles,
+  detectCapChanges,
+  parseUnifiedDiff,
+} from './seams/neatness-gate-audit.ts';
+export type { CapChange, CapWaiver, DiffFile, NeatnessAuditConfig } from './seams/neatness-gate-audit.ts';
+export { applyScoreCaps, gradeForScore } from './seams/score-caps.ts';
+export type {
+  AppliedCap,
+  OverallSeamStatus,
+  ScoreCapInput,
+  ScoreCapResult,
+  SeamGrade,
+  SeamScopeCounts,
+} from './seams/score-caps.ts';
