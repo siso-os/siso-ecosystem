@@ -2,7 +2,7 @@
 // unusable. Each must be told apart, because "green" from a guard that guards nothing is how an old bug comes back.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -261,11 +261,11 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
     const both = run('--replant', '--ledger', 'SCARS.json', '--ledger', 'more.json', '--only', 'more.json#REAL', '--timeout', '60');
     assert.match(both.stdout, /^MISSED more\.json#REAL .*\nFAIL old bugs put back: 0 of 1 caught by their guard; 2 of 3 rows/);
     for (const [flag, ...value] of [['--ledger', 'x'], ['--base', 'x'], ['--touched'], ['--direct'], ['--only', 'x'], ['--mode', 'auto'],
-      ['--cache-dir', 'x'], ['--jobs', '1'], ['--timeout', '1']]) {
+      ['--cache-dir', 'x'], ['--cache-read-only'], ['--jobs', '1'], ['--timeout', '1']]) {
       const alone = run(String(flag), ...value);
       assert.deepEqual([alone.status, alone.stderr.split('\n')[0]], [2, `siso-scar-guards: ${String(flag)} needs --replant`]);
     }
-    for (const args of [['--touched'], ['--base', base, '--direct'], ['--mode', 'schemata'], ['--cache-dir', ''],
+    for (const args of [['--touched'], ['--base', base, '--direct'], ['--mode', 'schemata'], ['--cache-dir', ''], ['--cache-read-only'],
       ['--jobs', '0'], ['--only', 'NOPE'], ['--base', 'nope'], ['--ledger', 'none.json']]) {
       assert.equal(run('--replant', ...args).status, 2, args.join(' '));
     }
@@ -296,4 +296,68 @@ test('--mode auto and --cache-dir isolate disk writes, replay cached verdicts, a
       assert.match(cli.stdout, /PASS scar guards: 1\/1 executed/);
     });
   } finally { rmSync(cache, { recursive: true, force: true }); }
+});
+
+function snapshotCache(root: string, rel = ''): string[] {
+  const dir = rel === '' ? root : join(root, rel);
+  const out: string[] = [];
+  for (const name of readdirSync(dir).toSorted()) {
+    const child = rel === '' ? name : `${rel}/${name}`;
+    const st = lstatSync(join(root, child));
+    if (st.isDirectory()) {
+      out.push(`d:${child}`);
+      out.push(...snapshotCache(root, child));
+    } else {
+      out.push(`f:${child}:${String(st.size)}:${String(st.mtimeMs)}`);
+    }
+  }
+  return out;
+}
+
+test('--cache-read-only replays warm 0o555 caches, handles missing cache dirs, and catches misses with zero writes', () => {
+  const cache = mkdtempSync(join(tmpdir(), 'siso-replant-ro-cache-'));
+  const missingCache = join(tmpdir(), `siso-replant-ro-missing-${String(process.pid)}-${String(Date.now())}`);
+  try {
+    withRepo([row('REAL', 'src/catches.test.ts', BUG)], (repo) => {
+      const rows = readLedgers(repo, ['SCARS.json']);
+      const warmed = replantScars(repo, rows, undefined, { jobs: 1, mode: 'auto', cacheDir: cache });
+      assert.deepEqual(warmed.rows.map((x) => [x.scar, x.status]), [['REAL', 'caught']]);
+      assert.equal(warmed.clean['src/catches.test.ts']?.pass, 1, 'warm run executed the guard');
+      const before = snapshotCache(cache);
+      assert.ok(before.length >= 2 && before.some((e) => e.startsWith('f:killers.json:')), `expected warm cache entries, got ${before.join(',')}`);
+
+      // (b) 0o555 warm cache hit with zero writes (library + CLI)
+      chmodSync(cache, 0o555);
+      try {
+        const hit = replantScars(repo, rows, undefined, { jobs: 1, mode: 'auto', cacheDir: cache, cacheReadOnly: true });
+        assert.deepEqual(hit.rows.map((x) => [x.scar, x.status]), [['REAL', 'caught']]);
+        assert.deepEqual(hit.clean, {}, 'read-only cache hit did not re-run the guard');
+        assert.deepEqual(snapshotCache(cache), before, 'read-only cache hit wrote nothing to cacheDir');
+
+        const cliHit = spawnSync(process.execPath, [CLI, '--replant', '--repo', repo, '--mode', 'auto', '--cache-dir', cache, '--cache-read-only', '--jobs', '1'],
+          { encoding: 'utf8' });
+        assert.equal(cliHit.status, 0, cliHit.stdout + cliHit.stderr);
+        assert.deepEqual(snapshotCache(cache), before, 'CLI read-only cache hit wrote nothing to cacheDir');
+
+        // (c) Non-existent cacheDir with --cache-read-only treats as all misses and never creates cacheDir
+        assert.equal(existsSync(missingCache), false);
+        const missDir = replantScars(repo, rows, undefined, { jobs: 1, mode: 'auto', cacheDir: missingCache, cacheReadOnly: true });
+        assert.deepEqual(missDir.rows.map((x) => [x.scar, x.status]), [['REAL', 'caught']]);
+        assert.equal(missDir.clean['src/catches.test.ts']?.pass, 1, 'missing read-only cache ran the real guard');
+        assert.equal(existsSync(missingCache), false, 'missing read-only cacheDir was never created');
+
+        // (d) File edit forces a cache miss against existing 0o555 cacheDir: real guard runs, catches bug, writes nothing
+        writeFileSync(join(repo, 'src/pay.ts'), `${PAY}// cache miss\n`);
+        const missRo = replantScars(repo, rows, undefined, { jobs: 1, mode: 'auto', cacheDir: cache, cacheReadOnly: true });
+        assert.deepEqual(missRo.rows.map((x) => [x.scar, x.status]), [['REAL', 'caught']]);
+        assert.equal(missRo.clean['src/catches.test.ts']?.pass, 1, 'cache miss ran the real guard');
+        assert.deepEqual(snapshotCache(cache), before, 'read-only cache miss wrote nothing to cacheDir');
+      } finally {
+        chmodSync(cache, 0o755);
+      }
+    });
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+    rmSync(missingCache, { recursive: true, force: true });
+  }
 });
