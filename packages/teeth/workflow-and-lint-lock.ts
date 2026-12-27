@@ -600,7 +600,10 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true') }}";
-    if (name === 'queue-mutants') return `github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true'${looksUp ? " && needs.plan.outputs.measured == ''" : ''}`;
+    if (name === 'queue-mutants') {
+      const gate = looksUp ? " && needs.plan.outputs.measured == ''" : '';
+      return `github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true'${gate}`;
+    }
     if (name === 'judge-seeds' || name === 'tree-list') return "github.event_name == 'schedule'";
     if (name === 'weekly-red') return "always() && github.event_name == 'schedule'";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
@@ -615,7 +618,9 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (j.name !== 'queue-mutants' && QUEUE_JOBS.some((n) => n === j.name)) {
       // Routine PRs skip heavy/tests/proofs/cores; release/* PRs, merge_group (cores on certify=true), schedule and dispatch run them.
       const allowed = j.name === 'cores'
-        ? "needs.plan.outputs.cores != '[]' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')))"
+        ? "needs.plan.outputs.cores != '[]' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+          + " || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')"
+          + " || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')))"
         : "github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))";
       if (queued && cond === allowed) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
@@ -646,7 +651,9 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
     const last = (run: string): boolean => SCORES_ALL.test(run) || ASKS_RELEASES.test(run);
     const scores = step.runs.some((r) => SCORES_ALL.test(uncommented(r.text))), ready = 'github.event.pull_request.draft != true';
-    const releaseScored = `${ready} && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''))`;
+    const releaseScored = `${ready} && (`
+      + "(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/'))"
+      + " || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''))";
     const want = scores && looksUp ? releaseScored : ready;
     const scoring = drafts && cond === want && step.runs.some((r) => last(uncommented(r.text)));
     const joining = queued && cond === IN_QUEUE && step.runs.some((r) => JOINS_GREENS.test(uncommented(r.text)));

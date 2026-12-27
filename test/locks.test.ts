@@ -505,16 +505,22 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     .map((f) => f.rule).filter((r) => r !== 'workflow/fail-on-skip');
   assert.deepEqual(found(base), []);
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
-  const queueOnly = "    if: github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))\n", proofs = `  proofs:\n${queueOnly}`;
+  const queueOnly = "    if: github.event_name != 'push'"
+    + " && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))\n";
+  const proofs = `  proofs:\n${queueOnly}`;
   const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
   const notDraft = "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !github.event.pull_request.draft\n";
   const mutants = `  mutants:\n${notDraft}`;
-  const queueMutants = "  queue-mutants:\n    needs: [plan]\n    if: github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''\n";
+  const queueMutants = "  queue-mutants:\n    needs: [plan]\n"
+    + "    if: github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''\n";
   const from = "        env:\n          MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}\n";
   const list = '        shard: ${{ fromJSON(needs.plan.outputs.shares) }}\n';
   const bySize = /^ {8}shard: .*pull_request\.additions.*\n/m.exec(base)?.[0] ?? '?';
   const ahead = '      - if: github.event.pull_request.draft != true\n        env:\n          GH_TOKEN';
-  const score = "      - if: github.event.pull_request.draft != true && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''))\n        run: |\n          shares=";
+  const score = "      - if: github.event.pull_request.draft != true && ("
+    + "(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || "
+    + "(github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''))\n"
+    + "        run: |\n          shares=";
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 4 --shard ${{ matrix.shard }}', ' --jobs 4 --only gates.engine --shard ${{ matrix.shard }}', 'workflow/certify-gate'],
     ['prove nothing in the merge queue', proofs, proofs.replace("'push'", "'merge_group'"), 'workflow/job-disabled'],
@@ -554,7 +560,10 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['leave out what a fork changed', mutants,
       mutants.replace('!github', 'github.event.pull_request.head.repo.full_name == github.repository && !github'), 'workflow/job-disabled'],
     ['skip the cores whatever was touched', "cores != '[]' && ", "cores == 'x' && ", 'workflow/job-disabled'],
-    ['prove the cores only after landing', "cores != '[]' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')))",
+    ['prove the cores only after landing',
+      "cores != '[]' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+        + " || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')"
+        + " || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')))",
       "cores != '[]' && github.event_name != 'merge_group'", 'workflow/job-disabled'],
     ['land with a red core', '"cores:$CORES_RESULT" =', '"cores:$want" =', 'workflow/certify-gate'],
     ['write the touched cores by hand', 'CORES_TOUCHED: ${{ needs.plan.outputs.cores }}', "CORES_TOUCHED: '[]'", 'workflow/certify-gate'],
@@ -694,10 +703,12 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     if (not.DRAFT !== 'false' && not.DRAFT !== '') assert.equal(r.status, 1, `${JSON.stringify(not)} is not a draft whose walls hold`);
     else assert.match(r.stdout, /^certified: fast PR gate passed\./, `${JSON.stringify(not)} is a routine non-draft PR`);
   }
-  assert.match(run(pr).stdout, /^certified: fast PR gate passed\. Deep mutants, tree-tests, cores, and certify-\* run on release\/\* PRs, nightly schedule, and workflow_dispatch\./);
+  assert.match(run(pr).stdout,
+    /^certified: fast PR gate passed\. Deep mutants, tree-tests, cores, and certify-\* run on release\/\* PRs, nightly schedule, and workflow_dispatch\./);
   assert.match(run(releasePr).stdout, /^certified: release PR passed all deep checks and certify-\* jobs/);
   assert.match(run(plain).stdout, /^certified: routine merge passed fast \+ tests \+ proofs \+ heavy/);
-  assert.equal(run({ ...plain, ...Object.fromEntries(['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT'].map((k) => [k, 'skipped'])) }).status, 1, 'what a routine PR runs is not enough to land');
+  const skippedQueue = Object.fromEntries(['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT'].map((k) => [k, 'skipped']));
+  assert.equal(run({ ...plain, ...skippedQueue }).status, 1, 'what a routine PR runs is not enough to land');
   assert.equal(run(baseEnv).status, 0);
   const blocked = run({
     ...baseEnv, PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true',
