@@ -720,8 +720,8 @@ export class PressPage {
 
   /** Return all visible, enabled interactive controls currently on screen in reading order. */
   async found(): Promise<readonly Found[]> {
-    const raw = await this.#eval(`JSON.stringify(${FIND_SCRIPT}.map(({ el, ...rest }) => rest))`, false);
-    const parsed = parseJson(String(raw ?? '[]'));
+    const raw = str(await this.#eval(`JSON.stringify(${FIND_SCRIPT}.map(({ el, ...rest }) => rest))`, false)) || '[]';
+    const parsed = parseJson(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.map((item) => {
       const r = rec(item);
@@ -788,7 +788,7 @@ export class PressPage {
           number: /^(decimal|numeric)$/.test(el.inputMode || ''),
         });
       })()`;
-      const raw = String(await this.#eval(expr, false) ?? '');
+      const raw = str(await this.#eval(expr, false));
       if (raw === '') break;
       const f = rec(parseJson(raw));
       const kind = str(f['kind']);
@@ -803,7 +803,7 @@ export class PressPage {
       await this.#eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))', true);
     }
     await this.#settle();
-    const effectRaw = String(await this.#eval(READ_EFFECT_SCRIPT, false) ?? '{}');
+    const effectRaw = str(await this.#eval(READ_EFFECT_SCRIPT, false)) || '{}';
     this.#lastEffect = parsePressEffect(effectRaw);
     return filled > 0;
   }
@@ -816,7 +816,7 @@ export class PressPage {
       await this.#eval(ARM_EFFECT_SCRIPT, false);
       await this.#pressKey(t.name);
       await this.#settle();
-      const effectRaw = String(await this.#eval(READ_EFFECT_SCRIPT, false) ?? '{}');
+      const effectRaw = str(await this.#eval(READ_EFFECT_SCRIPT, false)) || '{}';
       this.#lastEffect = parsePressEffect(effectRaw);
       return true;
     }
@@ -829,10 +829,10 @@ export class PressPage {
       return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
     })()`;
 
-    if (t.kind === 'option' && String(await this.#eval(locateExpr, false) ?? '') !== '') {
+    if (t.kind === 'option' && str(await this.#eval(locateExpr, false)) !== '') {
       await this.#eval(STILL_SCRIPT, true);
     }
-    const raw = String(await this.#eval(locateExpr, false) ?? '');
+    const raw = str(await this.#eval(locateExpr, false));
     if (raw === '') return false;
     const at = rec(parseJson(raw));
 
@@ -846,7 +846,7 @@ export class PressPage {
     const effectVal = await this.#eval(READ_EFFECT_SCRIPT, false, true);
     this.#lastEffect = effectVal === undefined
       ? { mutated: true, scrolled: false, inputChanged: false, historyChanged: true }
-      : parsePressEffect(String(effectVal));
+      : parsePressEffect(str(effectVal) || '{}');
     return true;
   }
 
@@ -856,10 +856,10 @@ export class PressPage {
       'Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), new Promise((done) => { setTimeout(done, 3000); })]).then(() => true)',
       true,
     );
-    const where = String(await this.#eval('location.pathname + location.search + location.hash', false) ?? '/');
+    const where = str(await this.#eval('location.pathname + location.search + location.hash', false)) || '/';
     const axTree = await this.#page.send('Accessibility.getFullAXTree');
     const words = pageWords(list(axTree['nodes']));
-    const domRaw = String(await this.#eval(DOM_SUMMARY_SCRIPT, false) ?? '{}');
+    const domRaw = str(await this.#eval(DOM_SUMMARY_SCRIPT, false)) || '{}';
     const dom = parseDomSummary(domRaw);
     const cap = await this.#page.send('Page.captureScreenshot', {
       format: 'png',

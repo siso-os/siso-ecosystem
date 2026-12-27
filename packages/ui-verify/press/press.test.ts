@@ -192,7 +192,9 @@ test('crawl: coverage names every omitted button, catches zero-pressed and signe
   assert.equal(limited.pressedCount, 2);
   assert.equal(limited.omittedCount, 4);
   assert.deepEqual(
-    limited.omitted.map((o) => [o.target.name, o.reason]).toSorted(),
+    limited.omitted
+      .map((o): readonly [string, string] => [o.target.name, o.reason])
+      .toSorted((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
     [
       ['Row action', 'limit:perPage'],
       ['Row action', 'limit:perPage'],

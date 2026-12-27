@@ -19,6 +19,8 @@ const tidy = (s: string): string => s.replaceAll(/\s+/g, ' ').trim();
 const rec = (v: unknown): Readonly<Record<string, unknown>> => (isRecord(v) ? v : {});
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const list = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
+const fmtVal = (v: unknown): string =>
+  (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : JSON.stringify(v));
 
 /** Render Chrome's `Accessibility.getFullAXTree` nodes as normalized `depth|kind|name|states` lines. */
 export function pageWords(nodes: readonly unknown[]): string {
@@ -60,7 +62,7 @@ export function pageWords(nodes: readonly unknown[]): string {
       const propName = str(prop['name']);
       const propVal = rec(prop['value'])['value'];
       if (SEMANTIC_STATES.has(propName) && propVal !== false && propVal !== undefined) {
-        states.push(`${propName}=${String(propVal)}`);
+        states.push(`${propName}=${fmtVal(propVal)}`);
       }
     }
     const rawValue = rec(n['value'])['value'];
