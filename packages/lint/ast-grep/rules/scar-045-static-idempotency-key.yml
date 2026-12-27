@@ -1,0 +1,28 @@
+id: scar-045-static-idempotency-key
+language: typescript
+severity: error
+message: "A constant literal idempotencyKey permanently locks out later writes with 409 IDEMPOTENCY_KEY_REUSED or replays stale state forever."
+note: "SCAR-045. Fix: derive the key from a caller-owned intent store or natural entity + version (e.g. `action:${id}:v${version}`)."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+  - "**/mutants/**"
+  - "**/bench/**"
+  - "**/mocks/**"
+rule:
+  all:
+    - kind: pair
+    - has:
+        field: key
+        regex: "^idempotencyKey$"
+    - has:
+        field: value
+        any:
+          - kind: string
+          - all:
+              - kind: template_string
+              - not:
+                  has:
+                    kind: template_substitution
