@@ -516,6 +516,8 @@ test('heavy retains both typecheck failure signals across the intervening build 
   assert.equal(ciSteps(KIT_ROOT).filter(s => s.name === 'typecheck').length, 1);
   assert.match(job('tests'), /shard: \[1\/8, 2\/8, 3\/8, 4\/8, 5\/8, 6\/8, 7\/8, 8\/8\][\s\S]*npm run test:cold/);
   assert.match(job('certify-pass-k'), /run: \[1, 2, 3\][\s\S]*shard: \[1\/2, 2\/2\]/);
+  for (const name of ['tests', 'certify-pass-k']) // siso-oss-check never caches a shallow copy, so its native test goes red on one
+    assert.match(job(name), /fetch-depth: 0\b/, `${name} runs the cold suite, which needs the whole history`);
   assert.match(job('tree-list'), /siso-tree-tests\.ts --all/);
   assert.match(job('tree-tests'), /event=push&branch=main&head_sha=\$base&status=success/);
   assert.doesNotMatch(job('tree-tests'), /SIGNING_KEY|secrets\.|--publish-base|actions: write/);
