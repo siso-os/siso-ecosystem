@@ -100,7 +100,9 @@ test('cache: editing 1 byte of a cached migration invalidates immediately and ke
     'db/migrations/0002_safe.sql': 'CREATE TABLE notes (id int);\n',
     'db/migrations/0003_ok.sql': 'SELECT 1;\n',
   });
-  const cfg = parseConfig({ migrations: { frozenLedger: 'ledger.json', dirs: [{ dir: 'db/migrations', pinnedDuplicates: ['9999'], runnerSetsTimeouts: true }] } });
+  const cfg = parseConfig({
+    migrations: { frozenLedger: 'ledger.json', dirs: [{ dir: 'db/migrations', pinnedDuplicates: ['9999'], runnerSetsTimeouts: true }] },
+  });
 
   await withEnv({ SISO_GATES_CACHE_DIR: cacheDir, SISO_GATES_NO_CACHE: undefined, SISO_DOCTOR_NO_CACHE: undefined }, async () => {
     const r1 = await runGates(repo, cfg, { only: ['migrations-forward'], today: TODAY });

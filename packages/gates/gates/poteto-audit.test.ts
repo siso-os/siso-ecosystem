@@ -76,7 +76,10 @@ test('teeth: internal fixture jobs run concurrently and return findings in doctr
       active--;
       // r2 bites (returns error); r1 (and r3 if present) miss so findings order can be asserted.
       if (idx === 1) {
-        const hit: Finding = { gate, rule: 'planted', file: `${dir}/a.ts`, line: 1, message: 'caught', fix: 'none', see: 'none', severity: 'error', kind: 'safety' };
+        const hit: Finding = {
+          gate, rule: 'planted', file: `${dir}/a.ts`, line: 1,
+          message: 'caught', fix: 'none', see: 'none', severity: 'error', kind: 'safety',
+        };
         return [hit];
       }
       return [];
