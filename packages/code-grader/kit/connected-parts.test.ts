@@ -63,7 +63,7 @@ describe('connected-parts: planted wiring faults and dynamic imports', () => {
     };
     const r = checkConnectedParts(toFiles(BASE_REPO), cfg, { asOf: AS_OF });
     assert.equal(r.ok, true, r.failures.join('\n'));
-    assert.deepEqual(r.counts, { total: 4, connected: 4, testsOnly: 0, unconnected: 0, waived: 0 });
+    assert.deepEqual(r.counts, { total: 4, connected: 4, testsOnly: 0, unconnected: 0, notMeasured: 0, waived: 0 });
     const dyn = r.parts.find((p) => p.name === 'packages/dynamic-part');
     assert.equal(dyn?.status, 'connected');
     assert.deepEqual(dyn?.chain, ['bin/server.ts', 'packages/dynamic-part/index.ts']);
@@ -80,7 +80,7 @@ describe('connected-parts: planted wiring faults and dynamic imports', () => {
       parts: ['packages/core', 'packages/dynamic-part', 'packages/test-only-part'],
     }, { asOf: AS_OF });
     assert.equal(r.ok, false);
-    assert.deepEqual(r.counts, { total: 3, connected: 2, testsOnly: 1, unconnected: 0, waived: 0 });
+    assert.deepEqual(r.counts, { total: 3, connected: 2, testsOnly: 1, unconnected: 0, notMeasured: 0, waived: 0 });
     const p = r.parts.find((x) => x.name === 'packages/test-only-part');
     assert.equal(p?.status, 'tests-only');
     assert.ok(r.failures.some((f) => f.includes('TESTS_ONLY packages/test-only-part')));
@@ -237,7 +237,7 @@ describe('connected-parts: waivers, dates, and fail-closed validation', () => {
         entrypoints: ['bin/server.ts'],
         parts: ['packages/core', 'packages/dynamic-part', 'packages/tested', 'packages/type-only', 'packages/orphan'],
       }, { asOf: AS_OF });
-      assert.match(formatConnectedPartsText(report), /2 connected, 1 tests-only, 2 unconnected/);
+      assert.match(formatConnectedPartsText(report), /2 connected, 1 tests-only, 2 unconnected, 0 NOT MEASURED/);
 
       writeFileSync(join(dir, 'connected-parts.json'), JSON.stringify({
         entrypoints: ['bin/server.ts'],
@@ -257,5 +257,116 @@ describe('connected-parts: waivers, dates, and fail-closed validation', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('connected-parts: non-TS parts (NOT MEASURED) and verified calledBy declarations', () => {
+  const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+  test('non-TS parts (0 TS files or non-TS manifest) report NOT MEASURED, not unconnected, and fail until declared or waived', () => {
+    const files = {
+      ...BASE_REPO,
+      'crates/native-tool/Cargo.toml': '[package]\nname = "native-tool"\n',
+      'crates/native-tool/src/main.rs': 'fn main() {}\n',
+      'crates/native-with-gen/Cargo.toml': '[package]\nname = "native-with-gen"\n',
+      'crates/native-with-gen/generate.ts': 'export const refresh = (): number => 1;\n',
+      'packages/shell-only/run.sh': '#!/bin/sh\necho ok\n',
+    };
+    const r = checkConnectedParts(toFiles(files), {
+      entrypoints: ['bin/server.ts'],
+      parts: ['packages/core', 'crates/native-tool', 'crates/native-with-gen', 'packages/shell-only'],
+    }, { asOf: AS_OF });
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.counts, { total: 4, connected: 1, testsOnly: 0, unconnected: 0, notMeasured: 3, waived: 0 });
+    for (const p of ['crates/native-tool', 'crates/native-with-gen', 'packages/shell-only']) {
+      assert.equal(r.parts.find((x) => x.name === p)?.status, 'not-measured', p);
+      assert.ok(r.failures.some((f) => f.startsWith(`NOT_MEASURED ${p}:`)), p);
+    }
+    const text = formatConnectedPartsText(r);
+    assert.match(text, /NOT MEASURED crates\/native-tool/);
+    assert.match(text, /NOT MEASURED packages\/shell-only/);
+    assert.match(text, /1 connected, 0 tests-only, 0 unconnected, 3 NOT MEASURED/);
+  });
+
+  test('declared calledBy verifies the named workflow/command exists and really mentions the part; bogus callers fail closed', () => {
+    const files = {
+      ...BASE_REPO,
+      'crates/native-tool/Cargo.toml': '[package]\nname = "native-tool"\n',
+      'packages/shell-only/run.sh': '#!/bin/sh\necho ok\n',
+      '.github/workflows/ci.yml': 'jobs:\n  build:\n    steps:\n      - run: cargo build --manifest-path crates/native-tool/Cargo.toml\n',
+      '.github/workflows/comment-only.yml': '# cargo build --manifest-path crates/native-tool/Cargo.toml\njobs:\n  noop:\n    steps:\n      - run: echo hi\n',
+      'scripts/invoke.sh': '#!/bin/sh\nexec packages/shell-only/run.sh\n',
+      'scripts/unrelated.sh': '#!/bin/sh\necho nothing\n',
+      'tests/shell-only.test.ts': 'export const s = "packages/shell-only";\n',
+    };
+    const ok = checkConnectedParts(toFiles(files), {
+      entrypoints: ['bin/server.ts'],
+      parts: [
+        'packages/core',
+        { path: 'crates/native-tool', calledBy: ['.github/workflows/ci.yml'] },
+        { path: 'packages/shell-only', calledBy: [{ file: 'scripts/invoke.sh', mention: 'packages/shell-only/run.sh' }] },
+      ],
+    }, { asOf: AS_OF });
+    assert.equal(ok.ok, true, ok.failures.join('\n'));
+    assert.deepEqual(ok.counts, { total: 3, connected: 3, testsOnly: 0, unconnected: 0, notMeasured: 0, waived: 0 });
+    assert.match(formatConnectedPartsText(ok), /connected\s+crates\/native-tool\s+\[\(calledBy: \.github\/workflows\/ci\.yml\)\]/);
+
+    const bad = checkConnectedParts(toFiles(files), {
+      entrypoints: ['bin/server.ts'],
+      parts: [
+        { name: 'missing-caller', path: 'crates/native-tool', calledBy: ['.github/workflows/does-not-exist.yml'] },
+        { name: 'comment-only', path: 'crates/native-tool', calledBy: ['.github/workflows/comment-only.yml'] },
+        { name: 'no-mention', path: 'packages/shell-only', calledBy: ['scripts/unrelated.sh'] },
+        { name: 'self-caller', path: 'packages/shell-only', calledBy: ['packages/shell-only/run.sh'] },
+        { name: 'test-caller', path: 'packages/shell-only', calledBy: ['tests/shell-only.test.ts'] },
+      ],
+    }, { asOf: AS_OF });
+    assert.equal(bad.ok, false);
+    assert.ok(bad.failures.some((f) => f.includes('CALLER_MISSING missing-caller')), bad.failures.join('\n'));
+    assert.ok(bad.failures.some((f) => f.includes('CALLER_NO_MENTION comment-only')), bad.failures.join('\n'));
+    assert.ok(bad.failures.some((f) => f.includes('CALLER_NO_MENTION no-mention')), bad.failures.join('\n'));
+    assert.ok(bad.failures.some((f) => f.includes('CALLER_SELF self-caller')), bad.failures.join('\n'));
+    assert.ok(bad.failures.some((f) => f.includes('CALLER_TEST test-caller')), bad.failures.join('\n'));
+    assert.equal(bad.counts.connected, 0);
+    assert.equal(bad.counts.notMeasured, 5);
+    assert.equal(typeof parseConnectedConfig({ entrypoints: ['a.ts'], parts: [{ path: 'crates/x', calledBy: 'bad' }] }), 'string');
+    const parsedCfg = parseConnectedConfig({
+      entrypoints: ['a.ts'],
+      parts: [{ path: 'crates/x', calledBy: ['.github/workflows/ci.yml', { file: 'bin/run.ts', mention: 'x' }] }],
+    });
+    assert.ok(typeof parsedCfg !== 'string');
+  });
+
+  test('Bedrock non-TS parts (six Rust crates + packages/blood-next) report NOT MEASURED, and real calledBy declarations verify', () => {
+    const nonTsParts = [
+      'crates/siso-git-guard',
+      'crates/siso-leak-scan',
+      'crates/siso-pg-proxy',
+      'crates/siso-sandbox',
+      'crates/siso-seam-xray',
+      'crates/siso-sqlcheck',
+      'packages/blood-next',
+    ];
+    const unmeasured = checkConnectedPartsAt(REPO_ROOT, {
+      entrypoints: ['bin/siso.ts'],
+      parts: nonTsParts,
+    }, { asOf: AS_OF });
+    assert.equal(unmeasured.ok, false);
+    assert.equal(unmeasured.counts.unconnected, 0, formatConnectedPartsText(unmeasured));
+    assert.equal(unmeasured.counts.notMeasured, 7, formatConnectedPartsText(unmeasured));
+
+    const declared = checkConnectedPartsAt(REPO_ROOT, {
+      entrypoints: ['bin/siso.ts'],
+      parts: [
+        { path: 'packages/blood-next', calledBy: ['.github/workflows/blood-next-bench.yml'] },
+        { path: 'crates/siso-leak-scan', calledBy: ['bin/siso-oss-check.ts'] },
+        { path: 'crates/siso-pg-proxy', calledBy: ['packages/db/pg-pool-daemon.ts'] },
+        'crates/siso-git-guard',
+      ],
+    }, { asOf: AS_OF });
+    assert.equal(declared.ok, false);
+    assert.equal(declared.counts.connected, 3, formatConnectedPartsText(declared));
+    assert.equal(declared.counts.notMeasured, 1, formatConnectedPartsText(declared));
+    assert.equal(declared.parts.find((p) => p.name === 'crates/siso-git-guard')?.status, 'not-measured');
   });
 });
