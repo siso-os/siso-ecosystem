@@ -12,7 +12,7 @@ export interface SourceSet {
 }
 const ALWAYS_SKIP = /(^|\/)(node_modules|\.git|\.out)(\/|$)/, NEVER = /(^|\/)(node_modules|\.git)(\/|$)/;
 
-export function globSource(glob: string): string {
+function globSource(glob: string): string {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i] ?? '';
