@@ -176,7 +176,6 @@ export function resolveSeamXrayBinary(override?: string, env: NodeJS.ProcessEnv 
     candidates.push(join(resolve(cargoTarget), 'debug', BIN_NAME));
   }
   candidates.push(
-    join('/tmp/w3-target-seam-xray', 'release', BIN_NAME),
     join(REPO_ROOT, '.out', 'bin', BIN_NAME),
     join(REPO_ROOT, 'crates', 'siso-seam-xray', 'target', 'release', BIN_NAME),
   );

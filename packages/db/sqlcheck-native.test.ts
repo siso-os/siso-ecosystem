@@ -128,7 +128,11 @@ ${index}`)
 
 test('guard parity on planted mass sign-out, additive twin, RLS and scoped mutations', () => {
   const cases = [
-    "SET lock_timeout = '3s';\nSET statement_timeout = '60s';\nDELETE FROM sessions;\nTRUNCATE auth_tokens;\nUPDATE users SET capability_epoch = capability_epoch + 1;",
+    [
+      "SET lock_timeout = '3s';", "SET statement_timeout = '60s';",
+      'DELETE FROM sessions;', 'TRUNCATE auth_tokens;',
+      'UPDATE users SET capability_epoch = capability_epoch + 1;',
+    ].join('\n'),
     'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS epoch bigint;',
     'UPDATE auth.users SET enabled = true;\nDELETE FROM "Auth_Tokens" WHERE true;\nALTER TABLE accounts DISABLE ROW LEVEL SECURITY;',
     'DELETE FROM sessions WHERE id = 7; UPDATE users SET token_version = 1 WHERE id = 2;',

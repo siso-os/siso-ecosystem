@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { before, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   resolveSeamXrayBinary,
@@ -13,7 +13,10 @@ import {
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CRATE_DIR = join(REPO_ROOT, 'crates', 'siso-seam-xray');
-const DEFAULT_TARGET_DIR = '/tmp/w3-target-seam-xray';
+const ownTarget = process.env['CARGO_TARGET_DIR'] ? null : mkdtempSync(join(tmpdir(), 'siso-seam-xray-target-'));
+after(() => {
+  if (ownTarget !== null) rmSync(ownTarget, { recursive: true, force: true });
+});
 
 let binaryPath = '';
 
@@ -45,10 +48,10 @@ before(() => {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PATH: `${cargoBin}:${process.env['PATH'] ?? ''}`,
-    CARGO_TARGET_DIR: process.env['CARGO_TARGET_DIR'] ?? DEFAULT_TARGET_DIR,
+    CARGO_TARGET_DIR: process.env['CARGO_TARGET_DIR'] ?? ownTarget ?? join(tmpdir(), 'siso-seam-xray-target'),
     TZ: 'UTC',
   };
-  const build = spawnSync('cargo', ['build', '--release'], {
+  const build = spawnSync('cargo', ['build', '--locked', '--offline', '--release'], {
     cwd: CRATE_DIR,
     env,
     encoding: 'utf8',

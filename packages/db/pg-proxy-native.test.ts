@@ -5,7 +5,8 @@ import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer, type Server } from 'node:net'
 import { dirname, join } from 'node:path'
-import { before, test } from 'node:test'
+import { tmpdir } from 'node:os'
+import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { findPgBin } from './find-pg-bin.ts'
@@ -13,8 +14,10 @@ import { initCluster, pgCtl, setInstance } from './pg-pool-daemon.ts'
 import { cloneDir, startProxy, type NativeProxy } from './pg-proxy-native.ts'
 import { PgConn } from './pg-wire.ts'
 
-const target = process.env['CARGO_TARGET_DIR'] ?? '/tmp/w3-target-pg-proxy'
+let ownTarget: string | null = null
+const target = process.env['CARGO_TARGET_DIR'] ?? (ownTarget = mkdtempSync(join(tmpdir(), 'siso-pg-proxy-')))
 const binary = join(target, 'release', 'siso-pg-proxy')
+after(() => { if (ownTarget) rmSync(ownTarget, { recursive: true, force: true }) })
 const run = promisify(execFile)
 const host = '127.0.0.1'
 const user = 'slot_user'
@@ -26,7 +29,7 @@ before(async () => {
 })
 
 test('clone-dir reports real bytes and never overwrites a snapshot', async (t) => {
-  const root = mkdtempSync('/tmp/pg-cow-')
+  const root = mkdtempSync(join(tmpdir(), 'pg-cow-'))
   try {
     const src = join(root, 'source'), dst = join(root, 'clone')
     const initdb = findPgBin('initdb')

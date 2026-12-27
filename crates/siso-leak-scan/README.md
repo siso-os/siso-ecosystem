@@ -3,7 +3,7 @@
 Offline Rust shadow of Bedrock's OSS check. Git is required for committed snapshots and history. The scanner never executes Node or package managers. Run these commands in the crate directory.
 
 ~~~sh
-export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR=/tmp/w3-target-leak-scan TZ=UTC
+export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR=/tmp/siso-leak-scan-target TZ=UTC
 cargo test --release --locked --offline
 cargo build --release --locked --offline
 "$CARGO_TARGET_DIR/release/siso-leak-scan" --tree ../.. --json

@@ -1,17 +1,19 @@
 // Shadow only. Compare the full public report, including order and redaction.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { before, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts'
 import { KIT_ROOT, makeTmp, put } from '../test-support/support.ts'
 import { formatFinding, RULES, type Report } from './siso-oss-check.ts'
 
-const target = '/tmp/w3-target-leak-scan'
+let ownTarget: string | null = null
+const target = process.env['CARGO_TARGET_DIR'] ?? (ownTarget = mkdtempSync(join(tmpdir(), 'siso-leak-scan-')))
 const binary = process.env['SISO_LEAK_SCAN_BIN'] ?? join(target, 'release', 'siso-leak-scan')
+after(() => { if (ownTarget) rmSync(ownTarget, { recursive: true, force: true }) })
 const env = { ...process.env, PATH: join(homedir(), '.cargo', 'bin') + ':' + (process.env['PATH'] ?? ''),
   TZ: 'UTC', CARGO_TARGET_DIR: target, SISO_OSS_DENY_FILE: '' }
 const run = (cmd: string, args: string[], cwd = KIT_ROOT) => {
@@ -81,8 +83,8 @@ test('native shadow agrees on credential shapes, private data, caps, bindings an
     'contacts.md': [addr, addr.replace('@', '%40'), addr.replace('@', ' [at] ').replace('.', ' (dot) '),
       [100, 64, 0, 1].join('.'), ['+49', '30', '9876', '5432'].join(' '), privatePath,
       ['C:', 'Users', 'fixture-42'].join('\\')].join('\n'),
-    'bindings': [id + '.r2.cloudflarestorage.com/' + 'probe-data', 'pub-' + id + '.r2.dev', 'account_id=' + id,
-      '[[r2_buckets]]', 'bucket_name = ' + '"probe-data"'].join('\n'),
+    'bindings': [[id + '.r2.cloudflarestorage.com', 'probe-data'].join('/'), 'pub-' + id + '.r2.dev', 'account_id=' + id,
+      '[[r2_buckets]]', ['bucket_name =', '"probe-data"'].join(' ')].join('\n'),
     'controls': 'https://example.org/home/index icon@2x.png 192.0.2.4 100.64.0.0 (212) 555-0100',
     '.gitmodules': '', 'package.json': { devDependencies: { evalite: '0' } },
     'package-lock.json': { packages: { 'node_modules/probe': { license: 'AGPL-3.0' } } },

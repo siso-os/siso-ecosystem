@@ -9,6 +9,7 @@
   "layout": {
     "slices": [
       "packages/*",
+      "crates/*",
       "packs/*/packages/*",
       "packs/*/bin",
       "packs/*/test",
