@@ -1404,7 +1404,7 @@
       "id": "M-V120-CAP-PATH",
       "invariant": "host.cap-box",
       "file": "packages/host/cap-proxy.ts",
-      "search": "if (/%2e|%2f|%5c|\\\\/i.test(target) || !url.pathname.startsWith(rule.pathPrefix)) {",
+      "search": "if (!pathAllowed(target, url.pathname, rule.pathPrefix)) {",
       "replace": "if (/%2e|%2f|%5c|\\\\/i.test(target)) {",
       "test": "node --test packages/host/cap-box.test.ts",
       "tier": "unit",

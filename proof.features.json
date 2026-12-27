@@ -2081,7 +2081,7 @@
     {
      "id": "M-V120-CAP-PATH",
      "file": "packages/host/cap-proxy.ts",
-     "from": "if (/%2e|%2f|%5c|\\\\/i.test(target) || !url.pathname.startsWith(rule.pathPrefix)) {",
+     "from": "if (!pathAllowed(target, url.pathname, rule.pathPrefix)) {",
      "to": "if (/%2e|%2f|%5c|\\\\/i.test(target)) {"
     },
     {
