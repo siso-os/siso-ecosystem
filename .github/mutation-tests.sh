@@ -8,11 +8,20 @@ if (( $# == 0 )); then
   echo "No tests supplied by the mutation runner" >&2
   exit 2
 fi
+if [[ -z "${GITHUB_WORKSPACE:-}" || ! -f "$GITHUB_WORKSPACE/.pr-files" || ! -r "$GITHUB_WORKSPACE/.pr-files" ]]; then
+  echo "mutation-tests: missing or unreadable .pr-files in GITHUB_WORKSPACE (generate the changed file list first)" >&2
+  exit 2
+fi
 declare -A nearby=()
-while IFS= read -r file; do
+while IFS= read -r file || [[ -n "$file" ]]; do
+  [[ -n "$file" ]] || continue
   nearby["$file"]=1
   nearby["${file%.ts}.test.ts"]=1
 done < "$GITHUB_WORKSPACE/.pr-files"
+if (( ${#nearby[@]} == 0 )); then
+  echo "mutation-tests: empty .pr-files in GITHUB_WORKSPACE (expected changed TypeScript files)" >&2
+  exit 2
+fi
 direct=()
 isolated=()
 remaining=()

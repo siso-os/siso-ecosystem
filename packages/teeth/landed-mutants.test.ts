@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { git, makeTmp, put } from '../../test-support/harness.ts'
+import { fakeBin, git, makeTmp, put, ROOT } from '../../test-support/harness.ts'
 import { due, landedMain, tell } from './mutants.api.ts'
 
 const at = (f: string): string => readFileSync(new URL(`../../.github/workflows/${f}`, import.meta.url), 'utf8')
@@ -32,8 +32,8 @@ test('what landed is due until it is measured, and what the queue measured is as
   const ask = async (path: string): Promise<string | null> => {
     asked.push(path)
     const sha = /merge_group&head_sha=(\w+)/.exec(path)?.[1], id = Number(/^actions\/runs\/(\d+)/.exec(path)?.[1])
-    if (sha) return JSON.stringify({ workflow_runs: sha === shas[3] ? [] : [{ id: shas.indexOf(sha) + 1 }] })
-    const job = id === 1 ? { name: 'queue-mutants (1/2)', conclusion: 'success' } : { name: 'queue-mutants', conclusion: 'skipped' }
+    if (sha) return JSON.stringify({ workflow_runs: sha === shas[3] ? [] : [{ id: shas.indexOf(sha) + 1, conclusion: 'success' }] })
+    const job = id === 1 ? { name: 'queue-mutants (1/1)', conclusion: 'success' } : { name: 'queue-mutants', conclusion: 'skipped' }
     if (id) return JSON.stringify({ jobs: [job] })
     return null
   }
@@ -43,6 +43,13 @@ test('what landed is due until it is measured, and what the queue measured is as
   asked.length = 0
   await due(repo, done, ask)
   assert.ok(!asked.some((p) => p.includes(shas[0] ?? '?') || p.includes(shas[2] ?? '?')))
+  for (const conclusion of ['failure', null]) {
+    const pending = new Set<string>()
+    await due(repo, pending, async (path) => path.includes('/jobs?')
+      ? JSON.stringify({ jobs: [{ name: 'queue-mutants (1/2)', conclusion: 'success' }, { name: 'queue-mutants (2/2)', conclusion }] })
+      : ask(path))
+    assert.equal(pending.size, 0)
+  }
   await assert.rejects(due(repo, new Set(), async () => null), /no answer/)
 })
 
@@ -67,19 +74,19 @@ if (a[1].includes('/issues?')) process.stdout.write(readFileSync(dir + '/hub.jso
 else if (a[1] === 'repos/me/tool/issues' && a[2] === '--input') appendFileSync(dir + '/opened', readFileSync(a[3], 'utf8') + '\\n')
 else process.exit(9)`
 
-async function landed(t: TestContext, statuses: readonly string[]): Promise<{ dir: string; done: string; opened: () => unknown[] }> {
+async function landed(t: TestContext, statuses: readonly string[], expectedExit: number): Promise<{ dir: string; done: string; opened: () => unknown[] }> {
   const dir = makeTmp(t, 'landed'), out: string[] = [], late = { ...STOOD, sha: 'c'.repeat(40), number: 8 }
   put(dir, { 'landed.json': JSON.stringify([STOOD, late]), 'done.json': '["old"]' })
   share(join(dir, 'main', SHA), '0.json', statuses)
-  assert.equal(await landedMain(dir, ['--landed', 'tell', dir], { out: (s) => out.push(s), err: () => {} }, async () => null), 0)
+  assert.equal(await landedMain(dir, ['--landed', 'tell', dir], { out: (s) => out.push(s), err: () => {} }, async () => null), expectedExit)
   put(dir, { 'told.json': out.join('\n'), 'hub.json': '[]', 'gh.cjs': GH })
   writeFileSync(join(dir, 'gh'), `#!/bin/sh\nexec "${process.execPath}" "${join(dir, 'gh.cjs')}" "$@"\n`, { mode: 0o755 })
   const flow = at('landed-mutants.yml'), job = flow.slice(flow.indexOf('\n  tell:')), mark = '        run: |\n'
   const script = job.slice(job.indexOf(mark) + mark.length).split('\n').map((l) => l.slice(10)).join('\n')
   const opened = (): unknown[] => {
-    const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:${process.env['PATH'] ?? ''}`, HUB: dir,
+    const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { TZ: 'UTC', PATH: `${dir}:${process.env['PATH'] ?? ''}`, HUB: dir,
       GITHUB_REPOSITORY: 'me/tool', GITHUB_SERVER_URL: 'https://hub', GITHUB_RUN_ID: '9' } })
-    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.status, expectedExit, r.stderr)
     const file = join(dir, 'opened')
     return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((l): unknown => JSON.parse(l)) : []
   }
@@ -87,17 +94,19 @@ async function landed(t: TestContext, statuses: readonly string[]): Promise<{ di
 }
 
 test('a landing under the bar on main opens one issue, with its lines and its commit; one at the bar opens none', async (t) => {
-  const red = await landed(t, ['survived', 'killed']), [issue, ...more] = red.opened() as { title: string; body: string }[]
+  const red = await landed(t, ['survived', 'killed'], 1), [issue, ...more] = red.opened() as { title: string; body: string }[]
   assert.equal(more.length, 0)
   assert.equal(issue?.title, 'The mutants of #7 on main')
   assert.match(issue.body, /^https:\/\/hub\/me\/tool\/actions\/runs\/9\n\n1 of 2 caught, 50%[^]*`a\.ts:1` survived/)
   assert.ok(issue.body.includes(SHA))
-  assert.equal(red.done, JSON.stringify(['old', SHA]), 'the landing that had no time stays due')
-  assert.deepEqual((await landed(t, ['killed', 'killed'])).opened(), [])
+  assert.equal(red.done, '["old"]', 'the failed landing stays due')
+  const green = await landed(t, ['killed', 'killed'], 0)
+  assert.equal(green.done, JSON.stringify(['old', SHA]), 'the landing that had no time stays due')
+  assert.deepEqual(green.opened(), [])
 })
 
 test('a run that starts again opens no second issue', async (t) => {
-  const red = await landed(t, ['survived'])
+  const red = await landed(t, ['survived'], 1)
   assert.equal(red.opened().length, 1)
   put(red.dir, { 'hub.json': JSON.stringify([{ title: 'The mutants of #7 on main' }]) })
   assert.equal(red.opened().length, 1)
@@ -109,4 +118,67 @@ test('main measures with the tools the queue measures with', () => {
   const named = steps.flatMap((s) => parts(new RegExp(`- &${s}\\n(?: {8}.*\\n)+`).exec(at('verify.yml'))?.[0] ?? ''))
   assert.ok(named.length > 1)
   assert.deepEqual(parts(at('landed-mutants.yml')), named)
+})
+
+test('each checkout supplies its own changed TypeScript files before invoking grouped tests', (t) => {
+  const repo = makeTmp(t, 'landed-files'), tmp = makeTmp(t, 'landed-work')
+  git(repo, 'init', '-q')
+  const commit = (message: string): string => {
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', message)
+    return git(repo, 'rev-parse', 'HEAD').trim()
+  }
+  put(repo, { 'package-lock.json': {}, 'gone.ts': 'old', 'bin/siso-diff-mutants.ts': `
+    import { readFileSync } from 'node:fs'
+    console.log(readFileSync('.pr-files', 'utf8') + process.argv.includes('--test-cmd'))
+  ` })
+  commit('base')
+  git(repo, 'rm', '-q', 'gone.ts')
+  put(repo, { 'packages/contract/a.ts': 'change', 'view.tsx': 'view', 'notes.md': 'notes' })
+  const first = commit('contract')
+  put(repo, { 'other.ts': 'other' })
+  const second = commit('other')
+  put(tmp, { 'landed/landed.json': [{ sha: first }, { sha: second }] })
+  fakeBin(tmp, 'npm', 'exit 0')
+  const flow = at('landed-mutants.yml'), start = flow.indexOf('        run: |\n', flow.indexOf('name: Measure each landing'))
+  const script = flow.slice(start, flow.indexOf('      - id: tell', start)).split('\n').slice(1).join('\n')
+  const r = spawnSync('bash', ['-e', '-c', script], { cwd: repo, encoding: 'utf8', env: { TZ: 'UTC', PATH: `${tmp}:${process.env['PATH'] ?? ''}`,
+    RUNNER_TEMP: tmp, GITHUB_WORKSPACE: repo, GITHUB_SHA: second, NM_CACHE_HIT: 'false' } })
+  assert.equal(r.status, 0, r.stderr)
+  const result = (sha: string): string => readFileSync(join(tmp, 'landed/main', sha, '0.json'), 'utf8')
+  assert.equal(result(first), 'packages/contract/a.ts\nview.tsx\ntrue\n')
+  assert.equal(result(second), 'other.ts\nfalse\n')
+})
+
+test('missing or empty reports fail the gate and only a successful sibling enters done.json', async (t) => {
+  const dir = makeTmp(t, 'landed-error'), other = { ...STOOD, sha: 'd'.repeat(40), number: 9 }, out: string[] = []
+  put(dir, { 'landed.json': [STOOD, other], [`main/${SHA}/log`]: 'baseline failed' })
+  share(join(dir, 'main', other.sha), '0.json', ['killed'])
+  const code = await landedMain(dir, ['--landed', 'tell', dir], { out: (s) => out.push(s), err: () => {} }, async () => null)
+  assert.equal(code, 1)
+  assert.match(out.join(''), /"state":"error","description":"not measured: no report to merge"/)
+  assert.equal(readFileSync(join(dir, 'done.json'), 'utf8'), JSON.stringify([other.sha]))
+})
+
+test('the grouped runner diagnoses a missing or empty list and propagates a planted test failure', (t) => {
+  const dir = makeTmp(t, 'mutation-group'), workspace = makeTmp(t, 'changed-files')
+  const run = () => spawnSync('bash', [join(ROOT, '.github/mutation-tests.sh'), join(ROOT, 'packages/teeth/strict-test-assert.ts'), 'a.test.ts'],
+    { cwd: dir, encoding: 'utf8', env: { TZ: 'UTC', PATH: process.env['PATH'], GITHUB_WORKSPACE: workspace } })
+  const missing = run()
+  assert.equal(missing.status, 2)
+  assert.match(missing.stderr, /missing.*\.pr-files/)
+  for (const list of ['', '\n']) {
+    put(workspace, { '.pr-files': list })
+    const empty = run()
+    assert.equal(empty.status, 2)
+    assert.match(empty.stderr, /empty.*\.pr-files/)
+  }
+  put(workspace, { '.pr-files': 'a.ts\n' })
+  put(dir, { 'a.test.ts': "import { test } from 'node:test'\ntest('control', () => {})" })
+  const control = run()
+  assert.equal(control.status, 0, control.stderr)
+  put(dir, { 'a.test.ts': "import { test } from 'node:test'\ntest('planted failure', () => { throw new Error('red') })" })
+  const planted = run()
+  assert.equal(planted.status, 1, planted.stderr)
+  assert.match(planted.stdout, /not ok 1 - planted failure/)
 })

@@ -27,7 +27,11 @@ export async function due(repo: string, done: Set<string>, ask: Ask): Promise<re
     const [run] = await must(`actions/workflows/verify.yml/runs?event=merge_group&head_sha=${sha}`, 'workflow_runs')
     if (run === undefined) return null
     const jobs = await must(`actions/runs/${String(run['id'])}/jobs?per_page=100`, 'jobs')
-    if (!jobs.some((j) => j['name'] === 'queue-mutants' && j['conclusion'] === 'skipped')) { done.add(sha); return null }
+    const queue = jobs.filter((j) => /^queue-mutants\b/.test(String(j['name'])))
+    if (!queue.some((j) => j['conclusion'] === 'skipped')) {
+      if (run['conclusion'] === 'success' && queue.length > 0 && queue.every((j) => j['conclusion'] === 'success')) done.add(sha)
+      return null
+    }
     const stood = await stoodFor(null, sha, title, ask)
     return typeof stood === 'string' ? { sha, number: Number(/\(#(\d+)\)$/.exec(title)?.[1] ?? 0), head: '', run: 0 } : stood
   })
@@ -84,7 +88,7 @@ function doneIn(file: string): readonly string[] {
 }
 
 /** `--landed list DIR`: what is due, without the commits of DIR/done.json. `--landed tell DIR`:
- *  what the reports there say of DIR/landed.json, and DIR/done.json with those commits too. */
+ *  add only successful measurements to DIR/done.json. Exit 1 after reporting failures and errors. */
 export async function landedMain(repo: string, argv: readonly string[], io: CliIo, ask: Ask): Promise<number> {
   const [verb, ...rest] = argv.filter((a) => a !== '--landed'), dir = rest[0] ?? ''
   const ledger = join(dir, 'done.json'), done = new Set(doneIn(ledger))
@@ -98,8 +102,8 @@ export async function landedMain(repo: string, argv: readonly string[], io: CliI
   // A landing this run had no time for has no folder: it is not done, and the next run measures it.
   const told = all.filter((l) => existsSync(join(dir, 'main', l.sha))).map((l) => tell(l, files(`main/${l.sha}`), files(`request/${l.run}`)))
   for (const t of told) io.err([`${t.title} (${t.sha.slice(0, 8)}): ${t.state}, ${t.description}`, ...t.differ].join('\n'))
-  for (const t of told) done.add(t.sha)
+  for (const t of told) if (t.state === 'success') done.add(t.sha)
   keep()
   io.out(JSON.stringify(told))
-  return 0
+  return told.every((t) => t.state === 'success') ? 0 : 1
 }
