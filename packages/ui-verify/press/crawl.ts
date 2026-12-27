@@ -53,7 +53,8 @@ export type OmittedReason =
   | 'limit:depth'
   | 'limit:window-repeat'
   | 'skipped:slice'
-  | 'skipped:blocked';
+  | 'skipped:blocked'
+  | 'not-measured';
 
 export interface OmittedControl {
   readonly target: Target;
@@ -73,7 +74,8 @@ export type PressFaultCode =
   | 'blank-page'
   | 'zero-pressed'
   | 'signed-out'
-  | 'navigation-error';
+  | 'navigation-error'
+  | 'press-not-measured';
 
 export interface PressFault {
   readonly code: PressFaultCode;
@@ -478,17 +480,37 @@ export async function explorePage(
     const next = queue.shift();
     if (next === undefined) break;
     const targets = next.presses.map(toTarget);
-    if (!await walkTo(tab, { page, presses: targets })) continue;
+    const lastTarget = next.presses.at(-1);
+    const step = stepName({ page, presses: targets });
+    let shot: Shot;
+    let foundAfter: readonly Found[];
+    try {
+      const reached = await walkTo(tab, { page, presses: targets });
+      if (!reached) {
+        const detail = 'press target was not found or could not be pressed; press was NOT MEASURED';
+        if (lastTarget !== undefined) {
+          omitted.push(makeOmitted(page, targets.slice(0, -1), lastTarget, 'not-measured', detail));
+        }
+        faults.push({ code: 'press-not-measured', page, viewport: vpLabel, path: targets, step, detail });
+        continue;
+      }
+      shot = await tab.shot();
+      foundAfter = await tab.found();
+    } catch (e) {
+      const detail = `no usable answer from press (${e instanceof Error ? e.message : String(e)}); press was NOT MEASURED`;
+      if (lastTarget !== undefined) {
+        omitted.push(makeOmitted(page, targets.slice(0, -1), lastTarget, 'not-measured', detail));
+      }
+      faults.push({ code: 'press-not-measured', page, viewport: vpLabel, path: targets, step, detail });
+      continue;
+    }
 
     pressedCount++;
     stepsRun++;
-    const shot = await tab.shot();
-    const foundAfter = await tab.found();
     registerFound(foundAfter);
     opts.onSeen?.({ page, presses: targets, viewport: vpLabel, shot });
     collectStepFaults(page, vpLabel, targets, shot, next.parentShot, faults);
 
-    const lastTarget = next.presses.at(-1);
     if (lastTarget !== undefined && isNoopPress(lastTarget, next.parentShot, shot, next.parentFound, foundAfter)) {
       faults.push({
         code: 'noop-press',

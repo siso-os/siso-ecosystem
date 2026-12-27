@@ -190,6 +190,10 @@ test('browser: clean page passes with 0 faults, skips blocked Sign out, and repo
     page.omitted.some((o) => o.target.name === 'Sign out' && o.reason === 'skipped:blocked'),
     'expected Sign out to be named in omitted as skipped:blocked',
   );
+  t.diagnostic(
+    `clean page: pressed=${String(page.pressedCount)}/${String(page.foundCount)} `
+      + `omitted=${String(page.omittedCount)} durationMs=${String(page.durationMs)}`,
+  );
 });
 
 test('browser: planted faults are all detected with exact press paths (including 2 presses deep)', async (t) => {
@@ -207,13 +211,23 @@ test('browser: planted faults are all detected with exact press paths (including
   const findFault = (code: string, pathNames: readonly string[]) =>
     report.faults.find((f) => f.code === code && JSON.stringify(f.path.map((p) => p.name)) === JSON.stringify(pathNames));
 
-  assert.ok(findFault('uncaught-error', ['Explode']), `missing uncaught-error on Explode; faults=${JSON.stringify(report.faults)}`);
-  assert.ok(findFault('noop-press', ['Dead button']), `missing noop-press on Dead button; faults=${JSON.stringify(report.faults)}`);
-  assert.ok(findFault('unclosable-popup', ['Sticky popup']), `missing unclosable-popup on Sticky popup; faults=${JSON.stringify(report.faults)}`);
-  assert.ok(findFault('console-error', ['Open drawer', 'Deep fault']), `missing 2-deep console-error; faults=${JSON.stringify(report.faults)}`);
-  assert.ok(findFault('failed-request', ['Open drawer', 'Deep fault']), `missing 2-deep failed-request; faults=${JSON.stringify(report.faults)}`);
-  assert.ok(findFault('cutoff', ['Clip text']), `missing cutoff on Clip text; faults=${JSON.stringify(report.faults)}`);
-  assert.ok(findFault('blank-page', ['Wipe screen']), `missing blank-page on Wipe screen; faults=${JSON.stringify(report.faults)}`);
+  const expected: readonly (readonly [string, readonly string[]])[] = [
+    ['uncaught-error', ['Explode']],
+    ['noop-press', ['Dead button']],
+    ['unclosable-popup', ['Sticky popup']],
+    ['console-error', ['Open drawer', 'Deep fault']],
+    ['failed-request', ['Open drawer', 'Deep fault']],
+    ['cutoff', ['Clip text']],
+    ['blank-page', ['Wipe screen']],
+  ];
+  const matched: string[] = [];
+  for (const [code, pathNames] of expected) {
+    const hit = findFault(code, pathNames);
+    assert.ok(hit !== undefined, `missing ${code} on ${pathNames.join(' > ')}; faults=${JSON.stringify(report.faults)}`);
+    matched.push(`${hit.code}@${hit.step}`);
+  }
+  const pageDur = report.pages[0]?.durationMs ?? report.durationMs;
+  t.diagnostic(`planted faults caught: ${String(matched.length)}/${String(expected.length)} in ${String(pageDur)}ms (${matched.join(', ')})`);
 });
 
 test('browser: comparePress compares two builds using pixel-diff.ts and catches word+visual drift', async (t) => {

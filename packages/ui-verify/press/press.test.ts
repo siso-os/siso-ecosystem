@@ -228,6 +228,39 @@ test('crawl: coverage names every omitted button, catches zero-pressed and signe
   });
   assert.equal(signedOutReport.ok, false);
   assert.ok(signedOutReport.faults.some((f) => f.code === 'signed-out'));
+
+  // A press that gets no usable answer (missing target or thrown error) is NOT MEASURED and named, never counted as fine.
+  const flakyTab: Visitor = {
+    async go() { return undefined; },
+    async press(t) {
+      if (t.name === 'Vanishing') return false;
+      if (t.name === 'Crashes driver') throw new Error('protocol timeout');
+      return true;
+    },
+    async found() { return [makeFound('Vanishing'), makeFound('Crashes driver'), makeFound('Healthy')]; },
+    async shot() {
+      return makeShot({
+        url: '/orders',
+        effect: { mutated: true, scrolled: false, inputChanged: false, historyChanged: false },
+      });
+    },
+  };
+  const unmeasured = await explorePage(flakyTab, page, 'desktop (1280x800)', DEFAULT_LIMITS);
+  assert.equal(unmeasured.pressedCount, 1);
+  assert.deepEqual(
+    unmeasured.omitted
+      .filter((o) => o.reason === 'not-measured')
+      .map((o) => o.target.name)
+      .toSorted(),
+    ['Crashes driver', 'Vanishing'],
+  );
+  assert.deepEqual(
+    unmeasured.faults
+      .filter((f) => f.code === 'press-not-measured')
+      .map((f) => f.step)
+      .toSorted(),
+    ['orders > button "Crashes driver"', 'orders > button "Vanishing"'],
+  );
 });
 
 test('compare: uses pixel-diff.ts and accepted-differences ledger', () => {
