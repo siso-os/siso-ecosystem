@@ -1,7 +1,7 @@
 // In-memory speculative git merge-tree verification + freshness fence.
 // Verifies the exact merged tree of (base + head) without touching the caller's checkout or worktree.
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchRefSafe } from './git-fetch.ts';
 
@@ -34,7 +34,7 @@ function runGit(
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
     timeout: 30_000,
-    env: { PATH: process.env['PATH'], GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', TZ: 'UTC' },
+    env: { PATH: process.env['PATH'], GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0', TZ: 'UTC' },
   });
   // Transport diagnostics can include the configured remote URL. Keep it out of receipts.
   if (args[0] === 'ls-remote' && r.status !== 0) throw new Error(`git ls-remote failed for ${args[2] ?? 'origin'}`);
@@ -127,6 +127,52 @@ export function mergeTree(input: MergePair): MergeTreeResult {
   return { clean, tree, conflicts, files };
 }
 
+const NS_PER_SEC = 1_000_000_000n;
+const MAX_SETTLE_ATTEMPTS = 25;
+const SETTLE_DEADLINE_MS = 2_000;
+const SLEEP_WORD = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * Advance `.git/index` mtime strictly past the filesystem-clock second in which files were checked out,
+ * eliminating racy-git full-repo re-hashing while keeping subsequent same-second edits detectable.
+ */
+function settleIndex(dir: string): void {
+  const idxPath = join(dir, '.git', 'index');
+  if (!existsSync(idxPath)) return;
+  const idxSec = statSync(idxPath, { bigint: true }).mtimeNs / NS_PER_SEC;
+  const probePath = join(dir, '.git', '.index-settle-probe');
+  const deadline = Date.now() + SETTLE_DEADLINE_MS;
+  try {
+    for (let attempt = 0; attempt < MAX_SETTLE_ATTEMPTS; attempt++) {
+      const waitMs = Number((idxSec + 1n) * 1_000n - BigInt(Date.now())) + 2;
+      if (waitMs > SETTLE_DEADLINE_MS) return;
+      if (waitMs > 0) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return;
+        Atomics.wait(SLEEP_WORD, 0, 0, Math.min(waitMs, remaining));
+      }
+      const fd = openSync(probePath, 'w');
+      let probeSec: bigint;
+      try {
+        writeSync(fd, 'x');
+        probeSec = fstatSync(fd, { bigint: true }).mtimeNs / NS_PER_SEC;
+      } finally {
+        closeSync(fd);
+      }
+      if (probeSec > idxSec) {
+        const sec = Number(probeSec);
+        utimesSync(idxPath, sec, sec);
+        return;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return;
+      Atomics.wait(SLEEP_WORD, 0, 0, Math.min(50, remaining));
+    }
+  } finally {
+    rmSync(probePath, { force: true });
+  }
+}
+
 /** Materialize a verified merge tree into an isolated disposable directory via Git object alternates. */
 export function materializeMergeTree(pair: MergePair, tree: string, dir: string): void {
   if (!SHA_RE.test(tree)) throw new Error('invalid tree SHA');
@@ -137,6 +183,7 @@ export function materializeMergeTree(pair: MergePair, tree: string, dir: string)
   const commit = runGit(dir, ['-c', 'user.name=siso-ci', '-c', 'user.email=ci@localhost.invalid',
     'commit-tree', tree, ...parents, '-m', 'speculative merge']).stdout.trim();
   runGit(dir, ['update-ref', 'HEAD', commit]);
-  runGit(dir, ['read-tree', '--reset', '-u', tree]);
+  runGit(dir, ['-c', 'checkout.workers=0', 'read-tree', '--reset', '-u', tree]);
   if (runGit(dir, ['write-tree']).stdout.trim() !== tree) throw new Error('materialized tree mismatch');
+  settleIndex(dir);
 }

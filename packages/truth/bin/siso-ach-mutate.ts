@@ -3,7 +3,7 @@
 // attacks; a mutant only counts as KILLED when the invariant's test fails on an assertion.
 //   siso-ach-mutate.ts --repo DIR --invariants INVARIANTS.json --mutants mutants.json
 //                      [--only ID[,ID] | [--since COMMIT] [--shard i/n] | --merge A,B,..] [--out FILE|-] [--tree SHA] [--timeout SEC]
-//                      [--kill-pattern RE] [--jobs N] [--json]
+//                      [--kill-pattern RE] [--jobs N] [--cache-dir DIR [--cache-read-only] | --no-cache] [--json]
 // INVARIANTS.json: { invariants: [{ id, module, statement, harm 1..3, door: { kind, ref } }] }  (feature-map.schema.json's sibling)
 // mutants.json:    { mutants: [{ id, invariant, file, search, replace, test, tier?, timeout?, equivalent?, equivalenceTest?, targetHash? }] }
 //   file is relative to --repo; search must occur exactly once in it; test runs with cwd = the copy.
@@ -16,13 +16,16 @@
 //     never reaches the copy), runs with a fresh TMPDIR, and restores the original in finally; the clone's .out is
 //     dropped between runs, and a clone whose files a run added, removed or rewrote (a snapshot check) is discarded.
 //     Children run with TZ=UTC and a shared NODE_COMPILE_CACHE; the slowest commands start first.
-//   - Verdict cache (--cache-dir, default <repo>/.out/ach-cache; --no-cache turns it off): a KILLED or SURVIVED verdict
+//   - Verdict cache (--cache-dir, default <repo>/.out/ach-cache; --cache-read-only reads
+//     without writing; --no-cache turns it off): a KILLED or SURVIVED verdict
 //     whose baseline was green is replayed when node, arch, this runner, the mutant, its target file, the UTC date and what its
 //     test can read hash the same. A test that reads nothing but its imports (`readsOf`) is keyed on those and on the package.json and
 //     tsconfig files above them; one that also loads an installed package, on every non-.ts file too; any other on every file in
 //     the tree (fail closed), for nothing here sees what it opens. The date stays: a test may read the clock, the network or a
 //     variable no key names, so no verdict outlives its day. A command whose mutants all replay runs no baseline. Verdicts
-//     are written only after the run, when a re-hash shows the tree did not change under it.
+//     are written only after the run, when a re-hash shows the tree did not change under it. With --cache-read-only,
+//     verdicts, baselines and killers.json are read when present (missing cacheDir = all misses) and nothing is created or
+//     written inside --cache-dir (including NODE_COMPILE_CACHE).
 //   - Killer hints (mutants.killers.json beside mutants.json, which --name-killers writes, and <cache-dir>/killers.json, which knows
 //     better): a killed mutant's first failing test name is kept; next time a clone run
 //     tries just that test first (--test-name-pattern) and counts the kill only when the same pattern is green on the
@@ -74,7 +77,8 @@ import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
 const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | [--since COMMIT] [--shard i/n] | --merge F,..] '
-  + '[--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] '
+  + '[--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] '
+  + '[--jobs N] [--cache-dir DIR [--cache-read-only] | --no-cache] [--with-parent PID] '
   + '[--name-killers] [--check-names all|COMMIT] [--also-clean COMMAND ..] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
@@ -96,7 +100,8 @@ try {
       only: { type: 'string' }, since: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' },
       timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
-      'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
+      'cache-dir': { type: 'string' }, 'cache-read-only': { type: 'boolean', default: false },
+      'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
       'name-killers': { type: 'boolean', default: false }, 'check-names': { type: 'string' }, 'also-clean': { type: 'string', multiple: true },
     },
   }).values;
@@ -109,6 +114,8 @@ const mutFile = resolve(need('mutants'));
 if (!existsSync(repo) || !statSync(repo).isDirectory()) usage(`--repo ${repo} is not a directory`);
 const timeoutSec = Number(str('timeout'));
 const jobs = jobsAtOnce(str('jobs'), process.env, availableParallelism(), loadavg());
+const cacheReadOnly = opt['cache-read-only'] === true;
+if (cacheReadOnly && opt['no-cache'] === true) usage('--cache-read-only cannot be combined with --no-cache');
 const cacheDir = opt['no-cache'] === true || opt['merge'] !== undefined ? null : resolve(str('cache-dir') ?? join(repo, '.out', 'ach-cache'));
 if (!(timeoutSec > 0)) usage('--timeout must be a positive number of seconds');
 const rawMode = str('mode') ?? 'auto';
@@ -378,7 +385,7 @@ const copy = join(work, 'repo');
 try {
   // One V8 compile cache for every child (content-keyed by V8): persistent beside the verdicts, else for this run only;
   // never in the caller's TMPDIR.
-  const compileCache = process.env['NODE_COMPILE_CACHE'] ?? join(cacheDir ?? work, 'node-compile-cache');
+  const compileCache = process.env['NODE_COMPILE_CACHE'] ?? join(cacheReadOnly ? work : (cacheDir ?? work), 'node-compile-cache');
   const env: NodeJS.ProcessEnv = { ...process.env, TZ: 'UTC', NODE_COMPILE_CACHE: compileCache };
   const timeoutMs = (m: Mutant): number => Math.max(1, Number(m.timeout) || timeoutSec) * 1000;
   let copyReady: Promise<string> | null = null;
@@ -441,7 +448,7 @@ try {
         snaps.get(dir)?.set(rel.split(sep).join('/'), sig(target)); // the restored file is a new inode with the original text
       }
     });
-  if (cacheDir !== null) mkdirSync(cacheDir, { recursive: true });
+  if (cacheDir !== null && !cacheReadOnly) mkdirSync(cacheDir, { recursive: true });
   const cache = cacheDir === null ? null : cacheSetup();
   const vetted = mutants.map((m) => ({ m, v: vet(m, repo) }));
   const keys = vetted.map(({ m, v }) => (cache === null || 'status' in v || m.equivalent === true ? null : join(cacheDir ?? '', cache.keyOf(m, v))));
@@ -656,7 +663,7 @@ for (const [f, h] of liveBefore) {
 }
 // Verdicts are cached only when the tree they were keyed on is still the tree after the run (no edit raced the copy).
 const sameTree = unchanged();
-if (sameTree) for (const [file, body] of pending) atomicWrite(file, body);
+if (!cacheReadOnly && sameTree) for (const [file, body] of pending) atomicWrite(file, body);
 if (opt['name-killers'] === true) {
   const named = Object.entries(killers).filter(([id]) => mutIds.has(id)).toSorted(([a], [b]) => (a < b ? -1 : 1));
   atomicWrite(KILLERS, `[\n${named.map(([id, by]) => `  ${JSON.stringify({ id, by })}`).join(',\n')}\n]\n`);

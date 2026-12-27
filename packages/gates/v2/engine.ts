@@ -49,13 +49,15 @@ function guardFile(repo: string, real: string, guard: string): string | null {
   } catch { return null; }
 }
 function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], graph: Graph, entrypoints: readonly string[]): Finding[] {
-  const out: Finding[] = [], results = new Map<string, string | null>(), wired = loading(graph, loadedFrom(graph, entrypoints)), real = realpathSync(repo);
+  const scarPaths = ['SCARS.json', 'ops/memory/SCARS.json'].filter((rel) => existsSync(join(repo, rel)));
+  if (scarPaths.length === 0) return [];
+  const out: Finding[] = [], results = new Map<string, string | null>(), guardCache = new Map<string, string | null>();
+  const wired = loading(graph, loadedFrom(graph, entrypoints)), real = realpathSync(repo);
   const push = (rule: string, file: string, line: number, message: string, fix: string): void => {
     out.push({ gate: 'v2/scars', rule, file, line, severity: 'error', kind: 'safety', see: 'packages/gates/v2/engine.ts', message, fix });
   };
-  for (const rel of ['SCARS.json', 'ops/memory/SCARS.json']) {
+  for (const rel of scarPaths) {
     const abs = join(repo, rel);
-    if (!existsSync(abs)) continue;
     let parsed: unknown;
     try { parsed = parseJson(readFileSync(abs, 'utf8')); } catch {
       push('scars/invalid-json', rel, 1, `${rel} is not valid JSON.`, 'Fix JSON syntax in the scars ledger.'); continue;
@@ -68,7 +70,9 @@ function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], grap
       const row = isRecord(item) ? item : {}, id = typeof row['id'] === 'string' && row['id'].trim() ? row['id'] : `scars[${idx}]`;
       const guard = typeof row['machineGuard'] === 'string' ? row['machineGuard'].trim() : '';
       const retire = typeof row['safeToDeleteWhen'] === 'string' ? row['safeToDeleteWhen'].trim() : '';
-      const file = guardFile(repo, real, guard);
+      let file: string | null;
+      if (guardCache.has(guard)) file = guardCache.get(guard) ?? null;
+      else { file = guardFile(repo, real, guard); guardCache.set(guard, file); }
       if (file === null) push('scars/missing-guard', rel, idx + 1,
         `scar ${id} has missing or invalid machineGuard "${guard}".`, 'Point machineGuard at an existing test, gate, or lint file in this repo.');
       else if (row['fast'] === true) {
@@ -111,8 +115,8 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const cache = dir ? { contents: openContents(dir, repo), packs: openPacks(dir) } : null, learned = new Map<string, unknown>();
   for (const f of src.files) {
     if (cache) {
-      const content = cache.contents.of(f, src.stats.get(f), src.at);
-      const kept = (day?: string): CachedFile | null => asEntry(cache.packs.get(entryKey(f, ignored.has(f), content, day)));
+      const content = cache.contents.of(f, src.stats.get(f), src.at), isIgnored = ignored.has(f);
+      const kept = (day?: string): CachedFile | null => asEntry(cache.packs.get(entryKey(f, isIgnored, content, day)));
       const hit = kept() ?? kept(opts.today);
       before.set(f, content);
       if (hit) { merged.set(f, hit); continue; }

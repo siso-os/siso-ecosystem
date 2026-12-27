@@ -187,3 +187,49 @@ test('sync moves the old engine commit to the new one in the repo\'s own workflo
   assert.equal(readFileSync(join(dir, 'docs/log.md'), 'utf8'), own(old), 'history keeps the commit it was written with');
   assert.deepEqual(sync(dir).repinned, []);
 });
+
+test('doctor overlaps configured gold checks, reuses visible file list for static gold checks, and keeps sorted findings', async (t) => {
+  const dir = makeTmp(t, 'doctor-gold-overlap');
+  init(dir, params);
+  const binDir = join(dir, '.out/fake-bin');
+  const pgReport = JSON.stringify({
+    coverage: { dynamicStatements: 0 },
+    results: [{ filePath: 'db/migrations/0001_init.sql', checks: [], policyViolations: [], maxRisk: 'LOW' }],
+  });
+  const sqFinding = JSON.stringify([{
+    rule_name: 'require-concurrent-index-creation', file: 'db/migrations/0001_init.sql', line: 1, message: 'planted sql lock finding',
+  }]);
+  put(dir, {
+    'package.json': JSON.stringify({ name: 'demo-gold', dependencies: { 'unleash-server': '5.0.0' } }),
+    'gates.local.json': JSON.stringify({ gold: { sql: true, ci: true } }),
+    'db/migrations/0001_init.sql': "BEGIN;\nCREATE INDEX idx_t ON t(x);\nCOMMIT;\n",
+    '.github/workflows/ci.yml': [
+      'name: ci', 'on:', '  push:', '    branches: [main]', 'jobs:', '  t:',
+      '    runs-on: ubuntu-24.04', '    env:', '      TZ: UTC', '    steps:', '      - run: echo ok',
+    ].join('\n') + '\n',
+    '.out/fake-bin/pgfence': `#!/bin/sh\nprintf '%s' '${pgReport}'\n`,
+    '.out/fake-bin/squawk': `#!/bin/sh\nprintf '%s' '${sqFinding}'\nexit 1\n`,
+    '.out/fake-bin/actionlint': `#!/bin/sh\nprintf '.github/workflows/ci.yml:1:1: planted workflow finding\\n'\nexit 1\n`,
+    '.out/fake-bin/zizmor': `#!/bin/sh\nexit 0\n`,
+    '.out/fake-bin/dotenv-linter': `#!/bin/sh\nexit 0\n`,
+    '.out/fake-bin/betterleaks': `#!/bin/sh\nif [ "$1" = "version" ]; then echo "betterleaks 0.0.0"; exit 0; fi\nexit 0\n`,
+  });
+  execFileSync('chmod', ['+x', ...['pgfence', 'squawk', 'actionlint', 'zizmor', 'dotenv-linter', 'betterleaks'].map((n) => join(binDir, n))]);
+  const env = {
+    ...process.env,
+    PATH: `${binDir}:${process.env['PATH'] ?? ''}`,
+    PGFENCE: join(binDir, 'pgfence'),
+    SQUAWK: join(binDir, 'squawk'),
+    SISO_GATES_NO_CACHE: '1',
+    XDG_CACHE_HOME: join(dir, '.out/cache'),
+  };
+  const first = await doctor(dir, { today: '2026-12-27', env });
+  const second = await doctor(dir, { today: '2026-12-27', env });
+  assert.deepEqual(first, second, 'doctor findings order must be deterministic across runs');
+  const rules = first.map((f) => f.rule);
+  assert.ok(rules.includes('gold/license-deny'), `expected static gold license finding, got ${rules.join(', ')}`);
+  assert.ok(rules.includes('gold/sql/squawk/require-concurrent-index-creation'), `expected sql finding, got ${rules.join(', ')}`);
+  assert.ok(rules.includes('gold/ci/actionlint'), `expected ci finding, got ${rules.join(', ')}`);
+  const sorted = first.toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
+  assert.deepEqual(first, sorted, 'doctor output must stay stably sorted');
+});

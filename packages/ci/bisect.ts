@@ -54,7 +54,11 @@ export interface SurgicalRevertResult {
 }
 
 function runGit(repoDir: string, args: readonly string[]): { readonly status: number; readonly stdout: string; readonly stderr: string } {
-  const res = spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  const res = spawnSync('git', ['-C', repoDir, ...args], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+  });
   return { status: res.status ?? 1, stdout: res.stdout, stderr: res.stderr };
 }
 

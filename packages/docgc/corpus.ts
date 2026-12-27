@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { Finding } from './checks.ts';
 
 const TEST_FILE = /(?:^|\/)(?:test|tests|test-support|fixtures)\/|\.test\.ts$/;
+const LIKELY_READER = /(?:^|\/)(?:kb|corpus|docgc)\/|corpus/i;
 /** A `/` here starts a regex literal, not a division: after an operator, an opening bracket or nothing. */
 const REGEX_BEFORE = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof|\bcase)\s*$/;
 
@@ -58,9 +59,13 @@ function stringLiterals(src: string): string[] {
   return out;
 }
 
+let lastLitSrc: string | null = null;
+let lastLiterals: string[] = [];
+
 /** True when a literal in `src` names corpus/`file`: the bare name, `corpus/<file>`, or a path ending in /corpus/<file>. */
 function namesCorpusFile(src: string, file: string): boolean {
-  return stringLiterals(src).some((l) => l === file || l === `corpus/${file}` || l.endsWith(`/corpus/${file}`) || l.split(/\s+/).includes(`corpus/${file}`));
+  if (lastLitSrc !== src) { lastLitSrc = src; lastLiterals = stringLiterals(src); }
+  return lastLiterals.some((l) => l === file || l === `corpus/${file}` || l.endsWith(`/corpus/${file}`) || l.split(/\s+/).includes(`corpus/${file}`));
 }
 
 /** The corpus files that no non-test .ts source names, as `unread-corpus` findings (empty when there is no corpus/ dir). */
@@ -69,13 +74,29 @@ export function unreadCorpus(root: string): Finding[] {
   if (!existsSync(dir)) return [];
   const files = readdirSync(dir).filter((f) => f.endsWith('.json')).toSorted();
   if (files.length === 0) return [];
-  const ls = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '--', '*.ts'], { cwd: root, encoding: 'utf8' });
-  const sources = (ls.stdout ?? '').split('\n').filter((f) => f !== '' && !TEST_FILE.test(f) && existsSync(join(root, f)));
+  const ls = spawnSync('git', ['--no-optional-locks', 'ls-files', '-co', '--exclude-standard', '--', '*.ts'], { cwd: root, encoding: 'utf8' });
+  const priority: string[] = [];
+  const rest: string[] = [];
+  for (const f of (ls.stdout ?? '').split('\n')) {
+    if (f === '' || TEST_FILE.test(f)) continue;
+    if (LIKELY_READER.test(f)) priority.push(f);
+    else rest.push(f);
+  }
   const unread = new Set(files);
-  for (const src of sources) {
-    if (unread.size === 0) break;
-    const text = readFileSync(join(root, src), 'utf8');
-    for (const f of unread) if (text.includes(f) && namesCorpusFile(text, f)) unread.delete(f); // deleting mid-loop is safe
+  try {
+    for (const group of [priority, rest]) {
+      for (const src of group) {
+        if (unread.size === 0) break;
+        const full = join(root, src);
+        if (!existsSync(full)) continue;
+        const text = readFileSync(full, 'utf8');
+        for (const f of unread) if (text.includes(f) && namesCorpusFile(text, f)) unread.delete(f); // deleting mid-loop is safe
+      }
+      if (unread.size === 0) break;
+    }
+  } finally {
+    lastLitSrc = null;
+    lastLiterals = [];
   }
   return [...unread].map((f) => ({ code: 'unread-corpus', file: `corpus/${f}`, line: 1,
     message: `no non-test .ts file names corpus/${f} in code (a comment is not a reader): nothing reads it`,
