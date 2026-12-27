@@ -671,7 +671,7 @@ export const migrationsForward: Gate = {
         const entry = pinnedLedger[file];
         let quiet = new Set<string>();
         if (entry) {
-          if (entry.sha256 === hash) { frozenFiles++; quiet = new Set(entry.hits); } else {
+          if (entry.sha256 === sha256(text)) { frozenFiles++; quiet = new Set(entry.hits); } else {
             findings.push(find({ rule: 'migrations/frozen-edited', file, line: 1, kind: 'safety', message: 'a shipped migration pinned in the frozen ledger was edited',
               fix: 'Never edit a shipped migration: restore it and write the change as a new file.' }));
           }
