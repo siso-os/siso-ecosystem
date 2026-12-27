@@ -1,0 +1,4 @@
+pub fn main() -> u8 needs { std.sys.Env } {
+    let value = std.sys.Env.var("LEAK_CONTROL")
+    0
+}
