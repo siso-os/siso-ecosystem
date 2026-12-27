@@ -24,6 +24,7 @@ export interface AcceptedDifference {
   readonly differs: RegExp;
   readonly why: string;
   readonly since: string;
+  readonly until: string;
 }
 
 export interface DiffRow {
@@ -78,15 +79,23 @@ export interface ComparePressReport {
   readonly unusedAcceptedCount: number;
   readonly diffs: readonly DiffRow[];
   readonly onPurpose: readonly AcceptedRow[];
-  readonly unusedAccepted: readonly { readonly step: string; readonly differs: string; readonly why: string; readonly since: string }[];
+  readonly unusedAccepted: readonly { readonly step: string; readonly differs: string; readonly why: string; readonly since: string; readonly until: string }[];
   readonly durationMs: number;
 }
 
 const NOT_THERE = 'a press on the way is not there';
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const DAY_MS = 86_400_000;
+const ACCEPT_MAX_DAYS = 90;
+/** Baseline faults that mean a step or page was never looked at, so the candidate was never compared there. */
+const UNMEASURED_CODES: ReadonlySet<string> = new Set(['navigation-error', 'press-not-measured', 'zero-pressed', 'signed-out']);
 
-/** Parse an accepted-differences JSON file; each entry requires a >= 20-char `why` and a PR/release `since` tag. */
-export function readAccepted(filePath: string): AcceptedDifference[] {
+/**
+ * Parse an accepted-differences JSON file. Each entry needs a >= 20-char `why`, a PR/release `since` tag, and an `until`
+ * date no more than 90 days ahead; an entry past `until` is refused, so nothing stays accepted without a fresh look.
+ * `step` must match the whole step name and `differs` must match from the start of a difference.
+ */
+export function readAccepted(filePath: string, nowMs = Date.now()): AcceptedDifference[] {
   const parsed = parseJson(readFileSync(filePath, 'utf8'));
   if (!Array.isArray(parsed)) {
     throw new Error(`press: accepted file ${filePath} must be a JSON array`);
@@ -95,6 +104,7 @@ export function readAccepted(filePath: string): AcceptedDifference[] {
     const r = isRecord(raw) ? raw : {};
     const why = str(r['why']);
     const since = str(r['since']);
+    const until = str(r['until']);
     const step = str(r['step']);
     const differs = str(r['differs']);
     if (step === '' || differs === '' || why.length < 20 || !/^#\d+|^\d{4}-\d{2}-\d{2}/.test(since)) {
@@ -102,7 +112,17 @@ export function readAccepted(filePath: string): AcceptedDifference[] {
         `press: accepted difference requires step, differs, why (>= 20 chars), and since (#PR or YYYY-MM-DD): ${JSON.stringify(raw)}`,
       );
     }
-    return { step: new RegExp(step), differs: new RegExp(differs), why, since };
+    const untilMs = /^\d{4}-\d{2}-\d{2}$/.test(until) ? Date.parse(`${until}T00:00:00Z`) : Number.NaN;
+    if (!Number.isFinite(untilMs)) {
+      throw new Error(`press: accepted difference requires until (YYYY-MM-DD, at most ${String(ACCEPT_MAX_DAYS)} days ahead): ${JSON.stringify(raw)}`);
+    }
+    if (untilMs + DAY_MS <= nowMs) {
+      throw new Error(`press: accepted difference expired on ${until}; look again and renew or remove it: ${JSON.stringify(raw)}`);
+    }
+    if (untilMs > nowMs + ACCEPT_MAX_DAYS * DAY_MS) {
+      throw new Error(`press: accepted difference until ${until} is more than ${String(ACCEPT_MAX_DAYS)} days ahead: ${JSON.stringify(raw)}`);
+    }
+    return { step: new RegExp(`^(?:${step})$`), differs: new RegExp(`^(?:${differs})`), why, since, until };
   });
 }
 
@@ -175,6 +195,13 @@ export function compareShots(
   for (const err of candidate.errors) {
     if (!baseline.errors.includes(err)) differs.push(`new error ${err.slice(0, 200)}`);
   }
+  // A request the page quietly swallows still fails: words and pixels can match while the data behind them is gone.
+  const failKey = (f: Shot['failedRequests'][number]): string =>
+    `${f.method} ${f.url} (${f.status !== undefined ? `HTTP ${String(f.status)}` : (f.errorText ?? 'failed')})`;
+  const baseFails = new Set(baseline.failedRequests.map(failKey));
+  for (const fail of new Set(candidate.failedRequests.map(failKey))) {
+    if (!baseFails.has(fail)) differs.push(`newly fails ${fail.slice(0, 200)}`);
+  }
 
   return { differs, ...(pixelDiff === undefined ? {} : { pixelDiff }) };
 }
@@ -219,7 +246,7 @@ export async function comparePress(opts: ComparePressOptions): Promise<ComparePr
   const viewports = opts.viewports !== undefined && opts.viewports.length > 0 ? opts.viewports : DEFAULT_VIEWPORTS;
 
   const baselineSteps: SeenStep[] = [];
-  await pressAll({
+  const baselineReport = await pressAll({
     url: opts.baselineUrl,
     pages: opts.pages,
     viewports,
@@ -243,6 +270,11 @@ export async function comparePress(opts: ComparePressOptions): Promise<ComparePr
 
   const rawDiffs: DiffRow[] = [];
   let sameCount = 0;
+  for (const f of baselineReport.faults) {
+    if (!UNMEASURED_CODES.has(f.code)) continue;
+    const differs = [`not measured on baseline: ${f.code} (${f.detail.slice(0, 200)})`];
+    rawDiffs.push({ step: f.step, page: f.page, viewport: f.viewport, path: f.path, differs });
+  }
 
   let browser: Browser | null = null;
   try {
@@ -332,6 +364,7 @@ export async function comparePress(opts: ComparePressOptions): Promise<ComparePr
       differs: u.differs.source,
       why: u.why,
       since: u.since,
+      until: u.until,
     })),
     durationMs: Math.round(performance.now() - started),
   };

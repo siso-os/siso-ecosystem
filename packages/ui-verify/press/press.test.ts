@@ -13,6 +13,7 @@ import {
   blockReason,
   classifyAccepted,
   classifyPageImpact,
+  comparePress,
   compareShots,
   compareVerdict,
   cut,
@@ -286,15 +287,17 @@ test('compare: uses pixel-diff.ts and accepted-differences ledger', () => {
         differs: '^(words|picture)',
         why: 'Intentional redesign of the orders header button styling and label',
         since: '#142',
+        until: '2027-01-31',
       },
       {
         step: '^unused$',
         differs: '^words$',
         why: 'Stale entry that no longer matches any step in the run',
         since: '#100',
+        until: '2027-01-31',
       },
     ]), 'utf8');
-    const accepted = readAccepted(file);
+    const accepted = readAccepted(file, Date.parse('2026-12-27T00:00:00Z'));
     const res = classifyAccepted(
       [{ step: 'orders', page: { name: 'orders', path: '/orders' }, viewport: 'desktop', path: [], differs: cmp.differs }],
       accepted,
@@ -305,6 +308,80 @@ test('compare: uses pixel-diff.ts and accepted-differences ledger', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('compare: a request that newly fails in the candidate is a difference even when the page hides it', () => {
+  const base = makeShot();
+  const cand = makeShot({ failedRequests: [{ method: 'GET', url: '/api/items', status: 500 }] });
+  const cmp = compareShots(base, cand);
+  assert.ok(cmp.differs.some((d) => d.startsWith('newly fails GET /api/items')), `differs=${JSON.stringify(cmp.differs)}`);
+  assert.equal(compareVerdict([base], [cand]).is, 'different');
+  assert.deepEqual(compareShots(cand, cand).differs, []);
+});
+
+test('compare: accepted entries cover whole step names, differences from their start, and expire', () => {
+  const nowMs = Date.parse('2026-12-27T00:00:00Z');
+  const entry = (over: Readonly<Record<string, string | undefined>> = {}): Record<string, string | undefined> => ({
+    step: 'orders',
+    differs: 'picture',
+    why: 'Intentional redesign of the orders header button styling',
+    since: '#142',
+    until: '2027-02-01',
+    ...over,
+  });
+  const row = (step: string, differs: readonly string[]) => ({ step, page: { name: 'orders', path: '/orders' }, viewport: 'desktop', path: [], differs });
+  const dir = mkdtempSync(join(tmpdir(), 'press-accepted-scope-'));
+  try {
+    const file = join(dir, 'accepted.json');
+    writeFileSync(file, JSON.stringify([entry()]), 'utf8');
+    const accepted = readAccepted(file, nowMs);
+    const pic = 'picture (40 perceptual px, 2.500%)';
+    assert.equal(classifyAccepted([row('reorders > button "Export"', [pic])], accepted).wrong.length, 1, 'step "orders" must not cover another page');
+    assert.equal(
+      classifyAccepted([row('orders', [pic, 'new error TypeError: picture is undefined'])], accepted).wrong.length,
+      1,
+      'differs "picture" must not hide a new error that mentions the word',
+    );
+    assert.equal(classifyAccepted([row('orders', [pic])], accepted).onPurpose.length, 1);
+
+    const refused: readonly (readonly [Readonly<Record<string, string | undefined>>, RegExp])[] = [
+      [{ until: undefined }, /until/],
+      [{ until: '2026-12-01' }, /expired/],
+      [{ until: '2028-01-01' }, /90 days/],
+    ];
+    for (const [over, why] of refused) {
+      writeFileSync(file, JSON.stringify([entry(over)]), 'utf8');
+      assert.throws(() => readAccepted(file, nowMs), why);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('compare: a page the baseline could not load is a difference, not a pass', async () => {
+  const quietDom = { ...makeShot().dom, domInteractiveCount: 0 };
+  const tab = (): Visitor & { close(): Promise<void> } => {
+    let at = '/';
+    return {
+      async go(path) {
+        if (path === '/broken') throw new Error('net::ERR_EMPTY_RESPONSE');
+        at = path;
+      },
+      async press() { return true; },
+      async found() { return []; },
+      async shot() { return makeShot({ url: at, dom: quietDom }); },
+      close: async () => undefined,
+    };
+  };
+  const report = await comparePress({
+    baselineUrl: 'http://127.0.0.1:4555',
+    candidateUrl: 'http://127.0.0.1:4556',
+    pages: ['/ok', '/broken'],
+    openVisitor: async () => tab(),
+  });
+  assert.equal(report.ok, false, `compare passed without ever looking at /broken; report=${JSON.stringify(report)}`);
+  assert.deepEqual(report.diffs.map((d) => d.step), ['broken']);
+  assert.ok(report.diffs[0]?.differs[0]?.startsWith('not measured on baseline'));
 });
 
 test('impact: classifies affected pages, falls back to every page when unsure, and marks skipped as not-measured', () => {
@@ -371,6 +448,33 @@ test('impact: classifies affected pages, falls back to every page when unsure, a
     const badBase = analyzeUiImpact({ repoRoot: repo, baseRef: 'refs/heads/does-not-exist', allPages, uiInputPaths: ['src'], rules });
     assert.equal(badBase.uncertain, true);
     assert.deepEqual(badBase.affectedPages, allPages);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('impact: a dependency or lockfile change reaches every page even outside uiInputPaths', () => {
+  const allPages = ['/', '/orders'];
+  const rules = [{ match: 'src/pages/orders', pages: ['/orders'] }];
+  const lock = classifyPageImpact({ changedFiles: ['package-lock.json'], allPages, rules, uiInputPaths: ['src'] });
+  assert.equal(lock.uiChanged, true);
+  assert.deepEqual(lock.affectedPages, allPages);
+
+  const repo = mkdtempSync(join(tmpdir(), 'press-impact-deps-'));
+  try {
+    const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    git('init');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'Test');
+    mkdirSync(join(repo, 'src/pages/orders'), { recursive: true });
+    writeFileSync(join(repo, 'src/pages/orders/view.ts'), 'export const a = 1;\n');
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ dependencies: { 'ui-lib': '1.0.0' } }));
+    git('add', '.');
+    git('commit', '-m', 'init');
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ dependencies: { 'ui-lib': '2.0.0' } }));
+    const impact = analyzeUiImpact({ repoRoot: repo, baseRef: 'HEAD', allPages, uiInputPaths: ['src'], rules });
+    assert.deepEqual(impact.changedFiles, ['package.json']);
+    assert.deepEqual(impact.affectedPages, allPages);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

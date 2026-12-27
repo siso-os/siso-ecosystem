@@ -3,7 +3,7 @@
 import { openChrome, type Browser } from '../chrome.ts';
 import { decodePng, dominantShare } from '../pixel-diff.ts';
 import type { NotMeasuredPage } from './impact.ts';
-import { ESCAPE, PressPage, type Found, type Screen, type Shot, type Target } from './page.ts';
+import { ESCAPE, FILL, PressPage, type Found, type Screen, type Shot, type Target } from './page.ts';
 import { assertLoopbackOrigin, blockReason, type PressBlockPolicy } from './safety.ts';
 
 export interface PageTarget {
@@ -140,6 +140,10 @@ export interface PressAllOptions {
 
 const CLOSE_BUTTON_RE = /^(?:close|dismiss|cancel|done|ok|got it|×|✕|✖|x)$/i;
 const SIGN_IN_PATH_RE = /^\/(?:login|sign-?in)(?:\/|[?#]|$)/i;
+/** Filling every field at once is its own press: controls that stay disabled until a form is complete appear only after it. */
+const FILL_FOUND: Found = { ...FILL, group: 'fill', x: 0, y: 0, front: true, field: false, inDialog: false, selected: false };
+const withFill = (controls: readonly Found[], path: readonly Target[]): readonly Found[] =>
+  controls.some((f) => f.field) && !path.some((p) => p.kind === FILL.kind) ? [...controls, FILL_FOUND] : controls;
 
 /** Split a slice into `into` sub-slices so multiple workers can share a long page evenly. */
 export const cut = ({ at, of }: Slice, into: number): Slice[] =>
@@ -451,7 +455,7 @@ export async function explorePage(
 
   const homeUrl = rootShot.url;
   const safeRoot: Found[] = [];
-  for (const f of rootFound) {
+  for (const f of withFill(rootFound, [])) {
     const blocked = blockReason(f, opts.blockPolicy);
     if (blocked !== null) {
       omitted.push(makeOmitted(page, [], f, 'skipped:blocked', blocked));
@@ -543,7 +547,7 @@ export async function explorePage(
     if (!stayedOnPage || expandedStates.has(stateKey)) continue;
     expandedStates.add(stateKey);
 
-    const newlyOpened = foundAfter.filter((f) => !next.parentFound.some((b) => sameTarget(b, f)));
+    const newlyOpened = withFill(foundAfter.filter((f) => !next.parentFound.some((b) => sameTarget(b, f))), next.presses);
     if (newlyOpened.length === 0) continue;
 
     if (next.presses.length >= limits.depth) {
