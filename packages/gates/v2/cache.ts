@@ -1,4 +1,6 @@
 // Only file-local analysis is portable. Rebuild repository checks from this run's files, Git state and graph.
+import { spawnSync } from 'node:child_process';
+import { hash as cryptoHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, type BigIntStats } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -103,21 +105,81 @@ export interface Contents {
   /** With what a listing at that moment saw of the file, it is not looked at again. */
   readonly of: (file: string, seen?: BigIntStats, at?: number) => string; readonly save: () => void;
 }
+const BLOB_CACHE_FILE = '.blob-sha256', BLOB_CACHE_MAX = 65_536;
+const GIT_OPTS = { encoding: 'utf8', timeout: 5_000, maxBuffer: 64 * 1024 * 1024 } as const;
+const CLEAN_INDEX_RE = /^H (?:100644|100755) ([0-9a-f]{40}) 0$/;
+const BLOB_KEY_RE = /^[0-9a-f]{40}:(?:0|[1-9][0-9]*)$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const gitBlobId = (buf: Uint8Array): string => cryptoHash('sha1', Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf]));
+function loadBlobCache(file: string): Map<string, string> {
+  const out = new Map<string, string>();
+  try {
+    const raw = parseJson(readFileSync(file, 'utf8'));
+    if (!isRecord(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+      if (BLOB_KEY_RE.test(k) && isStr(v) && SHA256_RE.test(v)) out.set(k, v);
+    }
+  } catch { return new Map(); }
+  return out;
+}
+function saveBlobCache(file: string, learned: ReadonlyMap<string, string>): boolean {
+  const merged = loadBlobCache(file);
+  for (const [k, v] of learned) { merged.delete(k); merged.set(k, v); }
+  const entries = [...merged];
+  const bounded = entries.length > BLOB_CACHE_MAX ? entries.slice(-BLOB_CACHE_MAX) : entries;
+  return keep(file, JSON.stringify(Object.fromEntries(bounded)));
+}
+/** Maps tracked, normal (H), stage-0 regular files that match the working tree to their 40-hex Git blob OID; fails closed to empty. */
+function loadCleanBlobs(repo: string): Map<string, string> {
+  if (!existsSync(join(repo, '.git'))) return new Map();
+  const ls = spawnSync('git', ['--no-optional-locks', '-C', repo, 'ls-files', '-s', '-v', '-z'], GIT_OPTS);
+  if (ls.error || ls.status !== 0) return new Map();
+  const clean = new Map<string, string>();
+  for (const rec of ls.stdout.split('\0')) {
+    if (!rec) continue;
+    const tab = rec.indexOf('\t');
+    if (tab < 0) continue;
+    const m = CLEAN_INDEX_RE.exec(rec.slice(0, tab)), file = rec.slice(tab + 1);
+    if (m?.[1] && file && !file.includes('\uFFFD')) clean.set(file, m[1]);
+  }
+  if (!clean.size) return clean;
+  const dirty = spawnSync('git', ['--no-optional-locks', '-C', repo, 'diff-files', '--name-only', '-z'], GIT_OPTS);
+  if (dirty.error || dirty.status !== 0) return new Map();
+  for (const file of dirty.stdout.split('\0')) if (file) clean.delete(file);
+  return clean;
+}
 export function openContents(dir: string, repo: string, clock: () => number = Date.now): Contents {
-  const path = join(dirname(dir), `.contents-${sha256(resolve(repo)).slice(0, 32)}`), known = loadBinCache(path);
+  const base = dirname(dir), path = join(base, `.contents-${sha256(resolve(repo)).slice(0, 32)}`), known = loadBinCache(path);
+  const blobPath = join(base, BLOB_CACHE_FILE), cleanBlobs = loadCleanBlobs(repo);
+  const blobMap = cleanBlobs.size > 0 ? loadBlobCache(blobPath) : new Map<string, string>(), learnedBlobs = new Map<string, string>();
   let fresh = false;
   return {
     of: (file, seen, at = clock()) => {
-      const full = join(repo, file), now = BigInt(at) * 1_000_000n;
+      const full = join(repo, file);
+      const oid = seen !== undefined && seen.isFile() ? cleanBlobs.get(file) : undefined;
+      const blobKey = oid !== undefined && seen !== undefined ? `${oid}:${seen.size}` : null;
+      if (blobKey !== null) {
+        const blobHit = blobMap.get(blobKey);
+        if (blobHit !== undefined) return blobHit;
+      }
       const { dev, ino, size, mtimeNs, ctimeNs } = seen ?? statSync(full, { bigint: true });
-      const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`, settled = now - ctimeNs > RACY_NS;
+      const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`, settled = BigInt(at) * 1_000_000n - ctimeNs > RACY_NS;
       const hit = Object.hasOwn(known, file) ? known[file] : undefined;
       if (settled && hit?.stamp === stamp) return hit.hash;
-      const hash = sha256(readFileSync(full));
-      if (settled) { known[file] = { stamp, hash }; fresh = true; }
+      const buf = readFileSync(full), hash = sha256(buf);
+      if (blobKey !== null && oid !== undefined && seen !== undefined && BigInt(buf.length) === seen.size && gitBlobId(buf) === oid) {
+        blobMap.set(blobKey, hash);
+        learnedBlobs.set(blobKey, hash);
+      } else if (settled) {
+        known[file] = { stamp, hash };
+        fresh = true;
+      }
       return hash;
     },
-    save: () => { if (fresh) keep(path, JSON.stringify(known)); },
+    save: () => {
+      if (fresh && keep(path, JSON.stringify(known))) fresh = false;
+      if (learnedBlobs.size > 0 && saveBlobCache(blobPath, learnedBlobs)) learnedBlobs.clear();
+    },
   };
 }
 export const entryKey = (file: string, ignored: boolean, content: string, day = ''): string => sha256(JSON.stringify([file, ignored, content, day]));

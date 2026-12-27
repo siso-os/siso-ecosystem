@@ -3,7 +3,7 @@
 // in it, a file that is not there counts as not there. When one of them cannot be named, there is no key and the program runs.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { isRecord, mayAskMemory, parseJson, sha256, writeFileWhole } from '../contract/contract.api.ts'
 import { findOnPath, programId } from './tool-probe.ts'
 
@@ -58,11 +58,25 @@ function keyOf(a: Asked): string | null {
   if (program === null) return null
   const started = (a.starts ?? []).map((name) => { const p = findOnPath(name, a.env['PATH'] ?? ''); return p === null ? 'none' : identity(p, a.env) })
   if (started.includes(null)) return null
-  const read: (string | null)[] = a.reads.flatMap((p) => {
-    const s = statSync(p, { throwIfNoEntry: false }), all = s?.isDirectory() ? under(p, bytes) : [`${p}\0${bytes(p)}`]
-    return all === null ? [null] : all.map((x) => (x.startsWith(`${a.cwd}/`) ? x.slice(a.cwd.length) : x))
-  })
+  const cwd = resolve(a.cwd), cwdSlash = cwd === '/' ? '/' : `${cwd}/`
+  const absentAncestors = new Set<string>()
+  const read: (string | null)[] = []
+  for (const p of a.reads) {
+    const abs = resolve(p), ls = lstatSync(abs, { throwIfNoEntry: false })
+    const parent = dirname(abs), parentSlash = parent === '/' ? '/' : `${parent}/`
+    // An absent entry directly in a strict ancestor of cwd carries no path identity across ephemeral checkouts;
+    // any entry that exists (including a dangling symlink) keeps its real path and content hash so it fails closed.
+    if (ls === undefined && abs !== cwd && parent !== abs && cwd !== parent && cwd.startsWith(parentSlash)) {
+      absentAncestors.add(`../${basename(abs)}\0none`)
+      continue
+    }
+    const s = ls?.isSymbolicLink() ? statSync(abs, { throwIfNoEntry: false }) : ls
+    const all = s?.isDirectory() ? under(abs, bytes) : [`${abs}\0${bytes(abs)}`]
+    if (all === null) { read.push(null); break }
+    for (const x of all) read.push(x.startsWith(cwdSlash) ? (cwd === '/' ? x : x.slice(cwd.length)) : x)
+  }
   if (read.includes(null)) return null
+  if (absentAncestors.size > 0) read.push(...[...absentAncestors].toSorted())
   const heard = Object.entries(a.env).filter(([k]) => a.hears.test(k)).map(([k, v]) => `${k}=${v ?? ''}`).toSorted()
   return sha256(JSON.stringify([program, started, a.args, read, heard]))
 }

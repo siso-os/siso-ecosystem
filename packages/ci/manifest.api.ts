@@ -16,7 +16,10 @@ export async function manifestMain(verb: 'verify' | 'prove-trunk', args: readonl
   const root = realpathSync(v.repo ?? repo);
   const today = v.today ?? new Date().toISOString().slice(0, 10);
   if (isoDay(today) === null) throw new Error('expected --today YYYY-MM-DD');
-  const head = () => execFileSync('git', ['-C', root, 'rev-parse', '--verify', 'HEAD'], { encoding: 'utf8' }).trim();
+  const head = () => execFileSync('git', ['--no-optional-locks', '-C', root, 'rev-parse', '--verify', 'HEAD'], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+  }).trim();
   const expected = v['trunk-sha'] ?? env['SISO_CI_TRUNK_SHA'] ?? (verb === 'prove-trunk' ? env['GITHUB_SHA'] : undefined);
   const trunk = verb === 'prove-trunk' ? head() : expected ?? head();
   if (!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(trunk) || (expected && trunk !== expected)) throw new Error('invalid trunk commit');

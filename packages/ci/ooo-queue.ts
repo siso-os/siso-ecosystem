@@ -310,7 +310,11 @@ export interface GitQueue {
 /** The queue on a real repository. Files are named by their git tree, and every check runs in a worktree of its own. */
 export function gitDriver({ repo, branch = 'main', heads, verify }: GitQueue): QueueDriver {
   const main = `refs/heads/${branch}`;
-  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+  }).trim();
   const tree = (commit: string): string => git('rev-parse', '--verify', `${commit}^{tree}`);
   /** Main with these changes, as a commit nobody points to yet; null when they do not merge. */
   const stack = (from: string, changes: readonly string[]): string | null => {
