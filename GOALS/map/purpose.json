@@ -357,6 +357,146 @@
     "Leaving out messages altogether: in the same trial, people who got none were more anxious: https://doi.org/10.1016/j.chb.2019.07.016"
    ],
    "next": "Refuse a live build whose mail sender only writes a log, and send one real message to ourselves after every release."
+  },
+  {
+   "id": "purpose/standard-entities",
+   "question": "How do you name business entities so products, feeds and integrations agree without custom glue code?",
+   "also": "schema.org ontology canonical entity names customer order invoice booking json-ld",
+   "asked": [
+    "what should we name our business data models",
+    "how do we avoid renaming customer and invoice fields across apps",
+    "use schema.org types for our business tables"
+   ],
+   "ideal": "Every common business noun shares one unambiguous name and shape across products, APIs and public web markup.",
+   "needs": [
+    "purpose/what-is-shared"
+   ],
+   "today": [
+    {
+     "says": "Start from Schema.org's 1,016 structured entity types and 1,694 properties so database tables, API payloads and SEO markup speak the same vocabulary.",
+     "sure": "said",
+     "from": "https://schema.org/"
+    }
+   ],
+   "gap": "Our starter packs define tables by hand instead of validating field names against a canonical business vocabulary.",
+   "next": "Diff the Business OS pack entities against Schema.org JSON-LD and emit JSON-LD automatically on public business pages."
+  },
+  {
+   "id": "purpose/third-party-apis",
+   "question": "How do you discover and integrate outside business APIs without writing brittle hand-rolled clients?",
+   "also": "openapi swagger apis.guru public apis generated client typed sdk integration",
+   "asked": [
+    "find a free api for this business workflow",
+    "generate a typed client from an openapi spec",
+    "stop hand-writing fetch wrappers for third-party apis"
+   ],
+   "ideal": "Every outside service is picked from a verified OpenAPI spec and wired through one typed, contract-tested client.",
+   "needs": [
+    "purpose/what-is-shared"
+   ],
+   "today": [
+    {
+     "says": "Check machine-readable OpenAPI registries like APIs.guru (2,529 specs) before writing custom adapters, and generate typed request and response checks from the spec.",
+     "sure": "said",
+     "from": "https://apis.guru/"
+    }
+   ],
+   "gap": "Agents still hand-code ad-hoc HTTP calls and guess error shapes from stale memory instead of loading the live spec.",
+   "next": "Add a pre-build step that fetches and pins the OpenAPI schema for any new third-party integration and tests error responses."
+  },
+  {
+   "id": "purpose/data-portability",
+   "question": "How does a business take all of its own records out cleanly whenever it wants to leave?",
+   "also": "data export portability csv json backup vendor lock-in ownership migration",
+   "asked": [
+    "let a customer export all their business data",
+    "prove there is no vendor lock-in on the database",
+    "standard format for exporting tables and attachments"
+   ],
+   "ideal": "One click produces a complete, self-describing archive that another system can import without calling us.",
+   "needs": [
+    "purpose/own-or-rent"
+   ],
+   "today": [
+    {
+     "says": "Ship every business app with a full-account export in standard CSV/JSON plus machine-readable schema metadata (CSVW) and attachment manifests.",
+     "sure": "said",
+     "from": "https://www.w3.org/TR/tabular-data-model/"
+    }
+   ],
+   "gap": "Exports are still added per feature instead of generated automatically from the tenant schema and tested on restore.",
+   "next": "Add an export-and-reimport round-trip drill to the starter pack verify suite."
+  },
+  {
+   "id": "purpose/free-tier-unit-economics",
+   "question": "How do you run a small business app near zero infrastructure cost without waking up to a surprise cloud bill?",
+   "also": "free tier cloud cost cap egress zero-cost hosting cloudflare hetzner unit economics",
+   "asked": [
+    "host a client site or micro-app for free without surprise bills",
+    "compare always-free cloud tiers versus a fixed-price vps",
+    "prevent serverless billing spikes on small business apps"
+   ],
+   "ideal": "Every small business app has a hard spending ceiling and runs on predictable fixed or zero-egress infrastructure.",
+   "needs": [
+    "foundations/running-cost"
+   ],
+   "today": [
+    {
+     "says": "Audit permanent free tiers from curated developer registries for static edges and sandboxes, and move steady databases onto fixed-price sovereign servers before usage bills climb.",
+     "sure": "said",
+     "from": "https://github.com/ripienaar/free-for-dev"
+    }
+   ],
+   "gap": "Cloud tier cliffs and sudden egress limits are still discovered after launch rather than checked against a live provider table.",
+   "next": "Run a monthly drift check comparing live free-tier caps against our deployment templates."
+  },
+  {
+   "id": "purpose/vertical-compliance",
+   "question": "How do you enforce country tax, invoicing and data-residency rules without forking the core product?",
+   "also": "vat tax invoicing residency compliance gdpr localization regional pack",
+   "asked": [
+    "support local vat and invoicing rules for a new country",
+    "keep tenant data inside one country legally",
+    "separate legal compliance rules from core app code"
+   ],
+   "ideal": "Each country's legal rules live in one audited regional pack that plugs into the unchanged core engine.",
+   "needs": [
+    "purpose/what-is-different",
+    "trust/private-data"
+   ],
+   "today": [
+    {
+     "says": "Isolate tax calculation, invoice formatting and data-residency boundaries in declarative regional packs verified against security and privacy checklists.",
+     "sure": "said",
+     "from": "https://owasp.org/www-project-application-security-verification-standard/"
+    }
+   ],
+   "gap": "Compliance rules are proven for one region at a time and lack an automated multi-jurisdiction conformance test suite.",
+   "next": "Write a regional pack contract test covering VAT rounding, mandatory invoice fields and egress fencing."
+  },
+  {
+   "id": "purpose/headless-extensibility",
+   "question": "How should a business product expose APIs and webhooks so agents and clients can extend it safely?",
+   "also": "webhooks headless api openapi idempotency events extensions automation",
+   "asked": [
+    "add webhooks and an api to a business app",
+    "let agents automate actions in a client workspace safely",
+    "design stable webhook signatures and retries"
+   ],
+   "ideal": "Every screen action is backed by a documented, signed, idempotent API and event stream that agents and clients call directly.",
+   "needs": [
+    "trust/who-sent-this",
+    "foundations/doing-it-twice"
+   ],
+   "today": [
+    {
+     "says": "Publish an OpenAPI 3.1 contract for every mutation, sign outbound webhooks with timestamped HMACs and require idempotency keys on writes.",
+     "sure": "said",
+     "from": "https://spec.openapis.org/oas/latest.html"
+    }
+   ],
+   "gap": "Some apps still couple business rules to form handlers instead of a contract-tested API surface.",
+   "next": "Enforce OpenAPI schema generation and webhook signature replay tests in the starter pack."
   }
  ]
 }
