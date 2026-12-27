@@ -43,7 +43,8 @@ function splitNul(raw: string): string[] {
   return out;
 }
 function gitList(repo: string, args: readonly string[]): string[] | null {
-  const r = spawnSync('git', ['-C', repo, '--no-optional-locks', '--literal-pathspecs', 'ls-files', '-z', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const gitArgs = ['-C', repo, '--no-optional-locks', '--literal-pathspecs', 'ls-files', '-z', ...args];
+  const r = spawnSync('git', gitArgs, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   return r.status === 0 ? splitNul(r.stdout) : null;
 }
 function walk(root: string, dir = root, out: string[] = []): string[] {
