@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { checkOrphanMigrations, checkOrphanMigrationsAt } from './orphan-migrations-gate.ts';
+import { checkOrphanMigrationPaths, checkOrphanMigrations, checkOrphanMigrationsAt } from './orphan-migrations-gate.ts';
 import { codes, tempTree, tree } from './test-util.ts';
 
 const opts = { roots: ['db/migrations/app', 'db/migrations/ledger/'], allow: ['docs/archive'] };
@@ -52,5 +55,42 @@ describe('orphan-migrations-gate', () => {
     after(() => t.cleanup());
     const r = checkOrphanMigrationsAt(t.dir, opts);
     assert.deepEqual(r.findings.map((f) => f.subject), ['feature/sql/0300_orphan.sql']);
+  });
+
+  test('checks path iterables directly without file contents', () => {
+    const r = checkOrphanMigrationPaths([
+      'db/migrations/app/0001_init.sql',
+      'owed/0009_missing.sql',
+    ], opts);
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.findings.map((f) => f.subject), ['owed/0009_missing.sql']);
+  });
+
+  test('git-backed listing preserves untracked files, skips deleted files, symlinks, and skip dirs', () => {
+    const t = tempTree({
+      'db/migrations/app/0001_init.sql': 'select 1;',
+      'db/migrations/app/0002_deleted.sql': 'select 1;',
+      'db/migrations/app/0003_link.sql': 'select 1;',
+      'node_modules/pkg/0004_skip.sql': 'select 1;',
+      'pkg/fixtures/0005_skip.sql': 'select 1;',
+    });
+    after(() => t.cleanup());
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', t.dir, ...args], { stdio: 'ignore' });
+    };
+    git('init');
+    git('config', 'user.name', 'gate-test');
+    git('config', 'user.email', 'gate-test@localhost.invalid');
+    git('add', 'db/migrations/app/0001_init.sql', 'db/migrations/app/0002_deleted.sql', 'db/migrations/app/0003_link.sql');
+    git('commit', '-m', 'init');
+    rmSync(join(t.dir, 'db/migrations/app/0002_deleted.sql'));
+    rmSync(join(t.dir, 'db/migrations/app/0003_link.sql'));
+    symlinkSync(join(t.dir, 'db/migrations/app/0001_init.sql'), join(t.dir, 'db/migrations/app/0003_link.sql'));
+    mkdirSync(join(t.dir, 'owed'), { recursive: true });
+    writeFileSync(join(t.dir, 'owed/0006_untracked.sql'), 'select 1;');
+    const r = checkOrphanMigrationsAt(t.dir, opts);
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.findings.map((f) => f.subject), ['owed/0006_untracked.sql']);
+    assert.equal(r.stats['registered'], 1);
   });
 });

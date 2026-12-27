@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { checkSchemaKeyAlign, checkSchemaKeyAlignAt, schemaFacts } from './schema-key-align-gate.ts';
+import { SQL_FILE_PREFILTER, checkSchemaKeyAlign, checkSchemaKeyAlignAt, schemaFacts } from './schema-key-align-gate.ts';
 import { tableRefs } from './sql-facts.ts';
 import { extractStrings } from './ts-strings.ts';
 import { codes, tempTree, tree } from './test-util.ts';
@@ -84,5 +87,116 @@ describe('schema-key-align-gate prose and literals', () => {
       ].join('\n'),
     }), opts);
     assert.deepEqual(codes(r), []);
+  });
+
+  test('unicode and hex escaped SQL keywords never bypass the pre-filter or lexer', () => {
+    assert.equal(SQL_FILE_PREFILTER.test('export const label = "hello world";'), false);
+    assert.equal(SQL_FILE_PREFILTER.test('export const q = "\\u0073elect id from bad_table";'), true);
+    assert.equal(SQL_FILE_PREFILTER.test('export const q = "\\x73elect id from bad_table";'), true);
+
+    const r = checkSchemaKeyAlign(tree({
+      'db/migrations/0001_a.sql': 'CREATE TABLE table_a (id int);',
+      'src/unicode.ts': 'export const q = "\\u0073elect id from bad_table";\n',
+      'src/braced.ts': 'export const q = "\\u{73}elect id from braced_bad";\n',
+      'src/hex.ts': 'export const q = "\\x73elect id from hex_bad";\n',
+      'src/escaped_slash.ts': "export const q = `INSERT INTO table_a (id) VALUES ('\\\\x00'::bytea)`;\n",
+    }), opts);
+    assert.deepEqual(r.findings.map((f) => f.subject).toSorted(), ['src/braced.ts:1', 'src/hex.ts:1', 'src/unicode.ts:1']);
+    assert.deepEqual(codes(r), ['unknown-table', 'unknown-table', 'unknown-table']);
+  });
+
+  test('monotonic line cursor reports exact lines across multiple and multi-line SQL literals', () => {
+    const src = [
+      "export const a = 'SELECT id FROM miss_one';",
+      'const filler = 1;',
+      'const b = `',
+      '  SELECT id',
+      '  FROM miss_two',
+      '`;',
+      "export const c = 'SELECT id FROM miss_three';",
+      "export const d = 'SELECT id FROM miss_four';",
+      'const tail = 2;',
+    ].join('\n');
+    const r = checkSchemaKeyAlign(tree({
+      'db/migrations/0001_a.sql': 'CREATE TABLE table_a (id int);',
+      'src/multi.ts': src,
+    }), opts);
+    assert.deepEqual(r.findings.map((f) => f.subject), ['src/multi.ts:1', 'src/multi.ts:3', 'src/multi.ts:7', 'src/multi.ts:8']);
+  });
+
+  test('git blob cache speeds warm runs and fails closed on dirty, staged, symlink, deleted, untracked, and corrupt cache', () => {
+    const t = tempTree({
+      'db/migrations/0001_a.sql': 'CREATE TABLE table_a (id int);',
+      'src/clean.ts': "export const q = 'SELECT id FROM table_a';\n",
+      'src/edit.ts': "export const q = 'SELECT id FROM table_a';\n",
+      'src/stage.ts': "export const q = 'SELECT id FROM table_a';\n",
+      'src/drop.ts': "export const q = 'SELECT id FROM removed_ghost';\n",
+      'src/link.ts': "export const q = 'SELECT id FROM link_ghost';\n",
+      'src/ignored.test.ts': "export const q = 'SELECT id FROM test_ghost';\n",
+    });
+    const cacheDir = join(t.dir, '.out', 'cache');
+    const noCacheDir = join(t.dir, '.out', 'no-cache');
+    const roCacheDir = join(t.dir, '.out', 'ro-cache');
+    const targetOutside = join(t.dir, '.out', 'symlink-target.txt');
+    after(() => {
+      try {
+        chmodSync(roCacheDir, 0o755);
+      } catch {
+        // Directory may not have been created on early assertion failure.
+      }
+      t.cleanup();
+    });
+
+    mkdirSync(join(t.dir, '.out'), { recursive: true });
+    writeFileSync(targetOutside, "export const q = 'SELECT id FROM symlink_ghost';\n");
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', t.dir, ...args], { stdio: 'ignore' });
+    };
+    git('init');
+    git('config', 'user.name', 'gate-test');
+    git('config', 'user.email', 'gate-test@localhost.invalid');
+    git('add', 'db/migrations/0001_a.sql', 'src/clean.ts', 'src/edit.ts', 'src/stage.ts', 'src/drop.ts', 'src/link.ts', 'src/ignored.test.ts');
+    git('commit', '-m', 'init');
+
+    const cacheEnv = { SISO_GATES_CACHE_DIR: cacheDir };
+    const first = checkSchemaKeyAlignAt(t.dir, opts, cacheEnv);
+    assert.deepEqual(first.findings.map((f) => f.subject), ['src/drop.ts:1', 'src/link.ts:1']);
+    assert.equal(existsSync(join(cacheDir, 'v22-schema-facts-v1.json')), true);
+
+    // Warm run produces identical result.
+    const warm = checkSchemaKeyAlignAt(t.dir, opts, cacheEnv);
+    assert.deepEqual(warm, first);
+
+    // SISO_GATES_NO_CACHE=1 never writes to cache dir.
+    const bypass = checkSchemaKeyAlignAt(t.dir, opts, { SISO_GATES_CACHE_DIR: noCacheDir, SISO_GATES_NO_CACHE: '1' });
+    assert.deepEqual(bypass, first);
+    assert.equal(existsSync(join(noCacheDir, 'v22-schema-facts-v1.json')), false);
+
+    // Unset cache env vars write nothing.
+    const unset = checkSchemaKeyAlignAt(t.dir, opts, {});
+    assert.deepEqual(unset, first);
+
+    // Dirty (unstaged, same byte length as table_a), staged, deleted, symlink replacement, and untracked file.
+    writeFileSync(join(t.dir, 'src/edit.ts'), "export const q = 'SELECT id FROM dirty_b';\n");
+    writeFileSync(join(t.dir, 'src/stage.ts'), "export const q = 'SELECT id FROM staged_ghost';\n");
+    git('add', 'src/stage.ts');
+    rmSync(join(t.dir, 'src/drop.ts'));
+    rmSync(join(t.dir, 'src/link.ts'));
+    symlinkSync(targetOutside, join(t.dir, 'src/link.ts'));
+    writeFileSync(join(t.dir, 'src/untracked.ts'), "export const q = 'SELECT id FROM untracked_ghost';\n");
+
+    const afterMut = checkSchemaKeyAlignAt(t.dir, opts, cacheEnv);
+    assert.deepEqual(afterMut.findings.map((f) => f.subject), ['src/edit.ts:1', 'src/stage.ts:1', 'src/untracked.ts:1']);
+
+    // Corrupt cache fails closed and still reports exact findings.
+    writeFileSync(join(cacheDir, 'v22-schema-facts-v1.json'), '{not-valid-json');
+    const corrupt = checkSchemaKeyAlignAt(t.dir, opts, cacheEnv);
+    assert.deepEqual(corrupt, afterMut);
+
+    // Read-only cache dir never throws or breaks results.
+    mkdirSync(roCacheDir, { recursive: true });
+    chmodSync(roCacheDir, 0o555);
+    const ro = checkSchemaKeyAlignAt(t.dir, opts, { SISO_GATES_CACHE_DIR: roCacheDir });
+    assert.deepEqual(ro, afterMut);
   });
 });
