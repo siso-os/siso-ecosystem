@@ -1,8 +1,17 @@
 // Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint, and agent-browser.
 export { loadAuthHeaders, parseHeaderSpec, readCookieFileLines } from './auth-headers.ts';
 export type { ParsedHeader } from './auth-headers.ts';
-export { assertDrillOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
+export { assertDrillOrigin, assertLoopbackOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
 export type { OriginKind, Plan as FuzzPlan, Verdict as OriginVerdict } from './dev-fuzz-guard.ts';
+export { exportOpenApi, s as openApiSchema, schemathesisCommand, validateOpenApi } from './openapi-export.ts';
+export type { ExportInput as OpenApiExportInput, Method as OpenApiMethod, RouteDef as OpenApiRouteDef, Routes as OpenApiRoutes, Schema as OpenApiSchema } from './openapi-export.ts';
+export { formatDoorReport, runDoorTester, sendLoopback } from './door-tester.ts';
+export type {
+  DoorActorSpec, DoorFault, DoorRecordSpec, DoorReport, DoorRoleSpec, DoorSpoiledAuth, DoorTargetSpec, ExactRequest,
+} from './door-tester.ts';
+export { LeakScanner } from './door-payloads.ts';
+export type { AttackFamily, DoorPayload, HttpAnswer, LeakHit, Outcome as DoorOutcome, Severity as DoorSeverity } from './door-payloads.ts';
+export { runDoorTesterCli } from './bin/siso-door-tester.ts';
 export { bombadilArgs, lintCsp, main as uiGateMain, runBombadil, runOdiff } from './ui-gate.ts';
 export type { BombadilRunOptions, GateExit as UiGateExit, UiGateResult } from './ui-gate.ts';
 export { createAgentBrowserDriver, parseAgentBrowserRefs, probeAgentBrowser } from './agent-browser-driver.ts';
