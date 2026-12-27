@@ -45,7 +45,7 @@
 - **`fleet`** (`packages/fleet/index.ts`): Fleet velocity & legibility front door: leaf worktree scopes, RAM guard, merge train, map-gen, p
 - **`flywheel`** (`packages/flywheel/index.ts`): The flywheel package's front door: GQ-023 cost ledger and router exports.
 - **`formal`** (`packages/formal/index.ts`): Front door for Rattle cores, contract comments proved for every input, and TLA models in TypeScr
-- **`formal-lean`** (`packages/formal-lean/index.ts`): Formal Lean 4.16 verifier front door: static forbidden-token scan, lake build, and zero-sorryAx 
+- **`formal-lean`** (`packages/formal-lean/index.ts`): Lean proof checks.
 - **`gates`** (`packages/gates/index.ts`): The gate engine's front door.
 - **`god-questions`** (`packages/god-questions/index.ts`): The god-questions door: the registry reader other packages use. Reach nothing else past it.
 - **`healer`** (`packages/healer/index.ts`): The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h
