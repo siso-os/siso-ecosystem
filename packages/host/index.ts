@@ -9,8 +9,28 @@ export { askGitHub, type Ask } from './github.ts';
 export { checkoutTree, gitRead, revParseCommit, safeRepoPath } from './git-read.ts';
 export { importClosures, isSourceTs, lineAt, moduleInfo, stripCode, TEST_FILE, walkTs } from './ts-source.ts';
 export type { ModuleInfo } from './ts-source.ts';
-export { assertSafeSandboxProject, BOX_PROFILES, buildCloudBoxPlan } from './cloud-box.ts';
-export type { BoxPlan, BoxPlanOptions, BoxProfile, BoxSize } from './cloud-box.ts';
+export {
+  assertSafeSandboxProject, assertSafeSubnet, BOX_PROFILES, buildCloudBoxPlan,
+  FENCED_ORG_SEGMENTS, MAX_RUN_DURATION_MAX_MINUTES, MAX_RUN_DURATION_MIN_MINUTES,
+} from './cloud-box.ts';
+export type { BoxNetworkMode, BoxPlan, BoxPlanOptions, BoxProfile, BoxSize } from './cloud-box.ts';
+export {
+  DEFAULT_MAX_PREKEY_FILES, DEFAULT_MIN_FREE_BYTES, DEFAULT_PREKEY_GRACE_MS,
+  linkSharedCasReadLayer, mergeSlotCasAtomic, pruneDeadPrekeys, SHARED_CAS_READ_LINK, SharedCasError,
+} from './shared-cas-layer.ts';
+export type {
+  MergeSlotCasOptions, MergeSlotCasResult, PruneDeadPrekeysOptions, PruneDeadPrekeysResult,
+  SharedCasErrorCode, SharedCasLinkResult,
+} from './shared-cas-layer.ts';
+export {
+  applyLoopRoomGuard, assertLoopRoomAdmissible, DEFAULT_LOOP_RESERVE_BYTES,
+  DEFAULT_SHRINK_DEADBAND_BYTES, DEFAULT_SHRINK_HYSTERESIS_BYTES, isSameFilesystem,
+  LOOP_BALLAST_FILENAME, LoopRoomGuardError, planLoopRoomGuard,
+} from './loop-room-guard.ts';
+export type {
+  ApplyLoopRoomGuardOptions, LoopRoomGuardAction, LoopRoomGuardErrorCode, LoopRoomGuardInput,
+  LoopRoomGuardPlan, LoopRoomGuardReceipt,
+} from './loop-room-guard.ts';
 export {
   DiskInvariantError, INVARIANTS as DISK_INVARIANTS, executeCleanup, isActiveLock, isSensitiveFile,
   parseCleanupPolicy, planCleanup, systemGit,

@@ -31,25 +31,39 @@ const RULES: readonly [VolatilityClass, RegExp][] = [
   ['cross-unit-write', /\b(?:writeFile|appendFile|rename|unlink|mkdir|rm|createWriteStream)(?:Sync)?\s*\(/],
 ];
 
+const fileVolatilityMemo = new WeakMap<Graph, Map<string, readonly VolatilityClass[]>>();
+function volatilityForFile(graph: Graph, f: string): readonly VolatilityClass[] {
+  let byFile = fileVolatilityMemo.get(graph);
+  if (!byFile) { byFile = new Map(); fileVolatilityMemo.set(graph, byFile); }
+  let hit = byFile.get(f);
+  if (!hit) {
+    const text = graph.text(f);
+    const { code, literals } = graph.lex ? graph.lex(f) : lexJs(text, /[jt]sx$/.test(f));
+    const found = new Set<VolatilityClass>();
+    for (const [name, rule] of RULES) if (rule.test(code)) found.add(name);
+    // Only literal arguments at executable sinks carry command or module semantics.
+    for (let i = 0; i < literals.length; i += 2) {
+      const start = literals[i] ?? 0, value = text.slice(start, literals[i + 1]);
+      const before = code.slice(Math.max(0, start - 80), start - 1);
+      if (/\b(?:run|exec(?:File)?(?:Sync)?|spawn(?:Sync)?)\s*\(\s*$/.test(before)) {
+        if (/^sudo(?:\s|$)/.test(value)) found.add('sudo');
+        if (/^git(?:\s|$)/.test(value)) found.add('git-history');
+      }
+      if (/\b(?:from|import|require)\s*\(?\s*$/.test(before) && /^(?:node:)?(?:https?|net|dns|tls|dgram|http2)$/.test(value)) found.add('network');
+    }
+    hit = [...found];
+    byFile.set(f, hit);
+  }
+  return hit;
+}
+
 export function closureVolatility(graph: Graph, closure: Closure): VolatilityClass[] {
   const blocked = new Set<VolatilityClass>();
   if (closure.envOpaque) blocked.add('opaque-env');
   if (closure.spawns) blocked.add('subprocess');
   if (closure.unresolved.length) blocked.add('untracked');
   for (const f of closure.reachable) {
-    const text = graph.text(f);
-    const { code, literals } = lexJs(text, /[jt]sx$/.test(f));
-    for (const [name, rule] of RULES) if (rule.test(code)) blocked.add(name);
-    // Only literal arguments at executable sinks carry command or module semantics.
-    for (let i = 0; i < literals.length; i += 2) {
-      const start = literals[i] ?? 0, value = text.slice(start, literals[i + 1]);
-      const before = code.slice(Math.max(0, start - 80), start - 1);
-      if (/\b(?:run|exec(?:File)?(?:Sync)?|spawn(?:Sync)?)\s*\(\s*$/.test(before)) {
-        if (/^sudo(?:\s|$)/.test(value)) blocked.add('sudo');
-        if (/^git(?:\s|$)/.test(value)) blocked.add('git-history');
-      }
-      if (/\b(?:from|import|require)\s*\(?\s*$/.test(before) && /^(?:node:)?(?:https?|net|dns|tls|dgram|http2)$/.test(value)) blocked.add('network');
-    }
+    for (const v of volatilityForFile(graph, f)) blocked.add(v);
   }
   return [...blocked];
 }
