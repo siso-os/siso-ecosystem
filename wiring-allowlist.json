@@ -42,6 +42,8 @@
   "hear-users": { "reviewBy": "2027-01-05" },
   "host/cloud-box.ts": { "reviewBy": "2027-01-08" },
   "host/disk-invariants.ts": { "reviewBy": "2027-01-08" },
+  "host/loop-room-guard.ts": { "reviewBy": "2027-01-08" },
+  "host/shared-cas-layer.ts": { "reviewBy": "2027-01-08" },
   "kit/extension-slots.ts": { "reviewBy": "2027-01-08" },
   "kit/patch-rail.ts": { "reviewBy": "2027-01-08" },
   "kit/provenance-gate.ts": { "consumer": "sisodias/siso:packages/siso-blocks/bin/release-provenance.mjs" },
