@@ -153,7 +153,13 @@ export function sendLoopback(
   timeoutMs = 10_000,
   runSignal?: AbortSignal,
 ): Promise<HttpAnswer> {
-  const { host, port } = parseLoopbackAddress(origin);
+  let addr: { readonly host: string; readonly port: number };
+  try {
+    addr = parseLoopbackAddress(origin);
+  } catch (e) {
+    return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+  }
+  const { host, port } = addr;
   if (runSignal?.aborted === true) return Promise.resolve({ status: 0, headers: {}, body: '', error: 'RunTimeoutError' });
   const headers: Record<string, string> = { connection: 'close', ...reqSpec.headers };
   const bodyBuf = reqSpec.body === undefined ? undefined : Buffer.from(reqSpec.body, 'utf8');
@@ -234,7 +240,8 @@ function appendRequiredQuery(path: string, r: ParsedRoute, components: Readonly<
   if (reqParams.length === 0) return path;
   const pairs = reqParams.map((q) => {
     const v = valueForSchema(q.schema, { payload: VALID_STRING, uuid: NIL_ID, valid: true }, components);
-    return `${encodeURIComponent(q.name)}=${encodeURIComponent(String(v))}`;
+    const text = typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : JSON.stringify(v);
+    return `${encodeURIComponent(q.name)}=${encodeURIComponent(text)}`;
   });
   return `${path}${path.includes('?') ? '&' : '?'}${pairs.join('&')}`;
 }
