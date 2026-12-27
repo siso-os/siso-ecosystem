@@ -93,3 +93,100 @@ test('Gate 5 (cross-binary-shadow): refuses self-comparing PID, binaryPath, or b
   );
   assert.deepEqual(distinct, []);
 });
+
+test('Gate 1 (no-prod-stubs): catches transitive barrel re-exports of 503/501 stub factories and composite ports with cycle safety', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-reality-g1-trans-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'src/ports'), { recursive: true });
+  mkdirSync(join(dir, 'bin'), { recursive: true });
+
+  writeFileSync(
+    join(dir, 'src/ports/billing.ts'),
+    [
+      'export function createBillingPort() {',
+      "  return { charge: async () => ({ status: 503, error: 'billing gateway offline' }) };",
+      '}',
+      'export const createRealBilling = () => ({',
+      '  // Real gateway implementation (never returns 503 stub)',
+      "  charge: async (minor: number) => ({ status: 200, chargedMinor: minor }),",
+      '});',
+    ].join('\n') + '\n',
+  );
+  writeFileSync(
+    join(dir, 'src/ports/payouts.ts'),
+    'export const createPayoutsPort = () => new Response("pending rollout", { status: 501 });\n',
+  );
+  writeFileSync(
+    join(dir, 'src/ports/barrel.ts'),
+    [
+      "export { createBillingPort, createRealBilling } from './billing.ts';",
+      "export { createPayoutsPort as createPayouts } from './payouts.ts';",
+    ].join('\n') + '\n',
+  );
+  writeFileSync(
+    join(dir, 'src/ports/composite.ts'),
+    [
+      "import { createBillingPort, createRealBilling } from './barrel.ts';",
+      'export const prodPorts = { primary: createRealBilling, billing: createBillingPort };',
+      'export const cleanPorts = { primary: createRealBilling };',
+    ].join('\n') + '\n',
+  );
+  writeFileSync(
+    join(dir, 'src/ports/cycle-a.ts'),
+    "export * from './cycle-b.ts';\nexport * from './payouts.ts';\n",
+  );
+  writeFileSync(
+    join(dir, 'src/ports/cycle-b.ts'),
+    "export * from './cycle-a.ts';\nexport * from './composite.ts';\n",
+  );
+
+  writeFileSync(
+    join(dir, 'bin/stub-barrel.ts'),
+    "import { createBillingPort } from '../src/ports/barrel.ts';\nexport const server = createBillingPort();\n",
+  );
+  writeFileSync(
+    join(dir, 'bin/stub-501-cycle.ts'),
+    "import { createPayoutsPort } from '../src/ports/cycle-a.ts';\nexport const server = createPayoutsPort();\n",
+  );
+  writeFileSync(
+    join(dir, 'bin/stub-composite.ts'),
+    "import { prodPorts } from '../src/ports/cycle-b.ts';\nexport const server = prodPorts;\n",
+  );
+  writeFileSync(
+    join(dir, 'bin/real-barrel.ts'),
+    [
+      "import { createRealBilling } from '../src/ports/barrel.ts';",
+      "import { cleanPorts } from '../src/ports/cycle-b.ts';",
+      'export const server = { billing: createRealBilling(), ports: cleanPorts };',
+    ].join('\n') + '\n',
+  );
+
+  const viaNamedBarrel = scanProdStubs(dir, ['bin/stub-barrel.ts']);
+  assert.ok(
+    viaNamedBarrel.some((f) => f.code === 'PROD_TRANSITIVE_STUB' && f.message.includes('createBillingPort')),
+    `expected transitive 503 stub finding, got: ${JSON.stringify(viaNamedBarrel)}`,
+  );
+
+  const viaWildcardCycle = scanProdStubs(dir, ['bin/stub-501-cycle.ts']);
+  assert.ok(
+    viaWildcardCycle.some((f) => f.code === 'PROD_TRANSITIVE_STUB' && f.message.includes('createPayoutsPort')),
+    `expected transitive 501 stub finding through cyclic wildcard barrel, got: ${JSON.stringify(viaWildcardCycle)}`,
+  );
+
+  const viaComposite = scanProdStubs(dir, ['bin/stub-composite.ts']);
+  assert.ok(
+    viaComposite.some((f) => f.code === 'PROD_TRANSITIVE_STUB' && f.message.includes('prodPorts')),
+    `expected composite port stub finding, got: ${JSON.stringify(viaComposite)}`,
+  );
+
+  assert.deepEqual(
+    scanProdStubs(dir, ['bin/real-barrel.ts']),
+    [],
+    'real non-stub implementation imported from shared barrel must pass cleanly',
+  );
+
+  const allowed = scanProdStubs(dir, ['bin/stub-barrel.ts'], [
+    { file: 'bin/stub-barrel.ts', symbol: 'createBillingPort', why: 'intentional test allow exception' },
+  ]);
+  assert.deepEqual(allowed, [], 'explicit documented allow entry should suppress the named transitive stub');
+});
