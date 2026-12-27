@@ -15,15 +15,28 @@ const RULES: readonly (readonly [RegExp, string])[] = [
   [/\bglobalThis\.\w+\s*=(?!=)|\bmock\.timers\b/, 'writes globals or mocks timers'],
   [/(?:^|;\s*)(?:before|after|beforeEach|afterEach)\s*\(/, 'registers root suite hooks'],
 ];
+const fileRulesMemo = new WeakMap<Graph, Map<string, readonly string[]>>();
+function rulesForFile(graph: Graph, f: string): readonly string[] {
+  let byFile = fileRulesMemo.get(graph);
+  if (!byFile) { byFile = new Map(); fileRulesMemo.set(graph, byFile); }
+  let hit = byFile.get(f);
+  if (!hit) {
+    const lines = graph.text(f).split('\n');
+    const matches: string[] = [];
+    for (const [rx, what] of RULES) {
+      const at = lines.findIndex((l) => rx.test(l));
+      if (at >= 0) matches.push(`${f}:${at + 1} ${what}`);
+    }
+    hit = matches;
+    byFile.set(f, hit);
+  }
+  return hit;
+}
 export function classify(graph: Graph, file: string): Classified {
   const why: string[] = [];
   if (MARKER.test(graph.text(file))) why.push(`${file} is marked @isolated`);
   for (const f of graph.closure(file).reachable) {
-    const lines = graph.text(f).split('\n');
-    for (const [rx, what] of RULES) {
-      const at = lines.findIndex((l) => rx.test(l));
-      if (at >= 0) why.push(`${f}:${at + 1} ${what}`);
-    }
+    for (const match of rulesForFile(graph, f)) why.push(match);
   }
   return { isolation: why.length ? 'process' : 'none', why };
 }
