@@ -2,7 +2,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -201,5 +201,63 @@ describe('its clean runs, for a prover that counts them', () => {
     rmSync(left);
     assert.equal((JSON.parse(r.stdout) as Clean).clean.tree, null);
     assert.deepEqual(readdirSync(join(tmp, 'clean-3')).filter((f) => f !== 'node-compile-cache'), [], 'nor does it keep the verdict');
+  });
+  it('--cache-read-only rejects --no-cache, replays 0o555 caches, skips missing dirs, and keeps NODE_COMPILE_CACHE out of cacheDir', async () => {
+    const combo = await call({}, [...kept, '--cache-dir', join(tmp, 'ro-bad'), '--cache-read-only', '--no-cache']);
+    assert.equal(combo.status, 2);
+    assert.match(combo.stderr, /--cache-read-only cannot be combined with --no-cache/);
+
+    const roCache = join(tmp, 'ro-warm');
+    const warm = await call({}, [...kept, '--cache-dir', roCache, '--only', 'A1', '--mode', 'clone']);
+    assert.equal(warm.status, 0, warm.stderr);
+    rmSync(join(roCache, 'node-compile-cache'), { recursive: true, force: true });
+    const before = readdirSync(roCache).toSorted();
+    assert.ok(before.includes('killers.json'), `expected killers.json in ${before.join(',')}`);
+    chmodSync(roCache, 0o555);
+    try {
+      const hit = JSON.parse((await call({}, [...kept, '--cache-dir', roCache, '--cache-read-only', '--only', 'A1', '--mode', 'clone'])).stdout) as Clean;
+      assert.deepEqual(hit.clean.runs, [], 'replayed cached verdict without running baseline');
+      assert.deepEqual(readdirSync(roCache).toSorted(), before, 'zero files created inside read-only cacheDir');
+      assert.equal(existsSync(join(roCache, 'node-compile-cache')), false);
+
+      // Force a miss against the 0o555 cacheDir with NODE_COMPILE_CACHE unset and verify child NODE_COMPILE_CACHE is outside cacheDir.
+      const envTest = join(tmp, 'env-mutants.json');
+      const seenCompileCache = join(tmp, 'seen-compile-cache.txt');
+      put('src/env.test.ts', [
+        "import { test } from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import { writeFileSync } from 'node:fs';",
+        "import { add } from './m.ts';",
+        `test('checks compile cache', () => {
+          writeFileSync(${JSON.stringify(seenCompileCache)}, process.env['NODE_COMPILE_CACHE'] ?? '');
+          assert.equal(add(2, 3), 5);
+        });`,
+        '',
+      ].join('\n'));
+      writeFileSync(envTest, JSON.stringify({ mutants: [mut('E1', { test: 'node --test src/env.test.ts' })] }));
+      const envArgs = kept.map((a) => (a.endsWith('mutants.json') ? envTest : a));
+      const priorCompileCache = process.env['NODE_COMPILE_CACHE'];
+      delete process.env['NODE_COMPILE_CACHE'];
+      try {
+        const missRes = await call({}, [...envArgs, '--cache-dir', roCache, '--cache-read-only', '--only', 'E1', '--mode', 'clone']);
+        assert.equal(missRes.status, 0, missRes.stderr + missRes.stdout);
+        const parsed = JSON.parse(missRes.stdout) as Clean;
+        assert.equal(parsed.clean.tree, treeSha(repo), 'sameTree stays accurate in --cache-read-only mode');
+        assert.equal(parsed.clean.runs.length, 1);
+      } finally {
+        if (priorCompileCache !== undefined) process.env['NODE_COMPILE_CACHE'] = priorCompileCache;
+      }
+      const childCompileCache = readFileSync(seenCompileCache, 'utf8');
+      assert.ok(childCompileCache !== '' && !childCompileCache.startsWith(roCache), `NODE_COMPILE_CACHE leaked into cacheDir: ${childCompileCache}`);
+      assert.deepEqual(readdirSync(roCache).toSorted(), before, 'miss wrote nothing to 0o555 cacheDir');
+
+      // Non-existent cacheDir with --cache-read-only runs as a miss and never creates cacheDir.
+      const missingCache = join(tmp, 'ro-does-not-exist');
+      const missRes = await call({}, [...kept, '--cache-dir', missingCache, '--cache-read-only', '--only', 'A1', '--mode', 'clone']);
+      assert.equal(missRes.status, 0, missRes.stderr + missRes.stdout);
+      assert.equal(existsSync(missingCache), false, 'non-existent cacheDir was never created');
+    } finally {
+      chmodSync(roCache, 0o755);
+    }
   });
 });

@@ -9,7 +9,7 @@
 // Safety: dev-fuzz-guard runs BEFORE any driver starts and on every redirect hop / sub-request. No bypass flag.
 // Drivers: http (zero-dep fetch + HTML->ARIA), agent-browser (real Chromium + @e refs), or playwright.
 // `snapshot --json` also emits the controls in ui-structure-lock's shape, so `lockFeature` / `verifyLock` take them directly.
-import { mkdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -18,6 +18,15 @@ import { loadAuthHeaders } from './auth-headers.ts';
 import type { Browser } from './chrome.ts';
 import { formatCutReport, runCutOff } from './cut-off.ts';
 import { assertDrillOrigin, classifyOrigin } from './dev-fuzz-guard.ts';
+import { decodePng, diffImages, encodePng } from './pixel-diff.ts';
+import {
+  EMPTY_LAYOUT_PROBE,
+  formatPixelJudgement,
+  judgePixels,
+  makeJudgeSide,
+  parseJudgeProbePayload,
+  type JudgeSide,
+} from './pixel-judge.ts';
 import { diffAria } from './route-har-replay.ts';
 import { formatSmokeReport, parseRoutes, parseViewports, runSmoke } from './smoke.ts';
 import { auditMatrixReceiptFile, auditRepoUi } from './ui-parity-vaccines.ts';
@@ -384,12 +393,156 @@ const realDeps: CliDeps = {
   fetch: timedFetch,
 };
 
+interface PixelCliFlags {
+  readonly baseline?: string | undefined;
+  readonly candidate?: string | undefined;
+  readonly heatmap?: string | undefined;
+  readonly 'baseline-probe'?: string | undefined;
+  readonly 'candidate-probe'?: string | undefined;
+  readonly yiq?: string | undefined;
+  readonly 'blank-share'?: string | undefined;
+  readonly threshold?: string | undefined;
+  readonly tolerance?: string | undefined;
+  readonly exact: boolean;
+  readonly json: boolean;
+}
+
+function parseOptionalNumber(raw: string | undefined, name: string, min: number, max: number): number | undefined {
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    throw new Error(`siso-ui: --${name} must be a number in ${min}..${max} (got ${raw})`);
+  }
+  return n;
+}
+
+function runPixelDiffCli(v: PixelCliFlags, deps: CliDeps): number {
+  if (v.baseline === undefined || v.candidate === undefined) {
+    deps.err('siso-ui: pixel-diff needs --baseline <a.png> --candidate <b.png>\n');
+    return 2;
+  }
+  try {
+    const yiqThreshold = parseOptionalNumber(v.yiq, 'yiq', 0, 1);
+    const blankShare = parseOptionalNumber(v['blank-share'], 'blank-share', 0, 1);
+    const baseline = decodePng(readFileSync(v.baseline));
+    const candidate = decodePng(readFileSync(v.candidate));
+    const res = diffImages(baseline, candidate, {
+      exact: v.exact,
+      ...(yiqThreshold !== undefined ? { yiqThreshold } : {}),
+      ...(blankShare !== undefined ? { blankShare } : {}),
+    });
+    let heatmapWritten: string | null = null;
+    if (v.heatmap !== undefined && res.heatmap !== null) {
+      mkdirSync(dirname(v.heatmap), { recursive: true });
+      writeFileSync(v.heatmap, encodePng(res.heatmap));
+      heatmapWritten = v.heatmap;
+    }
+    const ok = res.refusals.length === 0 && (v.exact ? res.rawMismatched === 0 : res.perceptualMismatched === 0);
+    if (v.json) {
+      const payload = {
+        ok,
+        refusals: res.refusals,
+        details: res.details,
+        width: res.width,
+        height: res.height,
+        rawMismatched: res.rawMismatched,
+        rawMismatchPct: res.rawMismatchPct,
+        perceptualMismatched: res.perceptualMismatched,
+        perceptualPct: res.perceptualPct,
+        antialiased: res.antialiased,
+        bbox: res.bbox,
+        heatmapWritten,
+      };
+      deps.out(`${JSON.stringify(payload, null, 2)}\n`);
+    } else {
+      const state = ok ? 'PASS' : 'FAIL';
+      const detail = res.refusals.length > 0 ? ` refusals=[${res.refusals.join(',')}]` : '';
+      deps.out(
+        `${state} siso-ui pixel-diff (${res.width}x${res.height}): `
+          + `perceptual=${res.perceptualPct}% raw=${res.rawMismatchPct}% aa=${res.antialiased}${detail}\n`,
+      );
+    }
+    return ok ? 0 : 1;
+  } catch (e) {
+    deps.err(`${e instanceof Error ? e.message : String(e)}\n`);
+    return 2;
+  }
+}
+
+function loadJudgeSide(label: string, pngPath: string, probePath: string | undefined): JudgeSide {
+  const image = decodePng(readFileSync(pngPath));
+  if (probePath === undefined) {
+    return { label, image, probe: EMPTY_LAYOUT_PROBE, health: [] };
+  }
+  const { probe, events } = parseJudgeProbePayload(readFileSync(probePath, 'utf8'));
+  return makeJudgeSide({ label, image, probe, events });
+}
+
+function runPixelJudgeCli(v: PixelCliFlags, deps: CliDeps): number {
+  if (v.baseline === undefined || v.candidate === undefined) {
+    deps.err('siso-ui: pixel-judge needs --baseline <a.png> --candidate <b.png>\n');
+    return 2;
+  }
+  try {
+    const thresholdPct = parseOptionalNumber(v.threshold, 'threshold', 0, 100);
+    const landmarkTolerancePx = parseOptionalNumber(v.tolerance, 'tolerance', 0, 10_000);
+    const yiqThreshold = parseOptionalNumber(v.yiq, 'yiq', 0, 1);
+    const baseline = loadJudgeSide('baseline', v.baseline, v['baseline-probe']);
+    const candidate = loadJudgeSide('candidate', v.candidate, v['candidate-probe']);
+    const judgement = judgePixels(baseline, candidate, {
+      exact: v.exact,
+      ...(thresholdPct !== undefined ? { thresholdPct } : {}),
+      ...(landmarkTolerancePx !== undefined ? { landmarkTolerancePx } : {}),
+      ...(yiqThreshold !== undefined ? { yiqThreshold } : {}),
+    });
+    let heatmapWritten: string | null = null;
+    if (v.heatmap !== undefined && judgement.diff.heatmap !== null) {
+      mkdirSync(dirname(v.heatmap), { recursive: true });
+      writeFileSync(v.heatmap, encodePng(judgement.diff.heatmap));
+      heatmapWritten = v.heatmap;
+    }
+    if (v.json) {
+      const diffSummary = {
+        refusals: judgement.diff.refusals,
+        details: judgement.diff.details,
+        width: judgement.diff.width,
+        height: judgement.diff.height,
+        rawMismatched: judgement.diff.rawMismatched,
+        rawMismatchPct: judgement.diff.rawMismatchPct,
+        perceptualMismatched: judgement.diff.perceptualMismatched,
+        perceptualPct: judgement.diff.perceptualPct,
+        antialiased: judgement.diff.antialiased,
+        bbox: judgement.diff.bbox,
+      };
+      const payload = {
+        verdict: judgement.verdict,
+        reasons: judgement.reasons,
+        findings: judgement.findings,
+        diff: diffSummary,
+        baselineSha256: judgement.baselineSha256,
+        candidateSha256: judgement.candidateSha256,
+        heatmapWritten,
+      };
+      deps.out(`${JSON.stringify(payload, null, 2)}\n`);
+    } else {
+      deps.out(formatPixelJudgement(judgement));
+    }
+    return judgement.verdict === 'PASS' ? 0 : 1;
+  } catch (e) {
+    deps.err(`${e instanceof Error ? e.message : String(e)}\n`);
+    return 2;
+  }
+}
+
 const SISO_UI_USAGE = [
   'usage: siso-ui.ts snapshot|smoke|aria-click|cut-off|screenshot|api-get --url <url>',
   '     | siso-ui.ts audit --repo <dir> | matrix --trace <file>',
+  '     | siso-ui.ts pixel-diff|pixel-judge --baseline <a.png> --candidate <b.png>',
   'flags: --driver http|agent-browser|playwright --full --json --html',
   '       --routes /a,/b --viewports 1280x800,390x844 --max-clicks 3',
   '       --header Name:Value --cookie-file <0600-file> --expect-status <N>',
+  '       --heatmap <out.png> --baseline-probe <a.json> --candidate-probe <b.json>',
+  '       --threshold <pct> --tolerance <px> --yiq <0..1> --blank-share <0..1> --exact',
 ].join('\n');
 
 export async function runCli(argv: readonly string[], deps: CliDeps = realDeps): Promise<number> {
@@ -398,9 +551,14 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     const cliOptions = {
       url: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' }, nth: { type: 'string' },
       out: { type: 'string' }, repo: { type: 'string' }, trace: { type: 'string' },
+      baseline: { type: 'string' }, candidate: { type: 'string' }, heatmap: { type: 'string' },
+      'baseline-probe': { type: 'string' }, 'candidate-probe': { type: 'string' },
+      yiq: { type: 'string' }, 'blank-share': { type: 'string' },
+      threshold: { type: 'string' }, tolerance: { type: 'string' },
       routes: { type: 'string' }, aside: { type: 'string' }, viewports: { type: 'string' }, 'max-clicks': { type: 'string' },
       header: { type: 'string', multiple: true }, 'cookie-file': { type: 'string' }, 'expect-status': { type: 'string' },
       driver: { type: 'string' }, json: { type: 'boolean', default: false },
+      exact: { type: 'boolean', default: false },
       html: { type: 'boolean', default: false }, full: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
       'require-embedded': { type: 'boolean', default: false },
@@ -425,6 +583,8 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     deps.out(`${JSON.stringify(report, null, 2)}\n`);
     return report.ok ? 0 : 1;
   }
+  if (cmd === 'pixel-diff') return runPixelDiffCli(values, deps);
+  if (cmd === 'pixel-judge') return runPixelJudgeCli(values, deps);
   const url = values.url;
   if (cmd === undefined || !['snapshot', 'smoke', 'cut-off', 'aria-click', 'screenshot', 'api-get'].includes(cmd) || url === undefined) {
     deps.err(`${SISO_UI_USAGE}\n`);

@@ -47,6 +47,30 @@ export { PROOF_PASSPORT_SCHEMA, proofPassportMain, REQUIRED_PROOF_SLOTS, verifyP
 export type { IssuedPassport, IssuePassportInput, PassportFailReason, PassportKeypair, ProofPassport } from './proof-passport.ts';
 export type { ProofPassportCliDeps, ProofPassportPayload, ProofSlots, VerifyPassportOptions, VerifyPassportResult } from './proof-passport.ts';
 export {
+  computeReaderDigest, foldPaths, globMatch, heldOutsideGit, IGNORED_OK, observedArgs,
+  observedDigest, observedInputs, readScopes, sameArgs, scanDigest, treeIndex, writeScope, writeWholeJson,
+} from './static-cache-observed.ts';
+export type {
+  AsyncGitRunner, ObservedProbe, ObservedSpec, ReaderPin, ScanSpec, StaticRunPaths, TreeIndex,
+} from './static-cache-observed.ts';
+export {
+  cacheKey, DEFAULT_PATH_TOOLS, DEFAULT_TREE_ONLY_CHECKS, DEFAULT_VOLATILE_ENV, defaultStaticCheckId,
+  inputState, isTreeOnlyCheck, pruneReceipts, readReceipt, realStaticProbe, STATIC_CACHE_SCHEMA,
+  staticCacheExec, staticCacheMain, writeReceipt,
+} from './static-cache.ts';
+export type {
+  InputState, StaticCacheContext, StaticCacheExecOptions, StaticCacheStats, StaticCheckPolicy,
+  StaticExecFn, StaticExecResult, StaticProbe,
+} from './static-cache.ts';
+export {
+  cgroupBytes, cgroupCpus, cgroupCurrentBytes, CORES_PER_SLOT, coresForJob, DEFAULT_CHECK_CORES,
+  DEFAULT_MEM_HEAVY, defaultHeavySlots, defaultMaxCores, defaultMaxJobs, detectHostResources,
+  dispatchOrder, maxMemHeavyFor, planSchedule, runDualBudget, scheduleMain,
+} from './schedule.ts';
+export type {
+  DualBudgetOptions, HostProbeDeps, HostResources, JobKind, PlannedJob, SchedulePlan, ScheduleSnapshot,
+} from './schedule.ts';
+export {
   createBijectiveShardPlan, deriveCoprimeMultiplier, gcd, iterateShardIndices,
   modInverse, rankOf, selectShardItems, shardItemAt, shardOf, shardSize, unrankOf,
 } from './bijective-shard.ts';

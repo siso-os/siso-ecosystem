@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { ScanSpec } from './facts.ts';
 import { NO_WORDS, pass } from './pass.ts';
+import { createResolver } from './resolve.ts';
 import { scan } from './scan.ts';
 import type { ScanResult } from './scan.ts';
 import { listedBut, walk } from './walk.ts';
@@ -215,4 +216,65 @@ test('the engine reads a file for v2 alone, with no word of the v1 gates', async
   put('src/only-v2.ts', "import { a } from './a.ts';\nexport const b = a;\n");
   const said = await pass({ root, asks: [{ path: 'src/only-v2.ts', kind: 'source', has: '2' }], spec: NO_WORDS });
   assert.deepEqual(said.get('src/only-v2.ts')?.gives?.map(([n]) => n), ['b']);
+});
+
+test('createResolver: first-segment index, bareCache isolation from tsconfig paths, longest match and js->ts extensions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-resolve-'));
+  try {
+    const write = (rel: string, text: string): string => {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+      return rel;
+    };
+    const files = [
+      write('packages/ui/package.json', JSON.stringify({ name: '@acme/ui', main: './src/index.ts' })),
+      write('packages/ui/src/index.ts', 'export const ui = 1;\n'),
+      write('packages/ui/src/button.ts', 'export const btn = 1;\n'),
+      write('packages/ui-kit/package.json', JSON.stringify({ name: '@acme/ui-kit', main: './src/index.ts' })),
+      write('packages/ui-kit/src/index.ts', 'export const kit = 1;\n'),
+      write('packages/util/package.json', JSON.stringify({ name: 'util', main: './src/index.ts' })),
+      write('packages/util/src/index.ts', 'export const u = 1;\n'),
+      write('packages/util-sub/package.json', JSON.stringify({ name: 'util/sub', main: './src/index.ts' })),
+      write('packages/util-sub/src/index.ts', 'export const us = 1;\n'),
+      write('packages/scope-only/package.json', JSON.stringify({ name: '@bare', main: './src/index.ts' })),
+      write('packages/scope-only/src/index.ts', 'export const b = 1;\n'),
+      write('apps/one/tsconfig.json', JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'], react: ['src/local-react.ts'] } } })),
+      write('apps/one/src/entry.ts', ''),
+      write('apps/one/src/helper.ts', ''),
+      write('apps/one/src/local-react.ts', ''),
+      write('apps/one/src/mod.mts', ''),
+      write('apps/one/src/view.tsx', ''),
+      write('apps/two/src/entry.ts', ''),
+      write('apps/three/src/entry.ts', ''),
+    ];
+    const { resolve } = createResolver(dir, files);
+    // Warm bareCache from a directory without tsconfig paths first.
+    assert.deepEqual(resolve('apps/two/src/entry.ts', '@/helper'), { kind: 'external', name: '@/helper' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', 'react'), { kind: 'external', name: 'react' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', 'node:fs'), { kind: 'external', name: 'node:fs' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', '@acme/ui'), { kind: 'file', path: 'packages/ui/src/index.ts' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', '@acme/ui-kit'), { kind: 'file', path: 'packages/ui-kit/src/index.ts' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', 'util'), { kind: 'file', path: 'packages/util/src/index.ts' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', 'util/sub'), { kind: 'file', path: 'packages/util-sub/src/index.ts' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', '@bare'), { kind: 'file', path: 'packages/scope-only/src/index.ts' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', '@bare/x'), { kind: 'missing', spec: '@bare/x' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', '@acme/ui/missing?raw'), { kind: 'missing', spec: '@acme/ui/missing?raw' });
+    assert.deepEqual(resolve('apps/two/src/entry.ts', '@acme/ui/missing'), { kind: 'missing', spec: '@acme/ui/missing' });
+    // Directory with tsconfig paths must NOT be polluted by bareCache.
+    assert.deepEqual(resolve('apps/one/src/entry.ts', '@/helper'), { kind: 'file', path: 'apps/one/src/helper.ts' });
+    assert.deepEqual(resolve('apps/one/src/entry.ts', 'react'), { kind: 'file', path: 'apps/one/src/local-react.ts' });
+    // Querying apps/one must NOT pollute bareCache for apps/three.
+    assert.deepEqual(resolve('apps/three/src/entry.ts', '@/helper'), { kind: 'external', name: '@/helper' });
+    assert.deepEqual(resolve('apps/three/src/entry.ts', 'react'), { kind: 'external', name: 'react' });
+    assert.equal(resolve('apps/three/src/entry.ts', 'node:fs'), resolve('apps/two/src/entry.ts', 'node:fs'));
+    // Relative JS -> TS extension remapping without regexes.
+    assert.deepEqual(resolve('apps/one/src/entry.ts', './mod.mjs'), { kind: 'file', path: 'apps/one/src/mod.mts' });
+    assert.deepEqual(resolve('apps/one/src/entry.ts', './view.jsx'), { kind: 'file', path: 'apps/one/src/view.tsx' });
+    // Also check resolver with zero package.json mains.
+    const plain = createResolver(dir, [write('plain/a.ts', ''), write('plain/b/index.ts', '')]);
+    assert.deepEqual(plain.resolve('plain/a.ts', './b'), { kind: 'file', path: 'plain/b/index.ts' });
+    assert.deepEqual(plain.resolve('plain/a.ts', 'vitest'), { kind: 'external', name: 'vitest' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

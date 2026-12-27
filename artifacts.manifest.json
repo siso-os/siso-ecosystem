@@ -4,12 +4,17 @@
   "artifacts": {
     "bedrock-check": {
       "repo": "siso-os/siso-ecosystem",
-      "buckets": ["check", "ship"],
+      "buckets": [
+        "check",
+        "ship"
+      ],
       "description": "Developer and CI checks, gates, scanners, proof engines, and kit tooling."
     },
     "bedrock-parts": {
       "repo": "siso-os/siso-ecosystem",
-      "buckets": ["parts"],
+      "buckets": [
+        "parts"
+      ],
       "description": "Zero-dependency runtime primitives copied and hash-locked into apps via kit.lock."
     },
     "bedrock-machine": {
@@ -206,6 +211,12 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Rattle and TLA+ formal contract verification cores."
+    },
+    "packages/formal-lean": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Lean 4 kernel proofs for Blood SIMD kernels and bijective CI sharding."
     },
     "packages/gates": {
       "bucket": "check",

@@ -80,6 +80,43 @@ test('mergeTree verifies clean speculative merges, catches conflicts and stale r
   assert.deepEqual(bad.conflicts, ['base.txt']);
 });
 
+test('materializeMergeTree settles index past checkout second, cleans probe, and catches immediate same-size edits', (t) => {
+  const repo = makeTempRepo(t, 'siso-ci-mt-settle-');
+  const baseSha = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', '-b', 'feat');
+  // Exceed Git checkout.thresholdForParallelism (100) so checkout.workers=0 exercises parallel checkout.
+  const fileCount = 120;
+  for (let i = 0; i < fileCount; i++) {
+    writeFileSync(join(repo, `item-${String(i).padStart(3, '0')}.txt`), `val-${String(i).padStart(3, '0')}\n`);
+  }
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'many-files');
+  const headSha = git(repo, 'rev-parse', 'HEAD');
+  const mt = mergeTree({ repo, baseSha, headSha, baseRef: 'refs/heads/main', headRef: 'HEAD' });
+  assert.equal(mt.clean, true);
+
+  const matDir = mkdtempSync(join(tmpdir(), 'siso-ci-mat-settle-'));
+  t.after(() => rmSync(matDir, { recursive: true, force: true }));
+  materializeMergeTree({ repo, baseSha, headSha }, mt.tree, matDir);
+
+  assert.equal(git(matDir, 'write-tree'), mt.tree);
+  assert.equal(existsSync(join(matDir, '.git', '.index-settle-probe')), false);
+  const idxSec = statSync(join(matDir, '.git', 'index'), { bigint: true }).mtimeNs / 1_000_000_000n;
+  for (let i = 0; i < fileCount; i++) {
+    const fileSec = statSync(join(matDir, `item-${String(i).padStart(3, '0')}.txt`), { bigint: true }).mtimeNs / 1_000_000_000n;
+    assert.ok(idxSec > fileSec, `expected index second (${idxSec}) > file second (${fileSec}) for item-${i}`);
+  }
+  assert.equal(git(matDir, 'diff-files', '--name-only'), '');
+
+  // Immediate 0ms same-size edit MUST still be detected by git diff-files.
+  const target = 'item-042.txt';
+  const before = readFileSync(join(matDir, target), 'utf8');
+  const after = `mod-${before.slice(4)}`;
+  assert.equal(after.length, before.length);
+  writeFileSync(join(matDir, target), after);
+  assert.equal(git(matDir, 'diff-files', '--name-only'), target);
+});
+
 test('warm controller enforces trunk-only buildinfo writes (E1) and deterministic pool reuse policy', async (t) => {
   const repo = makeTempRepo(t, 'siso-ci-warm-');
   const sha = git(repo, 'rev-parse', 'HEAD');
