@@ -50,6 +50,7 @@
   "host/disk-invariants.ts": { "reviewBy": "2027-01-08" },
   "host/git-guard-native.ts": { "reviewBy": "2027-01-08" },
   "host/loop-room-guard.ts": { "reviewBy": "2027-01-08" },
+  "host/sandbox-native.ts": { "reviewBy": "2027-01-08" },
   "host/shared-cas-layer.ts": { "reviewBy": "2027-01-08" },
   "kit/extension-slots.ts": { "reviewBy": "2027-01-08" },
   "kit/patch-rail.ts": { "reviewBy": "2027-01-08" },
