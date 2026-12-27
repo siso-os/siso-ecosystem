@@ -43,7 +43,7 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 
 ## Layout
 
-- `packages/` contains `agent-kit`, `app`, `approvals`, `archive`, `bench`, `blood-next`, `blood-tools`, `boundary-contract`, `cachelint`, `ci`, `cockpit`, `code-grader`, `compiler`, `compound`, `contract`, `db`, `deploy`, `docgc`, `dst`, `edg`, `engine`, `equiv`, `evolve`, `fix`, `fleet`, `flywheel`, `formal`, `gates`, `god-questions`, `healer`, `hear-users`, `host`, `kb`, `kit`, `knowledge`, `labs-gen`, `lint`, `live-types`, `llm-fence`, `miner`, `proved-skip`, `race`, `radar`, `rewrite-gates`, `scan`, `scar-promote`, `screen-map`, `shadow`, `spells`, `teeth`, `testloop`, `think`, `trace-compile`, `truth`, `ui-recipes`, `ui-verify`, `vaccines`, `vault`.
+- `packages/` contains `agent-kit`, `app`, `approvals`, `archive`, `bench`, `blood-next`, `blood-tools`, `boundary-contract`, `cachelint`, `ci`, `cockpit`, `code-grader`, `compiler`, `compound`, `contract`, `db`, `deploy`, `docgc`, `dst`, `edg`, `engine`, `equiv`, `evolve`, `fix`, `fleet`, `flywheel`, `formal`, `formal-lean`, `gates`, `god-questions`, `healer`, `hear-users`, `host`, `kb`, `kit`, `knowledge`, `labs-gen`, `lint`, `live-types`, `llm-fence`, `miner`, `proved-skip`, `race`, `radar`, `rewrite-gates`, `scan`, `scar-promote`, `screen-map`, `shadow`, `spells`, `teeth`, `testloop`, `think`, `trace-compile`, `truth`, `ui-recipes`, `ui-verify`, `vaccines`, `vault`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON registries.
 
 ## Spells & Living God Questions

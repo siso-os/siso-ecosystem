@@ -1,0 +1,7 @@
+name = "formal_lean"
+version = "0.1.0"
+defaultTargets = ["FormalLean"]
+
+[[lean_lib]]
+name = "FormalLean"
+moreLeanArgs = ["-DwarningAsError=true"]

@@ -70,3 +70,8 @@ export {
 export type {
   DualBudgetOptions, HostProbeDeps, HostResources, JobKind, PlannedJob, SchedulePlan, ScheduleSnapshot,
 } from './schedule.ts';
+export {
+  createBijectiveShardPlan, deriveCoprimeMultiplier, gcd, iterateShardIndices,
+  modInverse, rankOf, selectShardItems, shardItemAt, shardOf, shardSize, unrankOf,
+} from './bijective-shard.ts';
+export type { BijectiveShardOptions, BijectiveShardPlan } from './bijective-shard.ts';
