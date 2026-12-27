@@ -62,18 +62,6 @@ function makeFixture(t: TestContext) {
   return { root, work, env, git, push, baseSha, fetchHead };
 }
 
-function releaseLockAfter(t: TestContext, lockPath: string, delaySec: string): Promise<unknown> {
-  mkdirSync(dirname(lockPath), { recursive: true });
-  writeFileSync(lockPath, '', { flag: 'wx' });
-  const child = spawn('/bin/sh', ['-c', 'sleep "$1" && rm -f "$2"', '_', delaySec, lockPath], { stdio: 'ignore' });
-  const done = once(child, 'close');
-  t.after(async () => {
-    rmSync(lockPath, { force: true });
-    await done;
-  });
-  return done;
-}
-
 test('fetchWithLockRetry retries transient lock errors and fails fast on non-lock errors', () => {
   const transient = [
     MOVED_ERR,
@@ -119,7 +107,7 @@ test('fetchWithLockRetry retries transient lock errors and fails fast on non-loc
   assert.throws(() => fetchRefSafe('/tmp/unused', 'origin', 'refs/heads/main:refs/heads/evil'), /invalid git source ref/);
 });
 
-test('real bare repo with pre-created .lock file clearing after 100ms crashes raw git fetch but succeeds via retry', async (t) => {
+test('real bare repo with pre-created .lock file crashes raw git fetch but succeeds once lock clears on retry', (t) => {
   const fx = makeFixture(t);
   const nextTip = fx.push('refs/heads/main', 'next.txt', 'next\n');
   const lockPath = join(fx.work, '.git', 'refs', 'remotes', 'origin', 'main.lock');
@@ -135,20 +123,20 @@ test('real bare repo with pre-created .lock file clearing after 100ms crashes ra
   assert.notEqual(raw.status, 0, 'raw git fetch must fail when .lock file exists');
   assert.match(raw.stderr, /File exists|cannot lock ref/i);
 
-  // Restore sentinel FETCH_HEAD, then hold the same real .lock file and clear it after 150ms: retry succeeds.
+  // Restore sentinel FETCH_HEAD, hold the same real .lock file until attempt 1 hits contention, then clear it in wait().
   writeFileSync(fx.fetchHead, 'sentinel fetch head\n');
-  const released = releaseLockAfter(t, lockPath, '0.15');
+  writeFileSync(lockPath, '', { flag: 'wx' });
+  t.after(() => rmSync(lockPath, { force: true }));
   let retries = 0;
   fetchWithLockRetry(fx.work, 'origin', SPEC, {
     env: fx.env,
-    wait: (ms) => {
+    wait: () => {
       retries++;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      if (retries === 1) unlinkSync(lockPath);
     },
   });
-  await released;
 
-  assert.ok(retries >= 1, 'expected at least one lock-contention retry');
+  assert.equal(retries, 1, 'expected exactly one lock-contention retry');
   assert.equal(fx.git('-C', 'work', 'rev-parse', 'refs/remotes/origin/main'), nextTip);
   assert.equal(readFileSync(fx.fetchHead, 'utf8'), 'sentinel fetch head\n');
 });
