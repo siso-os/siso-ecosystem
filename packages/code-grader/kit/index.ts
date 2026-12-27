@@ -7,6 +7,12 @@ export { focusedTests, lockProblems, plaintextSecrets, skippedTests, specsBounda
 export { collectFacts, factsFrom } from './facts.ts';
 export { DEFAULT_FRONT_DOORS, isFrontDoor } from './front-door.ts';
 export { matchClose } from './functions.ts';
+export {
+  checkConnectedParts, checkConnectedPartsAt, formatConnectedPartsText, isValidIsoDate, parseConnectedConfig,
+} from './connected-parts.ts';
+export type {
+  ConnectedPartsConfig, ConnectedPartsOptions, ConnectedPartsReport, DeclaredPart, PartResult, PartStatus, PartWaiver,
+} from './connected-parts.ts';
 export { cyclesOf } from './graph.ts';
 export { lineOf } from './lines.ts';
 export { parseLock, sha256File } from './lock.ts';
