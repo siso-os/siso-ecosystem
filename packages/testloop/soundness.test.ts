@@ -7,8 +7,10 @@ import { git, makeTmp, put } from '../../test-support/harness.ts';
 import { changedFiles, changedPaths, siblingTests } from './changed.ts';
 import type { Changed } from './changed.ts';
 import { classify } from './classify.ts';
-import { makeGraph } from './graph.ts';
+import { makeGraph, type Graph } from './graph.ts';
 import { select, selectFor, type Candidate, type SelectOptions } from './select.ts';
+import { lexJs } from '../scan/index.ts';
+import { closureVolatility } from './volatility.ts';
 
 // One commit for every case that asks git: a case takes a copy. test.ts, two.ts and meta.ts are the tests whose imports are followed.
 const base = mkdtempSync(join(tmpdir(), 'bedrock-reach-base-'));
@@ -146,4 +148,43 @@ test('version and generated JSON edits reach declarations and traced inputs, res
   const asked = (more: Partial<SelectOptions>): unknown => select([row], { root, changed: true, mode: 'cached', base: 'HEAD', ...more });
   assert.deepEqual(asked({}), { toRun: [row], unaffected: new Set() });
   assert.match(JSON.stringify(asked({ base: 'gone' })), /git diff gone failed/);
+});
+
+test('graph, classify, and closureVolatility memoize per file and stay identical with or without graph.lex', (t) => {
+  const root = makeTmp(t, 'memo-parity');
+  put(root, {
+    'shared.ts': [
+      "import { readFileSync } from 'node:fs';",
+      "import 'node:https';",
+      'export const stamp = Date.now();',
+      'export const env = process.env;',
+      'export function run() { process.exitCode = 1; readFileSync("x"); }',
+    ].join('\n'),
+    'barrel.ts': "export { run, stamp } from './shared.ts';",
+    'a.test.ts': "// @isolated\nimport { run } from './barrel.ts';\nrun();",
+    'b.test.ts': "import { stamp } from './barrel.ts';\nimport './shared.ts';\nvoid stamp;",
+  });
+  const g = makeGraph(root);
+  assert.equal(g.text('does-not-exist.ts'), '');
+  assert.equal(g.lex?.('shared.ts'), g.lex?.('shared.ts'));
+  const lexCounts = new Map<string, number>();
+  const withSpy: Graph = {
+    closure: g.closure,
+    text: g.text,
+    lex: (file) => {
+      lexCounts.set(file, (lexCounts.get(file) ?? 0) + 1);
+      return lexJs(g.text(file), /[jt]sx$/.test(file));
+    },
+  };
+  const withoutLex: Graph = { closure: g.closure, text: g.text };
+  for (const file of ['a.test.ts', 'b.test.ts']) {
+    assert.deepEqual(classify(withSpy, file), classify(withoutLex, file));
+    assert.deepEqual(classify(g, file), classify(withoutLex, file));
+    const c = g.closure(file);
+    assert.deepEqual(closureVolatility(withSpy, c), closureVolatility(withoutLex, c));
+    assert.deepEqual(closureVolatility(g, c), closureVolatility(withoutLex, c));
+  }
+  assert.equal(lexCounts.get('shared.ts'), 1);
+  assert.equal(lexCounts.get('a.test.ts'), 1);
+  assert.equal(lexCounts.get('b.test.ts'), 1);
 });

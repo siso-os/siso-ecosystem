@@ -29,21 +29,32 @@ const DROP = /\bdrop\s+(?:table|view|materialized\s+view)\s+(?:if\s+exists\s+)?(
 
 /** Table lifecycle events in text order. */
 export function tableEvents(sql: string): TableEvent[] {
+  const lower = sql.toLowerCase();
+  const hasCreate = lower.includes('create');
+  const hasRename = lower.includes('rename');
+  const hasDrop = lower.includes('drop');
+  if (!hasCreate && !hasRename && !hasDrop) return [];
   const events: { readonly at: number; readonly ev: TableEvent }[] = [];
-  for (const m of sql.matchAll(CREATE)) {
-    const name = normName(m[1] ?? '');
-    if (name !== undefined) events.push({ at: m.index, ev: { kind: 'create', name, to: name } });
+  if (hasCreate) {
+    for (const m of sql.matchAll(CREATE)) {
+      const name = normName(m[1] ?? '');
+      if (name !== undefined) events.push({ at: m.index, ev: { kind: 'create', name, to: name } });
+    }
   }
-  for (const m of sql.matchAll(RENAME)) {
-    const name = normName(m[1] ?? '');
-    const to = normName(m[2] ?? '');
-    if (name !== undefined && to !== undefined) events.push({ at: m.index, ev: { kind: 'rename', name, to } });
+  if (hasRename) {
+    for (const m of sql.matchAll(RENAME)) {
+      const name = normName(m[1] ?? '');
+      const to = normName(m[2] ?? '');
+      if (name !== undefined && to !== undefined) events.push({ at: m.index, ev: { kind: 'rename', name, to } });
+    }
   }
-  for (const m of sql.matchAll(DROP)) {
-    const name = normName(m[1] ?? '');
-    if (name !== undefined) events.push({ at: m.index, ev: { kind: 'drop', name, to: name } });
+  if (hasDrop) {
+    for (const m of sql.matchAll(DROP)) {
+      const name = normName(m[1] ?? '');
+      if (name !== undefined) events.push({ at: m.index, ev: { kind: 'drop', name, to: name } });
+    }
   }
-  return events.toSorted((a, b) => a.at - b.at).map((e) => e.ev);
+  return events.length <= 1 ? events.map((e) => e.ev) : events.toSorted((a, b) => a.at - b.at).map((e) => e.ev);
 }
 
 function balanced(text: string, open: number): string {
@@ -70,21 +81,28 @@ const LITERAL = /([\w"]+)\s+(?:jsonb\s+)?(?:not\s+null\s+)?default\s+'(\{[^']*\}
 
 /** JSONB keys written per column (jsonb_set paths, jsonb_build_object, JSON defaults). Keys are first-level. */
 export function jsonWrites(sql: string, into: Map<string, Set<string>>): void {
-  for (const m of sql.matchAll(SET_PATH)) {
-    const col = normName(m[1] ?? '');
-    const first = (m[2] ?? '').split(',')[0]?.trim().replaceAll('"', '');
-    if (col !== undefined && first !== undefined && first !== '') addKey(into, col, first);
+  const lower = sql.toLowerCase();
+  if (lower.includes('jsonb_set')) {
+    for (const m of sql.matchAll(SET_PATH)) {
+      const col = normName(m[1] ?? '');
+      const first = (m[2] ?? '').split(',')[0]?.trim().replaceAll('"', '');
+      if (col !== undefined && first !== undefined && first !== '') addKey(into, col, first);
+    }
   }
-  for (const m of sql.matchAll(BUILD)) {
-    const col = normName(m[1] ?? '');
-    if (col === undefined) continue;
-    const args = balanced(sql, m.index + m[0].length - 1);
-    for (const k of args.matchAll(/'([\w-]+)'\s*,/g)) addKey(into, col, k[1] ?? '');
+  if (lower.includes('jsonb_build_object')) {
+    for (const m of sql.matchAll(BUILD)) {
+      const col = normName(m[1] ?? '');
+      if (col === undefined) continue;
+      const args = balanced(sql, m.index + m[0].length - 1);
+      for (const k of args.matchAll(/'([\w-]+)'\s*,/g)) addKey(into, col, k[1] ?? '');
+    }
   }
-  for (const m of sql.matchAll(LITERAL)) {
-    const col = normName(m[1] ?? '');
-    if (col === undefined) continue;
-    for (const k of (m[2] ?? '').matchAll(/"([\w-]+)"\s*:/g)) addKey(into, col, k[1] ?? '');
+  if (lower.includes('default')) {
+    for (const m of sql.matchAll(LITERAL)) {
+      const col = normName(m[1] ?? '');
+      if (col === undefined) continue;
+      for (const k of (m[2] ?? '').matchAll(/"([\w-]+)"\s*:/g)) addKey(into, col, k[1] ?? '');
+    }
   }
 }
 
@@ -92,6 +110,8 @@ const SKIP_WORDS = new Set(['set', 'select', 'lateral', 'only', 'values', 'skip'
 
 /** Table names a DML/query string reads or writes, minus CTE names, functions and subqueries. */
 export function tableRefs(sql: string): string[] {
+  const lower = sql.toLowerCase();
+  if (!lower.includes('from') && !lower.includes('join') && !lower.includes('into') && !lower.includes('update')) return [];
   const clean = sql
     .replace(/'(?:[^']|'')*'/g, "''")
     .replace(/\bis\s+(?:not\s+)?distinct\s+from\b/gi, ' = ')
@@ -119,6 +139,7 @@ export interface JsonRead {
 }
 
 export function jsonReads(sql: string): JsonRead[] {
+  if (!sql.includes('->')) return [];
   const out: JsonRead[] = [];
   for (const m of sql.matchAll(/([\w."]+)\s*->>?\s*'([\w-]+)'/g)) {
     const col = normName(m[1] ?? '');
@@ -129,8 +150,10 @@ export function jsonReads(sql: string): JsonRead[] {
 
 const STATEMENT = new RegExp(String.raw`(?:^|;)\s*(?:with\s+(?:recursive\s+)?[\w"]+\s+as\b|select\b[\s\S]*\bfrom\b|insert\s+into\b|`
   + String.raw`update\s+(?:only\s+)?[\w."$]+\s+(?:as\s+)?(?:\w+\s+)?set\b|delete\s+from\b|merge\s+into\b)`, 'i');
+const JSON_READ_HINT = /\w\s*->>?\s*'/;
 
 /** A DML/query statement (not prose that happens to start with "Delete" or "Update"), or a JSONB read. */
 export function looksLikeSql(text: string): boolean {
-  return STATEMENT.test(text) || /\w\s*->>?\s*'/.test(text);
+  if (text.length < 5) return false;
+  return STATEMENT.test(text) || JSON_READ_HINT.test(text);
 }

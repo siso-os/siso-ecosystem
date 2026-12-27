@@ -29,15 +29,21 @@ function weigh(meta: Metafile): Map<string, number> {
 
 /** Every file of `repo` that the programs load. Nothing is written. Throws when a program does not build: half an answer would
  *  call live code dead. A file's whole weight comes from a second build in which every loaded file is a program of its own, so all it
- *  exports counts. Turning the dropping off is not enough: esbuild then still leaves out a file of plain functions that nothing calls. */
-export async function weighPrograms(repo: string, programs: readonly string[]): Promise<Map<string, Weight>> {
+ *  exports counts. Turning the dropping off is not enough: esbuild then still leaves out a file of plain functions that nothing calls.
+ *  When `only` is given, only those loaded code files run through the second build; every loaded file stays in the map with its `kept`
+ *  weight (and `whole: 0` outside `only`). */
+export async function weighPrograms(repo: string, programs: readonly string[], only?: ReadonlySet<string>): Promise<Map<string, Weight>> {
   const bundle = async (paths: readonly string[], splitting: boolean): Promise<Map<string, number>> => weigh((await build({
     absWorkingDir: repo, entryPoints: paths.map((path, i) => ({ in: resolve(repo, path), out: String(i) })), bundle: true, splitting, write: false,
     metafile: true, outdir: '.out/connected', platform: 'node', format: 'esm', target: 'esnext', packages: 'external', logLevel: 'silent',
     plugins: [notCode],
   })).metafile);
-  const kept = await bundle(programs, false), whole = await bundle([...kept.keys()].filter((path) => CODE.test(path)), true);
-  return new Map([...kept].map(([path, used]) => [path, { whole: whole.get(path) ?? 0, kept: used }]));
+  const kept = await bundle(programs, false);
+  const targets = only === undefined ? undefined : [...kept.keys()].filter((path) => CODE.test(path) && only.has(path));
+  let whole: Map<string, number> = new Map();
+  if (targets === undefined) whole = await bundle([...kept.keys()].filter((path) => CODE.test(path)), true);
+  else if (targets.length > 0) whole = await bundle(targets, true);
+  return new Map([...kept].map(([path, used]) => [path, { whole: only === undefined || only.has(path) ? (whole.get(path) ?? 0) : 0, kept: used }]));
 }
 
 export type Reach = 'runs' | 'loaded-only' | 'not-loaded';

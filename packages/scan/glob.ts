@@ -49,11 +49,21 @@ export function globToRegExp(glob: string, anchored = false): RegExp {
   return new RegExp(`^${body(g.replace(/^\//, '').replace(/\/$/, ''))}$`);
 }
 
+/** Rewrites redundant leading `**` / `*` anchors that cause backtracking across every `/` in V8 Irregexp. */
+function simplifyGlobSource(src: string): string {
+  return src.replace(/^\^\(\?:\[\^\/\]\*\\\/\)\*/, '(?:^|\\/)').replace(/^\(\?:\^\|\\\/\)\[\^\/\]\*/, '');
+}
+
 /** One matcher for a list of globs. */
 export function globMatcher(globs: readonly string[], anchored = false): (path: string) => boolean {
   if (globs.length === 0) return () => false;
-  const res = globs.map((g) => globToRegExp(g, anchored));
-  return (path) => res.some((r) => r.test(path));
+  const first = globs[0];
+  if (globs.length === 1 && first !== undefined) {
+    const re = new RegExp(simplifyGlobSource(globToRegExp(first, anchored).source));
+    return (path) => re.test(path);
+  }
+  const combined = new RegExp(globs.map((g) => `(?:${simplifyGlobSource(globToRegExp(g, anchored).source)})`).join('|'));
+  return (path) => combined.test(path);
 }
 
 export interface IgnoreRule {

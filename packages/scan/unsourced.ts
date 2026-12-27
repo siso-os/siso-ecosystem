@@ -10,10 +10,36 @@ const BOUND = /(?:<=?|≤|&lt;)\s*\d[\d,]*(?:\.\d+)?\s*(?:ns|µs|us|ms|s|sec|sec
 const PERCENT = /(?<![\w.])\d[\d,]*(?:\.\d+)?\s*%/gu;
 const GRADE = /\[(MEASURED|PRIMARY|DERIVED|VENDOR_CLAIM|UNVERIFIED)(?::\s*([^\]]*))?\]/gu;
 const NEEDS_REF = new Set(['MEASURED', 'PRIMARY', 'DERIVED']);
+const HAS_DIGIT = /\d/;
+const FENCE = /^\s*(```|~~~)/;
+const INLINE_CODE = /`[^`]*`/g;
+const INLINE_COMMENT = /<!--.*?-->/g;
+const CLAIM_PATTERNS: readonly (readonly [RegExp, 'multiplier' | 'bound' | 'percent'])[] = [
+  [MULTIPLIER, 'multiplier'],
+  [BOUND, 'bound'],
+  [PERCENT, 'percent'],
+];
+const RETIRED_RX_CAP = 512;
+const retiredRxCache = new Map<string, RegExp>();
+
+function compileRetired(pattern: string): RegExp {
+  const hit = retiredRxCache.get(pattern);
+  if (hit) return hit;
+  const rx = new RegExp(pattern, 'iu');
+  if (retiredRxCache.size >= RETIRED_RX_CAP) {
+    const oldest = retiredRxCache.keys().next().value;
+    if (oldest !== undefined) retiredRxCache.delete(oldest);
+  }
+  retiredRxCache.set(pattern, rx);
+  return rx;
+}
 
 /** Replace code spans and HTML comments with spaces of the same length so columns and lines stay put. */
 function maskInline(line: string): string {
-  return line.replace(/`[^`]*`/g, (m) => ' '.repeat(m.length)).replace(/<!--.*?-->/g, (m) => ' '.repeat(m.length));
+  let out = line;
+  if (out.includes('`')) out = out.replace(INLINE_CODE, (m) => ' '.repeat(m.length));
+  if (out.includes('<!--')) out = out.replace(INLINE_COMMENT, (m) => ' '.repeat(m.length));
+  return out;
 }
 
 interface Tags { good: boolean; empty: string[] }
@@ -37,7 +63,7 @@ export function lintText(text: string, file: string, retired: readonly Retired[]
   let fenced = false;
   let comment = false;
   const scan = lines.map((raw) => {
-    if (/^\s*(```|~~~)/.test(raw)) { fenced = !fenced; return ''; }
+    if (FENCE.test(raw)) { fenced = !fenced; return ''; }
     if (fenced) return '';
     let l = raw;
     if (comment) { const end = l.indexOf('-->'); if (end < 0) return ''; l = ' '.repeat(end + 3) + l.slice(end + 3); comment = false; }
@@ -45,21 +71,32 @@ export function lintText(text: string, file: string, retired: readonly Retired[]
     if (open >= 0 && l.indexOf('-->', open) < 0) { comment = true; l = l.slice(0, open); }
     return maskInline(l);
   });
+  let retiredRx: readonly { id: string; reason: string; rx: RegExp }[] | undefined;
   for (const [i, l] of scan.entries()) {
     if (!l.trim()) continue;
-    const tags = tagsOf(lines[i] === undefined ? undefined : maskInline(lines[i] ?? ''), scan[i + 1] === undefined ? undefined : maskInline(lines[i + 1] ?? ''));
-    const claims: Pick<Finding, 'claim' | 'kind'>[] = [];
-    for (const [rx, kind] of [[MULTIPLIER, 'multiplier'], [BOUND, 'bound'], [PERCENT, 'percent']] as const) {
-      for (const m of l.matchAll(rx)) claims.push({ claim: m[0].trim(), kind });
+    let claims: Pick<Finding, 'claim' | 'kind'>[] | undefined;
+    if (HAS_DIGIT.test(l)) {
+      for (const [rx, kind] of CLAIM_PATTERNS) {
+        for (const m of l.matchAll(rx)) (claims ??= []).push({ claim: m[0].trim(), kind });
+      }
     }
-    if (claims.length && !tags.good) {
+    const tags = claims
+      ? tagsOf(
+        lines[i] === undefined ? undefined : maskInline(lines[i] ?? ''),
+        scan[i + 1] === undefined ? undefined : maskInline(scan[i + 1] ?? ''),
+      )
+      : undefined;
+    if (claims && tags && !tags.good) {
       for (const c of claims) {
         const e = tags.empty[0];
         out.push({ file, line: i + 1, claim: c.claim, kind: e ? 'empty-grade' : c.kind, message: e ? `"${c.claim}" has [${e}] with no receipt after the colon` : `"${c.claim}" has no [MEASURED: <receipt>] / [PRIMARY: <locator>] / [DERIVED: <formula>] / [VENDOR_CLAIM] / [UNVERIFIED] tag on this line or the next` });
       }
     }
-    for (const r of retired) {
-      if (new RegExp(r.pattern, 'iu').test(l)) out.push({ file, line: i + 1, claim: r.id, kind: 'retired', message: `retired claim ${r.id}: ${r.reason}` });
+    if (retired.length > 0) {
+      retiredRx ??= retired.map((r) => ({ id: r.id, reason: r.reason, rx: compileRetired(r.pattern) }));
+      for (const r of retiredRx) {
+        if (r.rx.test(l)) out.push({ file, line: i + 1, claim: r.id, kind: 'retired', message: `retired claim ${r.id}: ${r.reason}` });
+      }
     }
   }
   return out;
