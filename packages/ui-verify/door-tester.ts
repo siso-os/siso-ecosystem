@@ -447,7 +447,9 @@ async function sweepPrivesc(ctx: Ctx): Promise<void> {
           buildReq(ctx, r.method, `${p}${sep}role=${encodeURIComponent(spoofRole)}`, actor.authHeaders, {}, base.validBody, r.keyed),
           (a) => accessDeniedOutcome(a, `${actor.id} spoofed query role="${spoofRole}"`));
         if (isWrite(r.method)) {
-          const spoofBody = JSON.stringify({ ...(base.validObj ?? {}), role: spoofRole, roles: [spoofRole] });
+          const spoofBody = JSON.stringify(
+            base.validObj === null ? { role: spoofRole, roles: [spoofRole] } : { ...base.validObj, role: spoofRole, roles: [spoofRole] },
+          );
           await fire(ctx, label, 'privesc', 'privesc.body-role-spoof', actor.id, allow,
             buildReq(ctx, r.method, p, actor.authHeaders, {}, spoofBody, r.keyed),
             (a) => accessDeniedOutcome(a, `${actor.id} spoofed JSON body role="${spoofRole}"`));
