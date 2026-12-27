@@ -175,6 +175,31 @@ async function startSampleApp(): Promise<{ readonly origin: string; readonly clo
   };
 }
 
+/** Serve fixed HTML routes on loopback; anything else is a 404. */
+async function serveRoutes(routes: Readonly<Record<string, string>>): Promise<{ readonly origin: string; readonly close: () => Promise<void> }> {
+  const server: Server = createServer((req, res) => {
+    const body = routes[req.url ?? '/'];
+    if (body === undefined) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(body);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => { resolve(); });
+  });
+  const addr = server.address();
+  if (addr === null || typeof addr === 'string') throw new Error('expected TCP address');
+  return {
+    origin: `http://127.0.0.1:${String(addr.port)}`,
+    close: () => new Promise<void>((resolve, reject) => {
+      server.close((err) => { if (err) reject(err); else resolve(); });
+    }),
+  };
+}
+
 test('browser: clean page passes with 0 faults, skips blocked Sign out, and reports exact coverage', async (t) => {
   const app = await startSampleApp();
   t.after(() => app.close());
@@ -304,4 +329,102 @@ test('browser: run-press CLI writes --json report for clean (exit 0) and planted
   assert.ok(isRecord(plantedReport));
   assert.equal(plantedReport['ok'], false);
   assert.ok(Number(plantedReport['totalFaults']) >= 7);
+});
+
+const pressPath = (report: Awaited<ReturnType<typeof pressAll>>, code: string, last: string): boolean =>
+  report.faults.some((f) => f.code === code && f.path.at(-1)?.name === last);
+
+test('browser: a submit button that stays disabled until every field is filled is still pressed', async (t) => {
+  const app = await serveRoutes({
+    '/form': htmlDoc('Form Gate', `
+      <h1>Form Gate</h1>
+      <label>Full name <input id="full-name" required /></label>
+      <label>Work email <input id="work-email" type="email" required /></label>
+      <button id="send" disabled>Send request</button>
+      <script>
+        const fields = [document.getElementById('full-name'), document.getElementById('work-email')];
+        const send = document.getElementById('send');
+        const sync = () => { send.disabled = !fields.every((f) => f.value.trim() !== ''); };
+        for (const f of fields) f.addEventListener('input', sync);
+        send.addEventListener('click', () => { throw new Error('planted submit failure'); });
+      </script>`),
+  });
+  t.after(() => app.close());
+
+  const report = await pressAll({ url: app.origin, pages: ['/form'], limits: { depth: 3, perPage: 20 } });
+  assert.ok(pressPath(report, 'uncaught-error', 'Send request'), `the gated Send request button was never pressed; faults=${JSON.stringify(report.faults)}`);
+  assert.equal(report.ok, false);
+});
+
+test('browser: buttons inside shadow DOM and a same-origin iframe are found and pressed', async (t) => {
+  const app = await serveRoutes({
+    '/widgets': htmlDoc('Widgets', `
+      <h1>Widgets</h1>
+      <p>Two panels below hold their own buttons.</p>
+      <save-panel></save-panel>
+      <iframe title="Embedded editor" src="/frame" style="width:420px;height:160px;border:1px solid #333333"></iframe>
+      <script>
+        customElements.define('save-panel', class extends HTMLElement {
+          connectedCallback() {
+            const root = this.attachShadow({ mode: 'open' });
+            root.innerHTML = '<button>Shadow save</button>';
+            root.querySelector('button').addEventListener('click', () => { throw new Error('planted shadow failure'); });
+          }
+        });
+      </script>`),
+    '/frame': htmlDoc('Frame', `
+      <button id="frame-save">Frame save</button>
+      <script>
+        document.getElementById('frame-save').addEventListener('click', () => { void fetch('/missing-endpoint'); });
+      </script>`),
+  });
+  t.after(() => app.close());
+
+  const report = await pressAll({ url: app.origin, pages: ['/widgets'], limits: { depth: 2, perPage: 20 } });
+  assert.ok(pressPath(report, 'uncaught-error', 'Shadow save'), `shadow DOM button was never pressed; report=${JSON.stringify(report.pages)}`);
+  assert.ok(pressPath(report, 'failed-request', 'Frame save'), `iframe button was never pressed; report=${JSON.stringify(report.pages)}`);
+  assert.equal(report.ok, false);
+});
+
+test('browser: a fixed bar covering a button does not take the press in its place', async (t) => {
+  const app = await serveRoutes({
+    '/covered': htmlDoc('Covered', `
+      <h1>Long Form</h1>
+      <div style="height:1400px">Scroll down to save.</div>
+      <button id="save">Save draft</button>
+      <div style="height:700px"></div>
+      <div id="bar" style="position:fixed;left:0;right:0;bottom:0;height:140px;background:#e2e8f0;z-index:5">Chat with us <span id="opens">0</span></div>
+      <script>
+        document.getElementById('bar').addEventListener('click', () => {
+          const n = document.getElementById('opens');
+          n.textContent = String(Number(n.textContent) + 1);
+        });
+        document.getElementById('save').addEventListener('click', () => { throw new Error('planted save failure'); });
+      </script>`),
+  });
+  t.after(() => app.close());
+
+  const report = await pressAll({ url: app.origin, pages: ['/covered'], limits: { depth: 2, perPage: 10 } });
+  assert.ok(pressPath(report, 'uncaught-error', 'Save draft'), `the click landed on the bar, not Save draft; faults=${JSON.stringify(report.faults)}`);
+  assert.equal(report.ok, false);
+});
+
+test('browser: a press that fails 1.5 s later is still caught', async (t) => {
+  const app = await serveRoutes({
+    '/late': htmlDoc('Late', `
+      <h1>Late Failure</h1>
+      <p id="state">Idle</p>
+      <button id="save">Save later</button>
+      <script>
+        document.getElementById('save').addEventListener('click', () => {
+          document.getElementById('state').textContent = 'Saving';
+          setTimeout(() => { throw new Error('planted late failure'); }, 1500);
+        });
+      </script>`),
+  });
+  t.after(() => app.close());
+
+  const report = await pressAll({ url: app.origin, pages: ['/late'], limits: { depth: 2, perPage: 10 } });
+  assert.ok(pressPath(report, 'uncaught-error', 'Save later'), `the late failure was missed; faults=${JSON.stringify(report.faults)}`);
+  assert.equal(report.ok, false);
 });
