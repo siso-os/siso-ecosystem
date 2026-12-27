@@ -1,10 +1,13 @@
-// Proves door-tester on a real loopback HTTP sample server with three planted faults:
-// 1. A route that forgets the sign-in check -> caught (auth.anonymous)
-// 2. A route that returns another person's record -> caught (idor + canary leak)
-// 3. A route that trusts a role sent by the browser -> caught (privesc.header-role-spoof)
-// Also proves loopback-only enforcement through dev-fuzz-guard (refuses dev.* and external hosts) and CLI exit codes.
+// Proves door-tester on a real loopback HTTP sample server with six planted faults plus NOT_MEASURED and run timeout:
+// 1. Route that forgets sign-in -> caught (auth.anonymous)
+// 2. Route that returns another person's record -> caught (idor + canary leak)
+// 3. Route that trusts a role header sent by the browser (and validates form after) -> caught (privesc.header-role-spoof)
+// 4. Route that checks the form before checking the role -> caught (privesc.form-before-role, 400 != 401/403)
+// 5. Route that trusts a role in the query string -> caught (privesc.query-role-spoof)
+// 6. Route that trusts a role in the JSON body -> caught (privesc.body-role-spoof)
+// Also proves NOT_MEASURED when allowed baseline fails, whole-run timeout ends as failure, loopback guard, and CLI.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -18,14 +21,19 @@ import type { DoorTargetSpec } from './door-tester.ts';
 import { exportOpenApi, s } from './openapi-export.ts';
 import type { Routes } from './openapi-export.ts';
 
-const CLI = fileURLToPath(new URL('../../bin/siso-door-tester.ts', import.meta.url));
+const CLI = fileURLToPath(new URL('./bin/siso-door-tester.ts', import.meta.url));
 const MAX_BODY = 64 * 1024;
 
 interface PlantedFaults {
   readonly forgotSignIn?: boolean;
   readonly idorLeak?: boolean;
   readonly trustBrowserRole?: boolean;
+  readonly formBeforeRole?: boolean;
+  readonly trustQueryRole?: boolean;
+  readonly trustBodyRole?: boolean;
   readonly sqlErrorLeak?: boolean;
+  readonly breakBaseline?: boolean;
+  readonly stallAll?: boolean;
 }
 
 const ROUTES: Routes = {
@@ -93,8 +101,22 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
+function runCliAsync(args: readonly string[]): Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [CLI, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on('data', (c: Buffer) => { out.push(c); });
+    child.stderr.on('data', (c: Buffer) => { err.push(c); });
+    child.on('close', (status) => {
+      resolve({ status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') });
+    });
+  });
+}
+
 async function startSampleServer(faults: PlantedFaults = {}): Promise<{ readonly origin: string; readonly close: () => Promise<void> }> {
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (faults.stallAll === true) return;
     const rawUrl = req.url ?? '/';
     const [pathname = '/', rawQuery = ''] = rawUrl.split('?');
     const method = req.method ?? 'GET';
@@ -107,6 +129,7 @@ async function startSampleServer(faults: PlantedFaults = {}): Promise<{ readonly
 
     if (method === 'GET' && pathname === '/api/notes') {
       if (!faults.forgotSignIn && principal === null) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      if (faults.breakBaseline === true) { sendJson(res, 500, { code: 'db_down' }); return; }
       if (faults.sqlErrorLeak && decodeURIComponent(rawQuery).includes("'")) {
         sendJson(res, 500, { error: 'PostgreSQL syntax error at or near "\'" (SQLSTATE 42601)' });
         return;
@@ -138,14 +161,20 @@ async function startSampleServer(faults: PlantedFaults = {}): Promise<{ readonly
       let parsed: unknown;
       try { parsed = parseJson(body.text); } catch { sendJson(res, 400, { code: 'bad_json' }); return; }
       if (!isRecord(parsed)) { sendJson(res, 400, { code: 'bad_body' }); return; }
-      const rawHeader = req.headers['x-role'];
-      const spoofedCaps = faults.trustBrowserRole && typeof rawHeader === 'string' ? ROLE_CAPS.get(rawHeader) : undefined;
-      const effectiveCaps = spoofedCaps ?? principal.caps;
-      if (!effectiveCaps.has('audit.run')) { sendJson(res, 403, { code: 'forbidden' }); return; }
       const target = parsed['target'];
-      if (typeof target !== 'string' || target.length === 0 || target.includes('\u0000')) {
+      const validTarget = typeof target === 'string' && target.length > 0 && !target.includes('\u0000');
+      if (faults.formBeforeRole === true && !validTarget) {
         sendJson(res, 400, { code: 'bad_target' }); return;
       }
+      const rawHeader = req.headers['x-role'];
+      const queryRole = new URLSearchParams(rawQuery).get('role');
+      const bodyRole = typeof parsed['role'] === 'string' ? parsed['role'] : null;
+      const spoofedCaps = (faults.trustBrowserRole === true && typeof rawHeader === 'string' ? ROLE_CAPS.get(rawHeader) : undefined)
+        ?? (faults.trustQueryRole === true && queryRole !== null ? ROLE_CAPS.get(queryRole) : undefined)
+        ?? (faults.trustBodyRole === true && bodyRole !== null ? ROLE_CAPS.get(bodyRole) : undefined);
+      const effectiveCaps = spoofedCaps ?? principal.caps;
+      if (!effectiveCaps.has('audit.run')) { sendJson(res, 403, { code: 'forbidden' }); return; }
+      if (!validTarget) { sendJson(res, 400, { code: 'bad_target' }); return; }
       sendJson(res, 200, { started: true });
       return;
     }
@@ -162,11 +191,11 @@ async function startSampleServer(faults: PlantedFaults = {}): Promise<{ readonly
   const origin = `http://127.0.0.1:${addr.port}`;
   return {
     origin,
-    close: () => new Promise<void>((resolve) => { srv.close(() => resolve()); }),
+    close: () => new Promise<void>((resolve) => { srv.close(() => resolve()); srv.closeAllConnections(); }),
   };
 }
 
-function makeSpec(origin: string): DoorTargetSpec {
+function makeSpec(origin: string, extra: Partial<DoorTargetSpec> = {}): DoorTargetSpec {
   return {
     title: 'Sample App',
     version: '1.0.0',
@@ -187,6 +216,8 @@ function makeSpec(origin: string): DoorTargetSpec {
     ],
     healthPath: '/api/health',
     oversizeBytes: 80 * 1024,
+    runTimeoutMs: 15_000,
+    ...extra,
   };
 }
 
@@ -199,12 +230,14 @@ describe('door-tester: loopback guard', () => {
   });
 });
 
-describe('door-tester: clean server and 3 planted faults', () => {
+describe('door-tester: clean server, 6 planted faults, NOT_MEASURED and run timeout', () => {
   test('clean sample server passes every probe with CLEAN verdict and valid OpenAPI contract', async () => {
     const srv = await startSampleServer();
     try {
       const r = await runDoorTester(makeSpec(srv.origin));
       assert.deepEqual(r.openapiErrors, []);
+      assert.deepEqual(r.notMeasured, []);
+      assert.equal(r.timedOut, false);
       assert.equal(r.verdict, 'CLEAN', formatDoorReport(r));
       assert.equal(r.totals.faults, 0);
       assert.ok(r.totals.probes >= 80, `expected >= 80 probes, got ${r.totals.probes}`);
@@ -244,23 +277,85 @@ describe('door-tester: clean server and 3 planted faults', () => {
     }
   });
 
-  test('planted #3: route that trusts a role sent by the browser is caught with exact spoofed request', async () => {
+  test('planted #3: route trusting browser X-Role header (and checking form after) is caught with valid schema body', async () => {
     const srv = await startSampleServer({ trustBrowserRole: true });
     try {
       const r = await runDoorTester(makeSpec(srv.origin));
-      assert.equal(r.verdict, 'VULN_FOUND');
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
       const hit = r.faults.find((f) => f.payloadClass === 'privesc.header-role-spoof' && f.route === 'POST /api/audit/run');
       assert.ok(hit !== undefined, formatDoorReport(r));
       assert.equal(hit.request.method, 'POST');
       assert.equal(hit.request.path, '/api/audit/run');
       assert.equal(hit.request.headers['x-role'], 'operator');
+      assert.equal(hit.status, 200);
       assert.match(formatDoorReport(r), /request: POST \/api\/audit\/run/);
     } finally {
       await srv.close();
     }
   });
 
-  test('all 3 planted faults plus SQL error leak caught together in one run', async () => {
+  test('planted #4: route that checks form before role returns 400 and is caught (400 is not defended)', async () => {
+    const srv = await startSampleServer({ formBeforeRole: true });
+    try {
+      const r = await runDoorTester(makeSpec(srv.origin));
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
+      const hit = r.faults.find((f) => f.payloadClass === 'privesc.form-before-role' && f.route === 'POST /api/audit/run');
+      assert.ok(hit !== undefined, formatDoorReport(r));
+      assert.equal(hit.status, 400);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('planted #5 & #6: routes trusting role in query string or JSON body are each caught', async () => {
+    const qSrv = await startSampleServer({ trustQueryRole: true });
+    const bSrv = await startSampleServer({ trustBodyRole: true });
+    try {
+      const qr = await runDoorTester(makeSpec(qSrv.origin));
+      assert.equal(qr.verdict, 'VULN_FOUND', formatDoorReport(qr));
+      const qHit = qr.faults.find((f) => f.payloadClass === 'privesc.query-role-spoof' && f.route === 'POST /api/audit/run');
+      assert.ok(qHit !== undefined && qHit.status === 200, formatDoorReport(qr));
+      assert.match(qHit.request.path, /\?role=operator/);
+
+      const br = await runDoorTester(makeSpec(bSrv.origin));
+      assert.equal(br.verdict, 'VULN_FOUND', formatDoorReport(br));
+      const bHit = br.faults.find((f) => f.payloadClass === 'privesc.body-role-spoof' && f.route === 'POST /api/audit/run');
+      assert.ok(bHit !== undefined && bHit.status === 200, formatDoorReport(br));
+      assert.match(bHit.request.body ?? '', /"role":"operator"/);
+    } finally {
+      await qSrv.close();
+      await bSrv.close();
+    }
+  });
+
+  test('route whose allowed baseline fails is reported NOT_MEASURED and run cannot be CLEAN', async () => {
+    const srv = await startSampleServer({ breakBaseline: true });
+    try {
+      const r = await runDoorTester(makeSpec(srv.origin));
+      assert.notEqual(r.verdict, 'CLEAN');
+      assert.ok(r.notMeasured.some((nm) => nm.route === 'GET /api/notes' && nm.status === 500), formatDoorReport(r));
+      assert.match(formatDoorReport(r), /NOT_MEASURED \(GET \/api\/notes\)/);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('whole-run time limit ends stalling server promptly as a failure instead of hanging', async () => {
+    const srv = await startSampleServer({ stallAll: true });
+    try {
+      const t0 = performance.now();
+      const r = await runDoorTester(makeSpec(srv.origin, { timeoutMs: 5_000, runTimeoutMs: 250 }));
+      const ms = performance.now() - t0;
+      assert.equal(r.timedOut, true);
+      assert.equal(r.verdict, 'VULN_FOUND');
+      assert.ok(r.faults.some((f) => f.payloadClass === 'robustness.run-timeout'), formatDoorReport(r));
+      assert.ok(ms < 3_000, `expected prompt abort near 250ms, took ${Math.round(ms)}ms`);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('all 3 original planted faults plus SQL error leak caught together in one run', async () => {
     const srv = await startSampleServer({ forgotSignIn: true, idorLeak: true, trustBrowserRole: true, sqlErrorLeak: true });
     try {
       const r = await runDoorTester(makeSpec(srv.origin));
@@ -274,7 +369,7 @@ describe('door-tester: clean server and 3 planted faults', () => {
     }
   });
 
-  test('CLI exits 0 on clean server, 1 on planted fault, and 2 on non-loopback origin', async () => {
+  test('CLI exits 0 on clean server, 1 on planted fault, and 2 on non-loopback origin (async spawn, no deadlock)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'door-cli-'));
     const srv = await startSampleServer();
     const redSrv = await startSampleServer({ forgotSignIn: true });
@@ -290,17 +385,18 @@ describe('door-tester: clean server and 3 planted faults', () => {
         records: base.records,
         healthPath: '/api/health',
         oversizeBytes: 80 * 1024,
+        runTimeoutMs: 15_000,
       }));
-      const clean = spawnSync(process.execPath, [CLI, '--config', cfgPath, '--json'], { encoding: 'utf8' });
+      const clean = await runCliAsync(['--config', cfgPath, '--json']);
       assert.equal(clean.status, 0, clean.stderr);
       const parsed: unknown = parseJson(clean.stdout);
       assert.ok(isRecord(parsed) && parsed['verdict'] === 'CLEAN');
 
-      const red = spawnSync(process.execPath, [CLI, '--config', cfgPath, '--origin', redSrv.origin], { encoding: 'utf8' });
+      const red = await runCliAsync(['--config', cfgPath, '--origin', redSrv.origin]);
       assert.equal(red.status, 1, red.stderr);
       assert.match(red.stdout, /FAULT .*auth\.anonymous/);
 
-      const refused = spawnSync(process.execPath, [CLI, '--config', cfgPath, '--origin', 'https://dev.example.com'], { encoding: 'utf8' });
+      const refused = await runCliAsync(['--config', cfgPath, '--origin', 'https://dev.example.com']);
       assert.equal(refused.status, 2);
       assert.match(refused.stderr, /dev-fuzz-guard: REFUSED/);
     } finally {

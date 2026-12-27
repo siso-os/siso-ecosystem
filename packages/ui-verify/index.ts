@@ -11,6 +11,7 @@ export type {
 export { formatDoorReport, runDoorTester, sendLoopback } from './door-tester.ts';
 export type {
   DoorActorSpec, DoorFault, DoorRecordSpec, DoorReport, DoorRoleSpec, DoorSpoiledAuth, DoorTargetSpec, ExactRequest,
+  NotMeasuredRoute,
 } from './door-tester.ts';
 export { LeakScanner } from './door-payloads.ts';
 export type { AttackFamily, DoorPayload, HttpAnswer, LeakHit, Outcome as DoorOutcome, Severity as DoorSeverity } from './door-payloads.ts';

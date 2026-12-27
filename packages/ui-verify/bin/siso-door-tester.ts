@@ -9,7 +9,7 @@ import { assertLoopbackOrigin } from '../dev-fuzz-guard.ts';
 import { formatDoorReport, runDoorTester } from '../door-tester.ts';
 import type { DoorActorSpec, DoorRecordSpec, DoorRoleSpec, DoorSpoiledAuth, DoorTargetSpec } from '../door-tester.ts';
 
-const USAGE = 'usage: siso-door-tester --config <spec.json> [--origin http://127.0.0.1:<port>] [--json]\n';
+const USAGE = 'usage: siso-door-tester --config <spec.json> [--origin http://127.0.0.1:<port>] [--run-timeout-ms MS] [--json]\n';
 
 function stringRecord(v: unknown): Record<string, string> | null {
   if (!isRecord(v)) return null;
@@ -76,6 +76,7 @@ function parseSpec(raw: unknown, originOverride?: string): DoorTargetSpec | stri
     origin, openapi, roles, actors, records, spoiledAuth,
     ...(typeof raw['healthPath'] === 'string' ? { healthPath: raw['healthPath'] } : {}),
     ...(typeof raw['oversizeBytes'] === 'number' ? { oversizeBytes: raw['oversizeBytes'] } : {}),
+    ...(typeof raw['runTimeoutMs'] === 'number' ? { runTimeoutMs: raw['runTimeoutMs'] } : {}),
   };
 }
 
@@ -90,12 +91,18 @@ export async function runDoorTesterCli(argv: readonly string[]): Promise<number>
   try { raw = parseJson(readFileSync(abs, 'utf8')); } catch (err: unknown) {
     process.stderr.write(`siso-door-tester: invalid JSON: ${err instanceof Error ? err.message : String(err)}\n`); return 2;
   }
+  const timeoutRaw = val('--run-timeout-ms');
+  const runTimeoutMs = timeoutRaw !== undefined ? Number(timeoutRaw) : undefined;
+  if (runTimeoutMs !== undefined && (!Number.isInteger(runTimeoutMs) || runTimeoutMs < 1)) {
+    process.stderr.write(`siso-door-tester: --run-timeout-ms must be a positive integer\n`); return 2;
+  }
   const spec = parseSpec(raw, val('--origin'));
   if (typeof spec === 'string') { process.stderr.write(`siso-door-tester: invalid spec: ${spec}\n`); return 2; }
-  try { assertLoopbackOrigin(spec.origin); } catch (err: unknown) {
+  const finalSpec = runTimeoutMs === undefined ? spec : { ...spec, runTimeoutMs };
+  try { assertLoopbackOrigin(finalSpec.origin); } catch (err: unknown) {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`); return 2;
   }
-  const report = await runDoorTester(spec);
+  const report = await runDoorTester(finalSpec);
   process.stdout.write(argv.includes('--json') ? `${JSON.stringify(report, null, 2)}\n` : formatDoorReport(report));
   return report.verdict === 'CLEAN' ? 0 : 1;
 }

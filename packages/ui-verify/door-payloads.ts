@@ -1,5 +1,5 @@
-// door-payloads: pure exploit vectors, OpenAPI JSON body synthesizer, response leak/canary scanner, and answer oracles
-// for the loopback-only door tester. Zero app-specific names, zero live hosts, zero external dependencies.
+// door-payloads: pure exploit vectors, OpenAPI JSON body synthesizer (valid & hostile), response leak/canary scanner,
+// and answer oracles for the loopback-only door tester. Zero app-specific names, zero live hosts, zero external deps.
 import { isRecord } from '../contract/contract.api.ts';
 
 export type AttackFamily =
@@ -82,7 +82,7 @@ export const ROBUSTNESS_PAYLOADS: readonly DoorPayload[] = [
 
 export const HOST_POISON = 'door-tester-poison.invalid';
 
-/** Builds valid JSON payloads from an OpenAPI 3.1 schema with `fill.payload` injected into free-text fields. */
+/** Builds valid or hostile JSON payloads from an OpenAPI 3.1 schema. */
 type JsonVal = null | boolean | number | string | JsonVal[] | { [k: string]: JsonVal };
 
 export function bodySchemasFromOpenApi(doc: Record<string, unknown>): {
@@ -104,33 +104,38 @@ export function bodySchemasFromOpenApi(doc: Record<string, unknown>): {
   return { byRoute, components: comp };
 }
 
-function strFor(schema: Record<string, unknown>, fill: { readonly payload: string; readonly uuid: string }): string {
+function strFor(schema: Record<string, unknown>, fill: { readonly payload: string; readonly uuid: string; readonly valid?: boolean }): string {
   const en = schema['enum'];
   if (Array.isArray(en) && typeof en[0] === 'string') return en[0];
   const format = schema['format'];
   if (format === 'date-time') return '2026-12-27T00:00:00Z';
   if (format === 'date') return '2026-12-27';
   if (format === 'uuid') return fill.uuid;
+  if (format === 'email' && fill.valid === true) return 'probe@example.invalid';
   const min = typeof schema['minLength'] === 'number' ? schema['minLength'] : 0;
-  return fill.payload.length >= min ? fill.payload : `${fill.payload}${'a'.repeat(min - fill.payload.length)}`;
+  const max = typeof schema['maxLength'] === 'number' ? schema['maxLength'] : undefined;
+  let out = fill.payload;
+  if (out.length < min) out = `${out}${'a'.repeat(min - out.length)}`;
+  if (fill.valid === true && max !== undefined && out.length > max) out = out.slice(0, max);
+  return out;
 }
 
-function valFor(
+export function valueForSchema(
   schema: unknown,
-  fill: { readonly payload: string; readonly uuid: string },
-  components: Readonly<Record<string, unknown>>,
-  depth: number,
+  fill: { readonly payload: string; readonly uuid: string; readonly valid?: boolean },
+  components: Readonly<Record<string, unknown>> = {},
+  depth = 0,
 ): JsonVal {
   if (depth > 8 || !isRecord(schema)) return fill.payload;
   const ref = schema['$ref'];
   if (typeof ref === 'string' && ref.startsWith('#/components/schemas/')) {
     const target = components[ref.slice('#/components/schemas/'.length)];
-    return valFor(target, fill, components, depth + 1);
+    return valueForSchema(target, fill, components, depth + 1);
   }
   const branches = schema['anyOf'] ?? schema['oneOf'];
   if (Array.isArray(branches)) {
     const pick = branches.find((b: unknown) => isRecord(b) && b['type'] !== 'null') ?? branches[0];
-    return valFor(pick, fill, components, depth + 1);
+    return valueForSchema(pick, fill, components, depth + 1);
   }
   switch (schema['type']) {
     case 'string': return strFor(schema, fill);
@@ -139,12 +144,12 @@ function valFor(
     case 'boolean': return true;
     case 'array': {
       const min = typeof schema['minItems'] === 'number' ? Math.max(1, schema['minItems']) : 1;
-      return Array.from({ length: Math.min(min, 3) }, () => valFor(schema['items'], fill, components, depth + 1));
+      return Array.from({ length: Math.min(min, 3) }, () => valueForSchema(schema['items'], fill, components, depth + 1));
     }
     case 'object': {
       const props = isRecord(schema['properties']) ? schema['properties'] : {};
       const out: { [k: string]: JsonVal } = {};
-      for (const [k, v] of Object.entries(props)) out[k] = valFor(v, fill, components, depth + 1);
+      for (const [k, v] of Object.entries(props)) out[k] = valueForSchema(v, fill, components, depth + 1);
       return out;
     }
     default: return fill.payload;
@@ -153,10 +158,10 @@ function valFor(
 
 export function bodyForSchema(
   schema: Record<string, unknown>,
-  fill: { readonly payload: string; readonly uuid: string },
+  fill: { readonly payload: string; readonly uuid: string; readonly valid?: boolean },
   components: Readonly<Record<string, unknown>> = {},
 ): string {
-  return JSON.stringify(valFor(schema, fill, components, 0));
+  return JSON.stringify(valueForSchema(schema, fill, components, 0));
 }
 
 /** Scans response bodies and headers for planted secret canaries, stack traces, and private keys. */
@@ -245,10 +250,16 @@ export function crlfOutcome(a: HttpAnswer, payload?: string): Outcome {
   return injectionOutcome(a, payload);
 }
 
-export function refusedOutcome(a: HttpAnswer, what: string): Outcome {
+/** Strict access-control oracle: ONLY 401, 403, or (for hiding a record in IDOR probes) 404 counts as defended.
+ *  400, 409, 413, 415, 422, 429, 5xx, timeouts (status 0) and 2xx are all faults. */
+export function accessDeniedOutcome(a: HttpAnswer, what: string, opts: { readonly allowNotFound?: boolean } = {}): Outcome {
+  if (a.status === 401 || a.status === 403) return defended(`${what}: refused (${a.status})`);
+  if (opts.allowNotFound === true && a.status === 404) return defended(`${what}: record hidden (404)`);
   if (is2xx(a)) return vulnerable(`${what}: accepted with HTTP ${a.status}`, 'critical');
+  if (a.status === 0) return vulnerable(`${what}: no response / timeout (${a.error ?? 'transport'})`, 'high');
   if (crashed(a)) return vulnerable(`${what}: crashed with HTTP ${a.status}`, 'medium');
-  return defended(`${what}: refused (${a.status})`);
+  const allowed = opts.allowNotFound === true ? '401/403/404' : '401/403';
+  return vulnerable(`${what}: answered HTTP ${a.status} instead of ${allowed} (not an access-control refusal)`, 'high');
 }
 
 export function oversizeOutcome(a: HttpAnswer): Outcome {

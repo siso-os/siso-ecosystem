@@ -175,7 +175,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'drills': return runNode('packages/truth/bin/siso-drills.ts', rest);
     case 'repeat-drill': return runNode('packages/truth/bin/siso-repeat-drill.ts', rest);
     case 'sign-in-drill': return runNode('packages/truth/bin/siso-sign-in-drill.ts', rest);
-    case 'door-tester': return runNode('bin/siso-door-tester.ts', rest);
+    case 'door-tester': return runNode('packages/ui-verify/bin/siso-door-tester.ts', rest);
     case 'compound': return runNode('packages/compound/bin/siso-compound.ts', rest);
     case 'fix': return runNode('packages/fix/bin/siso-fix.ts', rest);
     case 'evolve': return runNode('packages/evolve/bin/siso-evolve.ts', rest);
