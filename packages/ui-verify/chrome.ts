@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 
+export type CdpFields = Readonly<Record<string, unknown>>;
+export interface PageSize { readonly width: number; readonly height: number; readonly mobile?: boolean | undefined }
 export interface PageRequest { readonly url: string; readonly method: string; /** fetch, xhr, script, image, … */ readonly kind: string }
 export interface Page {
   /** Every request passes here first. Answer false and it is refused, as if the network were gone. */
@@ -18,7 +20,21 @@ export interface Page {
   read(expression: string): Promise<unknown>;
   close(): Promise<void>;
 }
-export interface Browser { newPage(size: { readonly width: number; readonly height: number }): Promise<Page>; close(): Promise<void> }
+export interface CdpPage extends Page {
+  /** Send a CDP command on this page's session and wait for its result. */
+  send(method: string, params?: CdpFields): Promise<CdpFields>;
+  /** Fire-and-forget a CDP command on this page's session. */
+  say(method: string, params?: CdpFields): void;
+  /** Subscribe to a CDP event on this page's session. Returns an unsubscribe function. */
+  on(event: string, fn: (params: CdpFields) => void): () => void;
+  /** Wait for a single occurrence of a CDP event on this page's session within limitMs. */
+  once(event: string, limitMs: number): Promise<CdpFields>;
+}
+export interface Browser {
+  newPage(size: PageSize): Promise<Page>;
+  newCdpPage?(size: PageSize): Promise<CdpPage>;
+  close(): Promise<void>;
+}
 
 const INSTALLED = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
@@ -93,30 +109,59 @@ function wire(write: Writable, read: Readable, limitMs: number): Wire {
 
 const NO_WORKERS = 'if (navigator.serviceWorker) navigator.serviceWorker.register = () => new Promise(() => {});';
 
-async function openPage(w: Wire, size: Parameters<Browser['newPage']>[0]): Promise<Page> {
+async function openPage(w: Wire, size: PageSize): Promise<CdpPage> {
   const { browserContextId } = await w.ask('Target.createBrowserContext');
   const { targetId } = await w.ask('Target.createTarget', { url: 'about:blank', browserContextId });
   const session = text((await w.ask('Target.attachToTarget', { targetId, flatten: true }))['sessionId']);
   const ready = new Set<string>();
+  const listeners = new Map<string, Set<(params: CdpFields) => void>>();
   let opened: () => void = () => {};
   let pass: (r: PageRequest) => boolean = () => true;
+  let guarded = false;
+  const subscribe = (event: string, fn: (params: CdpFields) => void): (() => void) => {
+    let set = listeners.get(event);
+    if (set === undefined) { set = new Set(); listeners.set(event, set); }
+    set.add(fn);
+    return () => { set?.delete(fn); if (set?.size === 0) listeners.delete(event); };
+  };
   w.ears.set(session, (method, p) => {
-    if (method === 'Fetch.requestPaused') {
+    const subs = listeners.get(method);
+    if (subs !== undefined && subs.size > 0) {
+      for (const fn of subs) fn(p);
+    }
+    if (method === 'Fetch.requestPaused' && (guarded || subs === undefined || subs.size === 0)) {
       const r = fields(p['request']);
       const through = pass({ url: text(r['url']), method: text(r['method']), kind: text(p['resourceType']).toLowerCase() });
       if (through) w.say('Fetch.continueRequest', { requestId: p['requestId'] }, session);
       else w.say('Fetch.failRequest', { requestId: p['requestId'], errorReason: 'ConnectionFailed' }, session);
-    } else if (method === 'Page.lifecycleEvent' && p['name'] === 'DOMContentLoaded') { ready.add(text(p['loaderId'])); opened(); }
-    else if (method === 'Page.javascriptDialogOpening') w.say('Page.handleJavaScriptDialog', { accept: false }, session); // it stops the whole page
+    } else if (method === 'Page.lifecycleEvent' && p['name'] === 'DOMContentLoaded') {
+      ready.add(text(p['loaderId']));
+      opened();
+    } else if (method === 'Page.javascriptDialogOpening' && (subs === undefined || subs.size === 0)) {
+      w.say('Page.handleJavaScriptDialog', { accept: false }, session); // it stops the whole page
+    }
   });
   await w.ask('Page.enable', {}, session);
   await Promise.all([
     w.ask('Page.setLifecycleEventsEnabled', { enabled: true }, session),
     w.ask('Page.addScriptToEvaluateOnNewDocument', { source: NO_WORKERS }, session),
-    w.ask('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false }, session),
+    w.ask('Emulation.setDeviceMetricsOverride', {
+      width: size.width,
+      height: size.height,
+      deviceScaleFactor: 1,
+      mobile: size.mobile === true,
+    }, session),
   ]);
   return {
+    send: (method, params = {}) => w.ask(method, params, session),
+    say: (method, params = {}) => { w.say(method, params, session); },
+    on: subscribe,
+    once: (event, limitMs) => new Promise<CdpFields>((resolve, reject) => {
+      const off = subscribe(event, (p) => { clearTimeout(timer); off(); resolve(p); });
+      const timer = setTimeout(() => { off(); reject(new Error(`Chrome did not emit ${event} in ${String(limitMs)} ms`)); }, limitMs);
+    }),
     async guard(decide) {
+      guarded = true;
       pass = decide;
       await w.ask('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, session);
     },
@@ -137,6 +182,7 @@ async function openPage(w: Wire, size: Parameters<Browser['newPage']>[0]): Promi
       return fields(result)['value'];
     },
     async close() {
+      listeners.clear();
       w.ears.delete(session);
       await w.ask('Target.disposeBrowserContext', { browserContextId });
     },
@@ -149,9 +195,13 @@ const FLAGS = [
   '--disable-site-isolation-trials', // a frame from another company then stays in the page's own process, where its requests are seen
 ];
 /** Starts a hidden Chrome with an empty profile of its own. Closing it, or this program ending, ends Chrome. */
-export async function openChrome(path: string = findChrome(), limitMs = 30_000): Promise<Browser> {
+export async function openChrome(
+  path: string = findChrome(),
+  limitMs = 30_000,
+  extraFlags: readonly string[] = [],
+): Promise<Browser> {
   const profile = mkdtempSync(join(tmpdir(), 'siso-ui-chrome-'));
-  const child = spawn(path, [...FLAGS, `--user-data-dir=${profile}`], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  const child = spawn(path, [...FLAGS, ...extraFlags, `--user-data-dir=${profile}`], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const [, , , write, read] = child.stdio;
   if (!(write instanceof Writable && read instanceof Readable)) throw new Error('Chrome has no pipe');
   const w = wire(write, read, limitMs);
@@ -167,5 +217,5 @@ export async function openChrome(path: string = findChrome(), limitMs = 30_000):
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); // its helpers may still be writing
   };
   try { await w.ask('Browser.getVersion'); } catch (e) { await close(); throw e; }
-  return { newPage: (size) => openPage(w, size), close };
+  return { newPage: (size) => openPage(w, size), newCdpPage: (size) => openPage(w, size), close };
 }
