@@ -170,7 +170,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       return r.exit;
     }
     case 'connected': return runNode('packages/truth/bin/siso-connected.ts', rest);
-    case 'connected-check': return runNode('bin/siso-connected-check.ts', rest);
+    case 'connected-check': return runNode('packages/code-grader/bin/siso-connected-check.ts', rest);
     case 'take-out': return runNode('packages/truth/bin/siso-take-out.ts', rest);
     case 'pay-drill': return runNode('packages/truth/bin/siso-pay-drill.ts', rest);
     case 'drills': return runNode('packages/truth/bin/siso-drills.ts', rest);

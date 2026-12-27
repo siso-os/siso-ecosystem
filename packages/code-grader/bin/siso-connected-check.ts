@@ -1,5 +1,5 @@
 // siso-connected-check: verify declared parts are reachable at runtime from real starting points.
-//   node bin/siso-connected-check.ts [--repo DIR] [--config FILE] [--as-of YYYY-MM-DD] [--json]
+//   node packages/code-grader/bin/siso-connected-check.ts [--repo DIR] [--config FILE] [--as-of YYYY-MM-DD] [--json]
 // Exit: 0 all declared parts connected or validly waived, 1 unwaived tests-only/unconnected or invalid/expired waiver,
 // 2 bad arguments or unreadable/invalid config file.
 import { existsSync, readFileSync } from 'node:fs';

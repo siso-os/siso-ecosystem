@@ -15,7 +15,7 @@ import {
 } from './index.ts';
 import type { ConnectedPartsConfig, SourceFile } from './index.ts';
 
-const CLI = fileURLToPath(new URL('../../../bin/siso-connected-check.ts', import.meta.url));
+const CLI = fileURLToPath(new URL('../bin/siso-connected-check.ts', import.meta.url));
 const AS_OF = '2026-12-27';
 
 function toFiles(map: Readonly<Record<string, string>>): SourceFile[] {
