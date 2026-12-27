@@ -198,7 +198,9 @@ test('ci exposes replay, rule hygiene, bench and the matrix scanner through thei
   assert.deepEqual(await capture('matrix', '--mode', 'bad'), { code: 2, out: '', err: 'matrix: unknown mode\n' });
 });
 
-test('barrelsMain caches Git blobs (0o600), isolates .ts/.tsx, bypasses dirty/assume-unchanged/untracked, obeys env switches, and recovers from tampered packs', (t) => {
+test(
+  'barrelsMain caches Git blobs (0o600), isolates .ts/.tsx, bypasses dirty/assume-unchanged/untracked, obeys env switches, and recovers from tampered packs',
+  (t) => {
   const root = mkdtempSync(join(tmpdir(), 'ci-barrels-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo');
