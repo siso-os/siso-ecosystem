@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { fetchRefSafe, fetchWithLockRetry } from './git-fetch.ts';
 import { mergeTree, SHA_RE } from './merge-tree.ts';
 
 export const LOCAL_PROOF_SCHEMA = 'siso.ci-local-proof/1';
@@ -224,14 +225,21 @@ export function landMain(argv: readonly string[], defaultRepo: string, out: (s: 
       localProof = parseLocalProof(parseJson(readFileSync(fullPath, 'utf8')));
       if (localProof === null) throw new Error(`malformed ${LOCAL_PROOF_SCHEMA} receipt: ${fullPath}`);
       const prRef = `refs/remotes/origin/pr/${pr.number}`;
-      execFileSync('git', ['-C', cwd, 'fetch', '--no-tags', 'origin', pr.baseRef, `+refs/pull/${pr.number}/head:${prRef}`], { stdio: 'pipe', timeout: 30_000 });
-      expectedBaseSha = execFileSync('git', ['-C', cwd, 'rev-parse', `origin/${pr.baseRef}^{commit}`], { encoding: 'utf8' }).trim();
-      const mt = mergeTree({
-        repo: cwd, baseSha: expectedBaseSha, headSha: pr.headSha,
-        baseRef: `refs/remotes/origin/${pr.baseRef}`, headRef: prRef,
+      const baseSrc = pr.baseRef.startsWith('refs/') ? pr.baseRef : `refs/heads/${pr.baseRef}`;
+      expectedBaseSha = fetchRefSafe(cwd, 'origin', baseSrc, {
+        withRef: (baseTmpRef, baseSha) => {
+          const mt = fetchRefSafe(cwd, 'origin', `refs/pull/${pr.number}/head`, {
+            withRef: (prTmpRef) => mergeTree({
+              repo: cwd, baseSha, headSha: pr.headSha,
+              baseRef: baseTmpRef, headRef: prTmpRef,
+            }),
+          });
+          if (!mt.clean) throw new Error(`speculative merge conflict on: ${mt.conflicts.join(', ')}`);
+          expectedMergeTree = mt.tree;
+          return baseSha;
+        },
       });
-      if (!mt.clean) throw new Error(`speculative merge conflict on: ${mt.conflicts.join(', ')}`);
-      expectedMergeTree = mt.tree;
+      fetchWithLockRetry(cwd, 'origin', `+refs/pull/${pr.number}/head:${prRef}`);
     }
     const verdict = evaluateLandReadiness({ pr, requiredChecks, localProof, expectedMergeTree, expectedBaseSha });
     if (!verdict.ok) {
