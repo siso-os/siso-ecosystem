@@ -33,6 +33,78 @@ const RX = {
   fakeNode: /#!\/usr\/bin\/env node\b|#!\$\{\s*process\.execPath\s*\}/,
   promiseSim: /\b(?:simulat\w*|fuzz\w*|chaos|scenarios?|every(?:Ordered)?Pair\w*)\b/i, awaitLoop: /\bfor\s*(?:await\s*)?\([^)]*\)\s*\{?[^}]*\bawait\b/,
 } as const;
+const CP_SYNC_CALL_RE = /\b(?:[\w$]+\.)?cpSync\s*\(/g;
+const RECURSIVE_TRUE_RE = /\brecursive\s*:\s*true\b/;
+function stripCommentsAndStrings(src: string): string {
+  const out: string[] = [];
+  const braces: number[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src.charAt(i);
+    const nx = src.charAt(i + 1);
+    if (ch === '/' && nx === '/') {
+      while (i < src.length && src.charAt(i) !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && nx === '*') {
+      i += 2;
+      while (i < src.length && !(src.charAt(i) === '*' && src.charAt(i + 1) === '/')) {
+        if (src.charAt(i) === '\n') out.push('\n');
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      out.push(' ');
+      i++;
+      while (i < src.length && src.charAt(i) !== ch && src.charAt(i) !== '\n') {
+        if (src.charAt(i) === '\\') i++;
+        i++;
+      }
+      if (i < src.length) i++;
+      continue;
+    }
+    if (ch === '`' || (ch === '}' && braces.length > 0 && braces[braces.length - 1] === 0)) {
+      if (ch === '}') braces.pop();
+      out.push(' ');
+      i++;
+      while (i < src.length && src.charAt(i) !== '`') {
+        if (src.charAt(i) === '\\') { i += 2; continue; }
+        if (src.charAt(i) === '$' && src.charAt(i + 1) === '{') { i += 2; braces.push(0); break; }
+        if (src.charAt(i) === '\n') out.push('\n');
+        i++;
+      }
+      if (i < src.length && src.charAt(i) === '`') i++;
+      continue;
+    }
+    if (braces.length > 0) {
+      const top = braces.length - 1;
+      if (ch === '{') braces[top] = (braces[top] ?? 0) + 1;
+      else if (ch === '}') braces[top] = (braces[top] ?? 0) - 1;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join('');
+}
+function hasRecursiveCpSync(src: string): boolean {
+  if (!src.includes('cpSync')) return false;
+  const code = stripCommentsAndStrings(src);
+  for (const m of code.matchAll(CP_SYNC_CALL_RE)) {
+    let depth = 1;
+    const start = m.index + m[0].length;
+    let end = start;
+    while (end < code.length && depth > 0) {
+      const c = code.charAt(end);
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      end++;
+    }
+    if (RECURSIVE_TRUE_RE.test(code.slice(start, Math.max(start, end - 1)))) return true;
+  }
+  return false;
+}
 function readPkg(repo: string): { pkg: unknown; scripts: Record<string, string> } {
   const p = join(repo, 'package.json');
   if (!existsSync(p)) return { pkg: null, scripts: {} };
@@ -62,7 +134,7 @@ function classifySuite(repo: string) {
     pureFastUnit: [], dbPooled: [], dbUnpooled: [], browserE2e: [], compilerSpawn: [], heavySim: [], immutableHash: [], otherIo: [],
   };
   let isoNone = 0, isoProc = 0, barrelRescued = 0;
-  const barrelSamples: string[] = [], rateSleepSamples: string[] = [], fakeNode: string[] = [], promiseSims: string[] = [];
+  const barrelSamples: string[] = [], rateSleepSamples: string[] = [], fakeNode: string[] = [], promiseSims: string[] = [], recursiveCopy: string[] = [];
   for (const f of files) {
     const src = graph.text(f), cls = classify(graph, f);
     if (cls.isolation === 'none') {
@@ -76,11 +148,13 @@ function classifySuite(repo: string) {
     if (RX.fakeNode.test(src)) fakeNode.push(f);
     if (RX.promiseSim.test(src) && RX.awaitLoop.test(src) && !/\bWorker\s*\(|\bworker_threads\b/.test(src)) promiseSims.push(f);
     if (RX.rateSleep.test(src) && rateSleepSamples.length < 5) rateSleepSamples.push(f);
+    if (hasRecursiveCpSync(src)) recursiveCopy.push(f);
   }
-  return { files, scripts, isoNone, isoProc, barrelRescued, barrelSamples, rateSleepSamples, fakeNode, promiseSims, buckets, samples };
+  return { files, scripts, isoNone, isoProc, barrelRescued, barrelSamples, rateSleepSamples, fakeNode, promiseSims, recursiveCopy, buckets, samples };
 }
 export function scanSuite(repo: string, steps = launches(repo)): SuiteScanReport {
-  const { files, scripts, isoNone, isoProc, barrelRescued, barrelSamples, rateSleepSamples, fakeNode, promiseSims, buckets, samples } = classifySuite(repo);
+  const { files, scripts, isoNone, isoProc, barrelRescued, barrelSamples, rateSleepSamples, fakeNode, promiseSims, recursiveCopy, buckets, samples } =
+    classifySuite(repo);
   const findings: SuiteFinding[] = [];
   const push = (id: CauseId, severity: 'high' | 'medium', count: number, summary: string, fix: string, s: readonly string[]): void => {
     findings.push({ id, severity, count, summary, fix, samples: s.slice(0, 5) });
@@ -132,6 +206,12 @@ export function scanSuite(repo: string, steps = launches(repo)): SuiteScanReport
     push('PROMISES_TRACKED_BY_TEST_RUNNER', 'medium', promiseSims.length,
       `${promiseSims.length} simulation test file(s) await in a loop on the test thread, where node:test follows every promise.`,
       'Profile one; if async_hooks is high, run the scenarios in a worker_thread and assert on what it returns.', promiseSims);
+  }
+  if (recursiveCopy.length > 0) {
+    push('RECURSIVE_TREE_COPY', 'medium', recursiveCopy.length,
+      `${recursiveCopy.length} test/analysis file(s) copy fixture directories via recursive cpSync(..., { recursive: true }).`,
+      'Replace recursive cpSync fixture mounts with symlinkSync + preserveSymlinks: true (read-only trees) or fastCloneLocal / fastCloneSync.',
+      recursiveCopy);
   }
   return { schema: SUITE_SCAN_SCHEMA, repo, defaultTestFiles: files.length, buckets,
     isolation: { none: isoNone, process: isoProc, barrelRescued }, samples, findings };

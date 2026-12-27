@@ -103,3 +103,99 @@ test('a kept answer that cannot be read is no answer; an old one goes', (t) => {
 test('settings are looked for in the folder and in all above it', () => {
   assert.deepEqual(upwards('/a/b', ['x']), ['/a/b/x', '/a/x', '/x'])
 })
+
+test('absent strict-ancestor probes hit cache across ephemeral checkout dirs at different depths', (t) => {
+  const { dir, tool, ask } = setUp(t)
+  const prA = join(dir, 'pr-a/work/tree'), prB = join(dir, 'deep/nested/pr-b/work/tree')
+  const home = join(dir, 'home')
+  put(dir, {
+    'pr-a/work/tree/rules/a.yml': 'one\n',
+    'deep/nested/pr-b/work/tree/rules/a.yml': 'one\n',
+    'home/.keep': '',
+  })
+  const makeAsk = (cwd: string, extraReads: readonly string[] = []): Asked => ({
+    ...ask, cwd, env: { ...ask.env, HOME: home },
+    reads: [...upwards(cwd, ['.squawk.toml', '.shellcheckrc']), ...extraReads, join(cwd, 'rules')],
+  })
+  let runs = 0
+  const runOnce = (q: Asked) => {
+    const k = keptRun(q)
+    if (k.said !== null) return k.said
+    runs += 1
+    assert.equal(k.keep(said), true)
+    return said
+  }
+  assert.deepEqual(runOnce(makeAsk(prA)), said)
+  assert.deepEqual(runOnce(makeAsk(prB)), said)
+  assert.equal(runs, 1, 'identical checkout at a different depth and path must hit cache')
+  // Overlapping upwards(parent, ...) with absent files also deduplicates cleanly to the same key.
+  assert.deepEqual(runOnce(makeAsk(prB, upwards(join(prB, '..'), ['.shellcheckrc']))), said)
+  assert.equal(runs, 1, 'duplicate absent ancestor probes must keep the same key')
+  // Tool key stays independent of checkout directory basename when bin is unchanged.
+  assert.equal(keptRun({ ...makeAsk(prA), bin: join(tool, 'bin.js') }).said !== null, true)
+})
+
+test('PLANTED: real file, directory, or dangling symlink at a strict ancestor fails closed and invalidates cache', (t) => {
+  const { dir, ask } = setUp(t)
+  const prA = join(dir, 'pr-a/work/tree'), prB = join(dir, 'pr-b/work/tree')
+  put(dir, { 'pr-a/work/tree/rules/a.yml': 'one\n', 'pr-b/work/tree/rules/a.yml': 'one\n' })
+  const makeAsk = (cwd: string): Asked => ({
+    ...ask, cwd, reads: [...upwards(cwd, ['.squawk.toml', '.shellcheckrc']), join(cwd, 'rules')],
+  })
+  assert.equal(keptRun(makeAsk(prA)).keep(said), true)
+  assert.deepEqual(keptRun(makeAsk(prB)).said, said)
+
+  // Real file in strict ancestor invalidates immediately.
+  const ancFile = join(dir, 'pr-b/work/.squawk.toml')
+  writeFileSync(ancFile, 'max_rows = 1\n')
+  assert.equal(keptRun(makeAsk(prB)).said, null, 'real file in strict ancestor must miss cache')
+  rmSync(ancFile)
+  assert.deepEqual(keptRun(makeAsk(prB)).said, said)
+
+  // Real file directly inside cwd invalidates immediately.
+  const ownFile = join(prB, '.squawk.toml')
+  writeFileSync(ownFile, 'max_rows = 1\n')
+  assert.equal(keptRun(makeAsk(prB)).said, null, 'real file in cwd must miss cache')
+  rmSync(ownFile)
+  assert.deepEqual(keptRun(makeAsk(prB)).said, said)
+
+  // Dangling symlink in strict ancestor must NOT be treated as absent.
+  symlinkSync(join(dir, 'nowhere'), ancFile)
+  assert.equal(keptRun(makeAsk(prB)).said, null, 'dangling symlink in strict ancestor must miss cache')
+  rmSync(ancFile)
+  assert.deepEqual(keptRun(makeAsk(prB)).said, said)
+
+  // Directory at strict ancestor invalidates immediately.
+  put(dir, { 'pr-b/work/.squawk.toml/nested.toml': 'x = 1\n' })
+  assert.equal(keptRun(makeAsk(prB)).said, null, 'directory in strict ancestor must miss cache')
+  rmSync(ancFile, { recursive: true })
+  assert.deepEqual(keptRun(makeAsk(prB)).said, said)
+
+  // Creating a strict-ancestor file while the program ran prevents keeping the stale answer.
+  const pending = keptRun(makeAsk(prB))
+  // Re-test with a fresh key (different arg) where cache is empty.
+  const fresh = keptRun({ ...makeAsk(prB), args: ['check', '--strict'] })
+  assert.equal(fresh.said, null)
+  writeFileSync(ancFile, 'late = true\n')
+  assert.equal(fresh.keep(said), false, 'ancestor config appearing mid-run must abort keep')
+  rmSync(ancFile)
+  assert.deepEqual(pending.said, said)
+
+  // Existing strict-ancestor file keeps its full path and bytes in the key across checkouts.
+  const ancA = join(dir, 'pr-a/work/.squawk.toml')
+  writeFileSync(ancA, 'same = true\n')
+  writeFileSync(ancFile, 'same = true\n')
+  assert.equal(keptRun(makeAsk(prA)).keep(said), true)
+  assert.equal(keptRun(makeAsk(prB)).said, null, 'existing ancestor config keeps its real path in the key')
+  assert.deepEqual(keptRun(makeAsk(prA)).said, said)
+  writeFileSync(ancA, 'same = false\n')
+  assert.equal(keptRun(makeAsk(prA)).said, null, 'editing existing ancestor config invalidates cache')
+  rmSync(ancA)
+  rmSync(ancFile)
+
+  // Non-ancestor absent paths keep their literal path and do not falsely coalesce.
+  const otherA = join(dir, 'other-a/.config/shellcheckrc'), otherB = join(dir, 'other-b/.config/shellcheckrc')
+  assert.equal(keptRun({ ...makeAsk(prA), reads: [...makeAsk(prA).reads, otherA] }).keep(said), true)
+  assert.equal(keptRun({ ...makeAsk(prA), reads: [...makeAsk(prA).reads, otherB] }).said, null,
+    'non-ancestor absent paths must not coalesce')
+})
