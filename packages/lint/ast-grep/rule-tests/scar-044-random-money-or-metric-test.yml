@@ -1,0 +1,11 @@
+id: scar-044-random-money-or-metric
+valid:
+  - "const skeletonWidth = `${Math.floor(Math.random() * 40) + 50}%`;"
+  - "const blinkDelayMs = 200 + Math.random() * 400;"
+  - "const tips = rows.reduce((sum, r) => sum + r.tipsMinor, 0);"
+  - "const idempotencyKey = intentStore.keyFor('pay', payload);"
+invalid:
+  - "const tips = Math.floor(Math.random() * 150);"
+  - "const subscriptions = Math.floor(Math.random() * 200) + 100;"
+  - "const row = { income: Math.round(Math.random() * 1000) };"
+  - "const idempotencyKey = `save-${Date.now()}-${Math.random().toString(36).slice(2)}`;"

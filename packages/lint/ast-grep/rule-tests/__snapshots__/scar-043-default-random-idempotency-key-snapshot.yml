@@ -1,0 +1,82 @@
+id: scar-043-default-random-idempotency-key
+snapshots:
+  "export const cancel = (id: string, idempotencyKey = crypto.randomUUID()) => ({ id, idempotencyKey });":
+    labels:
+    - source: idempotencyKey = crypto.randomUUID()
+      style: primary
+      start: 35
+      end: 71
+    - source: idempotencyKey
+      style: secondary
+      start: 35
+      end: 49
+    - source: crypto.randomUUID
+      style: secondary
+      start: 52
+      end: 69
+    - source: crypto.randomUUID()
+      style: secondary
+      start: 52
+      end: 71
+  "export const retry = (id, idempotencyKey = `retry-${Math.random().toString(36)}`) => ({ id, idempotencyKey });":
+    labels:
+    - source: idempotencyKey = `retry-${Math.random().toString(36)}`
+      style: primary
+      start: 26
+      end: 80
+    - source: idempotencyKey
+      style: secondary
+      start: 26
+      end: 40
+    - source: Math.random
+      style: secondary
+      start: 52
+      end: 63
+    - source: Math.random()
+      style: secondary
+      start: 52
+      end: 65
+    - source: "`retry-${Math.random().toString(36)}`"
+      style: secondary
+      start: 43
+      end: 80
+  "export function charge(idempotencyKey: string = globalThis.crypto.randomUUID()) { return idempotencyKey; }":
+    labels:
+    - source: "idempotencyKey: string = globalThis.crypto.randomUUID()"
+      style: primary
+      start: 23
+      end: 78
+    - source: idempotencyKey
+      style: secondary
+      start: 23
+      end: 37
+    - source: globalThis.crypto.randomUUID
+      style: secondary
+      start: 48
+      end: 76
+    - source: globalThis.crypto.randomUUID()
+      style: secondary
+      start: 48
+      end: 78
+  "export function finish(id: string, idempotencyKey = `job-finish:${crypto.randomUUID()}`) { return { id, idempotencyKey }; }":
+    labels:
+    - source: idempotencyKey = `job-finish:${crypto.randomUUID()}`
+      style: primary
+      start: 35
+      end: 87
+    - source: idempotencyKey
+      style: secondary
+      start: 35
+      end: 49
+    - source: crypto.randomUUID
+      style: secondary
+      start: 66
+      end: 83
+    - source: crypto.randomUUID()
+      style: secondary
+      start: 66
+      end: 85
+    - source: "`job-finish:${crypto.randomUUID()}`"
+      style: secondary
+      start: 52
+      end: 87
