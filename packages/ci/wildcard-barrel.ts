@@ -1,14 +1,14 @@
 // Anonymous wildcard re-export (`export * from`) ratchet gate (`siso ci barrels`).
 // Wildcard barrels invalidate name-based impact pruning; grandfather only exact existing edges.
 import { execFileSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type * as TS from 'typescript';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
 export type WildcardCounts = Record<string, number>;
 
@@ -258,10 +258,8 @@ function readPack(packPath: string, rulesDigest: string): Map<string, readonly W
 
 function writePackMerged(packPath: string, rulesDigest: string, additions: ReadonlyMap<string, readonly WildcardEdge[]>): void {
   if (additions.size === 0) return;
-  const dir = dirname(packPath);
-  const tmpPath = join(dir, `.tmp-${process.pid}-${randomUUID()}`);
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    mkdirSync(dirname(packPath), { recursive: true, mode: 0o700 });
     const existing = readPack(packPath, rulesDigest);
     const merged: Record<string, readonly WildcardEdge[]> = {};
     const allKeys = new Set<string>([...existing.keys(), ...additions.keys()]);
@@ -271,15 +269,9 @@ function writePackMerged(packPath: string, rulesDigest: string, additions: Reado
     }
     const bodySha256 = createHash('sha256').update(JSON.stringify(merged)).digest('hex');
     const payload = `${JSON.stringify({ schema: PACK_SCHEMA, rulesDigest, bodySha256, entries: merged })}\n`;
-    const fd = openSync(tmpPath, 'wx', 0o600);
-    try {
-      writeFileSync(fd, payload, 'utf8');
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tmpPath, packPath);
+    writeFileWhole(packPath, payload, { mode: 0o600 });
   } catch {
-    rmSync(tmpPath, { force: true });
+    // A cache that cannot be written costs the next run a scan, never this one its answer.
   }
 }
 
