@@ -32,7 +32,8 @@ export function batchAddedOn(root: string, files: readonly string[]): ReadonlyMa
   if (!files.length) return out;
   for (let i = 0; i < files.length; i += GIT_LOG_CHUNK) {
     const chunk = files.slice(i, i + GIT_LOG_CHUNK);
-    const r = spawnSync('git', ['--no-optional-locks', 'log', '--diff-filter=A', '--name-only', '-z', '--format=%x01%cI', '--', ...chunk], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 });
+    const args = ['--no-optional-locks', 'log', '--diff-filter=A', '--name-only', '-z', '--format=%x01%cI', '--', ...chunk];
+    const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 });
     if (r.status !== 0) continue;
     let current: string | null = null;
     let afterHeader = false;
