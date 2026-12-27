@@ -41,6 +41,9 @@ export function prepareTracer(src: string, buildDir: string, scratch: string): T
 
 const KINDS: ReadonlySet<string> = new Set(['O', 'D', 'S', 'X']);
 
+/** Copy a kept string into its own flat V8 buffer so short paths never pin multi-MB ftrace logs via SlicedString/ConsString. */
+const detach = (s: string): string => (s.length === 0 ? '' : Buffer.from(s, 'utf8').toString('utf8'));
+
 /** ftrace output -> the inputs under root, as sorted posix paths. Paths outside root, or that `skip` names, drop out. */
 export function parseTrace(text: string, root: string, skip: (rel: string) => boolean): Input[] {
   const seen = new Map<string, Input>();
@@ -51,7 +54,10 @@ export function parseTrace(text: string, root: string, skip: (rel: string) => bo
     if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) continue;
     const path = rel === '' ? '.' : rel.split(sep).join('/');
     if (skip(path)) continue;
-    seen.set(`${kind} ${path}`, { path, kind: kind as Kind });
+    const key = `${kind} ${path}`;
+    if (seen.has(key)) continue;
+    const owned = detach(path);
+    seen.set(key, { path: owned, kind: kind as Kind });
   }
   return [...seen.values()].toSorted((a, b) => (a.path === b.path ? (a.kind < b.kind ? -1 : 1) : a.path < b.path ? -1 : 1));
 }
@@ -61,7 +67,7 @@ const OWN_TRACER = /\/ftrace$/;
 
 /** The tracer a traced run exec'd itself, or null. */
 export function nestedTracer(text: string): string | null {
-  for (const line of text.split('\n')) if (line.startsWith('X ') && OWN_TRACER.test(line)) return line.slice(2);
+  for (const line of text.split('\n')) if (line.startsWith('X ') && OWN_TRACER.test(line)) return detach(line.slice(2));
   return null;
 }
 
@@ -70,10 +76,10 @@ export function traceEffects(text: string, root: string) {
   let complete = true;
   for (const line of text.split('\n')) {
     if (line.startsWith('! ')) complete = false;
-    if (line.startsWith('N ')) machines.add(line.slice(2));
+    if (line.startsWith('N ')) machines.add(detach(line.slice(2)));
     if (line.startsWith('W ')) {
       const rel = relative(root, resolve(line.slice(2)));
-      if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) writes.add(rel || '.');
+      if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) writes.add(detach(rel || '.'));
     }
   }
   return { writes: [...writes], machines: [...machines], complete };

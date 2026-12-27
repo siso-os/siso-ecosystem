@@ -1,9 +1,10 @@
 // Per-device warm cache controller for any-device CI (macOS & Linux).
 // Keeps trunk-only writable typecheck buildinfo (E1: PR runs read-only) and manages persistent service-pool lifecycles.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
 import type { MergePair } from './merge-tree.ts';
 
@@ -23,9 +24,36 @@ export type PoolDecision =
   | { readonly start: 'cold' | 'stale' }
   | { readonly private: string };
 
-/** This repo's warm cache directory, keyed by its realpath SHA-256. */
+function cleanGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env['GIT_DIR'];
+  delete env['GIT_WORK_TREE'];
+  delete env['GIT_COMMON_DIR'];
+  delete env['GIT_INDEX_FILE'];
+  return env;
+}
+
+/** Resolve the cache identity for `repo`: its git common dir (shared across sibling worktrees), else its realpath. */
+function warmIdentity(repo: string): string {
+  const real = realpathSync(repo);
+  const r = spawnSync('git', ['-C', real, 'rev-parse', '--git-common-dir'], {
+    encoding: 'utf8',
+    env: cleanGitEnv(),
+    timeout: 10_000,
+  });
+  const raw = r.status === 0 ? r.stdout.trim() : '';
+  if (raw === '') return real;
+  const common = isAbsolute(raw) ? raw : resolve(real, raw);
+  try {
+    return realpathSync(common);
+  } catch {
+    return real;
+  }
+}
+
+/** This repo's warm cache directory, keyed by its git common dir SHA-256 (falling back to realpath outside git). */
 export function warmDir(repo: string, cacheRoot: string = join(homedir(), '.cache')): string {
-  return join(cacheRoot, 'siso-ci', 'warm', sha256(realpathSync(repo)));
+  return join(cacheRoot, 'siso-ci', 'warm', sha256(warmIdentity(repo)));
 }
 
 /** Compiler warm cache env for `pair`: PRs read trunk buildinfo without polluting it (E1). */
