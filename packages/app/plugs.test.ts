@@ -23,6 +23,7 @@ function kept(): { ports: Ports; rows: () => Row[]; close: () => void } {
   const db = new DatabaseSync(':memory:');
   db.exec(counts);
   for (const step of fence.tables ?? []) db.exec(step.sqlite);
+  for (const step of hear.tables ?? []) db.exec(step.sqlite);
   const sql = (text: string, ...args: Value[]): Row[] => db.prepare(text).all(...args);
   return {
     ports: { now: () => 42, random: () => 'unique', report: () => {}, sql },
