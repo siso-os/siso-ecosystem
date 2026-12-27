@@ -6,8 +6,23 @@ export type { BenchResult, Budget, LedgerLine, Metric, Regression, RunOptions } 
 export { main as benchMain } from './bin/siso-bench.ts';
 // v2 organism: auto-discovered probes across ten categories, measured readings, an append-only history and coverage.
 export { generate as generateBenchManifest, sourceFiles as benchSourceFiles } from './auto-gen.ts';
-export { categories as benchCategories, categoryIds as benchCategoryIds, higher, isCategory, lower, units as benchUnits } from './categories.ts';
-export type { Category, Manifest, Polarity, Probe, Reading, Recipe, Unit } from './categories.ts';
+export {
+  allCategories as benchAllCategories, allCategoryIds as benchAllCategoryIds, categories as benchCategories,
+  categoryIds as benchCategoryIds, higher, infraCategories as benchInfraCategories, isCategory, isRatchetCategory, lower,
+  units as benchUnits,
+} from './categories.ts';
+export type {
+  Category, InfraCategory, Manifest, Polarity, Probe, RatchetCategory, RatchetRecipe, Reading, Recipe, TelemetryRecipe,
+  TelemetrySource, Unit,
+} from './categories.ts';
+export {
+  RATCHET_SCHEMA, compareRatchet, evaluateRatchet, formatRatchetTable, loadRatchetRegistry, loadTelemetryMetrics,
+  parseRatchetRegistry, probeRepoMetrics, saveRatchetRegistry, updateRatchet,
+} from './ratchet.ts';
+export type {
+  MonolithProbe, PatternCountProbe, PatternCountTarget, RatchetDirection, RatchetEntry, RatchetEvaluation,
+  RatchetMetricStatus, RatchetMode, RatchetRegistry, RatchetStatus, RegexNumberProbe, RepoProbeConfig, TriggerProbe,
+} from './ratchet.ts';
 export { coverage as benchCoverage } from './coverage.ts';
 export { appendSnapshot, comparable, context as benchContext, multiplier, readHistory, sameMetric } from './history.ts';
 export type { Context as BenchContext, Snapshot } from './history.ts';
