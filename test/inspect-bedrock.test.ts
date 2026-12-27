@@ -139,7 +139,7 @@ test('a change that moves no fact leaves every committed byte alone, and one tha
     put(root, path, files[path] ?? '');
     return out;
   };
-  const pkg = (change: object) => JSON.stringify({ version: '1.2.3', license: 'MIT', scripts: { verify: 'check' }, ...change });
+  const pkg = (change: Record<string, unknown>) => JSON.stringify({ version: '1.2.3', license: 'MIT', scripts: { verify: 'check' }, ...change });
   assert.deepEqual(edit('packages/a/index.ts', 'export const a = 2;\nexport const more = a;\n'), before);
   assert.deepEqual(edit('bin/bedrock-bench.ts', 'a faster bench'), before);
   assert.deepEqual(edit('package.json', pkg({ scripts: { verify: 'check', other: 'x' } })), before);
