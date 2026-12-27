@@ -228,7 +228,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -289,7 +289,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -335,7 +335,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
+      # A grouped queue base can be older than HEAD^1. Keep the connecting commits for triple-dot diffs.
+      - name: Connect the queued change to its measured base
+        run: |
+          set -eu
+          depth=2
+          until git merge-base --is-ancestor "$DIFF_BASE" HEAD 2>/dev/null; do
+            [ "$(git rev-parse --is-shallow-repository)" = true ] || exit 1
+            depth=$((depth * 2))
+            git fetch --no-tags --depth="$depth" origin "$GITHUB_SHA"
+          done
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -370,7 +380,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -387,9 +397,11 @@ jobs:
           BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           set -eu
-          version() { git show "$1:package.json" | jq -r .version; }
+          version() { git show "$1:package.json" | jq -er .version; }
           opts=(--check-names all)
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            # A shallow checkout has no main ref. If ancestry is unclear, check every name.
+            git fetch --no-tags --depth=1 origin "$BASE" +refs/heads/main:refs/remotes/origin/main
             if tip=$(git rev-parse --verify --quiet refs/remotes/origin/main) && [ "$tip" != "$(git rev-parse HEAD)" ] \
               && git merge-base --is-ancestor "$tip" HEAD; then opts=(--check-names "$tip"); fi
             if [ "$(version "$BASE")" = "$(version HEAD)" ]; then opts+=(--clean-elsewhere); fi
@@ -678,7 +690,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -712,7 +724,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - *nm-key
+      - *nm-cache
+      - *install-nm
       - run: node bin/siso-one-pass.ts fetch
       - run: bash .github/judge-seeds.sh 420 "$GITHUB_RUN_ID"
   # Every week each test runs once under the trace: one that reads a folder tree-tests.json does not give it is red here, with its line.
@@ -731,7 +745,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -767,7 +781,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -846,7 +860,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -894,7 +908,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -933,7 +947,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
