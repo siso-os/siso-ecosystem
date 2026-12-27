@@ -44,7 +44,7 @@
 - **`fix`** (`packages/fix/index.ts`): The autofix engine's door: the pure planner (packages/fix/autofix.core.ts) and the tree runner. 
 - **`fleet`** (`packages/fleet/index.ts`): Fleet velocity & legibility front door: leaf worktree scopes, RAM guard, merge train, map-gen, p
 - **`flywheel`** (`packages/flywheel/index.ts`): The flywheel package's front door: GQ-023 cost ledger and router exports.
-- **`formal`** (`packages/formal/index.ts`): Front door for formal verification: contract comments proved for every input, and TLA models in 
+- **`formal`** (`packages/formal/index.ts`): Front door for Rattle cores, contract comments proved for every input, and TLA models in TypeScr
 - **`gates`** (`packages/gates/index.ts`): The gate engine's front door.
 - **`god-questions`** (`packages/god-questions/index.ts`): The god-questions door: the registry reader other packages use. Reach nothing else past it.
 - **`healer`** (`packages/healer/index.ts`): The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h

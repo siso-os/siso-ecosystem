@@ -40,6 +40,7 @@
   "fleet/meta-fragments.ts": { "reviewBy": "2027-01-08" },
   "flywheel/bug-to-scar.ts": { "reviewBy": "2027-01-08" },
   "flywheel/cost-ledger.ts": { "reviewBy": "2027-01-08" },
+  "formal/catalog.ts": { "reviewBy": "2027-01-08", "why": "Lazy formal core catalog exported for downstream apps" },
   "gates/bin/siso-ast-grep.ts": { "reviewBy": "2027-01-08" },
   "hear-users": { "reviewBy": "2027-01-05" },
   "host/cloud-box.ts": { "reviewBy": "2027-01-08" },
