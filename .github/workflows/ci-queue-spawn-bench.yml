@@ -9,6 +9,15 @@ on:
         description: How often each of the 50 command lines runs in each way
         type: string
         default: '30'
+  schedule:
+    - cron: '7 6 * * *' # nightly UTC
+  push:
+    branches: [main]
+    paths:
+      - packages/ci/ooo-queue*
+      - packages/ci/warm-spawn*
+      - packages/ci/landing-line.ts
+      - .github/workflows/ci-queue-spawn-bench.yml
   pull_request:
     paths:
       - packages/ci/ooo-queue*
@@ -45,6 +54,7 @@ jobs:
           name: queue
           path: ${{ runner.temp }}/queue.tap
   spawn:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

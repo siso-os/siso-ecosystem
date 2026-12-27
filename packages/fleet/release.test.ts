@@ -157,6 +157,12 @@ test('a release is due once a change to a check has landed, however many did, an
   land('app.ts', '1', 'the app only');
   assert.deepEqual(releaseDue(dir, PLANE, 'main'), { ...notDue, why: 'v1.0.0 carries every check on main' });
 
+  // Docs and markdown-only edits never trigger a micro-release bump (matching bin/siso-flywheel-fresh.ts).
+  mkdirSync(join(dir, 'docs/receipts'), { recursive: true });
+  land('docs/receipts/note.json', '{}', 'receipt note only');
+  land('packages/teeth/README.md', '# note\n', 'docs only inside plane');
+  assert.deepEqual(releaseDue(dir, [...PLANE, 'docs/receipts/'], 'main'), { ...notDue, why: 'v1.0.0 carries every check on main' });
+
   land('packages/teeth/rule.ts', '2', 'The rule reads one more file');
   assert.deepEqual(releaseDue(dir, PLANE, 'main'), {
     due: true, version: '1.0.1', kind: 'patch', changes: ['The rule reads one more file'], why: '1 change(s) landed since v1.0.0',
