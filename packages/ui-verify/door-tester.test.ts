@@ -94,7 +94,7 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 }
 
 async function startSampleServer(faults: PlantedFaults = {}): Promise<{ readonly origin: string; readonly close: () => Promise<void> }> {
-  const srv: Server = createServer(async (req, res) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const rawUrl = req.url ?? '/';
     const [pathname = '/', rawQuery = ''] = rawUrl.split('?');
     const method = req.method ?? 'GET';
@@ -151,6 +151,9 @@ async function startSampleServer(faults: PlantedFaults = {}): Promise<{ readonly
     }
 
     sendJson(res, 404, { code: 'not_found' });
+  };
+  const srv: Server = createServer((req, res) => {
+    void handle(req, res).catch(() => { if (!res.headersSent) sendJson(res, 500, { code: 'internal_error' }); });
   });
 
   await new Promise<void>((resolve) => { srv.listen(0, '127.0.0.1', () => resolve()); });
