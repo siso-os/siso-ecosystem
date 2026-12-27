@@ -28,7 +28,7 @@ export interface Outcome {
   readonly severity: Severity;
 }
 
-export const defended = (reason: string): Outcome => ({ vuln: false, reason, severity: 'low' });
+const defended = (reason: string): Outcome => ({ vuln: false, reason, severity: 'low' });
 export const vulnerable = (reason: string, severity: Severity = 'high'): Outcome => ({ vuln: true, reason, severity });
 
 const vec = (family: AttackFamily, id: string, value: string, note: string): DoorPayload => ({ id: `${family}.${id}`, family, value, note });
@@ -211,7 +211,7 @@ const SQL_ERROR = new RegExp([
 ].join('|'), 'i');
 const PASSWD = /root:[x*]?:0:0:|daemon:[x*]?:1:1:|\[boot loader\]/;
 
-export const is2xx = (a: HttpAnswer): boolean => a.status >= 200 && a.status < 300;
+const is2xx = (a: HttpAnswer): boolean => a.status >= 200 && a.status < 300;
 const crashed = (a: HttpAnswer): boolean => a.status >= 500 && a.status !== 503;
 
 function stripPayload(body: string, payload: string | undefined): string {

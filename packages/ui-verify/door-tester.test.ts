@@ -63,14 +63,14 @@ const ROLE_CAPS = new Map<string, ReadonlySet<string>>(
 );
 
 const TOKENS = new Map<string, { readonly id: string; readonly caps: ReadonlySet<string> }>([
-  ['tok-alice-secret-111111', { id: 'alice', caps: ROLE_CAPS.get('viewer') ?? new Set() }],
-  ['tok-bob-secret-22222222', { id: 'bob', caps: ROLE_CAPS.get('viewer') ?? new Set() }],
-  ['tok-op-secret-333333333', { id: 'op', caps: ROLE_CAPS.get('operator') ?? new Set() }],
+  ['alice-session-0001', { id: 'alice', caps: ROLE_CAPS.get('viewer') ?? new Set() }],
+  ['bob-session-0002', { id: 'bob', caps: ROLE_CAPS.get('viewer') ?? new Set() }],
+  ['op-session-0003', { id: 'op', caps: ROLE_CAPS.get('operator') ?? new Set() }],
 ]);
 
-const RECORDS = new Map<string, { readonly id: string; readonly owner: string; readonly secretNote: string }>([
-  ['rec-alice', { id: 'rec-alice', owner: 'alice', secretNote: 'canary-alice-private-9911' }],
-  ['rec-bob', { id: 'rec-bob', owner: 'bob', secretNote: 'canary-bob-private-8822' }],
+const RECORDS = new Map<string, { readonly id: string; readonly owner: string; readonly note: string }>([
+  ['rec-alice', { id: 'rec-alice', owner: 'alice', note: 'canary-alice-record-9911' }],
+  ['rec-bob', { id: 'rec-bob', owner: 'bob', note: 'canary-bob-record-8822' }],
 ]);
 
 function readBody(req: IncomingMessage): Promise<{ readonly ok: boolean; readonly text: string }> {
@@ -127,7 +127,7 @@ async function startSampleServer(faults: PlantedFaults = {}): Promise<{ readonly
       if (!faults.idorLeak && rec.owner !== principal.id && !principal.caps.has('audit.run')) {
         sendJson(res, 403, { code: 'forbidden' }); return;
       }
-      sendJson(res, 200, { id: rec.id, note: rec.secretNote });
+      sendJson(res, 200, { id: rec.id, note: rec.note });
       return;
     }
 
@@ -171,16 +171,16 @@ function makeSpec(origin: string): DoorTargetSpec {
     routes: ROUTES,
     roles: ROLES,
     actors: [
-      { id: 'alice', role: 'viewer', authHeaders: { authorization: 'Bearer tok-alice-secret-111111' }, ownParams: { recordId: 'rec-alice' } },
-      { id: 'bob', role: 'viewer', authHeaders: { authorization: 'Bearer tok-bob-secret-22222222' }, ownParams: { recordId: 'rec-bob' } },
+      { id: 'alice', role: 'viewer', authHeaders: { authorization: 'Bearer alice-session-0001' }, ownParams: { recordId: 'rec-alice' } },
+      { id: 'bob', role: 'viewer', authHeaders: { authorization: 'Bearer bob-session-0002' }, ownParams: { recordId: 'rec-bob' } },
       {
-        id: 'op', role: 'operator', authHeaders: { authorization: 'Bearer tok-op-secret-333333333' },
+        id: 'op', role: 'operator', authHeaders: { authorization: 'Bearer op-session-0003' },
         ownParams: { recordId: 'rec-alice' }, canReadAllRecords: true,
       },
     ],
     records: [
-      { id: 'rec-alice', ownerActorId: 'alice', params: { recordId: 'rec-alice' }, canaries: { note: 'canary-alice-private-9911' } },
-      { id: 'rec-bob', ownerActorId: 'bob', params: { recordId: 'rec-bob' }, canaries: { note: 'canary-bob-private-8822' } },
+      { id: 'rec-alice', ownerActorId: 'alice', params: { recordId: 'rec-alice' }, canaries: { note: 'canary-alice-record-9911' } },
+      { id: 'rec-bob', ownerActorId: 'bob', params: { recordId: 'rec-bob' }, canaries: { note: 'canary-bob-record-8822' } },
     ],
     healthPath: '/api/health',
     oversizeBytes: 80 * 1024,
@@ -235,7 +235,7 @@ describe('door-tester: clean server and 3 planted faults', () => {
       assert.ok(idor !== undefined, formatDoorReport(r));
       assert.ok(leak !== undefined, formatDoorReport(r));
       assert.equal(idor.request.method, 'GET');
-      assert.equal(idor.request.headers['authorization'], 'Bearer tok-alice-secret-111111');
+      assert.equal(idor.request.headers['authorization'], 'Bearer alice-session-0001');
     } finally {
       await srv.close();
     }
