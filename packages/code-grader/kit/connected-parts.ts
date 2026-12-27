@@ -1,9 +1,10 @@
 // connected-parts: checks declared repo parts against real production starting points using code-grader's single
-// module graph. Classifies each part as `connected` (reached at runtime, including dynamic import() and new URL()),
-// `tests-only` (reached only by tests), or `unconnected` (connected to nothing, including type-only imports that erase
-// at runtime). Exits non-zero on `tests-only` or `unconnected` unless a written waiver names a reason and valid
-// unexpired `reviewBy` date.
-import { existsSync } from 'node:fs';
+// module graph. Classifies each part as `connected` (reached at runtime via TS imports/dynamic import()/new URL() or
+// verified `calledBy` command/workflow), `tests-only` (reached only by tests), `unconnected` (TS part connected to
+// nothing, including type-only imports that erase at runtime), or `not-measured` (non-TS part / 0 TS production files
+// that the TS graph cannot trace). Exits non-zero on `tests-only`, `unconnected`, or `not-measured` unless a verified
+// `calledBy` command/workflow mentions the part or a written waiver names a reason and valid unexpired `reviewBy` date.
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { factsFrom } from './facts.ts';
 import { chainTo, reachFrom } from './graph.ts';
@@ -11,11 +12,17 @@ import { isRecord } from './types.ts';
 import type { GradeConfig, SourceFile } from './types.ts';
 import { readConfig, walkRepo } from './walk.ts';
 
-export type PartStatus = 'connected' | 'tests-only' | 'unconnected';
+export type PartStatus = 'connected' | 'tests-only' | 'unconnected' | 'not-measured';
+
+export interface DeclaredCaller {
+  readonly file: string;
+  readonly mention?: string;
+}
 
 export interface DeclaredPart {
-  readonly name: string;
+  readonly name?: string;
   readonly path: string;
+  readonly calledBy?: readonly (string | DeclaredCaller)[];
 }
 
 export interface PartWaiver {
@@ -37,8 +44,10 @@ export interface PartResult {
   readonly status: PartStatus;
   readonly files: number;
   readonly chain?: readonly string[];
+  readonly calledBy?: readonly string[];
   readonly typeOnlyChain?: readonly string[];
   readonly testChain?: readonly string[];
+  readonly notMeasuredReason?: string;
   readonly waived: boolean;
   readonly reason?: string;
   readonly reviewBy?: string;
@@ -54,6 +63,7 @@ export interface ConnectedPartsReport {
     readonly connected: number;
     readonly testsOnly: number;
     readonly unconnected: number;
+    readonly notMeasured: number;
     readonly waived: number;
   };
   readonly parts: readonly PartResult[];
@@ -63,9 +73,12 @@ export interface ConnectedPartsReport {
 export interface ConnectedPartsOptions {
   readonly asOf?: string;
   readonly hasPath?: (rel: string) => boolean;
+  readonly readFile?: (rel: string) => string | undefined;
 }
 
 const MIN_REASON_LEN = 8;
+const NON_TS_MANIFESTS = ['Cargo.toml', 'go.mod', 'pyproject.toml', 'Makefile', 'CMakeLists.txt'] as const;
+const TEST_PATH_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:__tests__|tests?|e2e)\//;
 
 const normPath = (p: string): string => p.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
 
@@ -86,8 +99,27 @@ function parseStrings(v: unknown, label: string): string[] | string {
   return v.map(normPath).filter(Boolean);
 }
 
+function parseCallers(v: unknown, label: string): DeclaredCaller[] | string {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) return `${label}.calledBy must be an array of file paths or { file, mention? } objects`;
+  const out: DeclaredCaller[] = [];
+  for (const item of v) {
+    if (typeof item === 'string') {
+      const f = normPath(item);
+      if (f === '') return `${label}.calledBy contains an empty path`;
+      out.push({ file: f });
+    } else if (isRecord(item) && typeof item['file'] === 'string') {
+      const f = normPath(item['file']);
+      if (f === '') return `${label}.calledBy contains an entry with an empty file`;
+      const mention = typeof item['mention'] === 'string' && item['mention'].trim() !== '' ? item['mention'].trim() : undefined;
+      out.push(mention === undefined ? { file: f } : { file: f, mention });
+    } else return `each entry in ${label}.calledBy must be a string file path or { file, mention? }`;
+  }
+  return out;
+}
+
 function parseParts(v: unknown): DeclaredPart[] | string {
-  if (!Array.isArray(v)) return 'parts must be an array of paths or { name, path } objects';
+  if (!Array.isArray(v)) return 'parts must be an array of paths or { name, path, calledBy? } objects';
   const out: DeclaredPart[] = [];
   for (const item of v) {
     if (typeof item === 'string') {
@@ -98,8 +130,10 @@ function parseParts(v: unknown): DeclaredPart[] | string {
       const p = normPath(item['path']);
       const name = typeof item['name'] === 'string' && item['name'].trim() !== '' ? item['name'].trim() : p;
       if (p === '') return 'parts contains an entry with an empty path';
-      out.push({ name, path: p });
-    } else return 'each entry in parts must be a string path or { name?, path }';
+      const calledBy = parseCallers(item['calledBy'], name);
+      if (typeof calledBy === 'string') return calledBy;
+      out.push(calledBy.length > 0 ? { name, path: p, calledBy } : { name, path: p });
+    } else return 'each entry in parts must be a string path or { name?, path, calledBy? }';
   }
   return out;
 }
@@ -132,18 +166,93 @@ export function parseConnectedConfig(raw: unknown): ConnectedPartsConfig | strin
   return { entrypoints, parts, waivers, exclude };
 }
 
-function normalizeParts(raw: readonly (string | DeclaredPart)[]): DeclaredPart[] {
+interface NormalizedPart {
+  readonly name: string;
+  readonly path: string;
+  readonly calledBy: readonly DeclaredCaller[];
+}
+
+function normalizeParts(raw: readonly (string | DeclaredPart)[]): NormalizedPart[] {
   return raw.map((item) => {
     if (typeof item === 'string') {
       const p = normPath(item);
-      return { name: p, path: p };
+      return { name: p, path: p, calledBy: [] };
     }
     const p = normPath(item.path);
-    return { name: item.name.trim() || p, path: p };
+    const calledBy = (item.calledBy ?? []).map((c): DeclaredCaller => (
+      typeof c === 'string'
+        ? { file: normPath(c) }
+        : c.mention !== undefined && c.mention.trim() !== ''
+          ? { file: normPath(c.file), mention: c.mention.trim() }
+          : { file: normPath(c.file) }
+    ));
+    return { name: (item.name ?? '').trim() || p, path: p, calledBy };
   });
 }
 
-function matchPart(rel: string, sortedParts: readonly DeclaredPart[]): DeclaredPart | undefined {
+function findNonTsManifest(partPath: string, byRel: ReadonlyMap<string, SourceFile>, hasPath?: (rel: string) => boolean): string | undefined {
+  for (const name of NON_TS_MANIFESTS) {
+    const rel = `${partPath}/${name}`;
+    if (byRel.has(rel) || hasPath?.(rel) === true) return name;
+  }
+  return undefined;
+}
+
+function searchableCallerText(file: string, sf: SourceFile | undefined, rawText: string): string {
+  if (sf !== undefined && sf.ts) return sf.noComments;
+  if (file.endsWith('.json')) return rawText;
+  return rawText.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n');
+}
+
+function verifyDeclaredCallers(
+  part: NormalizedPart,
+  byRel: ReadonlyMap<string, SourceFile>,
+  readFile: ((rel: string) => string | undefined) | undefined,
+  failures: string[],
+): string[] {
+  if (part.calledBy.length === 0) return [];
+  const verified: string[] = [];
+  let allOk = true;
+  const baseName = part.path.split('/').at(-1) ?? '';
+  const defaultNeedles = baseName.length >= 3 && baseName !== part.path ? [part.path, baseName] : [part.path];
+  for (const c of part.calledBy) {
+    const file = c.file;
+    if (file === '' || file.split('/').includes('..')) {
+      failures.push(`CALLER_INVALID ${part.name}: declared caller "${file}" is not a valid repo-relative path`);
+      allOk = false;
+      continue;
+    }
+    if (file === part.path || file.startsWith(`${part.path}/`)) {
+      failures.push(`CALLER_SELF ${part.name}: declared caller "${file}" is inside the part itself`);
+      allOk = false;
+      continue;
+    }
+    const sf = byRel.get(file);
+    if (sf?.kind === 'test' || TEST_PATH_RE.test(file)) {
+      failures.push(`CALLER_TEST ${part.name}: declared caller "${file}" is a test file, not a production command or workflow`);
+      allOk = false;
+      continue;
+    }
+    const rawText = sf?.text ?? readFile?.(file);
+    if (rawText === undefined) {
+      failures.push(`CALLER_MISSING ${part.name}: declared caller "${file}" does not exist`);
+      allOk = false;
+      continue;
+    }
+    const text = searchableCallerText(file, sf, rawText);
+    const needles = c.mention !== undefined ? [c.mention] : defaultNeedles;
+    if (!needles.some((n) => text.includes(n))) {
+      const label = needles.map((n) => `"${n}"`).join(' or ');
+      failures.push(`CALLER_NO_MENTION ${part.name}: declared caller "${file}" does not mention ${label}`);
+      allOk = false;
+      continue;
+    }
+    verified.push(file);
+  }
+  return allOk ? verified : [];
+}
+
+function matchPart(rel: string, sortedParts: readonly NormalizedPart[]): NormalizedPart | undefined {
   for (const part of sortedParts) {
     if (rel === part.path || rel.startsWith(`${part.path}/`)) return part;
   }
@@ -164,7 +273,7 @@ function shortestChain(files: readonly string[], reach: ReturnType<typeof reachF
 
 function checkWaivers(
   waivers: readonly PartWaiver[],
-  partsByKey: ReadonlyMap<string, DeclaredPart>,
+  partsByKey: ReadonlyMap<string, NormalizedPart>,
   asOf: string,
   failures: string[],
 ): Map<string, PartWaiver> {
@@ -231,11 +340,13 @@ export function checkConnectedParts(
     anyFileByPart.add(owner.path);
     if (f.kind === 'prod') prodByPart.get(owner.path)?.push(f.rel);
   }
-  const partsByKey = new Map<string, DeclaredPart>();
+  const partsByKey = new Map<string, NormalizedPart>();
+  const missingParts = new Set<string>();
   for (const p of declared) {
     partsByKey.set(p.path, p);
     partsByKey.set(p.name, p);
     if (!anyFileByPart.has(p.path) && !(opts.hasPath?.(p.path) ?? false)) {
+      missingParts.add(p.path);
       failures.push(`MISSING_PART ${p.name}: declared path "${p.path}" matches no file in the repository`);
     }
   }
@@ -246,24 +357,49 @@ export function checkConnectedParts(
   const byTests = reachFrom(g, facts.tests.map((t) => t.rel), () => true);
 
   const results: PartResult[] = [];
-  let connected = 0, testsOnly = 0, unconnected = 0, waived = 0;
+  let connected = 0, testsOnly = 0, unconnected = 0, notMeasured = 0, waived = 0;
   for (const p of declared) {
     const prodFiles = (prodByPart.get(p.path) ?? []).toSorted();
     const liveChain = shortestChain(prodFiles, live);
-    const typeChain = liveChain === undefined ? shortestChain(prodFiles, typed) : undefined;
-    const testChain = liveChain === undefined ? shortestChain(prodFiles, byTests) : undefined;
-    const status: PartStatus = liveChain !== undefined ? 'connected' : testChain !== undefined ? 'tests-only' : 'unconnected';
+    const verifiedCallers = verifyDeclaredCallers(p, facts.byRel, opts.readFile, failures);
+    const isConnected = liveChain !== undefined || verifiedCallers.length > 0;
+    const typeChain = !isConnected ? shortestChain(prodFiles, typed) : undefined;
+    const testChain = !isConnected ? shortestChain(prodFiles, byTests) : undefined;
+    const nonTsManifest = !isConnected ? findNonTsManifest(p.path, facts.byRel, opts.hasPath) : undefined;
+    const unmeasured = !isConnected && testChain === undefined && (prodFiles.length === 0 || nonTsManifest !== undefined);
+    const status: PartStatus = isConnected
+      ? 'connected'
+      : testChain !== undefined
+        ? 'tests-only'
+        : unmeasured
+          ? 'not-measured'
+          : 'unconnected';
+    const notMeasuredReason = status !== 'not-measured'
+      ? undefined
+      : missingParts.has(p.path)
+        ? 'declared path matches no file in the repository'
+        : prodFiles.length === 0
+          ? nonTsManifest !== undefined
+            ? `0 TypeScript production files (non-TS manifest ${nonTsManifest})`
+            : '0 TypeScript production files'
+          : `non-TS manifest ${nonTsManifest ?? ''} (cannot trace native caller via TS module graph)`;
     const w = validWaivers.get(p.path);
     if (status === 'connected') {
       connected += 1;
-      if (w !== undefined) failures.push(`WAIVER_STALE ${p.name}: part is connected (${liveChain?.join(' -> ') ?? ''}); remove waiver`);
+      const via = liveChain !== undefined ? liveChain.join(' -> ') : `calledBy: ${verifiedCallers.join(', ')}`;
+      if (w !== undefined) failures.push(`WAIVER_STALE ${p.name}: part is connected (${via}); remove waiver`);
     } else if (status === 'tests-only') testsOnly += 1;
+    else if (status === 'not-measured') notMeasured += 1;
     else unconnected += 1;
     const isWaived = status !== 'connected' && w !== undefined;
     if (isWaived) waived += 1;
-    if (status !== 'connected' && !isWaived) {
-      const note = typeChain !== undefined ? ` (type-only from ${typeChain.join(' -> ')})` : '';
-      failures.push(`${status === 'tests-only' ? 'TESTS_ONLY' : 'UNCONNECTED'} ${p.name}: ${status}${note}`);
+    if (status !== 'connected' && !isWaived && !missingParts.has(p.path)) {
+      if (status === 'not-measured') {
+        failures.push(`NOT_MEASURED ${p.name}: ${notMeasuredReason ?? '0 TypeScript production files'}; declare calledBy or waive`);
+      } else {
+        const note = typeChain !== undefined ? ` (type-only from ${typeChain.join(' -> ')})` : '';
+        failures.push(`${status === 'tests-only' ? 'TESTS_ONLY' : 'UNCONNECTED'} ${p.name}: ${status}${note}`);
+      }
     }
     results.push({
       name: p.name,
@@ -271,8 +407,10 @@ export function checkConnectedParts(
       status,
       files: prodFiles.length,
       ...(liveChain !== undefined ? { chain: liveChain } : {}),
+      ...(verifiedCallers.length > 0 ? { calledBy: verifiedCallers } : {}),
       ...(typeChain !== undefined ? { typeOnlyChain: typeChain } : {}),
       ...(testChain !== undefined ? { testChain } : {}),
+      ...(notMeasuredReason !== undefined ? { notMeasuredReason } : {}),
       waived: isWaived,
       ...(isWaived && w !== undefined ? { reason: w.reason, reviewBy: w.reviewBy } : {}),
     });
@@ -282,7 +420,7 @@ export function checkConnectedParts(
     ok: failures.length === 0,
     asOf,
     entrypoints,
-    counts: { total: declared.length, connected, testsOnly, unconnected, waived },
+    counts: { total: declared.length, connected, testsOnly, unconnected, notMeasured, waived },
     parts: results,
     failures,
   };
@@ -292,22 +430,32 @@ export function checkConnectedParts(
 export function checkConnectedPartsAt(
   repoRoot: string,
   config: ConnectedPartsConfig,
-  opts: Omit<ConnectedPartsOptions, 'hasPath'> = {},
+  opts: Omit<ConnectedPartsOptions, 'hasPath' | 'readFile'> = {},
 ): ConnectedPartsReport {
   const root = resolve(repoRoot);
   const gradeCfg = readConfig(root);
   const exclude = [...new Set([...gradeCfg.exclude, ...(config.exclude ?? [])])];
   const files = walkRepo(root, exclude);
-  return checkConnectedParts(files, config, { ...opts, hasPath: (rel) => existsSync(join(root, rel)) });
+  const readRel = (rel: string): string | undefined => {
+    const abs = resolve(root, rel);
+    if (abs !== root && !abs.startsWith(`${root}/`) && !abs.startsWith(`${root}\\`)) return undefined;
+    if (!existsSync(abs)) return undefined;
+    try { return readFileSync(abs, 'utf8'); } catch { return undefined; }
+  };
+  return checkConnectedParts(files, config, { ...opts, hasPath: (rel) => existsSync(join(root, rel)), readFile: readRel });
 }
 
 export function formatConnectedPartsText(r: ConnectedPartsReport): string {
   const lines: string[] = [];
   for (const p of r.parts) {
-    const tag = p.status.padEnd(11);
+    const label = p.status === 'not-measured' ? 'NOT MEASURED' : p.status;
+    const tag = label.padEnd(12);
     const detail = p.status === 'connected'
-      ? `(${p.chain?.join(' -> ') ?? ''})`
+      ? p.chain !== undefined
+        ? `(${p.chain.join(' -> ')})`
+        : p.calledBy !== undefined ? `(calledBy: ${p.calledBy.join(', ')})` : ''
       : [
+          p.notMeasuredReason ?? '',
           p.typeOnlyChain !== undefined ? `type-only: ${p.typeOnlyChain.join(' -> ')}` : '',
           p.waived ? `waived until ${p.reviewBy ?? ''}: ${p.reason ?? ''}` : '',
         ].filter(Boolean).join('; ');
@@ -315,7 +463,8 @@ export function formatConnectedPartsText(r: ConnectedPartsReport): string {
   }
   lines.push(
     `connected-check: ${r.counts.connected} connected, ${r.counts.testsOnly} tests-only, `
-      + `${r.counts.unconnected} unconnected (${r.counts.total} total, ${r.counts.waived} waived, ${r.failures.length} failure(s))`,
+      + `${r.counts.unconnected} unconnected, ${r.counts.notMeasured} NOT MEASURED `
+      + `(${r.counts.total} total, ${r.counts.waived} waived, ${r.failures.length} failure(s))`,
   );
   for (const f of r.failures) lines.push(`FAIL ${f}`);
   return `${lines.join('\n')}\n`;

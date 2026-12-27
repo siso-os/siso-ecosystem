@@ -7,7 +7,7 @@ export {
 } from './kit/index.ts';
 export type {
   Advice, AgentContext, AgentView, BeadStub, CapDef, CapResult, ConnectedPartsConfig, ConnectedPartsOptions,
-  ConnectedPartsReport, DeclaredPart, Facts, FixGroup, FixSafety, GradeConfig, GradeReport, Hit, LayerId, LayerResult,
+  ConnectedPartsReport, DeclaredCaller, DeclaredPart, Facts, FixGroup, FixSafety, GradeConfig, GradeReport, Hit, LayerId, LayerResult,
   PartResult, PartStatus, PartWaiver, Precision, Sample, Signal, SignalResult, TextExtras,
 } from './kit/index.ts';
 export { SIGNALS, gradeRepo, gradeRepoWithFacts } from './signals/index.ts';
