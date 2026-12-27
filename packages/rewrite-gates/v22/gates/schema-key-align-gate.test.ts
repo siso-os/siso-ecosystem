@@ -154,7 +154,7 @@ describe('schema-key-align-gate prose and literals', () => {
     };
     git('init');
     git('config', 'user.name', 'gate-test');
-    git('config', 'user.email', 'gate-test@localhost.invalid');
+    git('config', 'user.email', 'gate-test@localhost');
     git('add', 'db/migrations/0001_a.sql', 'src/clean.ts', 'src/edit.ts', 'src/stage.ts', 'src/drop.ts', 'src/link.ts', 'src/ignored.test.ts');
     git('commit', '-m', 'init');
 

@@ -80,7 +80,7 @@ describe('orphan-migrations-gate', () => {
     };
     git('init');
     git('config', 'user.name', 'gate-test');
-    git('config', 'user.email', 'gate-test@localhost.invalid');
+    git('config', 'user.email', 'gate-test@localhost');
     git('add', 'db/migrations/app/0001_init.sql', 'db/migrations/app/0002_deleted.sql', 'db/migrations/app/0003_link.sql');
     git('commit', '-m', 'init');
     rmSync(join(t.dir, 'db/migrations/app/0002_deleted.sql'));
