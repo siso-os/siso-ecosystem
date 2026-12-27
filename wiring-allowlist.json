@@ -8,6 +8,7 @@
   "ci/bijective-shard.ts": { "reviewBy": "2027-01-08" },
   "ci/ooo-queue.ts": { "reviewBy": "2027-01-08" },
   "ci/warm.ts": { "reviewBy": "2027-01-08" },
+  "compiler/vite-oxc-react.ts": { "reviewBy": "2027-01-08", "why": "Vite plugin exported for downstream apps" },
   "contract/agent-lease-rattle.ts": { "reviewBy": "2027-01-08" },
   "contract/boundary.ts": { "reviewBy": "2027-01-08" },
   "contract/egress-relay-rattle.ts": { "reviewBy": "2027-01-08" },
