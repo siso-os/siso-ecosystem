@@ -155,7 +155,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     try {
       batch = await store.getManifest(manifestId, 5000);
       if (batch) {
-        const ctx = manifestContext(root, trunk, o.todayUtc ?? new Date().toISOString().slice(0, 10), o.serviceDigest, manifestId);
+        const ctx = manifestContext(root, trunk, o.todayUtc ?? new Date().toISOString().slice(0, 10), o.serviceDigest, manifestId, runner);
         const batchPlan = verifyManifestV2(batch, signer, ctx, Date.now(), inputDigester(root));
         for (const name of batchPlan?.hits ?? []) verified.add(name);
         toRun = toRun.filter(r => !verified.has(r.file));
