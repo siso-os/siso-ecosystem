@@ -6,8 +6,8 @@ export const activityTable = 'CREATE TABLE IF NOT EXISTS foundation_activity (n 
 function remember(p: Ports, kind: 'job' | 'version', line: Words) {
   p.sql?.('INSERT INTO foundation_activity (kind,en,vi,at) VALUES (?,?,?,?)', kind, line.en, line.vi, p.now());
   p.sql?.(
-    'DELETE FROM foundation_activity WHERE kind=?'
-      + ' AND n <= (SELECT n FROM foundation_activity WHERE kind=? ORDER BY n DESC LIMIT 1 OFFSET 60)',
+    `DELETE FROM foundation_activity WHERE kind=?
+      AND n <= (SELECT n FROM foundation_activity WHERE kind=? ORDER BY n DESC LIMIT 1 OFFSET 60)`,
     kind, kind,
   );
 }
