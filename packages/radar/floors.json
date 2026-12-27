@@ -108,6 +108,66 @@
       "floorBasis": "BENCH-1 spawn-floor-native-true 4.2 ms + read-sha256-all-inproc 1.7 ms (DERIVED)",
       "measuredMs": 35.5,
       "measuredReceipt": "bench1-gate-cache-hash-skip"
+    },
+    {
+      "id": "network-nat-egress",
+      "bottleneck": "Cloud NAT egress per day and per ephemeral runner boot",
+      "physicalFloor": "delta-only image and artifact sync bytes divided by link bandwidth, target <= 0.5 GB/day (<= 0.05 GB/boot)",
+      "floorMs": null,
+      "floorBasis": "packages/bench/infra-ratchets.json#net.cloud_nat_gb_per_day target100x (DERIVED)",
+      "measuredMs": null,
+      "measuredReceipt": null,
+      "measuredBasis": "81.48 GB/day NAT egress, 7.14 GB/boot, 4.40 GBP/day baseline in packages/bench/infra-ratchets.json"
+    },
+    {
+      "id": "ci-settle-delay",
+      "bottleneck": "Merge-queue settle wait before dispatching CI checks",
+      "physicalFloor": "event-driven push/check dispatch latency, about 10,000 ms",
+      "floorMs": 10000,
+      "floorBasis": "packages/bench/infra-ratchets.json#ci.settle_delay_ms target100x (DERIVED)",
+      "measuredMs": 180000,
+      "measuredReceipt": null,
+      "measuredBasis": "180,000 ms settle constant baseline in packages/bench/infra-ratchets.json"
+    },
+    {
+      "id": "ci-ready-to-merged",
+      "bottleneck": "Pull request ready-to-merged and first-green-to-merged p50 wait",
+      "physicalFloor": "one affected verify pass plus atomic merge-tree check, target <= 120 s ready-to-merged (<= 25 s after first green)",
+      "floorMs": 120000,
+      "floorBasis": "packages/bench/infra-ratchets.json#ci.ready_to_merged_p50_s target100x (DERIVED)",
+      "measuredMs": 4602000,
+      "measuredReceipt": null,
+      "measuredBasis": "4,602 s ready-to-merged p50 and 2,507 s first-green-to-merged p50 baseline in packages/bench/infra-ratchets.json"
+    },
+    {
+      "id": "ci-cache-hit-rate",
+      "bottleneck": "Cross-PR static-check cache hit rate, test-CAS reuse, and remote fail waste",
+      "physicalFloor": "content-addressed reuse on every unchanged closure, target >= 95% static-cache, >= 92% test-CAS, <= 2% remote fail waste",
+      "floorMs": null,
+      "floorBasis": "packages/bench/infra-ratchets.json#ci.static_cache_hit_pct and ci.test_cas_hit_pct target100x (DERIVED)",
+      "measuredMs": null,
+      "measuredReceipt": null,
+      "measuredBasis": "43% static-cache hit, 18.3% test-CAS hit, 22.3% remote fail waste baseline in packages/bench/infra-ratchets.json"
+    },
+    {
+      "id": "conflict-magnet-monoliths",
+      "bottleneck": "Single-file registry monoliths, hardcoded migration lists, and global full-run triggers",
+      "physicalFloor": "sharded per-entry files (0 B monolith), directory-discovered migrations (0 lists), and scoped impact triggers (0 global flags)",
+      "floorMs": null,
+      "floorBasis": "packages/bench/infra-ratchets.json#repo.registry_monolith_bytes target100x (DERIVED)",
+      "measuredMs": null,
+      "measuredReceipt": null,
+      "measuredBasis": "243,477 B registry monolith, 144,231 B gates monolith, 3 hardcoded migration lists, 1 global full trigger, 17.4% PR conflict rate"
+    },
+    {
+      "id": "ops-truth-ledger",
+      "bottleneck": "Deterministic zero-token fleet truth ledger sweep and canonical lease slugs",
+      "physicalFloor": "local state aggregation across git and coordinator tables, about 2,500 ms with 0 split slugs",
+      "floorMs": 2500,
+      "floorBasis": "packages/bench/infra-ratchets.json#ops.truth_ledger_wall_ms target100x (DERIVED)",
+      "measuredMs": 600000,
+      "measuredReceipt": null,
+      "measuredBasis": "600,000 ms manual sweep wall time and 19 split lease slugs baseline in packages/bench/infra-ratchets.json"
     }
   ]
 }
