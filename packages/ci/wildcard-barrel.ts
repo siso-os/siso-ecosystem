@@ -256,8 +256,9 @@ function readPack(packPath: string, rulesDigest: string): Map<string, readonly W
   }
 }
 
-function writePackMerged(packPath: string, rulesDigest: string, additions: ReadonlyMap<string, readonly WildcardEdge[]>): void {
-  if (additions.size === 0) return;
+/** Whether the pack is on disk. One that cannot be written costs the next run a scan, never this one its answer. */
+function writePackMerged(packPath: string, rulesDigest: string, additions: ReadonlyMap<string, readonly WildcardEdge[]>): boolean {
+  if (additions.size === 0) return true;
   try {
     mkdirSync(dirname(packPath), { recursive: true, mode: 0o700 });
     const existing = readPack(packPath, rulesDigest);
@@ -270,8 +271,9 @@ function writePackMerged(packPath: string, rulesDigest: string, additions: Reado
     const bodySha256 = createHash('sha256').update(JSON.stringify(merged)).digest('hex');
     const payload = `${JSON.stringify({ schema: PACK_SCHEMA, rulesDigest, bodySha256, entries: merged })}\n`;
     writeFileWhole(packPath, payload, { mode: 0o600 });
+    return true;
   } catch {
-    // A cache that cannot be written costs the next run a scan, never this one its answer.
+    return false;
   }
 }
 
