@@ -2,11 +2,11 @@
 // started after all, and a second init that would write over a repository.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
-import { fastInitGitRepo } from './fast-git-template.api.ts';
+import { fastCloneLocal, fastImportRefs, fastInitGitRepo } from './fast-git-template.api.ts';
 
 /** Git as it comes: no settings of this machine, one hash, one kind of refs, one date. */
 const PLAIN_GIT: NodeJS.ProcessEnv = {
@@ -14,7 +14,7 @@ const PLAIN_GIT: NodeJS.ProcessEnv = {
   GIT_DEFAULT_REF_FORMAT: 'files', GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z', LC_ALL: 'C',
 };
 function git(cwd: string, ...args: string[]): string {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: PLAIN_GIT });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: PLAIN_GIT, timeout: 15_000 });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout;
 }
@@ -116,4 +116,97 @@ test('what it cannot make as git would is refused, and nothing is written', (t) 
     assert.throws(() => { fastInitGitRepo(at, { config: { 'user.name': value } }); }, /have to quote/, value);
   }
   assert.equal(existsSync(at), false);
+});
+
+const fiBlob = (path: string, body: string): string => `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`;
+const fiCommit = (ref: string, mark: number, msg: string, from: string, files: Record<string, string>): string =>
+  `commit ${ref}\nmark :${String(mark)}\ncommitter Test <test@example.test> 1767323045 +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${from}`
+  + `${Object.entries(files).map(([f, b]) => fiBlob(f, b)).join('')}\n`;
+
+test('fastImportRefs captures mark->SHA parity and fastCloneLocal matches git clone on fsck, status, refs, and worktree', (t) => {
+  const dir = makeTmp(t, 'git-fast-clone');
+  const bare = join(dir, 'origin.git');
+  fastInitGitRepo(bare, { bare: true });
+
+  const stream = [
+    fiCommit('refs/heads/main', 1, 'base commit', '', { 'README.md': 'hello\n', 'src/app.ts': 'export const n = 1;\n' }),
+    fiCommit('refs/heads/feat/alpha', 2, 'feature commit', 'from :1\n', { 'src/feat.ts': 'export const f = 2;\n' }),
+    fiCommit('refs/pull/42/head', 43, 'pr 42 commit', 'from :1\n', { 'src/pr.ts': 'export const p = 42;\n' }),
+  ].join('');
+
+  const marks = fastImportRefs(bare, stream, { env: PLAIN_GIT });
+  assert.equal(marks.get(1), git(bare, 'rev-parse', 'refs/heads/main').trim());
+  assert.equal(marks.get(2), git(bare, 'rev-parse', 'refs/heads/feat/alpha').trim());
+  assert.equal(marks.get(43), git(bare, 'rev-parse', 'refs/pull/42/head').trim());
+  assert.throws(() => { fastImportRefs(bare, 'not-a-valid-fast-import-command\n', { env: PLAIN_GIT }); }, /git fast-import failed/);
+
+  const realWork = join(dir, 'real-clone');
+  const fastWork = join(dir, 'fast-clone');
+  const prRefspec = '+refs/pull/*:refs/remotes/origin/pull/*';
+  git(dir, 'clone', '-q', '-c', `remote.origin.fetch=${prRefspec}`, bare, realWork);
+  fastCloneLocal(bare, fastWork, { fetchRefspecs: [prRefspec], env: PLAIN_GIT });
+
+  assert.equal(existsSync(join(fastWork, '.git', 'objects', 'info', 'alternates')), false, 'must never rely on alternates');
+  assert.equal(git(fastWork, 'fsck', '--full', '--strict'), git(realWork, 'fsck', '--full', '--strict'));
+  assert.equal(git(fastWork, 'status', '--porcelain=v1', '-b'), git(realWork, 'status', '--porcelain=v1', '-b'));
+  assert.equal(git(fastWork, 'status', '--porcelain=v2', '-b'), git(realWork, 'status', '--porcelain=v2', '-b'));
+  assert.equal(git(fastWork, 'ls-files', '-s'), git(realWork, 'ls-files', '-s'));
+  assert.equal(
+    git(fastWork, 'rev-parse', 'HEAD', 'origin/main', 'origin/feat/alpha', 'origin/pull/42/head'),
+    git(realWork, 'rev-parse', 'HEAD', 'origin/main', 'origin/feat/alpha', 'origin/pull/42/head'),
+  );
+  assert.equal(readFileSync(join(fastWork, 'src', 'app.ts'), 'utf8'), 'export const n = 1;\n');
+
+  // checkout: false synthesizes work/.git with zero git process spawns.
+  const noCheckoutWork = join(dir, 'no-checkout');
+  const prevPath = process.env['PATH'];
+  process.env['PATH'] = '';
+  try {
+    fastCloneLocal(bare, noCheckoutWork, { checkout: false, fetchRefspecs: [prRefspec] });
+  } finally {
+    if (prevPath === undefined) delete process.env['PATH'];
+    else process.env['PATH'] = prevPath;
+  }
+  assert.equal(git(noCheckoutWork, 'fsck', '--full'), '');
+  assert.equal(git(noCheckoutWork, 'rev-parse', 'HEAD', 'origin/pull/42/head'), git(realWork, 'rev-parse', 'HEAD', 'origin/pull/42/head'));
+});
+
+test('fastCloneLocal objects survive deleting bare origin while git fetch fails (kills objects/info/alternates shortcut)', (t) => {
+  const dir = makeTmp(t, 'git-fast-clone-del');
+  const bare = join(dir, 'origin.git');
+  fastInitGitRepo(bare, { bare: true });
+  const marks = fastImportRefs(
+    bare,
+    fiCommit('refs/heads/main', 1, 'sole commit', '', { 'data.txt': 'self-contained\n' }),
+    { env: PLAIN_GIT },
+  );
+  const headSha = marks.get(1) ?? '';
+  assert.match(headSha, /^[0-9a-f]{40}$/);
+
+  const work = join(dir, 'work');
+  fastCloneLocal(bare, work, { env: PLAIN_GIT });
+  assert.equal(existsSync(join(work, '.git', 'objects', 'info', 'alternates')), false);
+
+  // Planted-bug control: an alternates-backed clone without copied objects breaks fsck once bare is deleted.
+  const altWork = join(dir, 'alt-broken');
+  fastInitGitRepo(altWork);
+  writeFileSync(join(altWork, '.git', 'objects', 'info', 'alternates'), `${join(bare, 'objects')}\n`);
+  writeFileSync(join(altWork, '.git', 'refs', 'heads', 'main'), `${headSha}\n`);
+  assert.equal(git(altWork, 'fsck', '--full'), '');
+
+  // Delete bare origin completely.
+  rmSync(bare, { recursive: true, force: true });
+  assert.equal(existsSync(bare), false);
+
+  // Planted alternates clone MUST break on git fsck --full after origin deletion.
+  const brokenFsck = spawnSync('git', ['fsck', '--full'], { cwd: altWork, encoding: 'utf8', env: PLAIN_GIT, timeout: 15_000 });
+  assert.notEqual(brokenFsck.status, 0, 'alternates-backed clone loses objects when bare origin is deleted');
+
+  // Real fastCloneLocal survives intact: fsck, status, and commit object read all succeed, while git fetch fails.
+  assert.equal(git(work, 'fsck', '--full'), '');
+  assert.equal(git(work, 'status', '--porcelain=v1', '-b'), '## main...origin/main\n');
+  assert.match(git(work, 'cat-file', '-p', 'HEAD'), /sole commit/);
+
+  const fetchAfterDelete = spawnSync('git', ['fetch', 'origin'], { cwd: work, encoding: 'utf8', env: PLAIN_GIT, timeout: 15_000 });
+  assert.notEqual(fetchAfterDelete.status, 0, 'git fetch must fail after bare origin is deleted');
 });
