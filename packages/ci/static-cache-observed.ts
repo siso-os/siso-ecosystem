@@ -2,10 +2,9 @@
 // Records exact git blobs of read files, listed directory entries, negative lookups, and audited reader digests.
 // Fail-closed: any unwitnessed process, unknown/changed reader identity, disallowed child, external read,
 // or non-regular git tree entry rejects narrowing and falls back to the whole-tree key only.
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseJson, sha256 } from '../contract/contract.api.ts';
+import { parseJson, sha256, writeFileWhole } from '../contract/contract.api.ts';
 import { canonicalJson } from './proof-passport.ts';
 
 /** Paths representing one static-check execution context. */
@@ -34,14 +33,11 @@ export const sameArgs = (a: readonly string[], b: readonly string[]): boolean =>
 
 /** Atomic JSON write: readers observe either the previous file or the complete canonical JSON. */
 export function writeWholeJson(dir: string, name: string, body: unknown): boolean {
-  const tmp = join(dir, `${name}.${randomUUID()}.tmp`);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(tmp, `${canonicalJson(body)}\n`, { mode: 0o600, flag: 'wx' });
-    renameSync(tmp, join(dir, `${name}.json`));
+    writeFileWhole(join(dir, `${name}.json`), `${canonicalJson(body)}\n`, { mode: 0o600 });
     return true;
   } catch {
-    rmSync(tmp, { force: true });
     return false;
   }
 }
