@@ -78,7 +78,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 8 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 54)
+## CLIs (`bin/`, 55)
 
 - `bin/bedrock-bench.ts` — SPDX-License-Identifier: MIT
 - `bin/foundation.ts` — Build only from the checked-out release. No application ever executes this directory walk.
@@ -96,6 +96,7 @@
 - `bin/siso-check.ts` — siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
 - `bin/siso-ci-preflight.ts` — siso-ci-preflight: thin CLI door over packages/ci/preflight.api.ts.
 - `bin/siso-ci.ts` — siso-ci: unified SISO CI entrypoint composing Bedrock's proof-store, physics gate, supply gate, 
+- `bin/siso-connected-check.ts` — siso-connected-check: verify declared parts are reachable from real starting points.
 - `bin/siso-contract-lock.ts` — siso-contract-lock: compile a route+schema manifest into contract.lock.json, check a lock is cur
 - `bin/siso-ctx.ts` — siso-ctx <slice> [--repo DIR]: the least an agent must read before working in a slice, in one co
 - `bin/siso-diff-mutants.ts` — Mutation score of a change: one mutant per changed line, killed by its covering tests (packages/

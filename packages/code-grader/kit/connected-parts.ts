@@ -201,7 +201,13 @@ export function checkConnectedParts(
   const asOf = opts.asOf ?? utcToday();
   const failures: string[] = [];
   if (!isValidIsoDate(asOf)) failures.push(`INVALID_DATE ${asOf}: --as-of must be a valid YYYY-MM-DD date`);
-  const gradeCfg: GradeConfig = { exclude: config.exclude ?? [], liveHosts: [], sliceRoots: ['packages'], sliceBudgetLoc: 12_000, frontDoors: ['index.ts', 'mod.ts', '*.api.ts'] };
+  const gradeCfg: GradeConfig = {
+    exclude: config.exclude ?? [],
+    liveHosts: [],
+    sliceRoots: ['packages'],
+    sliceBudgetLoc: 12_000,
+    frontDoors: ['index.ts', 'mod.ts', '*.api.ts'],
+  };
   const facts = factsFrom('/repo', files, gradeCfg, null);
   const g = facts.graph();
   const entrypoints = config.entrypoints.map(normPath);
