@@ -127,7 +127,7 @@ async function openPage(w: Wire, size: PageSize): Promise<CdpPage> {
   w.ears.set(session, (method, p) => {
     const subs = listeners.get(method);
     if (subs !== undefined && subs.size > 0) {
-      for (const fn of [...subs]) fn(p);
+      for (const fn of subs) fn(p);
     }
     if (method === 'Fetch.requestPaused' && (guarded || subs === undefined || subs.size === 0)) {
       const r = fields(p['request']);
