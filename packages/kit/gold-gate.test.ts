@@ -185,3 +185,72 @@ test('doctor --today is the day a rewrite\'s override is judged on', () => {
     assert.deepEqual([rules('2041-03-09'), rules('2041-03-10')], [[], ['gold/strangler/override/expired']]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('runStaticGoldChecks reuses an explicit repoList instead of re-walking repoFiles', () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-list', dependencies: { 'unleash-server': '5.0.0' } }),
+    'db/migrations/0001_init.sql': CLEAN_MIG,
+  });
+  try {
+    assert.deepEqual(
+      runStaticGoldChecks(dir, '2026-12-11', ['package.json', 'db/migrations/0001_init.sql']),
+      runStaticGoldChecks(dir, '2026-12-11'),
+    );
+    assert.deepEqual(
+      runStaticGoldChecks(dir, '2026-12-11', ['db/migrations/0001_init.sql']),
+      [],
+      'omitting package.json from repoList must skip reading it (no hidden repoFiles walk)',
+    );
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runGoldGate starts ci supply gate before synchronous sql checks and keeps sql-before-ci finding order', async () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-overlap', dependencies: { zod: '4.0.0' } }),
+    'db/migrations/0001_init.sql': CLEAN_MIG,
+    '.github/workflows/ci.yml': CLEAN_WF,
+    'gates.config.json': JSON.stringify({ gold: { sql: true, ci: true } }),
+  });
+  const aux = mkdtempSync(join(tmpdir(), 'siso-gold-aux-'));
+  try {
+    const binDir = join(aux, 'fake-bin');
+    const fifo = join(aux, 'ci-started');
+    mkdirSync(binDir, { recursive: true });
+    execFileSync('mkfifo', [fifo]);
+    const pgReport = JSON.stringify({
+      coverage: { dynamicStatements: 0 },
+      results: [{ filePath: 'db/migrations/0001_init.sql', checks: [], policyViolations: [], maxRisk: 'LOW' }],
+    });
+    const sqFinding = JSON.stringify([
+      { rule_name: 'require-concurrent-index-creation', file: 'db/migrations/0001_init.sql', line: 1, message: 'planted sql finding' },
+    ]);
+    const scripts: ReadonlyArray<readonly [string, string]> = [
+      ['pgfence', `#!/usr/bin/env bash\nread -r -t 3 ready < '${fifo}' || { echo 'ci task did not start before sql check' >&2; exit 2; }\n[ "$ready" = "ready" ] || exit 2\nprintf '%s' '${pgReport}'\n`],
+      ['squawk', `#!/bin/sh\nprintf '%s' '${sqFinding}'\nexit 1\n`],
+      ['actionlint', `#!/bin/sh\nprintf 'ready\\n' > '${fifo}'\nprintf '.github/workflows/ci.yml:1:1: planted ci finding\\n'\nexit 1\n`],
+      ['zizmor', '#!/bin/sh\nexit 0\n'],
+      ['dotenv-linter', '#!/bin/sh\nexit 0\n'],
+      ['betterleaks', '#!/bin/sh\nif [ "$1" = "version" ]; then echo "betterleaks 0.0.0"; exit 0; fi\nexit 0\n'],
+    ];
+    for (const [name, body] of scripts) writeFileSync(join(binDir, name), body, { mode: 0o755 });
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${binDir}:${process.env['PATH'] ?? ''}`,
+      PGFENCE: join(binDir, 'pgfence'),
+      SQUAWK: join(binDir, 'squawk'),
+      SISO_GATES_NO_CACHE: '1',
+      XDG_CACHE_HOME: join(aux, 'cache'),
+    };
+    const r = await runGoldGate(dir, { today: '2026-12-27', env });
+    assert.equal(r.exit, 1, `expected findings exit 1, got ${JSON.stringify(r)}`);
+    assert.deepEqual(r.problems, []);
+    const rules = r.findings.map((f) => f.rule);
+    const sqlIdx = rules.indexOf('gold/sql/squawk/require-concurrent-index-creation');
+    const ciIdx = rules.indexOf('gold/ci/actionlint');
+    assert.ok(sqlIdx >= 0 && ciIdx > sqlIdx, `expected sql finding before ci finding, got ${JSON.stringify(rules)}`);
+    assert.equal(r.checked, 6, '1 sql + 1 workflow + 0 env + 4 files + 0 lockfiles');
+  } finally {
+    rmSync(aux, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
