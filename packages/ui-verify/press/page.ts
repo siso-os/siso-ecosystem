@@ -233,7 +233,8 @@ const FIND_SCRIPT = `(() => {
     for (const el of root.querySelectorAll(SEL)) {
       const r = el.getBoundingClientRect();
       const cs = (el.ownerDocument.defaultView || window).getComputedStyle(el);
-      if (r.width < 2 || r.height < 2 || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || cs.pointerEvents === 'none') continue;
+      if (r.width < 2 || r.height < 2 || cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (Number(cs.opacity) === 0 || cs.pointerEvents === 'none') continue;
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
       if (el.closest('[inert],[aria-hidden="true"],[hidden]')) continue;
       const kind = kindOf(el);

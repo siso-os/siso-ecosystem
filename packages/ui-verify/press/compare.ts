@@ -272,7 +272,8 @@ export async function comparePress(opts: ComparePressOptions): Promise<ComparePr
   let sameCount = 0;
   for (const f of baselineReport.faults) {
     if (!UNMEASURED_CODES.has(f.code)) continue;
-    rawDiffs.push({ step: f.step, page: f.page, viewport: f.viewport, path: f.path, differs: [`not measured on baseline: ${f.code} (${f.detail.slice(0, 200)})`] });
+    const differs = [`not measured on baseline: ${f.code} (${f.detail.slice(0, 200)})`];
+    rawDiffs.push({ step: f.step, page: f.page, viewport: f.viewport, path: f.path, differs });
   }
 
   let browser: Browser | null = null;
