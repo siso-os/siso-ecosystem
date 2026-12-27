@@ -3,7 +3,7 @@
 import { writeFileSync } from 'node:fs'
 import { LICENSE_TRAPS } from '../../packages/radar/license-deny.api.ts'
 
-const rows = []
+const rows: Array<{ start: number; end: number; pair: string }> = []
 for (let n = 128; n <= 0x10ffff; n++) {
   if (n >= 0xac00 && n < 0xd7a4) continue
   const c = String.fromCodePoint(n)
@@ -12,7 +12,7 @@ for (let n = 128; n <= 0x10ffff; n++) {
   const invisible = /\p{Default_Ignorable_Code_Point}/u.test(c)
   if (k !== c || d !== c || invisible) {
     // '=' means the original scalar. Hex keeps invisible and bidi controls out of source.
-    const encode = s => s === c ? '=' : Array.from(s, v => v.codePointAt(0).toString(16)).join(',') || '-'
+    const encode = (s: string): string => s === c ? '=' : Array.from(s, (v) => (v.codePointAt(0) ?? 0).toString(16)).join(',') || '-'
     const pair = [encode(invisible ? '' : k), encode(d)].join('\t')
     const prev = rows.at(-1)
     if (prev && prev.end === n - 1 && prev.pair === pair) prev.end = n

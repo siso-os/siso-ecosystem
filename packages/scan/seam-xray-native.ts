@@ -443,7 +443,11 @@ export function runSeamXray(options: SeamXrayOptions): SeamXrayRunResult {
   }
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+const isMainModule = (): boolean => {
+  if (process.argv[1] === undefined) return false;
+  try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href; } catch { return false; }
+};
+if (isMainModule()) {
   const bin = resolveSeamXrayBinary();
   if (bin === null) {
     process.stderr.write('siso-seam-xray binary not found\n');
