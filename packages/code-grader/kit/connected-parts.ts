@@ -20,7 +20,7 @@ export interface DeclaredCaller {
 }
 
 export interface DeclaredPart {
-  readonly name: string;
+  readonly name?: string;
   readonly path: string;
   readonly calledBy?: readonly (string | DeclaredCaller)[];
 }
@@ -186,7 +186,7 @@ function normalizeParts(raw: readonly (string | DeclaredPart)[]): NormalizedPart
           ? { file: normPath(c.file), mention: c.mention.trim() }
           : { file: normPath(c.file) }
     ));
-    return { name: item.name.trim() || p, path: p, calledBy };
+    return { name: (item.name ?? '').trim() || p, path: p, calledBy };
   });
 }
 
@@ -252,7 +252,7 @@ function verifyDeclaredCallers(
   return allOk ? verified : [];
 }
 
-function matchPart(rel: string, sortedParts: readonly DeclaredPart[]): DeclaredPart | undefined {
+function matchPart(rel: string, sortedParts: readonly NormalizedPart[]): NormalizedPart | undefined {
   for (const part of sortedParts) {
     if (rel === part.path || rel.startsWith(`${part.path}/`)) return part;
   }
@@ -273,7 +273,7 @@ function shortestChain(files: readonly string[], reach: ReturnType<typeof reachF
 
 function checkWaivers(
   waivers: readonly PartWaiver[],
-  partsByKey: ReadonlyMap<string, DeclaredPart>,
+  partsByKey: ReadonlyMap<string, NormalizedPart>,
   asOf: string,
   failures: string[],
 ): Map<string, PartWaiver> {
