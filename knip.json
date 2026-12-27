@@ -52,7 +52,8 @@
     "cargo-rattle",
     "gcc",
     "systemd-run",
-    "t3"
+    "t3",
+    "unshare"
   ],
   "ignoreExportsUsedInFile": {
     "interface": true,
