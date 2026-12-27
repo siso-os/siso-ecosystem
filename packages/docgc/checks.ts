@@ -14,17 +14,45 @@ export interface Finding { readonly code: Code; readonly file: string; readonly 
 
 const STATUSES: ReadonlySet<string> = new Set(['open', 'distilled', 'retired']);
 const DAY_MS = 86_400_000;
+const GIT_LOG_CHUNK = 500;
 const RETIRE = 'git rm it (history is the archive), or move an untracked note to _data/archive/YYYY-MM-DD-<slug>/';
 const day = (iso: string): number => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
+const utcDay = (iso: string): string | null => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 10) : null);
 
 /** The UTC date of the commit that first added the file, or null when git never saw it. */
 function addedOn(root: string, file: string): string | null {
-  const r = spawnSync('git', ['log', '--diff-filter=A', '--format=%cI', '--', file], { cwd: root, encoding: 'utf8' });
+  const r = spawnSync('git', ['--no-optional-locks', 'log', '--diff-filter=A', '--format=%cI', '--', file], { cwd: root, encoding: 'utf8' });
   const oldest = (r.stdout ?? '').trim().split('\n').at(-1) ?? '';
-  return oldest ? new Date(oldest).toISOString().slice(0, 10) : null;
+  return utcDay(oldest);
 }
 
-export function lifecycle(root: string, file: string, now: string, ttlDays: number): Finding[] {
+/** Batches first-added UTC dates for many files into minimal `git log` calls (exact parity with addedOn's `.at(-1)`). */
+export function batchAddedOn(root: string, files: readonly string[]): ReadonlyMap<string, string | null> {
+  const out = new Map<string, string | null>(files.map((f) => [f, null]));
+  if (!files.length) return out;
+  for (let i = 0; i < files.length; i += GIT_LOG_CHUNK) {
+    const chunk = files.slice(i, i + GIT_LOG_CHUNK);
+    const r = spawnSync('git', ['--no-optional-locks', 'log', '--diff-filter=A', '--name-only', '-z', '--format=%x01%cI', '--', ...chunk], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 });
+    if (r.status !== 0) continue;
+    let current: string | null = null;
+    let afterHeader = false;
+    for (const raw of (r.stdout ?? '').split('\0')) {
+      if (raw === '') continue;
+      if (raw.startsWith('\x01')) {
+        current = utcDay(raw.slice(1));
+        afterHeader = true;
+        continue;
+      }
+      // Git emits a single newline after the format's NUL before the first filename of a commit.
+      const file = afterHeader && raw.startsWith('\n') ? raw.slice(1) : raw;
+      afterHeader = false;
+      if (current && out.has(file)) out.set(file, current);
+    }
+  }
+  return out;
+}
+
+export function lifecycle(root: string, file: string, now: string, ttlDays: number, addedDates?: ReadonlyMap<string, string | null>): Finding[] {
   const fm = parseFrontmatter(readFileSync(join(root, file), 'utf8'));
   const at = (code: Code, line: number, message: string, fix: string): Finding[] => [{ code, file, line, message, fix }];
   if (!fm) return at('orphan', 1, 'no frontmatter and not in permanentAllowlist', 'add frontmatter (created: YYYY-MM-DD, owner: <lane>, status: open), distill it, or retire it');
@@ -37,7 +65,7 @@ export function lifecycle(root: string, file: string, now: string, ttlDays: numb
   if (!/^\d{4}-\d{2}-\d{2}/.test(created) || Number.isNaN(day(created))) return at('orphan', createdLine, `created "${created}" is not YYYY-MM-DD`, 'write created as YYYY-MM-DD');
   if (day(created) > day(now)) return at('orphan', createdLine, `created ${created} is after --now ${now}`, 'write the date the doc was really created');
   if (status === 'open') {
-    const added = addedOn(root, file);
+    const added = addedDates?.has(file) ? (addedDates.get(file) ?? null) : addedOn(root, file);
     const born = added && day(added) < day(created) ? added : created.slice(0, 10);
     const age = (day(now) - day(born)) / DAY_MS;
     const since = born === created.slice(0, 10) ? `created ${born}` : `first committed ${born} (frontmatter says ${created})`;
