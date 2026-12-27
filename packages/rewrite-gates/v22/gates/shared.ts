@@ -100,7 +100,9 @@ function compareCodeUnits(a: string, b: string): number {
   return 0;
 }
 
-function scanGitRepoEntries(root: string, skip: ReadonlySet<string>, extensions?: readonly string[], filter?: (rel: string) => boolean): RepoEntry[] | undefined {
+function scanGitRepoEntries(
+  root: string, skip: ReadonlySet<string>, extensions?: readonly string[], filter?: (rel: string) => boolean,
+): RepoEntry[] | undefined {
   if (!existsSync(join(root, '.git'))) return undefined;
   const prefix = gitRun(root, ['rev-parse', '--show-prefix']);
   if (prefix === undefined || prefix.trim() !== '') return undefined;
