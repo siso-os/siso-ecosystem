@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -260,6 +260,78 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     put(repo, { 'mutants.json': JSON.stringify(list) });
     assert.equal(statuses((await told(repo, log, iso, '--name-killers', '--no-cache')).ledger)['P4'], 'SURVIVED', 'and what nothing caught gets no line');
     assert.equal(readFileSync(file, 'utf8'), '[\n  {"id":"P1","by":"add"},\n  {"id":"P2","by":"pos"},\n  {"id":"P3","by":"add"}\n]\n');
+  });
+});
+
+describe('siso-ach-mutate: a stored verdict answers while what its test can read is as it was', () => {
+  const PURE = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add, isPos } from './m.ts';\n"
+    + "import { two } from './two.ts';\nimport data from './data.json' with { type: 'json' };\nimport type { Shape } from './shape.ts';\n"
+    + "test('add', () => assert.equal(add(two, 3) + data.none, 5));\ntest('pos', () => { const s: Shape = false; assert.equal(isPos(0), s); });\n";
+  /** A repo whose test is `body`, judged once; `ran` says which mutants run again after an edit. */
+  async function judged(t: TestContext, body: string, over: Record<string, string> = {}, more: Record<string, string> = {}) {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    const list = JSON.parse(readFileSync(join(repo, 'mutants.json'), 'utf8')) as { mutants: Record<string, string>[] };
+    put(repo, {
+      'package.json': '{"name":"toy","type":"module","exports":{"./*":"./src/*"}}', 'tsconfig.json': '{}', 'README.md': '# toy\n', 'run.sh': 'true\n',
+      'src/two.ts': 'export const two = 2;\n', 'src/data.json': '{"none":0}', 'src/shape.ts': 'export type Shape = boolean;\n', 'src/m.test.ts': body,
+      ...more, 'mutants.json': JSON.stringify({ mutants: list.mutants.slice(0, 2).map((m) => ({ ...m, ...over })) }),
+    });
+    const { NODE_OPTIONS: was } = process.env;
+    process.env['NODE_OPTIONS'] = ''; // a preload of the suite's own runner is one more file a test reads
+    t.after(() => { if (was === undefined) delete process.env['NODE_OPTIONS']; else process.env['NODE_OPTIONS'] = was; });
+    const again = async (edit: Record<string, string>): Promise<string[]> => {
+      put(repo, edit);
+      const r = await told(repo, log, iso, '--jobs', '1', '--mode', 'clone');
+      assert.deepEqual(r.ledger.mutants.filter((m) => m.status !== 'KILLED'), [], r.stderr);
+      return [...new Set(r.runs.map((l) => l.split(' ')[0] ?? ''))].filter((id) => id !== 'base').toSorted();
+    };
+    assert.deepEqual(await again({}), ['P1', 'P2']);
+    assert.deepEqual(await again({}), [], 'nothing changed');
+    return { again, repo };
+  }
+  it('an edit its test cannot read keeps every verdict; an edit to anything it loads runs them again', async (t) => {
+    const { again, repo } = await judged(t, PURE);
+    for (const [file, text] of Object.entries({
+      'README.md': '# other\n', 'docs/new.md': 'new\n', 'run.sh': 'false\n', 'db/q.sql': 'select 1;\n', 'core/k.rs': 'fn k() {}\n',
+      'src/unread.json': '{"none":1}', 'src/unread.ts': 'export {};\n', 'src/shape.ts': 'export type Shape = false;\n', 'other/package.json': '{}',
+    })) assert.deepEqual(await again({ [file]: text }), [], file);
+    for (const [file, text] of Object.entries({
+      'src/two.ts': 'export const two = 1 + 1;\n', 'src/data.json': '{"none":0,"x":1}', 'src/m.test.ts': `${PURE}// more\n`, 'src/m.ts': `${SRC}// more\n`,
+      'package.json': '{"name":"toy","type":"module"}', 'src/package.json': '{"type":"module"}', 'tsconfig.json': '{"compilerOptions":{}}',
+    })) assert.deepEqual([await again({ [file]: text }), await again({})], [['P1', 'P2'], []], file);
+    const rows = readFileSync(join(repo, 'mutants.json'), 'utf8');
+    assert.deepEqual(await again({ 'mutants.json': rows.replace('n >= 0', 'n > -1') }), ['P2'], 'the row that changed, and no other');
+  });
+  // Each of these reads src/read.* in a way testClosure takes for no read at all, but for the first.
+  const IMPORTS = PURE.split('\n').slice(0, 5).join('\n');
+  const hidden: Record<string, [body: string, file: string, test?: string]> = {
+    'node:fs': [`${IMPORTS}\nimport { readFileSync } from 'node:fs';\nreadFileSync('src/read.txt');\n`, 'src/read.txt'],
+    'a builtin asked for by name': [`${IMPORTS}\nprocess.getBuiltinModule('fs').readFileSync('src/read.txt');\n`, 'src/read.txt'],
+    'an import of fs over two lines': [`${IMPORTS}\nimport { readFileSync } from\n  'node:fs';\nreadFileSync('src/read.txt');\n`, 'src/read.txt'],
+    'a snapshot': [`${IMPORTS}\ntest('s', (t) => t.assert.snapshot(two));\n`, 'src/m.test.ts.snapshot'],
+    'its own package by name': [`${IMPORTS}\nimport { v } from 'toy/read.ts';\n`, 'src/read.ts'],
+    'an import after a string that looks like a comment': [`${IMPORTS}\nconst a = 'src/*'; import { v } from './read.ts';\nconst b = '*/';\n`, 'src/read.ts'],
+    'a computed import that starts with a string': [`${IMPORTS}\nawait import('./re' + 'ad.ts');\n`, 'src/read.ts'],
+    'run of node:test': [`${IMPORTS}\nimport { run } from 'node:test';\nrun({ files: ['src/read.ts'] });\n`, 'src/read.ts'],
+    'a flag that loads a file': [PURE, 'src/read.ts', 'node --test --import=./src/read.ts src/m.test.ts'],
+  };
+  for (const [how, [body, file, test]] of Object.entries(hidden)) {
+    it(`RED: ${how}: the file it reads changed, so the verdict is not replayed`, async (t) => {
+      const { again } = await judged(t, body, test === undefined ? {} : { test }, { [file]: 'export const v = 1;\n' });
+      assert.deepEqual(await again({ [file]: 'export const v = 2;\n' }), ['P1', 'P2']);
+    });
+  }
+  it('RED: a mistake that itself imports another file is keyed on that file', async (t) => {
+    const { again } = await judged(t, PURE, { search: 'a + b;', replace: "a - b;\nimport { v } from './read.ts';\nvoid v;" },
+      { 'src/read.ts': 'export const v = 1;\n' });
+    assert.deepEqual(await again({ 'src/read.ts': 'export const v = 2;\n' }), ['P1', 'P2']);
+  });
+  it('an installed package keys its test on every file that is not TypeScript; one that is a link into the repo, on the whole tree', async (t) => {
+    const { again, repo } = await judged(t, `${PURE}import 'dep';\n`, {}, { 'node_modules/dep/index.js': '', 'packages/ws/index.ts': '1;\n' });
+    assert.deepEqual([await again({ 'src/unread.ts': '1;\n' }), await again({ 'README.md': 'x' })], [[], ['P1', 'P2']]);
+    symlinkSync('../packages/ws', join(repo, 'node_modules/ws'), 'dir');
+    assert.deepEqual(await again({ 'src/m.test.ts': `${PURE}import 'ws';\n` }), ['P1', 'P2']);
+    assert.deepEqual(await again({ 'packages/ws/index.ts': '2;\n' }), ['P1', 'P2']);
   });
 });
 

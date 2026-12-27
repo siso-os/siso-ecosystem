@@ -17,9 +17,11 @@
 //     dropped between runs, and a clone whose files a run added, removed or rewrote (a snapshot check) is discarded.
 //     Children run with TZ=UTC and a shared NODE_COMPILE_CACHE; the slowest commands start first.
 //   - Verdict cache (--cache-dir, default <repo>/.out/ach-cache; --no-cache turns it off): a KILLED or SURVIVED verdict
-//     whose baseline was green is replayed when node, arch, this runner, the mutant, its target file, its test closure,
-//     every non-.ts file and the UTC date hash the same. A closure that touches the file system or can start a process
-//     is keyed on every file in the tree (fail closed). A command whose mutants all replay runs no baseline. Verdicts
+//     whose baseline was green is replayed when node, arch, this runner, the mutant, its target file, the UTC date and what its
+//     test can read hash the same. A test that reads nothing but its imports (`readsOf`) is keyed on those and on the package.json and
+//     tsconfig files above them; one that also loads an installed package, on every non-.ts file too; any other on every file in
+//     the tree (fail closed), for nothing here sees what it opens. The date stays: a test may read the clock, the network or a
+//     variable no key names, so no verdict outlives its day. A command whose mutants all replay runs no baseline. Verdicts
 //     are written only after the run, when a re-hash shows the tree did not change under it.
 //   - Killer hints (mutants.killers.json beside mutants.json, which --name-killers writes, and <cache-dir>/killers.json, which knows
 //     better): a killed mutant's first failing test name is kept; next time a clone run
@@ -49,7 +51,9 @@ import { parseArgs } from 'node:util';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isBuiltin } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { blank, lexJs } from '../../scan/scan.api.ts';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, isPlainNodeTest, schemataEnv, schemataSafety, testClosure } from '../lib/schemata-hook.ts';
@@ -65,7 +69,7 @@ import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
 import { changedSince, readNames } from '../lib/names.ts';
-import { LINKED, SKIP_COPY, treeHashes, treeSha } from '../lib/tree.ts';
+import { LINKED, SKIP_COPY, treeHashes } from '../lib/tree.ts';
 import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
@@ -233,26 +237,81 @@ const envDigest = buildEnvDigest({
   nodeVersion: process.version, arch: process.arch, platform: process.platform, runnerSha, envKey, mode, killPattern: kp ?? null,
 });
 
-type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; allSha: string };
+/** Builtins that open no file by its path and run no text as code. One that is not named here keeps the whole tree in the key. */
+const PATHLESS = new Set(['assert', 'assert/strict', 'async_hooks', 'buffer', 'console', 'constants', 'crypto', 'diagnostics_channel', 'dns', 'dns/promises',
+  'events', 'http', 'http2', 'https', 'net', 'os', 'path', 'path/posix', 'path/win32', 'perf_hooks', 'process', 'punycode', 'querystring', 'readline',
+  'stream', 'stream/consumers', 'stream/promises', 'stream/web', 'string_decoder', 'test', 'test/reporters', 'timers', 'timers/promises', 'tls', 'tty',
+  'url', 'util', 'util/types', 'zlib']);
+/** Ways past the import list to a file or to code: `testClosure` calls a file with one of these pure. */
+const HIDDEN_READ = /\b(?:require|eval|_linkedBinding)\b|\bFunction\s*\(|\bprocess\s*(?:\?\.\s*)?\[|\.\s*binding\b|\bmeta\s*\.\s*resolve\b|[sS]napshot|\\/;
+const HIDDEN_NAME = /getBuiltinModule|loadEnvFile|createRequire|dlopen/;
+/** `run` of node:test starts other test files. */
+const TEST_RUN = /\.\s*run\b|\brun\b[^{}]*\}\s*from\b/;
+/** Flags of `node --test` that name no file. */
+const PLAIN_FLAG = /^--test(?:-only|-force-exit|-(?:name-pattern|skip-pattern|timeout|concurrency|isolation)=.*)?$/;
+const PLAIN_REPORT = /^--test-reporter(?:=(?:tap|spec|dot|junit)|-destination=std(?:out|err))$/;
+const PLAIN_NODE_OPTION = /^(?:--no-warnings|--max-old-space-size=\d+|--stack-trace-limit=\d+)?$/;
+const TYPES_ONLY = /\b(?:import|export)\s+type\s*(?:\{[^{}]*\}|\*(?:\s*as\s+[\w$]+)?|(?!from\b)[\w$]+)\s*from\s*(['"]) *\1/g;
+/** What loading and running a file reads: files its imports name, installed packages too, or nobody can say. */
+type Reads = 'imports' | 'packages' | 'anything';
+const worst = (all: readonly Reads[]): Reads => (all.includes('anything') ? 'anything' : all.includes('packages') ? 'packages' : 'imports');
+/** An installed package, not a link back into the repo (a workspace), whose files would be nobody's. */
+function installed(spec: string): boolean {
+  const name = /^(?:@[\w.-]+\/)?\w[\w.-]*(?=\/|$)/.exec(spec)?.[0], home = join(repo, 'node_modules');
+  return name !== undefined && existsSync(join(home, name)) && realpathSync(join(home, name)).startsWith(realpathSync(home) + sep);
+}
+/** `testClosure` reads line by line and passes over what it does not know. This reads through the lexer and refuses that instead: every
+ *  import must be a file of `loaded`, a pathless builtin or an installed package. */
+function readsOf(file: string, src: string, loaded: ReadonlySet<string>): Reads {
+  if (file.endsWith('.json')) return 'imports';
+  if (!/\.[cm]?[jt]s$/.test(file)) return 'anything';
+  const code = lexJs(src.replace(/^#!.*/, blank)).code.replace(TYPES_ONLY, blank);
+  if (HIDDEN_READ.test(code) || HIDDEN_NAME.test(src) || TEST_RUN.test(code) || /\bimport\s*\((?!\s*(['"]) *\1\s*[,)])/.test(code)) return 'anything';
+  return worst([...code.matchAll(/\b(?:from|import(?:\s*\()?)\s*(['"]) *\1/g)].map((m): Reads => {
+    const end = m.index + m[0].length - 1, spec = src.slice(code.lastIndexOf(m[1] ?? '', end - 1) + 1, end);
+    if (isBuiltin(spec)) return PATHLESS.has(spec.replace(/^node:/, '')) ? 'imports' : 'anything';
+    if (/^\.\.?\//.test(spec)) return loaded.has(join(dirname(file), spec).split(sep).join('/')) ? 'imports' : 'anything';
+    return installed(spec) ? 'packages' : 'anything';
+  }));
+}
+type Runnable = { abs: string; mutated: string; test: string };
+type CacheCtx = { keyOf: (m: Mutant, v: Runnable) => string; allSha: () => string };
+/** Hashes on demand: the whole tree is read only for a test that may read all of it, or for a run. */
 function cacheSetup(): CacheCtx {
-  const files = treeHashes(repo), byPath = new Map(files);
-  const nonTsSha = sha256(JSON.stringify(files.filter(([f]) => !/\.[cm]?tsx?$/.test(f))));
-  const allSha = sha256(JSON.stringify(files));
-  const closureKey = new Map<string, string>();
-  const reachOf = (cmd: string): string => {
-    let k = closureKey.get(cmd);
-    if (k === undefined) {
-      const c = testClosure(repo, cmd, { full: true });
-      // Only an I/O-free closure is keyed on every module it loads (barrel re-exports included); anything that may read
-      // or spawn keys on the whole tree.
-      k = c !== null && c.kind === 'pure' ? sha256(JSON.stringify([nonTsSha, c.files.map((f) => [f, byPath.get(f) ?? '?'])])) : allSha;
-      closureKey.set(cmd, k);
-    }
-    return k;
+  let tree: [string, string][] | undefined, whole: string | undefined, nonTs: string | undefined;
+  const files = (): [string, string][] => (tree ??= treeHashes(repo));
+  const allSha = (): string => (whole ??= sha256(JSON.stringify(files())));
+  const nonTsSha = (): string => (nonTs ??= sha256(JSON.stringify(files().filter(([f]) => !/\.[cm]?tsx?$/.test(f)))));
+  const hashed = (f: string): [string, string] => [f, sha256(readFileSync(join(repo, f)))];
+  /** What Node reads to load `loaded` besides them: the package.json above each. It reads no tsconfig; a loader may. */
+  const configs = (loaded: readonly string[]): string[] => {
+    const dirs = new Set<string>(['.']);
+    for (const f of loaded) for (let d = dirname(f); !dirs.has(d); d = dirname(d)) dirs.add(d);
+    return [...dirs].flatMap((d) => readdirSync(join(repo, d)).filter((n) => /^(?:package|[jt]sconfig.*)\.json$/.test(n)).map((n) => join(d, n))).toSorted();
   };
-  const keyOf = (m: Mutant, v: { abs: string; test: string }): string => sha256(JSON.stringify([
+  const plainOptions = (process.env['NODE_OPTIONS'] ?? '').split(/\s+/).every((o) => PLAIN_NODE_OPTION.test(o));
+  const known = new Map<string, { loaded: ReadonlySet<string>; reads: Reads; sha: string }>();
+  const lookAt = (cmd: string): { loaded: ReadonlySet<string>; reads: Reads; sha: string } => {
+    const c = testClosure(repo, cmd, { full: true }), loaded = new Set(c?.files);
+    const unknown = { loaded, reads: 'anything', sha: '' } as const;
+    const plainFlags = cmd.trim().split(/\s+/).slice(1).every((w) => !w.startsWith('-') || PLAIN_FLAG.test(w) || PLAIN_REPORT.test(w));
+    if (c?.kind !== 'pure' || !plainOptions || !plainFlags) return unknown;
+    const root = realpathSync(repo);
+    // Node follows a link and resolves imports from where it leads.
+    if (c.files.some((f) => realpathSync(join(repo, f)) !== join(root, f))) return unknown;
+    const reads = worst(c.files.map((f) => readsOf(f, readFileSync(join(repo, f), 'utf8'), loaded)));
+    return reads === 'anything' ? unknown : { loaded, reads, sha: sha256(JSON.stringify([...c.files, ...configs(c.files)].map(hashed))) };
+  };
+  const reachOf = (m: Mutant, v: Runnable): string => {
+    let k = known.get(v.test);
+    if (k === undefined) { k = lookAt(v.test); known.set(v.test, k); }
+    // The mistake may itself import or read what the file as it stands does not.
+    const reads = k.reads === 'anything' ? k.reads : worst([k.reads, readsOf(String(m.file), v.mutated, k.loaded)]);
+    return reads === 'anything' ? allSha() : reads === 'packages' ? sha256(JSON.stringify([nonTsSha(), k.sha])) : k.sha;
+  };
+  const keyOf = (m: Mutant, v: Runnable): string => sha256(JSON.stringify([
     'ach-verdict-v1', process.version, process.arch, runnerSha, envKey, mode, kp ?? null, day,
-    [m.id, m.file, m.search, m.replace, m.test], sha256(readFileSync(v.abs)), reachOf(v.test),
+    [m.id, m.file, m.search, m.replace, m.test], sha256(readFileSync(v.abs)), reachOf(m, v),
   ]));
   return { keyOf, allSha };
 }
@@ -295,6 +354,8 @@ if (merge) {
 }
 const pending: [string, string][] = []; // cache writes, made only after the live tree is re-checked
 let cacheAllSha: string | null = null;
+/** Whether the tree, and each key a run answered for, are after the run what they were before it. */
+let unchanged = (): boolean => false;
 /** Every test command's run with nothing planted, for a prover that counts it instead of running it again. */
 const cleanRuns: { test: string; exit: number | null; harnessOk: boolean; tests: number | null; durationMs: number; tail?: string }[] = [];
 // The real path: it is what node tells a test of itself, and so what the command line of whatever a test starts names.
@@ -393,7 +454,6 @@ try {
     return safety === 'pure' || safety === 'read-only-fs' ? safety : null;
   });
   const schemataMask = schemataKinds.map((k) => k !== null);
-  const batchTreeDigest = cache?.allSha ?? inputsSha;
   const alsoCleanCanon = new Set(alsoClean.map(normalizeBaselineCommand));
   type BaseOutcome =
     | { readonly green: true; readonly tests: number | null; readonly replayed: true }
@@ -403,6 +463,8 @@ try {
   const patternDeduper = new BaselineDeduper<boolean>();
   // A command needs its baseline only while one of its scored mutants has no replayable verdict, or when it was asked for.
   const allCommands = [...new Set([...vetted.flatMap(({ m, v }, i) => ('status' in v || m.equivalent === true || hits[i] ? [] : [v.test])), ...alsoClean])];
+  // Before the first run. When every verdict replays nothing runs, so nobody asks for the tree.
+  const batchTreeDigest = cache !== null && allCommands.length > 0 ? cache.allSha() : inputsSha;
   const commands: string[] = [];
   const scheduledCanon = new Set<string>();
   for (const cmd of allCommands) {
@@ -568,7 +630,14 @@ try {
     if (killer) killers[m.id] = killer;
   }
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(killers, null, 2)}\n`]);
-  cacheAllSha = cache?.allSha ?? null;
+  if (cache !== null && allCommands.length > 0) {
+    cacheAllSha = batchTreeDigest;
+    unchanged = () => {
+      const now = cacheSetup();
+      return now.allSha() === batchTreeDigest
+        && vetted.every(({ m, v }, i) => 'status' in v || !keys[i] || hits[i] || keys[i] === join(cacheDir ?? '', now.keyOf(m, v)));
+    };
+  }
   for (const [cmd, canon] of baselinePairs) {
     const b = baselineByCanon.get(canon);
     if (b === undefined || b.replayed === true) continue; // a cached baseline did not execute here, so never claim it as a fresh clean run
@@ -586,7 +655,7 @@ for (const [f, h] of liveBefore) {
   }
 }
 // Verdicts are cached only when the tree they were keyed on is still the tree after the run (no edit raced the copy).
-const sameTree = cacheAllSha !== null && treeSha(repo) === cacheAllSha;
+const sameTree = unchanged();
 if (sameTree) for (const [file, body] of pending) atomicWrite(file, body);
 if (opt['name-killers'] === true) {
   const named = Object.entries(killers).filter(([id]) => mutIds.has(id)).toSorted(([a], [b]) => (a < b ? -1 : 1));
