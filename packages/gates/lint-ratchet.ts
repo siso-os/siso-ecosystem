@@ -423,6 +423,6 @@ export function lintRatchetMain(
   return runLintRatchet(opts, run, out);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = lintRatchetMain(process.argv.slice(2));
 }
