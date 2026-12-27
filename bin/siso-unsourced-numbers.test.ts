@@ -73,13 +73,13 @@ describe('a grade with no receipt is still unsourced', () => {
 describe('retired claims', () => {
   const retired = (JSON.parse(readFileSync(join(KIT_ROOT, 'corpus/RETIRED-CLAIMS.json'), 'utf8')) as { claims: Retired[] }).claims;
   const RED = [
-    ['We use a ref' + 'link clone <5 ms per worker', 'R01-REFLINK-5MS'],
-    ['PG' + 'lite is the default test database', 'R02-PGLITE-GATES-RELEASES'],
-    ['Stry' + 'ker is adopted for mutation', 'R03-STRYKER-NODE-TEST'],
-    ['Z' + '3 proves the matrix in 50 ms', 'R04-Z3-50MS'],
-    ['o' + 'diff is 10-30x faster than pixelmatch', 'R05-ODIFF-10-30X'],
-    ['a 9' + '9% cut in session tokens', 'R06-SESSIONSTART-99'],
-    ['Ac' + 'me is small: rewrite it in a day', 'R07-REWRITE-IN-A-DAY'],
+    [['We use a ref', 'link clone <5 ms per worker'].join(''), 'R01-REFLINK-5MS'],
+    [['PG', 'lite is the default test database'].join(''), 'R02-PGLITE-GATES-RELEASES'],
+    [['Stry', 'ker is adopted for mutation'].join(''), 'R03-STRYKER-NODE-TEST'],
+    [['Z', '3 proves the matrix in 50 ms'].join(''), 'R04-Z3-50MS'],
+    [['o', 'diff is 10-30x faster than pixelmatch'].join(''), 'R05-ODIFF-10-30X'],
+    [['a 9', '9% cut in session tokens'].join(''), 'R06-SESSIONSTART-99'],
+    [['Ac', 'me is small: rewrite it in a day'].join(''), 'R07-REWRITE-IN-A-DAY'],
   ] as const;
   for (const [text, id] of RED) {
     test(`RED  ${id}`, () => {
@@ -88,7 +88,7 @@ describe('retired claims', () => {
     });
   }
   test('GREEN: quoting the retired wording in a code span is allowed', () => {
-    assert.deepEqual(lintText('The old claim `ref' + 'link clone <5 ms` was falsified.', 'plan.md', retired), []);
+    assert.deepEqual(lintText(['The old claim `ref', 'link clone <5 ms` was falsified.'].join(''), 'plan.md', retired), []);
   });
   test('every retired claim has a receipt reference and a compiling pattern', () => {
     for (const r of retired) { assert.ok(r.reason.length > 20, r.id); assert.doesNotThrow(() => new RegExp(r.pattern, 'iu'), r.id); }
@@ -96,12 +96,12 @@ describe('retired claims', () => {
   test('repeated lintText calls return identical findings for retired claims with and without digits', () => {
     const md = [
       'A plain line with no numbers at all.',
-      'PG' + 'lite is the default test database.',
+      ['PG', 'lite is the default test database.'].join(''),
       'Section 2.4 lists 12 entries and 2026-12-01 dates.',
       'We hit a 10x speedup with `100x` inside backticks and <!-- 99% hidden -->.',
       'Claim 50% with `<!-- [MEASURED: fake] -->` and `[UNVERIFIED]` masked out.',
       'Plain separator line without any grade.',
-      'A ref' + 'link clone <5 ms claim with [MEASURED: r.json].',
+      ['A ref', 'link clone <5 ms claim with [MEASURED: r.json].'].join(''),
     ].join('\n');
     const first = lintText(md, 'repeat.md', retired);
     const second = lintText(md, 'repeat.md', retired);
