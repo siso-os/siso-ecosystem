@@ -11,7 +11,7 @@ export {
   checkConnectedParts, checkConnectedPartsAt, formatConnectedPartsText, isValidIsoDate, parseConnectedConfig,
 } from './connected-parts.ts';
 export type {
-  ConnectedPartsConfig, ConnectedPartsOptions, ConnectedPartsReport, DeclaredPart, PartResult, PartStatus, PartWaiver,
+  ConnectedPartsConfig, ConnectedPartsOptions, ConnectedPartsReport, DeclaredCaller, DeclaredPart, PartResult, PartStatus, PartWaiver,
 } from './connected-parts.ts';
 export { cyclesOf } from './graph.ts';
 export { lineOf } from './lines.ts';
