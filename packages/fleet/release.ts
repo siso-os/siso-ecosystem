@@ -187,8 +187,14 @@ export function releaseDue(repo: string, plane: readonly string[], ref = 'origin
   const none = { due: false, version: current, kind: 'patch', changes: [] } as const;
   if (!isTagged(repo, current)) return { ...none, why: `v${current} is on its way: it has no tag yet` };
   const since = `v${current}..${ref}`;
-  const changes = git('log', '--first-parent', '--format=%s', since, '--', ...plane).split('\n').filter(Boolean);
-  if (git('diff', '--name-only', `v${current}`, ref, '--', ...plane) === '') return { ...none, why: `v${current} carries every check on ${ref}` };
+  const isDocsOnly = (path: string): boolean => path.startsWith('docs/') || path.endsWith('.md');
+  const planeCode = plane.filter((p) => !p.startsWith('docs/'));
+  if (planeCode.length === 0) return { ...none, why: `v${current} carries every check on ${ref}` };
+  const changed = git('diff', '--name-only', `v${current}`, ref, '--', ...planeCode)
+    .split('\n')
+    .filter((f) => f !== '' && !isDocsOnly(f));
+  if (changed.length === 0) return { ...none, why: `v${current} carries every check on ${ref}` };
+  const changes = git('log', '--first-parent', '--format=%s', since, '--', ...changed).split('\n').filter(Boolean);
   const kind = /^Release: minor$/m.test(git('log', '--first-parent', '--format=%B', since)) ? 'minor' : 'patch';
   return { due: true, version: nextVersion(current, kind), kind, changes, why: `${changes.length} change(s) landed since v${current}` };
 }
