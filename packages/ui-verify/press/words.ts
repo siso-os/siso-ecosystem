@@ -2,7 +2,7 @@
 // Ignores presentation wrappers so refactors that keep identical user-visible text and ARIA states produce the same words.
 import { isRecord } from '../../contract/contract.api.ts';
 
-const IGNORED_ROLES = new Set(['', 'none', 'generic', 'InlineTextBox']);
+const IGNORED_KINDS = new Set(['', 'none', 'generic', 'InlineTextBox']);
 const SEMANTIC_STATES = new Set([
   'disabled',
   'checked',
@@ -20,7 +20,7 @@ const rec = (v: unknown): Readonly<Record<string, unknown>> => (isRecord(v) ? v 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const list = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
 
-/** Render Chrome's `Accessibility.getFullAXTree` nodes as normalized `depth|role|name|states` lines. */
+/** Render Chrome's `Accessibility.getFullAXTree` nodes as normalized `depth|kind|name|states` lines. */
 export function pageWords(nodes: readonly unknown[]): string {
   const byId = new Map<string, Readonly<Record<string, unknown>>>();
   for (const node of nodes) {
@@ -39,17 +39,17 @@ export function pageWords(nodes: readonly unknown[]): string {
   const walk = (id: string, depth: number): void => {
     const n = byId.get(id);
     if (n === undefined) return;
-    const role = str(rec(n['role'])['value']);
+    const kind = str(rec(n['role'])['value']);
     const children = list(n['childIds']).map((c) => str(c));
-    if (role === 'StaticText') {
+    if (kind === 'StaticText') {
       pendingText += str(rec(n['name'])['value']);
       return;
     }
-    if (role === 'LineBreak') {
+    if (kind === 'LineBreak') {
       pendingText += ' ';
       return;
     }
-    if (n['ignored'] === true || IGNORED_ROLES.has(role)) {
+    if (n['ignored'] === true || IGNORED_KINDS.has(kind)) {
       for (const childId of children) walk(childId, depth);
       return;
     }
@@ -64,7 +64,7 @@ export function pageWords(nodes: readonly unknown[]): string {
       }
     }
     const rawValue = rec(n['value'])['value'];
-    const parts: string[] = [String(depth), role, tidy(str(rec(n['name'])['value']))];
+    const parts: string[] = [String(depth), kind, tidy(str(rec(n['name'])['value']))];
     if (rawValue !== undefined) {
       parts.push(`= ${typeof rawValue === 'string' ? rawValue : JSON.stringify(rawValue)}`);
     }
