@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { gzipSync } from 'node:zlib'
 import { makeTmp, must } from '../../test-support/support.ts'
 import { parsePolicy } from '../../bin/siso-cap-box.ts'
 import { bwrapAvailable, SANDBOX_NODE } from '../deploy/index.ts'
-import { addressClass, decide, redact, runCapBox, tokenVar } from './cap.api.ts'
+import { addressClass, decide, redact, runCapBox, startCapProxy, tokenVar } from './cap.api.ts'
 import type { CapRule } from './cap.api.ts'
 
 const SECRET = `real-${randomBytes(12).toString('hex')}`
@@ -58,6 +59,95 @@ test('the policy grants scheme, host, port, method and path prefix only, with ex
   assert.match(why('GET', '/v1/x'), /absolute/)
   assert.equal(redact(Buffer.from(`a${SECRET}b${SECRET}`), SECRET).toString(), 'a[REDACTED]b[REDACTED]')
   assert.equal(tokenVar('up-stream.v1'), 'CAP_TOKEN_UP_STREAM_V1')
+})
+
+test('cap-proxy enforces segment-bounded prefixes, rejects matrix/dot/empty paths and redacts encoded secrets', () => {
+  const r: CapRule = { ...rule(8080), pathPrefix: '/v1' }
+  const tok = `PHANTOM_CAP_${'c'.repeat(32)}`
+  const tokens = new Map([[tok, 'upstream']])
+  const h = { authorization: `Bearer ${tok}` }
+  const why = (target: string): string => {
+    const v = decide([r], tokens, 'GET', target, h)
+    return v.ok ? 'ok' : v.reason
+  }
+  assert.equal(why('http://127.0.0.1:8080/v1'), 'ok')
+  assert.equal(why('http://127.0.0.1:8080/v1/items?next=https://x.test/a;b'), 'ok')
+  for (const bad of [
+    'http://127.0.0.1:8080/v1-admin',
+    'http://127.0.0.1:8080/v1evil/x',
+    'http://127.0.0.1:8080/v1/items;admin=1',
+    'http://127.0.0.1:8080/v1/items%3badmin=1',
+    'http://127.0.0.1:8080/v1/x%ZZ',
+    'http://127.0.0.1:8080/v1//x',
+    'http://127.0.0.1:8080/v1/./x',
+    'http://127.0.0.1:8080/v1/a/../b',
+    'http://127.0.0.1:8080/v1/x%00y',
+  ]) assert.match(why(bad), /path/, bad)
+
+  const special = `s!e/c+r=e?t-${randomBytes(8).toString('hex')}`
+  const encUpper = encodeURIComponent(special)
+  const encLower = encUpper.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase())
+  const b64p0 = Buffer.from(special).toString('base64')
+  const b64url = Buffer.from(special).toString('base64url')
+  const b64p1 = Buffer.from(`Bearer ${special}`).toString('base64')
+  const b64p2 = Buffer.from(`xx${special}`).toString('base64')
+  for (const [label, sample] of [['url-upper', encUpper], ['url-lower', encLower], ['b64-0', b64p0],
+    ['b64url', b64url], ['b64-1', b64p1], ['b64-2', b64p2]] as const) {
+    const out = redact(Buffer.from(`wrap:${sample}:end`), special).toString()
+    assert.ok(out.includes('[REDACTED]'), `${label} must redact`)
+    assert.ok(!out.includes(special), `${label} must not contain raw secret`)
+    if (label.startsWith('b64')) {
+      assert.ok(!Buffer.from(out.replaceAll('[REDACTED]', ''), 'base64').toString('utf8').includes(special),
+        `${label} must not remain decodable`)
+    }
+  }
+})
+
+test('cap-proxy forces identity encoding, fails closed 502 on gzip, strips Connection hop headers and scrubs headers', async (t) => {
+  const seenHeaders: Record<string, string | string[] | undefined>[] = []
+  const upstream = createServer((req, res) => {
+    seenHeaders.push(req.headers)
+    if (req.url === '/v1/gzip') {
+      res.writeHead(200, { 'content-encoding': 'gzip', 'content-type': 'text/plain' })
+      res.end(gzipSync(Buffer.from(`leaked:${SECRET}`)))
+      return
+    }
+    const b64 = Buffer.from(`Bearer ${SECRET}`).toString('base64')
+    res.writeHead(200, { 'content-type': 'application/json', 'x-echo': encodeURIComponent(SECRET), 'x-b64': b64 })
+    res.end(JSON.stringify({ b64 }))
+  })
+  await new Promise<void>((done) => { upstream.listen(0, '127.0.0.1', done) })
+  t.after(() => { upstream.close() })
+  const port = (upstream.address() as AddressInfo).port
+  const scratch = makeTmp(t, 'capproxy-harden')
+  const proxy = await startCapProxy(join(scratch, 'cap.sock'), [rule(port)])
+  t.after(() => proxy.close())
+  const tok = must(proxy.tokens['upstream'], 'token')
+  const call = (path: string, extra: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, unknown>; body: string }> =>
+    new Promise((done, fail) => {
+      const r = httpRequest({ socketPath: proxy.socketPath, method: 'GET', path: `http://127.0.0.1:${port}${path}`,
+        headers: { authorization: `Bearer ${tok}`, ...extra } }, (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', (c: Buffer) => chunks.push(c))
+        res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString() }))
+      })
+      r.on('error', fail)
+      r.end()
+    })
+
+  const gz = await call('/v1/gzip', { 'accept-encoding': 'gzip', connection: 'x-drop-me', 'x-drop-me': 'secret-smuggle' })
+  assert.equal(gz.status, 502)
+  assert.match(gz.body, /compressed response/)
+  assert.ok(!gz.body.includes(SECRET))
+  assert.equal(seenHeaders[0]?.['accept-encoding'], 'identity')
+  assert.equal(seenHeaders[0]?.['x-drop-me'], undefined)
+
+  const ok = await call('/v1/echo')
+  assert.equal(ok.status, 200)
+  assert.equal(ok.headers['x-echo'], '[REDACTED]')
+  assert.match(String(ok.headers['x-b64']), /\[REDACTED\]/)
+  assert.match(ok.body, /\[REDACTED\]/)
+  assert.ok(!ok.body.includes(SECRET))
 })
 
 test('the CLI policy names a secret variable, never the secret', () => {
