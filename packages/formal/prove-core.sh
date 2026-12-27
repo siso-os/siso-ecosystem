@@ -49,6 +49,8 @@ if [ "$status" != 0 ]; then
     "$here/external-write-core") known=c6379d02cf09c0deb7ae2ceab8eb5b9ea4640be0d89ffa75efe2ef4b169f59bd ;;
     "$here/scar-ratchet-core") known=fca204ead682f3953536f12e53e0d2b2dafafd79e2d6ccd050ebdf23037090de ;;
     "$here/shard-core") known=9e11bad59bd0e0a313e1fc6a4b74fc969cea6468ca2c1a55f1942fcc027e4e18 ;;
+    # Two promises that rest on each other alone, on purpose: the check further on must refuse them by name.
+    "$here/fixtures/pair-core") known=8c74149223a58d24187714d4c72981c02a3db4e39b25606d9d0b2daa6467296a ;;
     *) exit 1 ;;
   esac
   echo "$known  $at/cheats" | shasum -a 256 -c - || exit 1
