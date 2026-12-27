@@ -36,6 +36,7 @@ const GUARD_RUNNER = 'packages/vaccines/bin/siso-scar-guards.ts';
 const LIVE_FAST_SH = 'packages/live-types/bin/live-types-fast.sh';
 const LIVE_PIN = 'packages/live-types/pin.json';
 const SISO_TYPES = 'bin/siso-types.ts';
+const OXLINT_CONFIG = 'packages/lint/oxlint.json';
 const ROOT_CODE = /\.(?:[mc]?[jt]sx?|html|htm|xhtml)$/;
 
 /** The tool, from node_modules/.bin, or null when it is not installed. */
@@ -84,7 +85,7 @@ export function quickOxlint(repo: string, step: Step, targets: readonly string[]
   if (targets !== null && targets.length > 0 && liveTypesReady(repo, env)) {
     return {
       name: step.name,
-      cmd: [NODE, join(repo, SISO_TYPES), 'oxlint', '-c', 'packages/lint/oxlint.json', '--format', 'unix', '--ignore-pattern', '**/fixtures/**', ...targets],
+      cmd: [NODE, join(repo, SISO_TYPES), 'oxlint', '-c', OXLINT_CONFIG, '--format', 'unix', '--ignore-pattern', '**/fixtures/**', ...targets],
     };
   }
   return step;
