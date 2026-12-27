@@ -15,19 +15,23 @@ import type { SimConfig } from './simulate.ts';
 const HEX64 = /^[0-9a-f]{16}$/;
 const BUILTIN_WORKER_TAG = 'siso.dst.shard-pool/builtin-v1';
 
-const STRIP_VALUE_FLAGS = new Set([
-  '--test-reporter',
-  '--test-reporter-destination',
-  '--test-name-pattern',
-  '--test-skip-pattern',
-  '--test-concurrency',
-  '--test-shard',
-  '--test-timeout',
-  '--input-type',
-  '--eval',
-  '-e',
-  '--print',
-  '-p',
+/** What a shard worker needs from its parent: how to load modules and which warnings to keep quiet. Node refuses a worker
+ * any flag of the whole process, and a test runner may hand its child every one it has, so all others stay behind. */
+const WORKER_FLAGS: ReadonlySet<string> = new Set([
+  '--import',
+  '--require',
+  '-r',
+  '--loader',
+  '--experimental-loader',
+  '--conditions',
+  '-C',
+  '--disable-warning',
+]);
+const WORKER_SWITCHES: ReadonlySet<string> = new Set([
+  '--experimental-strip-types',
+  '--experimental-transform-types',
+  '--enable-source-maps',
+  '--no-warnings',
 ]);
 
 export interface SeedRangeBatch {
@@ -407,22 +411,14 @@ export function runSimulationShard(
 function workerExecArgv(raw: readonly string[] = process.execArgv): string[] {
   const out: string[] = [];
   for (let i = 0; i < raw.length; i++) {
-    const arg = raw[i];
-    if (arg === undefined) continue;
-    if (STRIP_VALUE_FLAGS.has(arg)) {
+    const arg = raw[i] ?? '';
+    const value = raw[i + 1];
+    if (WORKER_SWITCHES.has(arg) || (arg.includes('=') && WORKER_FLAGS.has(arg.slice(0, arg.indexOf('='))))) {
+      out.push(arg);
+    } else if (WORKER_FLAGS.has(arg) && value !== undefined) {
+      out.push(arg, value);
       i++;
-      continue;
     }
-    if (
-      arg.startsWith('--test')
-      || arg.startsWith('--input-type')
-      || arg.startsWith('--experimental-test')
-      || arg.startsWith('--eval=')
-      || arg.startsWith('--print=')
-    ) {
-      continue;
-    }
-    out.push(arg);
   }
   return out;
 }
