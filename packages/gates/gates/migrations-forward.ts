@@ -20,10 +20,10 @@
 // A statement is accepted when the comment lines just above it say `-- <allowMarker> allow <rule> <12+ char reason>`
 // (or `safe-for-n-minus-1 <reason>`); drops and renames also pass when the file's first line is
 // `-- <contractMarker> <what stopped using it>` (the expand/contract step).
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, posix } from 'node:path';
-import { parseJson } from '../../contract/contract.api.ts';
+import { isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
 import type { MigrationDir } from '../config.ts';
 import { finder } from '../types.ts';
 import type { Finding, Gate } from '../types.ts';
@@ -57,15 +57,26 @@ interface Statement {
   readonly notes: readonly string[];
 }
 
+const LEADING_COMMENT = /^\s*--/;
+const COMMENT_LINE = /--[^\n]*/g;
+const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
+const LEADING_TRIVIA = /^(?:\s|--[^\n]*\n?|\/\*[\s\S]*?\*\/)*/;
+
 let last: { readonly text: string; readonly out: readonly Statement[] } | null = null; // a migration's text is asked about twice in a row
 /** Statements of a SQL text, with comments, strings and dollar-quoted bodies kept whole (Acme sql-lint's splitter). */
 export function statements(text: string): readonly Statement[] {
   if (last?.text !== text) last = { text, out: split(text) };
   return last.out;
 }
+function isDollarTagStart(ch: number): boolean {
+  return ch === 36 || (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
+}
+function isDollarTagChar(ch: number): boolean {
+  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
+}
 function split(text: string): Statement[] {
   const out: Statement[] = [];
-  const lines = text.split('\n');
+  const len = text.length;
   let i = 0;
   let start = 0;
   let line = 1;
@@ -77,59 +88,96 @@ function split(text: string): Statement[] {
   };
   const flush = (end: number): void => {
     const sql = text.slice(start, end);
-    const body = sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    const hasComments = sql.includes('--') || sql.includes('/*');
+    const body = (hasComments ? sql.replace(COMMENT_LINE, '').replace(BLOCK_COMMENT, '') : sql).trim();
     if (!body) return;
-    const lead = sql.length - sql.replace(/^(?:\s|--[^\n]*\n?|\/\*[\s\S]*?\*\/)*/, '').length;
-    const first = startLine + newlines(start, start + lead);
+    let lead = 0;
+    if (hasComments) {
+      lead = sql.length - sql.replace(LEADING_TRIVIA, '').length;
+    } else {
+      while (lead < sql.length && /\s/.test(sql[lead] ?? '')) lead++;
+    }
+    const firstOffset = start + lead;
+    const first = startLine + newlines(start, firstOffset);
     const notes: string[] = [];
-    for (let l = first - 2; l >= 0 && /^\s*--/.test(lines[l] ?? ''); l--) notes.unshift((lines[l] ?? '').trim());
+    let endLine = firstOffset > 0 ? text.lastIndexOf('\n', firstOffset - 1) : -1;
+    while (endLine >= 0) {
+      const prevNl = endLine > 0 ? text.lastIndexOf('\n', endLine - 1) : -1;
+      const lineText = text.slice(prevNl + 1, endLine);
+      if (!LEADING_COMMENT.test(lineText)) break;
+      notes.unshift(lineText.trim());
+      endLine = prevNl;
+    }
     out.push({ sql: body, line: first, notes });
   };
-  while (i < text.length) {
-    const c = text[i];
-    const n = text[i + 1];
-    if (c === '\n') { line++; i++; continue; }
-    if (c === '-' && n === '-') { while (i < text.length && text[i] !== '\n') i++; continue; }
-    if (c === '/' && n === '*') {
+  while (i < len) {
+    const c = text.charCodeAt(i);
+    if (c === 10) { line++; i++; continue; }
+    if (c === 45 && text.charCodeAt(i + 1) === 45) {
+      const nl = text.indexOf('\n', i + 2);
+      i = nl < 0 ? len : nl;
+      continue;
+    }
+    if (c === 47 && text.charCodeAt(i + 1) === 42) {
       const e = text.indexOf('*/', i + 2);
-      const to = e < 0 ? text.length : e + 2;
+      const to = e < 0 ? len : e + 2;
       line += newlines(i, to);
       i = to;
       continue;
     }
-    if (c === "'" || c === '"') {
+    if (c === 39 || c === 34) {
       let j = i + 1;
-      while (j < text.length) {
-        if (text[j] === c && text[j + 1] === c) { j += 2; continue; }
-        if (text[j] === c) break;
+      while (j < len) {
+        if (text.charCodeAt(j) === c) {
+          if (text.charCodeAt(j + 1) === c) { j += 2; continue; }
+          break;
+        }
         j++;
       }
-      line += newlines(i, j + 1);
-      i = j + 1;
+      const to = j < len ? j + 1 : len;
+      line += newlines(i, to);
+      i = to;
       continue;
     }
-    if (c === '$') {
-      const tag = /^\$[A-Za-z_]*\$/.exec(text.slice(i, i + 64));
-      if (tag) {
-        const e = text.indexOf(tag[0], i + tag[0].length);
-        const to = e < 0 ? text.length : e + tag[0].length;
-        line += newlines(i, to);
-        i = to;
-        continue;
+    if (c === 36) {
+      const n = text.charCodeAt(i + 1);
+      if (isDollarTagStart(n)) {
+        let k = i + 1;
+        while (k < len && k - i <= 63) {
+          const ch = text.charCodeAt(k);
+          if (ch === 36) break;
+          if (!isDollarTagChar(ch)) { k = -1; break; }
+          k++;
+        }
+        if (k > i && k < len && text.charCodeAt(k) === 36) {
+          const tag = text.slice(i, k + 1);
+          const e = text.indexOf(tag, k + 1);
+          const to = e < 0 ? len : e + tag.length;
+          line += newlines(i, to);
+          i = to;
+          continue;
+        }
       }
     }
-    if (c === ';') { flush(i); start = i + 1; startLine = line; i++; continue; }
+    if (c === 59) { flush(i); start = i + 1; startLine = line; i++; continue; }
     i++;
   }
-  flush(text.length);
+  flush(len);
   return out;
 }
 
 const IDENT = String.raw`(?:"[^"]+"|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][\w$]*))?`;
 const norm = (name: string): string => name.replace(/"/g, '').replace(/\s+/g, '').toLowerCase();
 const bare = (name: string): string => norm(name).split('.').pop() ?? '';
+const SINGLE_QUOTED = /(?:\b[eE])?'(?:[^'\\]|''|\\.)*'/g;
+const DOLLAR_QUOTED = /\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g;
 /** SQL single-quoted literals emptied, and $$ bodies emptied: what a string says is data, never a statement. */
-const strings = (sql: string): string => sql.replace(/(?:\b[eE])?'(?:[^'\\]|''|\\.)*'/g, "''").replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, '$$$$');
+const strings = (sql: string): string => {
+  let out = sql;
+  if (out.includes("'")) out = out.replace(SINGLE_QUOTED, "''");
+  if (out.includes('$')) out = out.replace(DOLLAR_QUOTED, '$$$$');
+  return out;
+};
 const FN = new RegExp(String.raw`^create\s+(or\s+replace\s+)?(?:function|procedure)\s+(${IDENT})`, 'i');
 const ALTER = new RegExp(String.raw`^alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(${IDENT})\s+(.*)$`, 'is');
 const ADD = /^\s*add\s+(?!constraint\b|primary\b|unique\b|foreign\b|check\b|exclude\b)(?:column\s+)?(?:if\s+not\s+exists\s+)?("[^"]+"|[\w$]+)\s*(.*)$/is;
@@ -148,27 +196,27 @@ const DROP_FN = new RegExp(String.raw`^drop\s+(?:function|procedure)\s+(?:if\s+e
 const POLICY = new RegExp(String.raw`^(?:create|alter|drop)\s+policy\s+(?:if\s+exists\s+)?(?:${IDENT})\s+on\s+(${IDENT})`, 'i');
 const LOCK_TIMEOUT = /\bset\s+(?:local\s+)?lock_timeout\b/i;
 const STATEMENT_TIMEOUT = /\bset\s+(?:local\s+)?statement_timeout\b/i;
+const TXN_CTRL = /^(?:begin|commit|start transaction|end)$/i;
+const RENAME_TO_OR_CONSTRAINT = /^\s*rename\s+(?:to|constraint)\b/i;
+const NOT_NULL = /\bnot\s+null\b/i;
+const DEFAULT_OR_GEN = /\bdefault\b|\bgenerated\b/i;
+const NOT_VALID = /\bnot\s+valid\b/i;
+const REVOKE = /^revoke\b(.*)$/is;
+const REVOKE_ON = /\bon\s+(?:(table|function|procedure|routine|sequence)\s+)?(.+?)\s+(?:to|from)\s/i;
+const REVOKE_ALL = /^(?:all\s|schema\s|database\s)/i;
+const PAREN_TAIL = /\(.*$/s;
 
 function clauses(actions: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let cur = '';
-  for (const c of actions) {
+  for (let k = 0; k < actions.length; k++) {
+    const c = actions[k] ?? '';
     if (c === '(') depth++;
     if (c === ')') depth--;
     if (c === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += c;
   }
   out.push(cur);
-  return out;
-}
-
-/** Every function or procedure a migration text defines, schema-qualified. */
-function functionsIn(text: string): Set<string> {
-  const out = new Set<string>();
-  for (const s of statements(text)) {
-    const m = FN.exec(s.sql.replace(/\s+/g, ' '));
-    if (m?.[2]) out.add(norm(m[2]));
-  }
   return out;
 }
 
@@ -186,21 +234,62 @@ export interface LintOptions {
   readonly runnerSetsTimeouts: boolean;
 }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+interface MarkerMatchers {
+  readonly contractRe: RegExp;
+  readonly allowRe: RegExp;
+  readonly safeRe: RegExp;
+}
 
-/** The previous-release findings of one migration's text. */
-export function lintMigration(text: string, o: LintOptions): LintHit[] {
+interface LintAnalysis {
+  readonly hits: LintHit[];
+  readonly definedFunctions: readonly string[];
+  readonly replaceFunctions: readonly string[];
+}
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MATCHER_CACHE = new Map<string, MarkerMatchers>();
+
+function markerMatchers(allowMarker: string, contractMarker: string): MarkerMatchers {
+  const key = `${allowMarker}\0${contractMarker}`;
+  const hit = MATCHER_CACHE.get(key);
+  if (hit) return hit;
+  if (MATCHER_CACHE.size >= 32) MATCHER_CACHE.clear();
+  const marker = escapeRe(allowMarker.replace(/:$/, ''));
+  const compiled: MarkerMatchers = {
+    contractRe: new RegExp(`^\\s*--\\s*${escapeRe(contractMarker)}\\s*\\S`),
+    allowRe: new RegExp(`^--\\s*${marker}:?\\s*allow\\s+([\\w-]+)\\s+(.+)$`, 'i'),
+    safeRe: new RegExp(`^--\\s*${marker}:?\\s*safe-for-n-minus-1\\s+(.+)$`, 'i'),
+  };
+  MATCHER_CACHE.set(key, compiled);
+  return compiled;
+}
+
+function lintMigrationCore(text: string, o: LintOptions, matchers: MarkerMatchers): LintAnalysis {
   const stmts = statements(text);
+  const codes: string[] = [];
   const tables = new Set<string>();
   const functions = new Set<string>();
+  const definedSet = new Set<string>();
+  const replaceSet = new Set<string>();
   const columns = new Set<string>();
   const both = (set: Set<string>, name: string, suffix = ''): void => { set.add(norm(name) + suffix); set.add(bare(name) + suffix); };
-  for (const { sql } of stmts) {
-    const one = strings(sql).replace(/\s+/g, ' ');
+  for (let idx = 0; idx < stmts.length; idx++) {
+    const stmt = stmts[idx];
+    if (!stmt) continue;
+    const one = strings(stmt.sql).replace(/\s+/g, ' ');
+    codes[idx] = one;
     const t = CREATE_OBJ.exec(one);
     if (t?.[1]) both(tables, t[1]);
     const f = FN.exec(one);
-    if (f?.[2] && (!f[1] || (o.priorFunctions && !o.priorFunctions.has(norm(f[2]))))) functions.add(norm(f[2]));
+    if (f?.[2]) {
+      const fnName = norm(f[2]);
+      definedSet.add(fnName);
+      if (f[1]) replaceSet.add(fnName);
+      if (!f[1] || (o.priorFunctions && !o.priorFunctions.has(fnName))) functions.add(fnName);
+    } else if (one.includes('$$') && /^create\b/i.test(one)) {
+      const raw = FN.exec(stmt.sql.replace(/\s+/g, ' '));
+      if (raw?.[2]) definedSet.add(norm(raw[2]));
+    }
     const alter = ALTER.exec(one);
     if (alter?.[1] && alter[2]) for (const clause of clauses(alter[2])) {
       const add = ADD.exec(clause);
@@ -211,23 +300,22 @@ export function lintMigration(text: string, o: LintOptions): LintHit[] {
   const ownFn = (name: string): boolean => functions.has(norm(name));
   const ownCol = (table: string, col: string): boolean =>
     own(table) || columns.has(`${norm(table)}.${norm(col)}`) || columns.has(`${bare(table)}.${norm(col)}`);
-  const contractFile = new RegExp(`^\\s*--\\s*${escapeRe(o.contractMarker)}\\s*\\S`).test(text.split('\n')[0] ?? '');
-  const marker = escapeRe(o.allowMarker.replace(/:$/, ''));
-  const allowRe = new RegExp(`^--\\s*${marker}:?\\s*allow\\s+([\\w-]+)\\s+(.+)$`, 'i');
-  const safeRe = new RegExp(`^--\\s*${marker}:?\\s*safe-for-n-minus-1\\s+(.+)$`, 'i');
+  const nl = text.indexOf('\n');
+  const firstLine = nl < 0 ? text : text.slice(0, nl);
+  const contractFile = matchers.contractRe.test(firstLine);
   const allowed = (notes: readonly string[], rule: string): boolean => notes.some((n) => {
-    const a = allowRe.exec(n);
+    const a = matchers.allowRe.exec(n);
     if (a && a[1] === rule && (a[2] ?? '').trim().length >= o.reasonMin) return true;
-    const s = safeRe.exec(n);
+    const s = matchers.safeRe.exec(n);
     return Boolean(s && rule === 'n-minus-1' && (s[1] ?? '').trim().length >= o.reasonMin);
   });
-  const hasLockTimeout = o.runnerSetsTimeouts || LOCK_TIMEOUT.test(text);
-  const hasStatementTimeout = o.runnerSetsTimeouts || STATEMENT_TIMEOUT.test(text);
   const out: LintHit[] = [];
   let locking: Statement | null = null;
-  for (const s of stmts) {
-    const code = strings(s.sql).replace(/\s+/g, ' ');
-    if (/^(?:begin|commit|start transaction|end)$/i.test(code)) continue;
+  let lockingCode = '';
+  for (let idx = 0; idx < stmts.length; idx++) {
+    const s = stmts[idx];
+    const code = codes[idx] ?? '';
+    if (!s || TXN_CTRL.test(code)) continue;
     const hits = new Set<string>();
     const alter = ALTER.exec(code);
     let m: RegExpExecArray | null;
@@ -238,11 +326,11 @@ export function lintMigration(text: string, o: LintOptions): LintHit[] {
         if ((m = DROP_COLUMN.exec(clause)) && !ownCol(table, m[1] ?? '')) hits.add('drop-column');
         if ((m = ALTER_TYPE.exec(clause)) && !ownCol(table, m[1] ?? '')) hits.add('alter-column-type');
         if ((m = SET_NOT_NULL.exec(clause)) && !ownCol(table, m[1] ?? '')) hits.add('set-not-null');
-        if (/^\s*rename\s+(?:to|constraint)\b/i.test(clause)) hits.add('rename');
+        if (RENAME_TO_OR_CONSTRAINT.test(clause)) hits.add('rename');
         else if ((m = RENAME_COL.exec(clause)) && !ownCol(table, m[1] ?? '')) hits.add('rename');
         const add = ADD.exec(clause);
-        if (add && /\bnot\s+null\b/i.test(add[2] ?? '') && !/\bdefault\b|\bgenerated\b/i.test(add[2] ?? '')) hits.add('add-not-null-no-default');
-        if (ADD_CONSTRAINT.test(clause) && !/\bnot\s+valid\b/i.test(clause)) hits.add('constraint-not-valid');
+        if (add && NOT_NULL.test(add[2] ?? '') && !DEFAULT_OR_GEN.test(add[2] ?? '')) hits.add('add-not-null-no-default');
+        if (ADD_CONSTRAINT.test(clause) && !NOT_VALID.test(clause)) hits.add('constraint-not-valid');
       }
     }
     if ((m = RENAME_OTHER.exec(code)) && !own(m[1] ?? '') && !ownFn(m[1] ?? '')) hits.add('rename');
@@ -250,9 +338,9 @@ export function lintMigration(text: string, o: LintOptions): LintHit[] {
     if ((m = REPLACE_FN.exec(code)) && !ownFn(m[1] ?? '')) hits.add('n-minus-1');
     if ((m = DROP_FN.exec(code)) && !ownFn(m[1] ?? '')) hits.add('n-minus-1');
     if ((m = POLICY.exec(code)) && !own(m[1] ?? '')) hits.add('n-minus-1');
-    if ((m = /^revoke\b(.*)$/is.exec(code)) && !revokesOnlyOwn(m[1] ?? '', own, ownFn)) hits.add('n-minus-1');
+    if ((m = REVOKE.exec(code)) && !revokesOnlyOwn(m[1] ?? '', own, ownFn)) hits.add('n-minus-1');
     const locks = (alter?.[1] && !own(alter[1])) || hits.has('index-not-concurrent') || hits.has('drop-table');
-    if (locks && !locking) locking = s;
+    if (locks && !locking) { locking = s; lockingCode = code; }
     for (const rule of hits) {
       if (contractFile && CONTRACT_RULES.has(rule)) continue;
       if (allowed(s.notes, rule)) continue;
@@ -260,18 +348,30 @@ export function lintMigration(text: string, o: LintOptions): LintHit[] {
     }
   }
   if (locking) {
-    if (!hasLockTimeout && !allowed(locking.notes, 'missing-lock-timeout')) out.push({ rule: 'missing-lock-timeout', line: locking.line, sql: strings(locking.sql).replace(/\s+/g, ' ').slice(0, 160) });
-    if (!hasStatementTimeout && !allowed(locking.notes, 'missing-statement-timeout')) out.push({ rule: 'missing-statement-timeout', line: locking.line, sql: strings(locking.sql).replace(/\s+/g, ' ').slice(0, 160) });
+    const hasLockTimeout = o.runnerSetsTimeouts || LOCK_TIMEOUT.test(text);
+    const hasStatementTimeout = o.runnerSetsTimeouts || STATEMENT_TIMEOUT.test(text);
+    const snippet = lockingCode.slice(0, 160);
+    if (!hasLockTimeout && !allowed(locking.notes, 'missing-lock-timeout')) out.push({ rule: 'missing-lock-timeout', line: locking.line, sql: snippet });
+    if (!hasStatementTimeout && !allowed(locking.notes, 'missing-statement-timeout')) out.push({ rule: 'missing-statement-timeout', line: locking.line, sql: snippet });
   }
-  return out;
+  return {
+    hits: out,
+    definedFunctions: [...definedSet],
+    replaceFunctions: [...replaceSet].toSorted(),
+  };
+}
+
+/** The previous-release findings of one migration's text. */
+export function lintMigration(text: string, o: LintOptions): LintHit[] {
+  return lintMigrationCore(text, o, markerMatchers(o.allowMarker, o.contractMarker)).hits;
 }
 
 function revokesOnlyOwn(rest: string, own: (n: string) => boolean, ownFn: (n: string) => boolean): boolean {
-  const m = /\bon\s+(?:(table|function|procedure|routine|sequence)\s+)?(.+?)\s+(?:to|from)\s/i.exec(`${rest} `);
-  if (!m || /^(?:all\s|schema\s|database\s)/i.test(m[2] ?? '')) return false;
+  const m = REVOKE_ON.exec(`${rest} `);
+  if (!m || REVOKE_ALL.test(m[2] ?? '')) return false;
   const kind = (m[1] ?? 'table').toLowerCase();
   return clauses(m[2] ?? '').every((n) => {
-    const name = n.replace(/\(.*$/s, '').trim();
+    const name = n.replace(PAREN_TAIL, '').trim();
     return ['function', 'procedure', 'routine'].includes(kind) ? ownFn(name) : own(name);
   });
 }
@@ -295,7 +395,164 @@ export function migrationDirs(listed: readonly string[], configured: readonly Mi
 export interface LedgerEntry { readonly sha256: string; readonly hits: readonly string[] }
 export type FrozenLedger = Readonly<Record<string, LedgerEntry>>;
 
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+const CACHE_VERSION = 1;
+const MAX_CACHE_ENTRIES = 4096;
+const MAX_VARIANTS_PER_ENTRY = 16;
+
+interface CacheRecord {
+  readonly d: readonly string[];
+  readonly r: readonly string[];
+  readonly h: Map<string, readonly LintHit[]>;
+}
+
+let cachedRuleVersion: string | null = null;
+function ruleVersion(): string {
+  if (cachedRuleVersion !== null) return cachedRuleVersion;
+  try {
+    cachedRuleVersion = sha256(readFileSync(import.meta.filename));
+  } catch {
+    cachedRuleVersion = String(CACHE_VERSION);
+  }
+  return cachedRuleVersion;
+}
+
+function cacheFilePath(env: Readonly<Record<string, string | undefined>>): string | null {
+  if (env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1') return null;
+  const baseDir = env['SISO_GATES_CACHE_DIR']
+    || (env['SISO_CACHE_DIR'] ? join(env['SISO_CACHE_DIR'], 'gates') : '')
+    || join(env['XDG_CACHE_HOME'] || join(homedir(), '.cache'), 'siso/gates');
+  return join(baseDir, `migrations-forward-v${CACHE_VERSION}.json`);
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((x) => typeof x === 'string');
+}
+
+function asLintHits(v: unknown): LintHit[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: LintHit[] = [];
+  for (const item of v) {
+    if (!isRecord(item) || typeof item['rule'] !== 'string' || typeof item['line'] !== 'number'
+      || !Number.isFinite(item['line']) || typeof item['sql'] !== 'string') return null;
+    out.push({ rule: item['rule'], line: item['line'], sql: item['sql'] });
+  }
+  return out;
+}
+
+function loadLintCache(file: string | null, version: string): { readonly entries: Map<string, CacheRecord>; dirty: boolean } {
+  const entries = new Map<string, CacheRecord>();
+  if (file === null || !existsSync(file)) return { entries, dirty: false };
+  try {
+    const raw = parseJson(readFileSync(file, 'utf8'));
+    if (!isRecord(raw) || raw['v'] !== CACHE_VERSION || raw['ruleVersion'] !== version || !Array.isArray(raw['entries'])) {
+      return { entries, dirty: true };
+    }
+    const list: readonly unknown[] = raw['entries'];
+    let dirty = list.length > MAX_CACHE_ENTRIES;
+    const start = Math.max(0, list.length - MAX_CACHE_ENTRIES);
+    for (let idx = start; idx < list.length; idx++) {
+      const pair = list[idx];
+      if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || !Array.isArray(pair[1]) || pair[1].length !== 3) {
+        return { entries: new Map(), dirty: true };
+      }
+      const key = pair[0];
+      const rec = pair[1];
+      const d = rec[0];
+      const r = rec[1];
+      const hRaw = rec[2];
+      if (!isStringArray(d) || !isStringArray(r) || !Array.isArray(hRaw) || hRaw.length > MAX_VARIANTS_PER_ENTRY) {
+        return { entries: new Map(), dirty: true };
+      }
+      const h = new Map<string, readonly LintHit[]>();
+      for (const variant of hRaw) {
+        if (!Array.isArray(variant) || variant.length !== 2 || typeof variant[0] !== 'string') {
+          return { entries: new Map(), dirty: true };
+        }
+        const hits = asLintHits(variant[1]);
+        if (!hits) return { entries: new Map(), dirty: true };
+        h.set(variant[0], hits);
+      }
+      entries.set(key, { d, r, h });
+      if (entries.size > MAX_CACHE_ENTRIES) dirty = true;
+    }
+    return { entries, dirty };
+  } catch {
+    return { entries: new Map(), dirty: true };
+  }
+}
+
+function saveLintCache(file: string, version: string, entries: ReadonlyMap<string, CacheRecord>): boolean {
+  const packed: [string, [readonly string[], readonly string[], [string, readonly LintHit[]][]]][] = [];
+  for (const [k, v] of entries) {
+    packed.push([k, [v.d, v.r, [...v.h.entries()]]]);
+  }
+  const bounded = packed.length > MAX_CACHE_ENTRIES ? packed.slice(packed.length - MAX_CACHE_ENTRIES) : packed;
+  try {
+    writeFileWhole(file, JSON.stringify({ v: CACHE_VERSION, ruleVersion: version, entries: bounded }), { mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface LintCacheState {
+  readonly file: string | null;
+  readonly entries: Map<string, CacheRecord>;
+  dirty: boolean;
+}
+
+function lintWithCache(
+  text: string,
+  cacheKey: string,
+  prior: ReadonlySet<string>,
+  opts: LintOptions,
+  matchers: MarkerMatchers,
+  cache: LintCacheState,
+): { readonly hits: readonly LintHit[]; readonly definedFunctions: readonly string[] } {
+  if (cache.file === null) {
+    return lintMigrationCore(text, opts, matchers);
+  }
+  const rec = cache.entries.get(cacheKey);
+  if (rec) {
+    const pKey = priorKeyFor(rec.r, prior);
+    const cachedHits = rec.h.get(pKey);
+    if (cachedHits !== undefined) {
+      if (cache.entries.size >= MAX_CACHE_ENTRIES) {
+        cache.entries.delete(cacheKey);
+        cache.entries.set(cacheKey, rec);
+      }
+      return { hits: cachedHits, definedFunctions: rec.d };
+    }
+    const res = lintMigrationCore(text, opts, matchers);
+    if (rec.h.size >= MAX_VARIANTS_PER_ENTRY) {
+      const oldestVariant = rec.h.keys().next();
+      if (!oldestVariant.done) rec.h.delete(oldestVariant.value);
+    }
+    rec.h.set(pKey, res.hits);
+    cache.dirty = true;
+    return res;
+  }
+  const res = lintMigrationCore(text, opts, matchers);
+  const pKey = priorKeyFor(res.replaceFunctions, prior);
+  if (cache.entries.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.entries.keys().next();
+    if (!oldest.done) cache.entries.delete(oldest.value);
+  }
+  cache.entries.set(cacheKey, {
+    d: res.definedFunctions,
+    r: res.replaceFunctions,
+    h: new Map([[pKey, res.hits]]),
+  });
+  cache.dirty = true;
+  return res;
+}
+
+function priorKeyFor(replaceFunctions: readonly string[], prior: ReadonlySet<string>): string {
+  if (replaceFunctions.length === 0) return '';
+  const matched: string[] = [];
+  for (const fn of replaceFunctions) if (prior.has(fn)) matched.push(fn);
+  return matched.length === 0 ? '[]' : JSON.stringify(matched);
+}
 
 /** The ledger for these files as they stand: every hit is recorded, so it is written once, when history is frozen. */
 export function buildFrozenLedger(files: readonly { readonly path: string; readonly text: string }[], o: LintOptions): FrozenLedger {
@@ -337,6 +594,12 @@ export const migrationsForward: Gate = {
         fix: 'Restore the ledger from git, or write it once with buildFrozenLedger when history is frozen.' }));
     }
     const pinnedLedger = typeof ledger === 'string' ? {} : ledger;
+    const matchers = markerMatchers(cfg.allowMarker, cfg.contractMarker);
+    const cacheFile = cacheFilePath(process.env);
+    const version = cacheFile !== null ? ruleVersion() : '';
+    const loaded = loadLintCache(cacheFile, version);
+    const cache: LintCacheState = { file: cacheFile, entries: loaded.entries, dirty: loaded.dirty };
+    const optPrefix = `${cfg.reasonMin}:${JSON.stringify([cfg.allowMarker, cfg.contractMarker])}`;
     let frozenFiles = 0;
     let scanned = 0;
     let pinnedSeen = 0;
@@ -384,21 +647,31 @@ export const migrationsForward: Gate = {
         }
       }
       const prior = new Set<string>();
+      const dirOptKey = `${d.runnerSetsTimeouts ? 1 : 0}:${optPrefix}`;
       for (const file of files) {
         const text = ctx.scan.byPath.get(file)?.text;
         if (text === undefined) continue;
         scanned++;
-        const hits = lintMigration(text, {
-          priorFunctions: prior,
-          allowMarker: cfg.allowMarker,
-          contractMarker: cfg.contractMarker,
-          reasonMin: cfg.reasonMin,
-          runnerSetsTimeouts: d.runnerSetsTimeouts,
-        });
+        const hash = sha256(text);
+        const cacheKey = cache.file !== null ? `${dirOptKey}:${hash}` : '';
+        const { hits, definedFunctions } = lintWithCache(
+          text,
+          cacheKey,
+          prior,
+          {
+            priorFunctions: prior,
+            allowMarker: cfg.allowMarker,
+            contractMarker: cfg.contractMarker,
+            reasonMin: cfg.reasonMin,
+            runnerSetsTimeouts: d.runnerSetsTimeouts,
+          },
+          matchers,
+          cache,
+        );
         const entry = pinnedLedger[file];
         let quiet = new Set<string>();
         if (entry) {
-          if (entry.sha256 === sha256(text)) { frozenFiles++; quiet = new Set(entry.hits); } else {
+          if (entry.sha256 === hash) { frozenFiles++; quiet = new Set(entry.hits); } else {
             findings.push(find({ rule: 'migrations/frozen-edited', file, line: 1, kind: 'safety', message: 'a shipped migration pinned in the frozen ledger was edited',
               fix: 'Never edit a shipped migration: restore it and write the change as a new file.' }));
           }
@@ -408,9 +681,10 @@ export const migrationsForward: Gate = {
           findings.push(find({ rule: `migrations/${h.rule}`, file, line: h.line, kind: 'safety', message: `${h.rule}: ${h.sql}`,
             fix: `${RULES[h.rule] ?? ''} Accept with \`-- ${cfg.allowMarker} allow ${h.rule} <reason>\` above the statement.` }));
         }
-        for (const fn of functionsIn(text)) prior.add(fn);
+        for (const fn of definedFunctions) prior.add(fn);
       }
     }
+    if (cache.file !== null && cache.dirty) saveLintCache(cache.file, version, cache.entries);
     return {
       findings,
       metrics: { dirs: dirs.length, migrations: Object.values(perDir).reduce((a, b) => a + b, 0), linted: scanned, pinnedDuplicatesSeen: pinnedSeen, frozenFiles },
