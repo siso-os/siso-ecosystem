@@ -69,7 +69,7 @@ function boot(template: string, components: Components) {
   return { text, bytes };
 }
 
-function inventory(root: string, template: string, inputsSha256: string) {
+function inventory(root: string, template: string, inputs: string) {
   const scan = scanRepo(root);
   const manifest = objectAt(root, artifacts);
   const source = field(field(manifest['artifacts'], 'bedrock-check'), 'repo');
@@ -77,6 +77,7 @@ function inventory(root: string, template: string, inputsSha256: string) {
   if (source !== 'siso-os/siso-ecosystem') throw new Error('invalid Bedrock source');
   const agents = boot(template, components);
   const edges = graph(scan, components);
+  const inputsSha256 = sha256(inputs + encode(edges.filter((e) => e.kind === 'imports')));
   const sources = [{ id: 'bedrock', kind: 'local', repo: source, pin: null, license: 'MIT',
     into: components.map((c) => c.path), evidence: ref(artifacts, '/artifacts/bedrock-check/repo') }];
   const capabilities = components.map(({ id, bucket, evidence }) => ({
@@ -98,8 +99,8 @@ function inventory(root: string, template: string, inputsSha256: string) {
   return { agents, inspection };
 }
 
-export function project(root: string, template: string, inputsSha256: string, policy: Record<string, unknown>) {
-  const { agents, inspection } = inventory(root, template, inputsSha256);
+export function project(root: string, template: string, inputs: string, policy: Record<string, unknown>) {
+  const { agents, inspection } = inventory(root, template, inputs);
   const raw = encode(inspection);
   // Preserve policy order (including the ordered roles) and its inline string lists.
   const prefix = JSON.stringify(policy, null, 2).replace(/\[\n(?: +".*",?\n)+ +\]/g, (list) =>
@@ -110,7 +111,7 @@ export function project(root: string, template: string, inputsSha256: string, po
   if (pkg['license'] !== 'MIT' || typeof pkg['version'] !== 'string' || !field(pkg['scripts'], 'verify')) {
     throw new Error('invalid package metadata or verify script');
   }
-  const facts = { schema: 'siso.site-facts/2', id: inspection.id, domain: inspection.domain, inputsSha256,
+  const facts = { schema: 'siso.site-facts/2', id: inspection.id, domain: inspection.domain, inputsSha256: inspection.inputsSha256,
     inventorySha256: sha256(raw), license: pkg['license'], version: pkg['version'], siteUrl: null, demoUrl: null,
     docsUrl: 'https://github.com/siso-os/siso-ecosystem#readme',
     counts: Object.entries(inspection.counts).toSorted(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, value]) => ({

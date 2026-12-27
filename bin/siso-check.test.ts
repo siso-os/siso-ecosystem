@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, globSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, globSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { mapBounded } from '../packages/contract/contract.api.ts';
 import { FAST_START, listTree, treeKey } from '../packages/testloop/index.ts';
@@ -11,8 +11,9 @@ import { here } from '../test-support/here.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import type { Ran } from '../test-support/support.ts';
 import {
-  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, main, NEVER_CACHED, quickTypecheck,
-  prSteps, pushSteps, runOnce, siblingTests, startOrder, stepEnv, steps as allSteps, typecheckTool,
+  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, liveScanDirs, liveTypesReady, main,
+  NEVER_CACHED, prSteps, pushSteps, quickAstGrep, quickOxlint, quickTypecheck, runOnce, siblingTests, startOrder,
+  stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
 
@@ -518,4 +519,169 @@ test('heavy retains both typecheck failure signals across the intervening build 
   assert.match(job('tree-list'), /siso-tree-tests\.ts --all/);
   assert.match(job('tree-tests'), /event=push&branch=main&head_sha=\$base&status=success/);
   assert.doesNotMatch(job('tree-tests'), /SIGNING_KEY|secrets\.|--publish-base|actions: write/);
+});
+
+test('live-types routing: --fast and --inner use resident daemon when cached; --ci, --cert, --push, --pr and --full keep raw tools', (t) => {
+  const repo = makeTmp(t, 'live-route'), cache = join(repo, 'cache'), machine = `${process.platform}-${process.arch}`;
+  const hash = 'a'.repeat(64);
+  put(repo, {
+    'node_modules/.bin/tsgo': '', 'node_modules/.bin/tsc-rs': '', 'node_modules/.bin/oxlint': '', 'node_modules/.bin/ast-grep': '',
+    'packages/live-types/bin/live-types-fast.sh': '#!/bin/sh\n',
+    'packages/live-types/pin.json': { release: 'test', source: 'b'.repeat(64), binaries: { [machine]: hash } },
+    'bin/siso-types.ts': '', 'src/a.ts': 'export const a = 1;\n',
+  });
+  const liveEnv: NodeJS.ProcessEnv = { XDG_CACHE_HOME: cache, SISO_LIVE: '1' };
+  assert.equal(liveTypesReady(repo, liveEnv), false, 'absent cached binary disables live-types');
+  assert.equal(fastSteps(repo, ['src/a.ts'], liveEnv).find((s) => s.name === 'typecheck')?.cmd[0], join(repo, 'node_modules/.bin/tsc-rs'));
+
+  const binPath = join(cache, 'live-types', hash, 'live-types');
+  mkdirSync(dirname(binPath), { recursive: true });
+  writeFileSync(binPath, '#!/bin/sh\n');
+  assert.equal(liveTypesReady(repo, liveEnv), true);
+  assert.equal(liveTypesReady(repo, { XDG_CACHE_HOME: cache, NODE_TEST_CONTEXT: 'child' }), false);
+  assert.equal(liveTypesReady(repo, { XDG_CACHE_HOME: cache, SISO_LIVE_OFF: '1' }), false);
+
+  const fast = fastSteps(repo, ['src/a.ts'], liveEnv);
+  assert.deepEqual(fast.find((s) => s.name === 'typecheck')?.cmd, ['sh', join(repo, 'packages/live-types/bin/live-types-fast.sh'), '-p', 'tsconfig.json']);
+  assert.deepEqual(fast.find((s) => s.name === 'oxlint')?.cmd, [
+    process.execPath, join(repo, 'bin/siso-types.ts'), 'oxlint', '-c', 'packages/lint/oxlint.json', '--format', 'unix',
+    '--ignore-pattern', '**/fixtures/**', 'src/a.ts',
+  ]);
+  assert.deepEqual(fast.find((s) => s.name === 'ast-grep-scan')?.cmd, [
+    process.execPath, join(repo, 'bin/siso-types.ts'), 'lint', '--config', 'sgconfig.yml', '--error', '--ignore', 'fixtures', 'src/a.ts',
+  ]);
+
+  const inner = innerSteps(repo, liveEnv);
+  assert.equal(inner.find((s) => s.name === 'typecheck')?.cmd[1], join(repo, 'packages/live-types/bin/live-types-fast.sh'));
+  assert.equal(inner.find((s) => s.name === 'oxlint')?.cmd[1], join(repo, 'bin/siso-types.ts'));
+  assert.equal(inner.find((s) => s.name === 'ast-grep-scan')?.cmd[1], join(repo, 'bin/siso-types.ts'));
+  assert.ok(inner.find((s) => s.name === 'oxlint')?.cmd.includes('src'));
+
+  // --ci, --cert, --push, --pr, and --full MUST bypass live-types and use raw tools.
+  const rawTsc = join(repo, 'node_modules/.bin/tsgo');
+  const rawOx = join(repo, 'node_modules/.bin/oxlint');
+  const rawSg = join(repo, 'node_modules/.bin/ast-grep');
+  for (const list of [ciSteps(repo), certSteps(repo), pushSteps(repo), allSteps(repo)]) {
+    assert.equal(list.find((s) => s.name === 'typecheck')?.cmd[0], rawTsc);
+    assert.equal(list.find((s) => s.name === 'oxlint')?.cmd[0], rawOx);
+    assert.equal(list.find((s) => s.name === 'ast-grep-scan')?.cmd[0], rawSg);
+  }
+  assert.ok(!prSteps(repo).some((s) => s.cmd.some((a) => a.includes('live-types') || a.includes('siso-types'))));
+
+  // Root-level code file causes liveScanDirs to return null so --inner falls back to raw linters.
+  put(repo, { 'top.ts': 'export {};\n' });
+  assert.equal(liveScanDirs(repo), null);
+  assert.equal(quickOxlint(repo, { name: 'oxlint', cmd: [rawOx] }, null, liveEnv).cmd[0], rawOx);
+  assert.equal(quickAstGrep(repo, { name: 'ast-grep-scan', cmd: [rawSg] }, null, liveEnv).cmd[0], rawSg);
+  assert.equal(innerSteps(repo, liveEnv).find((s) => s.name === 'oxlint')?.cmd[0], rawOx);
+  assert.equal(innerSteps(repo, liveEnv).find((s) => s.name === 'ast-grep-scan')?.cmd[0], rawSg);
+});
+
+test('live-types --fast: planted errors fail loudly, runtime daemon failure falls back to raw tools, and absent binary uses raw tools', (t) => {
+  const box = makeTmp(t, 'live-fast-e2e'), repo = join(box, 'repo'), cache = join(box, 'cache'), emptyCache = join(box, 'empty-cache');
+  const builds = join(box, 'builds'), logFile = join(box, 'daemon.log'), downFlag = join(box, 'daemon-down');
+  const machine = `${process.platform}-${process.arch}`;
+  for (const rel of ['bin/siso-types.ts', 'package.json', 'packages/contract', 'packages/live-types', 'packages/compiler']) {
+    mkdirSync(dirname(join(repo, rel)), { recursive: true });
+    cpSync(join(KIT_ROOT, rel), join(repo, rel), { recursive: true });
+  }
+  symlinkSync(join(KIT_ROOT, 'node_modules'), join(repo, 'node_modules'));
+  const rule = "id: no-empty-catch\nlanguage: typescript\nseverity: error\nmessage: empty catch\nrule:\n  pattern: 'try { $$$A } catch {}'\n";
+  put(repo, {
+    'tsconfig.json': { compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src/**/*.ts'] },
+    'packages/lint/oxlint.json': { rules: { 'no-debugger': 'error' } },
+    'sgconfig.yml': 'ruleDirs:\n  - rules\n',
+    'rules/no-empty-catch.yml': rule,
+    'src/ok.ts': 'export const ok: number = 1;\n',
+    'src/bad.ts': "export const bad: number = 'oops';\ndebugger;\ntry { void bad; } catch {}\n",
+  });
+  const stub = [
+    '#!/bin/sh',
+    `echo "$*" >> '${logFile}'`,
+    `if [ -f '${downFlag}' ]; then echo "live-types: daemon unavailable" >&2; exit 75; fi`,
+    'ok="1 files, state 0123456789abcdef0123456789abcdef"',
+    'case "$1" in',
+    '  check)',
+    '    if grep -q "oops" src/bad.ts 2>/dev/null; then',
+    `      echo "src/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'."`,
+    '      exit 2',
+    '    fi',
+    '    exit 0 ;;',
+    '  oxlint)',
+    '    echo "$ok"',
+    '    case "$*" in *src/bad.ts*)',
+    `      echo '{"message":"no debugger","code":"eslint(no-debugger)","severity":"error","filename":"src/bad.ts","labels":[{"span":{"line":2,"column":1}}]}'`,
+    '    ;; esac',
+    '    exit 0 ;;',
+    '  lint)',
+    '    if grep -q "catch {}" src/bad.ts 2>/dev/null; then echo src/bad.ts; exit 2; fi',
+    '    echo "$ok"; exit 0 ;;',
+    'esac',
+  ].join('\n');
+  mkdirSync(builds, { recursive: true });
+  mkdirSync(emptyCache, { recursive: true });
+  writeFileSync(join(builds, `live-types-${machine}`), `${stub}\n`);
+  const pinRun = spawnSync(process.execPath, [join(repo, 'bin/siso-types.ts'), 'pin', 'live-types-test', builds], { cwd: repo, encoding: 'utf8' });
+  assert.equal(pinRun.status, 0, pinRun.stderr);
+  const pinJson = JSON.parse(readFileSync(join(repo, 'packages/live-types/pin.json'), 'utf8')) as { binaries: Record<string, string> };
+  const sum = pinJson.binaries[machine] ?? '';
+  assert.match(sum, /^[0-9a-f]{64}$/);
+  const cachedBin = join(cache, 'live-types', sum, 'live-types');
+  mkdirSync(dirname(cachedBin), { recursive: true });
+  writeFileSync(cachedBin, `${stub}\n`);
+  chmodSync(cachedBin, 0o755);
+
+  const runFast = (xdg: string, file: string): Ran => {
+    const env: NodeJS.ProcessEnv = { ...process.env, TZ: 'UTC', XDG_CACHE_HOME: xdg, SISO_LIVE: '1', SISO_COMPACT: '0' };
+    delete env['NODE_TEST_CONTEXT'];
+    delete env['SISO_LIVE_OFF'];
+    const r = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-check.ts'), '--repo', repo, '--fast', '--only', 'typecheck,oxlint,ast-grep-scan', file],
+      { cwd: repo, encoding: 'utf8', env });
+    return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+  };
+
+  // 1. Planted errors via warm daemon MUST fail loudly on all 3 walls and NEVER silently pass.
+  const red = runFast(cache, 'src/bad.ts');
+  assert.equal(red.status, 1, red.stdout + red.stderr);
+  assert.match(red.stdout, /FAIL typecheck/);
+  assert.match(red.stdout, /FAIL oxlint/);
+  assert.match(red.stdout, /FAIL ast-grep-scan/);
+  assert.match(red.stdout, /TS2322/);
+  assert.match(red.stdout, /no-debugger/);
+  assert.match(red.stdout, /no-empty-catch/);
+  const logAfterRed = readFileSync(logFile, 'utf8');
+  assert.match(logAfterRed, /^check /m);
+  assert.match(logAfterRed, /^oxlint /m);
+  assert.match(logAfterRed, /^lint /m);
+
+  // 2. Runtime daemon failure (exit 75) MUST fail closed and fall back to raw tools, still catching all 3 planted errors.
+  writeFileSync(downFlag, '1');
+  const fallback = runFast(cache, 'src/bad.ts');
+  assert.equal(fallback.status, 1, fallback.stdout + fallback.stderr);
+  assert.match(fallback.stdout, /FAIL typecheck/);
+  assert.match(fallback.stdout, /FAIL oxlint/);
+  assert.match(fallback.stdout, /FAIL ast-grep-scan/);
+  assert.match(fallback.stdout, /live-types is not used: daemon unavailable/);
+  assert.match(fallback.stdout, /TS2322/);
+  assert.match(fallback.stdout, /no-debugger/);
+  assert.match(fallback.stdout, /no-empty-catch/);
+
+  // 3. Absent daemon binary MUST bypass daemon immediately and fall back cleanly to raw tools.
+  writeFileSync(logFile, '');
+  const coldBad = runFast(emptyCache, 'src/bad.ts');
+  assert.equal(coldBad.status, 1, coldBad.stdout + coldBad.stderr);
+  assert.match(coldBad.stdout, /FAIL typecheck/);
+  assert.match(coldBad.stdout, /FAIL oxlint/);
+  assert.match(coldBad.stdout, /FAIL ast-grep-scan/);
+  assert.equal(readFileSync(logFile, 'utf8'), '', 'absent binary never touches daemon');
+
+  // 4. Clean tree passes via warm daemon (and without planted errors).
+  writeFileSync(join(repo, 'src/bad.ts'), 'export const fixed: number = 1;\n');
+  rmSync(downFlag, { force: true });
+  const green = runFast(cache, 'src/ok.ts');
+  assert.equal(green.status, 0, green.stdout + green.stderr);
+  assert.match(green.stdout, /PASS typecheck/);
+  assert.match(green.stdout, /PASS oxlint/);
+  assert.match(green.stdout, /PASS ast-grep-scan/);
+  assert.match(readFileSync(logFile, 'utf8'), /^check /m);
 });
