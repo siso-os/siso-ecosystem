@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { findSecrets, isRecord, parseJson, redact, SECRET_RULES, sha256 } from '../packages/contract/contract.api.ts'
 import { mayGrant, type Artifact } from '../packages/formal/cores.api.ts'
+import { resolveNativeBinary } from '../packages/host/native-bin.ts'
 import { LIMITS as KIT_LIMITS } from '../packages/kit/index.ts'
 import { isManifest, licenseFindings, licenseLines } from '../packages/radar/license-deny.api.ts'
 
@@ -540,15 +541,19 @@ export function check(target: string, opts: Options = {}): Report {
     for (const d of deny) w = w.replace(new RegExp(d.re.source, 'giu'), d.label)
     return { rule: f.rule, where: w, line: f.line, hint: f.hint }
   })
+  return { schema: 'siso.oss-check/1', mode, head, files: files.length, bytes: total, commitsScanned, commitsCached,
+    manifests: lic.manifests, notes: lic.notes, ...applyAccept(masked, opts.accept ?? [], oldWords) }
+}
+
+function applyAccept(masked: readonly Finding[], lines: readonly string[], oldWords: number) {
   // --accept excuses history findings (never the tree's) by exact line; a stale entry fails
-  const acc = new Set((opts.accept ?? []).map(acceptKey).filter((k) => k !== '' && !k.startsWith('#')))
+  const acc = new Set(lines.map(acceptKey).filter((k) => k !== '' && !k.startsWith('#')))
   const kept = masked.filter((f) => !/^(commit|history) /.test(f.where) || !acc.delete(acceptKey(formatFinding(f))))
   const accepted = masked.length - kept.length + oldWords
   for (const k of acc) kept.push({ rule: 'stale-accept', where: 'accept', line: 0, hint: k })
   const counts: Partial<Record<Rule, number>> = {}
   for (const f of kept) counts[f.rule] = (counts[f.rule] ?? 0) + 1
-  return { schema: 'siso.oss-check/1', mode, head, files: files.length, bytes: total, commitsScanned, commitsCached, findings: kept, counts,
-    manifests: lic.manifests, notes: lic.notes, accepted, ok: mayLeave(kept) }
+  return { findings: kept, counts, accepted, ok: mayLeave(kept) }
 }
 const isOldWord = (f: Finding, old?: ReadonlySet<string>): boolean => {
   const at = f.rule === 'private-term' ? /^commit ([0-9a-f]{12}) message$/.exec(f.where) : null
@@ -563,21 +568,56 @@ const acceptKey = (l: string): string => l.replace(/^FAIL\s+/, '').replace(/\s+/
 
 export const formatFinding = (f: Finding): string => `FAIL ${f.rule.padEnd(15)} ${f.line > 0 ? `${f.where}:${f.line}` : f.where}  ${f.hint}`
 
+const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+function validReport(r: unknown, status: number, gitTarget: boolean): r is Report {
+  if (!isRecord(r) || Object.keys(r).length !== 13 || r['schema'] !== 'siso.oss-check/1' || r['mode'] !== (gitTarget ? 'git' : 'dir')
+    || (gitTarget ? typeof r['head'] !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(r['head']) : r['head'] !== null)
+    || !count(r['files']) || !count(r['bytes']) || !count(r['accepted']) || !count(r['manifests'])
+    || !count(r['commitsScanned']) || !count(r['commitsCached']) || r['commitsCached'] > r['commitsScanned']
+    || !Array.isArray(r['notes']) || !r['notes'].every((v: unknown) => typeof v === 'string')
+    || !isRecord(r['counts']) || !Array.isArray(r['findings']) || r['ok'] !== (status === 0)) return false
+  const counts = new Map<string, number>()
+  for (const f of r['findings'] as unknown[]) {
+    if (!isRecord(f) || Object.keys(f).length !== 4 || typeof f['where'] !== 'string' || typeof f['hint'] !== 'string' || !count(f['line'])
+      || typeof f['rule'] !== 'string' || !RULES.some((rule) => rule === f['rule'])) return false
+    counts.set(f['rule'], (counts.get(f['rule']) ?? 0) + 1)
+  }
+  return (counts.size === 0) === r['ok'] && Object.keys(r['counts']).length === counts.size
+    && Object.entries(r['counts']).every(([rule, n]) => counts.get(rule) === n)
+}
+
+function scanNative(bin: string, target: string, history: boolean, cache: boolean, args: string[], sourceEnv: NodeJS.ProcessEnv): Report {
+  const gitTarget = isGitRoot(realpathSync(target))
+  const mode = history && gitTarget ? '--git-history' : '--tree'
+  if (cache && gitTarget) args.push('--cache-dir', resolve(target, '.out/oss-native-cache'))
+  const env = { ...sourceEnv }
+  delete env['SISO_OSS_DENY_FILE'] // already forwarded as an explicit argument
+  const r = spawnSync(bin, [mode, resolve(target), ...args, '--json'], { env, encoding: 'utf8', maxBuffer: 64 << 20, timeout: 300_000 })
+  if (r.error || (r.status !== 0 && r.status !== 1)) throw new Error(`siso-leak-scan failed (${r.status ?? 'no exit code'})`)
+  let report: unknown
+  try { report = parseJson(r.stdout) } catch { throw new Error('invalid siso-leak-scan JSON') }
+  if (!validReport(report, r.status, gitTarget)) throw new Error('invalid siso-leak-scan report or exit code')
+  return report
+}
+
 // --- CLI
 export interface CliIo { out(s: string): void; err(s: string): void }
 const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
-const USAGE = `usage: siso-oss-check.ts [DIR | --repo DIR] [--deny-file FILE]... [--require-deny] [--accept FILE] [--json] [--content-only] [--no-history] [--max-file-kb N] [--max-total-mb N]
+const USAGE = `usage: siso-oss-check.ts [DIR | --repo DIR] [--engine auto|native|js] [--no-cache]
+  [--deny-file FILE]... [--require-deny] [--accept FILE] [--json] [--content-only] [--no-history] [--max-file-kb N] [--max-total-mb N]
   DIR defaults to the current directory. Deny terms come from every --deny-file and $SISO_OSS_DENY_FILE (the private list
   lives outside the repo; a deny file inside it is not scanned). --require-deny exits 1 when no term is loaded.
   --accept FILE excuses the history findings whose FAIL lines it lists; a stale entry fails.
   An accept.txt beside $SISO_OSS_DENY_FILE excuses private words in old commit messages: one <commit>:<line> a line.
   Exit 0 = publishable, 1 = findings (fail closed), 2 = usage or unreadable.`
 
-export function main(argv: readonly string[], io: CliIo = realIo): number {
+export function main(argv: readonly string[], io: CliIo = realIo, env: NodeJS.ProcessEnv = process.env): number {
   let target = '.', json = false, contentOnly = false, history = true, requireDeny = false, cache = true
+  let engine = env['SISO_OSS_CHECK_ENGINE'] ?? 'auto'
+  const acceptFiles: string[] = [], nativeArgs: string[] = []
   const deny: string[] = []
   const denyFiles: string[] = [], accept: string[] = []
-  const fromEnv = process.env['SISO_OSS_DENY_FILE'] ?? ''
+  const fromEnv = env['SISO_OSS_DENY_FILE'] ?? ''
   if (fromEnv !== '') denyFiles.push(fromEnv)
   const oldFile = fromEnv === '' ? '' : join(dirname(fromEnv), 'accept.txt')
   const oldWords = oldFile !== '' && existsSync(oldFile) ? readOldWords(readFileSync(oldFile, 'utf8')) : new Set<string>()
@@ -587,6 +627,7 @@ export function main(argv: readonly string[], io: CliIo = realIo): number {
     const a = argv[i] ?? ''
     const val = (): string | null => { const v = argv[i + 1]; i += 1; return v === undefined || v.startsWith('--') ? null : v }
     if (a === '--json') json = true
+    else if (a === '--engine') engine = val() ?? ''
     else if (a === '--content-only') contentOnly = true
     else if (a === '--no-history') history = false
     else if (a === '--no-cache') cache = false
@@ -596,23 +637,39 @@ export function main(argv: readonly string[], io: CliIo = realIo): number {
       if (p === null) { io.err(USAGE); return 2 }
       if (a === '--repo') target = p
       else if (a === '--deny-file') denyFiles.push(p)
-      else try { accept.push(...readFileSync(p, 'utf8').split('\n')) } catch { io.err(`cannot read ${p}`); return 2 }
+      else try { acceptFiles.push(p); accept.push(...readFileSync(p, 'utf8').split('\n')) } catch { io.err(`cannot read ${p}`); return 2 }
     } else if (a === '--max-file-kb' || a === '--max-total-mb') {
       const n = Number(val())
       if (!Number.isSafeInteger(n) || n < 1) { io.err(USAGE); return 2 }
+      nativeArgs.push(a, String(n))
       limits = a === '--max-file-kb' ? { ...limits, maxFileBytes: n * 1024 } : { ...limits, maxTotalBytes: n * 1024 * 1024 }
     } else if (a.startsWith('-')) { io.err(USAGE); return 2 } else target = a
   }
+  if (!['auto', 'native', 'js'].includes(engine)) { io.err(USAGE); return 2 }
   for (const file of denyFiles) {
     try { deny.push(...readFileSync(file, 'utf8').split('\n')) } catch { io.err(`cannot read the deny file ${file}`); return 2 }
   }
   let terms: number
   try { terms = denyTerms(deny).length } catch (e) { io.err(`cannot compile deny file: ${(e as Error).message}`); return 2 }
   if (requireDeny && terms === 0) { io.err('siso-oss-check: --require-deny and no deny term loaded (give --deny-file or $SISO_OSS_DENY_FILE): the private-term rule would be off'); return 1 }
-  const exclude = denyFiles.map((f) => relative(realpathSync(target), resolve(f))).filter((r) => r !== '' && !r.startsWith('..') && !r.startsWith('/')).map((r) => r.split('\\').join('/'))
+  const unsupported = contentOnly ? '--content-only' : oldWords.size ? 'accept.txt' : denyFiles.length > 1 ? 'multiple deny files'
+    : acceptFiles.length > 1 ? 'multiple --accept files' : null
   let report: Report
   try {
-    report = check(target, { deny, limits, contentOnly, history, exclude, cache, accept, oldWords })
+    if (engine === 'native' && unsupported) throw new Error(`native engine does not support ${unsupported}`)
+    const bin = engine === 'js' || unsupported ? null : resolveNativeBinary('siso-leak-scan', { env })
+    if (bin) {
+      for (const file of denyFiles) nativeArgs.push('--deny-file', resolve(file))
+      // Auto uses the same acceptance rules across scanner releases with differing accept-file switches.
+      if (engine === 'native') for (const file of acceptFiles) nativeArgs.push('--accept-file', resolve(file))
+      report = scanNative(bin, target, history, cache, nativeArgs, env)
+      if (engine === 'auto' && accept.length) report = { ...report, ...applyAccept(report.findings, accept, report.accepted) }
+    } else {
+      if (engine === 'native') throw new Error('siso-leak-scan unavailable')
+      const exclude = denyFiles.map((f) => relative(realpathSync(target), resolve(f)))
+        .filter((r) => r !== '' && !r.startsWith('..') && !r.startsWith('/')).map((r) => r.split('\\').join('/'))
+      report = check(target, { deny, limits, contentOnly, history, exclude, cache, accept, oldWords })
+    }
   } catch (e) { io.err(`cannot check ${target}: ${(e as Error).message}`); return 2 }
   if (json) io.out(JSON.stringify(report, null, 2))
   else {
