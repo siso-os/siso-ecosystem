@@ -214,8 +214,8 @@
       "id": "M-X04",
       "invariant": "tools.unsourced-numbers",
       "file": "packages/scan/unsourced.ts",
-      "search": "if (new RegExp(r.pattern, 'iu').test(l)) out.push(",
-      "replace": "if (!new RegExp(r.pattern, 'iu').test(l)) out.push(",
+      "search": "if (r.rx.test(l)) out.push(",
+      "replace": "if (!r.rx.test(l)) out.push(",
       "test": "node --test bin/siso-unsourced-numbers.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
