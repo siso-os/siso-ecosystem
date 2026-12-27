@@ -1,0 +1,42 @@
+id: scar-043-default-random-idempotency-key
+language: typescript
+severity: error
+message: "A default parameter mints a random idempotency key on every call: retrying without passing a stored key bypasses deduplication and doubles the write."
+note: "SCAR-043. Fix: require a caller-owned idempotencyKey from one intent store (no random default parameter) so retries replay the original key."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+utils:
+  random-call:
+    kind: call_expression
+    has:
+      field: function
+      regex: "(?:^|\\.)(?:randomUUID|random)$"
+rule:
+  any:
+    - all:
+        - kind: required_parameter
+        - has:
+            field: pattern
+            regex: "(?i)idempotency"
+        - has:
+            field: value
+            any:
+              - matches: random-call
+              - has:
+                  stopBy: end
+                  matches: random-call
+    - all:
+        - kind: assignment_pattern
+        - has:
+            field: left
+            regex: "(?i)idempotency"
+        - has:
+            field: right
+            any:
+              - matches: random-call
+              - has:
+                  stopBy: end
+                  matches: random-call
