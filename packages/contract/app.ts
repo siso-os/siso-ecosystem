@@ -3,6 +3,7 @@ import { ONCE_TABLE_SQLITE } from './once-sqlite.ts';
 import { findSecrets } from './secret-patterns.ts';
 import { emptyLedger, trialBalance } from './horizontal-physics.ts';
 export { doOnce } from './do-once.ts';
+export { WriteCaps } from './write-guard.ts';
 export type { OnceStore } from './do-once.ts';
 export { forgetOnce, onceHere, sqliteOnceStore } from './once-sqlite.ts';
 export type { OnceRun } from './once-sqlite.ts';
