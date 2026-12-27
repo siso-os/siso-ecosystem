@@ -79,7 +79,7 @@ test('the shipped guards retain legacy digests, rows, repeat detection and balan
     for (const id of ['do-once','horizontal-physics','secret-patterns']) assert.equal(app.describe().find(p => p.id===id)?.evidence.length,1)
   } finally { db.close() }
 })
-test('an outside message cannot close a fence and reports only count faults', () => {
+test('an outside message cannot close a fence and only its count and reason are kept', () => {
   const db = new DatabaseSync(':memory:')
   try {
     db.exec(built.schema())
@@ -89,7 +89,10 @@ test('an outside message cannot close a fence and reports only count faults', ()
     app.run('trouble',{source:'visitor'})
     app.run('trouble',{source:'server'})
     const rows = app.describe()
-    assert.equal(rows.find(p => p.id === 'llm-fence')?.evidence.length,1)
+    // One count and one dated reason in our own words. The message itself is never kept.
+    assert.deepEqual(rows.find(p => p.id === 'llm-fence')?.evidence.map(row => row.en), [
+      'Suspicious instructions flagged · 1', 'Asked the agent to ignore its rules',
+    ])
     assert.equal(rows.find(p => p.id === 'hear-users')?.evidence.length,2)
     assert.doesNotMatch(JSON.stringify(rows),/previous instructions/)
   } finally { db.close() }

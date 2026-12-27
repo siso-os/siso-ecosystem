@@ -2,9 +2,11 @@
 // finding beyond the baseline, a stale baseline entry or a refused baseline rewrite; 2 when it cannot judge (no policy,
 // not a git work tree, a bad --now, an unreadable baseline, a numbers-tool error). An error is never reported as 0.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { lifecycle, overCap, type Finding } from './checks.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { batchAddedOn, lifecycle, overCap, type Finding } from './checks.ts';
 import { unreadCorpus } from './corpus.ts';
+import { parseFrontmatter, scalar } from './frontmatter.ts';
 import { growth } from './growth.ts';
 import { ungradedNumbers } from './numbers.ts';
 import { parsePolicy, readJson } from './parse.ts';
@@ -43,7 +45,7 @@ export function runDocGc(o: DocGcOptions): DocGcReport {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.now) || Number.isNaN(Date.parse(`${o.now}T00:00:00Z`))) return failed(`--now ${o.now} is not YYYY-MM-DD`);
   const policy = parsePolicy(readJson(o.policy));
   if (!policy) return failed(`policy ${o.policy} is missing or lacks scope.inboxGlobs, scope.permanentAllowlist or lifecycle.inboxTtlDays`);
-  if (spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: o.repo, encoding: 'utf8' }).stdout?.trim() !== 'true') {
+  if (spawnSync('git', ['--no-optional-locks', 'rev-parse', '--is-inside-work-tree'], { cwd: o.repo, encoding: 'utf8' }).stdout?.trim() !== 'true') {
     return failed(`${o.repo} is not a git work tree: the GC reads commit dates and distillation commits`);
   }
   const scoped = scope(o.repo, policy);
@@ -53,8 +55,18 @@ export function runDocGc(o: DocGcOptions): DocGcReport {
   const kindOf = classifier(policy);
   const grew = growth(o.repo, o.now, [...scoped.inbox, ...scoped.permanent.map((p) => p.file)], (f) => kindOf(f) !== null);
   if ('error' in grew) return { ...failed(grew.error), ...counts };
+  const nowDay = Date.parse(`${o.now}T00:00:00Z`);
+  const openInbox = scoped.inbox.filter((f) => {
+    const fm = parseFrontmatter(readFileSync(join(o.repo, f), 'utf8'));
+    if (!fm || scalar(fm, 'status') !== 'open') return false;
+    const created = scalar(fm, 'created');
+    if (!scalar(fm, 'owner') || !/^\d{4}-\d{2}-\d{2}/.test(created)) return false;
+    const born = Date.parse(`${created.slice(0, 10)}T00:00:00Z`);
+    return !Number.isNaN(born) && born <= nowDay;
+  });
+  const addedDates = batchAddedOn(o.repo, openInbox);
   const findings = [
-    ...scoped.inbox.flatMap((f) => lifecycle(o.repo, f, o.now, policy.ttlDays)),
+    ...scoped.inbox.flatMap((f) => lifecycle(o.repo, f, o.now, policy.ttlDays, addedDates)),
     ...scoped.permanent.flatMap(({ file, allow }) => overCap(o.repo, file, allow)),
     ...numbers.findings,
     ...unreadCorpus(o.repo),

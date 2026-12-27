@@ -31,6 +31,36 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 const CONDITIONS = ['types', 'import', 'default', 'require', 'node'];
 
+/** First-segment package key (`@scope/pkg` for scoped names, `pkg` otherwise). */
+function pkgKey(spec: string): string {
+  const firstSlash = spec.indexOf('/');
+  if (spec.startsWith('@')) {
+    if (firstSlash < 0) return spec;
+    const secondSlash = spec.indexOf('/', firstSlash + 1);
+    return secondSlash < 0 ? spec : spec.slice(0, secondSlash);
+  }
+  return firstSlash < 0 ? spec : spec.slice(0, firstSlash);
+}
+
+/** Maps a JS extension (.js, .jsx, .mjs, .cjs, .mjsx, .cjsx) to its TS counterpart without regex allocation. */
+function jsToTs(n: string): string | null {
+  const len = n.length;
+  if (len < 3) return null;
+  const last = n.charCodeAt(len - 1);
+  if (last === 115) {
+    if (n.endsWith('.js')) return `${n.slice(0, -3)}.ts`;
+    if (n.endsWith('.mjs')) return `${n.slice(0, -4)}.mts`;
+    if (n.endsWith('.cjs')) return `${n.slice(0, -4)}.cts`;
+    return null;
+  }
+  if (last === 120) {
+    if (n.endsWith('.jsx')) return `${n.slice(0, -4)}.tsx`;
+    if (n.endsWith('.mjsx')) return `${n.slice(0, -5)}.mtsx`;
+    if (n.endsWith('.cjsx')) return `${n.slice(0, -5)}.ctsx`;
+  }
+  return null;
+}
+
 /** The first string target of an exports value, preferring source-like conditions. */
 function exportTarget(v: unknown): string | null {
   if (typeof v === 'string') return v;
@@ -114,29 +144,63 @@ export function createResolver(root: string, files: readonly string[]): {
     }
   }
   const byDepth = scopes.toSorted((a, b) => b.dir.length - a.dir.length);
+  const nonRootScopes = byDepth.filter((s) => s.dir !== '');
+  const rootScopes = byDepth.filter((s) => s.dir === '');
+  const scopesByDir = new Map<string, readonly PathScope[]>();
+  const scopesForDir = (dir: string): readonly PathScope[] => {
+    if (nonRootScopes.length === 0) return rootScopes;
+    let matched = scopesByDir.get(dir);
+    if (matched) return matched;
+    matched = byDepth.filter((s) => !s.dir || dir.startsWith(`${s.dir}/`));
+    scopesByDir.set(dir, matched);
+    return matched;
+  };
   const names = [...packages.keys()].toSorted((a, b) => b.length - a.length);
+  const pkgByKey = new Map<string, string[]>();
+  const bareScopePkgs: string[] = [];
+  for (const name of names) {
+    if (name.startsWith('@') && !name.includes('/')) {
+      bareScopePkgs.push(name);
+      continue;
+    }
+    const key = pkgKey(name);
+    let bucket = pkgByKey.get(key);
+    if (!bucket) pkgByKey.set(key, bucket = []);
+    bucket.push(name);
+  }
 
   const tryFile = (p: string): string | null => {
-    const n = posix.normalize(p).replace(/^\.\//, '');
+    const norm = posix.normalize(p);
+    const n = norm.startsWith('./') ? norm.slice(2) : norm;
     if (n.startsWith('../')) return null;
     if (fileSet.has(n)) return n;
-    if (/\.[cm]?jsx?$/.test(n)) {
-      const stem = n.replace(/\.([cm]?)js(x?)$/, '.$1ts$2');
-      if (fileSet.has(stem)) return stem;
+    const stem = jsToTs(n);
+    if (stem && fileSet.has(stem)) return stem;
+    for (const e of EXTS) {
+      const cand = n + e;
+      if (fileSet.has(cand)) return cand;
     }
-    for (const e of EXTS) if (fileSet.has(n + e)) return n + e;
-    const main = pkgMain.get(n);
-    if (main && fileSet.has(main)) return main;
-    if (main) { const m = tryFileNoDir(main); if (m) return m; }
-    for (const e of EXTS) if (fileSet.has(`${n}/index${e}`)) return `${n}/index${e}`;
+    if (pkgMain.size > 0) {
+      const main = pkgMain.get(n);
+      if (main) {
+        if (fileSet.has(main)) return main;
+        const m = tryFileNoDir(main);
+        if (m) return m;
+      }
+    }
+    for (const e of EXTS) {
+      const cand = `${n}/index${e}`;
+      if (fileSet.has(cand)) return cand;
+    }
     return null;
   };
   const tryFileNoDir = (n: string): string | null => {
-    if (/\.[cm]?jsx?$/.test(n)) {
-      const stem = n.replace(/\.([cm]?)js(x?)$/, '.$1ts$2');
-      if (fileSet.has(stem)) return stem;
+    const stem = jsToTs(n);
+    if (stem && fileSet.has(stem)) return stem;
+    for (const e of EXTS) {
+      const cand = n + e;
+      if (fileSet.has(cand)) return cand;
     }
-    for (const e of EXTS) if (fileSet.has(n + e)) return n + e;
     return null;
   };
 
@@ -170,45 +234,82 @@ export function createResolver(root: string, files: readonly string[]): {
 
   /** The answer for a file is the answer for its folder, so it is worked out once per folder and word. */
   const known = new Map<string, Map<string, Resolved>>();
+  const bareCache = new Map<string, Resolved>();
+  let lastFrom = '';
+  let lastDir = '';
+  let lastHere: Map<string, Resolved> | undefined;
   const resolve: Resolver = (from, spec) => {
-    const dir = from.slice(0, from.lastIndexOf('/') + 1);
-    let here = known.get(dir);
-    if (!here) known.set(dir, here = new Map());
+    let here: Map<string, Resolved> | undefined;
+    let dir: string;
+    if (from === lastFrom && lastHere) {
+      here = lastHere;
+      dir = lastDir;
+    } else {
+      const slash = from.lastIndexOf('/');
+      dir = slash < 0 ? '' : from.slice(0, slash + 1);
+      here = known.get(dir);
+      if (!here) known.set(dir, here = new Map());
+      lastFrom = from;
+      lastDir = dir;
+      lastHere = here;
+    }
     let r = here.get(spec);
-    if (!r) here.set(spec, r = lookUp(from, spec));
+    if (!r) here.set(spec, r = lookUp(dir, spec));
     return r;
   };
-  const lookUp: Resolver = (from, spec) => {
-    const clean = spec.split('?')[0] ?? spec;
+  const lookUpBare = (clean: string, spec: string): Resolved => {
+    const key = pkgKey(clean);
+    const bucket = pkgByKey.get(key);
+    if (bucket) {
+      for (const name of bucket) {
+        if (clean === name || clean.startsWith(`${name}/`)) {
+          const hit = viaPackage(packages.get(name) ?? '', clean.slice(name.length));
+          return hit ? { kind: 'file', path: hit } : { kind: 'missing', spec };
+        }
+      }
+    }
+    if (bareScopePkgs.length > 0 && clean.startsWith('@')) {
+      for (const name of bareScopePkgs) {
+        if (clean === name || clean.startsWith(`${name}/`)) {
+          const hit = viaPackage(packages.get(name) ?? '', clean.slice(name.length));
+          return hit ? { kind: 'file', path: hit } : { kind: 'missing', spec };
+        }
+      }
+    }
+    return { kind: 'external', name: key };
+  };
+  const lookUp = (dir: string, spec: string): Resolved => {
+    const q = spec.indexOf('?');
+    const clean = q < 0 ? spec : spec.slice(0, q);
     if (clean.startsWith('.')) {
-      const hit = tryFile(posix.join(posix.dirname(from), clean));
+      const dirNoSlash = dir === '' ? '.' : dir.length === 1 ? '/' : dir.slice(0, -1);
+      const hit = tryFile(posix.join(dirNoSlash, clean));
       return hit ? { kind: 'file', path: hit } : { kind: 'missing', spec };
     }
     if (clean.startsWith('/')) {
       // repo-root, or (as Vite reads it) the importing app's own root
+      const dirNoSlash = dir === '' ? '.' : dir.length === 1 ? '/' : dir.slice(0, -1);
       let hit = tryFile(clean.slice(1));
-      for (let d = posix.dirname(from); !hit && d !== '.' && d !== ''; d = posix.dirname(d)) if (pkgDirs.has(d)) hit = tryFile(d + clean);
+      for (let d = dirNoSlash; !hit && d !== '.' && d !== '' && d !== '/'; d = posix.dirname(d)) if (pkgDirs.has(d)) hit = tryFile(d + clean);
       return hit ? { kind: 'file', path: hit } : { kind: 'missing', spec };
     }
-    for (const scope of byDepth) {
-      if (scope.dir && !from.startsWith(`${scope.dir}/`)) continue;
-      for (const rule of scope.rules) {
-        const match = rule.wildcard ? clean.startsWith(rule.prefix) : clean === rule.prefix;
-        if (!match) continue;
-        const rest = rule.wildcard ? clean.slice(rule.prefix.length) : '';
-        for (const t of rule.targets) {
-          const hit = tryFile(posix.join(scope.base, t.replace('*', rest)));
-          if (hit) return { kind: 'file', path: hit };
+    if (byDepth.length > 0) {
+      const matched = scopesForDir(dir);
+      for (const scope of matched) {
+        for (const rule of scope.rules) {
+          const match = rule.wildcard ? clean.startsWith(rule.prefix) : clean === rule.prefix;
+          if (!match) continue;
+          const rest = rule.wildcard ? clean.slice(rule.prefix.length) : '';
+          for (const t of rule.targets) {
+            const hit = tryFile(posix.join(scope.base, t.replace('*', rest)));
+            if (hit) return { kind: 'file', path: hit };
+          }
         }
       }
     }
-    for (const name of names) {
-      if (clean === name || clean.startsWith(`${name}/`)) {
-        const hit = viaPackage(packages.get(name) ?? '', clean.slice(name.length));
-        return hit ? { kind: 'file', path: hit } : { kind: 'missing', spec };
-      }
-    }
-    return { kind: 'external', name: clean.startsWith('@') ? clean.split('/').slice(0, 2).join('/') : clean.split('/')[0] ?? clean };
+    let bare = bareCache.get(spec);
+    if (!bare) bareCache.set(spec, bare = lookUpBare(clean, spec));
+    return bare;
   };
   const entries = new Set<string>();
   for (const dir of new Set([...pkgMain.keys(), ...pkgExports.keys()])) {
