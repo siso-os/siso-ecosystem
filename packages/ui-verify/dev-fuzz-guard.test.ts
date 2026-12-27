@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { must } from '../../test-support/support.ts'
-import { assertDrillOrigin, buildCommand, classifyOrigin, main, type Plan } from './dev-fuzz-guard.ts'
+import { assertDrillOrigin, assertLoopbackOrigin, buildCommand, classifyOrigin, main, type Plan } from './dev-fuzz-guard.ts'
 
 const REFUSED = [
   'https://app.example.com', 'https://app.example.com/board', 'https://streaming.example.com', 'https://stream.example.com', 'https://models.example.com/x',
@@ -74,4 +74,13 @@ test('SISO_DEV_HOSTS allows only explicit dev.* hosts; apex/non-dev still refuse
   assert.equal(classifyOrigin('https://dev.live.net/', env).kind, 'live')
   assert.equal(classifyOrigin('https://dev.example.com/', env).allowed, false, 'SISO_LIVE_HOSTS beats built-in dev.example.com')
   assert.equal(classifyOrigin('https://dev.tenant.net/', {}).allowed, false, 'unlisted external dev host refused by default')
+})
+
+test('assertLoopbackOrigin allows only loopback and refuses dev.* and SISO_DEV_HOSTS too', () => {
+  for (const ok of ['http://127.0.0.1:4100', 'http://localhost:8080', 'http://[::1]:3000', 'http://app.localhost:5173']) {
+    assert.equal(assertLoopbackOrigin(ok).kind, 'loopback', ok)
+  }
+  for (const no of ['https://dev.example.com', 'https://app.example.com', 'https://dev.tenant.net', 'http://10.0.0.2:8080', 'https://localhost@example.com']) {
+    assert.throws(() => assertLoopbackOrigin(no, { SISO_DEV_HOSTS: 'dev.tenant.net' }), /REFUSED .*loopback only/, no)
+  }
 })

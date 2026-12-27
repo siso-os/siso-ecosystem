@@ -1,6 +1,24 @@
 # `packages/ui-verify`
 
-Zero-dependency browser verification gates for loopback web apps: `chrome.ts`, `dev-fuzz-guard.ts`, `pixel-diff.ts` (Rust + bit-exact TS), `pixel-judge.ts`, `smoke.ts`, `cut-off.ts`, and `press/`.
+Zero-dependency browser and HTTP API verification gates for loopback web apps: `chrome.ts`, `dev-fuzz-guard.ts`, `door-tester.ts`, `pixel-diff.ts` (Rust + bit-exact TS), `pixel-judge.ts`, `smoke.ts`, `cut-off.ts`, and `press/`.
+
+## Door tester (`packages/ui-verify/bin/siso-door-tester.ts`)
+
+Tests an app's HTTP doors against missing/spoiled sign-in, cross-actor record access (IDOR) with canary leak scanning,
+privilege escalation and client-supplied role spoofing (headers, query, body), form-before-role ordering, SQL/path/XSS/CRLF
+injection, prototype pollution, malformed JSON, Host-header reflection, and oversize bodies — naming the exact request for
+every fault.
+
+- **Throwaway copy required:** for every protected route and record, the runner sends the hostile/stranger probes first and
+  then sends the allowed actor/owner's same valid schema-built request afterward. A `404` counts as "record hidden" only
+  when the owner's same request on that record succeeds (`2xx`) afterward; otherwise the route/record is reported
+  `NOT_MEASURED` and the run cannot be `CLEAN`. Because the allowed/owner request mutates or consumes real state (create,
+  cancel, pay, close, archive, delete), **always point `door-tester` at a throwaway copy** (fresh local database and state),
+  never at shared or live data.
+- **Loopback only:** `assertLoopbackOrigin` (`dev-fuzz-guard.ts`) refuses every non-loopback host (including `dev.*` and
+  external hosts) before opening a socket.
+- **CLI:** `node packages/ui-verify/bin/siso-door-tester.ts --config <spec.json> [--origin http://127.0.0.1:<port>] [--run-timeout-ms 60000] [--json]`
+  (or `node bin/siso.ts door-tester ...`).
 
 ## Press Every Button (`press/`)
 
