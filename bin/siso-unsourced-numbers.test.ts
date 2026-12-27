@@ -88,6 +88,41 @@ describe('retired claims', () => {
   test('every retired claim has a receipt reference and a compiling pattern', () => {
     for (const r of retired) { assert.ok(r.reason.length > 20, r.id); assert.doesNotThrow(() => new RegExp(r.pattern, 'iu'), r.id); }
   });
+  test('repeated lintText calls return identical findings for retired claims with and without digits', () => {
+    const md = [
+      'A plain line with no numbers at all.',
+      'PGlite is the default test database.',
+      'Section 2.4 lists 12 entries and 2026-12-01 dates.',
+      'We hit a 10x speedup with `100x` inside backticks and <!-- 99% hidden -->.',
+      'Claim 50% with `<!-- [MEASURED: fake] -->` and `[UNVERIFIED]` masked out.',
+      'Plain separator line without any grade.',
+      'A reflink clone <5 ms claim with [MEASURED: r.json].',
+    ].join('\n');
+    const first = lintText(md, 'repeat.md', retired);
+    const second = lintText(md, 'repeat.md', retired);
+    assert.deepEqual(second, first);
+    assert.deepEqual(
+      first.map((f) => [f.line, f.kind, f.claim]),
+      [
+        [2, 'retired', 'R02-PGLITE-GATES-RELEASES'],
+        [4, 'multiplier', '10x'],
+        [5, 'percent', '50%'],
+        [7, 'retired', 'R01-REFLINK-5MS'],
+      ],
+    );
+  });
+  test('retired regex cache remains accurate past its cap', () => {
+    const many: Retired[] = Array.from({ length: 520 }, (_, i) => ({
+      id: `R-CAP-${i}`,
+      pattern: `retired-token-${i}\\b`,
+      reason: 'synthetic cap verification entry',
+    }));
+    const md = 'retired-token-0 and retired-token-519';
+    for (let pass = 0; pass < 2; pass++) {
+      const hit = lintText(md, 'cap.md', many).map((f) => f.claim);
+      assert.deepEqual(hit, ['R-CAP-0', 'R-CAP-519']);
+    }
+  });
 });
 
 describe('shrink-only baseline', () => {
