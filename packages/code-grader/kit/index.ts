@@ -13,8 +13,7 @@ export {
 export type {
   ConnectedPartsConfig, ConnectedPartsOptions, ConnectedPartsReport, DeclaredPart, PartResult, PartStatus, PartWaiver,
 } from './connected-parts.ts';
-export { chainTo, cyclesOf, reachFrom } from './graph.ts';
-export type { Reach } from './graph.ts';
+export { cyclesOf } from './graph.ts';
 export { lineOf } from './lines.ts';
 export { parseLock, sha256File } from './lock.ts';
 export { atLeast, byCount, byDensity, byParts, byRatio, filesWith, firstHit, hitsIn, na, out, scan } from './measure.ts';
