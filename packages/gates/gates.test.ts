@@ -461,7 +461,9 @@ test('doc-links builds trackedDirs lazily, decodes %20, keeps invalid escapes an
   });
   const sparse = await runGates(sparseRoot, DEFAULTS, { only: ['doc-links'], today: TODAY });
   const trackedSparse = new CountingSet(['docs/a.md', 'docs/remote/dir/file.md']);
-  const miss = await docLinks.run({ root: sparseRoot, fileLocal: false, scan: sparse.scan, config: DEFAULTS, tracked: trackedSparse, today: TODAY, runFixture: null });
+  const miss = await docLinks.run({
+    root: sparseRoot, fileLocal: false, scan: sparse.scan, config: DEFAULTS, tracked: trackedSparse, today: TODAY, runFixture: null,
+  });
   assert.equal(trackedSparse.iterations, 1, 'trackedDirs is materialized at most once when a link misses disk');
   assert.deepEqual(miss.findings.map((f) => `${f.rule} ${f.message}`), ['doc-links/broken link target does not exist: ./nope/']);
 });
