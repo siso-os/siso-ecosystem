@@ -13,6 +13,7 @@ function htmlDoc(title: string, body: string, style = ''): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
   <title>${title}</title>
   <style>
     body { font-family: sans-serif; margin: 24px; background: #ffffff; color: #111111; }
@@ -132,6 +133,11 @@ function plantedFaultsPage(): string {
 async function startSampleApp(): Promise<{ readonly origin: string; readonly close: () => Promise<void> }> {
   const server: Server = createServer((req, res) => {
     const url = req.url ?? '/';
+    if (url === '/favicon.ico') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (url === '/clean' || url === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(cleanPage('base'));
