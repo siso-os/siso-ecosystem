@@ -11,3 +11,23 @@ export type {
   SchemathesisDiffOptions,
   SchemathesisSingleOptions,
 } from './api-parity-gate.ts'
+// Monotonic parity ratchet ledger (`siso.parity-ratchet/1`) for dual-boot / rewrite scorecards.
+export {
+  checkBaseline,
+  compareParities,
+  countParities,
+  formatParityReport,
+  loadParityLedger,
+  PARITY_RATCHET_SCHEMA,
+  parityRatchetMain,
+  parseParityLedger,
+} from './parity-ratchet.ts'
+export type {
+  ParityComparison,
+  ParityCounts,
+  ParityDeltas,
+  ParityLedger,
+  ParityStatus,
+  ParityViolation,
+  ParityViolationCode,
+} from './parity-ratchet.ts'
