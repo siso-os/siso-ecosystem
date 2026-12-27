@@ -32,7 +32,7 @@ export function report(gate: string, findings: readonly Finding[], stats: Readon
   return { gate, ok: !findings.some((f) => f.severity === 'hard'), findings, stats };
 }
 
-export const DEFAULT_SKIP_DIRS: readonly string[] = [
+const DEFAULT_SKIP_DIRS: readonly string[] = [
   'node_modules', '.git', '.out', 'dist', 'build', 'coverage', 'fixtures', '.bedrock', '.cache', 'scratch',
 ];
 
