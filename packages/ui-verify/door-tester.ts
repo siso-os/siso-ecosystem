@@ -415,7 +415,7 @@ function buildRoutePlans(
       : undefined;
     const allowedActor = ownerAllowed ?? capAllowed[0];
     const primaryRec = matchedRecords.find((rec) => rec.ownerActorId === allowedActor?.id) ?? matchedRecords[0];
-    const sampleParams: Record<string, string> = { ...(allowedActor?.ownParams ?? {}), ...(primaryRec?.params ?? {}) };
+    const sampleParams: Record<string, string> = { ...allowedActor?.ownParams, ...primaryRec?.params };
     const basePath = appendRequiredQuery(fillPath(r.path, sampleParams), r, components);
     const schema = schemas.get(label);
     const bodyVal = schema === undefined
@@ -476,7 +476,7 @@ async function sweepPrivesc(ctx: Ctx): Promise<void> {
         if (ctx.runSignal.aborted) return;
         const { route: r, label } = plan;
         const cap = r.capability ?? '';
-        const targetParams = { ...plan.sampleParams, ...(actor.ownParams ?? {}) };
+        const targetParams = { ...plan.sampleParams, ...actor.ownParams };
         const p = appendRequiredQuery(fillPath(r.path, targetParams), r, ctx.components);
         await fire(ctx, label, 'privesc', 'privesc.unauthorized-role', actor.id, allow,
           buildReq(ctx, r.method, p, actor.authHeaders, {}, plan.validBody, r.keyed),
