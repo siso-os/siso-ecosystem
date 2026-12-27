@@ -46,3 +46,8 @@ export { canonicalJson, generatePassportKeypair, issuePassport, MAX_PASSPORT_BYT
 export { PROOF_PASSPORT_SCHEMA, proofPassportMain, REQUIRED_PROOF_SLOTS, verifyPassport } from './proof-passport.ts';
 export type { IssuedPassport, IssuePassportInput, PassportFailReason, PassportKeypair, ProofPassport } from './proof-passport.ts';
 export type { ProofPassportCliDeps, ProofPassportPayload, ProofSlots, VerifyPassportOptions, VerifyPassportResult } from './proof-passport.ts';
+export {
+  createBijectiveShardPlan, deriveCoprimeMultiplier, gcd, iterateShardIndices,
+  modInverse, rankOf, selectShardItems, shardItemAt, shardOf, shardSize, unrankOf,
+} from './bijective-shard.ts';
+export type { BijectiveShardOptions, BijectiveShardPlan } from './bijective-shard.ts';
