@@ -1,10 +1,10 @@
 // Replay never omits the clean baseline. No-work plans avoid making a tree.
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { coverage, FILE_START_MS, measure, mutantTimeout, ownMs, parseArgs, runGroup } from './diff-mutants.ts'
+import { coverage, FILE_START_MS, measure, mutantTimeout, ownMs, parseArgs, planChange, runGroup } from './diff-mutants.ts'
 
 const SRC = 'export const isAdult = (age: number): boolean => age >= 18\nexport const twice = (n: number): number => n * 2\n'
 const TEST = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { isAdult, twice } from './age.ts'\n"
@@ -279,5 +279,120 @@ test('slowest baseline first within a fixed share, returning every verdict in pl
     assert.equal(report.counts.survived, 2)
     assert.equal(report.baseline?.ms, 13)
     assert.ok(report.mutants.every(m => m.ms === 13))
+  }
+})
+
+const noPreloads = { ...process.env, NODE_OPTIONS: '' }
+const mixedSource = SRC + [
+  'export const older = (n: number) => n > 5',
+  'export const bump = (n: number) => n + 1',
+  'export const half = (n: number) => n / 2',
+  'export const smaller = (n: number) => n < 7',
+  'export const guarded = (n: number) => { if (n === 0) throw n; return n }',
+].join('\n')
+const mixedTest = TEST.replace('isAdult, twice', 'isAdult, twice, older, bump, half, smaller, guarded') +
+  "test('values', () => { assert.ok(older(8)); assert.equal(bump(3), 4); assert.equal(half(6), 3); assert.ok(smaller(4)); assert.equal(guarded(3), 3) })\n"
+
+test('multiplexing agrees with individual Node processes and only replays the throw in isolation', async t => {
+  const repo = repoWithChange(t, { 'src/age.ts': mixedSource, 'src/age.test.ts': mixedTest })
+  const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--jobs', '1', '--no-cache'])
+  const timed = async (multiplex: boolean) => {
+    const isolated = new Set<string>()
+    let batches = 0
+    const group: typeof runGroup = (argv, cwd, env, ...rest) => {
+      const id = env['SISO_DIFF_MUTANT']
+      if (id && id !== 'baseline') isolated.add(id)
+      if (argv.includes('--eval')) batches++
+      return runGroup(argv, cwd, env, ...rest)
+    }
+    const start = performance.now()
+    const report = await measure({ ...opts, multiplex, group }, noPreloads)
+    return { ms: performance.now() - start, batches, isolated, verdicts: report.mutants.map(m => [m.id, m.status]), report }
+  }
+  const cold = await timed(false), warm = await timed(true)
+  assert.deepEqual(warm.verdicts, cold.verdicts)
+  assert.deepEqual(cold.report.mutants.map(m => m.status), ['killed', 'killed', 'survived', 'killed', 'killed', 'survived', 'killed'])
+  assert.deepEqual([cold.batches, cold.isolated.size, warm.batches], [0, 7, 1])
+  assert.deepEqual([...warm.isolated], [cold.report.mutants.at(-1)?.id])
+  t.diagnostic(JSON.stringify({ cold_per_mutant_ms: cold.ms, warm_multiplex_ms: warm.ms, speedup_x: cold.ms / warm.ms, verdict_diffs: 0 }))
+})
+
+test('stateful and I/O closures stay in individual processes', async t => {
+  for (const prefix of ['let visits = 0\nvisits++\n', "import { existsSync } from 'node:fs'\nassert.ok(existsSync('src/age.ts'))\n",
+    "globalThis['visits'] = 1\n"]) {
+    const repo = repoWithChange(t, { 'src/age.test.ts': TEST + prefix })
+    const group: typeof runGroup = (argv, ...rest) => {
+      assert.ok(argv.includes('--test'))
+      return runGroup(argv, ...rest)
+    }
+    const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--jobs', '1'])
+    const r = await measure({ ...opts, group, multiplex: true }, noPreloads)
+    assert.equal(r.counts.killed, 2)
+  }
+})
+
+test('a looping batch is discarded and both cold timeouts are confirmed beside a green control', async t => {
+  const repo = repoWithChange(t, {
+    // A survivor first leaves no sticky killer probes that could race the loop's short test budget.
+    'src/age.ts': 'export const older = (n: number) => n > 5\nexport const wait = (n: number) => { while (n === 0) {} return n }\n',
+    'src/age.test.ts': "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { older, wait } from './age.ts'\n" +
+      "test('wait', () => { assert.ok(older(8)); assert.equal(wait(1), 1) })\n",
+  })
+  const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--jobs', '1'])
+  const looping = planChange(opts).plan.mutants.find(m => m.original.includes('while'))?.id
+  assert.ok(looping)
+  const trial = async (multiplex: boolean) => {
+    const expired: string[] = []
+    const group: typeof runGroup = async (argv, cwd, env, limit, ...rest) => {
+      const id = env['SISO_DIFF_MUTANT']
+      const bounded = id === looping || argv.includes('--eval')
+      const r = await runGroup(argv, cwd, env, bounded ? Math.min(limit, 1500) : limit, ...rest)
+      if (r.timedOut) expired.push(id ?? 'batch')
+      return r
+    }
+    const report = await measure({ ...opts, group, multiplex }, noPreloads)
+    const stuck = report.mutants.at(-1)
+    assert.equal(stuck?.status, 'hung')
+    assert.deepEqual(expired, [...(multiplex ? ['batch'] : []), stuck?.id, stuck?.id])
+    return report.mutants.map(m => [m.id, m.status])
+  }
+  assert.deepEqual(await trial(true), await trial(false))
+})
+
+test('a crash, a partial batch or an inconclusive timeout cannot mint cached verdicts', async t => {
+  const repo = repoWithChange(t), cache = makeTmp(t, 'dm-batch-cache')
+  const opts = parseArgs(['--repo', repo, '--base', 'HEAD^', '--jobs', '1', '--cache-dir', cache])
+  for (const failure of ['crash', 'partial', 'timeout', 'leak']) {
+    const trial = async (multiplex: boolean) => {
+      let workers = 0
+      const isolated = new Set<string>()
+      const group: typeof runGroup = async (argv, cwd, env, limit, stop, durations) => {
+        const id = env['SISO_DIFF_MUTANT']
+        if (durations) return runGroup(argv, cwd, env, limit, stop, durations)
+        if (argv.includes('--eval')) {
+          workers++
+          const patch = env['SISO_SCHEMATA_PATCH']
+          assert.ok(patch)
+          if (failure === 'leak') {
+            // Simulate a state write missed by admission. Even otherwise valid results must be discarded.
+            const file = join(cwd, 'src/age.test.ts')
+            writeFileSync(file, TEST + "globalThis['visits'] = 1\n")
+            try { return await runGroup(argv, cwd, env, limit) } finally { writeFileSync(file, TEST) }
+          }
+          writeFileSync(join(dirname(patch), 'hit'), failure === 'partial' ? 'S' : 'SS')
+          return { code: failure === 'crash' ? null : 0, timedOut: failure === 'timeout', tail: '', ms: 1 }
+        }
+        if (id && id !== 'baseline') isolated.add(id)
+        // Model a slow machine where even the clean control times out on the second attempt.
+        if (failure === 'timeout') return { code: null, timedOut: true, tail: '', ms: limit }
+        return runGroup(argv, cwd, env, limit, stop)
+      }
+      const report = await measure({ ...opts, group, multiplex, cacheDir: multiplex ? cache : null }, noPreloads)
+      assert.deepEqual([workers, isolated.size], [Number(multiplex), 2])
+      assert.equal(report.counts[failure === 'timeout' ? 'timeout' : 'killed'], 2)
+      return report.mutants.map(m => [m.id, m.status])
+    }
+    assert.deepEqual(await trial(true), await trial(false))
+    assert.deepEqual(readdirSync(cache), [])
   }
 })
