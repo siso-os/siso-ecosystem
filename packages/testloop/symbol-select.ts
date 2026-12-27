@@ -591,7 +591,7 @@ function main(argv: readonly string[]): Promise<number> | number {
   return 2;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   void Promise.resolve(main(process.argv.slice(2)))
     .then((code) => { process.exitCode = code; return code; })
     .catch((e: unknown) => {
