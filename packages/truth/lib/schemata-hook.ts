@@ -7,6 +7,7 @@ import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 
 import { registerHooks } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { TestEvent } from 'node:test/reporters';
 
 // ZERO repo imports in this file: importing any repo module before registerHooks() runs would pre-load it into
 // Node's ESM cache unmutated. Keep this loader hook strictly `node:*` only.
@@ -223,6 +224,69 @@ export function schemataEnv(baseEnv: NodeJS.ProcessEnv, patchFile: string): Node
   return { ...baseEnv, SISO_SCHEMATA_PATCH: patchFile, NODE_OPTIONS: prev ? `${prev} ${flag}` : flag };
 }
 
+// Each virtual test entry has its own ESM graph. Only the two stateless builtins are shared.
+// The caller admits a direct, synchronous test and a leaf target. Enforce those edges again at
+// resolution time so an unexpected dependency cannot enter the worker's shared module cache.
+async function runBatch(test: string, target: string, sources: readonly string[], hitFile: string): Promise<void> {
+  const { run } = await import('node:test');
+  const { AssertionError } = await import('node:assert');
+  const { isDeepStrictEqual } = await import('node:util');
+  // A second line of defence behind admission. Compare descriptors without invoking getters.
+  const globals = () => Object.getOwnPropertyNames(globalThis).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  const before = globals();
+  const text = readFileSync(test, 'utf8');
+  const files = sources.map((_, i) => `${test}.${i}.ts`);
+  const entries = new Map(files.map((file, i) => [pathToFileURL(file).href, `${target}?variant=${i}`]));
+  const variants = new Map(sources.map((source, i) => [`${target}?variant=${i}`, source]));
+  const hit = new Set<string>();
+  const hooks = registerHooks({
+    resolve(spec, context, next) {
+      if (entries.has(spec)) return { url: spec, shortCircuit: true };
+      const parent = context.parentURL ?? '';
+      if (variants.has(parent)) throw new Error('unexpected target dependency');
+      const variant = entries.get(parent);
+      if (variant === undefined || spec === 'node:test' || spec === 'node:assert/strict') return next(spec, context);
+      if (next(spec, context).url !== target) throw new Error('unexpected test dependency');
+      return { url: variant, shortCircuit: true };
+    },
+    load(url, context, next) {
+      if (entries.has(url)) return { format: 'module-typescript', source: text, shortCircuit: true };
+      const source = variants.get(url);
+      if (source === undefined) return next(url, context);
+      hit.add(url);
+      return { format: 'module-typescript', source, shortCircuit: true };
+    },
+  });
+  try {
+    const cases = new Map(files.map(file => [file, { names: new Array<string>(), killed: false, uncertain: false }]));
+    const stream: AsyncIterable<TestEvent> = run({ files, isolation: 'none', concurrency: 1 });
+    let complete = false, seen = 0, failed = 0, invalid = false;
+    for await (const event of stream) {
+      if (event.type === 'test:stdout' || event.type === 'test:stderr') invalid = true;
+      if (event.type === 'test:summary') {
+        const c = event.data.counts;
+        complete = c.tests === seen && c.topLevel === seen && c.passed + failed === seen && !c.suites && !c.cancelled && !c.skipped && !c.todo;
+      }
+      if (event.type !== 'test:pass' && event.type !== 'test:fail') continue;
+      const d = event.data, row = cases.get(d.file ?? '');
+      if (!row || d.nesting !== 0 || d.skip !== undefined || d.todo !== undefined) { invalid = true; continue; }
+      seen++;
+      row.names.push(d.name);
+      if (event.type === 'test:fail') {
+        failed++;
+        if (event.data.details.error.cause instanceof AssertionError) row.killed = true;
+        else row.uncertain = true;
+      }
+    }
+    // The first graph is a clean control. A missing import, exception or incomplete run never earns a verdict.
+    const [control, ...rows] = cases.values();
+    if (!complete || invalid || hit.size !== sources.length || !isDeepStrictEqual(before, globals())) return;
+    if (!control?.names.length || control.killed || control.uncertain) return;
+    const names = JSON.stringify(control.names);
+    writeFileSync(hitFile, rows.map(row => row.uncertain || JSON.stringify(row.names) !== names ? '?' : row.killed ? 'K' : 'S').join(''));
+  } finally { hooks.deregister(); }
+}
+
 // Hook activation when loaded into a child node process via `--import=.../schemata-hook.ts`.
 const patchPath = process.env['SISO_SCHEMATA_PATCH'];
 if (patchPath && existsSync(patchPath)) {
@@ -232,7 +296,10 @@ if (patchPath && existsSync(patchPath)) {
     const targetRealUrl = typeof raw['targetRealUrl'] === 'string' ? raw['targetRealUrl'] : targetUrl;
     const source = raw['source'];
     const hitFile = typeof raw['hitFile'] === 'string' ? raw['hitFile'] : '';
-    registerHooks({
+    const variants = raw['variants'];
+    if (typeof raw['test'] === 'string' && Array.isArray(variants) && variants.every((v): v is string => typeof v === 'string')) {
+      void runBatch(raw['test'], targetRealUrl, [source, ...variants], hitFile).catch(() => { process.exitCode = 1; });
+    } else registerHooks({
       load(url, context, nextLoad) {
         const clean = url.split('?')[0]?.split('#')[0] ?? url;
         if (clean === targetUrl || clean === targetRealUrl) {
