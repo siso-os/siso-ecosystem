@@ -8,6 +8,7 @@ import type { Finding, Gate } from '../types.ts';
 
 // A link with a bad percent-escape is checked as written, so decodeURI's URIError means "keep it".
 const decodeOrKeep = (target: string): string => {
+  if (!target.includes('%')) return target;
   try { return decodeURI(target); } catch { return target; }
 };
 
@@ -35,23 +36,30 @@ export const docLinks: Gate = {
     const listed = new Set(ctx.scan.listed);
     const dirs = dirsOf(listed);
     const tracked = ctx.tracked;
-    const trackedDirs = tracked ? dirsOf(tracked) : new Set<string>();
+    let trackedDirs: Set<string> | undefined;
     const findings: Finding[] = [];
     let links = 0;
     for (const f of ctx.scan.files) {
       if (f.kind !== 'markdown' || !f.links.length || skip(f.path)) continue;
+      const fromDir = posix.dirname(f.path);
       for (const l of f.links) {
         links++;
-        let target = l.target.split('#')[0]?.split('?')[0] ?? '';
-        target = decodeOrKeep(target);
+        const hash = l.target.indexOf('#');
+        const beforeHash = hash < 0 ? l.target : l.target.slice(0, hash);
+        const q = beforeHash.indexOf('?');
+        const target = decodeOrKeep(q < 0 ? beforeHash : beforeHash.slice(0, q));
         if (!target) continue;
-        const path = posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(f.path), target)).replace(/\/$/, '');
+        const path = posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(fromDir, target)).replace(/\/$/, '');
         if (path.startsWith('../') || path === '..') {
           findings.push(find({ rule: 'doc-links/outside-repo', file: f.path, line: l.line, severity: 'warn', message: `link leaves the repo: ${l.target}`,
             fix: 'Link inside the repo, or use a full URL for an outside page.' }));
           continue;
         }
-        if (path === '.' || listed.has(path) || dirs.has(path) || tracked?.has(path) || trackedDirs.has(path)) continue;
+        if (path === '.' || listed.has(path) || dirs.has(path) || tracked?.has(path)) continue;
+        if (tracked) {
+          if (!trackedDirs) trackedDirs = dirsOf(tracked);
+          if (trackedDirs.has(path)) continue;
+        }
         findings.push(find({ rule: 'doc-links/broken', file: f.path, line: l.line, message: `link target does not exist: ${l.target}`,
           fix: 'Point the link at the file as it is now named, or remove it.' }));
       }
