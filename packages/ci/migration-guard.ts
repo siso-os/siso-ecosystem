@@ -417,7 +417,10 @@ export function migrationsMain(argv: readonly string[], defaultRepo: string, out
     if (prRaw !== undefined && !/^[1-9]\d*$/.test(prRaw)) throw new RangeError('--pr must be a positive integer');
     const pr = prRaw === undefined ? Number.MAX_SAFE_INTEGER : Number(prRaw);
     const git = (...a: string[]): string[] =>
-      execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' }).split('\n').filter((l) => l !== '');
+      execFileSync('git', ['--no-optional-locks', '-C', root, ...a], {
+        encoding: 'utf8',
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      }).split('\n').filter((l) => l !== '');
     const trunk = git('ls-tree', '-r', '--name-only', base, '--', migDir);
     const diff = parseDiffStatus(git('diff', '--name-status', '--no-renames', `${base}...HEAD`, '--', migDir));
     const others = flag('--open-prs');
