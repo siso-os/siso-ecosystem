@@ -4,13 +4,24 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { findSecrets, isRecord, parseJson } from '../contract/contract.api.ts';
 import { buildPlan, CHECKS, EdgSpecError, parseGraph, proveStatic } from '../edg/index.ts';
-import { run, TOOLS, type Tool, type Ways } from './index.ts';
+import {
+  clearWasmCache,
+  proveEdgFast,
+  run,
+  runDietFast,
+  runOssGateFast,
+  TOOLS,
+  verifyWasmIntegrity,
+  wasmCacheStats,
+  type Tool,
+  type Ways,
+} from './index.ts';
 import { MOST } from './runner.ts';
 import { isRandom, SHAPES } from './oss-gate.core.ts';
 
@@ -350,4 +361,150 @@ test('on the command line it prints and exits like the tool', (t) => {
   assert.deepEqual(cli(['oss_gate_fast'], ask('zed', 'zed')), [1, gate(ask('zed', 'zed')).out]);
   assert.deepEqual([cli(['edg_prove_fast'], '{')[0], cli(['toString'], '')[0], cli([], '')[0]], [2, 2, 2]);
   assert.deepEqual(cli(['diet_fast'], log('a'), standIn(t, 'diet_fast', 'cat').builds), [1, ''], 'a build that is not in our SHA256SUMS');
+});
+
+// ---- cached WASM fast path, planted-bug parity, and fail-closed tamper fallback ----
+test('fast-path API: cached WASM hits, large inputs/outputs, and byte-for-byte parity', () => {
+  clearWasmCache();
+  assert.deepEqual(wasmCacheStats(), { entries: 0, hits: 0, misses: 0 });
+  const integrity = verifyWasmIntegrity('edg_prove_fast', HERE);
+  assert.equal(integrity.ok, true);
+  if (integrity.ok) {
+    assert.equal(integrity.sha256, '36b701cb7e6130716772918922954e46420134e5658ba0e606ce18628eca32e7');
+    assert.equal(integrity.bytes, 57152);
+  }
+  for (const graph of GRAPHS) {
+    const js = prove(graph), fast = proveEdgFast(graph, { builds: '' });
+    assert.equal(fast.by, 'wasm');
+    assert.equal(fast.fallbackReason, undefined);
+    assert.deepEqual({ exit: fast.exit, out: fast.out }, js);
+  }
+  const stats = wasmCacheStats();
+  assert.equal(stats.entries, 1);
+  assert.equal(stats.misses, 1);
+  assert.equal(stats.hits, GRAPHS.length - 1);
+
+  // Input larger than the 16 KiB warm scratch buffer exercises dynamic blood_alloc/blood_free.
+  const padded = `${' '.repeat(20_000)}${GRAPH}`;
+  const bigIn = proveEdgFast(padded, { builds: '' });
+  assert.equal(bigIn.by, 'wasm');
+  assert.deepEqual({ exit: bigIn.exit, out: bigIn.out }, prove(padded));
+
+  // Output larger than the 16 KiB warm output buffer exercises the second-pass exact-size allocation.
+  const manyDupKeys = `{"a":1,${times(500, () => '"dup_field_name_for_large_violation_json":1').join(',')}}`;
+  const bigOutSpec = changed(NOTE, `"note":${manyDupKeys}`);
+  const bigOutJs = prove(bigOutSpec);
+  assert.ok(bigOutJs.out.length > 16_384, `expected >16 KiB violation JSON, got ${bigOutJs.out.length}`);
+  const bigOutWasm = proveEdgFast(bigOutSpec, { builds: '' });
+  assert.equal(bigOutWasm.by, 'wasm');
+  assert.deepEqual({ exit: bigOutWasm.exit, out: bigOutWasm.out }, bigOutJs);
+
+  // Companion fast-path helpers for diet_fast and oss_gate_fast preserve exact JS parity.
+  const dietInput = log(lines(200)), dietRes = runDietFast(dietInput, { builds: '' });
+  assert.equal(dietRes.by, 'ts');
+  assert.equal(dietRes.fallbackReason, undefined);
+  assert.deepEqual({ exit: dietRes.exit, out: dietRes.out }, diet(dietInput));
+  const ossInput = ask(`${TOKEN} Osterdam\n`, 'osterdam'), ossRes = runOssGateFast(ossInput, { builds: '' });
+  assert.equal(ossRes.by, 'ts');
+  assert.equal(ossRes.fallbackReason, undefined);
+  assert.deepEqual({ exit: ossRes.exit, out: ossRes.out }, gate(ossInput));
+});
+
+test('fast-path API: planted EDG violations across all four rules match identically in JS and Blood WASM', () => {
+  const cases: ReadonlyArray<readonly [label: string, spec: string, wantExit: number, wantRule: string]> = [
+    ['unique-id duplicate key', changed(NOTE, '"tenant": "shop_id"'), 1, 'unique-id'],
+    ['unique-id duplicate path', changed('"/orders"', '"/customers"'), 1, 'unique-id'],
+    ['tenancy bad tenant name', changed('"shop_id"', '"Shop"'), 1, 'tenancy'],
+    ['tenancy missing allow rule', changed(`${OWNER}${LIST}"${FORBID}"`, ''), 1, 'tenancy'],
+    ['exposure secret field to staff', changed(STAFF, 'list id,card @shop'), 1, 'exposure'],
+    ['exposure anonymous write', changed(GUEST, 'guest create id @live'), 1, 'exposure'],
+    ['foreign-key dangling ref', changed('ref=customer', 'ref=client'), 1, 'foreign-key'],
+    ['foreign-key reference cycle', changed('"phone": "text pii nullable"', '"phone": "uuid pii nullable ref=order"'), 1, 'foreign-key'],
+    ['unread unsupported version', changed('"edg": 2', '"edg": 3'), 2, ''],
+    ['unread truncated json', '{', 2, ''],
+  ];
+  for (const [label, spec, wantExit, wantRule] of cases) {
+    const js = prove(spec), wasm = proveEdgFast(spec, { builds: '' });
+    assert.equal(wasm.by, 'wasm', label);
+    assert.equal(wasm.fallbackReason, undefined, label);
+    assert.equal(wasm.exit, wantExit, label);
+    assert.deepEqual({ exit: wasm.exit, out: wasm.out }, js, label);
+    if (wantRule !== '') assert.ok(wasm.out.includes(`"rule":"${wantRule}"`), `${label}: ${wasm.out}`);
+  }
+});
+
+test('fast-path API: corrupted WASM, mismatched hash, missing SHA256SUMS, or bad native fail closed to JS', (t) => {
+  const home = folder(t), wasmPath = join(home, 'edg_prove_fast.wasm'), sumsPath = join(home, 'SHA256SUMS');
+  const origWasm = readFileSync(join(HERE, 'edg_prove_fast.wasm'));
+  copyFileSync(join(HERE, 'edg_prove_fast.wasm'), wasmPath);
+  copyFileSync(join(HERE, 'SHA256SUMS'), sumsPath);
+  const planted = changed(STAFF, 'list id,card @shop'), expected = prove(planted);
+  assert.equal(expected.exit, 1);
+
+  // Warm the cache for this temp home first.
+  const clean = proveEdgFast(planted, { builds: '', home });
+  assert.equal(clean.by, 'wasm');
+  assert.deepEqual({ exit: clean.exit, out: clean.out }, expected);
+
+  // 1. Corrupt 1 byte of the WASM binary in place: cache stamp invalidates and fails closed to JS.
+  const flipped = Uint8Array.from(origWasm);
+  flipped[flipped.length - 1] = (flipped[flipped.length - 1] ?? 0) ^ 0xff;
+  writeFileSync(wasmPath, flipped);
+  const badIntegrity = verifyWasmIntegrity('edg_prove_fast', home);
+  assert.equal(badIntegrity.ok, false);
+  if (!badIntegrity.ok) assert.match(badIntegrity.reason, /is not the build that SHA256SUMS names/);
+  assert.throws(() => run('edg_prove_fast', planted, { builds: '', home }), /is not the build that SHA256SUMS names/);
+  const afterFlip = proveEdgFast(planted, { builds: '', home });
+  assert.equal(afterFlip.by, 'ts');
+  assert.match(afterFlip.fallbackReason ?? '', /is not the build that SHA256SUMS names/);
+  assert.deepEqual({ exit: afterFlip.exit, out: afterFlip.out }, expected);
+
+  // 2. Restore valid WASM, corrupt SHA256SUMS entry: fails closed to JS and still catches planted bug.
+  writeFileSync(wasmPath, origWasm);
+  writeFileSync(sumsPath, `${'0'.repeat(64)}  edg_prove_fast.wasm\n`);
+  const afterBadSum = proveEdgFast(planted, { builds: '', home });
+  assert.equal(afterBadSum.by, 'ts');
+  assert.match(afterBadSum.fallbackReason ?? '', /is not the build that SHA256SUMS names/);
+  assert.deepEqual({ exit: afterBadSum.exit, out: afterBadSum.out }, expected);
+
+  // 3. Remove SHA256SUMS altogether while WASM is present: fails closed to JS.
+  rmSync(sumsPath);
+  assert.equal(verifyWasmIntegrity('edg_prove_fast', home).ok, false);
+  const afterNoSums = proveEdgFast(planted, { builds: '', home });
+  assert.equal(afterNoSums.by, 'ts');
+  assert.ok((afterNoSums.fallbackReason ?? '').length > 0);
+  assert.deepEqual({ exit: afterNoSums.exit, out: afterNoSums.out }, expected);
+
+  // 4. Corrupt non-WASM garbage with matching SHA256SUMS: compile fails and falls back to JS.
+  writeFileSync(wasmPath, Buffer.from('not-a-valid-wasm-binary'));
+  writeFileSync(sumsPath, sums(home, 'edg_prove_fast.wasm'));
+  const afterGarbage = proveEdgFast(planted, { builds: '', home });
+  assert.equal(afterGarbage.by, 'ts');
+  assert.ok((afterGarbage.fallbackReason ?? '').length > 0);
+  assert.deepEqual({ exit: afterGarbage.exit, out: afterGarbage.out }, expected);
+
+  // 5. WASM requesting host imports with matching SHA256SUMS: rejected and falls back to JS.
+  writeFileSync(wasmPath, Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 2, 7, 1, 1, 0x65, 1, 0x66, 0, 0]));
+  writeFileSync(sumsPath, sums(home, 'edg_prove_fast.wasm'));
+  const afterImport = proveEdgFast(planted, { builds: '', home });
+  assert.equal(afterImport.by, 'ts');
+  assert.match(afterImport.fallbackReason ?? '', /Import/);
+  assert.deepEqual({ exit: afterImport.exit, out: afterImport.out }, expected);
+
+  // 6. Tampered native builds for diet_fast and oss_gate_fast fail closed to JS reference.
+  const dietTampered = standIn(t, 'diet_fast', 'cat');
+  writeFileSync(dietTampered.file, '#!/bin/sh\necho tampered\n');
+  const dietFallback = runDietFast(log('clean'), { builds: dietTampered.builds, home: dietTampered.home });
+  assert.equal(dietFallback.by, 'ts');
+  assert.match(dietFallback.fallbackReason ?? '', /is not the build that SHA256SUMS names/);
+  assert.deepEqual({ exit: dietFallback.exit, out: dietFallback.out }, diet(log('clean')));
+
+  const ossTampered = standIn(t, 'oss_gate_fast', 'echo "{}"');
+  writeFileSync(ossTampered.file, '#!/bin/sh\necho tampered\n');
+  const secretInput = ask(`key = "${TOKEN}"`, 'zed');
+  const ossFallback = runOssGateFast(secretInput, { builds: ossTampered.builds, home: ossTampered.home });
+  assert.equal(ossFallback.by, 'ts');
+  assert.match(ossFallback.fallbackReason ?? '', /is not the build that SHA256SUMS names/);
+  assert.deepEqual({ exit: ossFallback.exit, out: ossFallback.out }, gate(secretInput));
+  assert.equal(ossFallback.exit, 1);
 });

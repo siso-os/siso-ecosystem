@@ -2,7 +2,7 @@ import { parseJson } from '../contract/contract.api.ts';
 export const lower = 'lower-is-better';
 export const higher = 'higher-is-better';
 export type Polarity = typeof lower | typeof higher;
-export const units = ['ms', '%', 'tokens', 'score/100', 'count', 'GiB', 'ratio'] as const;
+export const units = ['ms', '%', 'tokens', 'score/100', 'count', 'GiB', 'ratio', 'GB/day', 'GB/boot', 'GBP/day', 's', 'bytes'] as const;
 export type Unit = typeof units[number];
 
 export const categories = {
@@ -18,9 +18,28 @@ export const categories = {
   'estate-hygiene': { targetMin: 4, unit: 'count', polarity: lower, floor: 'required source lines; free GiB <= volume capacity in GiB' },
 } as const;
 
+export const infraCategories = {
+  'network-bandwidth': { targetMin: 3, unit: 'GB/day', polarity: lower, floor: 'delta-only artifact sync bytes / link bandwidth; zero redundant pulls' },
+  'ci-flow-and-cache': { targetMin: 6, unit: 'ms', polarity: lower, floor: 'zero settle wait + cache hit on unchanged inputs + fast local pre-push gate' },
+  'conflict-magnets': { targetMin: 5, unit: 'bytes', polarity: lower, floor: 'sharded append-only registries (0 B monolith) + scoped impact triggers' },
+} as const;
+
+export const allCategories = { ...categories, ...infraCategories } as const;
+
 export type Category = keyof typeof categories;
+export type InfraCategory = keyof typeof infraCategories;
+export type RatchetCategory = keyof typeof allCategories;
 export const categoryIds = Object.keys(categories) as Category[];
+export const allCategoryIds = Object.keys(allCategories) as RatchetCategory[];
 export const isCategory = (x: unknown): x is Category => typeof x === 'string' && Object.hasOwn(categories, x);
+export const isRatchetCategory = (x: unknown): x is RatchetCategory => typeof x === 'string' && Object.hasOwn(allCategories, x);
+
+export type TelemetrySource = 'spend' | 'checks' | 'truth';
+export interface TelemetryRecipe {
+  readonly kind: 'telemetry';
+  readonly source: TelemetrySource;
+  readonly metric: string;
+}
 
 export type Recipe =
   | { kind: 'command'; argv: string[]; metric: string }
@@ -29,6 +48,8 @@ export type Recipe =
   | { kind: 'disk' }
   | { kind: 'loc' }
   | { kind: 'missing'; reason: string };
+
+export type RatchetRecipe = Recipe | TelemetryRecipe;
 
 export interface Probe {
   id: string; category: Category; unit: Unit; polarity: Polarity; recipe: Recipe;
