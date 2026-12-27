@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runV2 } from './engine.ts';
-import { loadedFrom, loading, type Graph } from './layer-order.ts';
+import { buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, loading, type FileGraphFacts, type Graph } from './layer-order.ts';
 import { passOver } from './pass.fixture.ts';
 
 // dead/unused-export reads a file as used when something imports it or a runtime starts it by name. These are the
@@ -101,4 +101,97 @@ test('the engine starts wrangler mains and prodEntrypoints as entries; unreached
   writeFileSync(join(repo, 'workers/wrangler.x.toml'), 'name = "probe"\n');
   assert.deepEqual(await dead(), ['loader/hooks.ts:4', 'pg/other.ts:1', 'svc/server.ts:1', 'workers/stray.ts:1', 'workers/worker.ts:1'],
     'with no entry named, the Worker and the declared server read as dead again');
+});
+
+test('cycleFindings handles multi-edge hubs, self-loops, disconnected SCCs, and ignores type-only and leaf edges', () => {
+  const edges = [
+    ...Array.from({ length: 64 }, (_, i) => ({ from: 'hub.ts', to: `leaf-${i}.ts`, line: i + 1, names: [], star: false, typeOnly: false })),
+    { from: 'hub.ts', to: 'a.ts', line: 100, names: [], star: false, typeOnly: false },
+    { from: 'a.ts', to: 'hub.ts', line: 2, names: [], star: false, typeOnly: false },
+    { from: 'self.ts', to: 'self.ts', line: 7, names: [], star: false, typeOnly: false },
+    { from: 't1.ts', to: 't2.ts', line: 1, names: [], star: false, typeOnly: true },
+    { from: 't2.ts', to: 't1.ts', line: 1, names: [], star: false, typeOnly: true },
+  ];
+  const g: Graph = { edges, exports: new Map() };
+  const got = cycleFindings(g).map((f) => `${f.file}:${f.line} ${f.message}`);
+  assert.deepEqual(got, [
+    'a.ts:2 import cycle: a.ts -> hub.ts -> a.ts.',
+    'hub.ts:100 import cycle: a.ts -> hub.ts -> a.ts.',
+    'self.ts:7 import cycle: self.ts -> self.ts.',
+  ]);
+});
+
+test('buildGraphFromFacts resolves workspace packages, subpaths, extension stripping, index files, and single-segment edge cases', (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'v2-ws-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const files: Record<string, string> = {
+    'packages/alpha/package.json': '{"name":"@scope/alpha"}\n',
+    'packages/alpha/index.ts': '',
+    'packages/alpha/util.ts': '',
+    'packages/plain/package.json': '{"name":"plain"}\n',
+    'packages/plain/sub/index.tsx': '',
+    'packages/first/package.json': '{"name":"dup"}\n',
+    'packages/first/index.ts': '',
+    'packages/second/package.json': '{"name":"dup"}\n',
+    'packages/second/index.ts': '',
+    'packages/at/package.json': '{"name":"@"}\n',
+    'packages/at/hit.ts': '',
+    'app/main.ts': '',
+    'app/other.ts': '',
+  };
+  for (const [f, text] of Object.entries(files)) { mkdirSync(join(repo, dirname(f)), { recursive: true }); writeFileSync(join(repo, f), text); }
+  const facts: Record<string, FileGraphFacts> = {
+    'app/main.ts': {
+      imports: [
+        { spec: '@scope/alpha', line: 1, names: ['a'], star: false, typeOnly: false },
+        { spec: '@scope/alpha/util.js', line: 2, names: ['u'], star: false, typeOnly: false },
+        { spec: 'plain/sub', line: 3, names: [], star: true, typeOnly: false },
+        { spec: 'dup', line: 4, names: ['d'], star: false, typeOnly: false },
+        { spec: '@/hit.mjs', line: 5, names: ['h'], star: false, typeOnly: false },
+        { spec: 'missing-pkg/sub', line: 6, names: ['m'], star: false, typeOnly: false },
+        { spec: './other.jsx', line: 7, names: [], star: false, typeOnly: false },
+      ],
+      exports: [['run', 1]],
+    },
+    'app/other.ts': {
+      imports: [
+        { spec: 'missing-pkg/sub', line: 1, names: ['m'], star: false, typeOnly: false },
+        { spec: '@scope/alpha/util.js', line: 2, names: ['u'], star: false, typeOnly: false },
+      ],
+      exports: [['dead', 1]],
+    },
+  };
+  const g = buildGraphFromFacts(repo, Object.keys(files), (f) => facts[f] ?? { imports: [], exports: [] });
+  assert.deepEqual(g.edges.map((e) => `${e.from}:${e.line}->${e.to}`), [
+    'app/main.ts:1->packages/alpha/index.ts',
+    'app/main.ts:2->packages/alpha/util.ts',
+    'app/main.ts:3->packages/plain/sub/index.tsx',
+    'app/main.ts:4->packages/second/index.ts',
+    'app/main.ts:5->packages/at/hit.ts',
+    'app/main.ts:7->app/other.ts',
+    'app/other.ts:2->packages/alpha/util.ts',
+  ]);
+  const dead = deadExportFindings(repo, g).map((f) => `${f.file}:${f.line}`);
+  assert.deepEqual(dead, ['app/main.ts:1', 'app/other.ts:1']);
+});
+
+test('layerFindings memoizes longest-prefix layers, respects first-rank duplicates, and gates test imports', () => {
+  const g: Graph = {
+    exports: new Map(),
+    edges: [
+      { from: 'pkg/core/a.ts', to: 'pkg/ui/b.ts', line: 1, names: [], star: false, typeOnly: false },
+      { from: 'pkg/core/a.ts', to: 'pkg/ui/c.ts', line: 2, names: [], star: false, typeOnly: false },
+      { from: 'pkg/core/a.test.ts', to: 'pkg/ui/b.ts', line: 3, names: [], star: false, typeOnly: false },
+      { from: 'pkg/core/sub/d.ts', to: 'pkg/ui/b.ts', line: 4, names: [], star: false, typeOnly: false },
+    ],
+  };
+  const layers = {
+    order: ['core', 'ui', 'core'],
+    packages: { 'pkg': 'ui', 'pkg/core': 'core', 'pkg/core/sub': 'ui', 'pkg/ui': 'ui' },
+    testsMayImportAnyLayer: true,
+  };
+  assert.deepEqual(layerFindings(g, layers).map((f) => `${f.file}:${f.line}`), ['pkg/core/a.ts:1', 'pkg/core/a.ts:2']);
+  assert.deepEqual(layerFindings(g, { ...layers, testsMayImportAnyLayer: false }).map((f) => `${f.file}:${f.line}`), [
+    'pkg/core/a.ts:1', 'pkg/core/a.ts:2', 'pkg/core/a.test.ts:3',
+  ]);
 });
