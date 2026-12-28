@@ -183,10 +183,10 @@ export const signedOut = (page: PageTarget, shot: Shot): boolean =>
   SIGN_IN_PATH_RE.test(shot.url) && !SIGN_IN_PATH_RE.test(page.path);
 
 /** Replay a step from a clean page state. Returns false if any press in the path is no longer present. */
-export async function walkTo(tab: Visitor, step: Step): Promise<boolean> {
-  await tab.go(step.page.path);
+export async function walkTo(tab: Visitor, step: Step, root?: readonly Found[], parent?: readonly Found[]): Promise<boolean> {
+  await tab.go(step.page.path, root);
   for (const p of step.presses) {
-    if (!await tab.press(p)) return false;
+    if (!await tab.press(p, p === step.presses.at(-1) ? parent : undefined)) return false;
   }
   return true;
 }
@@ -501,27 +501,33 @@ export async function explorePage(
   }
 
   const homeUrl = rootShot.url;
-  const safeRoot: Found[] = [];
-  for (const f of withFill(rootFound, [])) {
-    const blocked = blockReason(f, opts.blockPolicy);
-    if (blocked !== null) {
-      omitted.push(makeOmitted(page, [], f, 'skipped:blocked', blocked));
-      continue;
-    }
-    safeRoot.push(f);
-  }
-  // The page's own controls first: under a small limit the menu every page shares would take all of it.
-  const worthRoot = filterWorth(safeRoot.toSorted((a, b) => Number(a.frame === true) - Number(b.frame === true)), limits, page, [], omitted);
   const queue: QueueEntry[] = [];
-  for (let i = 0; i < worthRoot.length; i++) {
-    const f = worthRoot[i];
-    if (f === undefined) continue;
-    if (opts.slice !== undefined && i % opts.slice.of !== opts.slice.at) {
-      omitted.push(makeOmitted(page, [], f, 'skipped:slice', `assigned to slice ${String(i % opts.slice.of)}/${String(opts.slice.of)}`));
-      continue;
+  const known: Found[] = [];
+  const queueRoot = (): void => {
+    const safeRoot: Found[] = [];
+    for (const f of withFill(rootFound, [])) {
+      if (known.some((prior) => sameTarget(prior, f))) continue;
+      known.push(f);
+      const blocked = blockReason(f, opts.blockPolicy);
+      if (blocked !== null) {
+        omitted.push(makeOmitted(page, [], f, 'skipped:blocked', blocked));
+        continue;
+      }
+      safeRoot.push(f);
     }
-    queue.push({ presses: [f], parentShot: rootShot, parentFound: rootFound });
-  }
+    // The page's own controls first: under a small limit the menu every page shares would take all of it.
+    const worthRoot = filterWorth(safeRoot.toSorted((a, b) => Number(a.frame === true) - Number(b.frame === true)), limits, page, [], omitted);
+    for (let i = 0; i < worthRoot.length; i++) {
+      const f = worthRoot[i];
+      if (f === undefined) continue;
+      if (opts.slice !== undefined && i % opts.slice.of !== opts.slice.at) {
+        omitted.push(makeOmitted(page, [], f, 'skipped:slice', `assigned to slice ${String(i % opts.slice.of)}/${String(opts.slice.of)}`));
+        continue;
+      }
+      queue.push({ presses: [f], parentShot: rootShot, parentFound: rootFound });
+    }
+  };
+  queueRoot();
 
   const expandedStates = new Set<string>([`${rootShot.sha.picture}|${rootShot.sha.words}|${rootShot.url}`]);
   const windows = createWindowsTracker();
@@ -552,8 +558,21 @@ export async function explorePage(
     let foundAfter: readonly Found[];
     opts.onProgress?.(`${page.name} ${vpLabel}: ${String(pressedCount + 1)} ${step}`);
     try {
-      const seen = await within(time.controlMs, (async () => (await walkTo(tab, { page, presses: targets })
-        ? [await tab.shot(), await tab.found()] as const : null))());
+      const seen = await within(time.controlMs, (async () => {
+        if (!await walkTo(tab, { page, presses: targets.slice(0, -1) }, rootFound, next.parentFound)) return null;
+        if (targets.length === 1) {
+          // A write can change the next clean load. Queue new page controls here, before a popup can cover them.
+          const current = await tab.found();
+          if (!sameControlSet(rootFound, current)) {
+            rootFound = current;
+            rootShot = await tab.shot();
+            registerFound(current, rootShot.url);
+            queueRoot();
+          }
+        }
+        const target = targets.at(-1);
+        return target !== undefined && await tab.press(target) ? [await tab.shot(), await tab.found()] as const : null;
+      })());
       if (seen === null) {
         const detail = 'press target was not found or could not be pressed; press was NOT MEASURED';
         if (lastTarget !== undefined) {
@@ -583,9 +602,10 @@ export async function explorePage(
     if (done !== undefined) done.pressed = true;
     registerFound(foundAfter, shot.url);
     opts.onSeen?.({ page, presses: targets, viewport: vpLabel, shot });
-    collectStepFaults(page, vpLabel, targets, shot, next.parentShot, faults);
+    const { parentShot, parentFound } = targets.length === 1 ? { parentShot: rootShot, parentFound: rootFound } : next;
+    collectStepFaults(page, vpLabel, targets, shot, parentShot, faults);
 
-    if (lastTarget !== undefined && isNoopPress(lastTarget, next.parentShot, shot, next.parentFound, foundAfter)) {
+    if (lastTarget !== undefined && isNoopPress(lastTarget, parentShot, shot, parentFound, foundAfter)) {
       faults.push({
         code: 'noop-press',
         page,
@@ -597,7 +617,7 @@ export async function explorePage(
     }
 
     const openedDialog = shot.dom.dialog.open
-      && (!next.parentShot.dom.dialog.open || shot.dom.dialog.count > next.parentShot.dom.dialog.count);
+      && (!parentShot.dom.dialog.open || shot.dom.dialog.count > parentShot.dom.dialog.count);
     if (openedDialog) {
       const closable = await checkPopupClosable(tab, page, targets, shot.dom.dialog.count, foundAfter, opts.blockPolicy);
       if (!closable) {
@@ -617,7 +637,7 @@ export async function explorePage(
     if (!stayedOnPage || expandedStates.has(stateKey)) continue;
     expandedStates.add(stateKey);
 
-    const newlyOpened = withFill(foundAfter.filter((f) => !next.parentFound.some((b) => sameTarget(b, f))), next.presses);
+    const newlyOpened = withFill(foundAfter.filter((f) => !parentFound.some((b) => sameTarget(b, f))), next.presses);
     if (newlyOpened.length === 0) continue;
 
     if (next.presses.length >= limits.depth) {

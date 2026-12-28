@@ -467,3 +467,61 @@ test('browser: the chosen half of a two-way switch is not a dead button, and a l
   const report = await pressAll({ url: app.origin, pages: ['/switch'], limits: { depth: 1 } });
   assert.deepEqual(report.faults.map((f) => [f.code, f.path.at(-1)?.name]), [['noop-press', 'Stuck']]);
 });
+
+test('browser: type into an already focused editable combobox and still name an inert one', async (t) => {
+  const app = await serveRoutes({
+    '/fields': htmlDoc('Fields', `
+      <input autofocus role="combobox" aria-label="Find" oninput="document.title = this.value">
+      <button role="combobox" aria-label="Stuck">Choose</button>`),
+  });
+  t.after(() => app.close());
+  const report = await pressAll({ url: app.origin, pages: ['/fields'], limits: { depth: 1 } });
+  assert.deepEqual(report.faults.map((f) => [f.code, f.path.at(-1)?.name]), [['noop-press', 'Stuck']]);
+  assert.ok(report.pages[0]?.controls?.some((c) => c.pressed && c.key.endsWith('combobox Find')));
+});
+
+test('browser: cropped decoration is quiet but a switch with clipped words is named', async (t) => {
+  const app = await serveRoutes({
+    '/art': htmlDoc('Art', `
+      <button role="switch" aria-label="Pattern" onclick="this.setAttribute('aria-checked','true')"><i aria-hidden="true"></i></button>
+      <button role="switch" aria-label="Label" onclick="this.setAttribute('aria-checked','true')"><i aria-hidden="true"></i>Words that cannot fit</button>`,
+    'button { padding: 0; width: 72px; height: 32px; overflow: hidden; white-space: nowrap; } i { display: block; width: 100px; height: 60px; }'),
+  });
+  t.after(() => app.close());
+  const report = await pressAll({ url: app.origin, pages: ['/art'], limits: { depth: 1 } });
+  assert.deepEqual(report.faults.map((f) => f.code), ['cutoff']);
+  assert.match(report.faults[0]?.detail ?? '', /Label.*clipped/);
+});
+
+test('browser: controls added on reload belong to the page. A fixed cover still prevents a press', async (t) => {
+  const app = await serveRoutes({
+    '/board': htmlDoc('Board', `
+      <button onclick="document.cookie='made=1'; this.dataset.made=1">Make</button>
+      <button onclick="document.querySelector('dialog').showModal()">Open</button>
+      <dialog>Panel</dialog>
+      <script>
+        if (document.cookie.includes('made=1')) {
+          document.body.insertAdjacentHTML('beforeend', '<button onclick="this.dataset.pressed=1">Added</button>' +
+            '<div style="position:relative;display:inline-block"><button>Covered</button><div style="position:absolute;inset:0"></div></div>');
+        }
+      </script>`),
+  });
+  t.after(() => app.close());
+  const steps: string[][] = [];
+  const report = await pressAll({ url: app.origin, pages: ['/board'], once: true, limits: { depth: 2 },
+    onSeen: (s) => steps.push(s.presses.map((p) => p.name)) });
+  assert.deepEqual(steps, [[], ['Make'], ['Open'], ['Added']]);
+  assert.deepEqual(report.faults.map((f) => [f.code, f.step]), [['press-not-measured', 'board > button "Covered"']]);
+});
+
+test('browser: a time segment responds to a key, a read-only time field does not pretend it changed', async (t) => {
+  const app = await serveRoutes({
+    '/clock': htmlDoc('Clock', `
+      <h1>Opening hours</h1>
+      <input type="time" value="09:00" aria-label="Start">
+      <input type="time" value="10:00" aria-label="End" readonly>`),
+  });
+  t.after(() => app.close());
+  const report = await pressAll({ url: app.origin, pages: ['/clock'], limits: { depth: 1 } });
+  assert.deepEqual(report.faults.map((f) => [f.code, f.path.at(-1)?.name]), [['noop-press', 'End']]);
+});

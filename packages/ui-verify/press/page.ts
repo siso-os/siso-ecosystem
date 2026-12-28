@@ -349,6 +349,9 @@ const DOM_SUMMARY_SCRIPT = `JSON.stringify((() => {
     const clipX = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
     const clipY = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
     if ((clipX && el.scrollWidth > el.clientWidth + 2) || (clipY && el.scrollHeight > el.clientHeight + 2)) {
+      // A named control can crop an entirely decorative background. Never excuse clipped words or unmarked content.
+      if (el.hasAttribute('aria-label') && !el.textContent.trim() && el.children.length &&
+          [...el.children].every((child) => child.getAttribute('aria-hidden') === 'true')) continue;
       const dims = el.scrollWidth + 'x' + el.scrollHeight + ' in ' + el.clientWidth + 'x' + el.clientHeight;
       pushCut('clipped-control', el.tagName.toLowerCase() + ' "' + lbl + '" clipped (' + dims + ')');
     }
@@ -390,16 +393,23 @@ const DOM_SUMMARY_SCRIPT = `JSON.stringify((() => {
   };
 })())`;
 
-const STILL_SCRIPT = `new Promise((done) => {
+// During replay only, the original, fully settled controls give us a concrete destination.
+const layout = (controls: readonly Found[]): string => JSON.stringify(controls.map(
+  ({ kind, name, nth, x, y, selected }) => [kind, name, nth, x, y, selected],
+));
+
+const stillScript = (expected?: readonly Found[]): string => `new Promise((done) => {
+  const restored = ${expected?.length ? `() => (${String(layout)})(${FIND_SCRIPT}) === ${JSON.stringify(layout(expected))}` : '() => false'};
   let first = 0, last = 0, quiet = 0, frames = 0, since = 0;
-  const o = new MutationObserver(() => { quiet = 0; since = last; });
-  o.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const changed = ${String(realChange)};
+  const o = new MutationObserver((ms) => { if (changed(ms)) { quiet = 0; since = last; } });
+  o.observe(document, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
   const frame = (t) => {
     if (frames++ === 0) first = since = t;
     last = t; quiet++;
-    if ((quiet > 6 && t - since >= ${String(QUIET_MS)}) || (frames > 60 && t - first >= 1200) || t - first >= 6000) {
+    if ((quiet === 2 && restored()) || (quiet > 6 && t - since >= ${String(QUIET_MS)}) || (frames > 60 && t - first >= 1200) || t - first >= 6000) {
       o.disconnect();
-      done(true);
+      done(quiet === 2);
     } else {
       requestAnimationFrame(frame);
     }
@@ -550,6 +560,8 @@ export class NetIdle {
     this.#inflight.clear();
   }
 
+  get empty(): boolean { return this.#inflight.size === 0; }
+
   idle(timeoutMs: number): Promise<boolean> {
     if (this.#inflight.size === 0) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
@@ -644,7 +656,7 @@ export class PressPage {
   readonly #env: NodeJS.ProcessEnv | undefined;
   readonly #reqMeta = new Map<string, { readonly method: string; readonly url: string }>();
 
-  #asked = 0;
+  #lastReply = Number.NEGATIVE_INFINITY;
   readonly #visits = new Map<string, number>();
   #seeding = { now: DEFAULT_FROZEN_NOW_MS, seed: DEFAULT_SEED, screen: '', script: '' };
   #requests: string[] = [];
@@ -680,8 +692,6 @@ export class PressPage {
     const p = this.#page;
     await p.send('Runtime.enable');
     await p.send('Network.enable');
-    await p.send('Accessibility.enable');
-    await p.send('DOM.enable');
     await p.send('Emulation.setEmulatedMedia', {
       features: [
         { name: 'prefers-color-scheme', value: screen.theme ?? 'light' },
@@ -706,7 +716,6 @@ export class PressPage {
         }
       }),
       p.on('Network.requestWillBeSent', (ev) => {
-        this.#asked++;
         const reqId = str(ev['requestId']);
         const req = rec(ev['request']);
         const method = str(req['method']) || 'GET';
@@ -718,6 +727,7 @@ export class PressPage {
         }
       }),
       p.on('Network.responseReceived', (ev) => {
+        if (['XHR', 'Fetch', 'Document'].includes(str(ev['type']))) this.#lastReply = performance.now();
         const reqId = str(ev['requestId']);
         const resp = rec(ev['response']);
         const status = num(resp['status']);
@@ -781,21 +791,21 @@ export class PressPage {
     return rec(res['result'])['value'];
   }
 
-  async #settle(): Promise<void> {
+  async #settle(expected?: readonly Found[]): Promise<void> {
     const started = Date.now();
     do {
       for (let i = 0; i < 4; i++) {
-        const askedBefore = this.#asked;
+        const restored = await this.#eval(stillScript(expected), true, true);
+        // A finished asset load needs no second quiet window. Still wait for pending requests and observe the render after data arrives.
+        if (this.#net.empty && (restored === true || performance.now() - this.#lastReply >= QUIET_MS)) break;
         await this.#net.idle(3_000);
-        await this.#eval(STILL_SCRIPT, true, true);
-        if (this.#asked === askedBefore) break;
       }
     } while (await this.#eval(LOADING_SCRIPT, false, true) === true && Date.now() - started < LOADED_MS);
   }
 
   /** Settle after a press, then wait for the timers the press itself scheduled and settle again if there were any. */
-  async #settlePress(): Promise<void> {
-    await this.#settle();
+  async #settlePress(expected?: readonly Found[]): Promise<void> {
+    await this.#settle(expected);
     if (await this.#eval(LATE_SCRIPT, true, true) === true) await this.#settle();
   }
 
@@ -818,7 +828,7 @@ export class PressPage {
     this.#seeding.script = str(added['identifier']);
   }
 
-  async go(path: string): Promise<void> {
+  async go(path: string, expected?: readonly Found[]): Promise<void> {
     await this.#seed(path);
     await this.#eval('(() => { try { localStorage.clear(); sessionStorage.clear(); } catch {} return true; })()', false)
       .catch(() => false);
@@ -868,7 +878,7 @@ export class PressPage {
     } finally {
       offLife();
     }
-    await this.#settle();
+    await this.#settle(expected);
   }
 
   /** Return all visible, enabled interactive controls currently on screen in reading order. */
@@ -902,7 +912,7 @@ export class PressPage {
   }
 
   async #pressKey(name: string): Promise<void> {
-    const vk = name === 'Escape' ? 27 : 0;
+    const vk = name === 'Escape' ? 27 : name === 'ArrowUp' ? 38 : 0;
     await this.#page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: name, code: name, windowsVirtualKeyCode: vk });
     await this.#page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: vk });
   }
@@ -963,7 +973,7 @@ export class PressPage {
   }
 
   /** Press a control with real mouse/keyboard input and wait for the page to settle. Returns false if absent. */
-  async press(t: Target): Promise<boolean> {
+  async press(t: Target, expected?: readonly Found[]): Promise<boolean> {
     if (t.kind === FILL.kind) return this.#fillVisibleFields();
     if (t.kind === 'key') {
       this.#clearStepState();
@@ -993,11 +1003,13 @@ export class PressPage {
       el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       if (!onTop()) el.scrollIntoView({ block: 'center', inline: 'center' });
       if (!onTop()) return '';
-      return JSON.stringify(hit.at());
+      // An editable input can expose an ARIA role instead of its native kind. Exercise it even when autofocus already ran.
+      const typeHere = hit.kind === 'combobox' && el.tagName === 'INPUT' && !el.readOnly && /^(text|search)$/.test(el.type);
+      return JSON.stringify({ ...hit.at(), typeHere });
     })()`;
 
     if (t.kind === 'option' && str(await this.#eval(locateExpr, false)) !== '') {
-      await this.#eval(STILL_SCRIPT, true);
+      await this.#eval(stillScript(), true);
     }
     const raw = str(await this.#eval(locateExpr, false));
     if (raw === '') return false;
@@ -1006,10 +1018,13 @@ export class PressPage {
     this.#clearStepState();
     await this.#eval(ARM_EFFECT_SCRIPT, false);
     await this.#click(num(at['x']), num(at['y']));
-    if ((t.kind.startsWith('input:') && !PRESSED_INPUTS.has(t.kind)) || t.kind === 'textarea') {
+    if (t.kind === 'input:time') {
+      // Chrome edits the focused segment of a time field with keys. It ignores insertText on the whole field.
+      await this.#pressKey('ArrowUp');
+    } else if (at['typeHere'] === true || (t.kind.startsWith('input:') && !PRESSED_INPUTS.has(t.kind)) || t.kind === 'textarea') {
       await this.#page.send('Input.insertText', { text: TYPED_VALUES[t.kind] ?? 'Sample 1' });
     }
-    await this.#settlePress();
+    await this.#settlePress(expected);
     const effectVal = await this.#eval(READ_EFFECT_SCRIPT, false, true);
     this.#lastEffect = effectVal === undefined
       ? { mutated: true, scrolled: false, inputChanged: false, historyChanged: true }
