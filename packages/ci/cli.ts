@@ -23,7 +23,7 @@ import { scheduleMain } from './schedule.ts';
 
 export const CI_VERBS = ['physics', 'supply', 'audit', 'proof', 'status', 'check', 'test', 'mutants', 'train',
   'pr-bench', 'matrix', 'bench', 'hygiene', 'preflight', 'local', 'prove-trunk', 'verify',
-  'doctor', 'parallel', 'early-red', 'barrels', 'migrations', 'land', 'static-cache', 'schedule'] as const;
+  'doctor', 'parallel', 'early-red', 'barrels', 'migrations', 'land', 'static-cache', 'schedule', 'run'] as const;
 export type CiVerb = (typeof CI_VERBS)[number];
 
 export interface CiCliOptions {
@@ -129,6 +129,7 @@ export async function ciMain(argv: readonly string[], opts: CiCliOptions = {}): 
   if (verb === 'preflight') return runKitBin(kitRoot, 'bin/siso-ci-preflight.ts', rest, env);
   if (verb === 'bench') return runKitBin(kitRoot, 'bin/siso-bench.ts', rest, env);
   try {
+    if (verb === 'run') return (await import('./ci-fast.ts')).ciFastMain(rest, repo, kitRoot, env, out, err);
     if (verb === 'prove-trunk' || verb === 'verify') return await manifestMain(verb, rest, repo, env, out);
     if (verb === 'matrix') return benchMatrixMain(['--repo', repo, ...rest]);
     if (verb === 'hygiene') return hygiene(rest, repo, out);

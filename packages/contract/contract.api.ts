@@ -51,4 +51,4 @@ export {
   verifyHmacBase64Url,
 } from './wire-safety.ts';
 export type { FieldErrorBag, ReplayCheckResult, ReplayLedger, ReplayLedgerOptions } from './wire-safety.ts';
-export { readBedrockCi, type CiCheck } from './bedrock-ci.ts';
+export { parseBedrockCi, readBedrockCi, type CiCheck } from './bedrock-ci.ts';

@@ -17,10 +17,13 @@ function list(value: unknown, name: string): string[] {
   return value;
 }
 
-export function readBedrockCi(root: string) {
-  const file = join(root, 'bedrock-ci.json');
+export function readBedrockCi(root: string, configPath = 'bedrock-ci.json') {
+  const file = join(root, configPath);
   if (!existsSync(file)) return null;
-  const raw = parseJson(readFileSync(file, 'utf8'));
+  return parseBedrockCi(parseJson(readFileSync(file, 'utf8')));
+}
+
+export function parseBedrockCi(raw: unknown) {
   if (!isRecord(raw)) throw new Error('bedrock-ci.json needs an object');
   const checks = raw['checks'];
   if (checks !== undefined && (!Array.isArray(checks) || !checks.length)) throw new Error('bedrock-ci.json needs nonempty checks');

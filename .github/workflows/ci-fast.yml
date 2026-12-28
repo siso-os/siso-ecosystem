@@ -1,0 +1,95 @@
+name: Bedrock CI
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label matching runner.runsOn
+        type: string
+        default: ubuntu-24.04
+      clock:
+        description: pr or trunk
+        type: string
+        required: true
+      config-path:
+        description: Contract relative to the consumer checkout
+        type: string
+        default: bedrock-ci.json
+      node-version:
+        type: string
+        default: '24.22.3'
+      ref:
+        description: Full Bedrock commit SHA
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: ${{ github.workspace }}/.node-compile-cache
+      SISO_CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      SISO_CI_RUNS_ON: ${{ inputs.runs-on }}
+      CLOCK: ${{ inputs.clock }}
+      CONFIG_PATH: ${{ inputs.config-path }}
+      BEDROCK_SHA: ${{ inputs.ref }}
+    steps:
+      - name: Check the clock and pin before checkout
+        shell: bash
+        run: |
+          set -eu
+          [[ "$BEDROCK_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a full Bedrock commit SHA' >&2; exit 2; }
+          [[ "$CLOCK" == pr || "$CLOCK" == trunk ]] || { echo 'Expected pr or trunk' >&2; exit 2; }
+          if [[ "$CLOCK" == trunk ]]; then
+            [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == "refs/heads/$SISO_CI_DEFAULT_BRANCH" ]] || exit 2
+          fi
+          # A persistent runner may still have a previous job's private restore.
+          [[ ! -L .out ]] || exit 2
+          if [[ -e .out/bedrock-trunk || -L .out/bedrock-trunk ]]; then
+            mv .out/bedrock-trunk "$(mktemp -d "$RUNNER_TEMP/previous.XXXXXXXX")/"
+          fi
+          echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/bedrock-node-compile-cache" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: consumer
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: siso-os/siso-ecosystem
+          ref: ${{ inputs.ref }}
+          path: bedrock
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Restore a private copy of the latest green trunk snapshot
+        id: restore
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/bedrock-trunk
+          key: bedrock-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ inputs.ref }}-${{ github.sha }}
+          restore-keys: |
+            bedrock-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ inputs.ref }}-
+      - name: Install locked npm dependencies
+        if: hashFiles('consumer/package-lock.json') != ''
+        working-directory: consumer
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run the consumer contract
+        id: gates
+        working-directory: consumer
+        run: node ../bedrock/bin/siso-ci.ts run --clock "$CLOCK" --config-path "$CONFIG_PATH"
+      - name: Save manifests, TypeScript build info and PG snapshots
+        if: >-
+          success() && inputs.clock == 'trunk' && github.event_name == 'push' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          steps.gates.outputs.publish == 'true' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/bedrock-trunk
+          key: ${{ steps.restore.outputs.cache-primary-key }}
