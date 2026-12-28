@@ -131,4 +131,13 @@ test('fresh suites share a local manifest, recheck edited inputs and run opaque 
   assert.equal(fresh.counts.ran, 2);
   assert.equal((await run(2)).counts.fail, 1);
   assert.deepEqual(readFileSync(file), original);
+
+  // A GitHub SHA, a local proof store and multiple files do not opt into manifest sync.
+  delete process.env['SISO_CI_TRUNK_SHA'];
+  delete process.env['SISO_CI_MANIFEST_ID'];
+  process.env['GITHUB_EVENT_NAME'] = 'push';
+  assert.equal((await run(1)).counts.ran, 3);
+  assert.equal(await localProofStore(cas).getManifest?.('trunk'), null);
+  process.env['GITHUB_EVENT_NAME'] = 'pull_request';
+  assert.equal((await run(1)).counts.cached, 1, 'a fresh checkout can read the single proof');
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
@@ -9,19 +9,27 @@ import { KIT_ROOT, makeTmp, put } from '../test-support/support.ts';
 test('installed speed tools cache a foreign project and catch assertion, barrel and environment faults', (t) => {
   const repo = makeTmp(t, 'speed-consumer');
   const kit = join(repo, 'node_modules/@siso/ecosystem'), bin = join(repo, 'node_modules/.bin');
-  mkdirSync(bin, { recursive: true });
-  // Copy, never link the package. Node refuses native TS stripping inside node_modules.
-  for (const file of ['package.json', 'packages', 'bin', '.agents/hooks']) {
-    cpSync(join(KIT_ROOT, file), join(kit, file), {
+  const stage = makeTmp(t, 'speed-package');
+  const env = { PATH: [dirname(process.execPath), process.env['PATH']].join(delimiter), TZ: 'UTC', EXPECTED_ANSWER: '42' };
+  // Pack a clean source tree. An installed package cannot rely on native TS stripping or prepare at install time.
+  for (const file of ['package.json', '.npmignore', 'packages', 'bin', '.agents/hooks']) {
+    cpSync(join(KIT_ROOT, file), join(stage, file), {
       recursive: true, filter: (path) => !path.endsWith('.test.ts') && !path.endsWith('/node_modules') && !path.endsWith('/target'),
     });
   }
+  const excluded = ['.out/test-cache/private.txt', '.out/speed/unrelated.mjs', 'packages/ci/.out/cache.txt'];
+  put(stage, Object.fromEntries(excluded.map(path => [path, 'must stay local'])));
+  const npm = { env: { ...env, HOME: makeTmp(t, 'npm-home') }, timeout: 60_000, encoding: 'utf8' as const };
+  const tar = execFileSync('npm', ['pack', '--offline', '--silent'], { ...npm, cwd: stage }).trim().split('\n').at(-1);
+  assert.ok(tar && tar.endsWith('.tgz'));
+  execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-save', '--no-audit', '--no-fund', join(stage, tar)],
+    { ...npm, cwd: repo });
+  for (const path of excluded) assert.equal(existsSync(join(kit, path)), false, path);
   const pkg = parseJson(readFileSync(join(kit, 'package.json'), 'utf8'));
   assert.ok(isRecord(pkg) && isRecord(pkg['bin']));
   for (const name of ['siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants']) {
-    const path: unknown = pkg['bin'][name];
-    assert.equal(typeof path, 'string');
-    symlinkSync(join(kit, String(path)), join(bin, name));
+    assert.equal(typeof pkg['bin'][name], 'string');
+    assert.ok(existsSync(join(bin, name)));
   }
   const file = 'spec/answer.test.ts', barrel = 'lib/index.ts';
   const source = `import assert from 'node:assert/strict';
@@ -34,7 +42,6 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
     'bedrock-ci.json': { testGlobs: ['spec/**/*.test.ts'], checks: [{ name: 'contract', cmd: ['node', '--test', file], cache: true }] },
     [file]: source, [barrel]: entry, 'lib/answer.ts': 'export const value: number = 42;',
   });
-  const env = { PATH: [dirname(process.execPath), process.env['PATH']].join(delimiter), TZ: 'UTC', EXPECTED_ANSWER: '42' };
   execFileSync('git', ['init', '-q'], { cwd: repo, env });
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';

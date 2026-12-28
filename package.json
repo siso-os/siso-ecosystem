@@ -17,7 +17,7 @@
     "./cap-box": "./packages/host/cap.api.ts",
     "./ci": {
       "types": "./packages/ci/index.ts",
-      "default": "./bin/speed/ci.mjs"
+      "default": "./.out/speed/ci.mjs"
     },
     "./cockpit": "./packages/cockpit/index.ts",
     "./code-grader": "./packages/code-grader/index.ts",
@@ -53,7 +53,7 @@
     "./teeth": "./packages/teeth/index.ts",
     "./testloop": {
       "types": "./packages/testloop/index.ts",
-      "default": "./bin/speed/testloop.mjs"
+      "default": "./.out/speed/testloop.mjs"
     },
     "./think": "./packages/think/index.ts",
     "./ui-recipes": "./packages/ui-recipes/index.ts",
@@ -62,19 +62,19 @@
     "./race": "./packages/race/index.ts",
     "./engine": {
       "types": "./packages/engine/index.ts",
-      "default": "./bin/speed/engine.mjs"
+      "default": "./.out/speed/engine.mjs"
     },
     "./live-types": {
       "types": "./packages/live-types/index.ts",
-      "default": "./bin/speed/live-types.mjs"
+      "default": "./.out/speed/live-types.mjs"
     },
     "./truth": {
       "types": "./packages/truth/index.ts",
-      "default": "./bin/speed/truth.mjs"
+      "default": "./.out/speed/truth.mjs"
     },
     "./testloop/strip-cache": {
       "types": "./packages/testloop/strip-cache.ts",
-      "default": "./bin/speed/strip-cache.mjs"
+      "default": "./.out/speed/strip-cache.mjs"
     }
   },
   "bin": {
@@ -83,10 +83,10 @@
     "siso-bedrock": "./bin/siso.ts",
     "siso-bench": "./bin/siso-bench.ts",
     "siso-cap-box": "./bin/siso-cap-box.ts",
-    "siso-check": "./bin/speed/siso-check.mjs",
+    "siso-check": "./.out/speed/siso-check.mjs",
     "siso-ci": "./bin/siso-ci.ts",
     "siso-contract-lock": "./bin/siso-contract-lock.ts",
-    "siso-diff-mutants": "./bin/speed/siso-diff-mutants.mjs",
+    "siso-diff-mutants": "./.out/speed/siso-diff-mutants.mjs",
     "siso-disk": "./bin/siso-disk.ts",
     "siso-evolve": "./bin/siso-evolve.ts",
     "siso-formal": "./packages/formal/bin/siso-formal.ts",
@@ -97,16 +97,17 @@
     "siso-log-extract": "./bin/siso-log-extract.ts",
     "siso-new": "./bin/siso-new.ts",
     "siso-promote-gate": "./bin/siso-promote-gate.ts",
-    "siso-proof-passport": "./bin/speed/siso-proof-passport.mjs",
+    "siso-proof-passport": "./.out/speed/siso-proof-passport.mjs",
     "siso-screen-map": "./packages/screen-map/bin/siso-screen-map.ts",
     "siso-shadow-diff": "./bin/siso-shadow-diff.ts",
     "siso-sql-typegen": "./packages/db/sql-typegen.ts",
     "siso-sync-meta": "./bin/siso-sync-meta.ts",
-    "siso-test": "./bin/speed/siso-test.mjs",
+    "siso-test": "./.out/speed/siso-test.mjs",
     "siso-ui": "./packages/ui-verify/siso-ui.ts",
     "siso-vault": "./bin/siso-vault.ts"
   },
   "scripts": {
+    "prepare": "node bin/prepare-speed.ts",
     "foundation": "node bin/foundation.ts",
     "verify": "TZ=UTC node bin/siso-check.ts",
     "verify:push": "TZ=UTC node bin/siso-check.ts --push",

@@ -59,7 +59,7 @@ export interface SuiteResult {
   readonly counts: { readonly files: number; readonly cached: number; readonly ran: number; readonly pass: number; readonly fail: number; readonly unaffected: number };
 }
 export class UsageError extends Error {}
-const REPORTER = join(import.meta.dirname, import.meta.url.includes('/node_modules/') ? '../../bin/speed/reporter.mjs' : 'reporter.ts');
+const REPORTER = join(import.meta.dirname, import.meta.url.includes('/node_modules/') ? '../../.out/speed/reporter.mjs' : 'reporter.ts');
 const JS_TRACE_HOOK = join(import.meta.dirname, 'fs-trace-hook.ts');
 const inCache = (p: string): boolean => p === '.out/test-cache' || p.startsWith('.out/test-cache/');
 const withTree = (inputs: readonly Input[]): Input[] => [...inputs.filter((i) => i.kind !== 'T'), { path: '.', kind: 'T' }];
@@ -129,8 +129,9 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   if (o.serviceDigest !== undefined && !/^[a-f0-9]{64}$/.test(o.serviceDigest)) throw new UsageError('invalid service digest');
   const store = o.collectTrace ? null : o.proofStore ?? readProofStore();
   const local = Boolean(o.proofStore || process.env['SISO_CI_TRUNK_CAS_DIR']);
-  const trunk = o.trunkSha ?? process.env['SISO_CI_TRUNK_SHA'] ?? (canPublishProof().allowed ? process.env['GITHUB_SHA'] : undefined);
-  const manifestId = o.manifestId ?? process.env['SISO_CI_MANIFEST_ID'] ?? (local || trunk || files.length > 1 ? 'trunk' : undefined);
+  // A GitHub push and a multi-file run both use per-key proofs unless the caller requests a manifest.
+  const trunk = o.trunkSha ?? process.env['SISO_CI_TRUNK_SHA'];
+  const manifestId = o.manifestId ?? process.env['SISO_CI_MANIFEST_ID'] ?? (trunk ? 'trunk' : undefined);
   const signer = readCiSigner(process.env['SISO_CI_SIGNER_PUB_FILE'] ?? '');
   const greens: Green[] = [];
   const portableActions = new Map<string, TracedAction>();

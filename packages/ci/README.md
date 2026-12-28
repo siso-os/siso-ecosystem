@@ -4,7 +4,7 @@ Start with the question you need answered. The local engine owns scheduling and 
 
 ## Run the installed tools in another repository
 
-Install a pinned Git revision or packed tarball of `@siso/ecosystem` with Node 22.18 or later. The package includes JavaScript entry points because Node refuses to strip TypeScript inside `node_modules`. No consumer build step is needed.
+Install a pinned Git revision or packed tarball of `@siso/ecosystem` with Node 22.18 or later. Node cannot strip TypeScript inside `node_modules`. The npm `prepare` script generates the entry points in `.out/speed/` from TypeScript. Allow preparation for Git installs, or install a prepared tarball with scripts disabled.
 
 Commit a `bedrock-ci.json` at the consumer root. Treat this file like an npm script and run it only from a checkout trusted to execute commands.
 
@@ -122,6 +122,7 @@ The signature binds the platform, Node version, policy, UTC day, trunk commit an
 
 For a Unix-socket pool, add `--service-daemon PATH --service-env NAME` when proving. Supply the same SHA-256 digest on both sides.
 Derive it from the database major version, ordered migration names and bytes, and any other state that influences results.
+Shared caches use per-test proofs by default. Set `SISO_CI_TRUNK_SHA` to use a v2 manifest. Its ID defaults to `trunk` and can be set with `SISO_CI_MANIFEST_ID`. An ID alone selects the legacy batch format.
 The test runner reads `manifest-trunk` from `SISO_CI_TRUNK_CAS_DIR` with `SISO_CI_SIGNER_PUB_FILE` and `SISO_CI_TRUNK_SHA` set.
 
 Use `siso-kit init DIR --name NAME --ci-mode any-device` to run CI identically on any developer or agent device (stamps a manual `verify.yml` dispatch without a centralized daemon). Use `--ci-mode local-daemon` only when a host runs a dedicated container daemon.

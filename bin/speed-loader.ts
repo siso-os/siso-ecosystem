@@ -17,11 +17,11 @@ if (root.includes('/node_modules/')) {
   });
 }
 
-export function load(path) {
+export function load(path: string): Promise<unknown> {
   return import(new URL(path, root).href);
 }
 
-export function cli(path) {
+export function cli(path: string): Promise<unknown> {
   process.argv[1] = fileURLToPath(new URL(path, root));
   return load(path);
 }
