@@ -650,6 +650,8 @@ test('seed: every load of a tab gets its own seed, in place of the last load\u20
       sent.push({ method, params });
       // The load itself is not played here: it stops at the first step of going anywhere, after the seed is in.
       if (method === 'Page.navigate') throw new Error('stop here');
+      // A browser that stalled has dropped the script already, and says so when asked to remove it.
+      if (method === 'Page.removeScriptToEvaluateOnNewDocument') throw new Error('Script not found');
       return method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: `script ${String(sent.length)}` } : {};
     },
   };

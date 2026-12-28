@@ -806,7 +806,8 @@ export class PressPage {
   async #seed(path: string): Promise<void> {
     const { now, seed, screen, script } = this.#seeding, visit = this.#visits.get(path) ?? 0;
     this.#visits.set(path, visit + 1);
-    if (script !== '') await this.#page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script });
+    // After a stall the browser may have dropped the script itself: gone is what was wanted, and the pages after must still load.
+    if (script !== '') await this.#page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script }).catch(() => ({}));
     const added = await this.#page.send('Page.addScriptToEvaluateOnNewDocument', { source: determinismInitScript(now, loadSeed(seed, screen, path, visit)) });
     this.#seeding.script = str(added['identifier']);
   }
