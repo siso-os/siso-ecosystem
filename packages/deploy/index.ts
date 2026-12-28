@@ -19,6 +19,8 @@ export type { DoubleConfig, EventType, Fixture, MediaEvent, Proto, Summary } fro
 export { findBinary, replayFixture, startHarness } from './mediamtx-loopback.ts';
 export { evaluateReleaseReceipt, signReleaseRun } from './release-receipt.ts';
 export type { ReleaseRun, ReleaseStep, ReleaseWanted, SignedRelease } from './release-receipt.ts';
+export { admitOwnership, OwnershipLedger, signBornOnTarget, signDrainReceipt, transitionOwnership } from './cutover-ownership.ts';
+export type { CutoverRequest, CutoverSide, CutoverState, DrainReceipt, OwnershipKeys, OwnershipRecord, TargetAttestation } from './cutover-ownership.ts';
 export { evaluateCutoverEvidence, evaluateRestartContinuity } from '../rewrite-gates/index.ts';
 export type {
   CutoverInput,
