@@ -644,7 +644,8 @@ test('cut off: a control in a sideways scroller that fits the screen is reachabl
 test('seed: every load of a tab gets its own seed, in place of the last load\u2019s', async () => {
   const sent: { method: string; params: Record<string, unknown> }[] = [];
   const page: CdpPage = {
-    guard: async () => {}, open: async () => null, wait: async () => {}, read: async () => undefined, close: async () => {}, say: () => {}, on: () => () => {}, once: async () => ({}),
+    guard: async () => {}, open: async () => null, wait: async () => {}, read: async () => undefined, close: async () => {},
+    say: () => {}, on: () => () => {}, once: async () => ({}),
     send: async (method, params = {}) => {
       sent.push({ method, params });
       // The load itself is not played here: it stops at the first step of going anywhere, after the seed is in.
