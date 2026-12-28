@@ -10,6 +10,8 @@ export { BASELINE_SCHEMA, parseBaseline, parsePolicy, readJson } from './parse.t
 export type { Allow, Policy } from './parse.ts';
 export { applyBaseline, entryLine, growsBy, keyOf, loadBaseline, saveBaseline } from './ratchet.ts';
 export { render } from './report.ts';
+export { checkQuantityLeaks, findNearDuplicates, scanHashedBanList, scanRetiredClaims, validateRetiredClaimsSchema } from './retired-claims.ts';
+export type { ClaimFinding, NearDuplicate, QuantityLeak, RetiredClaim } from './retired-claims.ts';
 export { runDocGc } from './run.ts';
 export type { DocGcOptions, DocGcReport, Stale } from './run.ts';
 export { classifier, globRx, markdownFiles, scope } from './scope.ts';
