@@ -161,6 +161,77 @@ export type {
   MotionJudgeVideoReport,
 } from './motion-judge-adapter.ts';
 export {
+  assertPageSettled,
+  buildQuietFramesScript,
+  DEFAULT_MAX_FRAMES,
+  DEFAULT_MAX_ROUNDS,
+  DEFAULT_QUIET_FRAMES,
+  DEFAULT_SETTLE_TIMEOUT_MS,
+  SettleError,
+  settlePage,
+} from './settle.ts';
+export type {
+  QuietFramesOutcome,
+  SettleDriver,
+  SettleFailureCode,
+  SettleOptions,
+  SettleResult,
+} from './settle.ts';
+export {
+  checkBlankGuard,
+  checkBlankGuardPair,
+  DEFAULT_BLANK_THRESHOLD,
+  DOM_ATTESTED_BLANK_THRESHOLD,
+  hasDomAttestation,
+  measureDominantColor,
+} from './blank-guard.ts';
+export type {
+  BlankGuardImageStats,
+  BlankGuardOptions,
+  BlankGuardPairResult,
+  BlankGuardSide,
+  BlankGuardSideResult,
+  DomAttestation,
+} from './blank-guard.ts';
+export {
+  extractAnimationNames,
+  extractImportTargets,
+  extractSelectorTokens,
+  extractVarRefs,
+  hasVendorPseudo,
+  isLayerOrderStatement,
+  parseCss,
+  splitSelectorList,
+} from './css-parse.ts';
+export type {
+  CssAtRuleNode,
+  CssDeclarationNode,
+  CssNode,
+  CssRuleNode,
+  CssSelectorSpan,
+  CssStylesheet,
+  SelectorTokens,
+} from './css-parse.ts';
+export { buildCssUsageIndex, runCssCensus } from './css-census.ts';
+export type {
+  CssCensusConfig,
+  CssCensusFile,
+  CssCensusFinding,
+  CssCensusFindingKind,
+  CssCensusFixedFile,
+  CssCensusReport,
+  CssSourceFile,
+  CssUsageIndex,
+} from './css-census.ts';
+export { lintUiLawFile, lintUiLaws, UI_LAW_RULES } from './ui-law-lint.ts';
+export type {
+  UiLawFile,
+  UiLawFinding,
+  UiLawOptions,
+  UiLawReport,
+  UiLawRuleId,
+} from './ui-law-lint.ts';
+export {
   crc32,
   createPixelWorker,
   decodePng,
