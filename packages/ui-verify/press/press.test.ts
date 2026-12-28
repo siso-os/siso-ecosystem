@@ -677,9 +677,9 @@ test('once: a menu entry is pressed on one page and each page\u2019s own control
     async shot() { return makeShot({ url: `http://127.0.0.1:4555${at}` }); },
     close: async () => undefined,
   };
-  const pages = [{ name: 'till', path: '/till' }, { name: 'stock', path: '/stock' }];
+  const pages = [{ name: 'till', path: '/#/till' }, { name: 'stock', path: '/#/stock' }];
   const report = await pressAll({ url: 'http://127.0.0.1:4555', pages, once: true, limits: { depth: 1 }, openVisitor: async () => tab });
-  assert.deepEqual(pressed, ['/till Save', '/till Menu home', '/stock Save']);
+  assert.deepEqual(pressed, ['/#/till Save', '/#/till Menu home', '/#/stock Save']);
   const all = report.pages.flatMap((p) => p.controls ?? []);
   assert.equal(new Set(all.map((c) => c.key)).size, 3);
   assert.equal(new Set(all.filter((c) => c.pressed).map((c) => c.key)).size, 3);

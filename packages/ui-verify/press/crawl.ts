@@ -168,7 +168,8 @@ export const cut = ({ at, of }: Slice, into: number): Slice[] =>
 
 const sameTarget = (a: Target, b: Target): boolean => a.kind === b.kind && a.name === b.name && a.nth === b.nth;
 const toTarget = (f: Target): Target => ({ kind: f.kind, name: f.name, nth: f.nth });
-const bareUrl = (url: string): string => url.replace(/[?#].*$/, '');
+/** The screen an address shows: a `#/…` route is a screen of its own; a query or an in-page anchor is not. */
+const screenOf = (url: string): string => url.replace(/\?[^#]*/g, '').replace(/#(?!\/).*$/, '');
 
 /** Human-readable replay path, e.g. `home > button "Settings" > button "Reset" #2`. */
 export const stepName = (s: Step): string =>
@@ -442,7 +443,7 @@ export async function explorePage(
   const registerFound = (controls: readonly Found[], url: string): void => {
     for (const c of controls) {
       seenControls.add(`${c.kind}|${c.name}|${String(c.nth)}|${c.group}`);
-      const key = `${vpLabel} ${c.frame === true ? 'frame' : bareUrl(url)} ${c.kind} ${c.name}`;
+      const key = `${vpLabel} ${c.frame === true ? 'frame' : screenOf(url)} ${c.kind} ${c.name}`;
       keys.set(`${c.kind}|${c.name}`, key);
       if (!different.has(key)) different.set(key, { pressed: false });
     }
@@ -612,7 +613,7 @@ export async function explorePage(
     }
 
     const stateKey = `${shot.sha.picture}|${shot.sha.words}|${shot.url}`;
-    const stayedOnPage = bareUrl(shot.url) === bareUrl(homeUrl);
+    const stayedOnPage = screenOf(shot.url) === screenOf(homeUrl);
     if (!stayedOnPage || expandedStates.has(stateKey)) continue;
     expandedStates.add(stateKey);
 
