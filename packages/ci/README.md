@@ -33,6 +33,70 @@ Each checkout learns costs in `.out/test-cache/test-costs.json`. Copy that table
 
 Use `siso-proof-passport --issue` or `--verify` with `--manifest FILE --signer-pub FILE --commit SHA --tree SHA --repo DIR` in addition to the passport arguments. This verifies the pinned `siso.ci-manifest/2` and current inputs, then binds its exact bytes to the `ciProofDigest` slot of `siso.proof-passport/1`. The issuer still supplies the other proof slots. Existing prototype check receipts remain readable. Pass the checkout root to the legacy verifier to add the configured lockout paths to its mandatory protections.
 
+## Run one contract on three clocks
+
+For the [reusable workflow](../../.github/workflows/ci-fast.yml), add the clock selections and policy to the same
+`bedrock-ci.json`. Each clock selects one or more distinct names from `checks`. Existing profiles still work with
+`siso-check` and `siso-test`. The versioned profile rejects unknown fields, duplicate keys and invalid selections.
+
+```json
+{
+  "schema": "siso.bedrock-ci/1",
+  "checks": [
+    { "name": "types", "cmd": ["npm", "run", "typecheck"], "cache": true },
+    { "name": "tests", "cmd": ["npm", "test"] }
+  ],
+  "clocks": { "edit": ["types"], "pr": ["types", "tests"], "trunk": ["types", "tests"] },
+  "runner": { "runsOn": "ubuntu-24.04", "cacheDir": "build", "pgPoolMode": "auto" },
+  "gates": { "static": true },
+  "cachePolicy": { "edit": "read-only", "pr": "read-only", "trunk": "on-success" }
+}
+```
+
+Run `node_modules/.bin/siso-ci run --clock edit` locally. Use `--clock pr` for the full PR plan.
+For a source checkout use `node /path/to/bedrock/bin/siso.ts ci run --clock pr` from the consumer.
+Use `--config-path ci/checks.json` for a different profile. Paths resolve from the consumer root.
+
+Add either or both optional gates to run them on PRs and trunk.
+
+```json
+{
+  "static": true,
+  "wiring-gate": { "config": "wiring-gate.config.json" },
+  "speed-audit": { "compare": "ci/baseline.json" }
+}
+```
+
+[Wiring](../wiring-gate/README.md) runs first. Speed comparison measures fresh checks once, using their timing log.
+Generate a baseline from a reviewed run with `siso-check --no-cache > checks.log` followed by
+`siso-ci audit --ci-log checks.log --save ci/baseline.json`. A missing, malformed or unrelated baseline fails the job,
+as does a regression reported by speed-audit.
+
+Pin both references below to the same full commit SHA. The workflow checks out the engine separately and runs
+`npm ci --ignore-scripts` if the consumer has a lockfile. The default Node version is 24.22.3. Set `runs-on` to match
+`runner.runsOn` if changing the label. Use an isolated runner for untrusted code.
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: siso-os/siso-ecosystem/.github/workflows/ci-fast.yml@BEDROCK_SHA
+    with:
+      ref: BEDROCK_SHA
+      clock: ${{ github.event_name == 'push' && 'trunk' || 'pr' }}
+```
+
+The job restores a private copy under `.out/bedrock-trunk` beside the consumer checkout. `cacheDir` names a relative directory
+inside that copy. Local runs use `.out/ci/<clock>/<cacheDir>`. Checks can read `SISO_CI_TRUNK_CAS_DIR`,
+`SISO_TSBUILDINFO_DIR` and `SISO_PG_SNAP_DIR`. `pgPoolMode` sets `SISO_PG_PROXY_MODE` to `off`, `auto` or `on`.
+Checks receive no signing key. Use only synthetic database fixtures and public cache data.
+Only a successful default-branch push on the trunk clock can save the copy. Set `trunk` to `read-only` to disable saves.
+
 ## Use a trusted checkout
 
 From the Bedrock root, use the current CLI. A client with a compatible pinned kit can use the kit's CI route instead.

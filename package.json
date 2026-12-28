@@ -52,6 +52,7 @@
     "./think": "./packages/think/index.ts",
     "./ui-recipes": "./packages/ui-recipes/index.ts",
     "./vault": "./packages/vault/index.ts",
+    "./wiring-gate": "./packages/wiring-gate/index.ts",
     "./package.json": "./package.json",
     "./race": "./packages/race/index.ts",
     "./engine": "./packages/engine/index.ts",
@@ -66,7 +67,7 @@
     "siso-bench": "./bin/siso-bench.ts",
     "siso-cap-box": "./bin/siso-cap-box.ts",
     "siso-check": "./.out/speed/siso-check.mjs",
-    "siso-ci": "./bin/siso-ci.ts",
+    "siso-ci": "./.out/speed/siso-ci.mjs",
     "siso-contract-lock": "./bin/siso-contract-lock.ts",
     "siso-diff-mutants": "./.out/speed/siso-diff-mutants.mjs",
     "siso-disk": "./bin/siso-disk.ts",
@@ -86,7 +87,8 @@
     "siso-sync-meta": "./bin/siso-sync-meta.ts",
     "siso-test": "./.out/speed/siso-test.mjs",
     "siso-ui": "./packages/ui-verify/siso-ui.ts",
-    "siso-vault": "./bin/siso-vault.ts"
+    "siso-vault": "./bin/siso-vault.ts",
+    "siso-wiring-gate": "./.out/speed/siso-wiring-gate.mjs"
   },
   "scripts": {
     "prepare": "node bin/prepare-speed.ts",

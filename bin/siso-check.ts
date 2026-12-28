@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
-//   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR] [--require-scars]
+//   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR] [--config-path FILE] [--require-scars]
 //   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, then their sibling tests
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
 //   siso-check.ts --push                  before a push: every wall but bench; proofs checked fresh
@@ -129,10 +129,14 @@ const LINT = 'packages/lint/typeaware-and-deadcode.ts';
 const OX = ['--ignore-pattern', '**/fixtures/**', '.', '.agents'];
 /** Every gate's suite but multistream-gate: that one guards scars, so old-bugs runs it, and fails on a skip as well. */
 const GOLD = ['packages/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts'];
-function consumerSteps(repo: string): Step[] | undefined {
+function consumerSteps(repo: string, configPath?: string): Step[] | undefined {
   // A checkout cannot replace the kernel's own enforcement plan by adding a config.
-  if (!existsSync(join(repo, 'bedrock-ci.json')) || realpathSync(repo) === resolve(import.meta.dirname, '..')) return undefined;
-  const plan = readBedrockCi(repo);
+  if (realpathSync(repo) === resolve(import.meta.dirname, '..')) {
+    if (configPath !== undefined) throw new Error('consumer config cannot replace kernel checks');
+    return undefined;
+  }
+  const plan = readBedrockCi(repo, configPath);
+  if (!plan && configPath === undefined) return undefined;
   if (!plan?.steps.length) throw new Error('bedrock-ci.json needs checks for siso-check');
   return plan.steps.map(({ name, cmd }) => ({
     name, cmd, cache: configuredCheckId(plan.steps, cmd[0] ?? '', cmd.slice(1)) === name,
@@ -410,21 +414,22 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
-      + ' [--no-cache] [--only a,b] [--repo DIR] [--require-scars] [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
+      + ' [--no-cache] [--only a,b] [--repo DIR] [--config-path FILE] [--require-scars]'
+      + ' [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
     );
     return 0;
   }
   let v: {
     json?: boolean; compact?: boolean; runs?: string; out?: string; tree?: string; 'no-cache'?: boolean; only?: string;
     repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean;
-    cert?: boolean; pr?: boolean; full?: boolean; 'require-scars'?: boolean;
+    cert?: boolean; pr?: boolean; full?: boolean; 'require-scars'?: boolean; 'config-path'?: string;
   };
   let positionals: string[];
   try {
     ({ values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
       json: { type: 'boolean' }, compact: { type: 'boolean' }, runs: { type: 'string' }, out: { type: 'string' },
       tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
-      'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
+      'only-tests': { type: 'boolean' }, fast: { type: 'boolean' }, 'config-path': { type: 'string' },
       inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' },
       cert: { type: 'boolean' }, pr: { type: 'boolean' }, full: { type: 'boolean' }, 'require-scars': { type: 'boolean' },
     } }));
@@ -452,7 +457,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const pick = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
   if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(pick); return 2; }
   let configured: Step[] | undefined;
-  try { configured = consumerSteps(repo); }
+  try { configured = consumerSteps(repo, v['config-path']); }
   catch (e) { process.stderr.write(`siso-check: ${String(e)}\n`); return 2; }
   let list: Step[];
   if (configured) list = configured;

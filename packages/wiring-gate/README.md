@@ -3,6 +3,10 @@
 Run from the repository root with Node 22.18 or later. The gate reads local files and uses Bedrock's strict JSON parser.
 It requires no npm install, credentials, network, model, or service. It never executes commands stored in a shard.
 
+In a consumer with a prepared `@siso/ecosystem` package, run `node_modules/.bin/siso-wiring-gate audit`
+or `import { audit } from '@siso/ecosystem/wiring-gate'` and check `audit('wiring-gate.config.json').ok`.
+The [CI contract](../ci/README.md#run-one-contract-on-three-clocks) can run this audit on every PR and trunk push.
+
 ```sh
 gate=packages/wiring-gate/bin/wiring-gate.ts
 node bin/siso.ts wiring-gate audit --config packages/wiring-gate/examples/wiring-gate.config.json

@@ -6,6 +6,36 @@ import { test } from 'node:test';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
 import { KIT_ROOT, makeTmp, put } from '../test-support/support.ts';
 
+function checkWiring(repo: string, run: (name: string, args: string[], code: number) => string) {
+  const shard = parseJson(readFileSync(join(KIT_ROOT, 'packages/wiring-gate/examples/catalog/wiring-gate.shard.json'), 'utf8'));
+  assert.ok(isRecord(shard));
+  put(repo, {
+    'wiring-gate.config.json': {
+      pins: { latest: 'v2.0.1', consumers: [{ path: 'pin.json', json_path: 'version' }] },
+      orphans: { packages: ['units/*'], consumers: ['app'] }, shards: 'catalog',
+    },
+    'pin.json': { version: 'v2.0.1' }, 'units/kit/index.ts': 'export {};',
+    'app/index.ts': 'import "../units/kit/index.ts";', 'catalog/kit.shard.json': shard,
+  });
+  const audit = (code: number) => {
+    const cli = parseJson(run('siso-wiring-gate', ['audit'], code));
+    const api = execFileSync(process.execPath, ['--input-type=module', '-e',
+      "import { audit } from '@siso/ecosystem/wiring-gate'; console.log(JSON.stringify(audit('wiring-gate.config.json')));",
+    ], { cwd: repo, encoding: 'utf8' });
+    assert.deepEqual(parseJson(api), cli);
+    assert.ok(isRecord(cli) && isRecord(cli['checks']));
+    assert.equal(cli['ok'], code === 0);
+    return Object.entries(cli['checks']).filter(([, result]) => isRecord(result) && result['ok'] === false).map(([name]) => name);
+  };
+  assert.deepEqual(audit(0), []);
+  put(repo, { 'pin.json': { version: 'v2.0.0' } });
+  assert.deepEqual(audit(1), ['pins']);
+  put(repo, { 'pin.json': { version: 'v2.0.1' }, 'app/index.ts': 'export {};' });
+  assert.deepEqual(audit(1), ['orphans']);
+  put(repo, { 'app/index.ts': 'import "../units/kit/index.ts";', 'catalog/kit.shard.json': { ...shard, wired_in: [] } });
+  assert.deepEqual(audit(1), ['shards', 'orphans']);
+}
+
 test('installed speed tools cache a foreign project and catch assertion, barrel and environment faults', (t) => {
   const repo = makeTmp(t, 'speed-consumer');
   const kit = join(repo, 'node_modules/@siso/ecosystem'), bin = join(repo, 'node_modules/.bin');
@@ -23,7 +53,7 @@ test('installed speed tools cache a foreign project and catch assertion, barrel 
     import { stripOnceFlag } from '@siso/ecosystem/testloop/strip-cache';
     assert.equal(STATIC_CACHE_SCHEMA, 'siso.static-cache/3');
     assert.match(stripOnceFlag(), /^--import=data:/);
-    for (const door of ['engine', 'truth', 'live-types', 'testloop']) {
+    for (const door of ['engine', 'truth', 'live-types', 'testloop', 'wiring-gate']) {
       assert.ok(Object.keys(await import('@siso/ecosystem/' + door)).length);
     }`], { cwd, env });
   const sourcePackage = readFileSync(join(stage, 'package.json'), 'utf8');
@@ -39,7 +69,7 @@ test('installed speed tools cache a foreign project and catch assertion, barrel 
   for (const path of excluded) assert.equal(existsSync(join(kit, path)), false, path);
   const pkg = parseJson(readFileSync(join(kit, 'package.json'), 'utf8'));
   assert.ok(isRecord(pkg) && isRecord(pkg['bin']));
-  for (const name of ['siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants']) {
+  for (const name of ['siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants', 'siso-ci', 'siso-wiring-gate']) {
     assert.equal(typeof pkg['bin'][name], 'string');
     assert.ok(existsSync(join(bin, name)));
   }
@@ -61,7 +91,7 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
       cwd: repo, env: { ...env, EXPECTED_ANSWER: want }, encoding: 'utf8', timeout: 30_000,
     });
     assert.equal(child.status, code, `${name}: ${String(child.error ?? '')} ${child.stdout} ${child.stderr}`);
-    return child.stdout + child.stderr;
+    return name === 'siso-wiring-gate' ? child.stdout : child.stdout + child.stderr;
   };
   for (const name of ['siso-proof-passport', 'siso-diff-mutants']) assert.match(run(name, [], 2), /usage:/);
   const both = (code: number, cached: number, want?: string, staticCached = cached) => {
@@ -88,4 +118,14 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
   writeFileSync(join(repo, barrel), entry);
   both(0, 0, '42', 1);
   both(1, 0, '43');
+  checkWiring(repo, run);
+  put(repo, { 'bedrock-ci.json': {
+    schema: 'siso.bedrock-ci/1', checks: [{ name: 'contract', cmd: ['node', '--test', file] }],
+    clocks: { edit: ['contract'], pr: ['contract'], trunk: ['contract'] },
+    runner: { runsOn: 'ubuntu-24.04', cacheDir: 'ci', pgPoolMode: 'off' },
+    gates: { static: true, 'wiring-gate': { config: 'wiring-gate.config.json' } },
+    cachePolicy: { edit: 'read-only', pr: 'read-only', trunk: 'on-success' },
+  }, [file]: source.replace('Number(process.env.EXPECTED_ANSWER)', '42') });
+  assert.match(run('siso-ci', ['run', '--clock', 'edit'], 0), /PASS\s+contract/);
+  assert.match(run('siso-ci', ['run', '--clock', 'pr'], 1), /wired_in/);
 });
