@@ -2,7 +2,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { takePidLock } from '../contract/contract.api.ts'
@@ -27,6 +27,7 @@ function waitWithDeadline<T>(timeoutMs: number, intervalMs: number, check: () =>
   })
 }
 export interface ClientOptions {
+  readonly persist?: boolean
   readonly stateDir: string; readonly spawn?: boolean; readonly idleMs?: number
   readonly ringSize?: number; readonly maxClusters?: number; readonly startTimeoutMs?: number
 }
@@ -41,16 +42,20 @@ export const readStamp = (stateDir: string, template: string): string | null => 
 async function connectOrSpawn(o: ClientOptions): Promise<Socket> {
   const path = sockFile(o.stateDir), lock = join(o.stateDir, 'spawn.lock')
   const timeoutMs = o.startTimeoutMs ?? 60_000, deadline = Date.now() + timeoutMs
-  mkdirSync(o.stateDir, { recursive: true })
+  mkdirSync(o.stateDir, { recursive: true, mode: 0o700 })
   let spawned = false
   return waitWithDeadline<Socket>(timeoutMs, 25, async () => {
     try { return await connectOnce(path) } catch (e) { if (o.spawn === false) throw e }
     if (!spawned) {
+      // A hibernating daemon removes its socket before the stopped PGDATA is safe to open.
+      const holder = Number(readStampLike(join(o.stateDir, 'daemon.lock')))
+      if (holder > 0 && pidAlive(holder)) return null
       // Another client spawning, or a dead one's lock being cleared: try again next turn. Up, the daemon's socket releases it.
       if (takePidLock(lock).ok) {
         const log = openSync(join(o.stateDir, 'daemon.log'), 'a')
         const args = [DAEMON, '--state-dir', resolve(o.stateDir), '--idle-ms', String(o.idleMs ?? 900_000),
           '--ring', String(o.ringSize ?? 4), '--max-clusters', String(o.maxClusters ?? 2)]
+        if (o.persist) args.push('--persist')
         const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log] })
         child.unref(); closeSync(log); spawned = true
         rmLockWhenUp(path, lock, child.pid ?? 0, deadline)
@@ -83,7 +88,13 @@ export class PgPoolClient {
       this.#pending.clear()
     })
   }
-  static async open(o: ClientOptions): Promise<PgPoolClient> { return new PgPoolClient(o.stateDir, await connectOrSpawn(o)) }
+  /** With no options, attach to the shared pool advertised by the runner. */
+  static async open(o?: ClientOptions): Promise<PgPoolClient> {
+    if (o) return new PgPoolClient(o.stateDir, await connectOrSpawn(o))
+    const path = process.env['SISO_PG_POOL_SOCK']
+    if (!path) throw new Error('pg-pool: set SISO_PG_POOL_SOCK or supply a stateDir')
+    return new PgPoolClient(dirname(path), await connectOnce(path))
+  }
   async #rpc(body: Body<PoolReq>): Promise<Extract<PoolRes, { ok: true }>> {
     const id = ++this.#seq
     const res = await new Promise<PoolRes>((r) => { this.#pending.set(id, r); this.#sock.write(encode({ ...body, id })) })

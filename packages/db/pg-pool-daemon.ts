@@ -5,34 +5,46 @@
 //              start commits once) must be 0, else the DB is dropped and re-cloned: a COMMIT that escaped the
 //              savepoint can never reach the next lease, even when the caller swears `dirty: false`
 //   cluster    Tier-C: `cp -a` of a stopped, migrated PGDATA snapshot + its own postmaster, at most `maxClusters` alive
-// Idle for `idleMs` with no lease out: shuts down. SIGTERM/SIGINT/`shutdown`: stops every postmaster, deletes PGDATA.
+// Idle for `idleMs`: --persist keeps stopped PGDATA and sealed templates for the next start. SIGTERM/SIGINT/`shutdown`: stops every postmaster, deletes PGDATA.
 import { execFile, spawn } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 import { encode, lineSplitter, parseReq, schemaManifest, sockFile, stampFile } from './pg-pool-protocol.ts'
 import type { HealthInfo, LeaseInfo, PoolReq, PoolRes, ReleaseInfo } from './pg-pool-protocol.ts'
+import {
+  captureSlotBaseline, cleanSlotStamp, prepareSlotTables, resetSlotContents, restoreRoleSettings, roleSettings, type SlotBaseline,
+} from './pg-slot-recycle.ts'
 import { PgConn, findPgBin, quoteIdent as q } from './pg-wire.ts'
 import { resolveNativeBinary } from '../host/native-bin.api.ts'
-import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts'
+import { isRecord, mapBounded, parseJson, takePidLock, writeFileWhole } from '../contract/contract.api.ts'
 const run = promisify(execFile)
 const PORT = 5432
 const PG_FLAGS: Readonly<Record<string, string>> = {
-  fsync: 'off', synchronous_commit: 'off', full_page_writes: 'off', jit: 'off', autovacuum: 'off', wal_level: 'minimal',
+  fsync: 'off', synchronous_commit: 'off', full_page_writes: 'off', jit: 'off', wal_level: 'minimal',
   max_wal_senders: '0', shared_buffers: '64MB', work_mem: '4MB', max_connections: '64', listen_addresses: "''",
 }
 export interface DaemonOptions {
+  readonly persist?: boolean
   readonly useNativeProxy?: boolean
   readonly nativeBinary?: string
   readonly stateDir: string; readonly pgBin: string; readonly idleMs: number; readonly ringSize: number; readonly maxClusters: number
+}
+export function proxyMode(env: NodeJS.ProcessEnv, override?: boolean): 'on' | 'off' | 'auto' {
+  if (override !== undefined) return override ? 'on' : 'off'
+  const mode = env['SISO_PG_PROXY_MODE'] ?? (env['SISO_PG_POOL_SOCK'] ? 'auto' : 'off')
+  if (mode === 'auto' || mode === 'on' || mode === 'off') return mode
+  throw new Error('invalid SISO_PG_PROXY_MODE')
 }
 function proxyBin(o: DaemonOptions): string | null {
   return resolveNativeBinary('siso-pg-proxy', { binary: o.nativeBinary })
 }
 
 async function cloneDir(o: DaemonOptions, src: string, dest: string): Promise<void> {
+  // Directory cloning is independent of the optional savepoint connection proxy.
   const bin = proxyBin(o)
   if (!bin) { await run('cp', ['-a', src, dest]); return }
   const result = await run(bin, ['clone-dir', src, dest], { timeout: 300_000 })
@@ -185,9 +197,11 @@ interface Worker { slot?: ProxySlot; readonly db: string; commits: number; sessi
 interface Waiter { readonly ok: (db: string) => void; readonly fail: (e: Error) => void }
 interface Tpl {
   readonly name: string; readonly sha: string; readonly db: string
+  readonly baseline: SlotBaseline; readonly stamp: string; out: number
   readonly ready: string[]; readonly idle: Worker[]; readonly waiters: Waiter[]; filling: number; retired: boolean
 }
 interface Lease {
+  readonly guard?: PgConn
   readonly info: LeaseInfo; readonly owner: Socket; readonly tpl: Tpl | null; readonly worker: Worker | null; readonly clusterDir: string | null
 }
 export class PoolDaemon {
@@ -201,18 +215,25 @@ export class PoolDaemon {
   readonly #builds = new Map<string, Promise<Tpl>>()
   readonly #snaps = new Map<string, Promise<string>>()
   readonly #leases = new Map<string, Lease>()
+  readonly #guards: PgConn[] = []
+  readonly #pending = new Set<{ owner: Socket; id: number }>()
   readonly #sem: Semaphore
   readonly #started = Date.now()
+  readonly #unlock: () => void
+  #clients = 0
+  #busy = 0
   #server: Server | null = null
   #idle: NodeJS.Timeout | null = null
+  #roles: ReadonlyMap<string, string> = new Map()
   #seq = 0
   #recycled = 0
   #buildCount = 0
   #stopping: Promise<void> | null = null
   #onStopped: () => void = () => undefined
-  /** Resolves once stop() has removed every postmaster, PGDATA dir and the socket. */
+  /** Resolves once stop() has removed every postmaster and the socket. */
   readonly stopped = new Promise<void>((r) => { this.#onStopped = r })
-  private constructor(o: DaemonOptions, admin: PgConn, cloner: PgConn) {
+  private constructor(o: DaemonOptions, admin: PgConn, cloner: PgConn, unlock: () => void) {
+    this.#unlock = unlock
     this.#o = o
     this.#pgDir = join(o.stateDir, 'pg')
     this.#admin = admin
@@ -222,21 +243,46 @@ export class PoolDaemon {
   }
   /** initdb once into pg/base (kept stopped for Tier-C snapshots), `cp -a` it to pg/primary, start, open 2 admin conns. */
   static async start(o: DaemonOptions): Promise<PoolDaemon> {
-    const mode = o.useNativeProxy === undefined ? process.env['SISO_PG_PROXY_MODE'] ?? 'off' : o.useNativeProxy ? 'on' : 'off'
-    if (!['auto', 'on', 'off'].includes(mode)) throw new Error('invalid SISO_PG_PROXY_MODE')
-    const bin = proxyBin(o)
+    const mode = proxyMode(process.env, o.useNativeProxy)
+    const bin = mode === 'off' ? null : proxyBin(o)
     if (mode === 'on' && !bin) throw new Error('siso-pg-proxy required')
-    const pgDir = join(o.stateDir, 'pg')
-    rmSync(pgDir, { recursive: true, force: true })
-    mkdirSync(pgDir, { recursive: true })
-    await initCluster(o.pgBin, join(pgDir, 'base'))
-    await cloneDir(o, join(pgDir, 'base'), join(pgDir, 'primary'))
-    setInstance(join(pgDir, 'primary'), pgDir, PORT)
-    await pgCtl(o.pgBin, join(pgDir, 'primary'), 'start')
-    const target = { socketDir: pgDir, port: PORT, database: 'postgres' }
-    const admin = await PgConn.connect(target)
-    await admin.query('SET stats_fetch_consistency = none')
-    return new PoolDaemon({ ...o, useNativeProxy: mode !== 'off' && bin !== null }, admin, await PgConn.connect(target))
+    mkdirSync(o.stateDir, { recursive: true, mode: 0o700 })
+    const lock = takePidLock(join(o.stateDir, 'daemon.lock'))
+    if (!lock.ok) throw new Error(`pg-pool: state directory busy: ${lock.error}`)
+    try { return await PoolDaemon.#boot({ ...o, useNativeProxy: bin !== null }, lock.value) }
+    catch (e) { lock.value(); throw e }
+  }
+  static async #boot(o: DaemonOptions, unlock: () => void): Promise<PoolDaemon> {
+    const pgDir = join(o.stateDir, 'pg'), primary = join(pgDir, 'primary')
+    const marker = join(pgDir, 'hibernated-v2')
+    const pid = join(primary, 'postmaster.pid')
+    if (existsSync(pid) && alive(Number(readFileSync(pid, 'utf8').split('\n')[0]))) throw new Error('pg-pool: primary already running')
+    const resume = o.persist && existsSync(marker) && readFileSync(marker, 'utf8') === o.pgBin
+    if (resume) rmSync(marker)
+    else {
+      rmSync(pgDir, { recursive: true, force: true })
+      mkdirSync(pgDir, { mode: 0o700 })
+      await initCluster(o.pgBin, join(pgDir, 'base'))
+      await cloneDir(o, join(pgDir, 'base'), primary)
+    }
+    setInstance(primary, pgDir, PORT)
+    await pgCtl(o.pgBin, primary, 'start')
+    try {
+      const target = { socketDir: pgDir, port: PORT, database: 'postgres' }
+      const admin = await PgConn.connect(target)
+      await admin.query('SET stats_fetch_consistency = none')
+      const daemon = new PoolDaemon(o, admin, await PgConn.connect(target), unlock)
+      daemon.#roles = await roleSettings(admin)
+      if (resume) {
+        // Never infer cleanliness from a leftover lease, proxy worker or ring name.
+        const stale = await admin.query("SELECT datname FROM pg_database WHERE datname ~ '^(p|ring|lease)_'")
+        for (const [db] of stale.rows) if (db) await daemon.#drop(db)
+      }
+      return daemon
+    } catch (e) {
+      await pgCtl(o.pgBin, primary, '-m', 'fast', 'stop')
+      throw e
+    }
   }
   get pgPid(): number { return Number(readFileSync(join(this.#pgDir, 'primary', 'postmaster.pid'), 'utf8').split('\n')[0]) }
   #log(msg: string): void { process.stderr.write(`[pg-pool ${new Date().toISOString()}] ${msg}\n`) }
@@ -248,9 +294,10 @@ export class PoolDaemon {
       rmSync(path, { force: true })
     }
     const server = createServer((sock) => {
+      this.#clients++
       sock.on('data', lineSplitter((line) => { void this.#onLine(line, sock) }))
       sock.on('error', () => undefined)
-      sock.on('close', () => { this.#orphaned(sock) })
+      sock.on('close', () => { this.#clients--; this.#orphaned(sock); this.#touch() })
     })
     // Written before the socket accepts: a client that has connected can always read it (stop() removes it).
     writeFileSync(join(this.#o.stateDir, 'daemon.json'), JSON.stringify({ pid: process.pid, pgPid: this.pgPid }))
@@ -261,21 +308,32 @@ export class PoolDaemon {
   }
   async #onLine(line: string, sock: Socket): Promise<void> {
     this.#touch()
+    this.#busy++
     let req: PoolReq | null = null
+    let pending: { owner: Socket; id: number } | undefined
     let res: PoolRes
     try {
       req = parseReq(line)
+      if (this.#stopping) throw new Error('pg-pool: stopping')
+      if (req.op === 'lease') {
+        pending = { owner: sock, id: req.id }
+        this.#pending.add(pending)
+      }
       res = await this.#handle(req, sock)
     } catch (e) {
       res = { id: req?.id ?? -1, ok: false, error: e instanceof Error ? e.message : String(e) }
     }
-    if (!sock.destroyed) sock.write(encode(res), () => { if (req?.op === 'shutdown') void this.stop('shutdown request') })
-    else if (req?.op === 'shutdown') void this.stop('shutdown request')
+    this.#busy--
+    if (pending && !this.#pending.delete(pending)) return // shutdown already answered
+    if (req?.op === 'shutdown') void this.stop('shutdown request')
+    if (!sock.destroyed) sock.write(encode(res))
   }
   async #handle(req: PoolReq, owner: Socket): Promise<PoolRes> {
     switch (req.op) {
       case 'lease': return { id: req.id, ok: true, op: 'lease', lease: await this.#lease(req, owner) }
-      case 'release': return { id: req.id, ok: true, op: 'release', release: await this.#release(req.leaseId, req.dirty) }
+      case 'release':
+        if (this.#leases.get(req.leaseId)?.owner !== owner) throw new Error('pg-pool: unknown lease or wrong owner')
+        return { id: req.id, ok: true, op: 'release', release: await this.#release(req.leaseId, req.dirty) }
       case 'health': return { id: req.id, ok: true, op: 'health', health: this.health() }
       case 'shutdown': return { id: req.id, ok: true, op: 'shutdown' }
       default: { const bad: never = req; throw new Error(`pg-pool: unexpected op ${String(bad)}`) }
@@ -316,30 +374,47 @@ export class PoolDaemon {
   async #build(name: string, dir: string, sha: string): Promise<Tpl> {
     const t0 = performance.now()
     const db = `tpl_${name}_${sha.slice(0, 12)}`
-    await this.#cloner.query(`DROP DATABASE IF EXISTS ${q(db)} WITH (FORCE)`)
-    await this.#cloner.query(`CREATE DATABASE ${q(db)} TEMPLATE template0`)
-    const conn = await PgConn.connect({ socketDir: this.#pgDir, port: PORT, database: db })
-    try { await this.#migrate(conn, dir, sha) } finally { await conn.close() }
-    await this.#cloner.query(`ALTER DATABASE ${q(db)} WITH ALLOW_CONNECTIONS false IS_TEMPLATE true`)
-    const tpl: Tpl = { name, sha, db, ready: [], idle: [], waiters: [], filling: 0, retired: false }
+    const sealed = this.#o.persist && (await this.#admin.queryParams(
+      "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = $1 AND datistemplate AND NOT datallowconn", [db]
+    )).rows[0]?.[0] === `template v2 ${sha}`
+    await restoreRoleSettings(this.#admin, this.#roles)
+    if (sealed) await this.#cloner.query(`ALTER DATABASE ${q(db)} ALLOW_CONNECTIONS true IS_TEMPLATE false`)
+    else {
+      await this.#cloner.query(`DROP DATABASE IF EXISTS ${q(db)} WITH (FORCE)`)
+      await this.#cloner.query(`CREATE DATABASE ${q(db)} TEMPLATE template0`)
+      const conn = await this.#connect(db)
+      try {
+        await this.#migrate(conn, dir, sha)
+        await prepareSlotTables(conn)
+      } finally { await conn.close() }
+    }
+    const probe = await this.#connect(db)
+    let baseline: SlotBaseline
+    try { baseline = await captureSlotBaseline(probe) } finally { await probe.close() }
+    this.#roles = await roleSettings(this.#admin)
+    await this.#cloner.query(`ALTER DATABASE ${q(db)} WITH ALLOW_CONNECTIONS false IS_TEMPLATE true;
+      COMMENT ON DATABASE ${q(db)} IS 'template v2 ${sha}'`)
+    const tpl: Tpl = { name, sha, db, baseline, stamp: cleanSlotStamp(sha, baseline), out: 0, ready: [], idle: [], waiters: [], filling: 0, retired: false }
     const old = this.#tpls.get(name)
     this.#tpls.set(name, tpl)
     if (old) this.#retire(old)
     const stamp = stampFile(this.#o.stateDir, name)
     writeFileWhole(stamp, sha)
-    this.#buildCount++
+    if (!sealed) this.#buildCount++
     this.#log(`template ${db} built in ${(performance.now() - t0).toFixed(1)} ms`)
     this.#refill(tpl)
     return tpl
   }
   #retire(t: Tpl): void {
     t.retired = true
+    for (const w of t.waiters.splice(0)) w.fail(new Error('pg-pool: schema changed'))
     for (const db of [...t.ready.splice(0), ...t.idle.splice(0).map((w) => w.db), t.db]) void this.#drop(db)
   }
   async #drop(db: string): Promise<void> {
     this.#slots.get(db)?.close()
     this.#slots.delete(db)
     try {
+      if (db.startsWith('tpl_')) await this.#cloner.query(`ALTER DATABASE ${q(db)} IS_TEMPLATE false`)
       await this.#cloner.query(`DROP DATABASE IF EXISTS ${q(db)} WITH (FORCE)`)
     } catch (e: unknown) {
       if (!this.#stopping) this.#log(`drop ${db}: ${String(e)}`)
@@ -347,7 +422,8 @@ export class PoolDaemon {
   }
   async #cloneIntoRing(t: Tpl, db: string): Promise<void> {
     try {
-      await this.#cloner.query(`CREATE DATABASE ${q(db)} TEMPLATE ${q(t.db)} STRATEGY = ${this.#strategy}`)
+      await this.#cloner.query(`CREATE DATABASE ${q(db)} TEMPLATE ${q(t.db)} STRATEGY = ${this.#strategy} ALLOW_CONNECTIONS false`)
+      await this.#cloner.query(`COMMENT ON DATABASE ${q(db)} IS '${t.stamp}'`)
       t.filling--
       const w = t.waiters.shift()
       if (w) w.ok(db)
@@ -356,23 +432,35 @@ export class PoolDaemon {
       this.#refill(t)
     } catch (e: unknown) {
       t.filling--
+      void this.#drop(db)
       const err = e instanceof Error ? e : new Error(String(e))
       for (const w of t.waiters.splice(0)) w.fail(err)
       if (!this.#stopping) this.#log(`clone ${db} failed: ${err.message}`)
     }
   }
   #refill(t: Tpl): void {
-    while (!t.retired && !this.#stopping && t.ready.length + t.filling < this.#o.ringSize + t.waiters.length) {
+    while (!t.retired && !this.#stopping && t.ready.length + t.filling < Math.max(0, this.#o.ringSize - t.out) + t.waiters.length) {
       t.filling++
       const db = `${t.db.replace(/^tpl_/, 'p_')}_${++this.#seq}`
       void this.#cloneIntoRing(t, db)
     }
   }
+  #connect(database: string): Promise<PgConn> {
+    return PgConn.connect({ socketDir: this.#pgDir, port: PORT, database })
+  }
   #fresh(t: Tpl): Promise<string> {
+    if (this.#stopping || t.retired) throw new Error('pg-pool: stopping or retired template')
     const db = t.ready.shift()
     const p = db !== undefined ? Promise.resolve(db) : new Promise<string>((ok, fail) => { t.waiters.push({ ok, fail }) })
     this.#refill(t)
     return p
+  }
+  async #newWorker(t: Tpl): Promise<Worker> {
+    const db = await this.#fresh(t)
+    await this.#admin.query(`COMMENT ON DATABASE ${q(db)} IS NULL; ALTER DATABASE ${q(db)} ALLOW_CONNECTIONS true`)
+    // A slot returning from clone duty already has maintenance commits.
+    const stats = await this.#admin.queryParams('SELECT xact_commit, sessions FROM pg_stat_database WHERE datname = $1', [db])
+    return { db, commits: Number(stats.rows[0]?.[0] ?? 0), sessions: Number(stats.rows[0]?.[1] ?? 0) }
   }
   // ---- lease / release --------------------------------------------------------------------------------------------
   async #lease(req: LeaseReq, owner: Socket): Promise<LeaseInfo> {
@@ -381,10 +469,12 @@ export class PoolDaemon {
     const base = { leaseId, tier: req.tier, template: req.template, schemaSha: req.schemaSha, user: 'postgres', pgBin: this.#o.pgBin }
     if (req.tier === 'cluster') return this.#leaseCluster(req, base, owner)
     const tpl = await this.#template(req.template, req.migrationsDir, req.schemaSha)
-    const worker = req.tier === 'savepoint' ? tpl.idle.pop() ?? { db: await this.#fresh(tpl), commits: 0, sessions: 0 } : null
-    const database = worker ? worker.db : await this.#fresh(tpl)
+    if (req.tier === 'clone') return this.#leaseClone(tpl, base, owner)
+    await restoreRoleSettings(this.#admin, this.#roles)
+    const worker = tpl.idle.pop() ?? await this.#newWorker(tpl)
+    const database = worker.db
     let socketDir = this.#pgDir
-    if (worker && this.#o.useNativeProxy) {
+    if (this.#o.useNativeProxy) {
       try {
         if (!worker.slot) {
           const bin = proxyBin(this.#o)
@@ -396,9 +486,72 @@ export class PoolDaemon {
         if (owner.destroyed || this.#stopping) throw new Error('pg-pool: lease cancelled')
       } catch (e) { await this.#drop(database); throw e }
     }
+    if (owner.destroyed || this.#stopping) { await this.#drop(database); throw new Error('pg-pool: stopping or lease cancelled') }
     const info: LeaseInfo = { ...base, socketDir, port: PORT, database, dataDir: null }
     this.#leases.set(leaseId, { info, owner, tpl, worker, clusterDir: null })
     return info
+  }
+  // The guard is a dedicated session in postgres. Its advisory key is the slot OID, stable
+  // across both renames. A connection lost at any point prevents publication of a clean stamp.
+  async #leaseClone(t: Tpl, base: Omit<LeaseInfo, 'socketDir' | 'port' | 'database' | 'dataDir'>, owner: Socket): Promise<LeaseInfo> {
+    t.out++
+    let db: string | undefined, guard: PgConn | undefined
+    try {
+      db = await this.#fresh(t)
+      await restoreRoleSettings(this.#admin, this.#roles)
+      guard = this.#guards.pop() ?? await this.#connect('postgres')
+      const lock = await guard.queryParams(`SELECT pg_try_advisory_lock(oid::bigint), shobj_description(oid, 'pg_database')
+        FROM pg_database WHERE datname = $1 AND NOT datallowconn`, [db])
+      if (lock.rows[0]?.[0] === 'f') {
+        db = undefined // Another session owns it. Never terminate its backends or drop it.
+        throw new Error('pg-pool: ring slot locked')
+      }
+      if (lock.rows[0]?.[1] !== t.stamp) throw new Error('pg-pool: unverified ring slot')
+      const database = `lease_${++this.#seq}`
+      await guard.query(`ALTER DATABASE ${q(db)} RENAME TO ${q(database)};
+        COMMENT ON DATABASE ${q(database)} IS NULL; ALTER DATABASE ${q(database)} ALLOW_CONNECTIONS true`)
+      db = database
+      if (owner.destroyed || t.retired || this.#stopping) throw new Error('pg-pool: stopping or lease cancelled')
+      const info: LeaseInfo = { ...base, socketDir: this.#pgDir, port: PORT, database, dataDir: null }
+      this.#leases.set(info.leaseId, { info, owner, tpl: t, worker: null, clusterDir: null, guard })
+      return info
+    } catch (e) {
+      t.out--
+      await guard?.close()
+      if (db) await this.#drop(db)
+      this.#refill(t)
+      if (this.#stopping) throw new Error('pg-pool: stopping', { cause: e })
+      throw e
+    }
+  }
+  async #returnClone(t: Tpl, database: string, guard: PgConn, dirty: boolean): Promise<ReleaseInfo> {
+    let db = database, parked = false
+    try {
+      await guard.query(`ALTER DATABASE ${q(db)} ALLOW_CONNECTIONS false`)
+      await this.#admin.queryParams('SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = $1', [db])
+      if (await restoreRoleSettings(this.#admin, this.#roles)) throw new Error('catalog drift in db_role_settings')
+      if (dirty || t.retired || this.#stopping) throw new Error(dirty ? 'caller marked dirty' : 'schema changed')
+      const ring = `ring_${++this.#seq}`
+      await guard.query(`ALTER DATABASE ${q(db)} RENAME TO ${q(ring)}; ALTER DATABASE ${q(ring)} ALLOW_CONNECTIONS true`)
+      db = ring
+      const conn = await this.#connect(ring)
+      try { await resetSlotContents(conn, t.baseline) } finally { await conn.close() }
+      await guard.query(`ALTER DATABASE ${q(ring)} ALLOW_CONNECTIONS false; COMMENT ON DATABASE ${q(ring)} IS '${t.stamp}'; SELECT pg_advisory_unlock_all()`)
+      if (t.retired || this.#stopping || t.ready.length >= this.#o.ringSize) throw new Error('slot retired')
+      // Only idle, explicitly unlocked sessions can be shared across leases. Avoid a
+      // postmaster fork on the warm path without keeping one session per template.
+      if (this.#guards.length < this.#o.ringSize) { this.#guards.push(guard); parked = true }
+      t.ready.unshift(ring)
+      return { recycled: false, reason: 'clean' }
+    } catch (e) {
+      this.#recycled++
+      await this.#drop(db)
+      return { recycled: true, reason: e instanceof Error ? e.message : 'slot quarantined' }
+    } finally {
+      if (!parked) await guard.close()
+      t.out--
+      this.#refill(t)
+    }
   }
   /** Ends every backend on `db`, then waits for the ProcArray to empty (RENAME refuses while anyone is attached). */
   async #quiesce(db: string): Promise<void> {
@@ -415,8 +568,7 @@ export class PoolDaemon {
   }
   async #replenishIdle(tpl: Tpl): Promise<void> {
     try {
-      const db = await this.#fresh(tpl)
-      tpl.idle.push({ db, commits: 0, sessions: 0 })
+      tpl.idle.push(await this.#newWorker(tpl))
     } catch (e: unknown) {
       if (!this.#stopping) this.#log(`replenish ${tpl.name}: ${String(e)}`)
     }
@@ -431,7 +583,9 @@ export class PoolDaemon {
       return { recycled: true, reason: 'cluster destroyed' }
     }
     const { tpl, worker } = l
-    if (!tpl || !worker) { void this.#drop(l.info.database); return { recycled: true, reason: 'clone dropped' } }
+    if (!tpl) throw new Error('pg-pool: missing template')
+    if (!worker && l.guard) return this.#returnClone(tpl, l.info.database, l.guard, dirty)
+    if (!worker) throw new Error('pg-pool: missing worker')
     if (worker.slot) {
       let reason = dirty ? 'caller marked dirty' : 'schema changed'
       if (!dirty && !tpl.retired) {
@@ -467,7 +621,10 @@ export class PoolDaemon {
   }
   /** A worker that died without releasing: everything it held is treated as dirty. */
   #orphaned(sock: Socket): void {
-    for (const [id, l] of this.#leases) if (l.owner === sock) void this.#release(id, true).catch((e: unknown) => { this.#log(String(e)) })
+    for (const [id, l] of this.#leases) if (l.owner === sock) {
+      this.#busy++
+      void this.#release(id, true).catch((e: unknown) => { this.#log(String(e)) }).finally(() => { this.#busy-- })
+    }
   }
   // ---- Tier-C: PGDATA snapshot clusters ---------------------------------------------------------------------------
   #snapshot(name: string, dir: string, sha: string): Promise<string> {
@@ -527,14 +684,24 @@ export class PoolDaemon {
   }
   // ---- lifecycle --------------------------------------------------------------------------------------------------
   #touch(): void {
+    if (this.#stopping) return
     if (this.#idle) clearTimeout(this.#idle)
-    this.#idle = setTimeout(() => { if (this.#leases.size === 0) void this.stop('idle'); else this.#touch() }, this.#o.idleMs)
+    this.#idle = setTimeout(() => {
+      if (this.#leases.size || this.#busy || (this.#o.persist && this.#clients)) this.#touch()
+      else void this.stop('idle')
+    }, this.#o.idleMs)
   }
   stop(reason: string): Promise<void> {
     this.#stopping ??= (async () => {
       this.#log(`stopping: ${reason}`)
       if (this.#idle) clearTimeout(this.#idle)
       this.#server?.close()
+      // Send cancellations before acknowledging shutdown. The caller can close its socket
+      // immediately on acknowledgement, even while CREATE DATABASE is still unwinding.
+      for (const { owner, id } of this.#pending) {
+        if (!owner.destroyed) owner.write(encode({ id, ok: false, error: 'pg-pool: stopping' }))
+      }
+      this.#pending.clear()
       for (const slot of this.#slots.values()) slot.close()
       this.#slots.clear()
       // No new ring clone starts, and nobody waits on one that never comes: retire every template, fail its waiters.
@@ -551,32 +718,46 @@ export class PoolDaemon {
         return stopNext(idx + 1)
       }
       await stopNext(0)
-      await Promise.allSettled([this.#admin.close(), this.#cloner.close()])
+      let keep = this.#o.persist && reason === 'idle' && !this.#leases.size && !this.#busy
+      if (keep) {
+        try { await restoreRoleSettings(this.#admin, this.#roles) } catch { keep = false }
+      }
+      const sessions = [this.#admin, this.#cloner, ...this.#guards]
+      for (const lease of this.#leases.values()) if (lease.guard) sessions.push(lease.guard)
+      await mapBounded(sessions, 8, (session) => session.close())
       // The primary is a disposable temp cluster: give a fast stop 2 s (an in-flight CREATE DATABASE can hold it far
       // longer), then stop it immediately. pg_ctl's last -t wins over pgCtl's default 60.
       const primary = join(this.#pgDir, 'primary')
       await pgCtl(this.#o.pgBin, primary, '-m', 'fast', '-t', String(FAST_STOP_S), 'stop')
-        .catch(() => pgCtl(this.#o.pgBin, primary, '-m', 'immediate', 'stop'))
+        .catch(() => { keep = false; return pgCtl(this.#o.pgBin, primary, '-m', 'immediate', 'stop') })
         .catch((e: unknown) => { this.#log(`stop primary: ${String(e)}`) })
-      rmSync(this.#pgDir, { recursive: true, force: true })
+      if (keep) writeFileWhole(join(this.#pgDir, 'hibernated-v2'), this.#o.pgBin)
+      else rmSync(this.#pgDir, { recursive: true, force: true })
       rmSync(sockFile(this.#o.stateDir), { force: true })
       rmSync(join(this.#o.stateDir, 'daemon.json'), { force: true })
+      this.#unlock()
       this.#onStopped()
     })()
     return this.#stopping
   }
 }
+export function temporaryPoolDir(preferred = process.env['SISO_PG_TMP']): string {
+  const fallback = (): string => mkdtempSync(join(tmpdir(), 'siso-pg-'))
+  if (preferred) {
+    try {
+      const fs = statfsSync(preferred)
+      if (fs.bavail * fs.bsize >= 512 * 1024 * 1024) return mkdtempSync(join(preferred, 'siso-pg-'))
+    } catch { return fallback() }
+  }
+  return fallback()
+}
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
-    'state-dir': { type: 'string' }, 'idle-ms': { type: 'string' }, ring: { type: 'string' }, 'max-clusters': { type: 'string' },
+    persist: { type: 'boolean' }, 'state-dir': { type: 'string' }, 'idle-ms': { type: 'string' }, ring: { type: 'string' }, 'max-clusters': { type: 'string' },
   } })
-  const fallbackTmp = process.env['SISO_PG_TMP'] ? join(process.env['SISO_PG_TMP'], `siso-pg-${process.pid}`) : undefined
-  const stateDir = values['state-dir'] ?? fallbackTmp
-  if (!stateDir) throw new Error('usage: pg-pool-daemon.ts --state-dir <dir> [--idle-ms 900000] [--ring 4] [--max-clusters 2]')
-  const resolvedDir = resolve(stateDir)
-  mkdirSync(resolvedDir, { recursive: true })
+  const resolvedDir = resolve(values['state-dir'] ?? temporaryPoolDir())
   const daemon = await PoolDaemon.start({
-    stateDir: resolvedDir, pgBin: findPgBin(), idleMs: Number(values['idle-ms'] ?? 900_000),
+    stateDir: resolvedDir, persist: values.persist === true, pgBin: findPgBin(), idleMs: Number(values['idle-ms'] ?? 900_000),
     ringSize: Number(values.ring ?? 4), maxClusters: Number(values['max-clusters'] ?? 2),
   })
   const reap = (why: string, code: number): void => { void daemon.stop(why).finally(() => process.exit(code)) }
