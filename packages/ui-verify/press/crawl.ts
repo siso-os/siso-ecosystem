@@ -746,7 +746,8 @@ export async function pressAll(opts: PressAllOptions): Promise<PressReport> {
   let browser: Browser | null = null;
   try {
     if (opts.openVisitor === undefined) {
-      browser = await (opts.openBrowser ?? (() => openChrome(undefined, 30_000, ['--disable-gpu-compositing', '--num-raster-threads=1'])))();
+      // No back/forward cache: a page kept there holds its live connection, six of them fill Chrome's limit for one server, and every later request waits.
+      browser = await (opts.openBrowser ?? (() => openChrome(undefined, 30_000, ['--disable-gpu-compositing', '--num-raster-threads=1', '--disable-features=BackForwardCache'])))();
     }
     for (const vp of viewports) {
       const vpLabel = viewportLabel(vp);
