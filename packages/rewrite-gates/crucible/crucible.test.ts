@@ -175,7 +175,10 @@ test('LeakScanner catches planted canaries in raw, URI, base64, and base64url fo
   const canaryEncodings = new Set(
     result.findings.filter((f) => f.code === 'CANARY_LEAK').map((f) => f.encoding),
   );
-  assert.deepEqual([...canaryEncodings].toSorted((a, b) => a.localeCompare(b)), ['base64', 'base64url', 'raw', 'uri']);
+  assert.deepEqual(
+    [...canaryEncodings].filter((e): e is NonNullable<typeof e> => e !== undefined).toSorted((a, b) => a.localeCompare(b)),
+    ['base64', 'base64url', 'raw', 'uri'],
+  );
   assert.ok(result.findings.some((f) => f.code === 'API_KEY_PREFIX' && f.surface === 'stdout'));
   assert.ok(result.findings.some((f) => f.code === 'SALTED_HASH_MATCH' && f.surface === 'stderr'));
 
