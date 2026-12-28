@@ -220,3 +220,8 @@ Each takes the app's folders as settings. A check that saw nothing says NOT MEAS
 - The UI laws and dead CSS (raw colours, float money, bare fetch, switched-off types, unsafe retry keys and more):
   `node bin/siso.ts ui-laws --repo DIR --config FILE`
   Settings are listed at the top of [the command](../packages/ui-verify/bin/run-ui-laws.ts); `allow` keeps today's counts as a ceiling.
+- The screen rules on a running app (contrast, sideways scroll, 44px taps, covered controls, broken images, console errors, blank pages):
+  `node bin/siso.ts screen-rules --url URL --routes /,/a --shots DIR`
+  `--json` output saved to a file and passed back as `--baseline` makes only new or worse findings fail.
+- No screenshot becomes the approved one without a name and a reason, and a blank one never does:
+  `node bin/siso.ts screen-bless approve --dir DIR --ledger FILE --by NAME --why TEXT`, then `check` with the same folder and ledger.

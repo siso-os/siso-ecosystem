@@ -11,17 +11,16 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 - `node bin/siso.ts <new|check|map|ask|store|cockpit|adopt|reality|spell|ship|x>`: CLI.
 - `node bin/siso.ts ask "<question>" --also "<expert words>"`: search the knowledge base.
 - `npm ci` installs pinned dev tools.
-- `node bin/inspect-bedrock.ts`: rebuild `AGENTS.md` from `bin/inspect-bedrock/agents.in.md` + JSON inventories; stage before `--check`.
+- `node bin/inspect-bedrock.ts`: rebuild `AGENTS.md` from `bin/inspect-bedrock/agents.in.md` and JSON; stage, then `--check`.
 - `npm run ctx <slice>`: doors and tests.
-- `npm run verify`: cached checks.
-- `npm run verify:push`: proofs before pushing.
-- `node bin/siso.ts ship`: refresh proofs and verify (certification runs in merge queue).
+- `npm run verify`: cached checks. `npm run verify:push`: proofs before pushing.
+- `node bin/siso.ts ship`: refresh proofs and verify (the queue certifies).
 - `node bin/siso.ts release <patch|minor>`: release.
 - `npm run check:fast -- <file>...`: typecheck, lint, ast-grep and sibling tests.
 - `node --run typecheck:quick`: types.
 - `npm test`: changed suites. `npm run test:cold` runs all. Zero failed, skipped or todo.
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests, rubric.
-- `npm run gates`: require Trust Tier T3. `npm run oss-check`: publish check with external `SISO_OSS_DENY_FILE`.
+- `npm run gates`: require Trust Tier T3. `npm run oss-check`: publish check (`SISO_OSS_DENY_FILE`).
 - `npm run prove`: prove features and mutants live.
 - `npm run kit -- init|sync|doctor|laws <dir>`: stamp, sync and check `kit.lock`.
 - `CRUCIBLE_REPO=<checkout> npm run crucible`: cold run, 5 s budget (`test/crucible/preset.json` or `CRUCIBLE_CONFIG`) [PRIMARY: test/crucible/crucible.test.ts].
@@ -44,9 +43,9 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 ## Layout
 
 - `packages/` contains {{packages}}.
-- `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON registries.
+- `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON.
 
-## Spells & Living God Questions
+## Spells and God Questions
 
 - Run `node bin/siso.ts spell validate` before `spell compile <target>` (`--verify` checks links/seals); `spell cast superintelligence general` for hard calls.
-- Send evidence via `spell echo` or `spell gq-echo`; inspect `spell steward-check <id>`. Keep raw traces out of git.
+- Send evidence via `spell echo` or `spell gq-echo`; inspect `spell steward-check <id>`.

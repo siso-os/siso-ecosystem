@@ -68,7 +68,7 @@ test('inspection joins full paths, keeps layer-only and artifact-only records, a
   const envelope = record(parseJson(out[ecosystem]));
   delete envelope['inspection'];
   assert.deepEqual(envelope, policy);
-  assert.equal(out['AGENTS.md'], 'Modules `a`, `b`, `c`\n');
+  assert.equal(out['AGENTS.md'], 'Modules `a` `b` `c`\n');
   assert.equal(info['boot_bytes'], Buffer.byteLength(out['AGENTS.md']));
   assert.deepEqual(rows(info['components']).map((r) => [r['id'], r['layer'], r['bucket'], r['ships'], record(r['evidence'])['pointer']]), [
     ['packages.a', 'core', 'parts', true, '/entries/packages~1a'], ['packages.b', 'shell', 'check', true, '/entries/packages~1b'],

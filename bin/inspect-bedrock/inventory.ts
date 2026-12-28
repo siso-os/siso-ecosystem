@@ -63,7 +63,7 @@ function graph(scan: Scan, components: Components) {
 
 function boot(template: string, components: Components) {
   const packages = components.filter((c) => c.path.startsWith('packages/')).map((c) => '`' + c.path.slice(9) + '`');
-  const text = template.replace('{{packages}}', packages.join(', '));
+  const text = template.replace('{{packages}}', packages.join(' '));
   const bytes = Buffer.byteLength(text);
   if (bytes === 0 || bytes > 4096) throw new Error(`boot-bytes: ${bytes}`);
   return { text, bytes };

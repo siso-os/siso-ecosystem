@@ -56,7 +56,7 @@ interface Wire {
   /** Ask, and wait for the answer. */
   ask(method: string, params?: Fields, session?: string): Promise<Fields>;
   /** Say, and do not wait: the page may have dropped the request by itself, and then there is no answer worth having. */
-  say(method: string, params: Fields, session: string): void;
+  say(method: string, params: Fields, session?: string): void;
   readonly ears: Map<string, (method: string, params: Fields) => void>;
   end(why: string): void;
 }
@@ -212,9 +212,12 @@ export async function openChrome(
     child.once('exit', (code) => { w.end(`Chrome stopped (${code ?? 'killed'}): ${last}`); resolve(); });
   });
   const close = async (): Promise<void> => {
-    child.kill('SIGKILL'); // it holds nothing worth saving
+    w.say('Browser.close', {}); // asked first: it stops its helpers, which go on writing to the profile if it is only killed
+    const hung = setTimeout(() => child.kill('SIGKILL'), 3000);
     await gone;
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); // its helpers may still be writing
+    clearTimeout(hung);
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+    catch (e) { process.stderr.write(`left behind: ${profile} (${String(e)})\n`); }
   };
   try { await w.ask('Browser.getVersion'); } catch (e) { await close(); throw e; }
   return { newPage: (size) => openPage(w, size), newCdpPage: (size) => openPage(w, size), close };

@@ -1,6 +1,7 @@
 // DOM-attested blank guard: rejects near-single-colour screenshots at 0.995 by default,
 // relaxing to 0.9995 ONLY when BOTH sides' DOM prove `textLength > 0 && landmarks.length > 0`.
-import { decodeRgbaPng, type DecodedRgbaPng } from './bloodshot-adapter.ts';
+import type { DecodedRgbaPng } from './bloodshot-adapter.ts';
+import { decodePng } from './pixel-diff.ts';
 
 export const DEFAULT_BLANK_THRESHOLD = 0.995;
 export const DOM_ATTESTED_BLANK_THRESHOLD = 0.9995;
@@ -60,9 +61,9 @@ export function hasDomAttestation(dom: DomAttestation | null | undefined): boole
   return dom.landmarks.some((entry) => typeof entry === 'string' && entry.trim().length > 0);
 }
 
-/** Decodes an RGBA PNG buffer (or validates an already-decoded image) and measures exact dominant single-colour ratio. */
+/** Decodes a PNG buffer (or validates an already-decoded image) and measures exact dominant single-colour ratio. */
 export function measureDominantColor(image: Buffer | DecodedRgbaPng): BlankGuardImageStats {
-  const decoded = Buffer.isBuffer(image) ? decodeRgbaPng(image) : image;
+  const decoded = Buffer.isBuffer(image) ? decodePng(image) : image; // Chrome saves opaque pages as RGB
   const { width, height, data } = decoded;
   const totalPixels = width * height;
   if (width <= 0 || height <= 0 || data.length < totalPixels * 4) {
