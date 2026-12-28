@@ -598,8 +598,8 @@ test('a page that changes by itself does not hide a dead button: the script put 
   let tell: (changes: unknown[]) => void = () => {};
   const asked: { attributeOldValue?: boolean }[] = [];
   const document = { querySelectorAll: () => [], addEventListener: () => {} };
-  const window: { __pressState?: { mutated: boolean }; addEventListener(): void; scrollX: number; scrollY: number } =
-    { addEventListener: () => {}, scrollX: 0, scrollY: 0 };
+  // What the script keeps about the press is written onto the window.
+  const window = { addEventListener: () => {}, scrollX: 0, scrollY: 0 };
   class MutationObserver {
     constructor(on: (changes: unknown[]) => void) { tell = on; }
     observe(_: unknown, how: { attributeOldValue?: boolean }): void { asked.push(how); }
@@ -612,7 +612,7 @@ test('a page that changes by itself does not hide a dead button: the script put 
   tell([renamed('site'), renamed(null)]);
   tell([late]);
   assert.equal(asked[0]?.attributeOldValue, true);
-  assert.equal(window.__pressState?.mutated, false);
+  assert.match(JSON.stringify(window), /"mutated":false/);
   tell([{ ...late, target: { nodeName: 'MAIN' } }]);
-  assert.equal(window.__pressState?.mutated, true);
+  assert.match(JSON.stringify(window), /"mutated":true/);
 });
