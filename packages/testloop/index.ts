@@ -71,8 +71,6 @@ export {
   hashVerdicts,
   isValidUtcDay,
   receiptKeyV2,
-  signCiProofV2,
-  storeCiProofV2,
   verifyCiProofV2,
 } from './ci-proof-v2.ts';
 export type {

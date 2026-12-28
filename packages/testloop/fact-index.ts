@@ -56,6 +56,7 @@ export interface NamingQuery {
 }
 
 export interface NativeFactOptions {
+  readonly onFallback?: () => void;
   readonly bin?: string;
   readonly cachePath?: string;
   readonly crateDir?: string;
@@ -215,6 +216,7 @@ export function filesNaming(
   if (read.repoRoot !== undefined) {
     const native = filesNamingNative(read.repoRoot, files, landed, opts);
     if (native !== null) return native;
+    opts.onFallback?.();
   }
   return filesNamingJs(files, read, landed);
 }

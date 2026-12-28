@@ -8,24 +8,25 @@
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 //   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
 // --push and --pr run packages/engine in place of six walls (ast-grep-scan, mock-ratchet, shape, cache-lint, wiring-audit, gitleaks).
-// HMAC-SHA256 gate cache (.out/gate-cache.json, key in <git-common-dir>/siso-cache-key); NEVER_CACHED steps always run.
+// HMAC-SHA256 gate cache (.out/static-cache/, key in <git-common-dir>/siso-cache-key); NEVER_CACHED steps always run.
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isRecord, mapBounded, mayAskMemory, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
+import { isRecord, mapBounded, mayAskMemory, nativeTsc, parseJson, readBedrockCi } from '../packages/contract/contract.api.ts';
+import { configuredCheckId, localStaticKey, readReceipt, writeReceipt } from '../packages/ci/index.ts';
 import { findHostTool } from '../packages/host/index.ts';
 import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/engine/index.ts';
 import {
-  changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey, type TreeKey,
+  changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey,
 } from '../packages/testloop/index.ts';
 import { tapFailures } from '../packages/teeth/index.ts';
 
-export interface Step { readonly name: string; readonly cmd: readonly string[] }
+export interface Step { readonly name: string; readonly cmd: readonly string[]; readonly cache?: boolean }
 export interface StepResult {
   readonly name: string; readonly ok: boolean; readonly ms: number; readonly cached: boolean;
   readonly exit: number | null; readonly tail: string;
@@ -128,7 +129,19 @@ const LINT = 'packages/lint/typeaware-and-deadcode.ts';
 const OX = ['--ignore-pattern', '**/fixtures/**', '.', '.agents'];
 /** Every gate's suite but multistream-gate: that one guards scars, so old-bugs runs it, and fails on a skip as well. */
 const GOLD = ['packages/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts'];
+function consumerSteps(repo: string): Step[] | undefined {
+  // A checkout cannot replace the kernel's own enforcement plan by adding a config.
+  if (!existsSync(join(repo, 'bedrock-ci.json')) || realpathSync(repo) === resolve(import.meta.dirname, '..')) return undefined;
+  const plan = readBedrockCi(repo);
+  if (!plan?.steps.length) throw new Error('bedrock-ci.json needs checks for siso-check');
+  return plan.steps.map(({ name, cmd }) => ({
+    name, cmd, cache: configuredCheckId(plan.steps, cmd[0] ?? '', cmd.slice(1)) === name,
+  }));
+}
+
 export function steps(repo: string): Step[] {
+  const configured = consumerSteps(repo);
+  if (configured) return configured;
   const tsc = typecheckTool(repo);
   const oxlint = tool(repo, 'oxlint') ?? 'oxlint';
   const sg = tool(repo, 'ast-grep') ?? 'ast-grep';
@@ -193,19 +206,10 @@ export function steps(repo: string): Step[] {
   ];
 }
 
-interface Cache { tree: TreeKey | null; green: Record<string, string> }
 /** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
 export const NEVER_CACHED: ReadonlySet<string> = new Set([
   'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'old-bugs', 'one-pass',
 ]);
-
-function readCache(file: string): Cache {
-  if (!existsSync(file)) return { tree: null, green: {} };
-  const raw = parseJson(readFileSync(file, 'utf8'));
-  if (typeof raw !== 'object' || raw === null) return { tree: null, green: {} };
-  const r = raw as { tree?: TreeKey; green?: Record<string, string> };
-  return { tree: r.tree ?? null, green: r.green ?? {} };
-}
 
 export const CACHE_KEY_FILE = 'siso-cache-key';
 /** Shared repo HMAC cache key from <git common dir>/siso-cache-key (0600, 32 random bytes); null outside git. */
@@ -218,8 +222,12 @@ export function cacheKey(repo: string): Buffer | null {
   }
   try { const k = readFileSync(file, 'utf8').trim(); return /^[0-9a-f]{64}$/.test(k) ? Buffer.from(k, 'hex') : null; } catch { return null; }
 }
-const stepKey = (key: Buffer, tree: TreeKey, step: Step): string =>
-  createHmac('sha256', key).update(`${process.version}\0${tree.content}\0${step.cmd.join('\0')}`).digest('hex');
+
+function signedKeys(repo: string, key: Buffer, content: string) {
+  const runner = createHash('sha256').update(readFileSync(import.meta.filename)).digest('hex');
+  const digest = localStaticKey(repo, content, stepEnv(), runner);
+  return (name: string, cmd: readonly string[]) => createHmac('sha256', key).update(digest(name, cmd)).digest('hex');
+}
 
 function runStep(repo: string, step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
   const t0 = performance.now();
@@ -268,9 +276,8 @@ export function startOrder(list: readonly Step[]): Step[] {
 type Run = (s: Step) => Promise<StepResult>;
 async function runList(repo: string, list: readonly Step[], useCache: boolean, run: Run): Promise<{ results: StepResult[]; ms: number }> {
   const t0 = performance.now();
-  const cacheFile = join(repo, '.out', 'gate-cache.json');
+  const dir = join(repo, '.out', 'static-cache');
   const key = useCache ? cacheKey(repo) : null;
-  const cache = key ? readCache(cacheFile) : { tree: null, green: {} };
   const runAll = async (fn: (s: Step) => Promise<StepResult>): Promise<StepResult[]> => {
     const order = new Map(list.map((s, i) => [s.name, i]));
     const work = startOrder(list), slots = availableParallelism(), par: StepResult[] = [];
@@ -295,22 +302,20 @@ async function runList(repo: string, list: readonly Step[], useCache: boolean, r
     return all.toSorted((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
   };
   if (!key) return { results: await runAll(run), ms: Math.round(performance.now() - t0) };
-  const tree = treeKey(repo, cache.tree);
-  const results = await runAll((s) => (!NEVER_CACHED.has(s.name) && cache.green[s.name] === stepKey(key, tree, s)
+  const tree = treeKey(repo, null);
+  const stepKey = signedKeys(repo, key, tree.content);
+  const eligible = (s: Step) => !NEVER_CACHED.has(s.name) && s.cache !== false;
+  const results = await runAll((s) => (eligible(s) && readReceipt(dir, stepKey(s.name, s.cmd), s.name)
     ? Promise.resolve({ name: s.name, ok: true, ms: 0, cached: true, exit: 0, tail: '' }) : run(s)));
-  // The tree is re-keyed after the run: a step that writes into the tree must not leave a stale green behind.
-  const after = treeKey(repo, tree);
-  const green: Record<string, string> = {};
-  if (after.content === tree.content) for (const r of results) {
-    const s = list.find((x) => x.name === r.name);
-    if (r.ok && s && !NEVER_CACHED.has(r.name)) green[r.name] = stepKey(key, after, s);
+  // An edit during the run cannot earn a receipt for either tree.
+  const after = treeKey(repo, null);
+  const finalKey = signedKeys(repo, key, after.content);
+  for (const r of results) {
+    const s = list.find((candidate) => candidate.name === r.name);
+    if (!r.ok || r.cached || !s || !eligible(s)) continue;
+    const id = stepKey(s.name, s.cmd);
+    if (id === finalKey(s.name, s.cmd)) writeReceipt(dir, id, s.name, r.ms);
   }
-  const kept = Object.fromEntries(Object.entries({ ...cache.green, ...green }).filter(([name]) => !NEVER_CACHED.has(name)));
-  // Inside siso-agent-exec the cache file is a read-only enforcement path: the run still counts, it is just not cached.
-  try {
-    mkdirSync(dirname(cacheFile), { recursive: true });
-    writeFileSync(cacheFile, `${JSON.stringify({ tree: after, green: kept })}\n`);
-  } catch (e) { if (!(e instanceof Error && 'code' in e && (e.code === 'EROFS' || e.code === 'EACCES' || e.code === 'EPERM'))) throw e; }
   return { results, ms: Math.round(performance.now() - t0) };
 }
 
@@ -446,15 +451,19 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (slips.length) { process.stderr.write(`siso-check: no such file: ${slips.join(', ')}\n`); return 2; }
   const pick = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
   if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(pick); return 2; }
+  let configured: Step[] | undefined;
+  try { configured = consumerSteps(repo); }
+  catch (e) { process.stderr.write(`siso-check: ${String(e)}\n`); return 2; }
   let list: Step[];
-  if (v.fast) list = fastSteps(repo, fastFiles ?? []);
+  if (configured) list = configured;
+  else if (v.fast) list = fastSteps(repo, fastFiles ?? []);
   else if (v.inner) list = innerSteps(repo);
   else if (v.push) list = pushSteps(repo);
   else if (v.ci) list = ciSteps(repo);
   else if (v.cert) list = certSteps(repo);
   else if (v.pr) list = prSteps(repo);
   else list = steps(repo);
-  const place = v.only ? null : onePassPlace(v, process.env['GITHUB_EVENT_NAME']);
+  const place = configured || v.only ? null : onePassPlace(v, process.env['GITHUB_EVENT_NAME']);
   const today = list;
   if (place) {
     const one = await withOnePass(repo, list, steps(repo), place);
@@ -464,6 +473,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (v['only-tests']) {
     if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
     list = list.filter((s) => s.name === 'tests');
+    if (configured && !list.length) { process.stderr.write('siso-check: no tests step configured\n'); return 2; }
     const changedCode = (fastFiles ?? []).some((f) => /\.[cm]?[jt]sx?$/.test(f) && existsSync(join(repo, f)));
     const testBin = join(repo, 'bin', 'siso-test.ts');
     if (list.length === 0 && changedCode && existsSync(testBin)) {

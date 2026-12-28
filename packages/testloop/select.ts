@@ -8,6 +8,7 @@ import { affected, changedPaths } from './changed.ts';
 import type { Changed } from './changed.ts';
 import { diskReader, testsNamingRows } from './fact-index.ts';
 import type { NativeFactOptions } from './fact-index.ts';
+import { shadow } from './selection-audit.ts';
 import type { Closure } from './graph.ts';
 import { gitBaseShas, gitChanges, selectSymbolTests } from './symbol-select.ts';
 import type { SymbolMap } from './symbol-select.ts';
@@ -20,10 +21,11 @@ export interface SelectOptions {
   readonly base: string;
   /** Also select tests whose source or import closure references a changed path via string literals. */
   readonly factIndex?: boolean | NativeFactOptions;
+  readonly auditTurn?: number;
   /** Refine changed-mode selection using a V8 block-coverage symbol map (fail-closed on unknown/manifest/parse drift). */
   readonly symbolMap?: SymbolMap | null;
 }
-export interface Selected<T> { readonly toRun: readonly T[]; readonly unaffected: ReadonlySet<string> }
+export interface Selected<T> { readonly fresh?: ReadonlyMap<string, string>; readonly toRun: readonly T[]; readonly unaffected: ReadonlySet<string> }
 export type Selection<T> = Selected<T> | { readonly error: string };
 
 const readOptional = (root: string, rel: string): string | null => {
@@ -34,6 +36,11 @@ export function select<T extends Candidate>(rows: readonly T[], o: SelectOptions
   const ch = o.changed ? changedPaths(o.root, o.base) : null;
   if (ch !== null && 'error' in ch) return { error: ch.error };
   const base = selectFor(rows, ch, o.mode);
+  const fresh = new Map<string, string>();
+  if (o.auditTurn && o.auditTurn % 8 === 0) {
+    for (const row of rows) fresh.set(row.file, 'uncached canary');
+    return { toRun: rows, unaffected: new Set(), fresh };
+  }
   if (ch === null) return base;
   const useFact = o.factIndex !== undefined && o.factIndex !== false;
   const symMap = o.symbolMap ?? null;
@@ -44,9 +51,19 @@ export function select<T extends Candidate>(rows: readonly T[], o: SelectOptions
   const named = useFact && ch.paths.length > 0
     ? testsNamingRows(rows, diskReader(o.root), { changed: ch.paths }, o.factIndex === true ? {} : o.factIndex)
     : new Set<string>();
-  for (const file of named) unaffected.delete(file);
+  for (const file of named) {
+    unaffected.delete(file);
+    fresh.set(file, 'changed path named in source');
+  }
+  // A changed salt (including environment) is evidence outside the git diff.
+  for (const r of rows) {
+    if (!r.found.hit && r.found.entry && r.found.reason === 'node, runner, flags, manifests or env changed') {
+      unaffected.delete(r.file);
+      fresh.set(r.file, r.found.reason);
+    }
+  }
 
-  if (symMap !== null) {
+  if (symMap !== null && o.mode === 'cached') {
     const changes = gitChanges(o.root, o.base);
     const shas = gitBaseShas(o.root, o.base);
     const sym = selectSymbolTests({
@@ -55,15 +72,20 @@ export function select<T extends Candidate>(rows: readonly T[], o: SelectOptions
       baseSha: (f) => shas.get(f) ?? null,
       currentText: (f) => readOptional(o.root, f),
     });
-    if (sym.mode === 'symbol') {
+    if (sym.mode === 'symbol' && changes.length && ch.paths.every(p => changes.some(c => c.file === p))) {
       const picked = new Set(sym.tests);
       for (const r of rows) {
         if (!stale(r) || unaffected.has(r.file) || named.has(r.file)) continue;
-        if (Object.hasOwn(symMap.tests, r.file) && !picked.has(r.file)) unaffected.add(r.file);
+        if (fresh.has(r.file) || r.closure.unresolved.length || r.closure.io || r.closure.envOpaque) continue;
+        if (o.auditTurn && (!r.found.entry || r.found.entry.mode !== 'graph' || r.closure.env.length)) continue;
+        if (!Object.hasOwn(symMap.tests, r.file) || picked.has(r.file)) continue;
+        if (ch.paths.some(path => r.closure.files.includes(path) && !symMap.cover[path]?.[r.file])) continue;
+        if (o.auditTurn && shadow(r.file, o.auditTurn)) fresh.set(r.file, 'symbol shadow');
+        else unaffected.add(r.file);
       }
     }
   }
-  return { toRun: rows.filter((r) => stale(r) && !unaffected.has(r.file)), unaffected };
+  return { toRun: rows.filter((r) => fresh.has(r.file) || (stale(r) && !unaffected.has(r.file))), unaffected, fresh };
 }
 /** The same, told what changed; null: whatever changed. */
 export function selectFor<T extends Candidate>(rows: readonly T[], ch: Changed | null, mode: SelectOptions['mode']): Selected<T> {

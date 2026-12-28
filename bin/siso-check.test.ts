@@ -5,6 +5,7 @@ import { chmodSync, cpSync, existsSync, globSync, mkdirSync, readFileSync, rmSyn
 import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { localStaticKey, writeReceipt } from '../packages/ci/index.ts';
 import { mapBounded } from '../packages/contract/contract.api.ts';
 import { FAST_START, listTree, treeKey } from '../packages/testloop/index.ts';
 import { here } from '../test-support/here.ts';
@@ -101,11 +102,11 @@ test('P19: a hand-written green entry for a red tree is ignored and the step run
   assert.ok(existsSync(keyFile), 'the key is created on first use');
   assert.equal(statSync(keyFile).mode & 0o777, 0o600);
   assert.ok(!listTree(repo).some((f) => f.includes(CACHE_KEY_FILE)), 'the key is not part of the tree a step reads');
-  // The forger knows the node version, the tree hash and the command: round 1's recipe for a "green" entry.
-  const file = join(repo, '.out', 'gate-cache.json');
-  const c = JSON.parse(readFileSync(file, 'utf8')) as { tree: { content: string } };
-  const forged = createHash('sha256').update(`${process.version}\0${c.tree.content}\0${(red[0]?.cmd ?? []).join('\0')}`).digest('hex');
-  writeFileSync(file, JSON.stringify({ ...c, green: { tests: forged } }));
+  // Even knowing every public input, an unkeyed digest must never stand in for an authenticated pass.
+  const runner = createHash('sha256').update(readFileSync(join(import.meta.dirname, 'siso-check.ts'))).digest('hex');
+  const digest = localStaticKey(repo, treeKey(repo, null).content, stepEnv(), runner);
+  const forged = createHash('sha256').update(digest('tests', red[0]?.cmd ?? [])).digest('hex');
+  assert.ok(writeReceipt(join(repo, '.out', 'static-cache'), forged, 'tests', 1));
   const second = await runOnce(repo, red, true);
   assert.deepEqual(second.results.map((r) => [r.name, r.ok, r.cached]), [['tests', false, false]], 'the forged green was believed');
   // Outside a git checkout there is no key, so nothing is ever served from the cache.

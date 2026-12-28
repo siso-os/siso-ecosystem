@@ -22,7 +22,7 @@ function strip(source: string): string {
 }
 
 /** The flag that loads this file into a node process, without its comments. */
-export function stripOnceFlag(self: string): string {
+export function stripOnceFlag(self: string = import.meta.filename): string {
   const code = strip(readFileSync(self, 'utf8')).replace(/^\s*(?:\/\/|\/\*\*).*\n/gm, '');
   return `--import=data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 }

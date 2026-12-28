@@ -12,5 +12,7 @@ export const loadMemory = (cacheDir: string): Memory => parseMemory(readJson(mem
 
 export function saveMemory(cacheDir: string, m: Memory): void {
   const body = { schema: MEMORY_SCHEMA, timings: sorted(m.timings), untraced: sorted(m.untraced) };
+  // Keep a portable flat table for the next checkout. Never change a live shard split using local timings.
+  writeFileWhole(join(cacheDir, 'test-costs.json'), `${JSON.stringify(body.timings, null, 1)}\n`);
   writeFileWhole(memoryFile(cacheDir), `${JSON.stringify(body, null, 1)}\n`);
 }

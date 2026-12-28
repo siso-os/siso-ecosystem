@@ -295,6 +295,12 @@ test('fail-closed boundary validation: lockout paths, UTC dates, verdict hashing
     assert.equal(findSelfEditLockout(['packages/teeth/workflow-pins.json']), 'packages/teeth/workflow-pins.json');
     assert.equal(findSelfEditLockout(['gates.config.json']), 'gates.config.json');
 
+    writeFileSync(join(f.dir, 'bedrock-ci.json'), JSON.stringify({ proofLockout: ['tools/verify'] }));
+    assert.equal(findSelfEditLockout(['tools/verify/test.ts'], f.dir), 'tools/verify/test.ts');
+    assert.equal(findSelfEditLockout(['tools/verify-other/test.ts'], f.dir), null);
+    assert.equal(findSelfEditLockout(['bedrock-ci.json'], f.dir), 'bedrock-ci.json');
+    assert.equal(findSelfEditLockout(['kit.lock'], f.dir), 'kit.lock');
+
     // Calendar date validation and order-independent verdict digest.
     assert.equal(isValidUtcDay('2026-12-25'), true);
     assert.equal(isValidUtcDay('2026-02-31'), false);

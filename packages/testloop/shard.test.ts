@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runTs } from '../../test-support/harness.ts';
+import { parseJson } from '../contract/contract.api.ts';
 import { DEFAULT_GLOBS, discover } from './glob.ts';
 import { costsFrom, shardFiles, TEST_COSTS } from './shard.ts';
 
@@ -60,4 +61,18 @@ test('test-costs writes the table from logs, and leaves it alone when they name 
   writeFileSync(log, 'PASS packages/m/a.test.ts 5000 ms\n');
   const r = run(log);
   assert.deepEqual([r.status, r.stdout, readFileSync(table, 'utf8')], [0, 'test-costs: 1 of 1 files hold 5 s\n', '{\n  "packages/m/a.test.ts": 5000\n}\n']);
+});
+
+test('standalone costs map relocated paths, including short passes, to a complete stable split', () => {
+  const repo = mkdtempSync(join(dir, 'standalone-')), table = join(repo, 'test-costs.json'), log = join(repo, 'log');
+  const files = ['a.test.ts', 'b.test.ts', 'c.test.ts'];
+  for (const file of files) writeFileSync(join(repo, file), '');
+  writeFileSync(table, JSON.stringify({ 'packages/unit/c.test.ts': 9000 }));
+  assert.deepEqual(share(repo, files, '1/2'), ['c.test.ts']);
+  writeFileSync(log, 'PASS ./a.test.ts 70 ms\nPASS packages/unit/b.test.ts 1 ms\nPASS c.test.ts 5 ms\n');
+  const result = runTs('packages/testloop/bin/test-costs.ts', ['--repo', repo, log]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(parseJson(readFileSync(table, 'utf8')), { 'a.test.ts': 70, 'b.test.ts': 1, 'c.test.ts': 5 });
+  assert.deepEqual(share(repo, files, '1/2'), ['a.test.ts']);
+  assert.deepEqual(share(repo, files, '2/2').toSorted(), ['b.test.ts', 'c.test.ts']);
 });

@@ -261,3 +261,37 @@ test('CLI proofPassportMain and bin/siso-proof-passport.ts support --issue, --ve
   assert.equal(binFail.status, 1);
   assert.match(binFail.stderr, /COMMIT_MISMATCH/);
 });
+
+test('a passport binds the signed v2 manifest bytes and rechecks its current inputs', async t => {
+  const { createPrivateKey } = await import('node:crypto');
+  const { keygenCiSigner, manifestContext, mintManifestV2, signManifestV2 } = await import('../testloop/index.ts');
+  const root = mkdtempSync(join(tmpdir(), 'passport-manifest-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const signer = keygenCiSigner(), keys = generatePassportKeypair();
+  const raw = join(root, 'manifest'), passport = join(root, 'passport'), slots = join(root, 'slots');
+  const pub = join(root, 'pub'), key = join(root, 'key'), pin = join(root, 'pin');
+  writeFileSync(pin, signer.signerJson);
+  writeFileSync(pub, keys.publicKeyPem);
+  writeFileSync(key, keys.privateKeyPem);
+  writeFileSync(slots, JSON.stringify(VALID_SLOTS));
+  const ctx = manifestContext(root, COMMIT_A, '2026-12-25');
+  const mint = (ms: number) => {
+    const action = { inputs: [{ kind: 'S', pathOrKey: 'optional', digest: 'missing' }], result: 'pass', ms } as const;
+    writeFileSync(raw, signManifestV2(mintManifestV2(ctx, signer.kid, { build: action }, NOW_MS), createPrivateKey(signer.privatePem)));
+  };
+  const args = ['--repo', root, '--commit', COMMIT_A, '--tree', TREE_A, '--now', new Date(NOW_MS).toISOString(),
+    '--manifest', raw, '--signer-pub', pin];
+  const messages: string[] = [];
+  const run = (...argv: string[]) => proofPassportMain([...args, ...argv], { stdout: s => messages.push(s), stderr: s => messages.push(s) });
+  const verify = () => run('--verify', '--pub', pub, '--in', passport);
+  mint(1);
+  assert.equal(run('--issue', '--key', key, '--in', slots, '--out', passport), 0);
+  assert.equal(verify(), 0);
+  mint(2);
+  assert.equal(verify(), 1);
+  assert.match(messages.at(-1) ?? '', /differs/);
+  mint(1);
+  writeFileSync(join(root, 'optional'), 'changed');
+  assert.equal(verify(), 1);
+  assert.match(messages.at(-1) ?? '', /stale/);
+});

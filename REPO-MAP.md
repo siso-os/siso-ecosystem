@@ -88,6 +88,7 @@
 - `bin/inspect-bedrock.ts` — SPDX-License-Identifier: MIT
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/pack-public-clis.ts` — Follow static ESM imports from each public entry. Never ship workspace-only modules or execute T
+- `bin/prepare-speed.ts` — Generate the installed CI entry points during npm prepare.
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
 - `bin/siso-agent-kit.ts` — siso-agent-kit: birth agent homes (spawn), keep owner stores, check reasoning cards, pack and ch
 - `bin/siso-agents-md-congruence-lint.ts` — siso-agents-md-congruence-lint: thin CLI door over packages/agent-kit/congruence-lint.api.ts.
@@ -139,6 +140,7 @@
 - `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed bound or a percentage mu
 - `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts.
 - `bin/siso.ts` — siso: Unified 1-Command DX Entry Point (crisp verbs, listed in USAGE, + escape hatch `x <tool>`)
+- `bin/speed-loader.ts` — Load this package's TypeScript under node_modules without changing how other code loads.
 
 ## Agent Skills & On-Demand Packets
 
