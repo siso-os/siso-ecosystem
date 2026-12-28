@@ -332,6 +332,12 @@
       "shipsToClients": true,
       "reason": "Single-pass repo walker, JS/SQL lexer, and unsourced-number scanner."
     },
+    "packages/app-checks": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Ten common application mistakes as checks an app plugs its own parts into."
+    },
     "packages/scar-promote": {
       "bucket": "check",
       "artifact": "bedrock-check",

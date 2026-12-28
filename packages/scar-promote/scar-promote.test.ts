@@ -146,3 +146,22 @@ test('wrong use is exit 2', (t) => {
   writeFileSync(join(repo, 'SCARS.json'), '[]');
   assert.equal(run(['--repo', repo, '--bedrock', repo]).code, 2, 'a Bedrock without rules must not read as one that guards nothing');
 });
+
+test('a repo says which folders are its own, and no row has to be rated by hand', () => {
+  const at = (id: string, file: string, title = 'A thing went wrong') => ({ id, title, plant: { file, search: 'a', replace: 'b' } });
+  const rows = [at('A-1', 'shop/own/menu.ts'), at('A-2', 'server/sessions.ts'), at('A-3', 'shop/own/pay.ts', 'A customer was charged twice'),
+    { id: 'A-4', title: 'No planted file' }];
+  const bedrock = { ruleIds: ['some-rule'], primitives: [] };
+  const verdicts = (scars: unknown, own?: readonly string[]) => {
+    const scan = scanScarsForPromotion(scars, bedrock, own);
+    assert.ok(scan.ok);
+    return scan.value.map((r) => r.verdict);
+  };
+  assert.deepEqual(verdicts({ scars: rows }), ['unrated', 'unrated', 'unrated', 'unrated']);
+  // A mistake anybody can make stays one, even in the product's own folder.
+  assert.deepEqual(verdicts({ scars: rows }, ['shop/own/']), ['local', 'candidate', 'promote', 'unrated']);
+  assert.deepEqual(verdicts({ scars: rows, own: ['shop/own/'] }), ['local', 'candidate', 'promote', 'unrated']);
+  // An empty prefix must not turn every row into the product's own.
+  assert.deepEqual(verdicts({ scars: rows }, ['']), ['unrated', 'unrated', 'unrated', 'unrated']);
+  assert.equal(scanScarsForPromotion({ scars: rows, own: 'shop/' }, bedrock).ok, false);
+});

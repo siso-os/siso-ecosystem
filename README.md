@@ -116,7 +116,7 @@ binaries (`PG_BIN`), Docker with `postgres:18-bookworm`, `restic`, `sqlite3`. To
 | Job | Where |
 |---|---|
 | Parse untrusted input, redact logs, budget retries | `packages/contract` |
-| Gates, and proof that each rule bites | `packages/gates`, `packages/scan`, `packages/teeth` |
+| Gates, and proof that each rule bites; checks on your app | `packages/gates`, `packages/scan`, `packages/teeth`, `packages/app-checks` |
 | Cached tests that treat a skip as red; mutants and receipts | `packages/testloop`, `packages/truth` |
 | Stamp a repo and keep it in step | `packages/kit`, `packages/agent-kit` |
 | Database grants and types read from Postgres | `packages/db` |
@@ -136,6 +136,8 @@ Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/
 Any repository can use [the basics workflow](packages/ci/README.md#basics-for-any-repository).
 
 Before a public release, map each path in `provenance.json` to `public-clean`, `client-derived` or `internal-ops`.
+Ask your app about ten common mistakes with `@siso/ecosystem/app-checks` ([what each takes](packages/app-checks/index.ts)); list a
+repo's past bugs worth carrying here with `packages/scar-promote/bin/siso-scar-promote.ts --repo <dir> --own <its/own/folder/>`.
 To require regression tests, list past bugs in `SCARS.json` (`siso.scars/1`: `id`, `title`, `machineGuard`).
 ```sh
 node bin/siso-provenance.ts --strict-unclassified --map provenance.json README.md LICENSE

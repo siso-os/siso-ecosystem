@@ -20,6 +20,7 @@
 
 - `packages/agent-kit/index.ts`: agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - `packages/app/index.ts`: The host owns transactions and business records. Hooks run synchronously inside its write bounda
+- `packages/app-checks/index.ts`: The door of app-checks: ten mistakes any business app can have, each as a check an app plugs its
 - `packages/approvals/index.ts`: 3 ts files
 - `packages/archive/index.ts`: archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
 - `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.

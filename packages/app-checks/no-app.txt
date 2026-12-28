@@ -1,0 +1,1 @@
+Checks an app plugs its own parts into: the app is the caller's.
