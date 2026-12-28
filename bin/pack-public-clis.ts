@@ -128,7 +128,7 @@ function smoke({ tarball, manifest }: { tarball: string; manifest: Manifest }): 
   const { name } = manifest;
   const home = mkdtempSync('/tmp/public-cli-smoke-');
   try {
-    const env = { HOME: home, PATH: process.env.PATH };
+    const env = { HOME: home, PATH: process.env['PATH'] };
     const cwd = join(home, 'empty repo');
     mkdirSync(cwd);
     execFileSync('tar', ['-xzf', tarball], { cwd: home, env });

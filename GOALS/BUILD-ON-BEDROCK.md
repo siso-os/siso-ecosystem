@@ -212,3 +212,8 @@ Each takes the app's folders as settings. A check that saw nothing says NOT MEAS
 - What production loads and what can be deleted:
   `node bin/siso.ts connected-check --census --repo DIR --config FILE`
   ([settings](../packages/code-grader/README.md)).
+- Every screen call has a route on the server (reads source, sends nothing):
+  `node bin/siso.ts screen-calls --repo DIR --config FILE`
+  Settings, under `routeWire`:
+  `{ "clientRoots": ["src"], "serverRoots": ["src/server"], "manifests": [], "ignorePrefixes": [], "helpers": { "get": "GET" },`
+  `"clientPrefixes": ["/api"], "routeVariables": ["path"], "routeMatchers": ["is"] }`

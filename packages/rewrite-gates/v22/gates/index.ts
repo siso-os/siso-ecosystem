@@ -6,7 +6,7 @@ export { checkSchemaKeyAlign, checkSchemaKeyAlignAt, schemaFacts } from './schem
 export type { SchemaAlignOptions, SchemaFacts } from './schema-key-align-gate.ts';
 export { DEFAULT_SYSTEMD_OPTIONS, checkSystemdContract, checkSystemdContractAt, parseUnit } from './systemd-deploy-contract-gate.ts';
 export type { SystemdOptions } from './systemd-deploy-contract-gate.ts';
-export { checkRouteWire, checkRouteWireAt, clientCalls, manifestRoutes, normalizePath, serverRoutes } from './client-route-wire-gate.ts';
+export { checkRouteWire, checkRouteWireAt, clientCalls, manifestRoutes, normalizePath, routeWireOptions, serverRoutes } from './client-route-wire-gate.ts';
 export type { ClientCall, Route, RouteWireOptions } from './client-route-wire-gate.ts';
 export { formatReport, isRecord } from './shared.ts';
 export type { GateReport } from './shared.ts';
