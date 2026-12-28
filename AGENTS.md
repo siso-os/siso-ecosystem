@@ -10,13 +10,12 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 
 - `node bin/siso.ts <new|check|map|ask|store|cockpit|adopt|reality|spell|ship|x>`: CLI.
 - `node bin/siso.ts ask "<question>" --also "<expert words>"`: search the knowledge base.
-- `npm ci`: pinned dev tools.
-- `node bin/inspect-bedrock.ts` rebuilds this page from `bin/inspect-bedrock/agents.in.md`; stage before `--check`.
+- `npm ci` installs pinned dev tools.
+- `node bin/inspect-bedrock.ts` rebuilds this page from `bin/inspect-bedrock/agents.in.md` and both JSON inventories. Stage them before `--check`.
 - `npm run ctx <slice>`: doors and tests.
-- App checks: `docs/APP-TOOLS.md`.
 - `npm run verify`: cached checks.
 - `npm run verify:push`: proofs before pushing.
-- `node bin/siso.ts ship`: refresh proofs and verify. The merge queue certifies.
+- `node bin/siso.ts ship`: refresh proofs and verify. Certification runs in the merge queue.
 - `node bin/siso.ts release <patch|minor>`: release.
 - `npm run check:fast -- <file>...`: typecheck, lint, ast-grep and sibling tests.
 - `node --run typecheck:quick`: types.
