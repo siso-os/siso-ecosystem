@@ -1,13 +1,15 @@
 // Checks only see a job-local restore. The workflow is the sole writer of shared snapshots.
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { parseTimingLog, SPEED_AUDIT_SCHEMA, speedAuditMain } from '../bench/index.ts';
-import { isRecord, parseStrictJson } from '../contract/contract.api.ts';
+import { isRecord, parseStrictJson, sha256 } from '../contract/contract.api.ts';
 import { audit } from '../wiring-gate/index.ts';
 import { inputFile, loadCiFastConfig, type Clock } from './ci-fast-config.ts';
+import { actions as verifyActions, evidence } from './ci-fast-evidence.ts';
+import { lintRoots, mutate, nativeTool, structural, withPool } from './ci-fast-stages.ts';
 import { workerEnv } from './engine.ts';
 
 type Config = ReturnType<typeof loadCiFastConfig>;
@@ -38,10 +40,10 @@ function checkEnv(repo: string, clock: Clock, config: Config, env: NodeJS.Proces
     ...(actions ? { CI: 'true' } : {}),
     SISO_CI_CLOCK: clock, SISO_CI_PROOF_WRITE: '0', SISO_CI_TRUNK_CAS_DIR: join(cache, 'manifests'),
     SISO_TSBUILDINFO_DIR: join(cache, 'ts'), ...mode,
-    SISO_PG_PROXY_MODE: pgPoolMode, SISO_PG_SNAP_DIR: join(cache, 'pg'),
+    SISO_PG_PROXY_MODE: pgPoolMode === 'recycle' ? 'auto' : pgPoolMode, SISO_PG_SNAP_DIR: join(cache, 'pg'),
     NODE_COMPILE_CACHE: env['NODE_COMPILE_CACHE'] ?? join(repo, '.out', 'node-compile-cache'),
   });
-  return { childEnv, publish };
+  return { childEnv, publish, cache };
 }
 
 function readBaseline(repo: string, path: string) {
@@ -71,7 +73,19 @@ function compareSpeed(repo: string, baseline: ReturnType<typeof readBaseline>, l
   } finally { rmSync(dir, { force: true, recursive: true }); }
 }
 
-export function ciFastMain(args: readonly string[], repo: string, kit: string, env: NodeJS.ProcessEnv, out: Print, err: Print): number {
+const execute = promisify(execFile);
+
+async function runWorker(repo: string, env: NodeJS.ProcessEnv, args: string[]) {
+  try {
+    const { stdout, stderr } = await execute(process.execPath, args, { cwd: repo, env, timeout: 900_000 });
+    return { ok: true, stdout, stderr };
+  } catch (error) {
+    if (!(error instanceof Error) || !('stdout' in error) || !('stderr' in error)) throw error;
+    return { ok: false, stdout: String(error.stdout), stderr: String(error.stderr) };
+  }
+}
+
+export async function ciFastMain(args: readonly string[], repo: string, kit: string, env: NodeJS.ProcessEnv, out: Print, err: Print): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: {
     clock: { type: 'string' }, 'config-path': { type: 'string', default: 'bedrock-ci.json' }, help: { type: 'boolean', short: 'h' },
   } });
@@ -81,22 +95,100 @@ export function ciFastMain(args: readonly string[], repo: string, kit: string, e
   if (clock !== 'edit' && clock !== 'pr' && clock !== 'trunk') throw new Error(usage.trim());
   const path = values['config-path'];
   const config = loadCiFastConfig(repo, path);
-  const { childEnv, publish } = checkEnv(repo, clock, config, env);
-  const { wiring, compare } = config.gates;
-  if (clock !== 'edit' && wiring) {
-    const receipt = audit(inputFile(repo, wiring));
-    out(JSON.stringify(receipt) + '\n');
-    if (!receipt.ok) return 1;
+  const { childEnv, publish, cache } = checkEnv(repo, clock, config, env);
+  const { wiring, compare, fast, lint, mutation, app, action } = config.gates;
+  const recycle = config.runner.pgPoolMode === 'recycle';
+  const worker = { repo, kit, env: childEnv };
+  const script = join(kit, kit.includes('/node_modules/') ? '.out/speed/siso-check.mjs' : 'bin/siso-check.ts');
+  const binary = fast ? nativeTool(worker, 'siso-fast-gates') : undefined;
+  const extended = fast || lint || mutation || app || action || config.gates.evidence || recycle;
+  let signer: ReturnType<typeof evidence> | undefined;
+  const rows: { test: string; exitCode: number; outputSha256: string }[] = [];
+  const record = (name: string, result: { ok: boolean }, log = JSON.stringify(result)) => {
+    rows.push({ test: name, exitCode: result.ok ? 0 : 1, outputSha256: sha256(log) });
+    out(JSON.stringify({ stage: name, ...result }) + '\n');
+    if (!result.ok) err('FAIL ' + name + '\n');
+  };
+  let stage = 'evidence-ledger';
+  const finish = () => {
+    stage = 'evidence-ledger';
+    signer?.checkInputs();
+    const sealed = signer?.seal('ledger', rows);
+    const ok = sealed?.verified.ok ?? rows.every(row => row.exitCode === 0);
+    out(JSON.stringify({ schema: 'siso.ci-clock/1', clock, ok, engine: binary ? 'rust' : 'ts', evidence: sealed?.receipt }) + '\n');
+    if (ok && publish && env['GITHUB_OUTPUT']) appendFileSync(env['GITHUB_OUTPUT'], 'publish=true\n');
+    return ok ? 0 : 1;
+  };
+  if (config.runner.pgPoolMode === 'off') out(JSON.stringify({ stage: 'pg-pool', status: 'skipped', reason: 'off' }) + '\n');
+  try {
+    if (extended) signer = evidence(repo, clock, childEnv, nativeTool(worker, 'siso-fast-cas'));
+    stage = 'wiring-gate';
+    if (clock !== 'edit' && wiring) {
+      const receipt = audit(inputFile(repo, wiring));
+      record(stage, receipt);
+      if (!receipt.ok) return finish();
+    }
+    stage = 'speed-audit';
+    const baseline = clock !== 'edit' && compare ? readBaseline(repo, compare) : undefined;
+    if (fast) {
+      stage = 'fast-gates';
+      const result = await structural(worker, binary);
+      record(stage, result);
+      if (!result.ok) return finish();
+    }
+    if (lint) {
+      stage = 'narrowTsgolint';
+      const result = lintRoots(worker, lint);
+      record(stage, result);
+      if (!result.ok) return finish();
+    }
+    if (mutation) {
+      stage = 'mutation-gate';
+      const result = mutate(repo, mutation, cache, publish);
+      record(stage, result);
+      if (!result.ok) return finish();
+    }
+    if (app) {
+      stage = 'app-checks';
+      const result = await runWorker(repo, childEnv, [script, '--app-checks', inputFile(repo, app)]);
+      const parsed = parseStrictJson(result.stdout);
+      const held = parsed.ok && Array.isArray(parsed.value) && parsed.value.length > 0
+        && parsed.value.every(row => isRecord(row) && row['status'] === 'held');
+      const summary = { ok: result.ok && held, checks: parsed.ok && Array.isArray(parsed.value) ? parsed.value.length : 0 };
+      record(stage, summary, result.stdout);
+      if (!result.ok || !held) return finish();
+    }
+    stage = 'evidence-ledger';
+    const before = signer?.seal('inputs', rows.length ? rows : [{ test: 'inputs', exitCode: 0, outputSha256: signer.inputsSha256 }]);
+    const command = [script, '--config-path=' + path, '--only=' + config.clocks[clock].join(','), ...(baseline ? ['--no-cache'] : [])];
+    stage = recycle ? 'pg-pool' : 'static';
+    const check = recycle ? await withPool(env, async socket => {
+      record('pg-pool', { ok: true });
+      return runWorker(repo, { ...childEnv, SISO_PG_POOL_SOCK: socket }, command);
+    }) : await runWorker(repo, childEnv, command);
+    out(check.stdout);
+    err(check.stderr);
+    record('static', { ok: check.ok }, JSON.stringify([check.stdout, check.stderr]));
+    stage = 'evidence-ledger';
+    if (before && !before.replay().ok) throw new Error('input ledger rejected');
+    if (before) out(JSON.stringify({ stage, ok: true, digest: before.receipt.digest }) + '\n');
+    if (!check.ok) return finish();
+    if (baseline) {
+      stage = 'speed-audit';
+      const ok = compareSpeed(repo, baseline, check.stdout) === 0;
+      record(stage, { ok }, check.stdout);
+      if (!ok) return finish();
+    }
+    if (action && signer) {
+      stage = 'evidence-ledger';
+      const { verified } = signer.seal('observations', rows);
+      stage = 'action-verification';
+      record(stage, verifyActions(repo, clock, action, verified.rows, signer.inputsSha256, signer.issuedAtMs));
+    }
+    stage = 'evidence-ledger';
+    return finish();
+  } catch (error) {
+    err('FAIL ' + stage + ': ' + (error instanceof Error ? error.message : 'execution failed') + '\n');
+    return 2;
   }
-  const baseline = clock !== 'edit' && compare ? readBaseline(repo, compare) : undefined;
-  const script = kit.includes('/node_modules/') ? '.out/speed/siso-check.mjs' : 'bin/siso-check.ts';
-  const check = spawnSync(process.execPath, [join(kit, script), '--config-path=' + path, '--only=' + config.clocks[clock].join(','),
-    ...(baseline ? ['--no-cache'] : [])], { cwd: repo, env: childEnv, encoding: 'utf8', timeout: 900_000 });
-  if (check.error) throw check.error;
-  out(check.stdout);
-  err(check.stderr);
-  if (check.status !== 0) return check.status ?? 1;
-  if (baseline && compareSpeed(repo, baseline, check.stdout) !== 0) return 1;
-  if (publish && env['GITHUB_OUTPUT']) appendFileSync(env['GITHUB_OUTPUT'], 'publish=true\n');
-  return 0;
 }
