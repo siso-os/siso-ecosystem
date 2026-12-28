@@ -2,6 +2,7 @@
 // binding a commit SHA + tree digest to all verified check digests with fail-closed verification.
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { inputDigester, manifestContext, readCiSigner, verifyManifestV2 } from '../testloop/manifest.api.ts';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
 
@@ -252,7 +253,8 @@ export interface ProofPassportCliDeps {
   readonly stderr?: (text: string) => void;
 }
 
-const USAGE = 'usage: siso-proof-passport.ts --issue|--verify --in FILE [--key PEM] [--pub PEM] [--commit SHA] [--tree SHA] [--out FILE] [--json]\n';
+const USAGE = 'usage: siso-proof-passport.ts --issue|--verify --in FILE [--key PEM] [--pub PEM] [--commit SHA] [--tree SHA] [--out FILE]'
+  + ' [--manifest FILE --signer-pub FILE --repo DIR] [--json]\n';
 
 /** CLI entrypoint for bin/siso-proof-passport.ts. */
 export function proofPassportMain(argv: readonly string[], deps: ProofPassportCliDeps = {}): number {
@@ -266,6 +268,8 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
         issue: { type: 'boolean', default: false }, verify: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false }, in: { type: 'string' }, out: { type: 'string' },
         key: { type: 'string' }, pub: { type: 'string' }, commit: { type: 'string' },
+        manifest: { type: 'string' }, 'signer-pub': { type: 'string' }, repo: { type: 'string' },
+        'manifest-id': { type: 'string' }, 'service-digest': { type: 'string' },
         tree: { type: 'string' }, 'key-id': { type: 'string' }, ttl: { type: 'string' }, now: { type: 'string' },
       },
     });
@@ -275,19 +279,32 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
       return 2;
     }
     const nowMs = v.now !== undefined ? Date.parse(v.now) : undefined;
+    let manifestDigest: string | undefined;
+    if (v.manifest !== undefined || v['signer-pub'] !== undefined) {
+      const signer = readCiSigner(v['signer-pub'] ?? '');
+      if (!v.manifest || !signer || !v.commit || !v.tree) { err(USAGE); return 2; }
+      const root = v.repo ?? process.cwd(), now = nowMs ?? Date.now();
+      const ctx = manifestContext(root, v.commit, new Date(now).toISOString().slice(0, 10), v['service-digest'], v['manifest-id']);
+      const raw = readFileSync(v.manifest);
+      const plan = verifyManifestV2(raw, signer, ctx, now, inputDigester(root));
+      if (!plan?.hits.length || plan.misses.length) { err('invalid, stale or incomplete CI manifest\n'); return 1; }
+      manifestDigest = sha256(raw);
+    }
     if (v.issue) {
       if (v.key === undefined || v.commit === undefined || v.tree === undefined) {
         err(USAGE);
         return 2;
       }
       const rawSlots = parseJson(readFileSync(v.in, 'utf8'));
+      const slots = validateProofSlots(manifestDigest && isRecord(rawSlots) ? { ...rawSlots, ciProofDigest: manifestDigest } : rawSlots);
+      if (!slots.ok) throw new TypeError(slots.detail);
       const ttlSeconds = v.ttl !== undefined ? Number(v.ttl) : 3600;
       const issued = issuePassport({
         commitSha: v.commit,
         treeDigest: v.tree,
         keyId: v['key-id'] ?? 'siso-passport-ed25519',
         ttlSeconds,
-        proofs: rawSlots as ProofSlots,
+        proofs: slots.slots,
         privateKey: readFileSync(v.key, 'utf8'),
         ...(nowMs !== undefined ? { nowMs } : {}),
       });
@@ -309,6 +326,10 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
       ...(v['key-id'] !== undefined ? { expectedKeyId: v['key-id'] } : {}),
       ...(nowMs !== undefined ? { nowMs } : {}),
     });
+    if (manifestDigest && res.ok && res.payload.proofs.ciProofDigest !== manifestDigest) {
+      err('CI manifest differs from the passport\n');
+      return 1;
+    }
     if (v.json) out(`${JSON.stringify(res)}\n`);
     else if (res.ok) out(`siso-proof-passport: verified ${res.bytes} B (${res.payloadSha256})\n`);
     else err(`siso-proof-passport: ${res.reason}: ${res.detail}\n`);

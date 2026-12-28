@@ -54,7 +54,7 @@ export type {
   AsyncGitRunner, ObservedProbe, ObservedSpec, ReaderPin, ScanSpec, StaticRunPaths, TreeIndex,
 } from './static-cache-observed.ts';
 export {
-  cacheKey, DEFAULT_PATH_TOOLS, DEFAULT_TREE_ONLY_CHECKS, DEFAULT_VOLATILE_ENV, defaultStaticCheckId,
+  cacheKey, configuredCheckId, localStaticKey, DEFAULT_PATH_TOOLS, DEFAULT_TREE_ONLY_CHECKS, DEFAULT_VOLATILE_ENV, defaultStaticCheckId,
   inputState, isTreeOnlyCheck, pruneReceipts, readReceipt, realStaticProbe, STATIC_CACHE_SCHEMA,
   staticCacheExec, staticCacheMain, writeReceipt,
 } from './static-cache.ts';

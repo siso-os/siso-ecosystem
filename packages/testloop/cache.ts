@@ -112,7 +112,7 @@ export function manifestContext(
   const digest = inputDigester(root);
   const lock = readJson(join(root, 'kit.lock'));
   const ref = field(lock, 'bedrockRef');
-  const policy = ['kit.lock', 'rules.json', 'gates.config.json', 'tsconfig.json', '.siso/ci-daemon.json', ...MANIFESTS];
+  const policy = ['bedrock-ci.json', 'kit.lock', 'rules.json', 'gates.config.json', 'tsconfig.json', '.siso/ci-daemon.json', ...MANIFESTS];
   const ambient = listFiles(root, name => TREE_SKIP.has(name)).filter(p => p.endsWith('.d.ts'));
   const policyHash = sha256(JSON.stringify([runner, [...policy, ...ambient].map(pathOrKey => [pathOrKey, digest({ kind: 'O', pathOrKey })])]));
   const libc = process.platform === 'linux' ? (/musl/.test(readFileSync('/proc/self/maps', 'utf8')) ? 'musl' : 'glibc') : 'system';

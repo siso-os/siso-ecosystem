@@ -96,7 +96,7 @@ test('fresh suites share a local manifest, recheck edited inputs and run opaque 
   const config = {
     GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true', SISO_CI_SIGNER_KID: signer.kid,
     SISO_CI_TRUNK_CAS_DIR: cas, SISO_CI_SIGNING_KEY_FILE: join(dir, 'private'), SISO_CI_SIGNER_PUB_FILE: join(dir, 'public'),
-    SISO_CI_MANIFEST_ID: 'suite', SISO_CI_PROOF_WRITE: '1', SISO_CI_TRUNK_REF: 'refs/heads/main',
+    SISO_CI_TRUNK_SHA: 'a'.repeat(40), GITHUB_SHA: 'a'.repeat(40), SISO_CI_MANIFEST_ID: 'suite', SISO_CI_PROOF_WRITE: '1', SISO_CI_TRUNK_REF: 'refs/heads/main',
   };
   const before = { ...process.env };
   t.after(() => {
@@ -121,6 +121,7 @@ test('fresh suites share a local manifest, recheck edited inputs and run opaque 
   const first = await run(1);
   assert.equal(first.counts.pass, 3);
   const file = join(cas, 'manifest-suite'), original = readFileSync(file);
+  assert.ok(original.includes('siso.ci-manifest/2'));
   assert.ok(original.includes(sha256('test/pure.test.ts')));
   assert.ok(!original.includes(sha256('test/opaque.test.ts')));
   assert.ok(!original.includes(sha256('test/volatile.test.ts')));

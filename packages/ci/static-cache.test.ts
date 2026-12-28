@@ -578,3 +578,32 @@ test('siso ci static-cache CLI exposes status, prune, reader-digest, check-key, 
   assert.equal(pr.code, 0);
   assert.ok(Number(Reflect.get(Object(parseJson(pr.out)), 'dropped')) >= 0);
 });
+
+test('a consumer opts in exact commands without a kit and a changed input defeats replay', async t => {
+  const f = makeFixture(t), { root } = f.ctx, gate = defectGate(root);
+  const checks = [
+    { name: 'inspect', cmd: ['tool', 'inspect'], cache: true },
+    { name: 'modify', cmd: ['tool', '--fix'], cache: true },
+    { name: 'dynamic', cmd: ['tool', 'run'] },
+  ];
+  putFiles(root, { 'kit.lock': null, 'bedrock-ci.json': JSON.stringify({ checks }) });
+  const wrap = (msg: string) => staticCacheExec(gate.exec, { ...f.recommit(msg), kit: '' }, { probe: f.probe });
+  const run = wrap('consumer');
+  assert.equal((await run('tool', ['inspect'], root, 1000)).code, 0);
+  assert.equal((await run('tool', ['inspect'], root, 1000)).code, 0);
+  assert.equal(gate.runs(), 1);
+  for (const arg of ['--fix', 'run', 'unknown']) {
+    await run('tool', [arg], root, 1000);
+    await run('tool', [arg], root, 1000);
+  }
+  assert.equal(gate.runs(), 7);
+  putFiles(root, { 'src/other.ts': 'DEFECT' });
+  const fail = wrap('planted fault');
+  assert.equal((await fail('tool', ['inspect'], root, 1000)).code, 1);
+  assert.equal((await fail('tool', ['inspect'], root, 1000)).code, 1);
+  assert.equal(gate.runs(), 9);
+  for (const invalid of [[], [checks[0], checks[0]], [{ name: 'x', cmd: [] }], [{ name: 'x', cmd: ['test'], cache: 'true' }]]) {
+    putFiles(root, { 'bedrock-ci.json': JSON.stringify({ checks: invalid }) });
+    assert.throws(() => staticCacheExec(gate.exec, f.ctx), /checks|duplicate|array|cache flag/);
+  }
+});

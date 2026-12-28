@@ -2,6 +2,37 @@
 
 Start with the question you need answered. The local engine owns scheduling and freshness. Each repository owns its impact rules, test runner and merge policy. A successful focused test is evidence about those tests alone.
 
+## Run the installed tools in another repository
+
+Install a pinned Git revision or packed tarball of `@siso/ecosystem` with Node 22.18 or later. The package includes JavaScript entry points because Node refuses to strip TypeScript inside `node_modules`. No consumer build step is needed.
+
+Commit a `bedrock-ci.json` at the consumer root. Treat this file like an npm script and run it only from a checkout trusted to execute commands.
+
+```json
+{
+  "checks": [
+    { "name": "types", "cmd": ["node_modules/.bin/tsc", "--noEmit"], "cache": true },
+    { "name": "lint", "cmd": ["node_modules/.bin/oxlint", "src"], "cache": true }
+  ],
+  "testGlobs": ["spec/**/*.test.ts"],
+  "proofLockout": ["tools/verify"]
+}
+```
+
+```sh
+node_modules/.bin/siso-check --repo . --json
+node_modules/.bin/siso-test --repo . --changed --base HEAD --json
+node_modules/.bin/siso-diff-mutants --repo . --base HEAD --direct
+```
+
+Each check is an argument array executed at the root without a shell. Only mark deterministic, read-only commands as cacheable. Local `siso.static-cache/3` receipts in `.out/static-cache` bind the worktree, command, environment, UTC day and shared Git key. Missing keys, changed inputs and failed checks never earn a pass. The repository profile supplies commands for every preset. Without a profile the original Bedrock checks apply.
+
+Changed runs use the native fact index when available and warn before falling back to TypeScript. To opt into line selection, record coverage on the base commit with `buildSymbolMap` and `writeSymbolMap` from `@siso/ecosystem/testloop` at `.out/symbol-select/symbol-map.json`. Run the suite once to warm local verdicts. Then use `siso-test --select=symbol --base HEAD`. Only previously green pure graph tests with matching recordings can be narrowed. A missing or invalid map leaves graph selection in place. Five percent of symbol exclusions run fresh and every eighth changed run executes the whole selected shard uncached. A failed audit fails the run. Keep `.out/` out of Git.
+
+Each checkout learns costs in `.out/test-cache/test-costs.json`. Copy that table to `test-costs.json` at the standalone root for a stable split across machines. Every shard must use the same committed table. The runner also accepts the original `packages/testloop/test-costs.json` layout. For Node 22, `stripOnceFlag()` from `@siso/ecosystem/testloop/strip-cache` returns the preload flag for other test workers using `NODE_COMPILE_CACHE`.
+
+Use `siso-proof-passport --issue` or `--verify` with `--manifest FILE --signer-pub FILE --commit SHA --tree SHA --repo DIR` in addition to the passport arguments. This verifies the pinned `siso.ci-manifest/2` and current inputs, then binds its exact bytes to the `ciProofDigest` slot of `siso.proof-passport/1`. The issuer still supplies the other proof slots. Existing prototype check receipts remain readable. Pass the checkout root to the legacy verifier to add the configured lockout paths to its mandatory protections.
+
 ## Use a trusted checkout
 
 From the Bedrock root, use the current CLI. A client with a compatible pinned kit can use the kit's CI route instead.

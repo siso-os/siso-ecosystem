@@ -11,7 +11,8 @@ import type { CleanRun } from '../packages/truth/index.ts';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const USAGE = 'usage: siso-test.ts [--mode=cached|cold] [--isolation=none|process] [--concurrency=N] [--changed [--base REF]] [--shard I/N]'
+const USAGE = 'usage: siso-test.ts [--mode=cached|cold] [--isolation=none|process] [--concurrency=N] [--changed [--base REF]]'
+  + ' [--select=graph|symbol] [--shard I/N]'
   + ' [--trace=auto|on|off] [--ftrace-src FILE] [--ftrace-dir DIR] [--timeout-ms N] [--repo DIR] [--json] [--compact] [--telemetry]'
   + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [--greens FILE] [file...]';
 
@@ -19,7 +20,7 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     mode: { type: 'string', default: 'cached' }, isolation: { type: 'string', default: 'none' }, concurrency: { type: 'string' },
     changed: { type: 'boolean', default: false }, shard: { type: 'string' }, base: { type: 'string', default: 'HEAD' },
-    trace: { type: 'string', default: 'auto' },
+    select: { type: 'string', default: 'graph' }, trace: { type: 'string', default: 'auto' },
     'ftrace-src': { type: 'string' }, 'ftrace-dir': { type: 'string' }, 'timeout-ms': { type: 'string', default: '600000' },
     repo: { type: 'string', default: '.' }, json: { type: 'boolean', default: false }, compact: { type: 'boolean', default: false },
     telemetry: { type: 'boolean', default: false }, 'allow-local-heavy': { type: 'boolean', default: false },
@@ -43,7 +44,8 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
   }
   return {
     root: v.repo, mode, isolation: pick('isolation', v.isolation, ['none', 'process'] as const),
-    concurrency, changed: v.changed, base: v.base, timeoutMs, trace: pick('trace', v.trace, ['auto', 'on', 'off'] as const),
+    select: pick('select', v.select, ['graph', 'symbol'] as const),
+    concurrency, changed: v.changed || v.select === 'symbol', base: v.base, timeoutMs, trace: pick('trace', v.trace, ['auto', 'on', 'off'] as const),
     ...(v.shard === undefined ? {} : { shard: v.shard }),
     ...(v['ftrace-src'] ? { ftraceSrc: v['ftrace-src'] } : {}), ...(v['ftrace-dir'] ? { ftraceDir: v['ftrace-dir'] } : {}),
     ...(v['service-digest'] ? { serviceDigest: v['service-digest'] } : {}),

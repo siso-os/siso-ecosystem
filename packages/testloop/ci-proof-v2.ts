@@ -3,7 +3,7 @@
 // Wires existing proof-envelope.ts (Ed25519 keygen/signer/publish gate) and proof-store.ts (localProofStore).
 import { createHash, randomBytes, sign as edSign, verify as edVerify, type KeyObject } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson, readBedrockCi } from '../contract/contract.api.ts';
 import { canPublishProof, type CiSigner } from './proof-envelope.ts';
 import type { ProofStore } from './proof-store.ts';
 
@@ -50,6 +50,7 @@ export interface CiProofV2Expectation {
   readonly prRef: string;
   readonly prNumber: number;
   readonly changedFiles: readonly string[];
+  readonly root?: string;
 }
 
 export type VerifyV2FailureReason =
@@ -107,15 +108,18 @@ const SELF_EDIT_LOCKOUT_RE: readonly RegExp[] = [
   /^packages\/teeth\/workflow-pins(?:\.json|\.ts)$/,
   /^(?:mutants|INVARIANTS|gates\.config)\.json$/,
   /^kit\.lock$/,
+  /^bedrock-ci\.json$/,
 ];
 
 const normalizeRepoPath = (raw: string): string => raw.replaceAll('\\', '/').replace(/^\.\//, '');
 
 /** Returns the first changed path that triggers self-edit lockout, or null if none match. */
-export function findSelfEditLockout(changedFiles: readonly string[]): string | null {
+export function findSelfEditLockout(changedFiles: readonly string[], root?: string): string | null {
+  const extra = root ? readBedrockCi(root)?.proofLockout ?? [] : [];
   for (const raw of changedFiles) {
     const p = normalizeRepoPath(raw);
     if (p.includes('..') || p.startsWith('/')) return raw;
+    if (extra.some(path => p === path || p.startsWith(path.endsWith('/') ? path : path + '/'))) return p;
     if (SELF_EDIT_LOCKOUT_RE.some((re) => re.test(p))) return p;
   }
   return null;
@@ -159,7 +163,7 @@ function canonicalPayloadV2(p: CiProofV2Payload): string {
   ]);
 }
 
-/** Sign a siso.ci-proof/2 payload with an Ed25519 private key. */
+/** @deprecated Compatibility fixtures only. New issuers sign a trunk manifest and bind its bytes in a passport. */
 export function signCiProofV2(
   input: Omit<CiProofV2Payload, 'schema' | 'nonce'> & { readonly nonce?: string },
   privateKey: KeyObject,
@@ -182,7 +186,7 @@ export function signCiProofV2(
   return { ...payload, sig };
 }
 
-/** Publish a signed siso.ci-proof/2 receipt to ProofStore, enforcing F05 canPublishProof unless allowEphemeral is set for prototype tests. */
+/** @deprecated Compatibility fixtures only. No public prototype writer. */
 export async function storeCiProofV2(
   store: ProofStore,
   envelope: CiProofV2Envelope,
@@ -212,7 +216,7 @@ export function verifyCiProofV2(
   });
 
   // 1. Self-edit lockout: any change to CI/proof/verifier/gate files forces a cold run regardless of signature.
-  const locked = findSelfEditLockout(expected.changedFiles);
+  const locked = findSelfEditLockout(expected.changedFiles, expected.root);
   if (locked !== null) return fail('self-edit-lockout', `locked path modified: ${locked} (cold CI run required)`);
 
   // 2. Parse JSON via strict contract boundary.
@@ -312,7 +316,7 @@ export async function evaluateCheckRunV2(
   overrideKey?: string,
 ): Promise<{ readonly result: VerifyV2Result; readonly checkRun: GitHubCheckRunPayload }> {
   const started = performance.now();
-  const locked = findSelfEditLockout(expected.changedFiles);
+  const locked = findSelfEditLockout(expected.changedFiles, expected.root);
   let result: VerifyV2Result;
   if (locked !== null) {
     result = {

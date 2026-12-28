@@ -2,7 +2,7 @@
 // and fails closed when the key is rotated, tampered, or malformed.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -45,9 +45,8 @@ test('cacheKey shares HMAC key across git worktrees via --git-common-dir and rej
     const first = await runOnce(mainRepo, step, true);
     assert.equal(first.results[0]?.ok, true);
     assert.equal(first.results[0]?.cached, false);
-    const mainCache = readFileSync(join(mainRepo, '.out', 'gate-cache.json'), 'utf8');
-    mkdirSync(join(wt2, '.out'), { recursive: true });
-    writeFileSync(join(wt2, '.out', 'gate-cache.json'), mainCache);
+    const source = join(mainRepo, '.out', 'static-cache');
+    cpSync(source, join(wt2, '.out', 'static-cache'), { recursive: true });
     const shared = await runOnce(wt2, step, true);
     assert.equal(shared.results[0]?.ok, true);
     assert.equal(shared.results[0]?.cached, true, 'worktree 2 must accept verified pass signed with shared key');

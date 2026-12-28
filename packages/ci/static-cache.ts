@@ -9,7 +9,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseJson, sha256 } from '../contract/contract.api.ts';
+import { parseJson, readBedrockCi, sha256, type CiCheck } from '../contract/contract.api.ts';
+import { BEDROCK_SIBLINGS, bedrockCheckId } from './bedrock-checks.ts';
 import { canonicalJson } from './proof-passport.ts';
 import {
   computeReaderDigest, foldPaths, heldOutsideGit, IGNORED_OK, observedArgs, observedDigest, observedInputs,
@@ -49,11 +50,11 @@ export const DEFAULT_PATH_TOOLS: readonly string[] = [
   'hadolint', 'typos', 'trivy', 'oxlint', 'tsgo', 'tsgolint', 'ast-grep', 'knip', 'tsc',
 ];
 
-const SIBLING_KITS: readonly string[] = ['siso-ecosystem', 'siso-bedrock'];
+
 const MUTATING_FLAGS: ReadonlySet<string> = new Set([
   '--rebaseline', '--write', '--write-baseline', '--fix', '--rewrite', '--update-all',
 ]);
-const isNodeBinary = (cmd: string): boolean => /^node(?:\d+(?:\.\d+)*)?(?:\.exe)?$/.test(basename(cmd));
+
 
 /** Result of running a single static check command. */
 export interface StaticExecResult {
@@ -103,6 +104,7 @@ export interface StaticCheckPolicy {
   readonly volatileEnv?: ReadonlySet<string>;
   readonly pathTools?: readonly string[];
   readonly requireKit?: boolean;
+  readonly siblingKits?: readonly string[];
 }
 
 export type InputState =
@@ -123,6 +125,12 @@ export interface StaticCacheExecOptions {
   readonly policy?: StaticCheckPolicy;
 }
 
+/** Only exact, explicitly cacheable commands in a consumer plan are eligible. */
+export function configuredCheckId(checks: readonly CiCheck[], cmd: string, args: readonly string[]): string | null {
+  if (args.some((a) => MUTATING_FLAGS.has(a) || a === '--changed')) return null;
+  return checks.find((c) => c.cache && sameArgs(c.cmd, [cmd, ...args]))?.name ?? null;
+}
+
 /** Default static-check classifier recognizing standard read-only Bedrock checks and refusing mutating invocations. */
 export function defaultStaticCheckId(cmd: string, args: readonly string[]): string | null {
   if (args.some((a) => MUTATING_FLAGS.has(a))) return null;
@@ -131,17 +139,7 @@ export function defaultStaticCheckId(cmd: string, args: readonly string[]): stri
   if (bin === 'oxlint') return args.includes('--type-aware') ? 'oxlint-typeaware' : 'oxlint';
   if (bin === 'knip') return 'knip';
   if (bin === 'tsgo' || bin === 'tsc') return args.includes('--noEmit') || args.includes('-p') ? 'typecheck' : null;
-  if (!isNodeBinary(cmd)) return null;
-  const [entry = '', ...rest] = args;
-  if (entry.endsWith('/bin/siso-doc-gc.ts') || entry === 'bin/siso-doc-gc.ts') return 'doc-gc';
-  if (entry.endsWith('/packages/gates/bin/siso-gates.ts') || entry === 'packages/gates/bin/siso-gates.ts') {
-    return rest.includes('--changed') ? null : 'siso-gates';
-  }
-  if (entry.endsWith('/packages/ci/wildcard-barrel.ts') || entry === 'packages/ci/wildcard-barrel.ts') {
-    return rest.includes('--changed') ? null : 'wildcard-barrels';
-  }
-  if (entry === '.agents/siso-kit.ts' && sameArgs(rest, ['doctor', '.'])) return 'kit-doctor';
-  return null;
+  return bedrockCheckId(cmd, args);
 }
 
 /** True when a check invocation depends solely on the merge tree (not base/head git refs). */
@@ -259,10 +257,11 @@ function finishKitFacts(
   probe: StaticProbe,
   head: string,
   tools: readonly string[],
+  siblings: readonly string[] = BEDROCK_SIBLINGS,
 ): KitFactsResult {
   const installed = probe.read(join(ctx.kit, 'node_modules/.package-lock.json'));
   if (installed === null) return { why: 'the kit has no node_modules/.package-lock.json' };
-  for (const sib of SIBLING_KITS) {
+  for (const sib of siblings) {
     if (probe.exists(join(ctx.root, '..', sib))) return { why: `a sibling ../${sib} kit checkout exists` };
   }
   return { facts: { kitHead: head, installed: sha256(installed), tools: pathToolStamps(probe, tools) } };
@@ -284,7 +283,7 @@ function kitFacts(
   if (head === null || head.trim() !== ref) return { why: 'the kit is not at kit.lock bedrockRef' };
   const dirty = probe.git(ctx.kit, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   if (dirty === null || dirty !== '') return { why: 'the kit work tree is not clean' };
-  return finishKitFacts(ctx, probe, head.trim(), tools);
+  return finishKitFacts(ctx, probe, head.trim(), tools, policy.siblingKits);
 }
 
 async function kitFactsAsync(
@@ -305,7 +304,7 @@ async function kitFactsAsync(
   if (head === null || head.trim() !== ref) return { why: 'the kit is not at kit.lock bedrockRef' };
   const dirty = await git(ctx.kit, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], signal);
   if (dirty === null || dirty !== '') return { why: 'the kit work tree is not clean' };
-  return finishKitFacts(ctx, probe, head.trim(), tools);
+  return finishKitFacts(ctx, probe, head.trim(), tools, policy.siblingKits);
 }
 
 function validateContext(ctx: StaticCacheContext): string | null {
@@ -316,7 +315,7 @@ function validateContext(ctx: StaticCacheContext): string | null {
   return null;
 }
 
-const envFacts = (ctx: StaticCacheContext, probe: StaticProbe, volatile: ReadonlySet<string>): string[][] =>
+const envFacts = (ctx: Pick<StaticCacheContext, 'root' | 'work' | 'kit' | 'today'>, probe: StaticProbe, volatile: ReadonlySet<string>): string[][] =>
   Object.entries(probe.env())
     .filter(([k, v]) => v !== undefined && !volatile.has(k))
     .map(([k, v]) => [k, foldPaths(ctx, v ?? '')])
@@ -356,7 +355,7 @@ export function inputState(
 
 /** Compute the 64-hex content-addressed cache key for a check invocation and input digest. */
 export function cacheKey(
-  ctx: StaticCacheContext,
+  ctx: Pick<StaticCacheContext, 'root' | 'work' | 'kit' | 'today'>,
   id: string,
   cmd: string,
   args: readonly string[],
@@ -372,6 +371,20 @@ export function cacheKey(
     arch: process.arch,
     inputs: digest,
   }));
+}
+
+/** Local edits have no git tree id. Bind their content, toolchain and environment to the same receipt format,
+ * then let the caller authenticate this public digest with its shared worktree key. */
+export function localStaticKey(root: string, content: string, env: NodeJS.ProcessEnv, runner: string) {
+  const ctx = { root, work: root, kit: '', today: new Date().toISOString().slice(0, 10) };
+  const probe = { ...realStaticProbe, env: () => env };
+  const installed = probe.read(join(root, 'node_modules/.package-lock.json'));
+  const digest = sha256(canonicalJson({
+    content, runner, today: ctx.today, env: envFacts(ctx, probe, new Set()), tools: pathToolStamps(probe, DEFAULT_PATH_TOOLS),
+    installed: installed && sha256(installed),
+  }));
+  return (id: string, [cmd = '', ...args]: readonly string[]): string =>
+    cacheKey(ctx, id, cmd, args, digest);
 }
 
 const receiptChecksum = (key: string, id: string, ms: number): string =>
@@ -472,8 +485,11 @@ export function staticCacheExec(
   const probe = opts.probe ?? realStaticProbe;
   const log = opts.log ?? ((): void => undefined);
   const stats = opts.stats;
-  const policy = opts.policy ?? {};
-  const classify = policy.checkId ?? defaultStaticCheckId;
+  const plan = opts.policy?.checkId ? null : readBedrockCi(ctx.root);
+  const policy: StaticCheckPolicy = { ...(plan ? { siblingKits: [] } : {}), ...opts.policy };
+  const classify = policy.checkId ?? (plan
+    ? (cmd: string, args: readonly string[]) => configuredCheckId(plan.steps, cmd, args)
+    : defaultStaticCheckId);
   const volatile = policy.volatileEnv ?? DEFAULT_VOLATILE_ENV;
   const observedMap = policy.observedSpecs ?? new Map<string, ObservedSpec>();
   const scanMap = policy.scanSpecs ?? new Map<string, ScanSpec>();

@@ -5,15 +5,21 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { readBedrockCi } from '../../contract/contract.api.ts';
+import { readJson, testGlobs } from '../parse.ts';
 import { DEFAULT_GLOBS, discover } from '../glob.ts';
-import { costsFrom, TEST_COSTS, testCosts } from '../shard.ts';
+import { costsFrom, costTable, testCosts } from '../shard.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { repo: { type: 'string', default: '.' } } });
-const repo = resolve(values.repo), files = discover(repo, DEFAULT_GLOBS), logs = positionals.map((f) => readFileSync(f, 'utf8'));
-if (!files.some((f) => logs.some((l) => l.includes(`PASS ${f} `)))) {
+const repo = resolve(values.repo), table = costTable(repo);
+const config = readBedrockCi(repo), standalone = table === 'test-costs.json';
+const globs = config?.testGlobs.length ? config.testGlobs : testGlobs(readJson(join(repo, 'package.json')));
+const fallback = standalone ? ['**/*.test.ts', '**/*.test.js', '**/*.test.mjs'] : DEFAULT_GLOBS;
+const files = discover(repo, globs.length ? globs : fallback), logs = positionals.map((f) => readFileSync(f, 'utf8'));
+if (!Object.keys(costsFrom(logs, files, () => 0, 1)).length) {
   console.error('test-costs: name the logs of `tests` jobs; no test file of this repo passed in what was given');
   process.exit(2);
 }
-const costs = costsFrom(logs, files, testCosts(repo)), all = Object.values(costs).reduce((a, b) => a + b, 0);
-writeFileSync(join(repo, TEST_COSTS), `${JSON.stringify(costs, null, 2)}\n`);
+const costs = costsFrom(logs, files, testCosts(repo), standalone ? 1 : undefined), all = Object.values(costs).reduce((a, b) => a + b, 0);
+writeFileSync(join(repo, table), `${JSON.stringify(costs, null, 2)}\n`);
 console.log(`test-costs: ${Object.keys(costs).length} of ${files.length} files hold ${Math.round(all / 1000)} s`);

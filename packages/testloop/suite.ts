@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { parseJson } from '../contract/contract.api.ts';
+import { parseJson, readBedrockCi } from '../contract/contract.api.ts';
 import { verifyManifestV2, type TracedAction, type InputSpec } from './manifest.ts';
 import { drop, inputDigester, manifestContext, lookup, persist, runnerHash, saltOf, snapshot } from './cache.ts';
 import { MANIFESTS } from './changed.ts';
@@ -20,7 +20,9 @@ import { plan, pool } from './plan.ts';
 import { publish } from './remote-cache.ts';
 import { proofReader, publishGreens, readProofStore, type Green, type ProofStore } from './proof-store.ts';
 import { assessCacheability, closureVolatility, traceShareable } from './volatility.ts';
-import { readCiSigner } from './proof-envelope.ts';
+import { canPublishProof, readCiSigner } from './proof-envelope.ts';
+import { auditTurn, symbolRecording } from './selection-audit.ts';
+import { publishTrunkManifest } from './trunk.ts';
 import { select } from './select.ts';
 import { shardFiles, testCosts } from './shard.ts';
 import { settle } from './settle.ts';
@@ -29,6 +31,7 @@ import { covers, openHashes, sha256 } from './state.ts';
 import { findFtraceSource, nestedTracer, parseTrace, prepareTracer, traceEffects } from './trace.ts';
 export interface SuiteOptions {
   readonly root: string; readonly mode: 'cached' | 'cold'; readonly isolation: Isolation; readonly concurrency: number;
+  readonly select?: 'graph' | 'symbol';
   readonly changed: boolean; readonly base: string; readonly timeoutMs: number; readonly trace: 'auto' | 'on' | 'off';
   readonly ftraceSrc?: string; readonly ftraceDir?: string; readonly files?: readonly string[];
   readonly proofStore?: ProofStore; readonly manifestId?: string;
@@ -56,7 +59,7 @@ export interface SuiteResult {
   readonly counts: { readonly files: number; readonly cached: number; readonly ran: number; readonly pass: number; readonly fail: number; readonly unaffected: number };
 }
 export class UsageError extends Error {}
-const REPORTER = join(import.meta.dirname, 'reporter.ts');
+const REPORTER = join(import.meta.dirname, import.meta.url.includes('/node_modules/') ? '../../bin/speed/reporter.mjs' : 'reporter.ts');
 const JS_TRACE_HOOK = join(import.meta.dirname, 'fs-trace-hook.ts');
 const inCache = (p: string): boolean => p === '.out/test-cache' || p.startsWith('.out/test-cache/');
 const withTree = (inputs: readonly Input[]): Input[] => [...inputs.filter((i) => i.kind !== 'T'), { path: '.', kind: 'T' }];
@@ -116,7 +119,8 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     throw new UsageError(`repo ${o.root} does not exist`);
   }
   const cacheDir = join(root, '.out', 'test-cache');
-  const globs = testGlobs(readJson(join(root, 'package.json')));
+  const config = readBedrockCi(root);
+  const globs = config?.testGlobs.length ? config.testGlobs : testGlobs(readJson(join(root, 'package.json')));
   const all = o.files?.length ? [...o.files] : discover(root, globs.length ? globs : DEFAULT_GLOBS);
   if (!all.length) throw new UsageError(`no test files match ${(globs.length ? globs : DEFAULT_GLOBS).join(' ')} under ${root}`);
   const share = o.shard === undefined ? null : shardFiles(root, all, o.shard);
@@ -125,16 +129,19 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   if (o.serviceDigest !== undefined && !/^[a-f0-9]{64}$/.test(o.serviceDigest)) throw new UsageError('invalid service digest');
   const store = o.collectTrace ? null : o.proofStore ?? readProofStore();
   const local = Boolean(o.proofStore || process.env['SISO_CI_TRUNK_CAS_DIR']);
-  const trunk = o.trunkSha ?? process.env['SISO_CI_TRUNK_SHA'];
+  const trunk = o.trunkSha ?? process.env['SISO_CI_TRUNK_SHA'] ?? (canPublishProof().allowed ? process.env['GITHUB_SHA'] : undefined);
   const manifestId = o.manifestId ?? process.env['SISO_CI_MANIFEST_ID'] ?? (local || trunk || files.length > 1 ? 'trunk' : undefined);
   const signer = readCiSigner(process.env['SISO_CI_SIGNER_PUB_FILE'] ?? '');
   const greens: Green[] = [];
+  const portableActions = new Map<string, TracedAction>();
   if (!readOnly) mkdirSync(join(cacheDir, 'entries'), { recursive: true }); // keep .out stable during tree snapshots
   const hashes = openHashes(root, join(cacheDir, 'hashes.json'), Boolean(store));
   const graph = makeGraph(root);
   const text = (m: string): string | null => (existsSync(join(root, m)) ? readFileSync(join(root, m), 'utf8') : null);
   const manifests = sha256(MANIFESTS.map((m) => `${m}\n${sha256(manifestCore(m, text(m)))}`).join('\n'));
   const runner = runnerHash(import.meta.dirname);
+  const context = (sha: string, id: string) =>
+    manifestContext(root, sha, o.todayUtc ?? new Date().toISOString().slice(0, 10), o.serviceDigest, id, runner);
   const memory = writeOnly ? { timings: new Map<string, number>(), untraced: new Map<string, string>() } : loadMemory(cacheDir);
   const rows = files.map((file) => {
     const closure = graph.closure(file);
@@ -151,31 +158,39 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       : lookup(cacheDir, root, file, salt, hashes);
     return { file, closure, cls, salt, legacy, volatile, graphInputs, found };
   });
-  const picked = select(rows, o);
+  const picked = select(rows, {
+    ...o, root,
+    factIndex: { onFallback: () => process.stderr.write('siso-test: native fact index unavailable, using TypeScript matcher\n') },
+    ...(o.changed && o.mode === 'cached' && !writeOnly ? { auditTurn: auditTurn(cacheDir, readOnly) } : {}),
+    symbolMap: o.changed && o.select === 'symbol' && !writeOnly ? symbolRecording(root) : null,
+  });
   if ('error' in picked) throw new UsageError(picked.error);
   // A fresh worktree doesn't know the trace. Use the graph fallback (whole tree for I/O) as a conservative portable key.
   const portable = (r: (typeof rows)[number]) => snapshot(root, {
     file: r.file, salt: r.salt, mode: 'graph', inputs: r.graphInputs, ms: 0, tests: 0,
   }, hashes);
   const { unaffected } = picked;
-  let toRun = picked.toRun;
+  const forced = (r: (typeof rows)[number]) => picked.fresh?.has(r.file) === true;
+  let toRun = picked.toRun.filter(r => !forced(r));
   const verified = new Set<string>();
   const canRead = !writeOnly && store && signer && o.mode === 'cached' && toRun.length > 0;
-  let batch: Buffer | null | undefined;
   if (canRead && trunk && manifestId && store.getManifest && (!o.serviceDaemon || o.serviceDigest)) {
     try {
-      batch = await store.getManifest(manifestId, 5000);
+      const batch = await store.getManifest(manifestId, 5000);
       if (batch) {
-        const ctx = manifestContext(root, trunk, o.todayUtc ?? new Date().toISOString().slice(0, 10), o.serviceDigest, manifestId, runner);
+        const ctx = context(trunk, manifestId);
         const batchPlan = verifyManifestV2(batch, signer, ctx, Date.now(), inputDigester(root));
-        for (const name of batchPlan?.hits ?? []) verified.add(name);
+        const hits = new Set(batchPlan?.hits);
+        for (const r of toRun) {
+          if (hits.has(r.file) || (r.legacy && hits.has(sha256(r.file) + ':' + portable(r).key))) verified.add(r.file);
+        }
         toRun = toRun.filter(r => !verified.has(r.file));
       }
-    } catch { batch = Buffer.alloc(0); }
+    } catch { verified.clear(); }
   }
   const eligible = toRun.filter((r) => r.legacy);
-  if (canRead && eligible.length) {
-    const read = await proofReader(store, signer, manifestId, batch);
+  if (canRead && !trunk && eligible.length) {
+    const read = await proofReader(store, signer, manifestId);
     const hits = await pool(eligible, 16, async (r) => {
       const entry = portable(r);
       return await read(sha256(r.file), entry.key) ? { r, entry } : undefined;
@@ -188,6 +203,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     }
     toRun = toRun.filter((r) => !r.found.hit);
   }
+  toRun = [...toRun, ...picked.toRun.filter(forced)];
   let traceMode: SuiteResult['trace'] = toRun.length ? { mode: 'graph', why: '--trace=off' } : { mode: 'idle', why: 'nothing ran' };
   let tracer: string | null = null, jsTrace: string | null = null;
   const scratch = mkdtempSync(join(tmpdir(), 'siso-test-'));
@@ -239,7 +255,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       for (const res of run.results) {
         const row = byFile.get(res.file);
         if (!row) continue;
-        memory.timings.set(res.file, res.ms);
+        memory.timings.set(res.file, Math.max(1, res.ms));
         if (nested) memory.untraced.set(res.file, nested);
         const untraced = tracer && !traced ? memory.untraced.get(res.file) ?? null : null;
         const tracedIn = traced ? parseTrace(run.trace ?? '', root, o.collectTrace ? () => false : inCache) : [];
@@ -286,7 +302,19 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       if (ran) results.set(file, { ...ran, settled: { ...ran.settled, stored: false, note: 'a file changed during the run' } });
     }
     for (const { row, ms } of shareable) {
-      if (!moved || !row.closure.io) greens.push({ actionId: sha256(row.file), key: portable(row).key, salt: row.salt, ms });
+      if (moved && row.closure.io) continue;
+      const actionId = sha256(row.file), key = portable(row).key;
+      greens.push({ actionId, key, salt: row.salt, ms });
+      // A portable graph pass needs both the exact local salt/key and independently verified source bytes.
+      // I/O actions require the observed inputs from prove-trunk.
+      if (trunk && manifestId && !row.closure.io && canPublishProof().allowed) {
+        const digest = inputDigester(root);
+        const inputs = row.closure.files.map(pathOrKey => {
+          const spec = { kind: 'O' as const, pathOrKey };
+          return { ...spec, digest: digest(spec) };
+        });
+        portableActions.set(actionId + ':' + key, { inputs, result: 'pass', ms });
+      }
     }
   } finally {
     if (svc) svcClean = await svc.stop();
@@ -294,7 +322,12 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   }
   const allPassed = svcClean && [...results.values()].every((x) => x.result.ok);
   if (!readOnly) {
-    if (allPassed && store && (local || manifestId)) await publishGreens(store, greens, manifestId).catch(() => false);
+    if (allPassed && store && manifestId && trunk) {
+      if (portableActions.size && store.putManifest && (!process.env['GITHUB_SHA'] || process.env['GITHUB_SHA'] === trunk)) {
+        const signed = publishTrunkManifest(context(trunk, manifestId), Object.fromEntries(portableActions));
+        await store.putManifest(manifestId, signed).catch(() => false);
+      }
+    } else if (allPassed && store && (local || manifestId)) await publishGreens(store, greens, manifestId).catch(() => false);
     else if (allPassed && !o.collectTrace) publish(greens);
     hashes.save();
     saveMemory(cacheDir, memory);
@@ -306,7 +339,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const reports: FileReport[] = rows.map((r) => {
     const ran = results.get(r.file);
     if (ran) {
-      const why = writeOnly ? '--test-cas-write-only' : o.mode === 'cold' ? '--mode=cold' : r.found.hit ? '' : r.found.reason;
+      const why = picked.fresh?.get(r.file) ?? (writeOnly ? '--test-cas-write-only' : o.mode === 'cold' ? '--mode=cold' : r.found.hit ? '' : r.found.reason);
       const { result: res, settled: s } = ran;
       return reportOf(r, { status: res.ok ? 'pass' : 'fail', ms: res.ms, reason: [why, s.note].filter(Boolean).join('; '), counts: res.counts, errors: res.errors, stored: s.stored, inputs: s.inputs });
     }

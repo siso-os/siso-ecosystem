@@ -141,6 +141,7 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
   const envFile = join(dir, 'env.ndjson');
   const capture = tracer && o.envTrace;
   const nodeArgs = [
+    ...(import.meta.url.includes('/node_modules/') ? ['--import', new URL('../../bin/speed/load.mjs', import.meta.url).href] : []),
     ...(inv.isolation === 'none' ? ['--import', join(import.meta.dirname, 'pure-sentinel.ts')] : []),
     ...(capture ? ['--import', join(import.meta.dirname, 'env-trace-hook.ts')] : []),
     ...(useJs && o.jsTraceHook ? ['--import', o.jsTraceHook] : []), '--test', `--test-timeout=${o.timeoutMs}`,
