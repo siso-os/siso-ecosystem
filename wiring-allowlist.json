@@ -20,15 +20,11 @@
   "db/once-store.ts": { "reviewBy": "2027-01-08" },
   "db/pg-proxy-native.ts": { "reviewBy": "2027-01-08" },
   "db/pg-template-pool.ts": { "reviewBy": "2027-01-08" },
-  "db/role-conformance.ts": { "reviewBy": "2027-01-08" },
   "db/sql-compat.ts": { "reviewBy": "2027-01-08" },
   "db/sql-prepare-check.ts": { "reviewBy": "2027-01-08", "why": "a private repo runs it: give it a caller here, do not delete it" },
   "db/sqlcheck-native.ts": { "reviewBy": "2027-01-08" },
-  "deploy/deadman-worker/delivery.core.ts": { "reviewBy": "2027-01-08" },
   "deploy/mediamtx-loopback.ts": { "reviewBy": "2027-01-08" },
-  "deploy/promotion-receipt.ts": { "reviewBy": "2027-01-08" },
   "deploy/release-receipt.ts": { "reviewBy": "2027-01-08" },
-  "deploy/slo-engine.core.ts": { "reviewBy": "2027-01-08" },
   "deploy/toxiproxy-chaos.ts": { "reviewBy": "2027-01-08" },
   "deploy/traced-cache.ts": { "reviewBy": "2027-01-08" },
   "dst/every-order.ts": { "reviewBy": "2027-01-08" },
@@ -91,7 +87,5 @@
   "ui-verify/openapi-export.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/settle.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/ui-hub-provenance.ts": { "reviewBy": "2027-01-08" },
-  "vaccines/business.ts": { "reviewBy": "2027-01-08" },
-  "vaccines/multistream-gate.ts": { "reviewBy": "2027-01-08" },
-  "vaccines/prod-scars.ts": { "reviewBy": "2027-01-08" }
+  "vaccines/business.ts": { "reviewBy": "2027-01-08" }
 }
