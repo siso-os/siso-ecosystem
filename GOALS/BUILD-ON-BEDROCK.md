@@ -225,3 +225,6 @@ Each takes the app's folders as settings. A check that saw nothing says NOT MEAS
   `--json` output saved to a file and passed back as `--baseline` makes only new or worse findings fail.
 - No screenshot becomes the approved one without a name and a reason, and a blank one never does:
   `node bin/siso.ts screen-bless approve --dir DIR --ledger FILE --by NAME --why TEXT`, then `check` with the same folder and ledger.
+- All of a project's checks on one board, each under its own time limit; one that saw nothing is NOT MEASURED, never green:
+  `node bin/siso.ts health-board --config FILE --repo DIR --html FILE`
+  Settings are listed at the top of [the command](../packages/truth/bin/siso-health-board.ts).
