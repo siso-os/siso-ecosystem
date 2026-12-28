@@ -50,6 +50,7 @@ const USAGE = [
   '  --twins <n>             Max identical-name siblings to press (default 2)',
   '  --every                 Use high limits (depth 3, perPage 1500, perGroup 400)',
   '  --slice <at>/<of>       Shard slice, e.g. 0/4',
+  '  --once                  Press each different control once in the run, not on every page that shows it',
   '  --control-ms <n>        Time limit for one control (default 90000)',
   '  --page-ms <n>           Time limit for one page at one width (default 900000)',
   '  --run-ms <n>            Time limit for the whole run (default 3600000)',
@@ -179,6 +180,7 @@ export async function main(argv: readonly string[], io: RunPressIo = REAL_IO): P
     readonly 'per-group'?: string | undefined;
     readonly opened?: string | undefined;
     readonly twins?: string | undefined;
+    readonly once?: boolean | undefined;
     readonly every?: boolean | undefined;
     readonly slice?: string | undefined;
     readonly 'control-ms'?: string | undefined;
@@ -210,6 +212,7 @@ export async function main(argv: readonly string[], io: RunPressIo = REAL_IO): P
         opened: { type: 'string' },
         twins: { type: 'string' },
         every: { type: 'boolean', default: false },
+        once: { type: 'boolean', default: false },
         slice: { type: 'string' },
         'control-ms': { type: 'string' },
         'page-ms': { type: 'string' },
@@ -334,6 +337,7 @@ export async function main(argv: readonly string[], io: RunPressIo = REAL_IO): P
     const limitMs = (flag: 'control-ms' | 'page-ms' | 'run-ms'): number => (values[flag] === undefined
       ? TIME_LIMITS[flag === 'control-ms' ? 'controlMs' : flag === 'page-ms' ? 'pageMs' : 'runMs'] : parsePositiveInt(values[flag], `--${flag}`));
     const report = await pressAll({
+        once: values.once === true,
       time: { controlMs: limitMs('control-ms'), pageMs: limitMs('page-ms'), runMs: limitMs('run-ms') },
       onProgress: values.quiet === true ? undefined : (line) => { io.err(`press: ${line}\n`); },
       url: values.url,

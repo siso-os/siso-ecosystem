@@ -56,6 +56,7 @@ export type OmittedReason =
   | 'skipped:slice'
   | 'skipped:blocked'
   | 'limit:time'
+  | 'seen:pressed-before'
   | 'not-measured';
 
 export interface OmittedControl {
@@ -91,6 +92,13 @@ export interface PressFault {
 
 export type PageCoverageStatus = 'measured' | 'not-measured';
 
+/** One control that is different from every other in the run: whether it was pressed here, and if not, the first reason. */
+export interface ControlSeen {
+  readonly key: string;
+  readonly pressed: boolean;
+  readonly why?: OmittedReason | undefined;
+}
+
 export interface PagePressReport {
   readonly page: PageTarget;
   readonly viewport: string;
@@ -102,6 +110,7 @@ export interface PagePressReport {
   readonly stepsRun: number;
   readonly omittedCount: number;
   readonly omitted: readonly OmittedControl[];
+  readonly controls?: readonly ControlSeen[] | undefined;
   readonly faults: readonly PressFault[];
   readonly durationMs: number;
 }
@@ -126,6 +135,8 @@ export interface PressReport {
 export type Visitor = Pick<PressPage, 'go' | 'press' | 'shot' | 'found'>;
 
 export interface PressAllOptions {
+  /** Press each different control once in the whole run, not once on every page that shows it. */
+  readonly once?: boolean | undefined;
   readonly url: string;
   readonly pages?: readonly (string | PageTarget)[] | undefined;
   readonly viewports?: readonly PressViewport[] | undefined;
@@ -157,7 +168,8 @@ export const cut = ({ at, of }: Slice, into: number): Slice[] =>
 
 const sameTarget = (a: Target, b: Target): boolean => a.kind === b.kind && a.name === b.name && a.nth === b.nth;
 const toTarget = (f: Target): Target => ({ kind: f.kind, name: f.name, nth: f.nth });
-const bareUrl = (url: string): string => url.replace(/[?#].*$/, '');
+/** The screen an address shows: a `#/…` route is a screen of its own; a query or an in-page anchor is not. */
+const screenOf = (url: string): string => url.replace(/\?[^#]*/g, '').replace(/#(?!\/).*$/, '');
 
 /** Human-readable replay path, e.g. `home > button "Settings" > button "Reset" #2`. */
 export const stepName = (s: Step): string =>
@@ -418,14 +430,23 @@ export async function explorePage(
     readonly runEnd?: number | undefined;
     /** Called when a control gave no answer: this tab still has that press in it and must not be used again. */
     readonly onStuck?: (() => void) | undefined;
+    /** Given: a control pressed already, here or on another page, is not pressed again. */
+    readonly pressedBefore?: Set<string> | undefined;
   } = {},
 ): Promise<PagePressReport> {
   const started = performance.now();
   const faults: PressFault[] = [];
   const omitted: OmittedControl[] = [];
   const seenControls = new Set<string>();
-  const registerFound = (controls: readonly Found[]): void => {
-    for (const c of controls) seenControls.add(`${c.kind}|${c.name}|${String(c.nth)}|${c.group}`);
+  const different = new Map<string, { pressed: boolean; why?: OmittedReason }>(), keys = new Map<string, string>();
+  // A menu or banner entry is the same control on every page; anything else is one of the screen it stands on.
+  const registerFound = (controls: readonly Found[], url: string): void => {
+    for (const c of controls) {
+      seenControls.add(`${c.kind}|${c.name}|${String(c.nth)}|${c.group}`);
+      const key = `${vpLabel} ${c.frame === true ? 'frame' : screenOf(url)} ${c.kind} ${c.name}`;
+      keys.set(`${c.kind}|${c.name}`, key);
+      if (!different.has(key)) different.set(key, { pressed: false });
+    }
   };
 
   const time = { ...TIME_LIMITS, ...opts.time };
@@ -464,7 +485,7 @@ export async function explorePage(
     };
   }
 
-  registerFound(rootFound);
+  registerFound(rootFound, rootShot.url);
   opts.onSeen?.({ page, presses: [], viewport: vpLabel, shot: rootShot });
   collectStepFaults(page, vpLabel, [], rootShot, null, faults);
 
@@ -519,6 +540,14 @@ export async function explorePage(
     const targets = next.presses.map(toTarget);
     const lastTarget = next.presses.at(-1);
     const step = stepName({ page, presses: targets });
+    const key = lastTarget === undefined ? undefined : keys.get(`${lastTarget.kind}|${lastTarget.name}`);
+    if (lastTarget !== undefined && key !== undefined && opts.pressedBefore !== undefined) {
+      if (opts.pressedBefore.has(key)) {
+        omitted.push(makeOmitted(page, targets.slice(0, -1), lastTarget, 'seen:pressed-before', 'pressed once already in this run'));
+        continue;
+      }
+      opts.pressedBefore.add(key);
+    }
     let shot: Shot;
     let foundAfter: readonly Found[];
     opts.onProgress?.(`${page.name} ${vpLabel}: ${String(pressedCount + 1)} ${step}`);
@@ -550,7 +579,9 @@ export async function explorePage(
 
     pressedCount++;
     stepsRun++;
-    registerFound(foundAfter);
+    const done = key === undefined ? undefined : different.get(key);
+    if (done !== undefined) done.pressed = true;
+    registerFound(foundAfter, shot.url);
     opts.onSeen?.({ page, presses: targets, viewport: vpLabel, shot });
     collectStepFaults(page, vpLabel, targets, shot, next.parentShot, faults);
 
@@ -582,7 +613,7 @@ export async function explorePage(
     }
 
     const stateKey = `${shot.sha.picture}|${shot.sha.words}|${shot.url}`;
-    const stayedOnPage = bareUrl(shot.url) === bareUrl(homeUrl);
+    const stayedOnPage = screenOf(shot.url) === screenOf(homeUrl);
     if (!stayedOnPage || expandedStates.has(stateKey)) continue;
     expandedStates.add(stateKey);
 
@@ -636,7 +667,8 @@ export async function explorePage(
   const foundCount = seenControls.size;
   const onlySliceOmitted = opts.slice !== undefined && opts.slice.of > 1
     && omitted.length > 0 && omitted.every((o) => o.reason === 'skipped:slice');
-  if ((foundCount > 0 || rootShot.dom.domInteractiveCount > 0) && pressedCount === 0 && !onlySliceOmitted) {
+  const allDoneElsewhere = omitted.some((o) => o.reason === 'seen:pressed-before');
+  if ((foundCount > 0 || rootShot.dom.domInteractiveCount > 0) && pressedCount === 0 && !onlySliceOmitted && !allDoneElsewhere) {
     faults.push({
       code: 'zero-pressed',
       page,
@@ -645,6 +677,11 @@ export async function explorePage(
       step: page.name,
       detail: `0 controls pressed on ${page.path} despite ${String(Math.max(foundCount, rootShot.dom.domInteractiveCount))} interactive control(s) present`,
     });
+  }
+
+  for (const o of omitted) {
+    const left = different.get(keys.get(`${o.target.kind}|${o.target.name}`) ?? '');
+    if (left !== undefined) left.why ??= o.reason;
   }
 
   return {
@@ -657,6 +694,7 @@ export async function explorePage(
     stepsRun,
     omittedCount: omitted.length,
     omitted,
+    controls: [...different].map(([key, one]) => ({ key, ...one })),
     faults,
     durationMs: Math.round(performance.now() - started),
   };
@@ -672,6 +710,7 @@ export async function pressAll(opts: PressAllOptions): Promise<PressReport> {
   const viewports = opts.viewports !== undefined && opts.viewports.length > 0 ? opts.viewports : DEFAULT_VIEWPORTS;
 
   const pageReports: PagePressReport[] = [];
+  const pressedBefore = opts.once === true ? new Set<string>() : undefined;
   const runMs = opts.time?.runMs ?? TIME_LIMITS.runMs, runEnd = started + runMs;
   const late: { page: PageTarget; viewport: string }[] = [];
   let stuck = false;
@@ -706,7 +745,7 @@ export async function pressAll(opts: PressAllOptions): Promise<PressReport> {
           const report = await explorePage(tab, page, vpLabel, limits, {
             slice,
             time: opts.time,
-            runEnd,
+            runEnd, pressedBefore,
             onProgress: opts.onProgress,
             onStuck: () => { stuck = true; },
             blockPolicy: opts.blockPolicy,

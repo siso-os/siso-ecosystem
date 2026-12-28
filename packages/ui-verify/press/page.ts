@@ -107,6 +107,16 @@ const FREEZE_CSS = `*, *::before, *::after {
   transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important;
 }`;
 
+/**
+ * The seed of one page load: the same run draws the same numbers, and two loads never do. An app makes its ids from them, and one that
+ * saves would refuse the second load's new record as the first one again.
+ */
+export function loadSeed(seed: number, screen: string, path: string, visit: number): number {
+  let h = seed >>> 0;
+  for (const c of `${screen} ${path} ${String(visit)}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return h;
+}
+
 /** Deterministic clock, Math.random, and crypto.getRandomValues injected before page scripts run. */
 export function determinismInitScript(fixedNowMs = DEFAULT_FROZEN_NOW_MS, seed = DEFAULT_SEED): string {
   return `(() => {
@@ -141,7 +151,7 @@ export function determinismInitScript(fixedNowMs = DEFAULT_FROZEN_NOW_MS, seed =
         configurable: true,
         value: (into) => {
           const b = new Uint8Array(into.buffer, into.byteOffset, into.byteLength);
-          let n = at[b.length] ?? b.length;
+          let n = at[b.length] ?? ((b.length + ${String((seed - DEFAULT_SEED) >>> 0)}) >>> 0);
           for (let i = 0; i < b.length; i++) {
             n = (Math.imul(n, 1103515245) + 12345) >>> 0;
             b[i] = n >>> 16;
@@ -283,6 +293,17 @@ const FIND_SCRIPT = `(() => {
   return out;
 })()`;
 
+type Box = { parentElement: Box | null; scrollWidth: number; clientWidth: number; getBoundingClientRect(): { left: number; right: number } };
+
+/** Past the edge of the screen but inside a part that scrolls sideways and itself fits the screen: a wide table, not a control cut off. */
+export function scrolledTo(element: Box, styleOf: (one: Box) => { overflowX: string }, width: number): boolean {
+  for (let one = element.parentElement; one !== null; one = one.parentElement) {
+    const x = styleOf(one).overflowX, box = one.getBoundingClientRect();
+    if ((x === 'auto' || x === 'scroll') && one.scrollWidth > one.clientWidth + 2 && box.left >= -1 && box.right <= width + 1) return true;
+  }
+  return false;
+}
+
 const DOM_SUMMARY_SCRIPT = `JSON.stringify((() => {
   const vis = (el) => {
     if (el.closest('[aria-hidden="true"],[hidden],[inert]')) return false;
@@ -314,7 +335,7 @@ const DOM_SUMMARY_SCRIPT = `JSON.stringify((() => {
     const r = el.getBoundingClientRect();
     if (r.width <= 2 || r.height <= 2) continue;
     const lbl = labelOf(el) || el.tagName.toLowerCase();
-    if (iw > 0 && (r.right > iw + 1 || r.left < -1)) {
+    if (iw > 0 && (r.right > iw + 1 || r.left < -1) && !(${String(scrolledTo)})(el, getComputedStyle, iw)) {
       const span = '[' + Math.round(r.left) + '..' + Math.round(r.right) + ' vs ' + iw + ']';
       pushCut('clipped-control', el.tagName.toLowerCase() + ' "' + lbl + '" outside viewport ' + span);
     }
@@ -618,6 +639,8 @@ export class PressPage {
   readonly #reqMeta = new Map<string, { readonly method: string; readonly url: string }>();
 
   #asked = 0;
+  readonly #visits = new Map<string, number>();
+  #seeding = { now: DEFAULT_FROZEN_NOW_MS, seed: DEFAULT_SEED, screen: '', script: '' };
   #requests: string[] = [];
   #failedRequests: FailedRequest[] = [];
   #uncaughtErrors: string[] = [];
@@ -663,9 +686,8 @@ export class PressPage {
       // Some headless shell builds omit ICU timezone override support; UTC default remains active.
       return {};
     });
-    await p.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: determinismInitScript(opts.fixedNowMs ?? DEFAULT_FROZEN_NOW_MS, opts.seed ?? DEFAULT_SEED),
-    });
+    const size = `${String(screen.width)}x${String(screen.height)}`;
+    this.#seeding = { now: opts.fixedNowMs ?? DEFAULT_FROZEN_NOW_MS, seed: opts.seed ?? DEFAULT_SEED, screen: size, script: '' };
     await p.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
 
     this.#offs.push(
@@ -780,7 +802,18 @@ export class PressPage {
   }
 
   /** Reset storage and navigate cleanly to `path` so every press starts from a reproducible baseline. */
+  /** Puts this load's clock and seed into the page, in place of the last one's. */
+  async #seed(path: string): Promise<void> {
+    const { now, seed, screen, script } = this.#seeding, visit = this.#visits.get(path) ?? 0;
+    this.#visits.set(path, visit + 1);
+    // After a stall the browser may have dropped the script itself: gone is what was wanted, and the pages after must still load.
+    if (script !== '') await this.#page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script }).catch(() => ({}));
+    const added = await this.#page.send('Page.addScriptToEvaluateOnNewDocument', { source: determinismInitScript(now, loadSeed(seed, screen, path, visit)) });
+    this.#seeding.script = str(added['identifier']);
+  }
+
   async go(path: string): Promise<void> {
+    await this.#seed(path);
     await this.#eval('(() => { try { localStorage.clear(); sessionStorage.clear(); } catch {} return true; })()', false)
       .catch(() => false);
     await this.#page.send('Storage.clearDataForOrigin', {
