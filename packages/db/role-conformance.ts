@@ -324,9 +324,9 @@ export async function verifyRoleConformance(
       checkedTables += 1;
 
       const relRows = await conn.queryObjects(
-        "SELECT c.oid::text AS oid FROM pg_catalog.pg_class c"
-          + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
-          + " WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm')",
+        `SELECT c.oid::text AS oid FROM pg_catalog.pg_class c
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm')`,
         [schemaName, tableSpec.table],
       );
       const oid = relRows[0]?.['oid'] ?? null;
