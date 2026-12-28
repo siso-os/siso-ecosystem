@@ -80,20 +80,22 @@ test('raw row multisets preserve duplicates, deletions, table drops and updates 
 
 async function withServer(rewrite: boolean, outbound: OutboundDouble, run: (side: OracleSide) => Promise<void>): Promise<void> {
   const ledger: unknown[] = []
-  const server = createServer(async (req, res) => {
-    const fault = rewrite ? req.url : ''
-    const at = rewrite ? '2026-06-02T00:00:00Z' : '2026-06-01T00:00:00Z'
-    const requestId = rewrite ? '00000000-0000-4000-8000-000000000001' : '00000000-0000-4000-8000-000000000002'
-    if (req.method === 'POST' || fault === '/write') ledger.push({ at, amountMinor: 100 })
-    if (req.method === 'POST' || req.url === '/outbound') {
-      const body = JSON.stringify({ action: fault === '/outbound' ? 'remove' : 'add' })
-      const result = await fetch(`${outbound.url}/events`, { method: 'POST', body })
-      await result.text()
-    }
-    const rows = [{ id: 7, amountMinor: fault === '/money' ? 101 : 100 }, { id: 8, amountMinor: 50 }]
-    const label = fault === '/schema' ? {} : { label: fault === '/value' ? 'closed' : 'open' }
-    res.writeHead(fault === '/status' ? 201 : 200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ at, requestId, ...label, rows: rewrite ? rows.toReversed() : rows }))
+  const server = createServer((req, res) => {
+    void (async () => {
+      const fault = rewrite ? req.url : ''
+      const at = rewrite ? '2026-06-02T00:00:00Z' : '2026-06-01T00:00:00Z'
+      const requestId = rewrite ? '00000000-0000-4000-8000-000000000001' : '00000000-0000-4000-8000-000000000002'
+      if (req.method === 'POST' || fault === '/write') ledger.push({ at, amountMinor: 100 })
+      if (req.method === 'POST' || req.url === '/outbound') {
+        const body = JSON.stringify({ action: fault === '/outbound' ? 'remove' : 'add' })
+        const result = await fetch(`${outbound.url}/events`, { method: 'POST', body })
+        await result.text()
+      }
+      const rows = [{ id: 7, amountMinor: fault === '/money' ? 101 : 100 }, { id: 8, amountMinor: 50 }]
+      const label = fault === '/schema' ? {} : { label: fault === '/value' ? 'closed' : 'open' }
+      res.writeHead(fault === '/status' ? 201 : 200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ at, requestId, ...label, rows: rewrite ? rows.toReversed() : rows }))
+    })()
   })
   try {
     server.listen(0, '127.0.0.1')

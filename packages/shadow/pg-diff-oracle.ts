@@ -143,14 +143,16 @@ function decode(raw: string): unknown {
 /** Give each side its own double. The callback owns its lifetime, including failed boots. */
 export async function withOutboundDouble<T>(run: (sink: OutboundDouble) => Promise<T>): Promise<T> {
   const calls: OutboundCall[] = []
-  const server = createServer(async (req, res) => {
-    try {
-      const index = calls.length
-      const method = req.method ?? '', path = req.url ?? ''
-      calls.push({ method, path, body: null })
-      calls[index] = { method, path, body: decode(await text(req)) }
-      res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
-    } catch { res.destroy() }
+  const server = createServer((req, res) => {
+    void (async () => {
+      try {
+        const index = calls.length
+        const method = req.method ?? '', path = req.url ?? ''
+        calls.push({ method, path, body: null })
+        calls[index] = { method, path, body: decode(await text(req)) }
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+      } catch { res.destroy() }
+    })()
   })
   try {
     server.listen(0, '127.0.0.1')
@@ -217,7 +219,7 @@ const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 export interface OracleSandbox {
   readonly dir: string
-  start(file: string, args: readonly string[], env?: NodeJS.ProcessEnv): Child
+  readonly start: (file: string, args: readonly string[], env?: NodeJS.ProcessEnv) => Child
 }
 
 /** POSIX only. Start foreground servers here so the entire group is owned even on partial boot. */
