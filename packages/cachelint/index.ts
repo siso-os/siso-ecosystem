@@ -10,5 +10,11 @@ export type { Cost, Price } from './prices.ts';
 export { costLines, render } from './report.ts';
 export { budget, FIX, isPromptName, lintCode, lintMarkdown, MEMORY_BYTES, MEMORY_LINES, SKILL_LINES } from './rules.ts';
 export type { Code, Finding } from './rules.ts';
-export { runCacheLint } from './run.ts';
+import { scan, type CacheLintOptions } from './run.ts';
+import { priceDrift } from './drift.ts';
+import { costs, PRICE_SOURCE } from './prices.ts';
+export { cacheLintCli } from './cli.ts';
+
+export const runCacheLint = (options: CacheLintOptions) =>
+  scan(options, { costs, source: PRICE_SOURCE, drift: priceDrift, strictBudget: true });
 export type { CacheLintOptions, CacheLintReport, PrefixCost } from './run.ts';

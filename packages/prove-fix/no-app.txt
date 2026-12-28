@@ -1,0 +1,1 @@
+Runs Git snapshots and test commands during development only.

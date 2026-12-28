@@ -14,12 +14,12 @@ function table(rows: readonly (readonly string[])[]): string[] {
 
 export function costLines(c: PrefixCost): string[] {
   const parts = c.files.map((f) => `${f.file} (${f.bytes} B)`).join(' + ') || '(no CLAUDE.md or AGENTS.md)';
-  const head = ['model', 'tier', 'miss $/req', '5m write $/req', 'hit $/req', 'read', 'miss/hit', 'saved per 1k hits'];
-  const rows = c.costs.map((x) => [x.model, x.tier, dollars(x.missUsd), dollars(x.write5mUsd), dollars(x.hitUsd), `${x.readMultiplier}x`, `${x.missOverHit}x`, `$${(1000 * (x.missUsd - x.hitUsd)).toFixed(2)}`]);
+  const head = ['model', 'tier', 'miss $/req', 'write $/req', 'hit $/req', 'read', 'miss/hit', 'saved per 1k hits'];
+  const rows = c.costs.map((x) => [x.model, x.tier, dollars(x.missUsd), x.write5mUsd === undefined ? `30m ${dollars(x.write30mUsd ?? 0)}` : `5m ${dollars(x.write5mUsd)}`, dollars(x.hitUsd), `${x.readMultiplier}x`, `${x.missOverHit}x`, `$${(1000 * (x.missUsd - x.hitUsd)).toFixed(2)}`]);
   return [
     `boot prefix: ${parts} = ${c.bytes} bytes, ${c.tokens} tokens [${c.tokensGrade}]`,
     ...table([head, ...rows]),
-    `prices [${c.source}]: a hit bills the read price, a miss the base price, the request that fills the cache the 5m write.`,
+    `prices [${c.source}]: a hit bills the read price, a miss the base price, the first cache write uses the listed duration.`,
   ];
 }
 

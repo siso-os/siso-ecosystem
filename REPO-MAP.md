@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (59) — run `npm run ctx <pkg>` for full signatures
+## Packages (60) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`app`** (`packages/app/index.ts`): The host owns transactions and business records. Hooks run synchronously inside its write bounda
@@ -59,6 +59,7 @@
 - **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
 - **`llm-fence`** (`packages/llm-fence/index.ts`): Keep strangers' words from steering a model, and a model's answer from telling what it should no
 - **`miner`** (`packages/miner/index.ts`): Signed benchmark ratchets.
+- **`prove-fix`** (`packages/prove-fix/index.ts`): 3 ts files
 - **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
 - **`race`** (`packages/race/index.ts`): Race today's code against a rewrite in any language: is it right, does it follow edits, how much
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
@@ -78,12 +79,13 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 8 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 54)
+## CLIs (`bin/`, 56)
 
 - `bin/bedrock-bench.ts` — SPDX-License-Identifier: MIT
 - `bin/foundation.ts` — Build only from the checked-out release. No application ever executes this directory walk.
 - `bin/inspect-bedrock.ts` — SPDX-License-Identifier: MIT
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
+- `bin/pack-public-clis.ts` — Follow static ESM imports from each public entry. Never ship workspace-only modules or execute T
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
 - `bin/siso-agent-kit.ts` — siso-agent-kit: birth agent homes (spawn), keep owner stores, check reasoning cards, pack and ch
 - `bin/siso-agents-md-congruence-lint.ts` — siso-agents-md-congruence-lint: thin CLI door over packages/agent-kit/congruence-lint.api.ts.
@@ -91,7 +93,7 @@
 - `bin/siso-basics.ts` — siso-basics: diff-scoped checks for any repository in any language (zero npm dependencies, Node 
 - `bin/siso-bench.ts` — siso-bench: root shim; the CLI lives in packages/bench/bin/siso-bench.ts.
 - `bin/siso-bugs.ts` — siso-bugs: the expected-failure registry (poteto-noodle `pnpm bugs`).
-- `bin/siso-cache-lint.ts` — siso-cache-lint: keeps the prompt prefix byte-stable so the prompt cache can serve it. A cached 
+- `bin/siso-cache-lint.ts`
 - `bin/siso-cap-box.ts` — siso-cap-box: run a command in the network-less bwrap sandbox whose only way out is the phantom-
 - `bin/siso-check.ts` — siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
 - `bin/siso-ci-preflight.ts` — siso-ci-preflight: thin CLI door over packages/ci/preflight.api.ts.
@@ -118,6 +120,7 @@
 - `bin/siso-pre-push.ts` — siso-pre-push: git pre-push gate that scans commits being pushed for private deny-list terms
 - `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-promote-gate.ts.
 - `bin/siso-proof-passport.ts` — siso-proof-passport: compact (<) Ed25519-signed Proof Passport CLI (siso.proof-passport/1).
+- `bin/siso-prove-fix.ts`
 - `bin/siso-provenance.ts` — Check the listed public release files against a JSON object keyed by their paths.
 - `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on any machine, however bus
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: stamps a vertical slice tha
