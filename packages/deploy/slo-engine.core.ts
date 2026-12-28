@@ -212,8 +212,8 @@ export function evaluateBurnRateSlo(input: MultiWindowSloInput): MultiWindowSloR
       longBurnRate,
       shortBurnRate,
       detail: firing
-        ? `${spec.id} burning at long=${String(longBurnRate?.toFixed(2))}x short=${String(shortBurnRate?.toFixed(2))}x (threshold ${spec.burnMultiplier}x)`
-        : `${spec.id} within budget (long=${String(longBurnRate?.toFixed(2))}x short=${String(shortBurnRate?.toFixed(2))}x < ${spec.burnMultiplier}x)`,
+        ? `${spec.id} burning at long=${longBurnRate.toFixed(2)}x short=${shortBurnRate.toFixed(2)}x (threshold ${spec.burnMultiplier}x)`
+        : `${spec.id} within budget (long=${longBurnRate?.toFixed(2) ?? 'n/a'}x short=${shortBurnRate?.toFixed(2) ?? 'n/a'}x < ${spec.burnMultiplier}x)`,
     });
   }
 

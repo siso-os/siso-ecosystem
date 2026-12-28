@@ -63,7 +63,9 @@ export function computeKeysSha256(keys: readonly string[]): string {
   return sha256(JSON.stringify([...keys].toSorted()));
 }
 
-function validateReceiptShape(raw: unknown): { readonly ok: true; readonly value: PromotionReceipt } | { readonly ok: false; readonly reasons: readonly string[] } {
+function validateReceiptShape(
+  raw: unknown,
+): { readonly ok: true; readonly value: PromotionReceipt } | { readonly ok: false; readonly reasons: readonly string[] } {
   if (!isRecord(raw)) return { ok: false, reasons: ['receipt must be a JSON object'] };
   const extra = unknownKeys(raw, ALLOWED_RECEIPT_KEYS);
   const reasons: string[] = [];
