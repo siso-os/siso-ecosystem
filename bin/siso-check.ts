@@ -140,10 +140,8 @@ function consumerSteps(repo: string): Step[] | undefined {
 }
 
 export function steps(repo: string): Step[] {
-  return consumerSteps(repo) ?? bedrockSteps(repo);
-}
-
-function bedrockSteps(repo: string): Step[] {
+  const configured = consumerSteps(repo);
+  if (configured) return configured;
   const tsc = typecheckTool(repo);
   const oxlint = tool(repo, 'oxlint') ?? 'oxlint';
   const sg = tool(repo, 'ast-grep') ?? 'ast-grep';
