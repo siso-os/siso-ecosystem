@@ -44,6 +44,7 @@
     "./rewrite-gates": "./packages/rewrite-gates/index.ts",
     "./scan": "./packages/scan/index.ts",
     "./screen-map": "./packages/screen-map/index.ts",
+    "./app-checks": "./packages/app-checks/index.ts",
     "./scar-promote": "./packages/scar-promote/index.ts",
     "./shadow": "./packages/shadow/index.ts",
     "./store": "./packs/business-starter/store/index.ts",

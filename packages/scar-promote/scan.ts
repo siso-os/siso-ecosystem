@@ -1,11 +1,12 @@
 // scanScarsForPromotion: which bad scars of a repo are of a class anybody can have, and no Bedrock rule or primitive guards yet.
 // Pure: the caller reads the files. Every scar gets an answer, so nothing is dropped in silence: a row that cannot be read is
-// `malformed`, one that says no severity is `unrated`.
+// `malformed`. Nobody has to rate hundreds of rows by hand: a repo says once which folders are its own business (`own`, path
+// prefixes), and a planted edit outside them is a `candidate` any app can have. Without `own`, a row with no severity is `unrated`.
 import { err, ok, type Parsed } from '../contract/index.ts';
 import { isRecord } from '../contract/contract.api.ts';
 import { PRIMITIVES, UNIVERSAL_CLASSES, type Primitive } from './classes.ts';
 
-export type ScarVerdict = 'promote' | 'guarded' | 'local' | 'minor' | 'unrated' | 'malformed';
+export type ScarVerdict = 'promote' | 'candidate' | 'guarded' | 'local' | 'minor' | 'unrated' | 'malformed';
 export interface ScarRow {
   readonly id: string;
   readonly verdict: ScarVerdict;
@@ -35,7 +36,10 @@ export function guardOf(cls: string, bedrock: Bedrock): string | null {
     ?? (bedrock.primitives ?? PRIMITIVES).find((p) => p.classes.includes(cls))?.module ?? null;
 }
 
-function judge(raw: unknown, at: number, bedrock: Bedrock): ScarRow {
+/** Where the planted edit is made, or ''. */
+const plantedIn = (scar: Record<string, unknown>): string => (isRecord(scar['plant']) ? said(scar['plant']['file']) : '');
+
+function judge(raw: unknown, at: number, bedrock: Bedrock, own: readonly string[]): ScarRow {
   const scar = isRecord(raw) ? raw : {}, id = said(scar['id']) || `row ${at + 1}`, title = said(scar['title']);
   const row = (verdict: ScarVerdict, why: string, more: Partial<ScarRow> = {}): ScarRow =>
     ({ id, verdict, universalClass: null, classFrom: null, guard: null, hasRule: false, why, ...more });
@@ -50,16 +54,27 @@ function judge(raw: unknown, at: number, bedrock: Bedrock): ScarRow {
   const linked = said(scar['astGrepRule']);
   const guard = bedrock.ruleIds.includes(linked) ? linked : cls === null ? null : guardOf(cls, bedrock);
   if (guard !== null) return row('guarded', `${guard} guards it`, { ...its, guard });
-  if (severity === '') return row('unrated', 'it says no severity: rate it to have it judged', its);
-  if (!HIGH.has(severity)) return row('minor', `its severity is ${severity}`, its);
-  if (cls === null) return row('local', 'no universal class is declared, and its title fits none', its);
-  return row('promote', `nothing guards ${cls} yet`, its);
+  if (severity !== '' && !HIGH.has(severity)) return row('minor', `its severity is ${severity}`, its);
+  const file = plantedIn(scar);
+  // No severity: the repo's own folders and the row's planted file say what a rating would have.
+  const unread = severity === '' && (own.length === 0 || file === '');
+  if (unread) return row('unrated', 'it says no severity, and no own folders or planted file say whose it is', its);
+  if (cls !== null) return row('promote', `nothing guards ${cls} yet`, its);
+  const mine = own.find((prefix) => file.startsWith(prefix));
+  if (mine !== undefined) return row('local', `its planted edit is in ${mine}, the repo's own business`, its);
+  return own.length > 0 && file !== ''
+    ? row('candidate', `its planted edit is in ${file}, outside the repo's own folders: read it for a check any app needs`, its)
+    : row('local', 'no universal class is declared, and its title fits none', its);
 }
 
-/** `scars` is the parsed SCARS.json: `{ scars: [...] }` or a plain list. */
-export function scanScarsForPromotion(scars: unknown, bedrock: Bedrock): Parsed<readonly ScarRow[]> {
+/** `scars` is the parsed SCARS.json: `{ scars: [...], own?: [...] }` or a plain list. `own`: more path prefixes, from the caller. */
+export function scanScarsForPromotion(scars: unknown, bedrock: Bedrock, own: readonly string[] = []): Parsed<readonly ScarRow[]> {
   const list = isRecord(scars) ? scars['scars'] : scars;
   if (!Array.isArray(list)) return err('SCARS.json has no list of scars');
   if (bedrock.ruleIds.length === 0) return err('no Bedrock rules were read: every scar would look unguarded');
-  return ok(list.map((raw: unknown, i) => judge(raw, i, bedrock)));
+  const declared = isRecord(scars) && scars['own'] !== undefined ? scars['own'] : [];
+  if (!Array.isArray(declared) || !declared.every((p) => said(p) !== '')) return err('`own` must be a list of path prefixes');
+  // An empty prefix would make every scar the repo's own.
+  const mine = [...declared.map(said), ...own.map(said)].filter((p) => p !== '');
+  return ok(list.map((raw: unknown, i) => judge(raw, i, bedrock, mine)));
 }

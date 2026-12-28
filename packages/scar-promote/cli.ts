@@ -2,6 +2,7 @@
 //   --repo <dir>        the repo whose SCARS.json is read (.)
 //   --bedrock <dir>     the Bedrock checkout whose rules and primitives count as guards (the one this command is in)
 //   --check             exit 1 while a scar waits to be promoted
+//   --own <prefix>      a folder that is this product's own business, not any app's (repeat it). Also `own` in SCARS.json.
 //   --json              the rows as JSON
 //   --out <dir>         write rules/, rule-tests/ and scars/ for every scar whose class has a rule. Each rule is proved with ast-grep
 //                       on its own examples first, and nothing that exists is written over.
@@ -64,7 +65,7 @@ export function runScarPromote(argv: readonly string[], io: PromoteIo): 0 | 1 | 
     v = parseArgs({ args: [...argv], options: {
       repo: { type: 'string', default: '.' }, bedrock: { type: 'string', default: ROOT },
       check: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
-      out: { type: 'string' }, 'deny-file': { type: 'string' },
+      out: { type: 'string' }, 'deny-file': { type: 'string' }, own: { type: 'string', multiple: true, default: [] },
     } }).values;
   } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
   const denyFile = v['deny-file'] ?? io.env['SISO_OSS_DENY_FILE'];
@@ -75,13 +76,15 @@ export function runScarPromote(argv: readonly string[], io: PromoteIo): 0 | 1 | 
     denyTerms = v.out !== undefined && denyFile ? readDenyList(readFileSync(denyFile, 'utf8')) : [];
     bedrock = readBedrock(resolve(v.bedrock));
   } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
-  const scan = scanScarsForPromotion(scars, bedrock);
+  const scan = scanScarsForPromotion(scars, bedrock, v.own);
   if (!scan.ok) { io.err(scan.error); return 2; }
   const rows = scan.value, waiting = rows.filter((r) => r.verdict === 'promote').length;
+  const candidates = rows.filter((r) => r.verdict === 'candidate').length;
   if (v.json) io.out(JSON.stringify({ schema: 'siso.scar-promote/1', scars: rows }, null, 2));
   else {
     for (const r of rows) if (r.verdict !== 'guarded' && r.verdict !== 'minor') io.out(`${r.verdict.padEnd(9)} ${r.id}  ${r.why}`);
-    io.out(`${rows.length} scars, ${rows.filter((r) => r.verdict === 'guarded').length} guarded, ${waiting} to promote`);
+    const guarded = rows.filter((r) => r.verdict === 'guarded').length, more = candidates > 0 ? `, ${candidates} candidates` : '';
+    io.out(`${rows.length} scars, ${guarded} guarded, ${waiting} to promote${more}`);
   }
   const refused = v.out === undefined ? 0 : emit(rows, resolve(v.out), denyTerms, io);
   return refused > 0 || (v.check && waiting > 0) ? 1 : 0;
