@@ -89,3 +89,4 @@ export {
 } from './safety.ts';
 export type { PressBlockPolicy } from './safety.ts';
 export { pageWords } from './words.ts';
+export { TIME_LIMITS } from './clock.ts';
