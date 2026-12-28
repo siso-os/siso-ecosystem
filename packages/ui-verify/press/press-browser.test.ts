@@ -431,9 +431,11 @@ test('browser: a press that fails 1.5 s later is still caught', async (t) => {
 
 test('browser: pages that each hold a live connection can all be opened and pressed in one tab', async (t) => {
   const server = createServer((req, res) => {
-    res.writeHead(200, { 'content-type': req.url === '/live' ? 'text/event-stream' : 'text/html; charset=utf-8', 'cache-control': req.url === '/live' ? 'no-cache' : 'max-age=0' });
-    if (req.url === '/live') { res.write('data: on\n\n'); return; }
-    res.end(htmlDoc('Live', `<h1>Live ${req.url ?? ''}</h1><p id="n">0</p><button onclick="document.getElementById('n').textContent='1'">Count</button><script>new EventSource('/live');</script>`));
+    const live = req.url === '/live';
+    res.writeHead(200, { 'content-type': live ? 'text/event-stream' : 'text/html; charset=utf-8', 'cache-control': live ? 'no-cache' : 'max-age=0' });
+    if (live) { res.write('data: on\n\n'); return; }
+    const count = `<p id="n">0</p><button onclick="document.getElementById('n').textContent='1'">Count</button>`;
+    res.end(htmlDoc('Live', `<h1>Live ${req.url ?? ''}</h1>${count}<script>new EventSource('/live');</script>`));
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => { resolve(); }); });
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -450,7 +452,9 @@ test('browser: the chosen half of a two-way switch is not a dead button, and a l
   const app = await serveRoutes({
     '/switch': htmlDoc('Switch', `
       <h1>Calls</h1>
-      <div role="group"><button aria-pressed="true">Mine</button><button aria-pressed="false" onclick="document.getElementById('who').textContent='all'">Everybody</button></div>
+      <div role="group">
+        <button aria-pressed="true">Mine</button><button aria-pressed="false" onclick="document.getElementById('who').textContent='all'">Everybody</button>
+      </div>
       <p id="who">mine</p>
       <section><button aria-pressed="true">Stuck</button></section>`),
   });
