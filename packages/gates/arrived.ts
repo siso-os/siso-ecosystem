@@ -2,8 +2,9 @@
 // generator laid). The folder is named by the release's own list (blocks/RELEASE.json: the SHA-256 of every file as
 // released), and that list counts only when generators.json here holds its SHA-256, so nobody can edit it to fit.
 //   equal to the release   not judged again. Secrets, personal data, LIVE hosts and the kit's own rules stay on.
-//   changed                judged by what the change adds: a finding the released file already has, on a statement that
-//                          reads the same, is not counted. Secrets, personal data and LIVE hosts are never forgiven.
+//   changed                judged by what the change adds: a finding the released file already has, on a line that reads
+//                          the same (a safety finding: in a function that reads the same), is not counted. Secrets,
+//                          personal data and LIVE hosts are never forgiven.
 //   not on the list        this repo's own code, judged like the rest.
 // The released text of a changed file is read from git history, or from <folder>/.base/<sha256>.txt; its hash proves it
 // either way. Without it the file is judged like this repo's own.
@@ -107,10 +108,10 @@ function history(repo: string, folder: string): Map<string, Set<string>> {
 }
 
 let parser: typeof TS | null = null;
-/** For each line of a source file, the whole statement or member it belongs to, with the names around it: a finding is the
- *  same one only while that reads the same. A safety finding asks for more, the whole function around it, so a changed
- *  parameter or an earlier line that feeds it counts too. Other files: the line itself. */
-function statements(toolRoot: string, file: string, text: string): (line: number, wide: boolean) => string {
+/** What must still read the same for a finding to be the released one. Most findings: the line itself. A safety finding:
+ *  the whole function around it (or the statement, outside one), so a changed parameter or an earlier line that feeds it
+ *  counts too. */
+function reading(toolRoot: string, file: string, text: string): (line: number, safety: boolean) => string {
   const lines = text.split('\n'), only = (line: number): string => (lines[line - 1] ?? '').trim();
   if (!/\.[cm]?[jt]sx?$/.test(file)) return only;
   parser ??= createRequire(join(toolRoot, 'package.json'))('typescript') as typeof TS;
@@ -118,8 +119,7 @@ function statements(toolRoot: string, file: string, text: string): (line: number
   const spans: { readonly from: number; readonly to: number; readonly names: string; readonly fn: boolean }[] = [];
   const walk = (node: TS.Node, names: string): void => {
     const fn = ts.isFunctionLike(node);
-    const unit = fn || (ts.isStatement(node) && !ts.isBlock(node)) || ts.isClassElement(node) || ts.isTypeElement(node);
-    if (unit) {
+    if (fn || (ts.isStatement(node) && !ts.isBlock(node)) || ts.isClassElement(node)) {
       const at = (pos: number): number => src.getLineAndCharacterOfPosition(pos).line + 1;
       spans.push({ from: at(node.getStart(src)), to: at(node.getEnd()), names, fn });
     }
@@ -128,9 +128,10 @@ function statements(toolRoot: string, file: string, text: string): (line: number
     ts.forEachChild(node, (child) => walk(child, name));
   };
   walk(src, '');
-  return (line, wide) => {
+  return (line, safety) => {
+    if (!safety) return only(line);
     const around = spans.filter((s) => s.from <= line && line <= s.to).toSorted((a, b) => a.to - a.from - (b.to - b.from));
-    const best = (wide ? around.find((s) => s.fn) : undefined) ?? around.find((s) => !s.fn) ?? around[0];
+    const best = around.find((s) => s.fn) ?? around[0];
     if (best === undefined) return only(line);
     return `${best.names}\n${lines.slice(best.from - 1, best.to).map((l) => l.trim()).join('\n')}`;
   };
@@ -219,12 +220,12 @@ export function readArrived(repo: string, opts: { readonly releases?: readonly R
     return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
   };
 
-  const read = new Map<string, ReturnType<typeof statements>>();
+  const read = new Map<string, ReturnType<typeof reading>>();
   const keyOf = (base: string, f: AnyFinding): string => {
     const path = join(base, f.file);
     let at = read.get(path);
     if (at === undefined) {
-      at = statements(opts.toolRoot, f.file, bytes(base, f.file)?.toString('utf8') ?? '');
+      at = reading(opts.toolRoot, f.file, bytes(base, f.file)?.toString('utf8') ?? '');
       read.set(path, at);
     }
     return `${f.file}\0${f.rule}\0${at(f.line, aboutSafety(f.rule))}`;
