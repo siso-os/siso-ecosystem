@@ -12,7 +12,7 @@ test('replay waits on a changed layout, ordinary presses always settle, only a m
   const frames: number[] = [], keys: unknown[] = [], text: unknown[] = [];
   let role = one.kind;
   const element = {
-    tagName: 'INPUT', type: 'text', innerText: 'Find', getRootNode: () => ({ elementFromPoint: (): unknown => element }),
+    tagName: 'INPUT', type: 'text', inputMode: '', innerText: 'Find', getRootNode: () => ({ elementFromPoint: (): unknown => element }),
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 20, height: 20 }),
     getAttribute: (key: string) => key === 'role' ? role : null, closest: () => null, scrollIntoView() {},
     ownerDocument: {},
@@ -63,14 +63,26 @@ test('replay waits on a changed layout, ordinary presses always settle, only a m
   await tab.press(one, [one]);
   assert.deepEqual(text, ['Sample 1', 'Sample 1']);
   assert.deepEqual(frames, [2, 15, 15, 2]);
+  for (const mode of ['url', 'numeric', 'decimal']) {
+    element.inputMode = mode;
+    await tab.press(one);
+  }
+  assert.deepEqual(text.slice(2), ['https://example.com', '12', '12']);
   const cuts = (await tab.shot()).dom.cutoff;
   assert.deepEqual(cuts.map((c) => c.detail), ['button "Words" clipped (90x20 in 20x20)',
     'button "Picture" clipped (90x20 in 20x20)']);
+  role = 'option';
+  await tab.press({ ...one, kind: role });
   const idle = new NetIdle(page, []);
   assert.equal(idle.empty, true);
   listeners.get('Network.requestWillBeSent')?.({ requestId: 'a', type: 'Fetch' });
   assert.equal(idle.empty, false);
+  listeners.get('Network.responseReceived')?.({ requestId: 'a', type: 'Fetch' });
+  assert.equal(idle.empty, false);
   listeners.get('Network.loadingFinished')?.({ requestId: 'a' });
+  assert.equal(idle.empty, true);
+  listeners.get('Network.requestWillBeSent')?.({ requestId: 'b', type: 'Fetch' });
+  listeners.get('Network.responseReceived')?.({ requestId: 'b', type: 'Fetch', response: { mimeType: 'text/event-stream' } });
   assert.equal(idle.empty, true);
   await tab.press({ kind: 'key', name: 'Escape', nth: 0 });
   role = 'input:time';

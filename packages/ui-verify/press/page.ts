@@ -508,6 +508,7 @@ const READ_EFFECT_SCRIPT = `JSON.stringify((() => {
   };
 })())`;
 
+const EXAMPLE_URL = 'https://example.com';
 const TYPED_VALUES: Readonly<Record<string, string>> = {
   'input:number': '12',
   'input:date': '2026-12-01',
@@ -520,7 +521,14 @@ const TYPED_VALUES: Readonly<Record<string, string>> = {
   'input:password': 'SamplePass-1234',
   'input:email': 'user@example.invalid',
   'input:tel': '0123456',
-  'input:url': 'https://example.invalid',
+  'input:url': EXAMPLE_URL,
+};
+
+// A text field may request a URL keyboard without using type=url.
+const sampleText = (kind: string, mode: unknown): string => {
+  if (mode === 'url') return EXAMPLE_URL;
+  if (mode === 'decimal' || mode === 'numeric') return '12';
+  return TYPED_VALUES[kind] ?? 'Sample 1';
 };
 
 const PRESSED_INPUTS = new Set(['input:checkbox', 'input:radio', 'input:button', 'input:submit', 'input:range', 'input:color']);
@@ -550,7 +558,10 @@ export class NetIdle {
           this.#inflight.add(str(p['requestId']));
         }
       }),
-      page.on('Network.responseReceived', done),
+      page.on('Network.responseReceived', (p) => {
+        // Headers alone cannot settle a data request. A live event stream has no final body.
+        if ((p['type'] !== 'Fetch' && p['type'] !== 'XHR') || rec(p['response'])['mimeType'] === 'text/event-stream') done(p);
+      }),
       page.on('Network.loadingFinished', done),
       page.on('Network.loadingFailed', done),
     );
@@ -949,7 +960,7 @@ export class PressPage {
           x: p.x,
           y: p.y,
           on: el.checked === true || el.getAttribute('aria-checked') === 'true',
-          number: /^(decimal|numeric)$/.test(el.inputMode || ''),
+          mode: el.inputMode,
         });
       })()`;
       const raw = str(await this.#eval(expr, false));
@@ -961,7 +972,7 @@ export class PressPage {
         await this.#click(num(f['x']), num(f['y']));
         if ((kind.startsWith('input:') && !PRESSED_INPUTS.has(kind)) || kind === 'textarea') {
           await this.#eval('(() => { const e = document.activeElement; if (e && e.select) e.select(); return true; })()', false);
-          await this.#page.send('Input.insertText', { text: f['number'] === true ? '12' : (TYPED_VALUES[kind] ?? 'Sample 1') });
+          await this.#page.send('Input.insertText', { text: sampleText(kind, f['mode']) });
         }
       }
       await this.#eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))', true);
@@ -1005,7 +1016,7 @@ export class PressPage {
       if (!onTop()) return '';
       // An editable input can expose an ARIA role instead of its native kind. Exercise it even when autofocus already ran.
       const typeHere = hit.kind === 'combobox' && el.tagName === 'INPUT' && !el.readOnly && /^(text|search)$/.test(el.type);
-      return JSON.stringify({ ...hit.at(), typeHere });
+      return JSON.stringify({ ...hit.at(), typeHere, mode: el.inputMode });
     })()`;
 
     if (t.kind === 'option' && str(await this.#eval(locateExpr, false)) !== '') {
@@ -1022,7 +1033,7 @@ export class PressPage {
       // Chrome edits the focused segment of a time field with keys. It ignores insertText on the whole field.
       await this.#pressKey('ArrowUp');
     } else if (at['typeHere'] === true || (t.kind.startsWith('input:') && !PRESSED_INPUTS.has(t.kind)) || t.kind === 'textarea') {
-      await this.#page.send('Input.insertText', { text: TYPED_VALUES[t.kind] ?? 'Sample 1' });
+      await this.#page.send('Input.insertText', { text: sampleText(t.kind, at['mode']) });
     }
     await this.#settlePress(expected);
     const effectVal = await this.#eval(READ_EFFECT_SCRIPT, false, true);

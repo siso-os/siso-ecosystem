@@ -517,9 +517,7 @@ export async function explorePage(
     }
     // The page's own controls first: under a small limit the menu every page shares would take all of it.
     const worthRoot = filterWorth(safeRoot.toSorted((a, b) => Number(a.frame === true) - Number(b.frame === true)), limits, page, [], omitted);
-    for (let i = 0; i < worthRoot.length; i++) {
-      const f = worthRoot[i];
-      if (f === undefined) continue;
+    for (const [i, f] of worthRoot.entries()) {
       if (opts.slice !== undefined && i % opts.slice.of !== opts.slice.at) {
         omitted.push(makeOmitted(page, [], f, 'skipped:slice', `assigned to slice ${String(i % opts.slice.of)}/${String(opts.slice.of)}`));
         continue;

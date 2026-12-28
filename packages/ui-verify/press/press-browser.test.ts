@@ -525,3 +525,16 @@ test('browser: a time segment responds to a key, a read-only time field does not
   const report = await pressAll({ url: app.origin, pages: ['/clock'], limits: { depth: 1 } });
   assert.deepEqual(report.faults.map((f) => [f.code, f.path.at(-1)?.name]), [['noop-press', 'End']]);
 });
+
+test('browser: a URL keyboard gets a website and a rejected submission is still named', async (t) => {
+  const app = await serveRoutes({
+    '/address': htmlDoc('Address', `
+      <h1>Address</h1>
+      <input inputmode="url" aria-label="Website" oninput="document.querySelector('button').disabled = !URL.canParse(this.value)">
+      <button disabled onclick="fetch('/refused')">Read</button>`),
+  });
+  t.after(() => app.close());
+  const report = await pressAll({ url: app.origin, pages: ['/address'], limits: { depth: 2 } });
+  assert.ok(pressPath(report, 'failed-request', 'Read'));
+  assert.ok(report.faults.every((f) => f.path.at(-1)?.name === 'Read'));
+});
