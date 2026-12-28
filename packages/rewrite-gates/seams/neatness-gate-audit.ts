@@ -1,5 +1,8 @@
 // Static Seam X-Ray — neatness & gate-integrity audit.
-// Detects cap-ratcheting (`seam9.cap-ratchet`): loosening a numeric cap/threshold in the same diff as new code or violations.
+// Detects cap-ratcheting (`seam9.cap-ratchet`): loosening a numeric cap/threshold in gate/lint/budget/baseline config files
+// in the same diff as new code or suppressions. Waivers require an explicit non-empty reason (`Cap-Waiver: <file>:<key>: <reason>`).
+import { execFileSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 import { normalizeRelPath, seamFinding, seamReport } from './common.ts';
 import type { SeamFinding, SeamReport, SourceTree } from './common.ts';
 
@@ -25,10 +28,11 @@ export interface NeatnessAuditConfig {
 const UPPER_CAP_RX = new RegExp(
   String.raw`(?:^|[_.-])(?:max|MAX|cap|CAP|limit|LIMIT|budget|BUDGET|ceiling|CEILING|allowed|ALLOWED|baseline|BASELINE`
     + String.raw`|ratchet|RATCHET|quota|QUOTA|threshold|THRESHOLD|violations?|VIOLATIONS?|warnings?|WARNINGS?|errors?|ERRORS?`
-    + String.raw`|debt|DEBT|suppress(?:ions?)?|SUPPRESS(?:IONS?)?|waivers?|WAIVERS?|overrides?|OVERRIDES?)(?:$|[_.-]|[A-Z])`
+    + String.raw`|debt|DEBT|suppress(?:ions?)?|SUPPRESS(?:IONS?)?|waivers?|WAIVERS?|overrides?|OVERRIDES?|lineLength)(?:$|[_.-]|[A-Z])`
     + String.raw`|(?:[a-z0-9])(?:Max|Cap|Limit|Budget|Ceiling|Allowed|Baseline|Ratchet|Quota|Threshold`
     + String.raw`|Violations?|Warnings?|Errors?|Debt|Waivers?|Overrides?)(?:$|[_.-]|[A-Z])`,
 );
+const IGNORED_CAP_KEYS = new Set(['max-parallel', 'timeout-minutes']);
 const LOWER_CAP_RX = new RegExp(
   String.raw`(?:^|[_.-])(?:min|MIN)(?:_?(?:Coverage|coverage|COVERAGE|Score|score|SCORE|Pass|pass|PASS`
     + String.raw`|Branches|branches|BRANCHES|Lines|lines|LINES|Functions|functions|FUNCTIONS`
@@ -43,6 +47,12 @@ const DEFAULT_VIOLATIONS: readonly RegExp[] = [
 ];
 const isConfigFile = (path: string): boolean =>
   /(?:config|gate|policy|ratchet|rules|budget|limits|baseline|manifest|oxlint|eslint|tsconfig|\.ya?ml$|\.json$)/i.test(path);
+const isExcludedCapFile = (path: string): boolean =>
+  path.startsWith('.github/workflows/')
+  || /(?:^|\/)proof-costs\.json$/i.test(path)
+  || /(?:^|\/)(?:fixtures?|__fixtures__|test-fixtures?)\//i.test(path)
+  || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path);
+const isGateConfigFile = (path: string): boolean => !isExcludedCapFile(path) && isConfigFile(path);
 
 function extractBindings(lines: readonly string[]): Map<string, number[]> {
   const map = new Map<string, number[]>();
@@ -84,8 +94,10 @@ export function parseUnifiedDiff(diff: string): DiffFile[] {
 function detectCapChangesInFiles(files: readonly DiffFile[], config: NeatnessAuditConfig): CapChange[] {
   const extra = config.capKeyPatterns ?? [], changes: CapChange[] = [];
   for (const file of files) {
+    if (!isGateConfigFile(file.path)) continue;
     const rem = extractBindings(file.removed), add = extractBindings(file.added);
     for (const [key, oldVals] of rem) {
+      if (IGNORED_CAP_KEYS.has(key)) continue;
       const newVals = add.get(key);
       if (newVals === undefined) continue;
       const isLower = LOWER_CAP_RX.test(key);
@@ -159,3 +171,63 @@ export function auditNeatnessFiles(before: SourceTree, after: SourceTree, config
   }
   return evaluateDiffFiles(files, config);
 }
+
+/** Parse `Cap-Waiver: <file>:<key>: <reason>` trailers; empty reasons are ignored so waivers must name why. */
+function parseWaiverTrailers(text: string): CapWaiver[] {
+  const waivers: CapWaiver[] = [];
+  for (const raw of text.split('\n')) {
+    const m = /^\s*Cap-Waiver:\s*([^:\s]+):([^:\s]+):\s*(.+?)\s*$/i.exec(raw);
+    if (m === null) continue;
+    const file = m[1], key = m[2], reason = m[3];
+    if (file !== undefined && key !== undefined && reason !== undefined && reason.length > 0) {
+      waivers.push({ file: normalizeRelPath(file), key, reason });
+    }
+  }
+  return waivers;
+}
+
+function runCli(argv: readonly string[]): number {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: {
+      base: { type: 'string' },
+      head: { type: 'string', default: 'HEAD' },
+      repo: { type: 'string', default: '.' },
+      waiverText: { type: 'string', default: '' },
+    },
+  });
+  const base = values.base?.trim() ?? '';
+  if (base.length === 0 || base.startsWith('-')) {
+    process.stderr.write('FAIL cap-ratchet: missing or invalid --base <git-ref>\n');
+    return 2;
+  }
+  const head = values.head.trim();
+  if (head.length === 0 || head.startsWith('-')) {
+    process.stderr.write('FAIL cap-ratchet: invalid --head <git-ref>\n');
+    return 2;
+  }
+  const git = (args: readonly string[]): string =>
+    execFileSync('git', ['-C', values.repo, ...args], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
+  let diff: string;
+  let logText: string;
+  try {
+    diff = git(['diff', `${base}..${head}`]);
+    logText = git(['log', '--format=%B', `${base}..${head}`]);
+  } catch (err) {
+    process.stderr.write(`FAIL cap-ratchet: git diff failed: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 2;
+  }
+  const waivers = parseWaiverTrailers(`${logText}\n${values.waiverText}`);
+  const report = auditNeatnessDiff(diff, { allowCapChanges: waivers });
+  if (!report.ok) {
+    for (const f of report.findings) process.stderr.write(`FAIL ${f.code}: ${f.message}\n`);
+    process.stderr.write('Add a commit trailer "Cap-Waiver: <file>:<key>: <reason>" if the cap change is intentional.\n');
+    return 1;
+  }
+  const filesChecked = report.stats['diffFiles'] ?? 0;
+  const caps = report.stats['capChanges'] ?? 0;
+  process.stdout.write(`PASS cap-ratchet: ${filesChecked} file(s), ${caps} cap change(s), 0 unwaived loosenings\n`);
+  return 0;
+}
+
+if (import.meta.main) process.exitCode = runCli(process.argv.slice(2));

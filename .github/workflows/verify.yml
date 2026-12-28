@@ -197,6 +197,10 @@ jobs:
           else
             node bin/inspect-bedrock.ts --check-tree
           fi
+      - name: Cap-ratchet diff audit
+        env:
+          CAP_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: node packages/rewrite-gates/seams/neatness-gate-audit.ts --base "$CAP_BASE"
       # Every wall of a certification that needs no scanner; early-red stops paying for slow walls once a fast one turns red.
       - name: Parallel PR checks (EIG early-red, typecheck, lint, gates, certification walls, oss-check)
         run: |

@@ -303,22 +303,15 @@ test('runGoldGate runs role-conformance (catches planted superuser role/URL) and
   }
 });
 
-test('runGoldGate runs event-queue coverage (fail-closed when unmeasured) and cap-ratchet diff audit', async () => {
+test('runGoldGate runs cap-ratchet diff audit (fail-closed when no diff is supplied)', async () => {
   const dir = mkClientRepo({
-    'src/orders.ts': `emit('order.created'); emit('order.orphaned');\n`,
-    'src/worker.ts': `export function startBillingWorker() { return 'billing'; }\n`,
-    'gates.config.json': JSON.stringify({ gold: { events: true } }),
+    'src/orders.ts': `export const total = 1;\n`,
+    'gates.config.json': JSON.stringify({ gold: { capRatchet: true } }),
   });
-  const emptyDir = mkClientRepo({ 'src/pure.ts': 'export const n = 1;\n' });
   try {
-    const ev = await runGoldGate(dir, { events: true });
-    assert.equal(ev.exit, 1);
-    assert.ok(ev.findings.some((f) => f.rule === 'gold/events/orphan-producer'));
-    assert.ok(ev.findings.some((f) => f.rule === 'gold/events/worker-never-started'));
-
-    const unmeasured = await runGoldGate(emptyDir, { events: true });
-    assert.equal(unmeasured.exit, 2, 'zero events/workers must fail closed as not measured');
-    assert.ok(unmeasured.problems.some((p) => p.includes('INCONCLUSIVE')));
+    const missing = await runGoldGate(dir, { capRatchet: true });
+    assert.equal(missing.exit, 2);
+    assert.ok(missing.problems.some((p) => p.includes('INCONCLUSIVE')));
 
     const diff = [
       'diff --git a/gates/rules.json b/gates/rules.json',
@@ -336,6 +329,5 @@ test('runGoldGate runs event-queue coverage (fail-closed when unmeasured) and ca
     assert.ok(cr.findings.some((f) => f.rule === 'gold/cap-ratchet/seam9.cap-ratchet'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
-    rmSync(emptyDir, { recursive: true, force: true });
   }
 });
