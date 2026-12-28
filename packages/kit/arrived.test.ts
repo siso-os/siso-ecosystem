@@ -37,9 +37,13 @@ export const page = (): string => title({ name: 'us' });
 const list = `${JSON.stringify({ tag: 'v1.0.0', files: Object.fromEntries(Object.entries(RELEASED).map(([p, body]) => [p, sha256(body)])) }, null, 2)}\n`;
 const vettedRows = (rule: string): Releases['releases'][number]['vetted'] =>
   [{ file: 'people/test/example.ts', sha256: sha256(RELEASED['people/test/example.ts'] ?? ''), line: 1, rule }];
-const tsconfig = { target: 'es2023', module: 'nodenext', moduleResolution: 'nodenext', strict: true, allowImportingTsExtensions: true, skipLibCheck: true, types: [] };
-const releases: readonly Releases[] = [{ by: 'test-blocks', list: 'blocks/RELEASE.json', releases: [{ tag: 'v1.0.0', sha256: sha256(list), tsconfig,
-  vetted: [...vettedRows('secret/generic'), ...vettedRows('secret/generic-secret'), ...vettedRows('secret/stripe-live-key'), ...vettedRows('secret/stripe')] }] }];
+const tsconfig = {
+  target: 'es2023', module: 'nodenext', moduleResolution: 'nodenext', strict: true, allowImportingTsExtensions: true, skipLibCheck: true, types: [],
+};
+const vetted = ['secret/generic', 'secret/generic-secret', 'secret/stripe-live-key', 'secret/stripe'].flatMap(vettedRows);
+const releases: readonly Releases[] = [
+  { by: 'test-blocks', list: 'blocks/RELEASE.json', releases: [{ tag: 'v1.0.0', sha256: sha256(list), tsconfig, vetted }] },
+];
 const opts = { releases } as const;
 
 function made(t: TestContext): { dir: string; edit: (file: string, from: string, to: string) => void; red: () => Promise<string[]> } {
@@ -56,15 +60,16 @@ function made(t: TestContext): { dir: string; edit: (file: string, from: string,
   const red = async (): Promise<string[]> => (await doctor(dir, opts)).filter((f) => f.severity === 'error').map((f) => `${f.rule} ${f.file}`);
   return { dir, edit, red };
 }
-const has = (found: readonly string[], rule: RegExp, file: string): void =>
-  assert.ok(found.some((f) => rule.test(f.split(' ')[0] ?? '') && f.endsWith(` ${file}`)), `wanted ${rule.source} on ${file}, got: ${found.join(', ') || 'nothing'}`);
+/** Is this rule among what was found on that file? */
+const has = (found: readonly string[], rule: RegExp, file: string): boolean =>
+  found.some((f) => rule.test(f.split(' ')[0] ?? '') && f.endsWith(` ${file}`));
 
 test('a release as published is green and not judged again; unnamed by Bedrock it is judged in full', async (t) => {
   const { dir } = made(t);
   assert.deepEqual((await doctor(dir, opts)).map((f) => `${f.rule} ${f.file}`), []);
   const v = await verify(dir, { ...opts, noTest: true });
   assert.deepEqual([v.ok, v.typecheck, v.lint, v.findings], [true, true, true, []]);
-  has((await doctor(dir)).map((f) => `${f.rule} ${f.file}`), /arrived\/unknown-release/, 'blocks/RELEASE.json');
+  assert.ok(has((await doctor(dir)).map((f) => `${f.rule} ${f.file}`), /arrived\/unknown-release/, 'blocks/RELEASE.json'));
 });
 
 test('a safe one-line edit passes, beside what the release already had in the same file', async (t) => {
@@ -82,9 +87,10 @@ test('an edit that adds built SQL, a secret, a LIVE host or a type error is red'
   const planted = async (from: string, to: string, rule: RegExp, file = PAGE): Promise<void> => {
     git(dir, 'checkout', '-q', '--', 'blocks');
     edit(PAGE, from, to);
-    has(await red(), rule, file);
+    assert.ok(has(await red(), rule, file));
   };
-  await planted('const TABLE', 'export const who = (db: Db, n: string): unknown => db.query(`SELECT * FROM p WHERE n = \'${n}\'`);\nconst TABLE', /security\/sql-concat/);
+  const built = 'export const who = (db: Db, n: string): unknown => db.query(`SELECT * FROM p WHERE n = \'${n}\'`);';
+  await planted('const TABLE', `${built}\nconst TABLE`, /security\/sql-concat/);
   // The change is inside a query the release already had, on a line below the one its finding names.
   await planted('  WHERE active`', "  WHERE active AND name = '${String(db)}'`", /security\/sql-concat/);
   await planted("'People of '", `'${TOKEN}'`, /secret\//);
@@ -101,28 +107,28 @@ test("the folder is no hiding place: a client's own file in it is judged, and a 
     + 'export const x: number = "s";\n';
   put(dir, { 'blocks/people/src/own.ts': bad });
   const moved = await red();
-  has(moved, /security\/sql-concat/, 'blocks/people/src/own.ts');
-  has(moved, /typecheck\/TS2322/, 'blocks/people/src/own.ts');
+  assert.ok(has(moved, /security\/sql-concat/, 'blocks/people/src/own.ts'));
+  assert.ok(has(moved, /typecheck\/TS2322/, 'blocks/people/src/own.ts'));
   // The same file put on the list with its own hash.
   edit('blocks/RELEASE.json', '"files": {', `"files": {\n    "people/src/own.ts": "${sha256(bad)}",`);
   const forged = await red();
-  has(forged, /arrived\/unknown-release/, 'blocks/RELEASE.json');
-  has(forged, /security\/sql-concat/, 'blocks/people/src/own.ts');
+  assert.ok(has(forged, /arrived\/unknown-release/, 'blocks/RELEASE.json'));
+  assert.ok(has(forged, /security\/sql-concat/, 'blocks/people/src/own.ts'));
 });
 
 test('a query the release built stops being the same one when the function that feeds it changes', async (t) => {
   const { dir, edit, red } = made(t);
   edit(PAGE, 'export const all = (db: Db): unknown', 'export const all = (db: Db, TABLE: string): unknown');
-  has(await red(), /security\/sql-concat/, PAGE);
+  assert.ok(has(await red(), /security\/sql-concat/, PAGE));
   git(dir, 'checkout', '-q', '--', 'blocks');
   put(dir, { 'blocks/.base/own.ts': 'export const x = 1;\n' });
-  has(await red(), /arrived\/stray-base/, 'blocks/.base/own.ts');
+  assert.ok(has(await red(), /arrived\/stray-base/, 'blocks/.base/own.ts'));
 });
 
 test('a published example key passes only as published: not moved, not copied', async (t) => {
   const { dir, red } = made(t);
   put(dir, { 'blocks/people/test/copy.ts': RELEASED['people/test/example.ts'] ?? '' });
-  has(await red(), /secret\//, 'blocks/people/test/copy.ts');
+  assert.ok(has(await red(), /secret\//, 'blocks/people/test/copy.ts'));
 });
 
 test('without the released text a changed file is judged in full, until the text is kept from the release', async (t) => {
@@ -134,8 +140,8 @@ test('without the released text a changed file is judged in full, until the text
   git(dir, 'reflog', 'expire', '--expire=now', '--all');
   git(dir, 'gc', '-q', '--prune=now');
   const lost = await red();
-  has(lost, /arrived\/no-base/, PAGE);
-  has(lost, /security\/sql-concat/, PAGE);
+  assert.ok(has(lost, /arrived\/no-base/, PAGE));
+  assert.ok(has(lost, /security\/sql-concat/, PAGE));
   const release = makeTmp(t, 'release-');
   mkdirSync(join(release, 'people/src'), { recursive: true });
   writeFileSync(join(release, 'people/src/page.ts'), RELEASED['people/src/page.ts'] ?? '');
@@ -146,7 +152,7 @@ test('without the released text a changed file is judged in full, until the text
 test('a removed release file shows what it breaks', async (t) => {
   const { dir, red } = made(t);
   rmSync(join(dir, PAGE));
-  has(await red(), /typecheck\/TS2307/, SERVER);
+  assert.ok(has(await red(), /typecheck\/TS2307/, SERVER));
 });
 
 test("Bedrock's own list reads", () => {

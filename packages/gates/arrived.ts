@@ -8,7 +8,10 @@
 // The released text of a changed file is read from git history, or from <folder>/.base/<sha256>.txt; its hash proves it
 // either way. Without it the file is judged like this repo's own.
 import { spawnSync } from 'node:child_process';
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
@@ -22,7 +25,8 @@ const SEE = 'packages/gates/arrived.ts', KEEP = 'node .agents/siso-kit.ts arrive
 /** Families that are about how released code is written, on top of those laid.ts leaves out: it was judged where it was made. */
 const JUDGED_THERE: ReadonlySet<string> = new Set(['security', 'migrations', 'determinism', 'gold', 'typecheck', 'ast-grep', 'lint', 'react']);
 const judgedThere = (rule: string): boolean => mayLeave(rule) || JUDGED_THERE.has(rule.split('/')[0] ?? '');
-const aboutSafety = (rule: string): boolean => rule.startsWith('security/') || /^(?:ast-grep|lint)\/.*(?:sql|injection|eval|new-func|redos|random|hash|http|danger)/.test(rule);
+const SAFETY = /^security\/|^(?:ast-grep|lint)\/.*(?:sql|injection|eval|new-func|redos|random|hash|http|danger)/;
+const aboutSafety = (rule: string): boolean => SAFETY.test(rule);
 
 export interface Vetted { readonly file: string; readonly sha256: string; readonly line: number; readonly rule: string }
 export interface Release {
@@ -34,10 +38,11 @@ export function publishedReleases(): readonly Releases[] {
   const rows = field(parseJson(readFileSync(new URL('generators.json', import.meta.url), 'utf8')), 'released');
   return (Array.isArray(rows) ? rows : []).map((row): Releases => {
     const by = field(row, 'by'), list = field(row, 'list'), releases = field(row, 'releases');
-    if (typeof by !== 'string' || typeof list !== 'string' || !Array.isArray(releases)) throw new Error('packages/gates/generators.json: a released row needs by, list and releases');
+    const short = (what: string): Error => new Error(`packages/gates/generators.json: ${what}`);
+    if (typeof by !== 'string' || typeof list !== 'string' || !Array.isArray(releases)) throw short('a released row needs by, list and releases');
     return { by, list, releases: releases.map((r): Release => {
       const tag = field(r, 'tag'), hash = field(r, 'sha256'), tsconfig = field(r, 'tsconfig'), vetted = field(r, 'vetted');
-      if (typeof tag !== 'string' || typeof hash !== 'string' || !isRecord(tsconfig)) throw new Error(`packages/gates/generators.json: a release of ${by} needs tag, sha256 and tsconfig`);
+      if (typeof tag !== 'string' || typeof hash !== 'string' || !isRecord(tsconfig)) throw short(`a release of ${by} needs tag, sha256 and tsconfig`);
       return { tag, sha256: hash, tsconfig, vetted: (Array.isArray(vetted) ? vetted : []).map((v): Vetted => ({
         file: String(field(v, 'file')), sha256: String(field(v, 'sha256')), line: Number(field(v, 'line')), rule: String(field(v, 'rule')),
       })) };
@@ -231,7 +236,7 @@ export function readArrived(repo: string, opts: { readonly releases?: readonly R
     // One report of a finding per place on each side, however many engines said it.
     const once = (xs: readonly AnyFinding[]): AnyFinding[] => [...new Map(xs.map((f) => [`${f.file}\0${f.line}\0${f.rule}`, f])).values()];
     const had = new Map<string, number>();
-    for (const f of once(base?.findings.filter((f) => judged.has(f.file)) ?? [])) {
+    for (const f of once(base?.findings.filter((old) => judged.has(old.file)) ?? [])) {
       if (base === undefined || (!judgedThere(f.rule) && vetted(f, f.line) === undefined)) continue;
       const k = keyOf(base.dir, f);
       had.set(k, (had.get(k) ?? 0) + 1);

@@ -6,9 +6,10 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'n
 import { parseArgs } from 'node:util';
 import { ciMain, gitHeadOf } from '../ci/index.ts';
 import {
-  applyHeld, type Arrived, readArrived, type Releases, DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, HELD_FILE, heldMain, type Laid, laidAtInit, laidBy, type LaidPin, laidPinProblem,
+  applyHeld, DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, HELD_FILE, heldMain, type Laid, laidAtInit, laidBy, type LaidPin, laidPinProblem,
   type MovedIn, movedInProblem, oxOwner, provenLaid, readLaid, runV2, tsconfigProblems, type V2Finding as Finding, validLaidPin, validMovedIn,
 } from '../gates/index.ts';
+import { type Arrived, readArrived, type Releases } from '../gates/index.ts';
 import { fileURLToPath } from 'node:url';
 import { isRecord, nativeTsc, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
 import { checkLaws, LOCK, LOCK_SCHEMA, repoFiles, type RepoSize, validRepoSize } from './laws.ts';
