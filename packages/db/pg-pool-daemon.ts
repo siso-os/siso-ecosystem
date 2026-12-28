@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 import { encode, lineSplitter, parseReq, schemaManifest, sockFile, stampFile } from './pg-pool-protocol.ts'
 import type { HealthInfo, LeaseInfo, PoolReq, PoolRes, ReleaseInfo } from './pg-pool-protocol.ts'
-import { captureSlotBaseline, cleanSlotStamp, prepareSlotTables, resetSlotContents, restoreRoleSettings, roleSettings, type SlotBaseline } from './pg-slot-recycle.ts'
+import {
+  captureSlotBaseline, cleanSlotStamp, prepareSlotTables, resetSlotContents, restoreRoleSettings, roleSettings, type SlotBaseline,
+} from './pg-slot-recycle.ts'
 import { PgConn, findPgBin, quoteIdent as q } from './pg-wire.ts'
 import { resolveNativeBinary } from '../host/native-bin.api.ts'
 import { isRecord, mapBounded, parseJson, takePidLock, writeFileWhole } from '../contract/contract.api.ts'

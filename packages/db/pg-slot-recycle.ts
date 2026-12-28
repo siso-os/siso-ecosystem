@@ -14,33 +14,52 @@ const sections = {
       ARRAY(SELECT pg_describe_object(d.classid, d.objid, d.objsubid) FROM pg_depend d
         WHERE d.refclassid = 'pg_extension'::regclass AND d.refobjid = e.oid AND d.deptype = 'e' ORDER BY 1))
     FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace`,
-  relations: `SELECT jsonb_build_array(n.nspname, c.relname, c.relkind, c.relpersistence, c.relrowsecurity, c.relforcerowsecurity, c.relispopulated, c.relowner::regrole::text, c.relacl::text, c.reloptions::text, c.relreplident, pg_get_expr(c.relpartbound, c.oid))
+  relations: `SELECT jsonb_build_array(n.nspname, c.relname, c.relkind, c.relpersistence, c.relrowsecurity,
+      c.relforcerowsecurity, c.relispopulated, c.relowner::regrole::text, c.relacl::text, c.reloptions::text,
+      c.relreplident, pg_get_expr(c.relpartbound, c.oid))
     FROM pg_class c JOIN slot_namespaces n ON n.oid = c.relnamespace`,
-  columns: `SELECT jsonb_build_array(n.nspname, c.relname, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attisdropped, a.attidentity, a.attgenerated, a.attcollation::regcollation::text, a.attacl::text, a.attoptions::text, pg_get_expr(ad.adbin, ad.adrelid))
-    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN slot_namespaces n ON n.oid = c.relnamespace LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum WHERE a.attnum > 0`,
-  indexes: `SELECT jsonb_build_array(n.nspname, c.relname, i.indisvalid, i.indisready, i.indislive, i.indisunique, i.indisprimary, pg_get_indexdef(i.indexrelid))
+  columns: `SELECT jsonb_build_array(n.nspname, c.relname, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod),
+      a.attnotnull, a.attisdropped, a.attidentity, a.attgenerated,
+      a.attcollation::regcollation::text, a.attacl::text, a.attoptions::text, pg_get_expr(ad.adbin, ad.adrelid))
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN slot_namespaces n ON n.oid = c.relnamespace
+    LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
+    WHERE a.attnum > 0`,
+  indexes: `SELECT jsonb_build_array(n.nspname, c.relname, i.indisvalid, i.indisready, i.indislive,
+      i.indisunique, i.indisprimary, pg_get_indexdef(i.indexrelid))
     FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN slot_namespaces n ON n.oid = c.relnamespace`,
-  constraints: `SELECT jsonb_build_array(n.nspname, coalesce(rc.relname, ''), c.conname, c.contype, c.convalidated, c.condeferrable, c.condeferred, pg_get_constraintdef(c.oid, true))
+  constraints: `SELECT jsonb_build_array(n.nspname, coalesce(rc.relname, ''), c.conname, c.contype, c.convalidated,
+      c.condeferrable, c.condeferred, pg_get_constraintdef(c.oid, true))
     FROM pg_constraint c JOIN slot_namespaces n ON n.oid = c.connamespace LEFT JOIN pg_class rc ON rc.oid = c.conrelid`,
   triggers: `SELECT jsonb_build_array(n.nspname, c.relname, t.tgname, t.tgenabled, pg_get_triggerdef(t.oid, true))
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN slot_namespaces n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal`,
-  policies: `SELECT jsonb_build_array(n.nspname, c.relname, p.polname, p.polcmd, p.polpermissive, (SELECT array_agg(CASE WHEN r = 0 THEN 'public' ELSE r::regrole::text END ORDER BY r::regrole::text) FROM unnest(p.polroles) r), pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
+  policies: `SELECT jsonb_build_array(n.nspname, c.relname, p.polname, p.polcmd, p.polpermissive,
+      (SELECT array_agg(CASE WHEN r = 0 THEN 'public' ELSE r::regrole::text END ORDER BY r::regrole::text)
+        FROM unnest(p.polroles) r),
+      pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN slot_namespaces n ON n.oid = c.relnamespace`,
-  functions: `SELECT jsonb_build_array(n.nspname, p.proname, p.prokind, p.provolatile, p.prosecdef, p.proparallel, p.proisstrict, p.proleakproof, p.proretset, p.proowner::regrole::text, p.proacl::text, p.proconfig::text, format_type(p.prorettype, -1), pg_get_function_identity_arguments(p.oid), md5(coalesce(p.prosrc, '')), p.probin, CASE WHEN p.prokind <> 'a' THEN pg_get_functiondef(p.oid) END)
+  functions: `SELECT jsonb_build_array(n.nspname, p.proname, p.prokind, p.provolatile, p.prosecdef, p.proparallel,
+      p.proisstrict, p.proleakproof, p.proretset, p.proowner::regrole::text, p.proacl::text, p.proconfig::text,
+      format_type(p.prorettype, -1), pg_get_function_identity_arguments(p.oid), md5(coalesce(p.prosrc, '')), p.probin,
+      CASE WHEN p.prokind <> 'a' THEN pg_get_functiondef(p.oid) END)
     FROM pg_proc p JOIN slot_namespaces n ON n.oid = p.pronamespace`,
   rules: `SELECT jsonb_build_array(n.nspname, c.relname, r.rulename, r.ev_type, r.is_instead, r.ev_enabled, pg_get_ruledef(r.oid, true))
     FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class JOIN slot_namespaces n ON n.oid = c.relnamespace`,
-  types: `SELECT jsonb_build_array(n.nspname, t.typname, t.typtype, t.typcategory, t.typnotnull, t.typtypmod, t.typdefault, t.typacl::text, t.typowner::regrole::text)
+  types: `SELECT jsonb_build_array(n.nspname, t.typname, t.typtype, t.typcategory, t.typnotnull, t.typtypmod,
+      t.typdefault, t.typacl::text, t.typowner::regrole::text)
     FROM pg_type t JOIN slot_namespaces n ON n.oid = t.typnamespace`,
   enums: `SELECT jsonb_build_array(n.nspname, t.typname, e.enumsortorder, e.enumlabel)
     FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid JOIN slot_namespaces n ON n.oid = t.typnamespace`,
-  ranges: `SELECT jsonb_build_array(n.nspname, t.typname, format_type(r.rngsubtype, -1), r.rngcollation::regcollation::text, (SELECT opcname FROM pg_opclass WHERE oid = r.rngsubopc))
+  ranges: `SELECT jsonb_build_array(n.nspname, t.typname, format_type(r.rngsubtype, -1), r.rngcollation::regcollation::text,
+      (SELECT opcname FROM pg_opclass WHERE oid = r.rngsubopc))
     FROM pg_range r JOIN pg_type t ON t.oid = r.rngtypid JOIN slot_namespaces n ON n.oid = t.typnamespace`,
-  sequence_defs: `SELECT jsonb_build_array(s.schemaname, s.sequencename, s.data_type, s.start_value, s.min_value, s.max_value, s.increment_by, s.cycle, s.cache_size)
+  sequence_defs: `SELECT jsonb_build_array(s.schemaname, s.sequencename, s.data_type, s.start_value, s.min_value,
+      s.max_value, s.increment_by, s.cycle, s.cache_size)
     FROM pg_sequences s WHERE s.schemaname IN (SELECT nspname FROM slot_namespaces)`,
-  db_role_settings: `SELECT jsonb_build_array(CASE WHEN s.setdatabase = 0 THEN 'global' ELSE 'db' END, CASE WHEN s.setrole = 0 THEN '' ELSE s.setrole::regrole::text END, s.setconfig::text)
+  db_role_settings: `SELECT jsonb_build_array(CASE WHEN s.setdatabase = 0 THEN 'global' ELSE 'db' END,
+      CASE WHEN s.setrole = 0 THEN '' ELSE s.setrole::regrole::text END, s.setconfig::text)
     FROM pg_db_role_setting s WHERE s.setdatabase = 0 OR s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-  default_acls: `SELECT jsonb_build_array(d.defaclrole::regrole::text, CASE WHEN d.defaclnamespace = 0 THEN '' ELSE n.nspname END, d.defaclobjtype, d.defaclacl::text)
+  default_acls: `SELECT jsonb_build_array(d.defaclrole::regrole::text, CASE WHEN d.defaclnamespace = 0 THEN '' ELSE n.nspname END,
+      d.defaclobjtype, d.defaclacl::text)
     FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace`,
   publications: `SELECT jsonb_build_array(pubname, puballtables, pubinsert, pubupdate, pubdelete, pubtruncate, pubviaroot)
     FROM pg_publication`,

@@ -106,7 +106,10 @@ test('PG16 clone leases isolate writes, drift, concurrent builders and disconnec
     ['index', 'CREATE INDEX extra_index ON seeds(label)', "SELECT count(*) FROM pg_indexes WHERE indexname='extra_index'", '0'],
     ['extension', 'ALTER EXTENSION plpgsql ADD TABLE seeds', "SELECT count(*) FROM pg_depend WHERE objid = 'seeds'::regclass AND deptype = 'e'", '0'],
     ['seed row', "UPDATE seeds SET label='edited'", 'SELECT label FROM seeds', 'original'],
-    ['database role', 'ALTER ROLE slot_reader IN DATABASE "$slot" SET work_mem = \'8MB\'', "SELECT count(*) FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())", '0'],
+    [
+      'database role', 'ALTER ROLE slot_reader IN DATABASE "$slot" SET work_mem = \'8MB\'',
+      "SELECT count(*) FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())", '0',
+    ],
     ['policy', 'DROP POLICY visible ON seeds', "SELECT count(*) FROM pg_policies WHERE policyname='visible'", '1'],
   ] as const
   for (const [kind, plant, check, expected] of faults) {
