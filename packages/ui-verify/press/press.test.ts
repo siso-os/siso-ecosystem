@@ -7,7 +7,8 @@ import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import type { Browser, CdpPage } from '../chrome.ts';
-import { ARM_EFFECT_SCRIPT, determinismInitScript, loadSeed, PressPage, realChange, scrolledTo } from './page.ts';
+import { ARM_EFFECT_SCRIPT, determinismInitScript, isChosen, loadSeed, PressPage, realChange, scrolledTo } from './page.ts';
+import { PRESS_FLAGS } from './clock.ts';
 import { encodePng, type RgbaImage } from '../pixel-diff.ts';
 import { main as runPressMain, parsePagesArg, parseSliceArg, parseViewportsArg } from '../bin/run-press.ts';
 import {
@@ -684,4 +685,20 @@ test('once: a menu entry is pressed on one page and each page\u2019s own control
   assert.equal(new Set(all.map((c) => c.key)).size, 3);
   assert.equal(new Set(all.filter((c) => c.pressed).map((c) => c.key)).size, 3);
   assert.deepEqual(report.faults.filter((f) => f.code === 'zero-pressed'), []);
+});
+
+test('chosen: the open tab, the open page and the pressed half of a choice; a lone pressed button is not', () => {
+  const el = (attrs: Record<string, string>, other = false) => ({
+    getAttribute: (name: string) => attrs[name] ?? null,
+    parentElement: { querySelector: () => (other ? {} : null) },
+  });
+  assert.equal(isChosen(el({ 'aria-selected': 'true' })), true);
+  assert.equal(isChosen(el({ 'aria-current': 'page' })), true);
+  assert.equal(isChosen(el({ 'aria-pressed': 'true' }, true)), true);
+  assert.equal(isChosen(el({ 'aria-pressed': 'true' })), false);
+  assert.equal(isChosen(el({ 'aria-pressed': 'false' }, true)), false);
+});
+
+test('the presser runs its browser without a back and forward cache', () => {
+  assert.deepEqual(PRESS_FLAGS, ['--disable-gpu-compositing', '--num-raster-threads=1', '--disable-features=BackForwardCache']);
 });
