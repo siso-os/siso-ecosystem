@@ -7,7 +7,11 @@ export interface Run {
   readonly problem?: string;
 }
 
-const LOAD = /SyntaxError|ImportError|ModuleNotFoundError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|ERR_REQUIRE_ESM|Cannot find (?:module|package)/i;
+const LOAD = new RegExp(
+  'SyntaxError|ImportError|ModuleNotFoundError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION'
+  + '|ERR_REQUIRE_ESM|Cannot find (?:module|package)|at ModuleJob\\.run\\b|at asyncRunEntryPointWithESMLoader\\b|at Module\\._compile\\b',
+  'i',
+);
 const MISSING_DEP = /ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|ModuleNotFoundError/i;
 const CRASH = /command not found|: not found\b|No such file or directory|\b(?:ENOENT|EACCES)\b|failed to load|build failed|failed to compile|error collecting/i;
 const TIMEOUT = /testTimeoutFailure|cancelledByParent|timeout(?: of \d+\s*m?s)? exceeded|exceeded timeout|(?:test|command|operation) timed out/i;
@@ -90,6 +94,10 @@ export function classify(run: Run) {
     return invalid('inconsistent test result');
   }
   if (/^ *---$|failureType: 'testCodeFailure'/m.test(out) && !failedOnAssertion(out) && !runtimeExceptionInTest(out)) {
+    return invalid('no assertion failure detected');
+  }
+  const specFailing = out.split(/\n[✖✗] failing tests:\n/, 2)[1];
+  if (specFailing !== undefined && !/AssertionError|ERR_ASSERTION|TypeError|RangeError/.test(specFailing)) {
     return invalid('no assertion failure detected');
   }
   const label = failed[0] ? ` — ${failed[0].slice(0, 120)}` : '';

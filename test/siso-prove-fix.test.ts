@@ -95,6 +95,19 @@ test('syntax errors and missing imports fail closed despite Node reporting a fai
     fixture(t, source).expect(2, 'invalid-base-failure');
     fixture(t, source).expect(2, 'invalid-base-failure', 'node --test --test-reporter=spec check.test.mjs');
   }
+  const node24SpecCrash = [
+    '✖ check.test.mjs (12.3ms)',
+    'ℹ tests 1',
+    'ℹ pass 0',
+    'ℹ fail 1',
+    '',
+    '✖ failing tests:',
+    '',
+    'test at check.test.mjs:1:1',
+    '✖ check.test.mjs (12.3ms)',
+    '  Error: crash',
+  ].join('\n');
+  assert.equal(classify({ status: 1, output: node24SpecCrash }).outcome, 'invalid');
 });
 
 test('zero, skipped, or replaced tests cannot yield a green proof', (t) => {
