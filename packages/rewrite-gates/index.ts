@@ -21,10 +21,6 @@ export {
   checkStranglerSeamAt, evaluateStranglerSeam, MAX_OVERRIDE_DAYS, PARITY_KINDS, REWRITE_MANIFEST, REWRITE_OVERRIDE, runnerText, SEAM_KINDS,
 } from './strangler-seam-first.ts';
 export type { StranglerInput } from './strangler-seam-first.ts';
-export {
-  checkEventQueueCoverage, checkEventQueueCoverageAt, extractEventFacts,
-} from './seams/event-queue-coverage.ts';
-export type { EventFacts, EventQueueCoverageConfig } from './seams/event-queue-coverage.ts';
 export { auditNeatnessDiff, auditNeatnessFiles, parseUnifiedDiff } from './seams/neatness-gate-audit.ts';
 export type { CapChange, CapWaiver, DiffFile, NeatnessAuditConfig } from './seams/neatness-gate-audit.ts';
 export type { SeamFinding, SeamReport, SeamSeverity, SeamStatus, SourceTree } from './seams/common.ts';
