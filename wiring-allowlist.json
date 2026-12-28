@@ -28,6 +28,7 @@
   "deploy/release-receipt.ts": { "reviewBy": "2027-01-08" },
   "deploy/toxiproxy-chaos.ts": { "reviewBy": "2027-01-08" },
   "deploy/traced-cache.ts": { "reviewBy": "2027-01-08" },
+  "docgc/retired-claims.ts": { "reviewBy": "2027-01-08" },
   "dst/every-order.ts": { "reviewBy": "2027-01-08" },
   "dst/every-stop.ts": { "reviewBy": "2027-01-08" },
   "dst/exhaustive.ts": { "reviewBy": "2027-01-08" },

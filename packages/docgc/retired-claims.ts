@@ -96,7 +96,14 @@ export interface QuantityLeak {
 }
 
 // A percentage is quoted in percentage points. Currency and time units do not rescale the verified value.
-const QUANTITY = /(?:(?<![\p{L}\p{N}_.])|(?<=\d[dhms]))((?:[+−-]\p{Sc}?|\p{Sc}[+−-]?)?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(?:[ \t]*(?:%|[dhms](?=\d)|(?:ms|s|sec|m|mins?|h|hrs?|days?|hours?|minutes?|seconds?)\b))?/giu;
+const QUANTITY = new RegExp(
+  [
+    "(?:(?<![\\p{L}\\p{N}_.])|(?<=\\d[dhms]))",
+    "((?:[+−-]\\p{Sc}?|\\p{Sc}[+−-]?)?(?:(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)",
+    "(?:[ \\t]*(?:%|[dhms](?=\\d)|(?:ms|s|sec|m|mins?|h|hrs?|days?|hours?|minutes?|seconds?)\\b))?",
+  ].join(""),
+  "giu",
+);
 
 /** Check visible prose against numeric values extracted from the verified metrics. Lines are one-based. */
 export function checkQuantityLeaks(markdown: string, verifiedNumbers: Iterable<number>): QuantityLeak[] {
