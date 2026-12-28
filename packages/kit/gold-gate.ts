@@ -7,13 +7,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { isRecord, readJsonOrNull, strings } from '../contract/contract.api.ts';
-import { checkSqlSafety, guardMigration, migrationFiles } from '../db/index.ts';
+import { checkSqlSafety, guardMigration, migrationFiles, verifyRoleConformance, type PgConn, type PgTarget, type RoleConformanceSpec } from '../db/index.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
 import { isManifest, licenseFindings } from '../radar/license-deny.api.ts';
 import { checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
 import { runOasDiff, runSchemathesisDiff } from '../shadow/index.ts';
 import { runCiSupplyGate } from '../teeth/index.ts';
 import { lintCsp, runBombadil, runOdiff } from '../ui-verify/index.ts';
+import { runMultistreamGate, type MultistreamEvidence } from '../vaccines/index.ts';
 import { repoFiles } from './laws.ts';
 
 const SEE = 'packages/kit/gold-gate.ts';
@@ -27,10 +28,14 @@ export interface GoldConfig {
   readonly csp?: readonly string[];
   readonly api?: { readonly baseSpec?: string; readonly headSpec?: string; readonly v2Url?: string; readonly v3Url?: string };
   readonly ui?: { readonly url?: string; readonly timeLimit?: string; readonly pairs?: ReadonlyArray<readonly [string, string]> };
+  readonly roles?: { readonly spec?: string; readonly urlEnv?: string };
+  readonly multistream?: string;
 }
+export interface GoldRolesRun { readonly target: PgTarget | PgConn; readonly spec: RoleConformanceSpec }
 export interface GoldRunOptions {
   readonly sql?: boolean; readonly ci?: boolean; readonly license?: boolean; readonly strangler?: boolean;
-  readonly api?: boolean; readonly ui?: boolean; readonly all?: boolean;
+  readonly api?: boolean; readonly ui?: boolean; readonly roles?: boolean | GoldRolesRun; readonly multistream?: boolean | string;
+  readonly all?: boolean;
   readonly today?: string; readonly env?: NodeJS.ProcessEnv;
 }
 export interface GoldReport {
@@ -39,6 +44,9 @@ export interface GoldReport {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+const isMultistreamEvidence = (v: unknown): v is MultistreamEvidence =>
+  isRecord(v) && isRecord(v['launch']) && isRecord(v['traffic']) && isRecord(v['identity'])
+  && isRecord(v['cutoff']) && isRecord(v['mutation']) && isRecord(v['soak']);
 /** The named fields of `r` that hold a non-empty string, and nothing else. */
 function strFields<K extends string>(r: Readonly<Record<string, unknown>>, keys: readonly K[]): Partial<Record<K, string>> {
   const out: Partial<Record<K, string>> = {};
@@ -69,12 +77,17 @@ export function readGoldConfig(dir: string): GoldConfig {
       Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string')
     : [];
   const ui = isRecord(uiRaw) ? { ...strFields(uiRaw, ['url', 'timeLimit']), ...(pairs.length ? { pairs } : {}) } : undefined;
+  const rolesRaw = g['roles'];
+  const roles = isRecord(rolesRaw) ? strFields(rolesRaw, ['spec', 'urlEnv']) : undefined;
+  const multistream = str(g['multistream']);
   return {
     ...(sql !== undefined ? { sql } : {}),
     ...(ci !== undefined ? { ci } : {}),
     ...(Array.isArray(g['csp']) ? { csp: strings(g['csp']) } : {}),
     ...(api !== undefined ? { api } : {}),
     ...(ui !== undefined ? { ui } : {}),
+    ...(roles !== undefined ? { roles } : {}),
+    ...(multistream !== undefined ? { multistream } : {}),
   };
 }
 
@@ -134,13 +147,15 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
   const problems: string[] = [];
   let checked = 0;
 
-  const explicit = Boolean(opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui);
+  const explicit = Boolean(opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui || opts.roles || opts.multistream);
   const wantLicense = Boolean(opts.license || opts.all);
   const wantStrangler = Boolean(opts.strangler || opts.all);
   const wantSql = Boolean(opts.sql || opts.all || (!explicit && cfg.sql));
   const wantCi = Boolean(opts.ci || opts.all || (!explicit && cfg.ci));
   const wantApi = Boolean(opts.api || opts.all || (!explicit && cfg.api));
   const wantUi = Boolean(opts.ui || opts.all || (!explicit && (cfg.ui || (Array.isArray(cfg.csp) && cfg.csp.length > 0))));
+  const wantRoles = Boolean(opts.roles || (!explicit && cfg.roles));
+  const wantMultistream = Boolean(opts.multistream || (!explicit && cfg.multistream));
 
   if (wantLicense || wantStrangler) {
     const s = runStaticGoldChecks(dir, today);
@@ -209,6 +224,67 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
       checked += r.checked;
       if (r.exit === 2) for (const d of r.findings) problems.push(`ui/odiff: ${d}`);
       else for (const d of r.findings) findings.push(mk('gold/ui/odiff', '.', 1, d, 'resolve visual regression diff.'));
+    }
+  }
+  const grantCheck = opts.roles;
+  if (wantRoles) {
+    if (grantCheck !== undefined && typeof grantCheck !== 'boolean') {
+      const r = await verifyRoleConformance(grantCheck.target, grantCheck.spec);
+      checked += Math.max(1, r.checkedTables + r.checkedProbes);
+      for (const v of r.violations) {
+        findings.push(mk(`gold/roles/${v.code}`, v.table || grantCheck.spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
+      }
+    } else {
+      const specPath = cfg.roles?.spec ? join(dir, cfg.roles.spec) : null;
+      const specRaw = specPath ? readJsonOrNull(specPath) : null;
+      const urlKey = cfg.roles?.urlEnv ?? 'DATABASE_URL';
+      const urlVal = env[urlKey];
+      if (!specPath || !isRecord(specRaw) || typeof specRaw['role'] !== 'string' || !Array.isArray(specRaw['tables'])) {
+        problems.push('roles: missing or invalid gold.roles.spec JSON file');
+      } else if (!urlVal) {
+        problems.push(`roles: env ${urlKey} is unset`);
+      } else {
+        let target: PgTarget | null = null;
+        try {
+          const u = new URL(urlVal);
+          target = {
+            host: u.hostname, port: u.port ? Number(u.port) : 5432,
+            database: u.pathname.replace(/^\//, '') || 'postgres',
+            ...(u.username ? { user: decodeURIComponent(u.username) } : {}),
+            ...(u.password ? { password: decodeURIComponent(u.password) } : {}),
+          };
+        } catch {
+          problems.push(`roles: env ${urlKey} is not a valid postgres URL`);
+        }
+        if (target !== null) {
+          const spec: RoleConformanceSpec = {
+            role: specRaw['role'],
+            ...(typeof specRaw['schema'] === 'string' ? { schema: specRaw['schema'] } : {}),
+            tables: specRaw['tables'] as RoleConformanceSpec['tables'],
+            connectionUrl: urlVal,
+          };
+          const r = await verifyRoleConformance(target, spec);
+          checked += Math.max(1, r.checkedTables + r.checkedProbes);
+          for (const v of r.violations) {
+            findings.push(mk(`gold/roles/${v.code}`, v.table || spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
+          }
+        }
+      }
+    }
+  }
+  if (wantMultistream) {
+    const rel = typeof opts.multistream === 'string' ? opts.multistream : cfg.multistream;
+    const raw = rel ? readJsonOrNull(join(dir, rel)) : null;
+    if (!rel || !isMultistreamEvidence(raw)) {
+      problems.push('multistream: missing or invalid rehearsal evidence JSON file');
+    } else {
+      const r = runMultistreamGate(raw);
+      checked += r.total;
+      for (const row of r.rows) {
+        if (!row.selfTestPassed || !row.targetPassed) {
+          findings.push(mk(`gold/multistream/${row.id}`, rel, 1, `${row.scarOrigin}: ${row.invariant}`, 'fix multistream drill regression before release.'));
+        }
+      }
     }
   }
 

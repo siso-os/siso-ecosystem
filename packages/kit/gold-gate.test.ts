@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { multistreamVaccines } from '../vaccines/index.ts';
 import { loadRepoConfig } from '../gates/index.ts';
 import { runTs } from '../../test-support/support.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
@@ -256,6 +257,48 @@ test('runGoldGate starts ci supply gate before synchronous sql checks and keeps 
     assert.equal(r.checked, 6, '1 sql + 1 workflow + 0 env + 4 files + 0 lockfiles');
   } finally {
     rmSync(aux, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runGoldGate runs role-conformance (catches planted superuser role/URL) and multistream-gate (catches planted fd leak)', async () => {
+  const sample = multistreamVaccines[0]?.fixedFixture;
+  assert.ok(sample, 'multistream healthy fixture must exist');
+  const broken = { ...sample, launch: { ...sample.launch, closedBeforeSetsid: [3, 4, 5, 6, 7, 8] } };
+  const dir = mkClientRepo({
+    'roles.json': JSON.stringify({ role: 'app_worker', tables: [{ table: 'orders', allowed: ['SELECT'] }] }),
+    'multistream-ok.json': JSON.stringify(sample),
+    'multistream-bad.json': JSON.stringify(broken),
+    'gates.config.json': JSON.stringify({ gold: { roles: { spec: 'roles.json', urlEnv: 'TEST_PG_URL' }, multistream: 'multistream-bad.json' } }),
+  });
+  try {
+    const superRole = await runGoldGate(dir, {
+      roles: {
+        target: { host: '127.0.0.1', port: 5432, database: 'app', user: 'postgres' },
+        spec: { role: 'app_worker', tables: [{ table: 'orders', allowed: ['SELECT'] }] },
+      },
+    });
+    assert.equal(superRole.exit, 1);
+    assert.ok(superRole.findings.some((f) => f.rule === 'gold/roles/SUPERUSER_ROLE'));
+
+    const superUrl = await runGoldGate(dir, {
+      roles: true,
+      env: { ...process.env, TEST_PG_URL: 'postgresql://postgres:pw@127.0.0.1:5432/app' },
+    });
+    assert.equal(superUrl.exit, 1);
+    assert.ok(superUrl.findings.some((f) => f.rule === 'gold/roles/SUPERUSER_URL'));
+
+    const msBad = await runGoldGate(dir, { multistream: 'multistream-bad.json' });
+    assert.equal(msBad.exit, 1);
+    assert.ok(msBad.findings.some((f) => f.rule === 'gold/multistream/VAC-STREAM-021'));
+
+    const msOk = await runGoldGate(dir, { multistream: 'multistream-ok.json' });
+    assert.equal(msOk.exit, 0);
+    assert.equal(msOk.checked, 6);
+
+    const msMissing = await runGoldGate(dir, { multistream: 'missing.json' });
+    assert.equal(msMissing.exit, 2);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
