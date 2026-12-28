@@ -184,5 +184,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const all = audit(positionals[0] ?? '.', undefined, values.consumers);
   const findings = values['strict-wiring'] ? all.filter((f) => f.code !== 'WIRING_PERF_ANTI_PATTERN') : all;
   process.stdout.write('[\n' + findings.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  process.stderr.write(`wiring-audit: looked at ${[...files(positionals[0] ?? '.')].length} files\n`);
   process.exitCode = Number(findings.length > 0);
 }

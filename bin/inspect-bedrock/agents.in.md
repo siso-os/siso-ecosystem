@@ -10,7 +10,7 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 
 - `node bin/siso.ts <new|check|map|ask|store|cockpit|adopt|reality|spell|ship|x>`: CLI.
 - `node bin/siso.ts ask "<question>" --also "<expert words>"`: search the knowledge base.
-- `npm ci` installs pinned dev tools.
+- `npm ci` installs dev tools.
 - `node bin/inspect-bedrock.ts`: rebuild `AGENTS.md` from `bin/inspect-bedrock/agents.in.md` and JSON; stage, then `--check`.
 - `npm run ctx <slice>`: doors and tests.
 - `npm run verify`: cached checks. `npm run verify:push`: proofs before pushing.

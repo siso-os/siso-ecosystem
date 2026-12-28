@@ -1,0 +1,10 @@
+{ "checks": [
+  { "name": "types", "run": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json --noEmit --extendedDiagnostics", "limitMs": 180000, "saw": "^Files:\\s+(\\d+)" },
+  { "name": "gates", "run": "npm run gates", "limitMs": 180000, "saw": "(\\d+) files scanned" },
+  { "name": "lint", "run": "npm run lint", "limitMs": 120000, "saw": "on (\\d+) files" },
+  { "name": "ast rules", "run": "npm run sg", "limitMs": 120000, "saw": "(\\d+) passed" },
+  { "name": "wiring", "run": "npm run wiring-audit", "limitMs": 120000, "saw": "looked at (\\d+) files" },
+  { "name": "skills", "run": "npm run skills", "limitMs": 60000, "saw": "(\\d+) skills" },
+  { "name": "unused code", "run": "npm run knip:production", "limitMs": 180000, "saw": "matching (\\d+) files" },
+  { "name": "verify, all steps", "run": "npm run verify", "limitMs": 300000, "saw": "(\\d+) steps" }
+] }

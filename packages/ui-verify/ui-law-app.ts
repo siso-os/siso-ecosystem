@@ -28,6 +28,8 @@ export interface AppLawOptions {
 
 export interface AppLawSource {
   readonly path: string;
+  /** A command-line or build file, not a screen. */
+  readonly tool?: boolean;
   readonly raw: string;
   /** Comments blanked, strings kept; same offsets as `raw`. */
   readonly noComments: string;
@@ -81,7 +83,7 @@ export function appLawHits(source: AppLawSource, options: AppLawOptions): AppLaw
   each(noComments, RANDOM_DEFAULT, 'NO_RANDOM_IDEMPOTENCY_DEFAULT', 'a random default makes every retry a new write; the caller owns the key');
   each(noComments, RANDOM_MONEY, 'NO_RANDOM_MONEY', 'Math.random() is standing in for money, a metric or a key; read real data');
   each(noComments, CONSTANT_KEY, 'NO_CONSTANT_IDEMPOTENCY_KEY', 'one constant key makes later writes look already done; key on the thing written');
-  if (REFUSAL.test(noComments)) {
+  if (source.tool !== true && REFUSAL.test(noComments)) {
     const why = 'the first failure wins, so a 500 can hide a 401 or 403; settle all first';
     each(codeOnly, /\bPromise\.all\s*\(/g, 'NO_BARE_PROMISE_ALL_ON_REFUSAL', why);
   }

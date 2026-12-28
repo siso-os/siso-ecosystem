@@ -228,3 +228,4 @@ Each takes the app's folders as settings. A check that saw nothing says NOT MEAS
 - All of a project's checks on one board, each under its own time limit; one that saw nothing is NOT MEASURED, never green:
   `node bin/siso.ts health-board --config FILE --repo DIR --html FILE`
   Settings are listed at the top of [the command](../packages/truth/bin/siso-health-board.ts).
+  Bedrock's own board (every check but the tests, which the merge queue runs): `--config packages/truth/bedrock-health.json`.

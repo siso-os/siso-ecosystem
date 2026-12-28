@@ -88,7 +88,6 @@
   "ui-verify/bloodshot-adapter.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/motion-judge-adapter.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/openapi-export.ts": { "reviewBy": "2027-01-08" },
-  "ui-verify/settle.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/ui-hub-provenance.ts": { "reviewBy": "2027-01-08" },
   "vaccines/business.ts": { "reviewBy": "2027-01-08" }
 }

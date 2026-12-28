@@ -16,7 +16,7 @@ function run(body: string, ...extra: readonly string[]): { readonly code: number
   const page = join(dir, 'index.html');
   writeFileSync(page, `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;background:#fff">${body}`);
   const r = spawnSync(process.execPath, [join(import.meta.dirname, 'bin/run-screen-rules.ts'), '--url', pathToFileURL(page).href,
-    '--wait', '100', '--shots', join(dir, 'shots'), ...extra], { encoding: 'utf8' });
+    '--shots', join(dir, 'shots'), ...extra], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr, dir };
 }
 
@@ -50,6 +50,14 @@ test('a blank page is caught, and an empty one is not measured', () => {
   const empty = run('');
   assert.equal(empty.code, 2, empty.out);
   assert.match(empty.out, /NOT MEASURED .*nothing was on the page/);
+});
+
+test('a page that never holds still is not measured, and no screenshot of it is kept', () => {
+  const r = run(`<main>${words.repeat(3)}<p id="n"></p></main><script>const n = document.getElementById('n');
+    const tick = () => { n.textContent = performance.now(); requestAnimationFrame(tick); }; tick();</script>`);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /did not hold still \(UNSTABLE_RENDER\)/);
+  assert.deepEqual(readdirSync(join(r.dir, 'shots')), []);
 });
 
 test('a known finding is excused once, until it grows', () => {
