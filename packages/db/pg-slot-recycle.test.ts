@@ -13,6 +13,7 @@ const migration = `
   CREATE SCHEMA "Test Data";
   CREATE TABLE "Test Data"."Items" (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, note text);
   CREATE TABLE links (id bigint REFERENCES "Test Data"."Items");
+  CREATE TABLE "owner's ""notes""" (id int);
   CREATE TABLE seeds (k int PRIMARY KEY, label text);
   INSERT INTO seeds VALUES (1, 'original');
   CREATE SEQUENCE counter START 17;
@@ -76,6 +77,7 @@ test('PG16 clone leases isolate writes, drift, concurrent builders and disconnec
   await t.test('dirty rows and both kinds of sequence reset on the same physical slot', async () => {
     const a = await lease(), before = await oid(a)
     assert.equal(await scalar(a, 'SHOW autovacuum'), 'on')
+    await scalar(a, `INSERT INTO "owner's ""notes""" VALUES (1)`)
     assert.equal(await scalar(a, "SELECT reloptions FROM pg_class WHERE relname = 'Items'"), '{autovacuum_enabled=false}')
     await scalar(a, `INSERT INTO "Test Data"."Items"(note) VALUES ('leak'); INSERT INTO links VALUES (1); SELECT nextval('counter')`)
     assert.deepEqual(await client.release(a.leaseId), { recycled: false, reason: 'clean' })
@@ -86,6 +88,7 @@ test('PG16 clone leases isolate writes, drift, concurrent builders and disconnec
     const b = await lease()
     assert.notEqual(a.database, b.database)
     assert.equal(await oid(b), before)
+    assert.equal(await scalar(b, `SELECT count(*) FROM "owner's ""notes"""`), '0')
     assert.equal(await scalar(b, 'SELECT (SELECT count(*) FROM links) + count(*) FROM "Test Data"."Items"'), '0')
     assert.equal(await scalar(b, 'INSERT INTO "Test Data"."Items" DEFAULT VALUES RETURNING id'), '1')
     assert.equal(await scalar(b, "SELECT nextval('counter')"), '41')

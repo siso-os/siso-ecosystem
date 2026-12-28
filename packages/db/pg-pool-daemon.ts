@@ -44,7 +44,8 @@ function proxyBin(o: DaemonOptions): string | null {
 }
 
 async function cloneDir(o: DaemonOptions, src: string, dest: string): Promise<void> {
-  const bin = o.useNativeProxy ? proxyBin(o) : null
+  // Directory cloning is independent of the optional savepoint connection proxy.
+  const bin = proxyBin(o)
   if (!bin) { await run('cp', ['-a', src, dest]); return }
   const result = await run(bin, ['clone-dir', src, dest], { timeout: 300_000 })
   const data = parseJson(result.stdout)

@@ -4,7 +4,7 @@ import { sha256 } from '../contract/contract.api.ts'
 import type { PgConn } from './pg-wire.ts'
 
 const namespaces = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'"
-const relations = 'pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace'
+const userRelations = ['FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE', namespaces].join(' ')
 const sections = {
   database: `SELECT jsonb_build_array(datconnlimit, datistemplate, datallowconn, datacl::text, datdba::regrole::text)
     FROM pg_database WHERE datname = current_database()`,
@@ -74,25 +74,30 @@ const sections = {
 
 // Each hash covers sorted, unambiguous JSON records. Global and database-local settings are
 // distinct, but database-local settings compare identically after a ring rename.
-const hashes = Object.entries(sections).map(([key, query]) =>
-  `('${key}', (SELECT md5(coalesce(jsonb_agg(v ORDER BY v)::text, '[]')) FROM (${query}) s(v)))`
-)
-export const FINGERPRINT_SQL = `WITH slot_namespaces AS (
-  SELECT * FROM pg_namespace n WHERE ${namespaces}
-), hashes(name, state) AS (VALUES ${hashes.join(',\n')})
-SELECT 'catalog' AS kind, name, state FROM hashes`
+// Only static catalog queries enter this statement. Section names are SQL literals,
+// while the runtime list of empty tables is passed separately as a bind parameter.
+const hashes = Object.entries(sections).map(([key, query]) => {
+  if (!/^[a-z_]+$/.test(key)) throw new Error('invalid catalog section')
+  return ["('", key, "', (SELECT md5(coalesce(jsonb_agg(v ORDER BY v)::text, '[]')) FROM (", query, ') s(v)))'].join('')
+})
+export const FINGERPRINT_SQL = [
+  'WITH slot_namespaces AS (SELECT * FROM pg_namespace n WHERE', namespaces,
+  '), hashes(name, state) AS (VALUES', hashes.join(',\n'), ')',
+  "SELECT 'catalog' AS kind, name, state FROM hashes",
+].join(' ')
+const snapshotSql = [FINGERPRINT_SQL, 'UNION ALL SELECT * FROM pg_temp.slot_contents($1::jsonb) ORDER BY 1, 2'].join(' ')
 
 // Keep dynamic identifiers inside PostgreSQL. A temporary function works even on PG builds
 // without XML support. ONLY visits each partition once. An uncalled sequence can have any
 // last_value (ALTER SEQUENCE RESTART), so pg_sequences.last_value alone is insufficient.
-const snapshotSql = (empty: readonly string[]): string => `
+const setupInspection = [`
 SET search_path = pg_catalog;
 CREATE OR REPLACE FUNCTION pg_temp.slot_contents(empty_tables jsonb) RETURNS TABLE(kind text, name text, state text)
 LANGUAGE plpgsql AS $snapshot$
 DECLARE item record;
 BEGIN
   FOR item IN SELECT c.relkind, format('%I.%I', n.nspname, c.relname) AS ref
-    FROM ${relations} WHERE ${namespaces} AND c.relkind IN ('r', 'S', 'm') AND c.relispopulated
+`, userRelations, `AND c.relkind IN ('r', 'S', 'm') AND c.relispopulated
   LOOP
     name := item.ref;
     IF item.relkind = 'S' THEN
@@ -108,10 +113,7 @@ BEGIN
     END IF;
     RETURN NEXT;
   END LOOP;
-END $snapshot$;
-${FINGERPRINT_SQL}
-UNION ALL SELECT * FROM pg_temp.slot_contents(E'${JSON.stringify(empty).replaceAll('\\', '\\\\').replaceAll("'", "''")}'::jsonb)
-ORDER BY 1, 2`
+END $snapshot$;`].join(' ')
 
 export interface SlotBaseline {
   readonly catalog: ReadonlyMap<string, string>
@@ -119,13 +121,14 @@ export interface SlotBaseline {
   readonly sequences: ReadonlyMap<string, string>
 }
 
-export function captureSlotBaseline(conn: PgConn): Promise<SlotBaseline> {
+export async function captureSlotBaseline(conn: PgConn): Promise<SlotBaseline> {
+  await conn.query(setupInspection)
   return inspectSlot(conn, [])
 }
 
 async function inspectSlot(conn: PgConn, empty: readonly string[]): Promise<SlotBaseline> {
   const catalog = new Map<string, string>(), tables = new Map<string, string | null>(), sequences = new Map<string, string>()
-  for (const [kind, name, state] of (await conn.query(snapshotSql(empty))).rows) {
+  for (const [kind, name, state] of (await conn.queryParams(snapshotSql, [JSON.stringify(empty)])).rows) {
     if (!name || state === undefined) throw new Error('incomplete slot fingerprint')
     if (kind === 'catalog' && state) catalog.set(name, state)
     else if (kind === 'sequence' && state) sequences.set(name, state)
@@ -168,12 +171,12 @@ export function planSlotRecycle(expected: SlotBaseline, actual: SlotBaseline): R
 
 /** Restrict maintenance settings to the disposable template's user tables and their clones. */
 export async function prepareSlotTables(conn: PgConn): Promise<void> {
-  await conn.query(`DO $setup$ DECLARE item record; BEGIN
-    FOR item IN SELECT n.nspname, c.relname FROM ${relations} WHERE ${namespaces} AND c.relkind = 'r'
+  await conn.query([`DO $setup$ DECLARE item record; BEGIN
+    FOR item IN SELECT n.nspname, c.relname `, userRelations, `AND c.relkind = 'r'
     LOOP
       EXECUTE format('ALTER TABLE ONLY %I.%I SET (autovacuum_enabled = false)', item.nspname, item.relname);
     END LOOP;
-  END $setup$`)
+  END $setup$`].join(' '))
 }
 
 /** Only the daemon's own sealed baseline supplies SQL identifiers (server-quoted with %I).
@@ -181,6 +184,7 @@ export async function prepareSlotTables(conn: PgConn): Promise<void> {
  * A failed reset, including any always-enabled trigger side effect, invalidates the whole slot. */
 export async function resetSlotContents(conn: PgConn, baseline: SlotBaseline): Promise<void> {
   const empty = [...baseline.tables].filter(([, hash]) => hash === null).map(([name]) => name)
+  await conn.query(setupInspection)
   const plan = planSlotRecycle(baseline, await inspectSlot(conn, empty))
   if (!plan.tables.length && !plan.sequences.size) return
   if (plan.tables.length) {
