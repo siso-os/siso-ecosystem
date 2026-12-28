@@ -45,7 +45,7 @@ try {
   });
   assert.equal(findings.length, notes.length);
   check('doc-gc', findings);
-  console.log('14 findings match the Node checks byte for byte');
+  process.stdout.write('14 findings match the Node checks byte for byte\n');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
