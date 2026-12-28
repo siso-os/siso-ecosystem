@@ -143,6 +143,70 @@ export function goldNotConfigured(dir: string, files: readonly string[] = repoFi
   return [{ ...f, severity: 'warn' }];
 }
 
+async function runRolesTrack(
+  dir: string, cfg: GoldConfig, grantCheck: boolean | GoldRolesRun | undefined, env: NodeJS.ProcessEnv,
+  findings: Finding[], problems: string[],
+): Promise<number> {
+  if (grantCheck !== undefined && typeof grantCheck !== 'boolean') {
+    const r = await verifyRoleConformance(grantCheck.target, grantCheck.spec);
+    for (const v of r.violations) {
+      findings.push(mk(`gold/roles/${v.code}`, v.table || grantCheck.spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
+    }
+    return Math.max(1, r.checkedTables + r.checkedProbes);
+  }
+  const specPath = cfg.roles?.spec ? join(dir, cfg.roles.spec) : null;
+  const specRaw = specPath ? readJsonOrNull(specPath) : null;
+  const urlKey = cfg.roles?.urlEnv ?? 'DATABASE_URL';
+  const urlVal = env[urlKey];
+  if (!specPath || !isRecord(specRaw) || typeof specRaw['role'] !== 'string' || !Array.isArray(specRaw['tables'])) {
+    problems.push('roles: missing or invalid gold.roles.spec JSON file');
+    return 0;
+  }
+  if (!urlVal) {
+    problems.push(`roles: env ${urlKey} is unset`);
+    return 0;
+  }
+  let target: PgTarget;
+  try {
+    const u = new URL(urlVal);
+    target = {
+      socketDir: cfg.roles?.socketDir ?? (u.searchParams.get('host') ?? '/var/run/postgresql'),
+      port: cfg.roles?.port ? Number(cfg.roles.port) : (u.port ? Number(u.port) : 5432),
+      database: cfg.roles?.database ?? (u.pathname.replace(/^\//, '') || 'postgres'),
+      ...(u.username ? { user: decodeURIComponent(u.username) } : {}),
+    };
+  } catch {
+    problems.push(`roles: env ${urlKey} is not a valid postgres URL`);
+    return 0;
+  }
+  const spec: RoleConformanceSpec = {
+    role: specRaw['role'],
+    ...(typeof specRaw['schema'] === 'string' ? { schema: specRaw['schema'] } : {}),
+    tables: specRaw['tables'] as RoleConformanceSpec['tables'],
+    connectionUrl: urlVal,
+  };
+  const r = await verifyRoleConformance(target, spec);
+  for (const v of r.violations) {
+    findings.push(mk(`gold/roles/${v.code}`, v.table || spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
+  }
+  return Math.max(1, r.checkedTables + r.checkedProbes);
+}
+
+function runMultistreamTrack(dir: string, rel: string | undefined, findings: Finding[], problems: string[]): number {
+  const raw = rel ? readJsonOrNull(join(dir, rel)) : null;
+  if (!rel || !isMultistreamEvidence(raw)) {
+    problems.push('multistream: missing or invalid rehearsal evidence JSON file');
+    return 0;
+  }
+  const r = runMultistreamGate(raw);
+  for (const row of r.rows) {
+    if (!row.selfTestPassed || !row.targetPassed) {
+      findings.push(mk(`gold/multistream/${row.id}`, rel, 1, row.detail || row.id, 'fix multistream drill regression before release.'));
+    }
+  }
+  return r.total;
+}
+
 /** Configured Clock 1/2 real-binary gates from gates.config.json `gold` (or explicit `siso-kit gold` flags). */
 export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promise<GoldReport> {
   const cfg = readGoldConfig(dir);
@@ -258,66 +322,10 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
       }
     }
   }
-  const grantCheck = opts.roles;
-  if (wantRoles) {
-    if (grantCheck !== undefined && typeof grantCheck !== 'boolean') {
-      const r = await verifyRoleConformance(grantCheck.target, grantCheck.spec);
-      checked += Math.max(1, r.checkedTables + r.checkedProbes);
-      for (const v of r.violations) {
-        findings.push(mk(`gold/roles/${v.code}`, v.table || grantCheck.spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
-      }
-    } else {
-      const specPath = cfg.roles?.spec ? join(dir, cfg.roles.spec) : null;
-      const specRaw = specPath ? readJsonOrNull(specPath) : null;
-      const urlKey = cfg.roles?.urlEnv ?? 'DATABASE_URL';
-      const urlVal = env[urlKey];
-      if (!specPath || !isRecord(specRaw) || typeof specRaw['role'] !== 'string' || !Array.isArray(specRaw['tables'])) {
-        problems.push('roles: missing or invalid gold.roles.spec JSON file');
-      } else if (!urlVal) {
-        problems.push(`roles: env ${urlKey} is unset`);
-      } else {
-        let target: PgTarget | null = null;
-        try {
-          const u = new URL(urlVal);
-          const sock = cfg.roles?.socketDir ?? (u.searchParams.get('host') ?? '/var/run/postgresql');
-          target = {
-            socketDir: sock, port: cfg.roles?.port ? Number(cfg.roles.port) : (u.port ? Number(u.port) : 5432),
-            database: cfg.roles?.database ?? (u.pathname.replace(/^\//, '') || 'postgres'),
-            ...(u.username ? { user: decodeURIComponent(u.username) } : {}),
-          };
-        } catch {
-          problems.push(`roles: env ${urlKey} is not a valid postgres URL`);
-        }
-        if (target !== null) {
-          const spec: RoleConformanceSpec = {
-            role: specRaw['role'],
-            ...(typeof specRaw['schema'] === 'string' ? { schema: specRaw['schema'] } : {}),
-            tables: specRaw['tables'] as RoleConformanceSpec['tables'],
-            connectionUrl: urlVal,
-          };
-          const r = await verifyRoleConformance(target, spec);
-          checked += Math.max(1, r.checkedTables + r.checkedProbes);
-          for (const v of r.violations) {
-            findings.push(mk(`gold/roles/${v.code}`, v.table || spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
-          }
-        }
-      }
-    }
-  }
+  if (wantRoles) checked += await runRolesTrack(dir, cfg, opts.roles, env, findings, problems);
   if (wantMultistream) {
     const rel = typeof opts.multistream === 'string' ? opts.multistream : cfg.multistream;
-    const raw = rel ? readJsonOrNull(join(dir, rel)) : null;
-    if (!rel || !isMultistreamEvidence(raw)) {
-      problems.push('multistream: missing or invalid rehearsal evidence JSON file');
-    } else {
-      const r = runMultistreamGate(raw);
-      checked += r.total;
-      for (const row of r.rows) {
-        if (!row.selfTestPassed || !row.targetPassed) {
-          findings.push(mk(`gold/multistream/${row.id}`, rel, 1, row.detail || row.id, 'fix multistream drill regression before release.'));
-        }
-      }
-    }
+    checked += runMultistreamTrack(dir, rel, findings, problems);
   }
 
   const exit: 0 | 1 | 2 = problems.length > 0 ? 2 : findings.length > 0 ? 1 : checked === 0 ? 2 : 0;
