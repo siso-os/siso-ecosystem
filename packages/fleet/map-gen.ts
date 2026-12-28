@@ -67,7 +67,7 @@ export function generateRepoMap(repoDir: string): string {
 
   const pkgs = listDirs(join(root, 'packages'));
   if (pkgs.length > 0) {
-    out.push(`## Packages (${pkgs.length}) — run \`npm run ctx <pkg>\` for full signatures`, '');
+    out.push('## Packages — run `npm run ctx <pkg>` for full signatures', '');
     for (const p of pkgs) {
       const apiFile = listFiles(join(root, 'packages', p), '.api.ts')[0];
       const door = existsSync(join(root, 'packages', p, 'index.ts'))
@@ -83,7 +83,7 @@ export function generateRepoMap(repoDir: string): string {
 
   const bins = listFiles(join(root, 'bin'), '.ts');
   if (bins.length > 0) {
-    out.push(`## CLIs (\`bin/\`, ${bins.length})`, '');
+    out.push('## CLIs (`bin/`)', '');
     for (const b of bins) {
       const summary = firstComment(join(root, 'bin', b));
       out.push(`- \`bin/${b}\`${summary ? ` — ${summary}` : ''}`);
@@ -95,8 +95,8 @@ export function generateRepoMap(repoDir: string): string {
   const packets = listDirs(join(root, 'packets'));
   if (skills.length > 0 || packets.length > 0) {
     out.push('## Agent Skills & On-Demand Packets', '');
-    if (skills.length > 0) out.push(`- **Core skills (${skills.length}):** ${skills.map((s) => `\`skills/${s}/SKILL.md\``).join(', ')}`);
-    if (packets.length > 0) out.push(`- **On-demand packets (${packets.length}):** ${packets.map((p) => `\`packets/${p}/SKILL.md\``).join(', ')}`);
+    if (skills.length > 0) out.push(`- **Core skills:** ${skills.map((s) => `\`skills/${s}/SKILL.md\``).join(', ')}`);
+    if (packets.length > 0) out.push(`- **On-demand packets:** ${packets.map((p) => `\`packets/${p}/SKILL.md\``).join(', ')}`);
     out.push('');
   }
 

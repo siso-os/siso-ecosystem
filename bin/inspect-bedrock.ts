@@ -4,7 +4,7 @@
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { field, parseJson, sha256 } from '../packages/contract/contract.api.ts';
+import { field, isRecord, parseJson, sha256 } from '../packages/contract/contract.api.ts';
 import { gitRead, safeRepoPath } from '../packages/host/index.ts';
 import { encode, objectAt, outputs, project } from './inspect-bedrock/inventory.ts';
 
@@ -88,15 +88,51 @@ export function compare(path: string, expected: Buffer, actual: Buffer): void {
     + ` expected ${sha256(expected)}, got ${sha256(actual)}. Run node bin/inspect-bedrock.ts and stage the outputs.`);
 }
 
-export function inspect(root: string, check: boolean): void {
+export type InspectMode = 'write' | 'check' | 'check-tree';
+
+function checkCommittedConsistency(root: string): void {
+  for (const path of outputs) {
+    const file = join(root, path);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat || !stat.isFile()) throw new Error('missing or unsafe output ' + path);
+    compare(path, readFileSync(file), git(root, ['show', ':' + path]));
+  }
+  const agents = readFileSync(join(root, 'AGENTS.md'));
+  if (agents.byteLength === 0 || agents.byteLength > 4096) throw new Error(`boot-bytes: ${agents.byteLength}`);
+  const eco = objectAt(root, ecosystem);
+  const ins = eco['inspection'];
+  if (eco['schema'] !== 'siso.ecosystem/1' || !isRecord(ins) || ins['schema'] !== 'siso.inspection/1') {
+    throw new Error('ECOSYSTEM.json: invalid schema or inspection');
+  }
+  if (ins['boot_bytes'] !== agents.byteLength) {
+    throw new Error(`ECOSYSTEM.json: boot_bytes ${String(ins['boot_bytes'])} does not match AGENTS.md (${agents.byteLength})`);
+  }
+  const facts = objectAt(root, 'site-facts.json');
+  if (facts['schema'] !== 'siso.site-facts/2') throw new Error('site-facts.json: invalid schema');
+  const expectedInv = sha256(encode(ins));
+  if (facts['inventorySha256'] !== expectedInv) {
+    throw new Error(`site-facts.json: inventorySha256 drift (expected ${expectedInv}, got ${String(facts['inventorySha256'])})`);
+  }
+  if (facts['inputsSha256'] !== ins['inputsSha256']) {
+    throw new Error('site-facts.json: inputsSha256 does not match ECOSYSTEM.json');
+  }
+}
+
+export function inspect(root: string, modeOrCheck: InspectMode | boolean): void {
+  const mode: InspectMode = typeof modeOrCheck === 'boolean' ? (modeOrCheck ? 'check' : 'write') : modeOrCheck;
   const first = render(root);
-  const second = check ? render(root) : first;
+  const second = mode === 'write' ? first : render(root);
+  if (mode === 'check-tree') {
+    for (const path of outputs) compare(path, Buffer.from(first[path]), Buffer.from(second[path]));
+    checkCommittedConsistency(root);
+    return;
+  }
   for (const path of outputs) {
     const file = join(root, path);
     const stat = lstatSync(file, { throwIfNoEntry: false });
     if (stat && !stat.isFile()) throw new Error('unsafe output ' + path);
     const raw = Buffer.from(first[path]);
-    if (!check) {
+    if (mode === 'write') {
       writeFileSync(file, raw);
       continue;
     }
@@ -107,9 +143,10 @@ export function inspect(root: string, check: boolean): void {
 }
 
 if (import.meta.main) {
-  const [mode = '--write', ...extra] = process.argv.slice(2);
-  if (extra.length || (mode !== '--write' && mode !== '--check')) {
-    throw new Error('usage: node bin/inspect-bedrock.ts [--write | --check]');
+  const [arg = '--write', ...extra] = process.argv.slice(2);
+  const mode: InspectMode | null = arg === '--write' ? 'write' : arg === '--check' ? 'check' : arg === '--check-tree' ? 'check-tree' : null;
+  if (extra.length || mode === null) {
+    throw new Error('usage: node bin/inspect-bedrock.ts [--write | --check | --check-tree]');
   }
-  inspect(process.cwd(), mode === '--check');
+  inspect(process.cwd(), mode);
 }
