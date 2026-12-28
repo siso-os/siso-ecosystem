@@ -100,7 +100,7 @@ Counted 2026-12-28 by `engines/library/holdings.py` in [Great Library](https://g
 
 Node >= 22.18 runs every `.ts` file directly. No build step, no runtime dependency.
 ```sh
-npm ci --ignore-scripts && npm rebuild @ast-grep/cli && node bin/prepare-cockpit.mjs  # the last checks and unpacks four pinned Agent OS modules
+npm ci --ignore-scripts && npm rebuild @ast-grep/cli
 npm run verify        # every static wall; an unchanged tree is answered from the cache
 npm test              # suites whose inputs changed
 npm run test:cold     # every suite, no cache

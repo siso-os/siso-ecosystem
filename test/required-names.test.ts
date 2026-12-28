@@ -116,8 +116,7 @@ test('tag job publishes deterministic siso-kit-runtime tarball and sha256 withou
   const own = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
   assert.match(own, /git archive --format=tar .*"\$RELEASE_SHA" "\$\{runtime_paths\[@\]\}" \| gzip -n > "\$RUNNER_TEMP\/siso-kit-runtime-\$v\.tar\.gz"/);
   const added = [...own.matchAll(/--add-file=(\S+)/g)].map((m) => m[1]);
-  assert.deepEqual(added, ['.out/app/foundation.js', '.out/app/foundation.d.ts', '.out/app/foundation.js.sha256',
-    '.out/kit/cockpit.ts', '.out/kit/exit-drill.ts', '.out/kit/leak.ts', '.out/kit/parse-json.ts']);
+  assert.deepEqual(added, ['.out/app/foundation.js', '.out/app/foundation.d.ts', '.out/app/foundation.js.sha256']);
   assert.match(own, /sha256sum "siso-kit-runtime-\$v\.tar\.gz".*"siso-kit-runtime-\$v\.tar\.gz\.sha256"/);
   assert.match(own, /"\$RUNNER_TEMP\/siso-kit-runtime-\$v\.tar\.gz\.sha256"/);
 });

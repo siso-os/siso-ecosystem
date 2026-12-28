@@ -6,6 +6,9 @@
     "scratch/**",
     "**/fixtures/**"
   ],
+  "prodEntrypoints": [
+    "packages/cockpit/kit/*.ts"
+  ],
   "layout": {
     "slices": [
       "packages/*",

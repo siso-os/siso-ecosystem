@@ -1,15 +1,24 @@
 // Planted-fault + real stock `t3 policy check` tests for @siso/platform/cockpit.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseRoles, renderCockpit, runExitDrill } from './index.ts';
+import pin from './kit/pin.json' with { type: 'json' };
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const ACME_RAW = readFileSync(join(DIR, 'examples', 'acme-roles.json'), 'utf8');
+
+test('cockpit: the kit files are the released Agent OS ones, byte for byte', () => {
+  const kit = join(DIR, 'kit');
+  const found = Object.fromEntries(readdirSync(kit).filter((name) => name !== 'pin.json').toSorted()
+    .map((name) => [name, createHash('sha256').update(readFileSync(join(kit, name))).digest('hex')]));
+  assert.deepEqual(found, pin.files, 'change these files in Agent OS (work/kit/src), release, then copy them with the new pin');
+});
 
 test('cockpit: renders real stock T3 policy (verified by t3 policy check) and passes Exit Drill with 0 agency deps', (t) => {
   const parsed = parseRoles(ACME_RAW);

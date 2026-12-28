@@ -8,7 +8,7 @@ export {
   parseRoles,
   renderCockpit,
   validateRoles,
-} from '../../.out/kit/cockpit.ts';
-export type { Driver, RenderedFiles, Roles, RuntimeMode, Seat, T3Driver, Tier, Validation } from '../../.out/kit/cockpit.ts';
-export { runExitDrill } from '../../.out/kit/exit-drill.ts';
-export type { DrillCheck, DrillResult } from '../../.out/kit/exit-drill.ts';
+} from './kit/cockpit.ts';
+export type { Driver, RenderedFiles, Roles, RuntimeMode, Seat, T3Driver, Tier, Validation } from './kit/cockpit.ts';
+export { runExitDrill } from './kit/exit-drill.ts';
+export type { DrillCheck, DrillResult } from './kit/exit-drill.ts';
