@@ -1,3 +1,4 @@
+// Tests one candidate tool against what we use now, and prints whether it is worth changing over.
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs, isDeepStrictEqual } from 'node:util';
