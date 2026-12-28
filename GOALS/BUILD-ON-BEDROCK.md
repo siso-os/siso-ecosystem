@@ -217,3 +217,6 @@ Each takes the app's folders as settings. A check that saw nothing says NOT MEAS
   Settings, under `routeWire`:
   `{ "clientRoots": ["src"], "serverRoots": ["src/server"], "manifests": [], "ignorePrefixes": [], "helpers": { "get": "GET" },`
   `"clientPrefixes": ["/api"], "routeVariables": ["path"], "routeMatchers": ["is"] }`
+- The UI laws and dead CSS (raw colours, float money, bare fetch, switched-off types, unsafe retry keys and more):
+  `node bin/siso.ts ui-laws --repo DIR --config FILE`
+  Settings are listed at the top of [the command](../packages/ui-verify/bin/run-ui-laws.ts); `allow` keeps today's counts as a ceiling.
