@@ -85,7 +85,6 @@
   "ui-recipes/organ-bank.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/bin/run-screen-matrix.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/bin/run-structure-lock.ts": { "reviewBy": "2027-01-08" },
-  "ui-verify/blank-guard.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/bloodshot-adapter.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/motion-judge-adapter.ts": { "reviewBy": "2027-01-08" },
   "ui-verify/openapi-export.ts": { "reviewBy": "2027-01-08" },
