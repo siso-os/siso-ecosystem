@@ -4,3 +4,8 @@ export { canonical, main as proveMain, readSigner, SIGNER_FILE, verifyEd25519 } 
 export { childEnv, tapFailures } from './strict-test-assert.ts';
 export { main as ciSupplyMain, runCiSupplyGate } from './ci-supply-gate.ts';
 export type { SupplyOptions, SupplyResult } from './ci-supply-gate.ts';
+
+import { admitEvidence, canonicalWriteKey, guardWrite, solveVerification, verifyRecovery, verifyWrite } from './action-verification/index.ts';
+
+/** The execution gates can be passed together to a release or outbox worker. */
+export const actionVerification = Object.freeze({ solveVerification, admitEvidence, verifyRecovery, verifyWrite, canonicalWriteKey, guardWrite });
