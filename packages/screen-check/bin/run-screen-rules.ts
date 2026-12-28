@@ -1,5 +1,6 @@
 // siso screen-rules: open a running app in Chrome, judge every page against the screen rules, keep the screenshots.
-//   --url URL [--routes /,/a,/b] [--shots DIR] [--baseline FILE] [--json] [--wait MS]
+//   --url URL [--routes /,/a,/b] [--shots DIR] [--baseline FILE] [--json]
+// Each page is judged once it holds still. One that never does is judged, but not measured, and no screenshot is kept.
 // --baseline takes an earlier --json output: only findings that are new or worse fail.
 // It loads pages and clicks nothing, and it does not sign in. Point it at a local or test copy.
 // Exit 0 clean, 1 findings, 2 a page was not measured.
@@ -7,7 +8,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import { checkBlankGuard, decodePng, openChrome, type Browser, type CdpPage } from '../../ui-verify/index.ts';
+import {
+  checkBlankGuard, decodePng, openChrome, settlePage, type Browser, type CdpPage, type SettleDriver,
+} from '../../ui-verify/index.ts';
+import { holdStillDriver, shoot } from '../hold-still.ts';
 import {
   HIDE_WORDS, isScreenProbe, judgeScreen, newScreenFindings, SCREEN_PROBE, withBackgrounds, type ScreenFinding, type ScreenProbe,
 } from '../screen-rules.ts';
@@ -16,21 +20,22 @@ const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800, mobile: false },
 const TALL = 6000;
 interface Visit { readonly findings: readonly ScreenFinding[]; readonly unreadable: number; readonly notMeasured: string | null }
 
-const shoot = async (page: CdpPage): Promise<Buffer> =>
-  Buffer.from(String((await page.send('Page.captureScreenshot', { format: 'png' }))['data']), 'base64');
+const quiet = async (still: SettleDriver): Promise<void> => {
+  await still.waitForQuietFrames({ quietFrames: 2, maxFrames: 60, signal: AbortSignal.timeout(10_000) });
+};
 
 /** Contrast is read in a tall window, so that what a scroll would show is read too. */
-async function readWords(page: CdpPage, size: typeof VIEWPORTS[number], first: ScreenProbe): Promise<ScreenProbe> {
+async function readWords(page: CdpPage, still: SettleDriver, size: typeof VIEWPORTS[number], first: ScreenProbe): Promise<ScreenProbe> {
   await page.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: TALL, deviceScaleFactor: 1, mobile: size.mobile });
-  await page.wait(300);
+  await quiet(still);
   const tall = await page.read(SCREEN_PROBE);
   const probe = isScreenProbe(tall) ? tall : first;
   await page.read(HIDE_WORDS);
-  await page.wait(100);
+  await quiet(still);
   return withBackgrounds(probe, decodePng(await shoot(page)));
 }
 
-async function visit(browser: Browser, url: string, route: string, size: typeof VIEWPORTS[number], wait: number,
+async function visit(browser: Browser, url: string, route: string, size: typeof VIEWPORTS[number],
   shots: string | undefined): Promise<Visit> {
   const none = (why: string): Visit => ({ findings: [], unreadable: 0, notMeasured: `${size.name} ${route}: ${why}` });
   const page = await browser.newCdpPage?.(size);
@@ -46,13 +51,14 @@ async function visit(browser: Browser, url: string, route: string, size: typeof 
       if (p['type'] === 'error') errors.push(args.map((a) => (isRecord(a) ? String(a['value'] ?? a['description']) : '')).join(' '));
     });
     await page.send('Runtime.enable');
+    const still = await holdStillDriver(page);
     const failed = await page.open(url, 30_000);
     if (failed !== null) return none(failed);
-    await page.wait(wait);
+    const settled = await settlePage(still);
     const probe = await page.read(SCREEN_PROBE);
     if (!isScreenProbe(probe) || probe.seen === 0) return none('nothing was on the page');
-    const image = await shoot(page);
-    const words = await readWords(page, size, probe);
+    const image = settled.ok ? settled.png : await shoot(page);
+    const words = await readWords(page, still, size, probe);
     const findings = judgeScreen({ ...probe, texts: words.texts }, { viewport: size.name, route, errors });
     const dom = { textLength: probe.textLength, landmarks: probe.landmarks };
     const blank = checkBlankGuard({ image, dom }, { peerDom: dom });
@@ -60,11 +66,12 @@ async function visit(browser: Browser, url: string, route: string, size: typeof 
       findings.push({ rule: 'blank', viewport: size.name, route, selector: 'page', amount: 1,
         detail: `${(blank.stats.dominantRatio * 100).toFixed(2)}% of the screenshot is one colour` });
     }
-    if (shots !== undefined) {
+    if (shots !== undefined && settled.ok) {
       const file = `${route.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home'}.${size.name}.png`;
       writeFileSync(join(shots, file), image);
     }
-    return { findings, unreadable: words.unreadable, notMeasured: null };
+    const moving = settled.ok ? null : `${size.name} ${route}: it did not hold still (${settled.code}), so no screenshot was kept`;
+    return { findings, unreadable: words.unreadable, notMeasured: moving };
   } finally {
     await page.close();
   }
@@ -75,11 +82,11 @@ async function run(argv: readonly string[]): Promise<number> {
     args: [...argv],
     options: {
       url: { type: 'string' }, routes: { type: 'string' }, shots: { type: 'string' }, baseline: { type: 'string' },
-      wait: { type: 'string' }, json: { type: 'boolean' },
+      json: { type: 'boolean' },
     },
   });
   if (values.url === undefined) {
-    process.stderr.write('usage: siso screen-rules --url URL [--routes /,/a] [--shots DIR] [--baseline FILE] [--json] [--wait MS]\n');
+    process.stderr.write('usage: siso screen-rules --url URL [--routes /,/a] [--shots DIR] [--baseline FILE] [--json]\n');
     return 2;
   }
   const known = values.baseline === undefined ? null : parseJson(readFileSync(values.baseline, 'utf8'));
@@ -90,7 +97,7 @@ async function run(argv: readonly string[]): Promise<number> {
     for (const route of (values.routes ?? '').split(',')) {
       const url = new URL(route, values.url).href;
       for (const size of VIEWPORTS) {
-        visits.push(await visit(browser, url, route || new URL(url).pathname, size, Number(values.wait ?? 1500), values.shots));
+        visits.push(await visit(browser, url, route || new URL(url).pathname, size, values.shots));
       }
     }
   } finally {

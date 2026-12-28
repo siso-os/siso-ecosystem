@@ -95,7 +95,7 @@
     "typecheck": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo",
     "typecheck:quick": "sh packages/live-types/bin/live-types-fast.sh",
     "typecheck:tsc": "tsc -p tsconfig.json",
-    "lint": "oxlint -c packages/lint/oxlint.json --deny-warnings --ignore-pattern '**/fixtures/**' . .agents",
+    "lint": "oxlint -c packages/lint/oxlint.json -f default --deny-warnings --ignore-pattern '**/fixtures/**' . .agents",
     "sg": "ast-grep test --skip-snapshot-tests && ast-grep scan --error --globs '!**/fixtures/**' . .agents",
     "gates": "node packages/gates/bin/siso-gates.ts --repo . --fail-below T3",
     "locks": "node packages/teeth/bin/siso-locks.ts --repo .",

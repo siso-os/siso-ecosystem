@@ -18,7 +18,7 @@
 //             adding-not-null-without-default, concurrent-index-in-transaction.
 // Exit: 0 clean, 1 findings (or a required tool MISSING), 2 usage or a tool that is there but does not run.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs'
+import { existsSync, globSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -270,7 +270,8 @@ export function runProductionDeadcode(o: DeadcodeOptions): LintResult {
   if (prod.length === 0) return result('knip-production', false, [], ["knip.json has no '!' production entry: knip --production would check nothing"], true)
   const args = ['--production', '--include', 'files,dependencies,unlisted,unresolved', '--no-progress', '--reporter', 'compact']
   const r = spawnSync(process.execPath, [SISO_KNIP, knip, ...args], { cwd: o.root, encoding: 'utf8', env, maxBuffer: 64 << 20, timeout: 600_000 })
-  const note = `knip --production over ${prod.length} production pattern(s)`
+  const looked = new Set(prod.flatMap((p) => globSync(p.slice(0, -1), { cwd: o.root }))).size
+  const note = `knip --production over ${prod.length} production pattern(s) matching ${looked} files`
   if (r.status === 0) return result('knip-production', true, [], [`${note}: clean`])
   const lines = (r.stdout ?? '').split('\n').map((l) => l.trim()).filter((l) => l !== '')
   if (r.status !== 1 || lines.length === 0) {

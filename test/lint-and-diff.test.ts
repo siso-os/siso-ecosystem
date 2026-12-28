@@ -584,7 +584,7 @@ test('knip --production (real knip): a planted production island is red, its cle
   put(root, { 'src/main.ts': "import { n1 } from './island/n1.ts'\nexport const ok = n1\n" }) // the fix: production code reaches the island
   const green = await lint(['deadcode', '--root', root, '--production'], env)
   assert.equal(green.status, 0, green.stdout + green.stderr)
-  assert.match(green.stdout, /knip --production over 2 production pattern\(s\): clean/)
+  assert.match(green.stdout, /knip --production over 2 production pattern\(s\) matching [1-9]\d* files: clean/)
   put(root, { 'knip.json': '{"entry":["src/main.ts"],"project":["src/**/*.ts"]}\n' })
   const vacuous = await lint(['deadcode', '--root', root, '--production'], env)
   assert.equal(vacuous.status, 2, vacuous.stdout)

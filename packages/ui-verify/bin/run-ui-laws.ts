@@ -1,6 +1,6 @@
 // ui-laws: run every UI law and the CSS dead-code census over an app's folders. Reads only.
 //   node bin/siso.ts ui-laws --repo DIR [--config FILE] [--since REF] [--json]
-// Settings (all optional): { "roots": ["src"], "off": ["RULE"], "transportDirs": [], "webDirs": [], "tokenFiles": ["regex"],
+// Settings (all optional): { "roots": ["src"], "off": ["RULE"], "transportDirs": [], "toolDirs": [], "webDirs": [], "tokenFiles": ["regex"],
 //   "doors": true (judge imports past a module's door; only for an app whose folders have index.ts or *.api.ts doors),
 //   "maxComponentLines": 200, "locked": ["src/x.ts"], "unlocked": [{ "file", "by", "why" }], "allow": { "RULE": 12, "css": 3 },
 //   "css": { "preservePrefixes": [], "preserveSelectors": [], "entrySheets": [] } }
@@ -80,6 +80,7 @@ export function runUiLaws(argv: readonly string[]): number {
   const max = parsed['maxComponentLines'];
   const report = lintUiLaws(files, {
     ...(Array.isArray(parsed['transportDirs']) ? { transportDirs: strings(parsed['transportDirs']) } : {}),
+    ...(Array.isArray(parsed['toolDirs']) ? { toolDirs: strings(parsed['toolDirs']) } : {}),
     ...(Array.isArray(parsed['webDirs']) ? { webDirs: strings(parsed['webDirs']) } : {}),
     ...(tokenFiles.length > 0 ? { tokenFilePatterns: tokenFiles } : {}),
     ...(typeof max === 'number' ? { maxComponentLines: max } : {}),

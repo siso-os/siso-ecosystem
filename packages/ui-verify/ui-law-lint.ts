@@ -2,13 +2,14 @@
 //   1. NO_USE_EFFECT_FETCH — data fetching inside useEffect callbacks
 //   2. NO_BARE_FETCH — bare fetch() calls outside transport directories
 //   3. NO_RAW_HEX_COLOR — raw hex colour literals outside token files (skips href="#..." & comments)
-//   4. NO_FLOAT_MONEY_MATH — .toFixed(2) or / 100 float money math in .tsx files
+//   4. NO_FLOAT_MONEY_MATH — .toFixed(2) or / 100 on money (named so, or handed to a money formatter) in .tsx files
 //   5. NO_CROSS_MODULE_INTERNAL_IMPORT — importing another module's internals past its door
 //   6. NO_DOM_LIB_REFERENCE — /// <reference lib="dom" /> leak in non-web .ts files
 //   7. NO_RAW_INNER_HTML — raw innerHTML/outerHTML/insertAdjacentHTML writes bypassing html`...`
 
 import { APP_LAW_RULES, appLawHits } from './ui-law-app.ts';
 import type { AppLawOptions, AppLawRuleId } from './ui-law-app.ts';
+import { isMoneyMath } from './money-math.core.ts';
 
 export type UiLawRuleId =
   | AppLawRuleId
@@ -48,6 +49,8 @@ export interface UiLawFinding {
 export interface UiLawOptions extends AppLawOptions {
   /** Directory segment names allowed to issue bare fetch() calls. */
   readonly transportDirs?: readonly string[];
+  /** Command-line and build folders: not screens, so the fetch and Promise.all laws pass them by. Default: bin, scripts, ops. */
+  readonly toolDirs?: readonly string[];
   /** Patterns matching design-token files allowed to contain raw hex colours. */
   readonly tokenFilePatterns?: readonly RegExp[];
   /** Directory segment names considered web/browser code allowed to reference lib="dom". */
@@ -63,6 +66,7 @@ export interface UiLawReport {
 }
 
 const DEFAULT_TRANSPORT_DIRS: readonly string[] = ['transport', 'api-client', 'http'];
+const DEFAULT_TOOL_DIRS: readonly string[] = ['bin', 'scripts', 'ops'];
 const DEFAULT_TOKEN_PATTERNS: readonly RegExp[] = [
   /(?:^|\/)tokens?\.(?:css|scss|ts|tsx|js|jsx|json)$/i,
   /(?:^|\/)theme\.(?:css|scss|ts|tsx|js|jsx|json)$/i,
@@ -134,10 +138,29 @@ function maskSource(raw: string, isCss: boolean): { readonly noComments: string;
     for (let k = from; k < to; k++) if (buf[k] !== '\n') buf[k] = ' ';
   };
 
+  // A template's words are a string and what stands in ${...} is code. Each open hole counts its own braces.
+  const holes: number[] = [];
+  const words = (from: number): number => {
+    let j = from;
+    while (j < raw.length && raw[j] !== '`' && !(raw[j] === '$' && raw[j + 1] === '{')) j += raw[j] === '\\' ? 2 : 1;
+    blank(co, from, Math.min(j, raw.length));
+    if (raw[j] !== '$') return j + 1;
+    holes.push(0);
+    return j + 2;
+  };
+
   let i = 0;
   while (i < raw.length) {
     const ch = raw[i];
     const next = raw[i + 1];
+
+    if (!isCss && (ch === '`' || (ch === '}' && holes.at(-1) === 0))) {
+      if (ch === '}') holes.pop();
+      i = words(i + 1);
+      continue;
+    }
+    const depth = holes.at(-1);
+    if (depth !== undefined && (ch === '{' || ch === '}')) holes[holes.length - 1] = depth + (ch === '{' ? 1 : -1);
 
     // Block comment /* ... */
     if (ch === '/' && next === '*') {
@@ -169,8 +192,8 @@ function maskSource(raw: string, isCss: boolean): { readonly noComments: string;
       continue;
     }
 
-    // String or template literal
-    if (ch === "'" || ch === '"' || (!isCss && ch === '`')) {
+    // String literal
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       let j = i + 1;
       while (j < raw.length) {
@@ -231,6 +254,7 @@ function makeFinding(
 /** Lints a single source file against every UI law. */
 export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): readonly UiLawFinding[] {
   const transportDirs = options.transportDirs ?? DEFAULT_TRANSPORT_DIRS;
+  const toolDirs = options.toolDirs ?? DEFAULT_TOOL_DIRS;
   const tokenPatterns = options.tokenFilePatterns ?? DEFAULT_TOKEN_PATTERNS;
   const webDirs = options.webDirs ?? DEFAULT_WEB_DIRS;
   const doorPattern = options.doorFilePattern ?? DEFAULT_DOOR_PATTERN;
@@ -281,7 +305,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
     }
   }
 
-  for (const hit of appLawHits({ path: normPath(file.path), raw, noComments, codeOnly }, options)) {
+  for (const hit of appLawHits({ path: normPath(file.path), raw, noComments, codeOnly, tool: pathHasSegment(file.path, toolDirs) }, options)) {
     findings.push(makeFinding(hit.rule, file.path, raw, starts, hit.offset, hit.message));
   }
   if (isCss) return findings;
@@ -309,7 +333,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
   }
 
   // Law 2: bare fetch( outside transport dir
-  if (!pathHasSegment(file.path, transportDirs)) {
+  if (!pathHasSegment(file.path, [...transportDirs, ...toolDirs])) {
     for (const m of codeOnly.matchAll(/(?<![.\w$])fetch\s*\(|(?:\b(?:window|globalThis)\.)fetch\s*\(/g)) {
       const idx = m.index;
       const prevChar = codeOnly.slice(Math.max(0, idx - 20), idx).trimEnd();
@@ -333,6 +357,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
   // Law 4: .toFixed(2) or / 100 float money math in .tsx
   if (isTsx) {
     for (const m of codeOnly.matchAll(/\.toFixed\s*\(\s*2\s*\)/g)) {
+      if (!isMoneyMath(codeOnly, raw, m.index)) continue;
       findings.push(
         makeFinding(
           'NO_FLOAT_MONEY_MATH',
@@ -345,6 +370,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
       );
     }
     for (const m of codeOnly.matchAll(/(?<![/\w])\/\s*100(?:\.0+)?\b/g)) {
+      if (!isMoneyMath(codeOnly, raw, m.index)) continue;
       findings.push(
         makeFinding(
           'NO_FLOAT_MONEY_MATH',
