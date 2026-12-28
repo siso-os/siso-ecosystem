@@ -36,6 +36,19 @@ A rule the upgrade introduces (an optional `kit.rules.json` in the kit) has its 
 verify restores each one byte for byte, and `recover` finishes a restore a crash interrupted. The stamped
 `.gitignore` ignores `.siso/*` but keeps the baseline.
 
+## Code that arrived from a release
+
+A repo may keep a published release as source and change it: `blocks/`, laid by the release's own tool, with its own
+list `blocks/RELEASE.json`. Nothing is configured. `doctor`, `verify` and `siso-gates` hold that list against the
+releases in `packages/gates/generators.json` (`released`): a file as published is not judged again, a changed file is
+judged by what the change adds (types too, with the release's settings), and any other file there is the repo's own.
+Secrets, personal data and LIVE hosts are never forgiven. After an upgrade that merged an edit, keep the released text
+in the repo: `node .agents/siso-kit.ts arrived . --from <the unpacked release>`, and commit `blocks/.base/`.
+A new release needs its row in `generators.json`: the SHA-256 of its `RELEASE.json`, its `tsconfig.json` options and
+the published example keys the secret scan hits.
+What it does not see: a change that only alters what flows into a query or call the release already had, from outside
+the function that holds it.
+
 ## Migrations
 
 `migrations-forward` discovers every folder at or below a `migrations` directory, checks numbering, and lints each

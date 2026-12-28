@@ -25,7 +25,7 @@ const MAY_LEAVE: ReadonlySet<string> = new Set(['ast-grep', 'async', 'dead', 'do
 const SECURITY = /redos|eval|new-func|script-url|danger|target-blank|iframe/;
 const familyOf = (rule: string): string => rule.split('/')[0] ?? '';
 /** May this rule leave a laid file out? ast-grep and oxlint report some rules a gate has too: then the gate's name decides as well. */
-const mayLeave = (rule: string): boolean => {
+export const mayLeave = (rule: string): boolean => {
   const code = rule.slice(familyOf(rule).length + 1), twin = astGrepOwner(code) ?? oxOwner(code) ?? rule;
   return MAY_LEAVE.has(familyOf(rule)) && MAY_LEAVE.has(familyOf(twin)) && !SECURITY.test(rule);
 };
