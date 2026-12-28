@@ -161,23 +161,6 @@ export type {
   MotionJudgeVideoReport,
 } from './motion-judge-adapter.ts';
 export {
-  assertPageSettled,
-  buildQuietFramesScript,
-  DEFAULT_MAX_FRAMES,
-  DEFAULT_MAX_ROUNDS,
-  DEFAULT_QUIET_FRAMES,
-  DEFAULT_SETTLE_TIMEOUT_MS,
-  SettleError,
-  settlePage,
-} from './settle.ts';
-export type {
-  QuietFramesOutcome,
-  SettleDriver,
-  SettleFailureCode,
-  SettleOptions,
-  SettleResult,
-} from './settle.ts';
-export {
   checkBlankGuard,
   checkBlankGuardPair,
   DEFAULT_BLANK_THRESHOLD,

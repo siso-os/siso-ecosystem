@@ -2,10 +2,10 @@
 // MutationObserver quiet frames, and two consecutive identical PNG captures. Zero fixed sleeps.
 import { createHash } from 'node:crypto';
 
-export const DEFAULT_QUIET_FRAMES = 2;
-export const DEFAULT_MAX_FRAMES = 60;
-export const DEFAULT_MAX_ROUNDS = 5;
-export const DEFAULT_SETTLE_TIMEOUT_MS = 10_000;
+const DEFAULT_QUIET_FRAMES = 2;
+const DEFAULT_MAX_FRAMES = 60;
+const DEFAULT_MAX_ROUNDS = 5;
+const DEFAULT_SETTLE_TIMEOUT_MS = 10_000;
 
 export type SettleFailureCode =
   | 'UNSTABLE_RENDER'
