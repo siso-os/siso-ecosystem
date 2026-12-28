@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+
+const made: string[] = [];
+after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+
+const COMMAND = join(import.meta.dirname, 'bin/run-ui-laws.ts');
+
+function run(files: Readonly<Record<string, string>>): { readonly code: number | null; readonly out: string } {
+  const root = mkdtempSync(join(tmpdir(), 'ui-laws-'));
+  made.push(root);
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  }
+  const r = spawnSync(process.execPath, [COMMAND, '--repo', root], { encoding: 'utf8' });
+  return { code: r.status, out: r.stdout };
+}
+
+const CLEAN = { 'src/main.tsx': "import './main.css';\nexport const App = () => <p className=\"note\">hi</p>;\n", 'src/main.css': '.note { margin: 0; }\n' };
+
+test('a clean app passes', () => {
+  const r = run(CLEAN);
+  assert.equal(r.code, 0, r.out);
+});
+
+test('planted faults: a bare fetch and a dead CSS rule fail', () => {
+  const r = run({ ...CLEAN, 'src/load.ts': "export const load = () => fetch('/x');\n", 'src/main.css': '.note { margin: 0; }\n.gone { margin: 1px; }\n' });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /NO_BARE_FETCH/);
+  assert.match(r.out, /dead-rule/);
+});
+
+test('no source file is NOT MEASURED, never a pass', () => {
+  const r = run({ 'notes.md': 'empty' });
+  assert.equal(r.code, 2);
+  assert.match(r.out, /NOT MEASURED/);
+});

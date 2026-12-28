@@ -1,6 +1,7 @@
 // Planted-fault tests for zero-dependency lexical UI law linter (all 7 rules + skips).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { APP_LAW_RULES } from './ui-law-app.ts';
 import { lintUiLawFile, lintUiLaws, UI_LAW_RULES } from './ui-law-lint.ts';
 
 test('catches all 7 UI laws in planted fixtures', () => {
@@ -33,7 +34,7 @@ test('catches all 7 UI laws in planted fixtures', () => {
 
   assert.equal(report.ok, false);
   const seen = new Set(report.findings.map((f) => f.rule));
-  for (const rule of UI_LAW_RULES) {
+  for (const rule of UI_LAW_RULES.filter((r) => !APP_LAW_RULES.some((a) => a === r))) {
     assert.ok(seen.has(rule), `expected rule ${rule} to fire; got ${[...seen].join(', ')}`);
   }
 });
@@ -96,4 +97,38 @@ test('detects outerHTML and insertAdjacentHTML writes unless passed html`...`', 
   assert.equal(bad[0]?.line, 1);
   assert.equal(bad[1]?.rule, 'NO_RAW_INNER_HTML');
   assert.equal(bad[1]?.line, 2);
+});
+
+const APP_OPTIONS = {
+  maxComponentLines: 3, lockedFiles: new Set(['src/pay.ts']), changedFiles: new Set(['src/pay.ts']),
+};
+
+test('planted faults: each app law fires', () => {
+  const report = lintUiLaws([
+    { path: 'src/pay.ts', content: [
+      '// @ts-ignore',
+      'export const pay = (x: any, idempotencyKey = randomUUID()) => x;',
+      'const revenue = Math.random() * 100;',
+      "send({ idempotencyKey: 'pay' });",
+      'if (status === 403) await Promise.all([a(), b()]);',
+    ].join('\n') },
+    { path: 'src/Big.tsx', content: 'const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\n' },
+  ], APP_OPTIONS);
+  const seen = new Set<string>(report.findings.map((f) => f.rule));
+  for (const rule of APP_LAW_RULES) assert.ok(seen.has(rule), `${rule} did not fire; got ${[...seen].join(', ')}`);
+});
+
+test('a clean app passes the app laws, and a receipt or an untouched locked file is fine', () => {
+  const content = [
+    '// about any and @ts-ignore in prose: not a directive',
+    "export const note = 'as any // eslint-disable';",
+    'export const pay = (idempotencyKey: string) => send({ idempotencyKey: `pay-${idempotencyKey}` });',
+    'const jitter = Math.random() * 50;',
+    'await Promise.all([a(), b()]);',
+  ].join('\n');
+  const files = [{ path: 'src/pay.ts', content }];
+  assert.deepEqual(lintUiLaws(files, { ...APP_OPTIONS, unlockedFiles: new Set(['src/pay.ts']) }).findings, []);
+  assert.deepEqual(lintUiLaws(files, { ...APP_OPTIONS, changedFiles: new Set() }).findings, []);
+  const inTest = [{ path: 'src/pay.test.ts', content: 'const x: any = 1;' }];
+  assert.deepEqual(lintUiLaws(inTest).findings, []);
 });

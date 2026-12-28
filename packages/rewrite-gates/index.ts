@@ -21,6 +21,13 @@ export {
   checkStranglerSeamAt, evaluateStranglerSeam, MAX_OVERRIDE_DAYS, PARITY_KINDS, REWRITE_MANIFEST, REWRITE_OVERRIDE, runnerText, SEAM_KINDS,
 } from './strangler-seam-first.ts';
 export type { StranglerInput } from './strangler-seam-first.ts';
+export {
+  checkEventQueueCoverage, checkEventQueueCoverageAt, extractEventFacts,
+} from './seams/event-queue-coverage.ts';
+export type { EventFacts, EventQueueCoverageConfig } from './seams/event-queue-coverage.ts';
+export { auditNeatnessDiff, auditNeatnessFiles, parseUnifiedDiff } from './seams/neatness-gate-audit.ts';
+export type { CapChange, CapWaiver, DiffFile, NeatnessAuditConfig } from './seams/neatness-gate-audit.ts';
+export type { SeamFinding, SeamReport, SeamSeverity, SeamStatus, SourceTree } from './seams/common.ts';
 export type {
   CutoverInput,
   EntryClass,
@@ -31,3 +38,27 @@ export type {
   SettingDisposition,
   StepReceipt,
 } from './cutover-gate.ts';
+export { LeakScanner, saltedSha256 } from './crucible/leak-scanner.ts';
+export type {
+  LeakEncoding,
+  LeakFinding,
+  LeakPatternRule,
+  LeakScannerOptions,
+  LeakScanResult,
+  LeakSurface,
+  LeakTarget,
+  SaltedHashSet,
+} from './crucible/leak-scanner.ts';
+export { evaluateOracle, stripEchoedInput } from './crucible/oracles.ts';
+export type { OracleHeaders, OracleSample, OracleVerdict } from './crucible/oracles.ts';
+export { BENIGN_CONTROLS, DEFAULT_PAYLOADS, ORACLE_KINDS } from './crucible/payloads.ts';
+export type { CrucibleProbe, OracleKind } from './crucible/payloads.ts';
+export {
+  checkSsrfUrl,
+  escapeCsvField,
+  neutralizeCsvCell,
+  parseDecimal,
+  parseSafeCapability,
+  safeParseJson,
+} from './crucible/pure-fences.ts';
+export type { DecimalOptions } from './crucible/pure-fences.ts';

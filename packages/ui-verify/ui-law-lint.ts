@@ -1,4 +1,4 @@
-// Zero-dependency lexical UI law linter catching 7 UI laws:
+// Zero-dependency lexical UI law linter catching these UI laws (seven here, seven more in ui-law-app.ts):
 //   1. NO_USE_EFFECT_FETCH — data fetching inside useEffect callbacks
 //   2. NO_BARE_FETCH — bare fetch() calls outside transport directories
 //   3. NO_RAW_HEX_COLOR — raw hex colour literals outside token files (skips href="#..." & comments)
@@ -7,7 +7,11 @@
 //   6. NO_DOM_LIB_REFERENCE — /// <reference lib="dom" /> leak in non-web .ts files
 //   7. NO_RAW_INNER_HTML — raw innerHTML/outerHTML/insertAdjacentHTML writes bypassing html`...`
 
+import { APP_LAW_RULES, appLawHits } from './ui-law-app.ts';
+import type { AppLawOptions, AppLawRuleId } from './ui-law-app.ts';
+
 export type UiLawRuleId =
+  | AppLawRuleId
   | 'NO_USE_EFFECT_FETCH'
   | 'NO_BARE_FETCH'
   | 'NO_RAW_HEX_COLOR'
@@ -24,6 +28,7 @@ export const UI_LAW_RULES: readonly UiLawRuleId[] = [
   'NO_CROSS_MODULE_INTERNAL_IMPORT',
   'NO_DOM_LIB_REFERENCE',
   'NO_RAW_INNER_HTML',
+  ...APP_LAW_RULES,
 ];
 
 export interface UiLawFile {
@@ -40,7 +45,7 @@ export interface UiLawFinding {
   readonly message: string;
 }
 
-export interface UiLawOptions {
+export interface UiLawOptions extends AppLawOptions {
   /** Directory segment names allowed to issue bare fetch() calls. */
   readonly transportDirs?: readonly string[];
   /** Patterns matching design-token files allowed to contain raw hex colours. */
@@ -223,7 +228,7 @@ function makeFinding(
   return { rule, file, line, column, snippet: snippetAt(raw, starts, line), message };
 }
 
-/** Lints a single source file against all 7 UI laws. */
+/** Lints a single source file against every UI law. */
 export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): readonly UiLawFinding[] {
   const transportDirs = options.transportDirs ?? DEFAULT_TRANSPORT_DIRS;
   const tokenPatterns = options.tokenFilePatterns ?? DEFAULT_TOKEN_PATTERNS;
@@ -276,6 +281,9 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
     }
   }
 
+  for (const hit of appLawHits({ path: normPath(file.path), raw, noComments, codeOnly }, options)) {
+    findings.push(makeFinding(hit.rule, file.path, raw, starts, hit.offset, hit.message));
+  }
   if (isCss) return findings;
 
   // Law 1: useEffect data fetch
@@ -398,7 +406,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
   return findings;
 }
 
-/** Lints a batch of source files against all 7 UI laws. */
+/** Lints a batch of source files against every UI law. */
 export function lintUiLaws(files: readonly UiLawFile[], options: UiLawOptions = {}): UiLawReport {
   const findings: UiLawFinding[] = [];
   for (const file of files) {

@@ -33,6 +33,8 @@ export type {
 export type { Harness as MediaHarness, HarnessOptions as MediaHarnessOptions, ReplayOptions as MediaReplayOptions, ReplayResult as MediaReplayResult, Stats as MediaStats } from './mediamtx-loopback.ts';
 export { runMultistreamGate } from '../vaccines/index.ts';
 export type { MultistreamEvidence } from '../vaccines/index.ts';
+export { EGRESS_TRAP_PATH, ORIGINAL_HOST_HEADER, normalizeProbeFindings, parseEgressLog, runProdBootProbe } from './prod-boot-probe.ts';
+export type { ProbeConfig, ProbeEvent, ProbeFinding, ProbeResult, ProbeTransport } from './prod-boot-probe.ts';
 export {
   evaluateDeadmanIndependence,
   isProviderBodyOk,
