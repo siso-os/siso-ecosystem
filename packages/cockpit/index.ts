@@ -8,7 +8,7 @@ export {
   parseRoles,
   renderCockpit,
   validateRoles,
-} from '../../packs/agent-stack/src/cockpit.ts';
-export type { Driver, RenderedFiles, Roles, RuntimeMode, Seat, T3Driver, Tier, Validation } from '../../packs/agent-stack/src/cockpit.ts';
-export { runExitDrill } from '../../packs/agent-stack/src/exit-drill.ts';
-export type { DrillCheck, DrillResult } from '../../packs/agent-stack/src/exit-drill.ts';
+} from './kit/cockpit.ts';
+export type { Driver, RenderedFiles, Roles, RuntimeMode, Seat, T3Driver, Tier, Validation } from './kit/cockpit.ts';
+export { runExitDrill } from './kit/exit-drill.ts';
+export type { DrillCheck, DrillResult } from './kit/exit-drill.ts';
