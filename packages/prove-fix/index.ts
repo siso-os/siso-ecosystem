@@ -1,3 +1,4 @@
+// Proves a fix: runs one test on the commit before and the commit after, and wants it to fail first and pass second, every time.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
