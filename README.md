@@ -101,15 +101,15 @@ Counted 2026-12-28 by `engines/library/holdings.py` in [Great Library](https://g
 Node >= 22.18 runs every `.ts` file directly. No build step, no runtime dependency.
 ```sh
 npm ci --ignore-scripts && npm rebuild @ast-grep/cli
-npm run verify        # every static wall; an unchanged tree is answered from the cache
-npm test              # suites whose inputs changed
-npm run test:cold     # every suite, no cache
-npm run gates         # Trust Tier T3 (0 hard, 0 soft) or exit 1
+npm run verify && npm run gates  # cached static checks and Trust Tier T3
+npm test                          # changed suites, or npm run test:cold for all
+node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html
+node bin/siso.ts ci-bench --repos ../one,../two --mode full --runs 5 --otel-out spans.jsonl
 ```
 
-Some checks need host tools, and a missing one fails the step: `actionlint`, `shellcheck`, `gitleaks`, `bwrap`, PostgreSQL 16
-binaries (`PG_BIN`), Docker with `postgres:18-bookworm`, `restic`, `sqlite3`. To run the engine on a real product, see
-[the kit guide](packages/kit/README.md#the-crucible).
+Full CI benchmarks run trusted probes in a temporary Linux copy with Bubblewrap, GNU time and timeout (20s per check).
+Other checks need actionlint, shellcheck, gitleaks, PostgreSQL 16 (PG_BIN), Docker with postgres:18-bookworm, restic and sqlite3.
+See [the kit guide](packages/kit/README.md#the-crucible) to run the engine on a real product.
 
 ## What is in the box
 

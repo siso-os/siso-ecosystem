@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+import { basename, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { telemetry, type ActionsOptions } from './ci-bench/actions.ts';
+import { detect, execute, type Clock, type Probe } from './ci-bench/probes.ts';
+import { history, smells, sources, testValue } from './ci-bench/static.ts';
+import { pct, quantile } from './ci-bench/stats.ts';
+
+export interface CiBenchOptions extends ActionsOptions {
+  mode?: 'fast' | 'full';
+  runs?: number;
+  commits?: number;
+  commands?: Probe[];
+}
+function collect(repo: string, opts: CiBenchOptions, clock: Clock) {
+  const ec1 = clock('ec1', () => smells(repo));
+  const ec2 = clock('ec2', () => telemetry(repo, opts));
+  const files = sources(repo);
+  const probes = opts.mode === 'full' ? (opts.commands ?? detect(repo, files)) : [];
+  const { ec3, ec4 } = execute(repo, probes, opts.runs ?? 5, clock);
+  const ec5 = clock('ec5', () => history(repo, opts.commits ?? 15));
+  const ec6 = clock('ec6', () => testValue(repo, files));
+  return { ec1, ec2, ec3, ec4, ec5, ec6 };
+}
+
+function plan({ ec1, ec2, ec3, ec4, ec5, ec6 }: ReturnType<typeof collect>) {
+  const paired = ec3.probes.filter((p) => !p.exitCode);
+  const warm = quantile(paired.map((p) => p.warmWallMs)),
+    cold = quantile(paired.map((p) => p.coldWallMs));
+  const cache = cold && warm ? pct(Math.max(0, cold - warm), cold) : 0;
+  const wait = ec2.waitSharePct ?? 0;
+  const uncertain = ec4.noisy || ec4.failCount;
+  const topLevers = [
+    {
+      category: 'queue',
+      id: 'wait',
+      evidence: ec2.waitSharePct === null ? 'Actions ' + ec2.status : wait + '% of job time waiting',
+      estimatedCutPct: wait,
+      risk: 'medium',
+      action: 'Cancel superseded runs and schedule short checks ahead of batch work.',
+    },
+    {
+      category: 'cache',
+      id: 'reuse',
+      evidence: paired.length + ' successful cold/warm pairs',
+      estimatedCutPct: cache,
+      risk: 'medium',
+      action: 'Key caches by toolchain and inputs. Check warm results against clean builds.',
+    },
+    {
+      category: 'purge-and-partition',
+      id: 'selector',
+      evidence: ec5.estimatedSkipCeilingPct + '% isolated changes, ' + ec6.protectedGoodTests.length + ' protected',
+      estimatedCutPct: 0,
+      risk: 'high',
+      action: 'Replay selectors against full runs. Protect regression tests and require mutation or fault parity before removal.',
+    },
+    {
+      category: 'native-rust-go',
+      id: 'toolchain',
+      evidence: ec1.workflows.filter((w) => /LEGACY|NATIVE/.test(w.id)).length + ' toolchain flags',
+      estimatedCutPct: 0,
+      risk: 'medium',
+      action: 'Profile compiler, lint and graph time before benchmarking native replacements.',
+    },
+    {
+      category: 'proof-vs-experimental',
+      id: 'parity',
+      evidence: uncertain ? 'Unstable or failing probe' : 'No paired replacement proof',
+      estimatedCutPct: 0,
+      risk: 'high',
+      action: 'Keep experimental compilers off the required path until paired evidence passes.',
+    },
+  ].toSorted((a, b) => b.estimatedCutPct - a.estimatedCutPct);
+  return {
+    observedWarmFloorMs: warm,
+    conservativeCutPct: 0,
+    reachableCutPct: Math.max(wait, uncertain ? 0 : cache),
+    topLevers,
+    model:
+      'Unproven savings have a zero lower bound. Upper scenario uses the larger of job wait share and stable local cache savings, never their sum.',
+    languageTruth:
+      'Rust/Go drop-ins have proven speedups for compiler, lint and graph bottlenecks. Rattle verifies correctness, not wall speed. ' +
+      'Experimental compilers require 100% parity and paired A/B proof before promotion.',
+  };
+}
+
+export function ciBench(path: string, opts: CiBenchOptions = {}) {
+  for (const n of [opts.runs, opts.commits, opts.runnerSlots, opts.actionsLimit]) {
+    if (n !== undefined && (!Number.isSafeInteger(n) || n < 1)) throw new Error('Expected a positive integer');
+  }
+  const root = resolve(path),
+    repo = basename(root);
+  const traceId = randomBytes(16).toString('hex'),
+    spans: Record<string, unknown>[] = [];
+  const epoch = BigInt(Date.now()) * 1000000n - process.hrtime.bigint();
+  const now = () => String(epoch + process.hrtime.bigint());
+  const clock: Clock = (id, fn) => {
+    const startTimeUnixNano = now();
+    const result = fn();
+    spans.push({
+      traceId,
+      spanId: randomBytes(8).toString('hex'),
+      name: (/^ec\d$/.test(id) ? 'cicd.pipeline.' : 'ci_bench.') + id,
+      kind: 1,
+      startTimeUnixNano,
+      endTimeUnixNano: now(),
+      attributes: [{ key: 'ci_bench.repo', value: { stringValue: repo } }],
+    });
+    return result;
+  };
+  const data = collect(root, opts, clock);
+  const ec7 = clock('ec7', () => plan(data));
+  const { ec1, ec2, ec3, ec4 } = data;
+  const thresholds = {
+    smellCount: ec1.smellCount,
+    computeP50Sec: ec2.computeP50Sec ?? null,
+    queueWaitP50Sec: ec2.queueWaitP50Sec ?? null,
+    coldP50Ms: quantile(ec3.probes.filter((p) => !p.coldExit).map((p) => p.coldWallMs)),
+    warmP50Ms: quantile(ec3.probes.filter((p) => !p.warmExit).map((p) => p.warmWallMs)),
+    flakeRatePct: ec4.flakeRatePct ?? null,
+  };
+  return { schema: 'siso.ci-bench/1', repo, ...data, ec7, thresholds, spans };
+}
+export type CiBenchReport = ReturnType<typeof ciBench>;
