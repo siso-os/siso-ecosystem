@@ -14,15 +14,15 @@ import { syncBuiltinESMExports } from 'node:module';
 import tls from 'node:tls';
 import { parseJson } from '../contract/contract.api.ts';
 
-export const ORIGINAL_HOST_HEADER = 'x-siso-original-host';
-export const UNMAPPED_REFUSED = 'UNMAPPED_REFUSED';
-export const MAPPED_REDIRECT = 'MAPPED_REDIRECT';
+const ORIGINAL_HOST_HEADER = 'x-siso-original-host';
+const UNMAPPED_REFUSED = 'UNMAPPED_REFUSED';
+const MAPPED_REDIRECT = 'MAPPED_REDIRECT';
 
 const INSTALLED = Symbol.for('siso.egress-trap.installed');
 const BANNED_MAP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** True only for strict loopback hostnames / IP literals. Ambiguous encodings return false (fail closed). */
-export function isLoopbackHost(rawHost) {
+function isLoopbackHost(rawHost) {
   if (typeof rawHost !== 'string' || rawHost.length === 0) return false;
   const trimmed = rawHost.trim().toLowerCase();
   const unwrapped = trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed;
@@ -48,7 +48,7 @@ function isLoopbackIpv4(host) {
 }
 
 /** Parse a `SISO_EGRESS_MAP` JSON string into a Map of lowercase host/host:port -> URL (loopback targets only). */
-export function parseEgressMap(raw) {
+function parseEgressMap(raw) {
   const out = new Map();
   if (typeof raw !== 'string' || raw.trim() === '') return out;
   const parsed = parseJson(raw);
@@ -250,7 +250,7 @@ function normalizeTlsArgs(arg0, arg1, arg2, arg3) {
 }
 
 /** Install the egress trap on fetch, node:http, node:https, and node:tls. Idempotent. */
-export function installEgressTrap(env = process.env) {
+function installEgressTrap(env = process.env) {
   if (globalThis[INSTALLED]) return;
   const egressMap = parseEgressMap(env.SISO_EGRESS_MAP);
   const logPath = env.SISO_EGRESS_LOG;

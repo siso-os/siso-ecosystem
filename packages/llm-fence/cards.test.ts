@@ -161,7 +161,7 @@ test('malformed tool JSON, model-supplied titles/approvals, and bad snapshots ar
     JSON.stringify({ actionKind: 'account.lock', state: 'done', params: { targetId: 'U-1', notify: true } }),
     JSON.stringify({ actionKind: 'unknown.action', params: {} }),
     JSON.stringify({ actionKind: 'billing.refund', params: { orderId: 'O-1', amountCents: -5, reason: 'duplicate' } }),
-    JSON.stringify({ actionKind: 'billing.refund', params: { orderId: 'O-1', amountCents: 100.5, reason: 'duplicate' } }),
+    '{"actionKind":"billing.refund","params":{"orderId":"O-1","amountCents":100.5,"reason":"duplicate"}}',
     JSON.stringify({ actionKind: 'billing.refund', params: { orderId: 'O-1', amountCents: 100, reason: 'bogus' } }),
     JSON.stringify({ actionKind: 'billing.refund', params: { orderId: 'O-1', amountCents: 100, reason: 'duplicate', extra: 1 } }),
   ];

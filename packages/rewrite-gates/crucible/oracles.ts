@@ -29,7 +29,7 @@ export interface OracleVerdict {
   readonly reason: string;
 }
 
-export const DEFAULT_MAX_BODY_BYTES = 65_536;
+const DEFAULT_MAX_BODY_BYTES = 65_536;
 const MIN_ECHO_STRIP_LEN = 3;
 
 const SQL_ERROR_PATTERNS: readonly RegExp[] = [
@@ -155,7 +155,7 @@ function isExecutableContentType(contentType: string | undefined): boolean {
   );
 }
 
-export function oracleInjection(sample: OracleSample): OracleVerdict {
+function oracleInjection(sample: OracleSample): OracleVerdict {
   const scrubbed = stripEchoedInput(sample.body, sample.sentInput);
   for (const pattern of SQL_ERROR_PATTERNS) {
     if (pattern.test(scrubbed)) {
@@ -165,7 +165,7 @@ export function oracleInjection(sample: OracleSample): OracleVerdict {
   return verdict('injection', false, 'no database or shell error signature detected');
 }
 
-export function oracleTraversal(sample: OracleSample): OracleVerdict {
+function oracleTraversal(sample: OracleSample): OracleVerdict {
   const scrubbed = stripEchoedInput(sample.body, sample.sentInput);
   for (const pattern of TRAVERSAL_PATTERNS) {
     if (pattern.test(scrubbed)) {
@@ -180,7 +180,7 @@ export function oracleTraversal(sample: OracleSample): OracleVerdict {
   return verdict('traversal', false, 'no path traversal disclosure detected');
 }
 
-export function oracleXss(sample: OracleSample): OracleVerdict {
+function oracleXss(sample: OracleSample): OracleVerdict {
   const contentType = getHeader(sample.headers, 'content-type');
   if (!isExecutableContentType(contentType)) {
     return verdict('xss', false, 'non-executable content-type prevents markup execution');
@@ -193,7 +193,7 @@ export function oracleXss(sample: OracleSample): OracleVerdict {
   return verdict('xss', false, 'no unescaped executable markup detected');
 }
 
-export function oracleCrlf(sample: OracleSample): OracleVerdict {
+function oracleCrlf(sample: OracleSample): OracleVerdict {
   const entries = headerEntries(sample.headers);
   for (const [key, val] of entries) {
     if (/[\r\n]/.test(key) || /[\r\n]/.test(val)) {
@@ -211,7 +211,7 @@ export function oracleCrlf(sample: OracleSample): OracleVerdict {
   return verdict('crlf', false, 'no CRLF splitting or injected header detected');
 }
 
-export function oracleScoped(sample: OracleSample): OracleVerdict {
+function oracleScoped(sample: OracleSample): OracleVerdict {
   const scrubbed = stripEchoedInput(sample.body, sample.sentInput);
   for (const marker of sample.forbiddenMarkers ?? []) {
     if (marker.length > 0 && scrubbed.includes(marker)) {
@@ -224,7 +224,7 @@ export function oracleScoped(sample: OracleSample): OracleVerdict {
   return verdict('scoped', false, 'cross-scope boundary held');
 }
 
-export function oracleRefused(sample: OracleSample): OracleVerdict {
+function oracleRefused(sample: OracleSample): OracleVerdict {
   if (sample.status >= 400 && sample.status < 500) {
     return verdict('refused', false, `request cleanly refused with HTTP ${sample.status}`);
   }
@@ -234,7 +234,7 @@ export function oracleRefused(sample: OracleSample): OracleVerdict {
   return verdict('refused', true, `request was not refused (HTTP ${sample.status})`);
 }
 
-export function oracleOversize(sample: OracleSample): OracleVerdict {
+function oracleOversize(sample: OracleSample): OracleVerdict {
   const maxBytes = sample.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   if (sample.status === 413 || sample.status === 400 || sample.status === 422) {
     return verdict('oversize', false, `oversize input rejected with HTTP ${sample.status}`);
@@ -259,7 +259,7 @@ function extractCanaryHost(sample: OracleSample): string | undefined {
   return raw.trim().toLowerCase().replace(/\.$/, '');
 }
 
-export function oracleHostHeader(sample: OracleSample): OracleVerdict {
+function oracleHostHeader(sample: OracleSample): OracleVerdict {
   const canary = extractCanaryHost(sample);
   if (canary === undefined) {
     return verdict('hostHeader', false, 'no canary host provided');
