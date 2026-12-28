@@ -43,10 +43,10 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 
 ## Layout
 
-- `packages/` contains `agent-kit`, `app`, `approvals`, `archive`, `bench`, `blood-next`, `blood-tools`, `boundary-contract`, `cachelint`, `ci`, `cockpit`, `code-grader`, `compiler`, `compound`, `contract`, `db`, `deploy`, `docgc`, `dst`, `edg`, `engine`, `equiv`, `evolve`, `fix`, `fleet`, `flywheel`, `formal`, `formal-lean`, `gates`, `god-questions`, `healer`, `hear-users`, `host`, `kb`, `kit`, `knowledge`, `labs-gen`, `lint`, `live-types`, `llm-fence`, `miner`, `prove-fix`, `proved-skip`, `race`, `radar`, `rewrite-gates`, `scan`, `scar-promote`, `screen-map`, `shadow`, `spells`, `teeth`, `testloop`, `think`, `trace-compile`, `truth`, `ui-recipes`, `ui-verify`, `vaccines`, `vault`.
+- `packages/` contains agent-kit, app, approvals, archive, bench, blood-next, blood-tools, boundary-contract, cachelint, ci, cockpit, code-grader, compiler, compound, contract, db, deploy, docgc, dst, edg, engine, equiv, evolve, fix, fleet, flywheel, formal, formal-lean, gates, god-questions, healer, hear-users, host, kb, kit, knowledge, labs-gen, lint, live-types, llm-fence, miner, prove-fix, proved-skip, race, radar, rewrite-gates, scan, scar-promote, screen-check, screen-map, shadow, spells, teeth, testloop, think, trace-compile, truth, ui-recipes, ui-verify, vaccines, vault.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON registries.
 
-## Spells & Living God Questions
+## Spells and God Questions
 
 - Run `node bin/siso.ts spell validate` before `spell compile <target>` (`--verify` checks links/seals); `spell cast superintelligence general` for hard calls.
-- Send evidence via `spell echo` or `spell gq-echo`; inspect `spell steward-check <id>`. Keep raw traces out of git.
+- Send evidence via `spell echo` or `spell gq-echo`; inspect `spell steward-check <id>`.

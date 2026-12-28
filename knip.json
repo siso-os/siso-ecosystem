@@ -34,7 +34,7 @@
     "packages/deploy/toxiproxy-chaos.ts!",
     "packages/ui-verify/openapi-export.ts!",
     "packages/ui-verify/bin/run-ui-laws.ts!",
-    "packages/ui-verify/bin/run-screen-{rules,bless}.ts!",
+    "packages/screen-check/bin/run-screen-{rules,bless}.ts!",
     "packages/live-types/race/{door,lint,names,ox,random}.ts!",
     "test-support/*.ts",
     "crates/siso-leak-scan/generate.ts!"

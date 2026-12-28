@@ -1,10 +1,7 @@
 // The screen rules: what must be true of any rendered page, whatever the app. The probe measures inside the page,
 // the judge decides. A page on which nothing was seen is not measured by the caller, never a pass.
 import { isRecord } from '../contract/contract.api.ts';
-import { wcagContrastRatio } from './bloodshot-adapter.ts';
-import { auditHtmlLayerOrder } from './css-layer-order-guard.ts';
-import { auditViewportLayout } from './embed-shell-matrix.ts';
-import type { RgbaImage } from './pixel-diff.ts';
+import { auditHtmlLayerOrder, auditViewportLayout, wcagContrastRatio, type RgbaImage } from '../ui-verify/index.ts';
 
 export type ScreenRule = 'contrast' | 'overflow' | 'off-screen' | 'tap-target' | 'broken-image' | 'covered' | 'css-layer' | 'console' | 'blank';
 export interface ScreenFinding {

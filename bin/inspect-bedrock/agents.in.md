@@ -46,7 +46,7 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 - `packages/` contains {{packages}}.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON registries.
 
-## Spells & Living God Questions
+## Spells and God Questions
 
 - Run `node bin/siso.ts spell validate` before `spell compile <target>` (`--verify` checks links/seals); `spell cast superintelligence general` for hard calls.
-- Send evidence via `spell echo` or `spell gq-echo`; inspect `spell steward-check <id>`. Keep raw traces out of git.
+- Send evidence via `spell echo` or `spell gq-echo`; inspect `spell steward-check <id>`.

@@ -2,7 +2,7 @@
 // A blank screenshot is never approved, and a ledger entry written by hand does not get one through.
 import { createHash } from 'node:crypto';
 import { isRecord } from '../contract/contract.api.ts';
-import { checkBlankGuard } from './blank-guard.ts';
+import { checkBlankGuard } from '../ui-verify/index.ts';
 
 export interface Approval { readonly file: string; readonly sha256: string; readonly by: string; readonly why: string }
 export interface Shot { readonly file: string; readonly bytes: Buffer }

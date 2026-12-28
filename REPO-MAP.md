@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (60) — run `npm run ctx <pkg>` for full signatures
+## Packages (61) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`app`** (`packages/app/index.ts`): The host owns transactions and business records. Hooks run synchronously inside its write bounda
@@ -66,6 +66,7 @@
 - **`rewrite-gates`** (`packages/rewrite-gates/index.ts`): Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
 - **`scan`** (`packages/scan/index.ts`): The scanner's front door: one walk, one read, one lex, every fact a gate needs.
 - **`scar-promote`** (`packages/scar-promote/index.ts`): The door of scar-promote: a scar one repo paid for becomes a guard every repo has.
+- **`screen-check`** (`packages/screen-check/index.ts`): The door: the screen rules and the screenshot approval guard. The commands are `siso screen-rule
 - **`screen-map`** (`packages/screen-map/index.ts`): Look at every screen of an app, and prove that the looking works. bin/siso-screen-map.ts runs ga
 - **`shadow`** (`packages/shadow/index.ts`): The shadow door: the 3-way wire diff for shadow cutovers (baseline A, baseline B, candidate C), 
 - **`spells`** (`packages/spells/index.ts`): Sealed spell manifests, native skill projections, realm prompts and evidence-driven review.

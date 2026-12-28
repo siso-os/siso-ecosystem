@@ -7,9 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import { checkBlankGuard } from '../blank-guard.ts';
-import { openChrome, type Browser, type CdpPage } from '../chrome.ts';
-import { decodePng } from '../pixel-diff.ts';
+import { checkBlankGuard, decodePng, openChrome, type Browser, type CdpPage } from '../../ui-verify/index.ts';
 import {
   HIDE_WORDS, isScreenProbe, judgeScreen, newScreenFindings, SCREEN_PROBE, withBackgrounds, type ScreenFinding, type ScreenProbe,
 } from '../screen-rules.ts';

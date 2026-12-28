@@ -177,8 +177,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     case 'connected': return runNode('packages/truth/bin/siso-connected.ts', rest);
     case 'ui-laws': return runNode('packages/ui-verify/bin/run-ui-laws.ts', rest);
-    case 'screen-rules': return runNode('packages/ui-verify/bin/run-screen-rules.ts', rest);
-    case 'screen-bless': return runNode('packages/ui-verify/bin/run-screen-bless.ts', rest);
+    case 'screen-rules': return runNode('packages/screen-check/bin/run-screen-rules.ts', rest);
+    case 'screen-bless': return runNode('packages/screen-check/bin/run-screen-bless.ts', rest);
     case 'screen-calls': return runNode('packages/rewrite-gates/v22/bin/screen-calls.ts', rest);
     case 'connected-check': return runNode('packages/code-grader/bin/siso-connected-check.ts', rest);
     case 'take-out': return runNode('packages/truth/bin/siso-take-out.ts', rest);

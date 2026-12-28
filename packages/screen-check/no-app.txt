@@ -1,0 +1,1 @@
+Judges another app's pages from a separate browser.

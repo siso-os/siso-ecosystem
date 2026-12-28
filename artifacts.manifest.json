@@ -338,6 +338,12 @@
       "shipsToClients": true,
       "reason": "Promotes verified repo scars into universal Bedrock guards."
     },
+    "packages/screen-check": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Screen rules on a running app and a guard on approving screenshots."
+    },
     "packages/screen-map": {
       "bucket": "check",
       "artifact": "bedrock-check",
