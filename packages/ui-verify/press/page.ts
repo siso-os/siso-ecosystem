@@ -408,7 +408,7 @@ export function realChange(changes: Iterable<Change>): boolean {
   return [...was].some(([element, names]) => [...names].some(([name, old]) => element.getAttribute?.(name) !== old));
 }
 
-const ARM_EFFECT_SCRIPT = `(() => {
+export const ARM_EFFECT_SCRIPT = `(() => {
   if (window.__pressObs) { try { window.__pressObs.disconnect(); } catch {} }
   const state = {
     mutated: false,

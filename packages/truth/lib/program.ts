@@ -131,10 +131,10 @@ export function program({ start, settings }: Program, root: string, home: string
   };
   const run = async (): Promise<Running> => {
     const mail = `http://127.0.0.1:${await listen(post)}`;
-    for (let go = 1; ; go++) {
-      const running = await attempt(mail, go < TRIES);
-      if (running !== undefined) return running;
-    }
+    let running: Running | undefined;
+    for (let go = 1; go <= TRIES && running === undefined; go++) running = await attempt(mail, go < TRIES);
+    if (running === undefined) throw new Error(`\`${start}\`: the port was taken ${String(TRIES)} times`);
+    return running;
   };
   return {
     start: run, mails: () => mails, service: (is) => { up = is; }, ahead: (days) => { writeFileSync(clock, String(days)); },
