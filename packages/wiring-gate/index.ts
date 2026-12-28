@@ -1,3 +1,4 @@
+// Validate shard evidence, check consumer pins and callers, and flag misplaced or duplicate files.
 export { validateShard, validateStageTransition, validateShardDirectory, type Shard } from './src/shard-schema.ts';
 export { checkLifecycle } from './src/checks/shard-lifecycle.ts';
 export { checkPins } from './src/checks/pin-skew.ts';

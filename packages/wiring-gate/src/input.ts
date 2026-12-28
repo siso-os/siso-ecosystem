@@ -81,11 +81,11 @@ export function walk(root: string, directories = false, depth = Infinity): strin
       for (const child of walk(path, directories, depth - 1)) files.push(child);
     }
   }
-  return files.sort();
+  return files.toSorted();
 }
 
 export function globRoot(absolute: string) {
-  const wildcard = absolute.search(/[*?{\[]/);
+  const wildcard = absolute.search(/[*?{[]/);
   return wildcard < 0 ? undefined : dirname(absolute.slice(0, wildcard + 1));
 }
 

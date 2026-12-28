@@ -5,6 +5,7 @@ It requires no npm install, credentials, network, model, or service. It never ex
 
 ```sh
 gate=packages/wiring-gate/bin/wiring-gate.ts
+node bin/siso.ts wiring-gate audit --config packages/wiring-gate/examples/wiring-gate.config.json
 node "$gate" audit --config packages/wiring-gate/examples/wiring-gate.config.json
 node "$gate" validate-shards packages/wiring-gate/examples/catalog
 node "$gate" query 'packages/wiring-gate/examples/catalog/**/*.shard.json' --pillar bedrock --sub-pillar code-kernel --urls-only

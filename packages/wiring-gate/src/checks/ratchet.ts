@@ -2,7 +2,7 @@ import { reject, type Issue } from '../input.ts';
 
 // An identity baseline also catches swaps at a constant count.
 export function ratchet(errors: Issue[], path: string, violations: string[], limit = 0, baseline?: string[]) {
-  const findings = [...new Set(violations)].sort();
+  const findings = [...new Set(violations)].toSorted();
   if (findings.length > limit) reject(errors, path, `${findings.length} violations exceed ${limit}`, 'ratchet');
   if (baseline) {
     const allowed = new Set(baseline);

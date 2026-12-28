@@ -79,6 +79,7 @@
 - **`ui-verify`** (`packages/ui-verify/index.ts`): Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint,
 - **`vaccines`** (`packages/vaccines/index.ts`): 8 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
+- **`wiring-gate`** (`packages/wiring-gate/index.ts`): Validate shard evidence, check consumer pins and callers, and flag misplaced or duplicate files.
 
 ## CLIs (`bin/`)
 

@@ -25,7 +25,7 @@ export function buildIndex(input: string, now = Date.now()) {
       && (!filters.sub_pillar || row.sub_pillar === filters.sub_pillar || row.sub_pillar?.startsWith(filters.sub_pillar + '/'))
       && (!filters.stage || row.stage === filters.stage) && (!filters.kind || row.kind === filters.kind)
       && (!filters.stuck || row.stuck) && (!needle || row.search.includes(needle)));
-    if (filters.urls_only) return [...new Set(matches.flatMap(row => row.urls))].sort();
+    if (filters.urls_only) return [...new Set(matches.flatMap(row => row.urls))].toSorted();
     return matches.map(({ search: _search, ...row }) => row);
   }
   return { ok: !invalid.length, errors: invalid, query };

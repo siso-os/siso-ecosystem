@@ -228,7 +228,7 @@ test('CLI receipts cover all commands, resolve config-relative paths and fail on
   assert.ok(audit(config, 'all', now).ok);
   const cli = resolve(import.meta.dirname, '../bin/wiring-gate.ts');
   function run(status: number, ...args: string[]) {
-    const result = spawnSync(process.execPath, [cli, ...args], { cwd: base, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [cli, ...args], { cwd: base, encoding: 'utf8', timeout: 30_000 });
     assert.equal(result.status, status, result.stdout + result.stderr);
     return json(result.stdout);
   }

@@ -30,7 +30,7 @@ function scripts(content: string) {
   });
 }
 
-function commands(file: string, content: string) {
+function scriptCommands(file: string, content: string) {
   if (basename(file) === 'package.json') return scripts(content);
   const code = content.replace(/(^|\s)#[^\n]*/gm, '$1');
   if (/\.ya?ml$/.test(file)) {
@@ -59,7 +59,7 @@ function references(file: string): string[] {
     const re = /\b(?:from|import|require)\s*\(?\s*['"]([^'"\n]+)['"]|\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
     return [...content.matchAll(re)].flatMap(match => match[1] ? [match[1]] : []);
   }
-  const parts = commands(file, content).flatMap(command => command.split(/[;&|\n]+/));
+  const parts = scriptCommands(file, content).flatMap(command => command.split(/[;&|\n]+/));
   return parts.filter(part => !/^\s*(?:echo|printf)\b/.test(part)).flatMap(command => command.split(/[\s"'=;|&()]+/).filter(Boolean));
 }
 
