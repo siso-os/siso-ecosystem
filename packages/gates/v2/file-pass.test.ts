@@ -92,6 +92,24 @@ test('a number in the comment of a program is no claim of a document', async () 
   assert.deepEqual(files[0]?.jsFindings, []);
 });
 
+test('money/decimal-literal skips non-money ratios like errorBudgetRatio while still catching real decimal money', async () => {
+  const { files } = await passOver({
+    'ratio.ts': 'export const cfg = { errorBudgetRatio: 0.001, budgetShare: 0.25, discountPercent: 12.5 };\n',
+    'money.ts': 'export const order = { price: 19.99, amountCents: 100.5, budget: 50.25 };\n',
+  });
+  const ratio = files.find((f) => f.file === 'ratio.ts');
+  const money = files.find((f) => f.file === 'money.ts');
+  assert.deepEqual(ratio?.jsFindings.filter((f) => f.rule === 'money/decimal-literal'), []);
+  assert.deepEqual(
+    money?.jsFindings.filter((f) => f.rule === 'money/decimal-literal').map((f) => f.message),
+    [
+      'price holds money as a decimal (19.99).',
+      'amountCents holds money as a decimal (100.5).',
+      'budget holds money as a decimal (50.25).',
+    ],
+  );
+});
+
 test('without a listener the way back to ast-grep is said on stderr, and no folder is left behind', async (t) => {
   const dir = folder(t), tmp = folder(t), was = process.env['TMPDIR'], said: string[] = [];
   writeFileSync(join(dir, 'a.yml'), `${good}rewriters:\n  - id: x\n`);

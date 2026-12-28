@@ -33,3 +33,51 @@ export type {
 export type { Harness as MediaHarness, HarnessOptions as MediaHarnessOptions, ReplayOptions as MediaReplayOptions, ReplayResult as MediaReplayResult, Stats as MediaStats } from './mediamtx-loopback.ts';
 export { runMultistreamGate } from '../vaccines/index.ts';
 export type { MultistreamEvidence } from '../vaccines/index.ts';
+export {
+  evaluateDeadmanIndependence,
+  isProviderBodyOk,
+  parseRetryAfterMs,
+  planOutboxDeliveries,
+} from './deadman-worker/delivery.core.ts';
+export type {
+  DeadmanConfig,
+  DeadmanIndependenceReport,
+  DeliveryAction,
+  DeliveryPlan,
+  LastDeliveryAttempt,
+  OutboxItem,
+  PlannerOptions,
+} from './deadman-worker/delivery.core.ts';
+export {
+  computeKeysSha256,
+  PROMOTION_RECEIPT_SCHEMA,
+  verifyPromotionReceipt,
+  verifyPromotionReceiptFile,
+  writePromotionReceiptExclusive,
+} from './promotion-receipt.ts';
+export type {
+  ExclusiveWriteResult,
+  PromotionReceipt,
+  PromotionReceiptExpectation,
+  PromotionReceiptVerdict,
+} from './promotion-receipt.ts';
+export {
+  evaluateBurnRateSlo,
+  MULTI_WINDOW_BURN_SPECS,
+  refuseQuietSlo,
+  walLagSample,
+} from './slo-engine.core.ts';
+export type {
+  BurnSeverity,
+  BurnWindowId,
+  BurnWindowObservation,
+  BurnWindowSpec,
+  BurnWindowVerdict,
+  MultiWindowSloInput,
+  MultiWindowSloReport,
+  QuietSloRefusal,
+  SloStatus,
+  WalLagInput,
+  WalLagSample,
+  WindowCounts,
+} from './slo-engine.core.ts';
