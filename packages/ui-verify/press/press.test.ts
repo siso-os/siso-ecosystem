@@ -666,3 +666,22 @@ test('seed: every load of a tab gets its own seed, in place of the last load\u20
   const given = sent.flatMap((one, n) => (one.method === 'Page.addScriptToEvaluateOnNewDocument' ? [`script ${String(n + 1)}`] : []));
   assert.deepEqual(removed, given.slice(0, -1));
 });
+
+test('once: a menu entry is pressed on one page and each page\u2019s own control on its own, and the report says so', async () => {
+  const pressed: string[] = [];
+  let at = '/';
+  const tab: Visitor & { close(): Promise<void> } = {
+    async go(path) { at = path; },
+    async press(t) { pressed.push(`${at} ${t.name}`); return true; },
+    async found() { return [{ ...makeFound('Menu home'), frame: true }, makeFound('Save')]; },
+    async shot() { return makeShot({ url: `http://127.0.0.1:4555${at}` }); },
+    close: async () => undefined,
+  };
+  const pages = [{ name: 'till', path: '/till' }, { name: 'stock', path: '/stock' }];
+  const report = await pressAll({ url: 'http://127.0.0.1:4555', pages, once: true, limits: { depth: 1 }, openVisitor: async () => tab });
+  assert.deepEqual(pressed, ['/till Save', '/till Menu home', '/stock Save']);
+  const all = report.pages.flatMap((p) => p.controls ?? []);
+  assert.equal(new Set(all.map((c) => c.key)).size, 3);
+  assert.equal(new Set(all.filter((c) => c.pressed).map((c) => c.key)).size, 3);
+  assert.deepEqual(report.faults.filter((f) => f.code === 'zero-pressed'), []);
+});
