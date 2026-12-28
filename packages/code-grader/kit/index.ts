@@ -13,8 +13,7 @@ export {
 export type {
   ConnectedPartsConfig, ConnectedPartsOptions, ConnectedPartsReport, DeclaredCaller, DeclaredPart, PartResult, PartStatus, PartWaiver,
 } from './connected-parts.ts';
-export { censusAt, censusData, censusOf, formatCensusText, parseCensusConfig } from './census.ts';
-export type { CensusConfig, CensusFile, CensusGroup, CensusNote, CensusReport, CensusUse } from './census.ts';
+export { censusAt, censusData, formatCensusText, parseCensusConfig } from './census.ts';
 export { cyclesOf } from './graph.ts';
 export { lineOf } from './lines.ts';
 export { parseLock, sha256File } from './lock.ts';

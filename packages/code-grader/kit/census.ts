@@ -30,8 +30,8 @@ export interface CensusConfig {
   readonly maxUnused?: number;
 }
 
-/** `named`: nothing imports it, but a non-test file names it, so check by hand before deleting. */
-export type CensusUse = 'production' | (string & {}) | 'tools' | 'types' | 'tests' | 'named' | 'nothing';
+/** `production`, a group you named, `tools`, `types`, `tests`, `named` (nothing imports it but a file names it, so check by hand) or `nothing`. */
+export type CensusUse = string;
 
 export interface CensusFile {
   readonly file: string;
@@ -160,7 +160,7 @@ function scriptFiles(byRel: ReadonlyMap<string, SourceFile>): string[] {
   return out;
 }
 
-export function censusOf(root: string, files: readonly SourceFile[], config: CensusConfig): CensusReport {
+function censusOf(root: string, files: readonly SourceFile[], config: CensusConfig): CensusReport {
   const all = files.map((f) => (/^[cm]?jsx?$/.test(f.ext) ? makeFile(f.rel, f.text, true) : f));
   const byRel = new Map(all.map((f) => [f.rel, f]));
   const code = all.filter((f) => f.ts && (f.kind === 'prod' || f.kind === 'test'));

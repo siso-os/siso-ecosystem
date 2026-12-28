@@ -80,8 +80,8 @@ test('broken imports and imports the graph cannot follow are reported, and a pag
 });
 
 test('a script a note tells you to run, and what it loads, are not called dead', () => {
-  const r = censusAt(repo({ ...CLEAN, 'README.md': 'Run `node check/validate.mjs`.\n', 'check/validate.mjs': "import './rules.mjs';\n", 'check/rules.mjs': '' }),
-    { entrypoints: ['bin/start.mjs'], maxUnused: 0 });
+  const files = { ...CLEAN, 'README.md': 'Run `node check/validate.mjs`.\n', 'check/validate.mjs': "import './rules.mjs';\n", 'check/rules.mjs': '' };
+  const r = censusAt(repo(files), { entrypoints: ['bin/start.mjs'], maxUnused: 0 });
   assert.equal(r.counts['named'], 2);
   assert.equal(r.counts['nothing'], 0);
   assert.deepEqual(r.failures, []);
