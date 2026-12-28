@@ -29,24 +29,46 @@ const META = {
     description: 'Deterministic accessibility and UI craft linter for HTML, React, Vue and Svelte source files.',
     usage: 'npx siso-ui-check src',
   },
-};
+} as const;
 
-function directory(path) {
-  mkdirSync(path, { recursive: true, mode: 0o700 });
-  const stat = lstatSync(path);
-  assert.ok(stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o022), 'expected a private staging directory');
+type CliName = keyof typeof META;
+interface Manifest {
+  readonly name: CliName;
+  readonly version: string;
+  readonly description: string;
+  readonly type: 'module';
+  readonly license: 'MIT';
+  readonly homepage: string;
+  readonly repository: typeof repository;
+  readonly engines: { readonly node: string };
+  readonly bin: Record<string, string>;
+  readonly files: readonly string[];
+  readonly dependencies?: Record<string, string>;
 }
 
-function pack(name, entry) {
+function directory(path: string): void {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(path);
+  assert.ok(stat.isDirectory() && stat.uid === process.getuid?.() && !(stat.mode & 0o022), 'expected a private staging directory');
+}
+
+function moduleSpecifier(statement: ts.Statement): ts.StringLiteral | null {
+  if ((ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+    return statement.moduleSpecifier;
+  }
+  return null;
+}
+
+function pack(name: CliName, entry: string): { tarball: string; manifest: Manifest } {
   const source = name.startsWith('siso-ui') ? join(root, 'packs/ui-bank') : root;
   const stage = join(out, name);
   directory(stage);
   for (const file of ['bin', 'packages', 'examples', 'package.json', 'README.md', 'LICENSE', 'NOTICE']) {
     rmSync(join(stage, file), { force: true, recursive: true });
   }
-  const files = new Set();
-  const output = path => path.replace(/\.ts$/, '.mjs');
-  function compile(path) {
+  const files = new Set<string>();
+  const output = (path: string): string => path.replace(/\.ts$/, '.mjs');
+  function compile(path: string): void {
     const file = output(path);
     assert.match(file, /^(?:bin|packages|examples)\/[\w./-]+\.(?:mjs|json)$/);
     if (files.has(file)) return;
@@ -66,7 +88,7 @@ function pack(name, entry) {
     // Resolve actual module specifiers, leaving generated JSX and its example imports untouched.
     const ast = ts.createSourceFile(file, js, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
     for (const statement of ast.statements.toReversed()) {
-      const spec = statement.moduleSpecifier;
+      const spec = moduleSpecifier(statement);
       if (!spec || isBuiltin(spec.text)) continue;
       assert.match(spec.text, /^\.{1,2}\//);
       compile(join(dirname(path), spec.text));
@@ -78,7 +100,8 @@ function pack(name, entry) {
   const bin = output(entry);
   chmodSync(join(stage, bin), 0o755);
   if (name === 'siso-ui') {
-    for (const file of readdirSync(join(source, 'examples'), { recursive: true }).toSorted()) {
+    const entries = readdirSync(join(source, 'examples'), { encoding: 'utf8', recursive: true }).toSorted((a, b) => a.localeCompare(b));
+    for (const file of entries) {
       if (/^[\w-]+\/(?:brand|data|edg|screens\/[\w-]+\.spec)\.json$/.test(file)) compile(join('examples', file));
     }
   }
@@ -90,7 +113,7 @@ function pack(name, entry) {
   const meta = META[name];
   writeFileSync(join(stage, 'README.md'), `# ${name}\n\n${meta.description}\n\n\`\`\`sh\n${meta.usage}\n\`\`\`\n\nMIT License — https://sisolabs.space\n`);
   files.add('README.md');
-  const manifest = {
+  const manifest: Manifest = {
     name, version, description: meta.description, type: 'module', license: 'MIT',
     homepage: 'https://sisolabs.space', repository, engines: { node: '>=22.18' },
     bin: { [name]: bin }, files: [...files].toSorted((a, b) => a.localeCompare(b)),
@@ -101,7 +124,7 @@ function pack(name, entry) {
   return { tarball: join(stage, tarball), manifest };
 }
 
-function smoke({ tarball, manifest }) {
+function smoke({ tarball, manifest }: { tarball: string; manifest: Manifest }): string {
   const { name } = manifest;
   const home = mkdtempSync('/tmp/public-cli-smoke-');
   try {
@@ -117,8 +140,8 @@ function smoke({ tarball, manifest }) {
       if (!file.isFile()) continue;
       assert.match(file.name, /^(?:LICENSE|NOTICE|README\.md|[\w.-]+\.(?:json|mjs))$/);
     }
-    const run = (cmd, ...args) => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', timeout: 15_000 });
-    const cli = (...args) => run('npm', 'exec', '--yes', `--package=${tarball}`, '--', name, ...args);
+    const run = (cmd: string, ...args: string[]): string => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', timeout: 15_000 });
+    const cli = (...args: string[]): string => run('npm', 'exec', '--yes', `--package=${tarball}`, '--', name, ...args);
     if (name === 'siso-ui-check') {
       writeFileSync(join(cwd, 'button.tsx'), '<button style={{color:"#123456"}}>Open</button>');
       const text = cli('.');
@@ -127,9 +150,9 @@ function smoke({ tarball, manifest }) {
     }
     if (name === 'siso-ui') {
       const listing = parseJson(cli('list', '--json'));
-      assert.ok(isRecord(listing) && isList(listing.looks));
-      assert.equal(listing.looks.length, 137);
-      assert.ok(listing.looks.includes('stripe'));
+      assert.ok(isRecord(listing) && isList(listing['looks']));
+      assert.equal(listing['looks'].length, 137);
+      assert.ok(listing['looks'].includes('stripe'));
       cli('add', 'agency-ops', '--look', 'stripe');
       assert.match(readFileSync(join(cwd, 'siso-ui/agency-ops/Ledger.tsx'), 'utf8'), /DNA_ID = "stripe"/);
       assert.ok(lstatSync(join(cwd, 'siso-ui/agency-ops/runtime/contract/index.ts')).isFile());
@@ -166,7 +189,7 @@ function smoke({ tarball, manifest }) {
 }
 
 directory(out);
-for (const name of ['siso-prove-fix', 'siso-cache-lint', 'siso-ui', 'siso-ui-check']) {
+for (const name of ['siso-prove-fix', 'siso-cache-lint', 'siso-ui', 'siso-ui-check'] as const) {
   const built = pack(name, name === 'siso-cache-lint' ? 'packages/cachelint/public.ts' : `bin/${name}.ts`);
   process.stdout.write(`${built.tarball}\n${smoke(built)}\n`);
 }

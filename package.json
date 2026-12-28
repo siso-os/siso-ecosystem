@@ -103,7 +103,7 @@
     "oss-check": "node bin/siso-oss-check.ts --repo .",
     "doc-gc": "node bin/siso-doc-gc.ts",
     "prove-fix": "node bin/siso-prove-fix.ts",
-    "pack:public-clis": "node bin/pack-public-clis.mjs",
+    "pack:public-clis": "node bin/pack-public-clis.ts",
     "cache-lint": "node bin/siso-cache-lint.ts",
     "kb": "node bin/siso-kb.ts",
     "bugs": "node bin/siso-bugs.ts",

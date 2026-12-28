@@ -35,9 +35,27 @@ export function tapNames(out: string) {
   return { failed, passed };
 }
 
+function specNames(out: string) {
+  const failed: string[] = [], passed: string[] = [];
+  const head = out.split(/\n[✖✗] failing tests:\n/, 1)[0] ?? out;
+  const suites = new Set<string>();
+  for (const [, pad = '', title = ''] of head.matchAll(/^([ \t]*)▶ +([^\n]+)$/gm)) suites.add(`${pad}:${title.trim()}`);
+  for (const [, pad = '', mark = '', title = ''] of head.matchAll(/^([ \t]*)([✔✖✓✗]) +([^\n]+?) +\(\d+(?:\.\d+)?(?:ms|s)\)[ \t]*$/gm)) {
+    const name = title.trim();
+    if (suites.has(`${pad}:${name}`) || /#\s*(?:skip|todo)\b/i.test(name)) continue;
+    (mark === '✖' || mark === '✗' ? failed : passed).push(name);
+  }
+  return { failed, passed };
+}
+
 function evidence(out: string) {
   const { failed, passed } = tapNames(out);
   for (const [, result, title = ''] of out.matchAll(/^\s*--- (PASS|FAIL): (\S+)/gm)) (result === 'FAIL' ? failed : passed).push(title);
+  if (!failed.length && !passed.length) {
+    const spec = specNames(out);
+    failed.push(...spec.failed);
+    passed.push(...spec.passed);
+  }
   // Jest and Vitest count tests separately from suites. Pytest has a final result line.
   const summaries = out.split('\n').filter((line) => /^\s*(?:Tests\s*:?\s+\d|=+ +\d|\d+ (?:passed|failed|skipped)\b)/.test(line));
   const counts = (kind: string): number => summaries.reduce((sum, line) => sum + Number(new RegExp(`(\\d+) ${kind}\\b`).exec(line)?.[1] ?? 0), 0);

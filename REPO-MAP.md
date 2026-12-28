@@ -79,12 +79,13 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 9 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 55)
+## CLIs (`bin/`, 56)
 
 - `bin/bedrock-bench.ts` — SPDX-License-Identifier: MIT
 - `bin/foundation.ts` — Build only from the checked-out release. No application ever executes this directory walk.
 - `bin/inspect-bedrock.ts` — SPDX-License-Identifier: MIT
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
+- `bin/pack-public-clis.ts` — Follow static ESM imports from each public entry. Never ship workspace-only modules or execute T
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
 - `bin/siso-agent-kit.ts` — siso-agent-kit: birth agent homes (spawn), keep owner stores, check reasoning cards, pack and ch
 - `bin/siso-agents-md-congruence-lint.ts` — siso-agents-md-congruence-lint: thin CLI door over packages/agent-kit/congruence-lint.api.ts.

@@ -57,6 +57,10 @@ test('a real assertion fails before and passes after, with a three-line reproduc
   const r = run('prove-fix', '--test', command);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'Before ❌ 1 failed — answer\nAfter  ✅ 1 passed\nReproduce: npx siso-prove-fix --base HEAD~1 --test "node --test check.test.mjs"\n');
+  const specCmd = 'node --test --test-reporter=spec check.test.mjs';
+  const spec = run('--test', specCmd);
+  assert.equal(spec.status, 0, spec.stderr);
+  assert.equal(spec.stdout, `Before ❌ 1 failed — answer\nAfter  ✅ 1 passed\nReproduce: npx siso-prove-fix --base HEAD~1 --test "${specCmd}"\n`);
 });
 
 test('only requested new tests are available on base', (t) => {
