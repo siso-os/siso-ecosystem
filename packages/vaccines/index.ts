@@ -12,5 +12,3 @@ export { multistreamVaccines, runMultistreamGate } from './multistream-gate.ts';
 export type { MultistreamEvidence } from './multistream-gate.ts';
 export { DEFAULT_HEALTHY_HOST_STATE, HOST_SCAR_VACCINES } from './host-scars.ts';
 export type { HostScarState, WorkspaceCleanupSample } from './host-scars.ts';
-export { DEFAULT_HEALTHY_PROD_STATE, PROD_SCAR_VACCINES } from './prod-scars.ts';
-export type { ProdScarState } from './prod-scars.ts';

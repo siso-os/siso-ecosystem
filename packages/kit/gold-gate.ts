@@ -7,13 +7,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { isRecord, readJsonOrNull, strings } from '../contract/contract.api.ts';
-import { checkSqlSafety, guardMigration, migrationFiles } from '../db/index.ts';
+import { checkSqlSafety, guardMigration, migrationFiles, verifyRoleConformance, type PgConn, type PgTarget, type RoleConformanceSpec } from '../db/index.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
 import { isManifest, licenseFindings } from '../radar/license-deny.api.ts';
 import { auditNeatnessDiff, checkEventQueueCoverageAt, checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
 import { runOasDiff, runSchemathesisDiff } from '../shadow/index.ts';
 import { runCiSupplyGate } from '../teeth/index.ts';
 import { lintCsp, runBombadil, runOdiff } from '../ui-verify/index.ts';
+import { runMultistreamGate, type MultistreamEvidence } from '../vaccines/index.ts';
 import { repoFiles } from './laws.ts';
 
 const SEE = 'packages/kit/gold-gate.ts';
@@ -29,10 +30,14 @@ export interface GoldConfig {
   readonly ui?: { readonly url?: string; readonly timeLimit?: string; readonly pairs?: ReadonlyArray<readonly [string, string]> };
   readonly events?: boolean;
   readonly capRatchet?: boolean;
+  readonly roles?: { readonly spec?: string; readonly socketDir?: string; readonly port?: string; readonly database?: string; readonly urlEnv?: string };
+  readonly multistream?: string;
 }
+export interface GoldRolesRun { readonly target: PgTarget | PgConn; readonly spec: RoleConformanceSpec }
 export interface GoldRunOptions {
   readonly sql?: boolean; readonly ci?: boolean; readonly license?: boolean; readonly strangler?: boolean;
-  readonly api?: boolean; readonly ui?: boolean; readonly events?: boolean; readonly capRatchet?: boolean; readonly all?: boolean;
+  readonly api?: boolean; readonly ui?: boolean; readonly events?: boolean; readonly capRatchet?: boolean;
+  readonly roles?: boolean | GoldRolesRun; readonly multistream?: boolean | string; readonly all?: boolean;
   readonly diffText?: string;
   readonly today?: string; readonly env?: NodeJS.ProcessEnv;
 }
@@ -42,6 +47,9 @@ export interface GoldReport {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+const isMultistreamEvidence = (v: unknown): v is MultistreamEvidence =>
+  isRecord(v) && isRecord(v['launch']) && isRecord(v['traffic']) && isRecord(v['identity'])
+  && isRecord(v['cutoff']) && isRecord(v['mutation']) && isRecord(v['soak']);
 /** The named fields of `r` that hold a non-empty string, and nothing else. */
 function strFields<K extends string>(r: Readonly<Record<string, unknown>>, keys: readonly K[]): Partial<Record<K, string>> {
   const out: Partial<Record<K, string>> = {};
@@ -72,6 +80,9 @@ export function readGoldConfig(dir: string): GoldConfig {
       Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string')
     : [];
   const ui = isRecord(uiRaw) ? { ...strFields(uiRaw, ['url', 'timeLimit']), ...(pairs.length ? { pairs } : {}) } : undefined;
+  const rolesRaw = g['roles'];
+  const roles = isRecord(rolesRaw) ? strFields(rolesRaw, ['spec', 'socketDir', 'port', 'database', 'urlEnv']) : undefined;
+  const multistream = str(g['multistream']);
   return {
     ...(sql !== undefined ? { sql } : {}),
     ...(ci !== undefined ? { ci } : {}),
@@ -80,6 +91,8 @@ export function readGoldConfig(dir: string): GoldConfig {
     ...(ui !== undefined ? { ui } : {}),
     ...(typeof g['events'] === 'boolean' ? { events: g['events'] } : {}),
     ...(typeof g['capRatchet'] === 'boolean' ? { capRatchet: g['capRatchet'] } : {}),
+    ...(roles !== undefined ? { roles } : {}),
+    ...(multistream !== undefined ? { multistream } : {}),
   };
 }
 
@@ -130,6 +143,70 @@ export function goldNotConfigured(dir: string, files: readonly string[] = repoFi
   return [{ ...f, severity: 'warn' }];
 }
 
+async function runRolesTrack(
+  dir: string, cfg: GoldConfig, grantCheck: boolean | GoldRolesRun | undefined, env: NodeJS.ProcessEnv,
+  findings: Finding[], problems: string[],
+): Promise<number> {
+  if (grantCheck !== undefined && typeof grantCheck !== 'boolean') {
+    const r = await verifyRoleConformance(grantCheck.target, grantCheck.spec);
+    for (const v of r.violations) {
+      findings.push(mk(`gold/roles/${v.code}`, v.table || grantCheck.spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
+    }
+    return Math.max(1, r.checkedTables + r.checkedProbes);
+  }
+  const specPath = cfg.roles?.spec ? join(dir, cfg.roles.spec) : null;
+  const specRaw = specPath ? readJsonOrNull(specPath) : null;
+  const urlKey = cfg.roles?.urlEnv ?? 'DATABASE_URL';
+  const urlVal = env[urlKey];
+  if (!specPath || !isRecord(specRaw) || typeof specRaw['role'] !== 'string' || !Array.isArray(specRaw['tables'])) {
+    problems.push('roles: missing or invalid gold.roles.spec JSON file');
+    return 0;
+  }
+  if (!urlVal) {
+    problems.push(`roles: env ${urlKey} is unset`);
+    return 0;
+  }
+  let target: PgTarget;
+  try {
+    const u = new URL(urlVal);
+    target = {
+      socketDir: cfg.roles?.socketDir ?? (u.searchParams.get('host') ?? '/var/run/postgresql'),
+      port: cfg.roles?.port ? Number(cfg.roles.port) : (u.port ? Number(u.port) : 5432),
+      database: cfg.roles?.database ?? (u.pathname.replace(/^\//, '') || 'postgres'),
+      ...(u.username ? { user: decodeURIComponent(u.username) } : {}),
+    };
+  } catch {
+    problems.push(`roles: env ${urlKey} is not a valid postgres URL`);
+    return 0;
+  }
+  const spec: RoleConformanceSpec = {
+    role: specRaw['role'],
+    ...(typeof specRaw['schema'] === 'string' ? { schema: specRaw['schema'] } : {}),
+    tables: specRaw['tables'] as RoleConformanceSpec['tables'],
+    connectionUrl: urlVal,
+  };
+  const r = await verifyRoleConformance(target, spec);
+  for (const v of r.violations) {
+    findings.push(mk(`gold/roles/${v.code}`, v.table || spec.role, 1, v.message, 'enforce least-privilege table and column grants on PG16.'));
+  }
+  return Math.max(1, r.checkedTables + r.checkedProbes);
+}
+
+function runMultistreamTrack(dir: string, rel: string | undefined, findings: Finding[], problems: string[]): number {
+  const raw = rel ? readJsonOrNull(join(dir, rel)) : null;
+  if (!rel || !isMultistreamEvidence(raw)) {
+    problems.push('multistream: missing or invalid rehearsal evidence JSON file');
+    return 0;
+  }
+  const r = runMultistreamGate(raw);
+  for (const row of r.rows) {
+    if (!row.selfTestPassed || !row.targetPassed) {
+      findings.push(mk(`gold/multistream/${row.id}`, rel, 1, row.detail || row.id, 'fix multistream drill regression before release.'));
+    }
+  }
+  return r.total;
+}
+
 /** Configured Clock 1/2 real-binary gates from gates.config.json `gold` (or explicit `siso-kit gold` flags). */
 export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promise<GoldReport> {
   const cfg = readGoldConfig(dir);
@@ -139,7 +216,10 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
   const problems: string[] = [];
   let checked = 0;
 
-  const explicit = Boolean(opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui || opts.events || opts.capRatchet);
+  const explicit = Boolean(
+    opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui
+    || opts.events || opts.capRatchet || opts.roles || opts.multistream,
+  );
   const wantLicense = Boolean(opts.license || opts.all);
   const wantStrangler = Boolean(opts.strangler || opts.all);
   const wantSql = Boolean(opts.sql || opts.all || (!explicit && cfg.sql));
@@ -148,6 +228,8 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
   const wantUi = Boolean(opts.ui || opts.all || (!explicit && (cfg.ui || (Array.isArray(cfg.csp) && cfg.csp.length > 0))));
   const wantEvents = Boolean(opts.events || (!explicit && cfg.events));
   const wantCapRatchet = Boolean(opts.capRatchet || (!explicit && cfg.capRatchet));
+  const wantRoles = Boolean(opts.roles || (!explicit && cfg.roles));
+  const wantMultistream = Boolean(opts.multistream || (!explicit && cfg.multistream));
 
   if (wantLicense || wantStrangler) {
     const s = runStaticGoldChecks(dir, today);
@@ -239,6 +321,11 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
         findings.push(mk(`gold/cap-ratchet/${f.code}`, f.subject, 1, f.message, 'tighten caps instead of raising limits alongside new code or violations.'));
       }
     }
+  }
+  if (wantRoles) checked += await runRolesTrack(dir, cfg, opts.roles, env, findings, problems);
+  if (wantMultistream) {
+    const rel = typeof opts.multistream === 'string' ? opts.multistream : cfg.multistream;
+    checked += runMultistreamTrack(dir, rel, findings, problems);
   }
 
   const exit: 0 | 1 | 2 = problems.length > 0 ? 2 : findings.length > 0 ? 1 : checked === 0 ? 2 : 0;
