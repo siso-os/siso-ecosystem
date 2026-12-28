@@ -36,6 +36,9 @@ export const PROMOTED_SCAR_RULES: Readonly<Record<string, string>> = {
   'SCAR-040': 'scar-040-socket-forward-no-backpressure',
   'SCAR-041': 'scar-041-catch-returns-success',
   'SCAR-042': 'scar-042-wall-clock-version',
+  'SCAR-043': 'scar-043-default-random-idempotency-key',
+  'SCAR-044': 'scar-044-random-money-or-metric',
+  'SCAR-045': 'scar-045-static-idempotency-key',
 };
 
 const RULE_IDS = Object.values(PROMOTED_SCAR_RULES);
@@ -58,7 +61,7 @@ function caseCounts(yml: string): { readonly valid: number; readonly invalid: nu
 }
 
 describe('promoted SCARS.json ast-grep rules', () => {
-  test('all 20 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
+  test('all 23 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
     const raw = parseJson(readFileSync(join(repoRoot, 'SCARS.json'), 'utf8'));
     assert.ok(isRecord(raw) && Array.isArray(raw['scars']), 'SCARS.json has a scars array');
     const byId = new Map<string, Record<string, unknown>>();
@@ -159,6 +162,12 @@ describe('promoted SCARS.json ast-grep rules', () => {
     plant('src/good-rescue.ts', 'send().catch((err) => ({ ok: false, reason: String(err) }));\n');
     plant('src/bad-version.ts', 'export const version = Math.max(previous.version + 1, Date.now());\n');
     plant('src/good-version.ts', 'export const version = previous.version + 1;\n');
+    plant('src/bad-default-idem.ts', 'export const send = (id: string, idempotencyKey = `job:${crypto.randomUUID()}`) => ({ id, idempotencyKey });\n');
+    plant('src/good-default-idem.ts', 'export const send = (id: string, idempotencyKey: string) => ({ id, idempotencyKey });\n');
+    plant('src/bad-random-money.ts', 'export const tips = Math.floor(Math.random() * 150);\n');
+    plant('src/good-random-money.ts', 'export const skeletonWidth = `${Math.floor(Math.random() * 40) + 50}%`;\n');
+    plant('src/bad-static-idem.ts', "send({ idempotencyKey: 'bootstrap-default-team' });\n");
+    plant('src/good-static-idem.ts', 'send({ idempotencyKey: `bootstrap:${workspaceId}:v${version}` });\n');
     plant(
       'src/sample.test.ts',
       [
@@ -180,6 +189,9 @@ describe('promoted SCARS.json ast-grep rules', () => {
         "source.on('data', (chunk) => { socket.write(chunk); });",
         'send().catch(() => ({ ok: true }));',
         'export const version = Math.max(previous.version + 1, Date.now());',
+        'export const send = (id: string, idempotencyKey = crypto.randomUUID()) => idempotencyKey;',
+        'export const tips = Math.floor(Math.random() * 150);',
+        "send({ idempotencyKey: 'bootstrap-default-team' });",
       ].join('\n') + '\n',
     );
     plant('packages/live-types/race/lint.ts', "chmodSync('fixture.ts', 0);\nchmodSync('fixture.ts', 0o644);\n");
@@ -216,6 +228,9 @@ describe('promoted SCARS.json ast-grep rules', () => {
       'scar-040-socket-forward-no-backpressure src/bad-forward.ts',
       'scar-041-catch-returns-success src/bad-rescue.ts',
       'scar-042-wall-clock-version src/bad-version.ts',
+      'scar-043-default-random-idempotency-key src/bad-default-idem.ts',
+      'scar-044-random-money-or-metric src/bad-random-money.ts',
+      'scar-045-static-idempotency-key src/bad-static-idem.ts',
       'stream-021-ssh-setsid-attached-stdio src/bad-ssh.ts',
     ]);
   });

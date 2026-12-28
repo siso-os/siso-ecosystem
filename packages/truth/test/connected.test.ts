@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeTmp, put, runTs } from '../../../test-support/support.ts';
 import { declaredPrograms, reachOf, unconnected, weighPrograms } from '../connected.ts';
@@ -82,14 +83,99 @@ test('since a commit: only new code is judged, and new code nobody uses is red u
     assert.equal(r.status, 0, r.stderr);
   };
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'shop');
-  assert.equal(run(dir, '--since', 'HEAD').status, 0, 'what was there before is not this change\'s to answer for');
+  const fullEmpty = JSON.parse(run(dir, '--json').stdout) as { files: number };
+  const cleanJson = run(dir, '--since', 'HEAD', '--json');
+  assert.equal(cleanJson.status, 0, 'what was there before is not this change\'s to answer for');
+  assert.deepEqual(JSON.parse(cleanJson.stdout), {
+    schema: 'siso.connected/1', programs: ['main.ts'], files: fullEmpty.files, unconnected: [], notLoaded: 0,
+  });
+  assert.equal(
+    run(dir, '--since', 'HEAD').stdout.trim(),
+    `connected: 1 program(s) load ${fullEmpty.files} files; they use nothing of 0 new, and 0 more new are loaded by none`,
+  );
   const index = ["export { pay } from './pay.ts';", "export { AUDIT_LIMIT } from './audit.ts';", "export { tips } from './tips.ts';", ''];
   put(dir, { 'till/tips.ts': fn('tips'), 'till/index.ts': index.join('\n') });
   git('add', '.');
   const red = run(dir, '--since', 'HEAD', '--json');
-  assert.equal(red.status, 1); assert.deepEqual(names(red.stdout), ['till/tips.ts']);
+  const fullAfter = JSON.parse(run(dir, '--json').stdout) as { files: number; unconnected: { file: string; reach: string; bytes: number }[] };
+  const expectedTips = fullAfter.unconnected.filter((f) => f.file === 'till/tips.ts');
+  assert.equal(red.status, 1);
+  assert.deepEqual(JSON.parse(red.stdout), {
+    schema: 'siso.connected/1', programs: ['main.ts'], files: fullAfter.files, unconnected: expectedTips, notLoaded: 0,
+  });
+  const redText = run(dir, '--since', 'HEAD');
+  assert.equal(redText.status, 1);
+  assert.equal(redText.stdout.trim(), [
+    `loaded-only  ${String(expectedTips[0]?.bytes).padStart(7)} bytes  till/tips.ts`,
+    `connected: 1 program(s) load ${fullAfter.files} files; they use nothing of 1 new, and 0 more new are loaded by none`,
+  ].join('\n'));
   put(dir, { 'main.ts': "import { pay, tips } from './till/index.ts';\nconsole.log(pay(tips(1)));\n" });
   assert.equal(run(dir, '--since', 'HEAD').status, 0);
+  put(dir, { 'extra-script.ts': fn('extra') });
+  git('add', 'extra-script.ts');
+  const allJson = run(dir, '--since', 'HEAD', '--all', '--json');
+  const fullAllAfter = JSON.parse(run(dir, '--all', '--json').stdout) as {
+    files: number; unconnected: { file: string; reach: string; bytes: number }[];
+  };
+  assert.equal(allJson.status, 0);
+  assert.deepEqual(JSON.parse(allJson.stdout), {
+    schema: 'siso.connected/1', programs: ['main.ts'], files: fullAllAfter.files,
+    unconnected: fullAllAfter.unconnected.filter((f) => f.file === 'extra-script.ts'), notLoaded: 1,
+  });
+  put(dir, { 'node_modules/pkg/ignored.ts': fn('ignored'), 'real-dir/inner.ts': fn('inner') });
+  symlinkSync('extra-script.ts', join(dir, 'link-file.ts'));
+  symlinkSync('real-dir', join(dir, 'link-dir'));
+  git('add', '-f', 'node_modules/pkg/ignored.ts', 'link-file.ts', 'link-dir');
+  const filtered = run(dir, '--since', 'HEAD', '--all', '--json');
+  assert.equal(filtered.status, 0);
+  assert.deepEqual(names(filtered.stdout), ['extra-script.ts'], 'symlinks and node_modules stay ignored like walk()');
+});
+
+test('scoped whole-weight pass matches the full build and skips pass 2 when empty', async (t) => {
+  const dir = shop(t);
+  put(dir, {
+    'till/shared.ts': `${fn('sharedLive')}${fn('sharedDead')}`,
+    'till/helper.ts': `import { sharedLive } from './shared.ts';\n${fn('helperUsed', ' + sharedLive(1)')}${fn('helperUnused')}`,
+    'till/effect.ts': `export const FLAG = 7;\nglobalThis.console.log(FLAG);\n${fn('effectUnused')}`,
+    'till/barrel.ts': "export * from './helper.ts';\nexport * from './shared.ts';\nexport * from './effect.ts';\n",
+    'main.ts': "import { AUDIT_LIMIT, pay } from './till/index.ts';\nimport { FLAG, helperUsed } from './till/barrel.ts';\nimport './page.css';\n"
+      + "import './tables.sql';\nconsole.log(pay(AUDIT_LIMIT + helperUsed(FLAG)));\n",
+  });
+  const full = await weighPrograms(dir, ['main.ts']);
+  const cases: readonly (readonly string[])[] = [
+    ['till/refund.ts'],
+    ['till/refund.ts', 'till/ledger.ts'],
+    ['till/helper.ts', 'till/shared.ts', 'till/barrel.ts', 'till/effect.ts'],
+    ['till/pay.ts', 'till/audit.ts', 'till/refund.ts', 'till/ledger.ts'],
+    ['script.ts'],
+    ['page.css'],
+    [],
+  ];
+  for (const subset of cases) {
+    const only = new Set(subset);
+    const scoped = await weighPrograms(dir, ['main.ts'], only);
+    assert.equal(scoped.size, full.size, `subset [${subset.join(', ')}] keeps loaded file count`);
+    for (const [file, fullWeight] of full) {
+      const got = scoped.get(file);
+      assert.ok(got !== undefined, `${file} stays in map`);
+      assert.equal(got.kept, fullWeight.kept, `${file} kept matches for [${subset.join(', ')}]`);
+      if (only.has(file)) {
+        assert.deepEqual(got, fullWeight, `${file} whole & kept match for [${subset.join(', ')}]`);
+        assert.equal(reachOf(got), reachOf(fullWeight), `${file} reach matches for [${subset.join(', ')}]`);
+      } else {
+        assert.equal(got.whole, 0, `${file} outside only leaves whole unmeasured`);
+      }
+    }
+    for (const file of subset) {
+      if (!full.has(file)) {
+        assert.equal(scoped.get(file), undefined, `${file} stays not-loaded`);
+        assert.equal(reachOf(scoped.get(file)), 'not-loaded');
+      }
+    }
+  }
+  put(dir, { 'main.ts': "import { missing } from './missing.ts';\nmissing();\n" });
+  await assert.rejects(() => weighPrograms(dir, ['main.ts'], new Set()), /missing\.ts/,
+    'empty only set still verifies every program builds');
 });
 
 test('take-out: a check that notices code no program uses proves a spare copy, not the feature', (t) => {

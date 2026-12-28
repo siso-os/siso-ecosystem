@@ -44,16 +44,80 @@ function checkBootDocs(root: string, findings: DimensionFinding[]): {
   return { agentsBytes, claudeBytes, penalty };
 }
 
-function checkKnowledgeManifests(root: string, findings: DimensionFinding[]): {
-  readonly presentManifests: number; readonly validManifests: number; readonly penalty: number;
-} {
-  let presentManifests = 0;
+type Profile = 'bedrock' | 'agent-os' | 'bedrock-machine' | 'great-library';
+
+function names(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((n) => typeof n === 'string' && n.trim() !== '') && new Set(v).size === v.length;
+}
+
+function agentLayers(rows: readonly unknown[]): boolean {
+  const folders = new Set<string>();
+  for (const row of rows) {
+    if (!isRecord(row)) return false;
+    const folder = row['folder'], imports = row['mayImport'], order = row['order'];
+    if (typeof folder !== 'string' || !folder.trim() || folders.has(folder)) return false;
+    if (!names(imports) || !imports.every((target) => folders.has(target))) return false;
+    if (order !== null && order !== folders.size) return false;
+    folders.add(folder);
+  }
+  return folders.size > 0;
+}
+
+function layerProfile(v: unknown): Profile | null {
+  if (!isRecord(v)) return null;
+  const layers = v['layers'], order = v['order'], packages = v['packages'];
+  if (v['schema'] === 'siso.layers/1') {
+    if (Array.isArray(layers)) return agentLayers(layers) ? 'agent-os' : null;
+    if (!isRecord(layers) || !Object.keys(layers).length) return null;
+    for (const [folder, row] of Object.entries(layers)) {
+      if (!isRecord(row) || !names(row['mayUse'])) return null;
+      for (const target of row['mayUse']) {
+        const dependency = layers[target];
+        if (target === folder || !isRecord(dependency) || dependency['forbidden'] === true) return null;
+      }
+    }
+    return 'bedrock-machine';
+  }
+  if (!names(order) || !order.length) return null;
+  if (v['schema'] === 'great-library.layers/1') {
+    const outside = v['outside_the_order'];
+    return names(outside) && outside.every((n) => !order.includes(n)) ? 'great-library' : null;
+  }
+  if (!isRecord(packages) || !Object.keys(packages).length) return null;
+  return Object.values(packages).every((layer) => typeof layer === 'string' ? order.includes(layer)
+    : typeof layer === 'number' && Number.isInteger(layer) && order[layer] !== undefined) ? 'bedrock' : null;
+}
+
+function validFacts(v: unknown, profile: Profile | null, declared: boolean): boolean {
+  if (!isRecord(v)) return false;
+  if (v['schema'] === 'siso.site-facts/2') {
+    const hash = (s: unknown): boolean => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+    return v['id'] === profile && v['domain'] === (profile === 'bedrock-machine' ? 'bedrock' : profile)
+      && hash(v['inputsSha256']) && hash(v['inventorySha256']) && Array.isArray(v['counts']) && Array.isArray(v['results']);
+  }
+  if (v['schema'] === 'siso.site-facts/1') return (v['repository'] ?? v['repo']) === `siso-os/${profile}`;
+  return !declared && (profile === null || profile === 'bedrock') && Object.keys(v).length > 0;
+}
+
+function validSources(v: unknown, profile: Profile | null): boolean {
+  if (profile === null || profile === 'bedrock') return Array.isArray(v) ? v.length > 0 : isRecord(v) && Object.keys(v).length > 0;
+  const schema = profile === 'great-library' ? 'great-library.sources/1' : 'siso.sources/1';
+  return isRecord(v) && v['schema'] === schema && Array.isArray(v['sources']) && v['sources'].length > 0 && v['sources'].every(isRecord);
+}
+
+function checkKnowledgeManifests(root: string, findings: DimensionFinding[]) {
+  const declared = safeParseJson(safeReadUtf8(join(root, 'ECOSYSTEM.json')) ?? 'null');
+  const inventory = declared.ok && isRecord(declared.value) ? declared.value['inspection'] : null;
+  const id = isRecord(inventory) ? inventory['id'] : null;
+  const present = new Set<string>();
+  let nativeSources = false;
+  let profile: Profile | null = null;
   let validManifests = 0;
   let penalty = 0;
   for (const name of ['layers.json', 'SOURCES.json', 'site-facts.json'] as const) {
     const raw = safeReadUtf8(join(root, name));
     if (raw === null) continue;
-    presentManifests += 1;
+    present.add(name);
     const parsed = safeParseJson(raw);
     if (!parsed.ok) {
       penalty += 20;
@@ -62,20 +126,33 @@ function checkKnowledgeManifests(root: string, findings: DimensionFinding[]): {
       continue;
     }
     const v = parsed.value;
-    const ok = name === 'layers.json'
-      ? isRecord(v) && Array.isArray(v['order']) && v['order'].length > 0 && isRecord(v['packages'])
-      : name === 'SOURCES.json'
-        ? (isRecord(v) && Object.keys(v).length > 0) || (Array.isArray(v) && v.length > 0)
-        : isRecord(v) && Object.keys(v).length > 0;
+    if (name === 'layers.json') profile = layerProfile(v);
+    if (name === 'SOURCES.json' && isRecord(v)) {
+      nativeSources = v['schema'] === 'siso.sources/1' || v['schema'] === 'great-library.sources/1';
+    }
+    const ok = name === 'layers.json' ? profile !== null && (id === null || id === profile)
+      : name === 'SOURCES.json' ? validSources(v, profile) : validFacts(v, profile, id !== null);
     if (ok) {
       validManifests += 1;
     } else {
       penalty += 12;
       findings.push(mkFinding(`agent:malformed-${name}`, 'medium', `${name} failed structural validation.`,
-        `Ensure ${name} holds a valid non-empty manifest structure.`, 1, 12, [mkHit(name, 1, 'malformed schema')]));
+        `Check ${name} against the repository profile.`, 1, 12, [mkHit(name, 1, 'malformed schema')]));
     }
   }
-  return { presentManifests, validManifests, penalty };
+  // Keep the observed fraction honest. A missing mandatory file is a separate failure, even with 1/1 valid.
+  const flagship = profile ?? id;
+  if (flagship !== null || nativeSources) {
+    const required = ['layers.json', 'site-facts.json'];
+    if (flagship !== 'bedrock') required.push('SOURCES.json');
+    for (const name of required) {
+      if (present.has(name)) continue;
+      penalty += 12;
+      findings.push(mkFinding(`agent:missing-${name}`, 'high', `${name} is required.`,
+        `Restore ${name} at the repository root.`, 1, 12, [mkHit(name, 0, 'missing')]));
+    }
+  }
+  return { presentManifests: present.size, validManifests, penalty };
 }
 
 export function scoreAgentReadiness(root: string): DimensionScore {
@@ -95,11 +172,11 @@ export function scoreAgentReadiness(root: string): DimensionScore {
   const man = checkKnowledgeManifests(root, findings);
   const score = clamp100(100 - (boot.penalty + dirPenalty + man.penalty));
   const partnerOk = boot.agentsBytes !== null && boot.agentsBytes > 0
-    && boot.agentsBytes <= AGENTS_MD_IDEAL_BYTES && man.presentManifests === man.validManifests;
+    && boot.agentsBytes <= AGENTS_MD_IDEAL_BYTES && man.penalty === 0;
   const agentsStr = boot.agentsBytes === null ? 'missing' : `${boot.agentsBytes}B`;
   const summary = `AGENTS.md=${agentsStr}, rootDirs=${topDirs.length}, manifests=${man.validManifests}/${man.presentManifests}`;
   const p = mkPartner('boot-payload-and-manifests', `AGENTS.md=${agentsStr}, rootDirs=${topDirs.length}, valid=${man.validManifests}/${man.presentManifests}`,
-    partnerOk, partnerOk ? 'Boot payload <= 4096B and all present manifests valid.' : 'Fix AGENTS.md size/presence or invalid manifests.');
+    partnerOk, partnerOk ? 'Boot payload <= 4096B and required manifests present and valid.' : 'Fix AGENTS.md size/presence or missing or invalid manifests.');
   const m = { agentsMdBytes: boot.agentsBytes ?? -1, claudeMdBytes: boot.claudeBytes ?? -1,
     topLevelDirs: topDirs.length, presentManifests: man.presentManifests, validManifests: man.validManifests };
   return mkDim('agentReadiness', 'Agent-Readiness & Knowledge Hygiene', 'MEASURED', score, summary, p, findings, m);

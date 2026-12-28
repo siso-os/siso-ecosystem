@@ -1,9 +1,13 @@
-# What the queue did not measure, because its pull request had (`plan` in verify.yml), is measured here on main, commit by commit. Nobody waits
-# for it. One machine at a time: while one works the next push waits, a later push takes its place, and it measures all that is still due.
+# What the queue did not measure, because its pull request had (`plan` in verify.yml) or because it was a routine merge, is measured on
+# nightly schedule, release/* branches and workflow_dispatch (instead of firing a 350m job on every push to main). Nobody waits for it.
+# One machine at a time: it measures all that is still due.
 name: landed-mutants
 on:
+  schedule:
+    - cron: '23 4 * * *' # nightly UTC
   push:
-    branches: [main]
+    branches: ['release/*']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -40,8 +44,8 @@ jobs:
           set -eu
           work=$RUNNER_TEMP/landed
           mkdir -p "$work"
-          # The last green run of this workflow says which commits are done. Without its word all that is due is measured, some of it twice.
-          last=$(gh run list --workflow landed-mutants.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          # A red run can still have successful landings in its ledger. Without it we may measure some twice.
+          last=$(gh run list --workflow landed-mutants.yml --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           [ -z "$last" ] || gh run download "$last" --name landed-mutants --dir "$work" || echo "run $last left no word"
           rm -f "$work/told.json"
           node bin/siso-diff-mutants.ts --landed list "$work" > "$work/landed.json"
@@ -91,9 +95,10 @@ jobs:
               npm ci --ignore-scripts --no-audit --no-fund && npm rebuild @ast-grep/cli
               packages=$lock
             fi
+            git diff --name-only --diff-filter=d "$sha^1" "$sha" -- '*.ts' '*.tsx' > .pr-files
             opts=()
             # As the queue does it: the contract is under everything, and its tests run in groups.
-            if ! git diff --quiet "$sha^1" "$sha" -- 'packages/contract/*.ts'; then
+            if grep -q '^packages/contract/' .pr-files; then
               opts=(--jobs 4 --timeout-ms 300000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
             fi
             mkdir -p "$work/main/$sha"
@@ -105,10 +110,15 @@ jobs:
         name: What main says beside what the pull requests saw
         run: |
           set -eu
-          node bin/siso-diff-mutants.ts --landed tell "$RUNNER_TEMP/landed" > "$RUNNER_TEMP/told.json" 2> "$RUNNER_TEMP/told.md"
+          # Exit 1 is a reported failure. Publish the ledger and notify before failing the workflow.
+          status=0
+          node bin/siso-diff-mutants.ts --landed tell "$RUNNER_TEMP/landed" > "$RUNNER_TEMP/told.json" 2> "$RUNNER_TEMP/told.md" || status=$?
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/told.md"
+          [ "$status" -le 1 ] || exit "$status"
+          issues=$(jq -e '[.[] | select(.state != "success")] | length' "$RUNNER_TEMP/told.json")
+          [ "$status" = 0 ] || [ "$issues" -gt 0 ]
           mv "$RUNNER_TEMP/told.json" "$RUNNER_TEMP/landed/told.json"
-          echo "issues=$(jq '[.[] | select(.body != "")] | length' "$RUNNER_TEMP/landed/told.json")" >> "$GITHUB_OUTPUT"
+          echo "issues=$issues" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: landed-mutants
@@ -120,7 +130,7 @@ jobs:
   # This job holds a token that writes, so it checks nothing out and runs no code of ours; what the reports say reaches GitHub in a file.
   tell:
     needs: [measure]
-    if: needs.measure.outputs.issues != '0'
+    if: needs.measure.result == 'success' && needs.measure.outputs.issues != '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -141,3 +151,4 @@ jobs:
             printf '%s' "$one" > issue.json
             jq -e --slurpfile i issue.json 'any(.[]; .title == $i[0].title)' open.json > /dev/null || gh api "$repo/issues" --input issue.json --silent
           done
+          jq -e 'all(.[]; .state == "success")' told.json > /dev/null

@@ -1,13 +1,11 @@
-# verify: two clocks. A pull request runs what is cheap and tells an author most: `plan`, `fast` (typecheck, oxlint, ast-grep, gates T3,
-# the locks and the other walls that need no scanner), `mutants` (a planted mistake on each changed line) and `tree-tests` (the tests that
-# read a folder it changed); a draft leaves those two for later. A merge group runs all of that but the last again and everything else, on
-# the commit main then gets: `tests` (the whole suite), `proofs` (every feature proven live), `heavy` (the tree cold: PG16, bwrap, pinned
-# gitleaks and actionlint; then a real deploy: Caddy, kamal-proxy, PG16, restic)
-# and `cores` (the rules proved in Rattle). `plan` checks whether a merge group changed the enforcement plane or version, `certify-*` fans
-# out release certification on those merge groups (and on workflow_dispatch with certify=true), and `certified` always reports on
-# pull_request and merge_group and scores the mutants at 80%. On a pull request it means "may stand in the queue", never "proven": only
-# the queue lands, and main's rules let nobody past it. Every action is pinned to a commit SHA (the tag is the comment) and Node to an
-# exact release; packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
+# verify: fast PR + lean merge_group + deep nightly + full release certify.
+# - Routine pull request: `plan` and `fast` (typecheck, oxlint, ast-grep, gates T3, locks, oss-check) -> `certified` in ~1 min.
+# - Routine merge_group: `plan`, `fast`, `heavy`, `tests` (8 shards), `proofs` (3 shards), `greens` -> keeps main green without taxing PRs.
+# - release/* PR: full matrix (`fast`, `plan`, `mutants`, `tree-tests`, `tests`, `proofs`, `heavy`, all Rattle `cores`, `certify-*`).
+# - Release merge_group (version bump): full matrix + `queue-mutants` (if not already measured on PR) + `cores` + `certify-*` + `tag`.
+# - Nightly schedule (04:17 UTC) and workflow_dispatch: full matrix + all 15 `cores` + `tree-list` + `judge-seeds` + 100k DST + `certify-*`.
+# Every action is pinned to a commit SHA (the tag is the comment) and Node to an exact release; packages/teeth/workflow-and-lint-lock.ts holds
+# this file to those rules, and `certified` + `fast` remain the two required status checks on main.
 # How main's queue judges a group (ALLGREEN: each change by its own run, HEADGREEN: all by the last one) decides what a run measures.
 # It is changed by `siso-queue-rule` and by nothing else, for that refuses while the queue holds anything: a run planned under the old
 # rule can be green and waiting there, and no step inside a run can stop it any more.
@@ -25,7 +23,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 4 * * 1'
+    - cron: '17 4 * * *' # nightly UTC
 permissions:
   contents: read
 concurrency:
@@ -39,7 +37,7 @@ env:
   NODE_COMPILE_CACHE: .out/node-cache-${{ github.run_id }}
 jobs:
   heavy:
-    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))
     # Its own self-hosted label when SISO_CI_HEAVY_RUNS_ON names one: the longest job, so that runner gets every core.
     runs-on: ${{ vars.SISO_CI_HEAVY_RUNS_ON || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -190,6 +188,7 @@ jobs:
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
       - run: npm run locks
+      - run: node bin/inspect-bedrock.ts --check
       # Every wall of a certification that needs no scanner; early-red stops paying for slow walls once a fast one turns red.
       - name: Parallel PR checks (EIG early-red, typecheck, lint, gates, certification walls, oss-check)
         run: |
@@ -212,7 +211,7 @@ jobs:
   # runners by the lines the request adds. Waiting for `plan` to count them would have ended 66 of 181 green runs later, one in ten of all by
   # 74 s or more (25 Dec 2026). A list that loses a share is red in `certified`, for every share says how many there are.
   mutants:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -229,7 +228,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -274,9 +273,12 @@ jobs:
   # nothing of it. The changed tests run here as well, traced, so that one that starts to read a folder is named the same day. Of the 20
   # queue runs that a red test ended up to 25 Dec 2026, such a test ended 17: a few changes broke one, the rest stood behind them.
   tree-tests:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
@@ -287,10 +289,23 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      # Pin the public signer to a successful main push at the exact first parent. A PR cache or artifact is never a publisher.
+      - name: Fetch verified base inputs when available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(git rev-parse HEAD^1)
+          dir=$(mktemp -d)
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?event=push&branch=main&head_sha=$base&status=success"
+          if id=$(gh api "$runs" --jq '.workflow_runs[0].id // empty') && [ -n "$id" ] &&
+             gh run download "$id" -R "$GITHUB_REPOSITORY" -n "tree-base-$base" -D "$dir"; then
+            echo "SISO_CI_TRUNK_CAS_DIR=$dir" >> "$GITHUB_ENV"
+            echo "SISO_CI_SIGNER_PUB_FILE=$dir/signer.json" >> "$GITHUB_ENV"
+          fi
       - *nm-key
       - *nm-cache
       - *tools-cache
@@ -303,7 +318,7 @@ jobs:
   # pull request's own green run on exactly this content, for each change of the run: landed-mutants.yml then measures it on main.
   queue-mutants:
     needs: [plan]
-    if: github.event_name == 'merge_group' && needs.plan.outputs.measured == ''
+    if: github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -320,7 +335,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
+      # A grouped queue base can be older than HEAD^1. Keep the connecting commits for triple-dot diffs.
+      - name: Connect the queued change to its measured base
+        run: |
+          set -eu
+          depth=2
+          until git merge-base --is-ancestor "$DIFF_BASE" HEAD 2>/dev/null; do
+            [ "$(git rev-parse --is-shallow-repository)" = true ] || exit 1
+            depth=$((depth * 2))
+            git fetch --no-tags --depth="$depth" origin "$GITHUB_SHA"
+          done
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -337,7 +362,7 @@ jobs:
   # hours, and of 25 red runs it was red in one, where the tests were red as well. So a green pull request never stands in for it.
   # The workflow lock keeps the matrix whole (1/3..3/3, nothing excluded), and fail-fast is off so every shard reports.
   proofs:
-    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
@@ -355,7 +380,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -372,9 +397,11 @@ jobs:
           BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           set -eu
-          version() { git show "$1:package.json" | jq -r .version; }
+          version() { git show "$1:package.json" | jq -er .version; }
           opts=(--check-names all)
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            # A shallow checkout has no main ref. If ancestry is unclear, check every name.
+            git fetch --no-tags --depth=1 origin "$BASE" +refs/heads/main:refs/remotes/origin/main
             if tip=$(git rev-parse --verify --quiet refs/remotes/origin/main) && [ "$tip" != "$(git rev-parse HEAD)" ] \
               && git merge-base --is-ancestor "$tip" HEAD; then opts=(--check-names "$tip"); fi
             if [ "$(version "$BASE")" = "$(version HEAD)" ]; then opts+=(--clean-elsewhere); fi
@@ -400,7 +427,7 @@ jobs:
   # is proved again and every mistake planted, and `certified` takes no result when one was named. A manual or weekly run proves them all.
   cores:
     needs: [plan]
-    if: needs.plan.outputs.cores != '[]' && github.event_name != 'push' && github.event_name != 'pull_request'
+    if: needs.plan.outputs.cores != '[]' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -568,6 +595,19 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
           key: ${{ steps.main_tools.outputs.cache-primary-key }}
+      # No persistent key. Publication happens on the push after merge, and only for eligible folder readers.
+      - if: github.event_name == 'push'
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/siso-node-compile-cache
+          SISO_TIME_SCALE: '4'
+        run: node packages/testloop/bin/siso-tree-tests.ts --publish-base "$RUNNER_TEMP/tree-base"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tree-base-${{ github.sha }}
+          path: ${{ runner.temp }}/tree-base/
+          retention-days: 1
+          overwrite: true
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
@@ -633,7 +673,7 @@ jobs:
   # 24 Dec 2026 that was 46% of its machine time, and in 3 of 111 runs the tests were the only red. A release runs the suite three
   # times more (certify-pass-k). The whole run by hand: `gh workflow run verify.yml --ref <branch>`.
   tests:
-    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -650,7 +690,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0 # siso-oss-check-native scans the whole reachable history; a shallow copy is never cached
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -684,7 +724,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - *nm-key
+      - *nm-cache
+      - *install-nm
       - run: node bin/siso-one-pass.ts fetch
       - run: bash .github/judge-seeds.sh 420 "$GITHUB_RUN_ID"
   # Every week each test runs once under the trace: one that reads a folder tree-tests.json does not give it is red here, with its line.
@@ -703,7 +745,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -720,7 +762,7 @@ jobs:
   # against that commit, merges pass^3 and the ledger, runs siso-next-work, writes RUN-<version>.json and uploads certify-<sha>.
   certify-pass-k:
     needs: [plan]
-    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -739,7 +781,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0 # the same cold suite as `tests`: siso-oss-check-native scans the whole reachable history
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -765,7 +807,7 @@ jobs:
           retention-days: 1
   certify-verify:
     needs: [plan]
-    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -801,7 +843,7 @@ jobs:
           retention-days: 1
   certify-mutants:
     needs: [plan]
-    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -818,7 +860,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -856,7 +898,7 @@ jobs:
           retention-days: 1
   certify-audit:
     needs: [plan]
-    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -866,7 +908,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -893,7 +935,7 @@ jobs:
           retention-days: 1
   certify-assemble:
     needs: [plan, proofs, certify-pass-k, certify-verify, certify-mutants, certify-audit]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10
     outputs:
@@ -905,7 +947,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -976,6 +1018,7 @@ jobs:
       - name: Enforce certification result
         env:
           EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN_CERTIFY: ${{ needs.plan.outputs.certify }}
           PLAN_BLOCKED: ${{ needs.plan.outputs.blocked }}
@@ -1022,10 +1065,18 @@ jobs:
             exit 1
           fi
           if [ "$EVENT_NAME:$DRAFT" = pull_request:true ]; then
-            echo "certified: a draft, so only the walls ran. Setting it ready measures the mutants."
+            echo "certified: a draft, so only the walls ran. Setting it ready runs the remaining checks."
             exit 0
           fi
+          is_release_pr=false
           if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "$HEAD_REF" in
+              release/*) is_release_pr=true ;;
+              *)
+                echo "certified: fast PR gate passed. Deep mutants, tree-tests, cores, and certify-* run on release/* PRs, nightly schedule, and workflow_dispatch."
+                exit 0
+                ;;
+            esac
             if [ "$SHARES_RESULT" != success ]; then
               echo "FAIL certified: mutants is '$SHARES_RESULT'"
               exit 1
@@ -1034,28 +1085,30 @@ jobs:
               echo "FAIL certified: tree-tests is '$TREE_TESTS_RESULT'"
               exit 1
             fi
-            echo "certified: this change may stand in the merge queue, no more than that. Only the tests that read a folder it changed ran here, and no proof; the queue runs them all."
-            exit 0
           fi
           for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
-          case "$MEASURED" in
-            '') want=success ;;
-            '#'*' by run '*) want=skipped; echo "certified: the mutants were not planted again. Measured already: $MEASURED" ;;
-            *) echo "FAIL certified: the plan did not say which runs measured the mutants ('$MEASURED')"; exit 1 ;;
-          esac
-          [ "queue-mutants:$QUEUE_MUTANTS_RESULT" = "queue-mutants:$want" ] || { echo "FAIL certified: queue-mutants is '$QUEUE_MUTANTS_RESULT', not $want"; exit 1; }
+          if [ "$EVENT_NAME" = "merge_group" ] && [ "$PLAN_CERTIFY" = "false" ]; then
+            [ "$QUEUE_MUTANTS_RESULT" = skipped ] || { echo "FAIL certified: routine queue-mutants is '$QUEUE_MUTANTS_RESULT', not skipped"; exit 1; }
+            [ "$CORES_RESULT" = skipped ] || { echo "FAIL certified: routine cores is '$CORES_RESULT', not skipped"; exit 1; }
+            echo "certified: routine merge passed fast + tests + proofs + heavy ($PLAN_REASON)"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "merge_group" ]; then
+            case "$MEASURED" in
+              '') want=success ;;
+              '#'*' by run '*) want=skipped; echo "certified: the mutants were not planted again. Measured already: $MEASURED" ;;
+              *) echo "FAIL certified: the plan did not say which runs measured the mutants ('$MEASURED')"; exit 1 ;;
+            esac
+            [ "queue-mutants:$QUEUE_MUTANTS_RESULT" = "queue-mutants:$want" ] || { echo "FAIL certified: queue-mutants is '$QUEUE_MUTANTS_RESULT', not $want"; exit 1; }
+          fi
           case "$CORES_TOUCHED" in
             '[]') want=skipped ;;
             '[{"core":"'*'"}]') want=success ;;
             *) echo "FAIL certified: the plan did not say which proved cores were touched ('$CORES_TOUCHED')"; exit 1 ;;
           esac
           [ "cores:$CORES_RESULT" = "cores:$want" ] || { echo "FAIL certified: cores is '$CORES_RESULT', and the plan named $CORES_TOUCHED"; exit 1; }
-          if [ "$PLAN_CERTIFY" = "false" ]; then
-            echo "certified: not needed ($PLAN_REASON)"
-            exit 0
-          fi
           fail=0
           for pair in \
             "certify-pass-k:$PASS_K_RESULT" \
@@ -1075,7 +1128,11 @@ jobs:
             *) echo "FAIL certified: router state is '${ROUTER_STATE:-missing}'"; fail=1 ;;
           esac
           if [ "$fail" = 0 ]; then
-            echo "certified: all certify-* jobs passed (state=$ROUTER_STATE)"
+            if [ "$is_release_pr" = "true" ]; then
+              echo "certified: release PR passed all deep checks and certify-* jobs (state=$ROUTER_STATE)"
+            else
+              echo "certified: all certify-* jobs passed (state=$ROUTER_STATE)"
+            fi
           fi
           exit "$fail"
       # The mutant shares are scored as one change: a lost share is red, never a smaller change. Here and not in a job of its own, for
@@ -1088,13 +1145,13 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - if: github.event.pull_request.draft != true
+      - if: github.event.pull_request.draft != true && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''))
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: mutants-*-${{ github.run_id }}
           merge-multiple: true
           path: .siso/mutants
-      - if: github.event.pull_request.draft != true && (github.event_name == 'pull_request' || needs.plan.outputs.measured == '')
+      - if: github.event.pull_request.draft != true && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''))
         run: |
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
@@ -1119,7 +1176,7 @@ jobs:
   # Nobody looks at a run nobody started: a red weekly run opens one issue, the next red writes into it and a green one closes it. This job
   # holds a token that writes issues, so it checks nothing out and runs no code of ours; what the logs say reaches GitHub in a file.
   weekly-red:
-    needs: [heavy, proofs, cores, tag, judge-seeds, tree-list, plan, tests]
+    needs: [heavy, proofs, cores, tag, judge-seeds, tree-list, plan, tests, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

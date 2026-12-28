@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSyn
 import { isBuiltin, stripTypeScriptTypes } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
-import { reactRuntime } from '../packs/ui-bank/bin/react-runtime.ts';
+import { reactRuntime } from '../packs/ui-bank/packages/cli/index.ts';
 import { isList, isRecord, parseJson } from '../packs/ui-bank/packages/contract/index.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -54,7 +54,7 @@ function pack(name, entry) {
     const dest = join(stage, file);
     mkdirSync(dirname(dest), { recursive: true });
     // These are editable templates for the user's project, never imported as code by the CLI.
-    if (path === 'bin/react-runtime.ts') {
+    if (path === 'packages/cli/react-runtime.ts') {
       writeFileSync(dest, `export function reactRuntime() { return ${JSON.stringify(reactRuntime())}; }\n`);
       return;
     }
@@ -93,7 +93,7 @@ function pack(name, entry) {
   const manifest = {
     name, version, description: meta.description, type: 'module', license: 'MIT',
     homepage: 'https://sisolabs.space', repository, engines: { node: '>=22.18' },
-    bin: { [name]: bin }, files: [...files].toSorted(),
+    bin: { [name]: bin }, files: [...files].toSorted((a, b) => a.localeCompare(b)),
   };
   writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   const tarball = execFileSync('npm', ['pack', '--ignore-scripts', '--silent', '--offline'], { cwd: stage, encoding: 'utf8' }).trim();

@@ -527,6 +527,42 @@
         "replace": "(?:Date\\\\.)?never"
       },
       "safeToDeleteWhen": "Version counters have a branded type that only the store can advance."
+    },
+    {
+      "id": "SCAR-043",
+      "title": "A write adapter minted a random idempotency key in a default parameter, so retries bypassed deduplication and doubled writes",
+      "astGrepRule": "scar-043-default-random-idempotency-key",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-043-default-random-idempotency-key.yml",
+        "search": "(?:^|\\\\.)(?:randomUUID|random)$",
+        "replace": "(?:^|\\\\.)neverRandom$"
+      },
+      "safeToDeleteWhen": "IdempotencyKey is a branded type that only the intent store can construct, so adapter parameters cannot default-mint one."
+    },
+    {
+      "id": "SCAR-044",
+      "title": "Production UI code called Math.random() to fabricate money, analytics metrics, or retry keys",
+      "astGrepRule": "scar-044-random-money-or-metric",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-044-random-money-or-metric.yml",
+        "search": "^Math\\\\.random$",
+        "replace": "^Math\\\\.never$"
+      },
+      "safeToDeleteWhen": "Production UI screens are built against pure deterministic data layers that cannot access ambient Math.random."
+    },
+    {
+      "id": "SCAR-045",
+      "title": "A constant string literal idempotencyKey permanently locked out later writes with 409 conflict or replayed stale state",
+      "astGrepRule": "scar-045-static-idempotency-key",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-045-static-idempotency-key.yml",
+        "search": "regex: \"^idempotencyKey$\"",
+        "replace": "regex: \"^neverIdempotencyKey$\""
+      },
+      "safeToDeleteWhen": "IdempotencyKey is a branded type produced only by the intent store or entity-version key builder."
     }
   ]
 }

@@ -39,6 +39,10 @@ export interface SuiteOptions {
   readonly serviceDaemon?: string; readonly serviceEnv?: string;
   /** `i/n`: run only this runner's share of the files. */
   readonly shard?: string;
+  /** Skip reading cached hits (run every selected file fresh) and write passing receipts for the next normal run. */
+  readonly writeOnly?: boolean;
+  /** Read cached hits without writing or dropping any local/remote cache receipts. Conflicts with writeOnly. */
+  readonly readOnly?: boolean;
 }
 export type Status = 'cached' | 'pass' | 'fail' | 'unaffected';
 export interface FileReport {
@@ -100,6 +104,11 @@ export const sharesProcess = (isolation: Isolation, io: string | null, traced: b
 
 export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const t0 = performance.now();
+  const writeOnly = o.writeOnly ?? (process.env['SISO_TEST_CAS_WRITE_ONLY'] === '1');
+  const readOnly = o.readOnly ?? (process.env['SISO_TEST_CAS_READ_ONLY'] === '1');
+  if (writeOnly && readOnly) {
+    throw new UsageError('test-cas: --test-cas-write-only conflicts with read-only cache mode');
+  }
   let root: string;
   try {
     root = realpathSync(resolve(o.root));
@@ -120,13 +129,13 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const manifestId = o.manifestId ?? process.env['SISO_CI_MANIFEST_ID'] ?? (local || trunk || files.length > 1 ? 'trunk' : undefined);
   const signer = readCiSigner(process.env['SISO_CI_SIGNER_PUB_FILE'] ?? '');
   const greens: Green[] = [];
-  mkdirSync(join(cacheDir, 'entries'), { recursive: true }); // keep .out stable during tree snapshots and test runs
+  if (!readOnly) mkdirSync(join(cacheDir, 'entries'), { recursive: true }); // keep .out stable during tree snapshots
   const hashes = openHashes(root, join(cacheDir, 'hashes.json'), Boolean(store));
   const graph = makeGraph(root);
   const text = (m: string): string | null => (existsSync(join(root, m)) ? readFileSync(join(root, m), 'utf8') : null);
   const manifests = sha256(MANIFESTS.map((m) => `${m}\n${sha256(manifestCore(m, text(m)))}`).join('\n'));
   const runner = runnerHash(import.meta.dirname);
-  const memory = loadMemory(cacheDir);
+  const memory = writeOnly ? { timings: new Map<string, number>(), untraced: new Map<string, string>() } : loadMemory(cacheDir);
   const rows = files.map((file) => {
     const closure = graph.closure(file);
     const cls = o.isolation === 'process' ? { isolation: 'process' as const, why: ['--isolation=process'] } : classify(graph, file);
@@ -137,7 +146,9 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     const graphInputs: Input[] = [...closure.files.map((path) => ({ path, kind: 'O' as const })), ...(closure.io ? [{ path: '.', kind: 'T' as const }] : [])];
     const volatile = closureVolatility(graph, closure);
     const legacy = store && !service && assessCacheability(volatile).cacheable;
-    const found = lookup(cacheDir, root, file, salt, hashes);
+    const found = writeOnly
+      ? { hit: false as const, reason: '--test-cas-write-only', entry: null }
+      : lookup(cacheDir, root, file, salt, hashes);
     return { file, closure, cls, salt, legacy, volatile, graphInputs, found };
   });
   const picked = select(rows, o);
@@ -149,13 +160,13 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const { unaffected } = picked;
   let toRun = picked.toRun;
   const verified = new Set<string>();
-  const canRead = store && signer && o.mode === 'cached' && toRun.length > 0;
+  const canRead = !writeOnly && store && signer && o.mode === 'cached' && toRun.length > 0;
   let batch: Buffer | null | undefined;
   if (canRead && trunk && manifestId && store.getManifest && (!o.serviceDaemon || o.serviceDigest)) {
     try {
       batch = await store.getManifest(manifestId, 5000);
       if (batch) {
-        const ctx = manifestContext(root, trunk, o.todayUtc ?? new Date().toISOString().slice(0, 10), o.serviceDigest, manifestId);
+        const ctx = manifestContext(root, trunk, o.todayUtc ?? new Date().toISOString().slice(0, 10), o.serviceDigest, manifestId, runner);
         const batchPlan = verifyManifestV2(batch, signer, ctx, Date.now(), inputDigester(root));
         for (const name of batchPlan?.hits ?? []) verified.add(name);
         toRun = toRun.filter(r => !verified.has(r.file));
@@ -172,7 +183,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     hashes.refresh();
     for (const hit of hits) {
       if (!hit || portable(hit.r).key !== hit.entry.key) continue;
-      persist(cacheDir, hit.entry);
+      if (!readOnly) persist(cacheDir, hit.entry);
       hit.r.found = { hit: true, entry: hit.entry };
     }
     toRun = toRun.filter((r) => !r.found.hit);
@@ -188,7 +199,8 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     if (toRun.length && o.trace !== 'off') {
       // A checkout's compiler output is writable by its tests. Only mint with this runner's tracer in fresh scratch.
       const src = o.collectTrace ? join(import.meta.dirname, '..', 'deploy', 'ftrace.c') : findFtraceSource(root, o.ftraceSrc);
-      const t = src ? prepareTracer(src, o.collectTrace ? scratch : o.ftraceDir ?? join(cacheDir, 'ftrace'), scratch) : { error: 'no ftrace.c' };
+      const ftraceOut = o.collectTrace || readOnly ? scratch : o.ftraceDir ?? join(cacheDir, 'ftrace');
+      const t = src ? prepareTracer(src, ftraceOut, scratch) : { error: 'no ftrace.c' };
       if ('bin' in t) {
         tracer = t.bin;
         traceMode = { mode: 'ftrace', why: src ?? '' };
@@ -239,7 +251,9 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
               .toSorted((a, b) => (a.path === b.path ? (a.kind < b.kind ? -1 : 1) : a.path < b.path ? -1 : 1))
           : untraced ? withTree(row.graphInputs) : row.graphInputs;
         if (res.ok && tracedIn.length > 0) o.saw?.(res.file, inputs);
-        const s = settle(cacheDir, root, res, { salt: row.salt, mode: traced ? 'trace' : 'graph', inputs, startedAt: run.startedAt }, hashes);
+        const s = readOnly
+          ? { stored: false, inputs: inputs.length, note: res.ok ? 'read-only cache: not stored' : 'red: never stored' }
+          : settle(cacheDir, root, res, { salt: row.salt, mode: traced ? 'trace' : 'graph', inputs, startedAt: run.startedAt }, hashes);
         if (s.stored && inputs.some((i) => i.kind === 'T')) wholeTree.push(res.file);
         const effects = traceEffects(run.trace ?? '', root);
         const clean = effects.complete && !effects.machines.length && !effects.writes.length;
@@ -267,7 +281,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     hashes.refresh();
     const moved = wholeTree.length > 0 && hashes.tree() !== before;
     for (const file of moved ? wholeTree : []) {
-      drop(cacheDir, file);
+      if (!readOnly) drop(cacheDir, file);
       const ran = results.get(file);
       if (ran) results.set(file, { ...ran, settled: { ...ran.settled, stored: false, note: 'a file changed during the run' } });
     }
@@ -279,10 +293,12 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
     rmSync(scratch, { recursive: true, force: true });
   }
   const allPassed = svcClean && [...results.values()].every((x) => x.result.ok);
-  if (allPassed && store && (local || manifestId)) await publishGreens(store, greens, manifestId).catch(() => false);
-  else if (allPassed && !o.collectTrace) publish(greens);
-  hashes.save();
-  saveMemory(cacheDir, memory);
+  if (!readOnly) {
+    if (allPassed && store && (local || manifestId)) await publishGreens(store, greens, manifestId).catch(() => false);
+    else if (allPassed && !o.collectTrace) publish(greens);
+    hashes.save();
+    saveMemory(cacheDir, memory);
+  }
   type Outcome = Pick<FileReport, 'status' | 'ms' | 'reason' | 'counts' | 'errors' | 'stored' | 'inputs'>;
   const reportOf = (r: (typeof rows)[number], x: Outcome): FileReport => ({
     file: r.file, isolation: r.cls.isolation, isolatedBecause: r.cls.why, status: x.status, ms: x.ms, reason: x.reason, counts: x.counts, errors: x.errors, stored: x.stored, inputs: x.inputs,
@@ -290,7 +306,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const reports: FileReport[] = rows.map((r) => {
     const ran = results.get(r.file);
     if (ran) {
-      const why = o.mode === 'cold' ? '--mode=cold' : r.found.hit ? '' : r.found.reason;
+      const why = writeOnly ? '--test-cas-write-only' : o.mode === 'cold' ? '--mode=cold' : r.found.hit ? '' : r.found.reason;
       const { result: res, settled: s } = ran;
       return reportOf(r, { status: res.ok ? 'pass' : 'fail', ms: res.ms, reason: [why, s.note].filter(Boolean).join('; '), counts: res.counts, errors: res.errors, stored: s.stored, inputs: s.inputs });
     }

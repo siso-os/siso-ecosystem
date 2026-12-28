@@ -188,8 +188,8 @@ export function lintCode(file: string, src: string, whole: boolean): Finding[] {
       for (const m of body.matchAll(PY_RANDOM)) at('entropy', from + m.index, `${m[0]}) in prompt builder ${name}`);
       continue;
     }
-    for (const [rx, what] of CLOCK) {
-      for (const m of body.matchAll(rx)) at('volatile-time', from + m.index, `${what} in prompt builder ${name}: the prefix changes on every call`);
+    for (const [rx, what] of CLOCK) for (const m of body.matchAll(rx)) {
+      at('volatile-time', from + m.index, `${what} in prompt builder ${name}: the prefix changes on every call`);
     }
     for (const [rx, what] of RANDOM) {
       for (const m of body.matchAll(rx)) at('entropy', from + m.index, `${what} in prompt builder ${name}: the prefix changes on every call`);

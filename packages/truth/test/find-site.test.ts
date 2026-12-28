@@ -190,4 +190,44 @@ test('a program with no page to get in by is told so, and one that does not star
   await assert.rejects(findSite([['app.mjs', bare]], [], undefined, dir, { start: 'node gone.mjs' }), /`node gone\.mjs` stopped by itself/);
   await assert.rejects(findSite([], [], undefined, dir), /`npm start` stopped by itself/, 'what most programs are started with');
 });
+
+test('orders are found without tests even when a stranger gets poisoned rows or a page leaks by email query', async (t) => {
+  const bySession = `import { createServer } from 'node:http';
+import { randomBytes, scryptSync } from 'node:crypto';
+const users = new Map(), sessions = new Map(), orders = [];
+const h = (p, s) => scryptSync(p, s, 32).toString('hex');
+createServer((q, r) => {
+  let b = '';
+  q.on('data', (d) => { b += d; }).on('end', () => {
+    const u = new URL(q.url, 'http://x'), j = b ? JSON.parse(b) : {}, sid = /sid=([^;]+)/.exec(q.headers.cookie || '')?.[1];
+    const send = (c, o) => { r.writeHead(c, { 'content-type': 'application/json' }).end(JSON.stringify(o)); };
+    if (q.method === 'POST' && u.pathname === '/signup') {
+      const s = randomBytes(8).toString('hex');
+      users.set(j.email, { s, p: h(j.password, s) });
+      return send(200, {});
+    }
+    if (q.method === 'POST' && u.pathname === '/login') {
+      const x = users.get(j.email);
+      if (!x || h(j.password, x.s) !== x.p) return send(401, {});
+      const s = randomBytes(16).toString('hex');
+      sessions.set(s, j.email);
+      r.setHeader('set-cookie', 'sid=' + s + '; HttpOnly');
+      return send(200, {});
+    }
+    if (q.method === 'POST' && u.pathname === '/logout') { sessions.delete(sid); return send(200, {}); }
+    if (q.method === 'GET' && u.pathname === '/me') return sessions.has(sid) ? send(200, { email: sessions.get(sid) }) : send(401, {});
+    if (q.method === 'POST' && u.pathname === '/orders') { orders.push({ email: j.email }); return send(200, {}); }
+    if (q.method === 'GET' && u.pathname === '/orders') return send(200, orders.filter((o) => o.email === sessions.get(sid)));
+    send(404, {});
+  });
+}).listen(process.env.PORT);
+`;
+  const byQuery = bySession
+    .replace("'/orders')", "'/buy')")
+    .replace("'/orders') return send(200, orders.filter((o) => o.email === sessions.get(sid)))",
+      "'/receipts') return send(200, orders.filter((o) => o.email === u.searchParams.get('email')))");
+  const [sessionPages, queryPages] = await Promise.all([pagesOf(t, bySession), pagesOf(t, byQuery)]);
+  assert.deepEqual(sessionPages.slice(-2), ['POST /orders takes something from a visitor', 'GET /orders shows it to them']);
+  assert.deepEqual(queryPages.slice(-2), ['POST /buy takes something from a visitor', 'GET /receipts shows it to them']);
+});
 });

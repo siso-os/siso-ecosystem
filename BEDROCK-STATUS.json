@@ -1,8 +1,8 @@
 {
-  "version": "3.35.1",
+  "version": "3.39.6",
   "grade100": 79,
   "lintBudget": {
-    "sourceLines": 86387,
+    "sourceLines": 152652,
     "lineLength": 160
   },
   "skillsCount": 21,

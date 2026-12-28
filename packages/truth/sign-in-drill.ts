@@ -76,6 +76,8 @@ const GUESSES = 100, LOOKS = 40, WEEK = 7, EVIL = 'thief.example', LAST = 4, AT_
 const LONGEST = 400, SOON = 0.9, LATE = 1.1;
 const pause = (ms: number): Promise<void> => new Promise((ok) => { setTimeout(ok, ms); });
 const RIGHT = '';
+const withEmail = (ask: Ask, email: string): Ask => (method, path, body, more) =>
+  ask(method, `${path}${path.includes('?') ? '&' : '?'}email=${encodeURIComponent(email)}`, body, more);
 /** The drill cannot see this one, and says so. */
 class NotTried extends Error {}
 
@@ -102,6 +104,7 @@ const MEND: Readonly<Record<string, string>> = {
   'a flood of mails': 'Count the mails you send to one address and send at most five in an hour. Give the same answer when you send none.',
   "somebody else's address": `${PROVEN}. Until then show only what this account left while signed in, and from then on what was there before as well. `
     + 'So its owner gets everything, and a thief nothing.',
+  'asking for another address': 'Sign in first, and read whose it is from the session, never from the address in the URL.',
   'your own address': `${PROVEN}. From then on show what was there before the account.`,
   'how passwords are kept': 'Keep them with scrypt, argon2 or bcrypt, each with a salt of its own.',
   'an old link': 'Keep with the link until when it works, an hour from now, and refuse it after that.',
@@ -179,8 +182,8 @@ class Drill {
     if (!(await kept.make(v.ask, email)).ok) throw new Error('nothing was left there. Complete what `kept.make` sends');
   }
   /** How many things somebody is shown. A page that is refused shows none. */
-  private async shown(kept: NonNullable<Site['kept']>, v: Visitor): Promise<number> {
-    const { ok, body } = await kept.list(v.ask), list = listIn(body);
+  private async shown(kept: NonNullable<Site['kept']>, v: Visitor, email?: string): Promise<number> {
+    const { ok, body } = await kept.list(email === undefined ? v.ask : withEmail(v.ask, email)), list = listIn(body);
     if (ok && list === undefined) throw new Error('what they are shown is no list');
     return ok && list !== undefined ? list.length : 0;
   }
@@ -378,7 +381,15 @@ class Drill {
         await this.leaves(kept, who.email);
         await this.site.signUp(thief.ask, who);
         await this.site.signIn(thief.ask, who);
-        return await this.shown(kept, thief) > 0 ? 'the thief sees it' : RIGHT;
+        return await this.shown(kept, thief) > 0 || await this.shown(kept, thief, who.email) > 0 ? 'the thief sees it' : RIGHT;
+      });
+      const askFor = 'somebody has something here under their address, and a stranger or another customer asks for that address in the URL';
+      await this.check('asking for another address', askFor, 'neither sees it', async () => {
+        const who = this.somebody(), stranger = this.visitor(), { v: other } = await this.joined();
+        await this.leaves(kept, who.email);
+        if (await this.shown(kept, stranger) > 0) return 'a stranger sees it without signing in';
+        if (await this.shown(kept, stranger, who.email) > 0) return 'a stranger sees it by asking for their address';
+        return await this.shown(kept, other, who.email) > 0 ? 'another customer sees it by asking for their address' : RIGHT;
       });
     }
     if (kept !== undefined && able === RIGHT && forgot !== undefined) {

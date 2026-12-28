@@ -894,6 +894,152 @@
     "Asking agents in the project's rules to think about who else could use what they built. It changed nothing in six addresses of six: corpus/strata/19-agents-at-work.json#S19-044"
    ],
    "next": "Send every address in our products that takes messages one without a signature, an old one, and one that was signed with an empty secret. Count those that say yes."
+  },
+  {
+   "id": "trust/known-exploited-holes",
+   "question": "How do you stop shipping dependencies with vulnerabilities that attackers are already exploiting in the wild?",
+   "also": "cisa kev osv advisories lockfile cve exploited vulnerability patch gate",
+   "asked": [
+    "block builds that include an actively exploited cve",
+    "check our package lockfile against cisa kev and osv",
+    "prioritize which dependency vulnerabilities actually matter right now"
+   ],
+   "ideal": "No build can ship a package version listed in an active exploitation catalogue, and fixes land the same day an advisory drops.",
+   "needs": [
+    "trust/what-we-install"
+   ],
+   "today": [
+    {
+     "says": "Join project lockfiles against the CISA Known Exploited Vulnerabilities catalogue and OSV advisories in CI so actively exploited packages fail the build immediately.",
+     "sure": "said",
+     "from": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
+    },
+    {
+     "says": "Use OSV.dev bulk ecosystem dumps (npm, PyPI, Cargo, Go) for offline, zero-rate-limit advisory checks.",
+     "sure": "said",
+     "from": "https://osv.dev/"
+    }
+   ],
+   "gap": "Standard audit tools drown teams in low-severity noise while failing to hard-block actively exploited KEV advisories offline.",
+   "next": "Add a cached OSV + CISA KEV lockfile gate with a planted vulnerable-lockfile regression test."
+  },
+  {
+   "id": "trust/asvs-baseline",
+   "question": "Which security controls must hold on every web application before a real customer touches it?",
+   "also": "owasp asvs security checklist verification standard web app controls baseline",
+   "asked": [
+    "what is the minimum security baseline before launching a web app",
+    "map our security checks against owasp asvs",
+    "how do we know we did not miss an entire security category"
+   ],
+   "ideal": "Every applicable OWASP ASVS requirement is backed by an automated check or runtime drill rather than a manual spreadsheet.",
+   "needs": [
+    "trust/attacks"
+   ],
+   "today": [
+    {
+     "says": "Track coverage against the machine-readable OWASP ASVS v5.0.0 JSON (17 chapters, 345 verifiable requirements) and turn each applicable control into a gate or drill.",
+     "sure": "said",
+     "from": "https://github.com/OWASP/ASVS"
+    }
+   ],
+   "gap": "Our current security gates cover authentication, secrets and tenancy well, but have not been systematically diffed against all 345 ASVS v5 requirements.",
+   "next": "Generate a machine-checked gap report mapping every ASVS v5 L1/L2 requirement to an existing gate or an open drill."
+  },
+  {
+   "id": "trust/weakness-classes",
+   "question": "How do you close whole classes of security bugs instead of patching individual vulnerabilities one by one?",
+   "also": "cwe mitre weakness class injection path traversal idor invariant structural fix",
+   "asked": [
+    "stop sql injection and path traversal structurally across the whole repo",
+    "group security bugs by cwe class",
+    "eliminate entire vulnerability classes with types and linters"
+   ],
+   "ideal": "Every top CWE class is impossible to write in normal application code because safe wrappers and static rules reject unsafe primitives.",
+   "needs": [
+    "trust/attacks",
+    "memory/never-twice"
+   ],
+   "today": [
+    {
+     "says": "Map recurring defects to MITRE CWE weakness classes (985 structured definitions) and ban the unsafe sink APIs at lint/typecheck time.",
+     "sure": "said",
+     "from": "https://cwe.mitre.org/"
+    }
+   ],
+   "gap": "Static checks catch several common sinks, but CWE coverage across SSRF, prototype pollution and unsafe deserialization is still partial.",
+   "next": "Add planted-bug fixtures for the top 15 web CWEs and verify our static rules fail on every single one."
+  },
+  {
+   "id": "trust/ssrf-and-egress",
+   "question": "How do you stop a server that fetches user-supplied URLs from reading internal networks or cloud metadata?",
+   "also": "ssrf server side request forgery metadata 169.254.169.254 dns rebinding egress",
+   "asked": [
+    "safely fetch a user-provided url or webhook from the backend",
+    "prevent ssrf against localhost tailnet or cloud metadata endpoints",
+    "handle dns rebinding and redirects in server fetch"
+   ],
+   "ideal": "Every outbound server fetch resolves DNS once, rejects private/link-local/metadata IP ranges on every hop, and pins the resolved IP.",
+   "needs": [
+    "trust/attacks"
+   ],
+   "today": [
+    {
+     "says": "Validate URL schemes, resolve DNS before connecting, block private/loopback/link-local/metadata CIDRs, and re-check after every HTTP redirect.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+    }
+   ],
+   "gap": "Many URL fetchers check only the raw hostname string and remain vulnerable to 302 redirects or DNS rebinding.",
+   "next": "Ship one shared safe-fetch helper and fail lint when user-controlled URLs hit raw fetch."
+  },
+  {
+   "id": "trust/supply-chain-provenance",
+   "question": "How do you prove a built binary or package came from the reviewed source commit and not a tampered build?",
+   "also": "slsa provenance attestation sbom build integrity sigstore supply chain",
+   "asked": [
+    "sign and verify release artifacts with slsa provenance",
+    "stop compromised build scripts from slipping into releases",
+    "verify pinned commit shas for third-party github actions"
+   ],
+   "ideal": "Every release carries a verifiable build attestation tied to a reviewed commit SHA and pinned, immutable dependencies.",
+   "needs": [
+    "trust/whose-code",
+    "trust/what-we-install"
+   ],
+   "today": [
+    {
+     "says": "Pin CI actions and build tools to full commit SHAs, run builds with least-privilege tokens, and emit SLSA provenance attestations on releases.",
+     "sure": "said",
+     "from": "https://slsa.dev/"
+    }
+   ],
+   "gap": "Action SHA pinning is enforced, but signed SLSA attestations and SBOM verification are not yet required on every release.",
+   "next": "Emit and verify SHA-256 + provenance receipts automatically on every public kit and data release."
+  },
+  {
+   "id": "trust/free-endpoint-data-wall",
+   "question": "When may code, prompts or business records go to a free or external AI endpoint, and when is it forbidden?",
+   "also": "zero data retention zdr free llm api privacy wall training opt-out tenant data",
+   "asked": [
+    "can we send client data to a free openrouter or gemini api key",
+    "enforce zero data retention before calling an external model",
+    "separate public research prompts from private tenant records"
+   ],
+   "ideal": "A code-level firewall blocks private or client-tagged payloads from ever reaching non-ZDR or training-enabled endpoints.",
+   "needs": [
+    "trust/private-data",
+    "trust/secrets"
+   ],
+   "today": [
+    {
+     "says": "Restrict free-tier LLM endpoints that log prompts for training strictly to public open-source and public-data workloads, and enforce ZDR or local runtimes for private data.",
+     "sure": "said",
+     "from": "https://owasp.org/www-project-top-10-for-large-language-model-applications/"
+    }
+   ],
+   "gap": "Today this boundary relies mostly on operator discipline rather than a runtime egress label check.",
+   "next": "Tag outgoing model requests with data classification and fail closed if private data targets a free/non-ZDR provider."
   }
  ]
 }

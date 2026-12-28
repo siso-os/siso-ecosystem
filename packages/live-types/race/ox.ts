@@ -268,9 +268,11 @@ let warm: { readonly ask: (cwd: string, args: readonly string[]) => Promise<stri
 function oxlintWorker(node: string, script: string): NonNullable<typeof warm> {
   if (warm) return warm;
   const mod = pathToFileURL(join(dirname(script), '../dist/bindings.js')).href;
-  const code = `import { r as lint } from ${JSON.stringify(mod)};\nconst n = () => null, a = async () => null;\n` +
+  // Write the frame marker via writeSync(1, ...) instead of process.stdout.write: touching process.stdout flips fd 1 to O_NONBLOCK,
+  // which causes subsequent native oxlint JSON writes exceeding the OS pipe buffer to truncate mid-string (see oxlint dist/cli.js).
+  const code = `import { writeSync } from "node:fs";\nimport { r as lint } from ${JSON.stringify(mod)};\nconst n = () => null, a = async () => null;\n` +
     'process.on("message", async ({ cwd, args }) => {\n' +
-    '  try { process.chdir(cwd); await lint(args, a, n, n, a, n, a); } catch {}\n  process.stdout.write("\\0\\n");\n});\n';
+    '  try { process.chdir(cwd); await lint(args, a, n, n, a, n, a); } catch {}\n  writeSync(1, "\\0\\n");\n});\n';
   const p = spawn(node, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   let buf = '', done: ((s: string) => void) | null = null, turn: Promise<string> = Promise.resolve('');
   p.stdout?.setEncoding('utf8').on('data', (c: string) => {

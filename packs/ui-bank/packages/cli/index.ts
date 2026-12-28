@@ -1,3 +1,4 @@
-export { exportFiles, registry } from "./export.core.ts";
-export type { Files, Example } from "./export.core.ts";
-export { showcase } from "./showcase.core.ts";
+export { exportFiles, registry } from "./export.ts";
+export type { Files, Example } from "./export.ts";
+export { reactRuntime } from "./react-runtime.ts";
+export { showcase } from "./showcase.ts";

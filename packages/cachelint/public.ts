@@ -16,10 +16,14 @@ function costs(tokens: number) {
   const long = tokens > 272_000;
   const models = [['gpt-6.3-astra', 8000, 400], ['gpt-6.2-sol', 2000, 100], ['gpt-6.1-terra', 1000, 50], ['gpt-6-luna', 100, 10]] as const;
   const gpt = models.map(([model, base, hit]) => {
-    const missUsd = tokens * base * (long ? 2 : 1) / 1e9;
+    const factor = long ? 2 : 1;
+    const missMills = tokens * base * factor;
+    const hitMills = tokens * hit * factor;
     return {
-      model, tier: long ? '>272K' : '<=272K', tokens, missUsd, hitUsd: tokens * hit * (long ? 2 : 1) / 1e9,
-      write30mUsd: missUsd * 1.25, write12hUsd: missUsd * 2.5, readMultiplier: hit / base, missOverHit: base / hit,
+      model, tier: long ? '>272K' : '<=272K', tokens,
+      missUsd: missMills / 1e9, hitUsd: hitMills / 1e9,
+      write30mUsd: (missMills * 5) / 4e9, write12hUsd: (missMills * 5) / 2e9,
+      readMultiplier: hit / base, missOverHit: base / hit,
     };
   });
   return [...quote(tokens, claude), ...gpt];

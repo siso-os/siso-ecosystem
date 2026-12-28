@@ -55,8 +55,12 @@ export function verdict(base: Side, head: Side): Pick<Proof, 'proven' | 'exit' |
   return { proven: false, exit: 1, why: 'not proven: the test fails on head, so the fix does not make it pass' };
 }
 
+const READ_ONLY_GIT = new Set(['show', 'rev-parse']);
 const git = (repo: string, ...args: string[]): { ok: boolean; out: string } => {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const prefix = READ_ONLY_GIT.has(args[0] ?? '') ? ['--no-optional-locks'] : [];
+  const r = spawnSync('git', [...prefix, '-C', repo, ...args], {
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+  });
   return { ok: r.status === 0, out: r.status === 0 ? r.stdout : r.stderr };
 };
 const tail = (s: string): string => s.trim().split('\n').slice(-12).join('\n').slice(-1200);

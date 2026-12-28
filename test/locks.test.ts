@@ -205,7 +205,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['diff mutants at --threshold 0', (d) => edit(d, '.github/workflows/verify.yml', '")" --threshold 80', '")" --threshold 79'), 'workflow/mutant-threshold'],
     ['drop queue trigger', (d) => edit(d, WF, '  merge_group:\n', ''), 'workflow/job-disabled'],
     ['skip fast on queue', (d) => edit(d, WF, " || github.event_name == 'merge_group'", ''), 'workflow/job-disabled'],
-    ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'push' && github.event_name != 'pull_request'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
+    ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
     ['drop the rehearsal test step', (d) => edit(d, '.github/workflows/verify.yml', /^.*packages\/deploy\/rehearsal\.test\.ts\n/m, ''), 'workflow/rehearsal-step'],
     ['put the rehearsal behind if: false', (d) => edit(d, WF, '      - run: node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts\n',
       '      - if: false\n        run: node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts\n'), 'workflow/job-disabled'],
@@ -505,16 +505,22 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     .map((f) => f.rule).filter((r) => r !== 'workflow/fail-on-skip');
   assert.deepEqual(found(base), []);
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
-  const queueOnly = "    if: github.event_name != 'push' && github.event_name != 'pull_request'\n", proofs = `  proofs:\n${queueOnly}`;
+  const queueOnly = "    if: github.event_name != 'push'"
+    + " && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))\n";
+  const proofs = `  proofs:\n${queueOnly}`;
   const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
-  const notDraft = "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft\n";
+  const notDraft = "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !github.event.pull_request.draft\n";
   const mutants = `  mutants:\n${notDraft}`;
-  const queueMutants = "  queue-mutants:\n    needs: [plan]\n    if: github.event_name == 'merge_group' && needs.plan.outputs.measured == ''\n";
+  const queueMutants = "  queue-mutants:\n    needs: [plan]\n"
+    + "    if: github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''\n";
   const from = "        env:\n          MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}\n";
   const list = '        shard: ${{ fromJSON(needs.plan.outputs.shares) }}\n';
   const bySize = /^ {8}shard: .*pull_request\.additions.*\n/m.exec(base)?.[0] ?? '?';
   const ahead = '      - if: github.event.pull_request.draft != true\n        env:\n          GH_TOKEN';
-  const score = "      - if: github.event.pull_request.draft != true && (github.event_name == 'pull_request' || needs.plan.outputs.measured == '')\n        run: |\n          shares=";
+  const score = "      - if: github.event.pull_request.draft != true && ("
+    + "(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) || "
+    + "(github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true' && needs.plan.outputs.measured == ''))\n"
+    + "        run: |\n          shares=";
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 4 --shard ${{ matrix.shard }}', ' --jobs 4 --only gates.engine --shard ${{ matrix.shard }}', 'workflow/certify-gate'],
     ['prove nothing in the merge queue', proofs, proofs.replace("'push'", "'merge_group'"), 'workflow/job-disabled'],
@@ -554,7 +560,10 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['leave out what a fork changed', mutants,
       mutants.replace('!github', 'github.event.pull_request.head.repo.full_name == github.repository && !github'), 'workflow/job-disabled'],
     ['skip the cores whatever was touched', "cores != '[]' && ", "cores == 'x' && ", 'workflow/job-disabled'],
-    ['prove the cores only after landing', "cores != '[]' && github.event_name != 'push'",
+    ['prove the cores only after landing',
+      "cores != '[]' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+        + " || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')"
+        + " || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')))",
       "cores != '[]' && github.event_name != 'merge_group'", 'workflow/job-disabled'],
     ['land with a red core', '"cores:$CORES_RESULT" =', '"cores:$want" =', 'workflow/certify-gate'],
     ['write the touched cores by hand', 'CORES_TOUCHED: ${{ needs.plan.outputs.cores }}', "CORES_TOUCHED: '[]'", 'workflow/certify-gate'],
@@ -641,7 +650,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   const run = (env: Record<string, string>) =>
     spawnSync('bash', ['-eu', '-c', script], { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', ...env } });
   const baseEnv = {
-    EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
+    EVENT_NAME: 'merge_group', HEAD_REF: '', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
     PLAN_REASON: 'plane changed', PLAN_FIX: '', DRAFT: '',
     FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', CORES_RESULT: 'success',
     CORES_TOUCHED: '[{"core":"a","crate":"b"}]',
@@ -650,31 +659,56 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
   const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'CORES_RESULT', 'QUEUE_MUTANTS_RESULT'];
-  const pr = { ...baseEnv, EVENT_NAME: 'pull_request', DRAFT: 'false', ...Object.fromEntries(queue.map((k) => [k, 'skipped'])), ROUTER_STATE: '', SHARES_RESULT: 'success',
-    TREE_TESTS_RESULT: 'success' };
-  const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
+  const certify = ['PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT'];
+  const allSkipped = Object.fromEntries([...queue, ...certify].map((k) => [k, 'skipped']));
+  const pr = { ...baseEnv, EVENT_NAME: 'pull_request', HEAD_REF: 'feat/small', DRAFT: 'false', ...allSkipped, ROUTER_STATE: '' };
+  const releasePr = {
+    ...baseEnv, EVENT_NAME: 'pull_request', HEAD_REF: 'release/v1.0.0', DRAFT: 'false',
+    QUEUE_MUTANTS_RESULT: 'skipped', SHARES_RESULT: 'success', TREE_TESTS_RESULT: 'success',
+  };
+  const plain = {
+    ...baseEnv, PLAN_CERTIFY: 'false', QUEUE_MUTANTS_RESULT: 'skipped', CORES_RESULT: 'skipped',
+    ...Object.fromEntries(certify.map((k) => [k, 'skipped'])), ROUTER_STATE: '',
+  };
   assert.equal(run(pr).status, 0);
+  assert.equal(run(releasePr).status, 0);
   assert.equal(run(plain).status, 0);
   assert.equal(run({ ...pr, PLAN_RESULT: 'failure' }).status, 1);
-  for (const from of [pr, plain]) {
+  assert.equal(run({ ...pr, FAST_RESULT: 'failure' }).status, 1);
+  for (const from of [pr, releasePr, plain]) {
     for (const undecided of [{ PLAN_CERTIFY: '' }, { PLAN_BLOCKED: '' }, { PLAN_CERTIFY: 'maybe' }]) {
       assert.equal(run({ ...from, ...undecided }).status, 1, `a plan that says ${JSON.stringify(undecided)} decided nothing`);
     }
-    for (const key of ['FAST_RESULT', ...(from === plain ? queue : ['SHARES_RESULT', 'TREE_TESTS_RESULT'])]) {
-      for (const bad of ['skipped', 'cancelled', 'failure', '']) assert.equal(run({ ...from, [key]: bad }).status, 1, `${key}=${bad} must fail certified`);
+  }
+  for (const key of ['FAST_RESULT', 'TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT']) {
+    for (const bad of ['skipped', 'cancelled', 'failure', '']) assert.equal(run({ ...plain, [key]: bad }).status, 1, `plain ${key}=${bad} must fail certified`);
+  }
+  assert.equal(run({ ...plain, QUEUE_MUTANTS_RESULT: 'success' }).status, 1, 'routine merge expects queue-mutants skipped');
+  assert.equal(run({ ...plain, CORES_RESULT: 'success' }).status, 1, 'routine merge expects cores skipped');
+  for (const key of ['FAST_RESULT', 'SHARES_RESULT', 'TREE_TESTS_RESULT', 'TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'CORES_RESULT', ...certify]) {
+    for (const bad of ['skipped', 'cancelled', 'failure', '']) {
+      assert.equal(run({ ...releasePr, [key]: bad }).status, 1, `release PR ${key}=${bad} must fail certified`);
     }
   }
+  assert.equal(run({ ...releasePr, ROUTER_STATE: 'blocked' }).status, 1);
+  assert.equal(run({ ...releasePr, ROUTER_STATE: '' }).status, 1);
   assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true' }).status, 1, 'told before the queue, not in it');
-  // A draft leaves its mutants for later, its walls never; a merge group is never a draft; and no green pull request reads as proof.
+  // A draft leaves its mutants for later, its walls never; a merge group is never a draft; and no routine PR claims certification.
   const draft = { ...pr, DRAFT: 'true', SHARES_RESULT: 'skipped', TREE_TESTS_RESULT: 'skipped' };
   assert.match(run(draft).stdout, /^certified: a draft, so only the walls ran/);
   assert.equal(run(draft).status, 0);
   for (const not of [{ DRAFT: 'false' }, { DRAFT: '' }, { EVENT_NAME: 'merge_group' }, { FAST_RESULT: 'skipped' }, { FAST_RESULT: 'failure' },
     { PLAN_RESULT: 'failure' }, { PLAN_BLOCKED: 'true' }]) {
-    assert.equal(run({ ...draft, ...not }).status, 1, `${JSON.stringify(not)} is not a draft whose walls hold`);
+    const r = run({ ...draft, ...not });
+    if (not.DRAFT !== 'false' && not.DRAFT !== '') assert.equal(r.status, 1, `${JSON.stringify(not)} is not a draft whose walls hold`);
+    else assert.match(r.stdout, /^certified: fast PR gate passed\./, `${JSON.stringify(not)} is a routine non-draft PR`);
   }
-  assert.match(run(pr).stdout, /may stand in the merge queue, no more than that\. Only the tests that read a folder it changed ran here, and no proof/);
-  assert.equal(run({ ...plain, ...Object.fromEntries(queue.map((k) => [k, 'skipped'])) }).status, 1, 'what a pull request runs is not enough to land');
+  assert.match(run(pr).stdout,
+    /^certified: fast PR gate passed\. Deep mutants, tree-tests, cores, and certify-\* run on release\/\* PRs, nightly schedule, and workflow_dispatch\./);
+  assert.match(run(releasePr).stdout, /^certified: release PR passed all deep checks and certify-\* jobs/);
+  assert.match(run(plain).stdout, /^certified: routine merge passed fast \+ tests \+ proofs \+ heavy/);
+  const skippedQueue = Object.fromEntries(['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT'].map((k) => [k, 'skipped']));
+  assert.equal(run({ ...plain, ...skippedQueue }).status, 1, 'what a routine PR runs is not enough to land');
   assert.equal(run(baseEnv).status, 0);
   const blocked = run({
     ...baseEnv, PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true',
@@ -682,7 +716,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   });
   assert.equal(blocked.status, 1);
   assert.match(blocked.stdout, /node bin\/siso\.ts release patch/);
-  for (const key of ['FAST_RESULT', ...queue, 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
+  for (const key of ['FAST_RESULT', ...queue, ...certify]) {
     for (const bad of ['skipped', 'cancelled', 'failure']) {
       const r = run({ ...baseEnv, [key]: bad });
       assert.equal(r.status, 1, `${key}=${bad} must fail certified`);
@@ -694,8 +728,8 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   for (const list of ['', '[', '[{}]', 'null']) {
     for (const said of ['skipped', 'success']) assert.equal(run({ ...baseEnv, CORES_TOUCHED: list, CORES_RESULT: said }).status, 1, `${list} ${said}`);
   }
-  // Measured by the pull requests' own runs: the job is skipped, the runs are named, and nothing else will do.
-  const once = { ...plain, MEASURED: '#7 at aaaaaaaa by run 70, #8 at bbbbbbbb by run 80', QUEUE_MUTANTS_RESULT: 'skipped' };
+  // Measured by the pull requests' own runs: on a release merge_group, the job is skipped, the runs are named, and nothing else will do.
+  const once = { ...baseEnv, MEASURED: '#7 at aaaaaaaa by run 70, #8 at bbbbbbbb by run 80', QUEUE_MUTANTS_RESULT: 'skipped' };
   assert.equal(run(once).status, 0);
   assert.match(run(once).stdout, /Measured already: #7 at aaaaaaaa by run 70, #8 at bbbbbbbb by run 80\n/);
   for (const bad of ['success', 'failure', 'cancelled', '']) assert.equal(run({ ...once, QUEUE_MUTANTS_RESULT: bad }).status, 1, `measured, yet ${bad}`);

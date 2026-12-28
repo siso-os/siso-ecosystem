@@ -934,3 +934,79 @@ test('unified orchestrator: parseUnifiedBenchArgs, unifiedBenchMain, and runUnif
   assert.equal(rFailMin.code, 1);
   assert.match(rFailMin.err, /below --min-score 100/);
 });
+
+const agentRows = [
+  { folder: 'runtime', order: 0, mayImport: [] },
+  { folder: 'fleet', order: 1, mayImport: ['runtime'] },
+  { folder: 'work', order: 2, mayImport: ['runtime', 'fleet'] },
+  { folder: 'bin', order: 3, mayImport: ['runtime', 'fleet', 'work'] },
+  { folder: 'docs', order: null, mayImport: [] },
+  { folder: '_archive', order: null, mayImport: [], importForbidden: true },
+];
+const machineRows = {
+  core: { mayUse: [] }, ops: { mayUse: ['core'] }, bin: { mayUse: ['core', 'ops'] },
+  tests: { mayUse: ['core', 'ops', 'bin'] }, docs: { mayUse: [] }, _archive: { mayUse: [], forbidden: true },
+};
+const library = { schema: 'great-library.layers/1', order: ['schemas', 'catalogs', 'engines', 'web'], outside_the_order: ['docs', '_archive'] };
+const native = (layers: unknown) => ({ schema: 'siso.layers/1', layers });
+const bedrock = { order: ['core'], packages: { 'packages/app': 'core' } };
+const readiness = (layers: unknown, extra: Record<string, string> = {}) =>
+  scoreAgentReadiness(mkRepo({ 'AGENTS.md': 'ok', 'layers.json': JSON.stringify(layers), ...extra }));
+
+test('readiness checks native layer profiles and their mandatory files independently of the valid fraction', () => {
+  for (const [id, layers] of Object.entries({ 'agent-os': native(agentRows), 'bedrock-machine': native(machineRows), 'great-library': library })) {
+    const schema = id === 'great-library' ? 'great-library.sources/1' : 'siso.sources/1';
+    const sources = { 'SOURCES.json': JSON.stringify({ schema, sources: [{ name: 'tool' }] }) };
+    const key = id === 'agent-os' ? 'repo' : 'repository';
+    const facts = { 'site-facts.json': JSON.stringify({ schema: 'siso.site-facts/1', [key]: `siso-os/${id}` }) };
+    const noLayers = scoreAgentReadiness(mkRepo({ 'AGENTS.md': 'ok', ...sources }));
+    assert.equal(noLayers.partner.ok, false);
+    assert.deepEqual(noLayers.findings.map((f) => f.id), ['agent:missing-layers.json', 'agent:missing-site-facts.json']);
+    checkDimShape(noLayers);
+    const complete = readiness(layers, { ...sources, ...facts });
+    assert.equal(complete.partner.ok, true, id);
+    assert.equal(complete.score, 100);
+    assert.equal(complete.metrics['validManifests'], 3);
+    assert.deepEqual(readiness(layers, sources).findings.map((f) => f.id), ['agent:missing-site-facts.json']);
+    assert.deepEqual(readiness(layers, facts).findings.map((f) => f.id), ['agent:missing-SOURCES.json']);
+    const bare = readiness(layers);
+    assert.match(bare.summary, /manifests=1\/1/);
+    assert.equal(bare.partner.ok, false);
+    assert.equal(bare.score, 76);
+    assert.equal(readiness(layers, { ...sources, 'site-facts.json': '{"other":1}' }).partner.ok, false);
+    for (const bad of [{ schema, sources: [] }, { schema, sources: [null] }, { schema: 'unknown', sources: [{}] }]) {
+      assert.equal(readiness(layers, { ...facts, 'SOURCES.json': JSON.stringify(bad) }).partner.ok, false);
+    }
+  }
+});
+
+test('readiness requires facts for Bedrock with no native sources, also when the layers file goes missing', () => {
+  const missing = readiness(bedrock);
+  assert.match(missing.summary, /manifests=1\/1/);
+  assert.deepEqual(missing.findings.map((f) => f.id), ['agent:missing-site-facts.json']);
+  assert.equal(missing.partner.ok, false);
+  const declared = { 'AGENTS.md': 'ok', 'ECOSYSTEM.json': '{"inspection":{"id":"bedrock"}}' };
+  const facts = { schema: 'siso.site-facts/2', id: 'bedrock', domain: 'bedrock', counts: [], results: [],
+    inputsSha256: 'a'.repeat(64), inventorySha256: 'b'.repeat(64) };
+  const complete = { ...declared, 'site-facts.json': JSON.stringify(facts) };
+  assert.equal(readiness(bedrock, complete).partner.ok, true);
+  assert.equal(readiness(bedrock, { ...declared, 'site-facts.json': '{"other":1}' }).partner.ok, false);
+  assert.equal(readiness(native(agentRows), complete).metrics['validManifests'], 0);
+  assert.deepEqual(scoreAgentReadiness(mkRepo(complete)).findings.map((f) => f.id), ['agent:malformed-site-facts.json', 'agent:missing-layers.json']);
+  for (const bad of [{ id: 'other' }, { domain: 'other' }, { counts: {} }, { results: null }, { inputsSha256: '' }, { inventorySha256: 123 }]) {
+    assert.equal(readiness(bedrock, { ...declared, 'site-facts.json': JSON.stringify({ ...facts, ...bad }) }).partner.ok, false);
+  }
+  assert.equal(readiness(native(machineRows), { 'site-facts.json': JSON.stringify({ ...facts, id: 'bedrock-machine' }) }).metrics['validManifests'], 2);
+});
+
+test('readiness refuses malformed layer orders, duplicate folders and invalid dependencies', () => {
+  const first = agentRows[0];
+  for (const invalid of [null, {}, native([]), native([null]), native([first, first]), native([{ ...first, folder: '' }]),
+    native([{ ...first, order: 1 }]), native([{ ...first, mayImport: ['later'] }]), native([{ ...first, mayImport: false }]),
+    native({}), native({ core: {} }), native({ core: { mayUse: ['core'] } }), native({ core: { mayUse: ['missing'] } }),
+    native({ ...machineRows, ops: { mayUse: ['_archive'] } }), native({ core: { mayUse: [0] } }),
+    { ...library, outside_the_order: ['web'] }, { ...library, order: ['web', 'web'] }, { ...library, order: [] },
+    { ...bedrock, packages: {} }, { ...bedrock, packages: { x: 'other' } }, { ...bedrock, packages: { x: 1 } }]) {
+    assert.equal(readiness(invalid).findings[0]?.id, 'agent:malformed-layers.json', JSON.stringify(invalid));
+  }
+});

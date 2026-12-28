@@ -1,14 +1,59 @@
-import { count, counted, type Plug } from '../app/index.ts';
+import { count, counted, type Plug, type Ports } from '../app/index.ts';
 import { ONCE_TABLE_SQLITE } from './once-sqlite.ts';
 import { findSecrets } from './secret-patterns.ts';
 import { emptyLedger, trialBalance } from './horizontal-physics.ts';
 export { doOnce } from './do-once.ts';
+export { WriteCaps } from './write-guard.ts';
 export type { OnceStore } from './do-once.ts';
 export { forgetOnce, onceHere, sqliteOnceStore } from './once-sqlite.ts';
 export type { OnceRun } from './once-sqlite.ts';
 export { findSecrets } from './secret-patterns.ts';
 export { emptyLedger, postEntry, trialBalance } from './horizontal-physics.ts';
 export type { JournalEntry, Ledger } from './horizontal-physics.ts';
+
+// Keep the retry lane in SQL. The Node-only retry runner cannot go into the
+// browser bundle, and the host already owns the attempt loop and idempotency.
+// Like the external write guard, each token is perMs units for integer refill.
+const retryTable = 'CREATE TABLE IF NOT EXISTS foundation_retry (id text primary key, units bigint not null, at bigint not null, paused bigint not null);';
+const usual = { burst: 20, perMs: 60_000, cooldownMs: 60_000, failures: 3 };
+const state = (p: Ports, id: string) => p.sql?.('SELECT units,at,paused FROM foundation_retry WHERE id=?', id)[0];
+const save = (p: Ports, id: string, units: number, at: number, paused: number) => {
+  p.sql?.(
+    `INSERT INTO foundation_retry (id,units,at,paused) VALUES (?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET units=excluded.units,at=excluded.at,paused=excluded.paused`,
+    id, units, at, paused,
+  );
+};
+
+/** Inside the host transaction. Zero allows the request. Otherwise wait until
+ * the returned time, without claiming an intent or consuming another attempt. */
+export function retryWindow(p: Ports, service: string, repeat: boolean, options = usual): number {
+  const now = p.now(), key = 'service/' + service, row = state(p, key), paused = Number(row?.['paused'] ?? 0);
+  if (paused > now) return paused;
+  if (repeat) {
+    const { burst, perMs } = options, full = burst * perMs, old = state(p, 'shared');
+    const at = Number(old?.['at'] ?? now), elapsed = Math.min(perMs, Math.max(0, now - at));
+    const units = Math.min(full, Number(old?.['units'] ?? full) + elapsed * burst);
+    if (units < perMs) return Math.max(now, at) + Math.ceil((perMs - units) / burst);
+    save(p, 'shared', units - perMs, Math.max(now, at), 0);
+  }
+  // One trial request after a pause. A lost trial cannot lock the service forever.
+  if (paused) save(p, key, Number(row?.['units']), now, now + options.cooldownMs);
+  return 0;
+}
+
+/** True once when the service first stops. A response closes the incident. */
+export function serviceResult(p: Ports, service: string, healthy: boolean, options = usual, retryAfterMs = 0): boolean {
+  const key = 'service/' + service, row = state(p, key), now = p.now();
+  if (healthy) {
+    if (row) p.sql?.('DELETE FROM foundation_retry WHERE id=?', key);
+    return false;
+  }
+  const failures = Number(row?.['units'] ?? 0) + 1;
+  const down = failures >= options.failures;
+  save(p, key, failures, now, Math.max(Number(row?.['paused'] ?? 0), down ? now + options.cooldownMs : 0, retryAfterMs ? now + retryAfterMs : 0));
+  return failures === options.failures;
+}
 
 const plugs: Plug[] = [
   {
@@ -17,7 +62,7 @@ const plugs: Plug[] = [
     tables: [{
       number: 1, sqlite: ONCE_TABLE_SQLITE + ';',
       postgres: ONCE_TABLE_SQLITE.replace(' WITHOUT ROWID', ';').replace('held_until INTEGER', 'held_until bigint'),
-    }],
+    }, { number: 2, sqlite: retryTable, postgres: retryTable }],
     sockets: { action(event, ports) {
       if (event.phase === 'after' && event.replay) count(ports, event.kinds.includes('order') ? 'order-repeat' : 'repeat');
     } },

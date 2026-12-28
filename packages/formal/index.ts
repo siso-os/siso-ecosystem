@@ -1,4 +1,5 @@
-// Front door for formal verification: contract comments proved for every input, and TLA models in TypeScript.
+// Front door for Rattle cores, contract comments proved for every input, and TLA models in TypeScript.
+export { rattleCores } from './catalog.ts';
 // Contract comments proved for every input (ts-prove + Z3).
 export { contractFiles, everyInput, everyInputMain, fetchTools, proveFile } from './every-input.ts';
 export type { Verdict } from './every-input.ts';

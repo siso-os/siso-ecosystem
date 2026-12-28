@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { ORGAN_IDS } from "../packages/organs/index.ts";
-import type { Files } from "../packages/cli/index.ts";
+import { ORGAN_IDS } from "../organs/index.ts";
+import type { Files } from "./export.ts";
 
-const root = resolve(import.meta.dirname, "..");
+const root = resolve(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(path, "utf8");
 
 // Ship editable pure TypeScript, without the bank's HTML renderers, CLI or private package imports.

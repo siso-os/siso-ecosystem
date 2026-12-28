@@ -1,8 +1,8 @@
 // uihub: siso-ui-bank
 import { escapeHtml, titleCase } from "../contract/index.ts";
 import { emitCss, emitTokens, LOOK_IDS, look, PRESET_IDS, preset } from "../dna/index.ts";
-import { compileExample } from "./export.core.ts";
-import type { Example } from "./export.core.ts";
+import { compileExample } from "./export.ts";
+import type { Example } from "./export.ts";
 
 export function showcase(examples: readonly Example[]): string {
   // Each screen is identical across themes except for its DNA id, polarity and stylesheet.

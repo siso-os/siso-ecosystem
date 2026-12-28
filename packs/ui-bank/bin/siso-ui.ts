@@ -2,12 +2,11 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-import { exportFiles, registry, showcase } from "../packages/cli/index.ts";
+import { exportFiles, reactRuntime, registry, showcase } from "../packages/cli/index.ts";
 import type { Example, Files } from "../packages/cli/index.ts";
 import { parseJson } from "../packages/contract/index.ts";
 import { isLookId, isPresetId, LOOK_IDS, PRESET_IDS } from "../packages/dna/index.ts";
 import { check } from "./check.ts";
-import { reactRuntime } from "./react-runtime.ts";
 import { EXAMPLE_APPS } from "./build-examples.ts";
 
 const help = `siso-ui list [--json]
@@ -77,9 +76,11 @@ function main(args: string[]): number {
   } else if (command === "add" && target) {
     const format = values.format ?? "both";
     if (!["react", "html", "both"].includes(format)) throw new Error("Expected --format react|html|both");
-    if (values.look !== undefined && !isPresetId(values.look) && !isLookId(values.look)) throw new Error(`Unknown look: ${values.look}. Run siso-ui list.`);
+    const look = values.look;
+    const isKnownLook = (id: string): boolean => isPresetId(id) || isLookId(id);
+    if (look !== undefined && !isKnownLook(look)) throw new Error(`Unknown look: ${look}. Run siso-ui list.`);
     const app = example(target);
-    write(resolve(values.out ?? join("siso-ui", target)), exportFiles(app, format === "html" ? {} : reactRuntime(), format, values.look));
+    write(resolve(values.out ?? join("siso-ui", target)), exportFiles(app, format === "html" ? {} : reactRuntime(), format, look));
   } else if (command === "registry" || command === "showcase") {
     const apps = EXAMPLE_APPS.map(example);
     write(resolve(values.out ?? join("siso-ui", command)), command === "showcase"
