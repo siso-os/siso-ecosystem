@@ -88,6 +88,15 @@ JSON whose name says it is a run record (`*receipt*`, `*report*`, `*result*`, `*
 `["index.ts", "mod.ts", "*.api.ts"]`, also read from `gates.config.json`). A slice with no `package.json` but a front
 door at `<sliceRoot>/<name>/` still counts as a package for the one-contract-package check.
 
+## Wire graph census (`--census`)
+
+`siso-connected-check --census [--strict] [--explain FILE] --repo DIR --config FILE` sorts every code file: loaded by
+production, by another group you name, by tools, types only, tests only, named only in text, or by nothing (deletable).
+Config: `{ "entrypoints": ["src/server.ts", "bin/*.mjs"], "groups": [{ "name": "off", "entrypoints": [] }],
+"tools": ["ops"], "scope": ["src"], "maxUnused": 0 }`. `entrypoints` may be an HTML page. `--strict` fails on a missing
+entrypoint, a broken relative import, or more unused files than `maxUnused`. Nothing counted means NOT MEASURED (exit 2).
+A graph cannot follow `import(name)` or `import.meta.glob`; those are listed so you check them before deleting.
+
 ## Proof
 
 `node --test "**/*.test.ts"`: a clean fixture repo scores 100.00 A+ with all 100 signals applicable; one planted
