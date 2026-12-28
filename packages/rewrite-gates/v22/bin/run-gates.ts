@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  DEFAULT_SYSTEMD_OPTIONS, checkRouteWireAt, checkSystemdContractAt, formatReport, isRecord,
+  DEFAULT_SYSTEMD_OPTIONS, checkRouteWireAt, checkSystemdContractAt, formatReport, isRecord, routeWireOptions,
 } from '../gates/index.ts';
 import type { GateReport } from '../gates/index.ts';
 import { checkOrphanMigrationPaths } from '../gates/orphan-migrations-gate.ts';
@@ -80,12 +80,7 @@ if (sd !== undefined) {
 }
 const rw = section(config, 'routeWire');
 if (rw !== undefined) {
-  reports.push(checkRouteWireAt(repo, {
-    clientRoots: strings(rw, 'clientRoots'),
-    serverRoots: strings(rw, 'serverRoots'),
-    manifests: strings(rw, 'manifests'),
-    ignorePrefixes: strings(rw, 'ignorePrefixes'),
-  }));
+  reports.push(checkRouteWireAt(repo, routeWireOptions(rw)));
 }
 
 if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify(reports, null, 2)}\n`);
