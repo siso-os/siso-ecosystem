@@ -82,12 +82,25 @@ test('every crucible oracle catches its planted vulnerable fixture and passes it
   const benignCases = [
     { kind: 'injection' as const, status: 404, body: '{"error":"no result for search term example"}', sentInput: BENIGN_CONTROLS.injection },
     { kind: 'traversal' as const, status: 404, body: 'file not found', sentInput: BENIGN_CONTROLS.traversal },
-    { kind: 'xss' as const, status: 200, headers: { 'content-type': 'text/html' }, body: '<div>&lt;script&gt;alert(1)&lt;/script&gt;</div>', sentInput: '<script>alert(1)</script>' },
+    {
+      kind: 'xss' as const,
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<div>&lt;script&gt;alert(1)&lt;/script&gt;</div>',
+      sentInput: '<script>alert(1)</script>',
+    },
     { kind: 'crlf' as const, status: 200, headers: { 'content-type': 'text/plain', 'x-ok': 'normal-value' }, body: 'ok' },
     { kind: 'scoped' as const, status: 403, body: '{"error":"forbidden"}', forbiddenMarkers: ['PRIVATE_MARKER_B'] },
     { kind: 'refused' as const, status: 403, body: '{"error":"denied"}' },
     { kind: 'oversize' as const, status: 413, body: '{"error":"payload too large"}', maxBodyBytes: 65_536 },
-    { kind: 'hostHeader' as const, status: 200, headers: { location: 'https://app.example/home' }, body: '<a href="https://app.example/help">help</a>', allowedHost: 'app.example', canaryHost: 'evil.invalid' },
+    {
+      kind: 'hostHeader' as const,
+      status: 200,
+      headers: { location: 'https://app.example/home' },
+      body: '<a href="https://app.example/help">help</a>',
+      allowedHost: 'app.example',
+      canaryHost: 'evil.invalid',
+    },
   ];
 
   for (const sample of benignCases) {
@@ -162,7 +175,7 @@ test('LeakScanner catches planted canaries in raw, URI, base64, and base64url fo
   const canaryEncodings = new Set(
     result.findings.filter((f) => f.code === 'CANARY_LEAK').map((f) => f.encoding),
   );
-  assert.deepEqual([...canaryEncodings].toSorted(), ['base64', 'base64url', 'raw', 'uri']);
+  assert.deepEqual([...canaryEncodings].toSorted((a, b) => a.localeCompare(b)), ['base64', 'base64url', 'raw', 'uri']);
   assert.ok(result.findings.some((f) => f.code === 'API_KEY_PREFIX' && f.surface === 'stdout'));
   assert.ok(result.findings.some((f) => f.code === 'SALTED_HASH_MATCH' && f.surface === 'stderr'));
 
