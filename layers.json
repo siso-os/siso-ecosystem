@@ -8,6 +8,7 @@
   ],
   "packages": {
     "packages/app": "core",
+    "packages/app-checks": "foundation",
     "packages/contract": "core",
     "packages/archive": "foundation",
     "packages/bench": "foundation",
