@@ -62,6 +62,7 @@
   "llm-fence/actions.core.ts": { "reviewBy": "2027-01-08" },
   "proved-skip/bin/siso-proved-worlds.ts": { "reviewBy": "2027-01-08" },
   "radar/bin/siso-radar-harvest.ts": { "reviewBy": "2027-01-08" },
+  "rewrite-gates/crucible/access-matrix.ts": { "reviewBy": "2027-01-08" },
   "rewrite-gates/crucible/leak-scanner.ts": { "reviewBy": "2027-01-08" },
   "rewrite-gates/crucible/pure-fences.ts": { "reviewBy": "2027-01-08" },
   "rewrite-gates/elite-rules-coverage-gate.ts": { "reviewBy": "2027-01-08" },
