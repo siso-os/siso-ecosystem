@@ -88,7 +88,7 @@ async function freePort(): Promise<number> {
 const over = (e: unknown): boolean => e instanceof Error && 'code' in e && (e.code === 'ESRCH' || e.code === 'EPERM');
 const answers = (url: string): Promise<boolean> => fetch(url, { signal: AbortSignal.timeout(EVERY * 10) }).then(() => true, () => false);
 
-export function program({ start, settings }: Program, root: string, home: string, waitMs = 20_000): Started {
+export function program({ start, settings }: Program, root: string, home: string, waitMs = 20_000, unsaidMs = UNSAID_MS): Started {
   // `folder` is for the program alone: npm writes logs in the home folder, and nobody's password is in there.
   const all = mkdtempSync(join(tmpdir(), 'drill-')), folder = join(all, 'folder'), own = join(all, 'home');
   const clock = join(all, 'clock'), loader = `${clock}.mjs`, heard = `${clock}.heard`, mails: string[] = [];
@@ -120,7 +120,7 @@ export function program({ start, settings }: Program, root: string, home: string
       if (await answers(url)) {
         answered ||= performance.now();
         const said = readFileSync(heard, 'utf8').split('\n').includes(port);
-        if (said || performance.now() - answered >= UNSAID_MS) return { url, stop: () => { stop(); }, log: () => now.said };
+        if (said || performance.now() - answered >= unsaidMs) return { url, stop: () => { stop(); }, log: () => now.said };
       }
       await new Promise((ok) => { setTimeout(ok, EVERY); });
     }

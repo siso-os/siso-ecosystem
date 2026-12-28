@@ -12,11 +12,11 @@ const HOME = 'https://site.example';
 /** A program with this text, told nothing but its port and what the test gives it. */
 type Settings = (here: Here) => Record<string, string>;
 const PORT_ONLY: Settings = ({ port }) => ({ PORT: port });
-function made(t: TestContext, text: string, start = 'node server.mjs', settings = PORT_ONLY, waitMs = 20_000): Started {
+function made(t: TestContext, text: string, start = 'node server.mjs', settings = PORT_ONLY, waitMs = 20_000, unsaidMs?: number): Started {
   const root = makeTmp(t, 'program');
   writeFileSync(join(root, 'server.mjs'), text);
   writeFileSync(join(root, 'package.json'), '{"scripts":{"start":"node server.mjs"}}');
-  const p = program({ start, settings }, root, HOME, waitMs);
+  const p = program({ start, settings }, root, HOME, waitMs, unsaidMs);
   t.after(() => { p.close(); });
   return p;
 }
@@ -88,6 +88,22 @@ createServer((q, r) => {
     const running = await made(t, own, 'node server.mjs', squat).start();
     assert.equal(ports.length, 2);
     assert.equal(await (await fetch(running.url)).text(), 'mine');
+  });
+  test('that stops for another reason than a taken port is started once', async (t) => {
+    let starts = 0;
+    const p = made(t, 'process.exit(3);', 'node server.mjs', ({ port }) => { starts++; return { PORT: port }; });
+    await assert.rejects(p.start(), /stopped by itself/);
+    assert.equal(starts, 1);
+  });
+  test('that never says it listens, as one that is not Node, is taken only after its port has answered for a while', async (t) => {
+    const own = "import { createServer } from 'node:http'; createServer((q, r) => r.end('mine')).listen(process.env.PORT, '127.0.0.1');";
+    const silent: Settings = ({ port }) => ({ PORT: port, NODE_OPTIONS: '' }), from = performance.now();
+    await made(t, own, 'node server.mjs', silent, 20_000, 3_000).start();
+    assert.ok(performance.now() - from >= 3_000);
+  });
+  test('that never opens its port is not taken after that while', async (t) => {
+    const p = made(t, 'setInterval(() => {}, 1000);', 'node server.mjs', PORT_ONLY, 1_500, 100);
+    await assert.rejects(p.start(), /does not answer on port/);
   });
   test('that stops by itself says what it said', async (t) => {
     const p = made(t, "console.error('We need PORT and DB_FILE.'); process.exit(3);");
