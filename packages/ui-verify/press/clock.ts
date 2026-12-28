@@ -20,3 +20,6 @@ export const within = async <T>(ms: number, work: Promise<T>): Promise<T> => {
     clearTimeout(timer);
   }
 };
+
+/** The presser's own browser flags. No back/forward cache: a page kept there holds its live connection, six of them fill Chrome's limit for one server. */
+export const PRESS_FLAGS: readonly string[] = ['--disable-gpu-compositing', '--num-raster-threads=1', '--disable-features=BackForwardCache'];

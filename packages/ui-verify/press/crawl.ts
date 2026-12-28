@@ -2,7 +2,7 @@
 // presses, reports full coverage and named omissions, and detects single-build UI faults with exact replay paths.
 import { openChrome, type Browser } from '../chrome.ts';
 import { decodePng, dominantShare } from '../pixel-diff.ts';
-import { Overran, TIME_LIMITS, within, type TimeLimits } from './clock.ts';
+import { Overran, PRESS_FLAGS, TIME_LIMITS, within, type TimeLimits } from './clock.ts';
 import type { NotMeasuredPage } from './impact.ts';
 import { ESCAPE, FILL, PressPage, type Found, type Screen, type Shot, type Target } from './page.ts';
 import { assertLoopbackOrigin, blockReason, type PressBlockPolicy } from './safety.ts';
@@ -746,8 +746,7 @@ export async function pressAll(opts: PressAllOptions): Promise<PressReport> {
   let browser: Browser | null = null;
   try {
     if (opts.openVisitor === undefined) {
-      // No back/forward cache: a page kept there holds its live connection, six of them fill Chrome's limit for one server, and every later request waits.
-      browser = await (opts.openBrowser ?? (() => openChrome(undefined, 30_000, ['--disable-gpu-compositing', '--num-raster-threads=1', '--disable-features=BackForwardCache'])))();
+      browser = await (opts.openBrowser ?? (() => openChrome(undefined, 30_000, PRESS_FLAGS)))();
     }
     for (const vp of viewports) {
       const vpLabel = viewportLabel(vp);
