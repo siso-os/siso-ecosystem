@@ -7,6 +7,11 @@
 import { finding, isRecord, lineOf, readTree, report } from './shared.ts';
 import type { Finding, GateReport, Tree } from './shared.ts';
 import { extractStrings } from './ts-strings.ts';
+import { callText, comparedRoutes, helperSites, unfollowedCalls } from './screen-reads.ts';
+import { normalizePath } from './route-path.ts';
+import type { Route } from './route-path.ts';
+export { normalizePath } from './route-path.ts';
+export type { Route } from './route-path.ts';
 
 const GATE = 'client-route-wire';
 
@@ -17,12 +22,16 @@ export interface RouteWireOptions {
   readonly manifests: readonly string[];
   /** Client paths under these prefixes are served elsewhere (static files, a proxy) and are not checked. */
   readonly ignorePrefixes: readonly string[];
+  /** The app's own request functions, each with the method it sends unless the call names one: `{ "get": "GET", "send": "POST" }`. */
+  readonly helpers?: Readonly<Record<string, string>>;
+  /** A mount the screens write and the server strips before routing, such as `/api`. */
+  readonly clientPrefixes?: readonly string[];
+  /** Variables a hand-written server compares with: `path === '/x'`, `path.startsWith('/x/')`, `/^\/x\/(\w+)$/.exec(path)`. */
+  readonly routeVariables?: readonly string[];
+  /** Functions a server asks "is this the route?": `is('GET', '/x')`. */
+  readonly routeMatchers?: readonly string[];
 }
 
-export interface Route {
-  readonly method: string;
-  readonly path: string;
-}
 
 export interface ClientCall extends Route {
   readonly subject: string;
@@ -33,12 +42,6 @@ const SOURCE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs)$/;
 const isTest = (p: string): boolean => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(p);
 const under = (p: string, roots: readonly string[]): boolean => roots.some((r) => r === '' || p.startsWith(`${r.replace(/\/+$/, '')}/`));
 
-/** `/a/${id}/b?x=1` and `/a/:id/b` and `/a/{id}/b` all become `/a/:p/b`. */
-export function normalizePath(path: string): string {
-  const bare = path.split(/[?#]/)[0] ?? '';
-  const segs = bare.split('/').filter((s) => s !== '').map((s) => (/^:|^\{.*\}$|\$X/.test(s) ? ':p' : s));
-  return `/${segs.join('/')}`;
-}
 
 function segmentsMatch(client: string, route: string): boolean {
   const c = client.split('/');
@@ -55,10 +58,19 @@ function segmentsMatch(client: string, route: string): boolean {
 
 const CALL_BEFORE = /(?:\bfetch|\b(?:api|http|client|request|axios|ky)\.(get|post|put|patch|delete|head))\s*\(\s*$/i;
 
-export function clientCalls(path: string, src: string): ClientCall[] {
+export function clientCalls(path: string, src: string, helpers: Readonly<Record<string, string>> = {}): ClientCall[] {
   const out: ClientCall[] = [];
+  const sites = new Map(helperSites(src, Object.keys(helpers)).map((s) => [s.arg, s]));
   for (const lit of extractStrings(src)) {
     if (!lit.text.startsWith('/') || lit.text.startsWith('//')) continue;
+    const site = sites.get(lit.offset);
+    if (site !== undefined) {
+      const call = callText(src, site.open);
+      const named = /\bmethod\s*:\s*['"`](\w+)['"`]/.exec(call) ?? /,\s*['"`](GET|POST|PUT|PATCH|DELETE)['"`]\s*\)$/.exec(call);
+      const method = (named?.[1] ?? helpers[site.name] ?? 'GET').toUpperCase();
+      out.push({ method, path: normalizePath(lit.text), subject: `${path}:${lineOf(src, lit.offset)}` });
+      continue;
+    }
     const before = CALL_BEFORE.exec(src.slice(Math.max(0, lit.offset - 40), lit.offset));
     if (before === null) continue;
     let method = (before[1] ?? '').toUpperCase();
@@ -134,6 +146,7 @@ export function checkRouteWire(files: Tree, options: RouteWireOptions): GateRepo
   const routes: Route[] = [];
   const calls: ClientCall[] = [];
   const bad: string[] = [];
+  let notFollowed = 0;
   for (const [path, src] of [...files].toSorted((a, b) => a[0].localeCompare(b[0]))) {
     if (options.manifests.includes(path)) {
       const parsed = parseJson(src);
@@ -142,17 +155,25 @@ export function checkRouteWire(files: Tree, options: RouteWireOptions): GateRepo
       continue;
     }
     if (!SOURCE.test(path) || isTest(path)) continue;
-    if (under(path, options.serverRoots)) routes.push(...serverRoutes(src));
-    if (under(path, options.clientRoots)) calls.push(...clientCalls(path, src));
+    if (under(path, options.serverRoots)) routes.push(...serverRoutes(src), ...comparedRoutes(src, options.routeVariables ?? [], options.routeMatchers));
+    if (!under(path, options.clientRoots)) continue;
+    calls.push(...clientCalls(path, src, options.helpers));
+    // A server's own `send(reply)` is not a screen call, though it shares the name.
+    if (!under(path, options.serverRoots)) notFollowed += unfollowedCalls(src, options.helpers ?? {});
   }
   const findings: Finding[] = bad.map((p) => finding(GATE, 'bad-manifest', 'hard', p, 'route manifest is not valid JSON'));
   if (routes.length === 0) {
     findings.push(finding(GATE, 'no-routes', 'soft', '.', 'no backend routes or manifests found; nothing to check client calls against'));
-    return report(GATE, findings, { clientCalls: calls.length, routes: 0 });
+    return report(GATE, findings, { clientCalls: calls.length, routes: 0, notFollowed, prefixOnly: 0 });
   }
-  for (const call of calls) {
-    if (options.ignorePrefixes.some((p) => call.path.startsWith(p))) continue;
+  if (calls.length === 0) findings.push(finding(GATE, 'no-client-calls', 'soft', '.', 'no screen call was found; nothing was checked'));
+  let prefixOnly = 0;
+  for (const written of calls) {
+    if (options.ignorePrefixes.some((p) => written.path.startsWith(p))) continue;
+    const mount = (options.clientPrefixes ?? []).find((p) => written.path === p || written.path.startsWith(`${p}/`));
+    const call = mount === undefined ? written : { ...written, path: written.path.slice(mount.length) || '/' };
     const samePath = routes.filter((r) => segmentsMatch(call.path, r.path));
+    if (samePath.length > 0 && samePath.every((r) => r.path.endsWith('/**'))) prefixOnly += 1;
     if (samePath.length === 0) {
       findings.push(finding(GATE, 'unknown-route', 'hard', call.subject, `${call.method} ${call.path} is not a registered backend route`));
     } else if (!samePath.some((r) => methodOk(call.method, r.method))) {
@@ -160,7 +181,23 @@ export function checkRouteWire(files: Tree, options: RouteWireOptions): GateRepo
       findings.push(finding(GATE, 'method-mismatch', 'hard', call.subject, `${call.method} ${call.path}: route exists only for ${have}`));
     }
   }
-  return report(GATE, findings, { clientCalls: calls.length, routes: routes.length });
+  return report(GATE, findings, { clientCalls: calls.length, routes: routes.length, notFollowed, prefixOnly });
+}
+
+/** The `routeWire` section of a settings file, as options. */
+export function routeWireOptions(part: Record<string, unknown>): RouteWireOptions {
+  const list = (key: string): string[] => {
+    const v = part[key];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  };
+  const helpers: Record<string, string> = {};
+  for (const [name, method] of Object.entries(isRecord(part['helpers']) ? part['helpers'] : {})) {
+    if (typeof method === 'string') helpers[name] = method;
+  }
+  return {
+    clientRoots: list('clientRoots'), serverRoots: list('serverRoots'), manifests: list('manifests'), ignorePrefixes: list('ignorePrefixes'),
+    helpers, clientPrefixes: list('clientPrefixes'), routeVariables: list('routeVariables'), routeMatchers: list('routeMatchers'),
+  };
 }
 
 export function checkRouteWireAt(root: string, options: RouteWireOptions): GateReport {

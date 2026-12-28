@@ -72,6 +72,51 @@ describe('client-route-wire-gate', () => {
 describe('client-route-wire-gate manifests', () => {
   test('FAILS on a manifest that is not valid JSON', () => {
     const r = checkRouteWire(tree({ 'server/routes.ts': server, 'server/openapi.json': '{ nope' }), opts);
-    assert.deepEqual(codes(r), ['bad-manifest']);
+    assert.deepEqual(codes(r), ['bad-manifest', 'no-client-calls']);
+  });
+});
+
+describe('client-route-wire-gate app helpers and hand-written servers', () => {
+  const app = { ...opts, helpers: { get: 'GET', send: 'POST', call: 'GET' }, clientPrefixes: ['/api'], routeVariables: ['path'], routeMatchers: ['is'] };
+  const handWritten = [
+    "if (method === 'GET' && path === '/apps') return list();",
+    "if (method === 'POST' && path === '/apps') return make();",
+    "const past = method === 'GET' ? /^\\/steps\\/([^/]{1,200})$/.exec(path)?.[1] : undefined;",
+    "if (path.startsWith('/modules/')) return modules(path);",
+    "if (method === 'DELETE' && path === '/way') return forget();",
+    "if (is('GET', '/boot')) return boot();",
+    "const chat = WAYS.find((one) => path === `/chats/${one}`);",
+    "const bank = /^\\/banks\\/([\\w-]{9})(\\/try)?$/.exec(path);",
+  ].join('\n');
+  const screen = [
+    "const get = async <T>(path: string) => (await call(path)).json();",
+    "await get<{ all: App[]; at: string | null }>('/apps');",
+    "await send<{ to: string }>('/apps', { what });",
+    "await get(`/steps/${id}`);",
+    "await get('/modules/stock/list');",
+    "await call('/way', { method: 'DELETE' });",
+    "await fetch('/api/apps', { method: 'POST' });",
+    "new Map().get('/not-a-call');",
+    "await get('/boot');",
+    "await get(`/chats/${way}`);",
+    "await send(`/banks/${id}/try`);",
+  ].join('\n');
+
+  test('a clean app passes: helpers, a mount, compared and pattern routes', () => {
+    const r = checkRouteWire(tree({ 'server/s.ts': handWritten, 'web/a.ts': screen }), app);
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.stats['clientCalls'], 9);
+    assert.equal(r.stats['notFollowed'], 1);
+    assert.equal(r.stats['prefixOnly'], 1);
+  });
+
+  test('planted fault: a helper call to no route, and one with the wrong method', () => {
+    const r = checkRouteWire(tree({ 'server/s.ts': handWritten, 'web/a.ts': "await get('/aps');\nawait send('/way', {}, 'PUT');\n" }), app);
+    assert.deepEqual(codes(r), ['method-mismatch', 'unknown-route']);
+  });
+
+  test('says so when no screen call was seen', () => {
+    const r = checkRouteWire(tree({ 'server/s.ts': handWritten, 'web/a.ts': 'export const nothing = 1;\n' }), app);
+    assert.deepEqual(codes(r), ['no-client-calls']);
   });
 });

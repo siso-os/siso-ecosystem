@@ -10,7 +10,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|'
-  + 'compound|every-input|race|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|connected-check|take-out|'
+  + 'compound|every-input|race|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|connected-check|screen-calls|take-out|'
   + 'vaccines|merkle|guard|fence|spell|types|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
@@ -170,6 +170,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       return r.exit;
     }
     case 'connected': return runNode('packages/truth/bin/siso-connected.ts', rest);
+    case 'screen-calls': return runNode('packages/rewrite-gates/v22/bin/screen-calls.ts', rest);
     case 'connected-check': return runNode('packages/code-grader/bin/siso-connected-check.ts', rest);
     case 'take-out': return runNode('packages/truth/bin/siso-take-out.ts', rest);
     case 'pay-drill': return runNode('packages/truth/bin/siso-pay-drill.ts', rest);
