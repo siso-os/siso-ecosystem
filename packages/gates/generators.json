@@ -1,7 +1,134 @@
 {
-  "$about": "Generators whose list of laid files Bedrock can read (packages/gates/laid.ts). `list` is the file at the root of a made repo; `version` and `files` name its fields: the version is the git tree id of the generator's own folder, 12 letters of it or more, and files is { path: the first 24 or more hex letters of the file's SHA-256 }. `make` and `args` lay a fresh copy: node <folder of the generator>/<make> <new folder> <args>. `entries` are globs for the app's own files that the generator's code starts by name.",
+  "$about": "Generators whose list of laid files Bedrock can read (packages/gates/laid.ts). `list` is the file at the root of a made repo; `version` and `files` name its fields: the version is the git tree id of the generator's own folder, 12 letters of it or more, and files is { path: the first 24 or more hex letters of the file's SHA-256 }. `make` and `args` lay a fresh copy: node <folder of the generator>/<make> <new folder> <args>. `entries` are globs for the app's own files that the generator's code starts by name. `released` names published releases whose own list a repo holds (packages/gates/arrived.ts): `list` is where the repo keeps it, and each row is the SHA-256 of that list as published, the compiler settings its code is checked with, and the secret-scan hits in it that are published test examples, each pinned to its file's SHA-256.",
   "generators": [
-    { "by": "Business OS", "list": ".os-kit.json", "version": "kit", "files": "files", "make": "bos/bin/new-os.mjs", "args": ["--name", "Proof"],
-      "entries": ["index.html", "src/first.ts", "src/main.tsx", "src/trade.ts", "own/*/block.tsx", "own/*/server.ts"] }
+    {
+      "by": "Business OS",
+      "list": ".os-kit.json",
+      "version": "kit",
+      "files": "files",
+      "make": "bos/bin/new-os.mjs",
+      "args": [
+        "--name",
+        "Proof"
+      ],
+      "entries": [
+        "index.html",
+        "src/first.ts",
+        "src/main.tsx",
+        "src/trade.ts",
+        "own/*/block.tsx",
+        "own/*/server.ts"
+      ]
+    }
+  ],
+  "released": [
+    {
+      "by": "siso-blocks",
+      "list": "blocks/RELEASE.json",
+      "releases": [
+        {
+          "tag": "v0.4.0",
+          "sha256": "3796c2873b9658b277304bcdc7baae1bec897093d7c3796258684f684304e843",
+          "tsconfig": {
+            "target": "es2023",
+            "module": "nodenext",
+            "moduleResolution": "nodenext",
+            "allowImportingTsExtensions": true,
+            "noEmit": true,
+            "strict": true,
+            "noUncheckedIndexedAccess": true,
+            "skipLibCheck": true,
+            "jsx": "react-jsx",
+            "lib": [
+              "es2023",
+              "dom",
+              "dom.iterable"
+            ],
+            "types": [
+              "node"
+            ],
+            "verbatimModuleSyntax": false,
+            "erasableSyntaxOnly": true
+          },
+          "vetted": [
+            {
+              "file": "host/test/attachments.test.ts",
+              "sha256": "ba8f3112fac94ac3a43fe09d165b84b352893a29c5079f67112e536120b1518e",
+              "line": 107,
+              "rule": "secret/aws-access-key"
+            },
+            {
+              "file": "host/test/attachments.test.ts",
+              "sha256": "ba8f3112fac94ac3a43fe09d165b84b352893a29c5079f67112e536120b1518e",
+              "line": 107,
+              "rule": "secret/generic"
+            },
+            {
+              "file": "host/test/oidc.test.ts",
+              "sha256": "265cb021dcd9eb7d3b5c2ce20ac6f286bd90bb2813241d966ed8ccf9ada7e25b",
+              "line": 213,
+              "rule": "secret/generic"
+            },
+            {
+              "file": "host/test/oidc.test.ts",
+              "sha256": "265cb021dcd9eb7d3b5c2ce20ac6f286bd90bb2813241d966ed8ccf9ada7e25b",
+              "line": 213,
+              "rule": "secret/generic-secret"
+            }
+          ]
+        },
+        {
+          "tag": "v0.5.0",
+          "sha256": "c911ffd1738fcb52cae0135c6a7424381ce31ce7a16c5ba5a0769ab5ff082067",
+          "tsconfig": {
+            "target": "es2023",
+            "module": "nodenext",
+            "moduleResolution": "nodenext",
+            "allowImportingTsExtensions": true,
+            "noEmit": true,
+            "strict": true,
+            "noUncheckedIndexedAccess": true,
+            "skipLibCheck": true,
+            "jsx": "react-jsx",
+            "lib": [
+              "es2023",
+              "dom",
+              "dom.iterable"
+            ],
+            "types": [
+              "node"
+            ],
+            "verbatimModuleSyntax": false,
+            "erasableSyntaxOnly": true
+          },
+          "vetted": [
+            {
+              "file": "host/test/attachments.test.ts",
+              "sha256": "ba8f3112fac94ac3a43fe09d165b84b352893a29c5079f67112e536120b1518e",
+              "line": 107,
+              "rule": "secret/aws-access-key"
+            },
+            {
+              "file": "host/test/attachments.test.ts",
+              "sha256": "ba8f3112fac94ac3a43fe09d165b84b352893a29c5079f67112e536120b1518e",
+              "line": 107,
+              "rule": "secret/generic"
+            },
+            {
+              "file": "host/test/oidc.test.ts",
+              "sha256": "265cb021dcd9eb7d3b5c2ce20ac6f286bd90bb2813241d966ed8ccf9ada7e25b",
+              "line": 213,
+              "rule": "secret/generic"
+            },
+            {
+              "file": "host/test/oidc.test.ts",
+              "sha256": "265cb021dcd9eb7d3b5c2ce20ac6f286bd90bb2813241d966ed8ccf9ada7e25b",
+              "line": 213,
+              "rule": "secret/generic-secret"
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

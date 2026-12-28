@@ -15,6 +15,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ConfigError, loadConfig, loadRepoConfig } from '../config.ts';
 import type { EngineConfig } from '../config.ts';
 import { compare, loadBaseline, writeBaseline } from '../baseline.ts';
@@ -22,6 +23,7 @@ import { check, type CheckResult } from '../engine.ts';
 import { isRecord } from '../../contract/contract.api.ts';
 import { NoEngine } from '../../scan/scan.api.ts';
 import { applyHeld } from '../held.ts';
+import { readArrived } from '../arrived.ts';
 import { readLaid } from '../laid.ts';
 import { lintRatchetMain } from '../lint-ratchet.ts';
 import { logicalLocMain } from '../gates/logical-loc.ts';
@@ -48,12 +50,24 @@ function changedFilesOf(root: string, base: string): string[] {
   return [...tracked, ...list(['ls-files', '-o', '-z', '--exclude-standard'])];
 }
 
+/** What arrived from a release here, and what both engines say about that release as published (packages/gates/arrived.ts). */
+async function cameFrom(root: string, config: EngineConfig, today: string, withV2: boolean) {
+  const arrived = readArrived(root, { toolRoot: fileURLToPath(new URL('../../../', import.meta.url)) }), laid = arrived.lay();
+  if (!laid) return { arrived, done: () => undefined };
+  const v1 = await check(laid.dir, config, { today });
+  const v2 = withV2 ? (await runV2({ repo: laid.dir, today, v1: false, recordRuleEvents: false })).findings : [];
+  return { arrived, done: laid.done, base: { dir: laid.dir, findings: [...v1.findings, ...v2] } };
+}
+type Came = Awaited<ReturnType<typeof cameFrom>>;
+
 /** The findings on files a generator laid and the moved-in folders' held ones, out of both engines' results. */
-function takeHeld(root: string, checked: CheckResult, v2: readonly V2Finding[], part: boolean) {
+function takeHeld(root: string, checked: CheckResult, v2: readonly V2Finding[], part: boolean, came: Came) {
   // siso-gates does not run the kit's own ast-grep rules, and a scoped run does not measure the whole repo.
-  const laid = readLaid(root), { own, out } = laid.split([...checked.findings, ...v2]), laidLine = laid.line(out);
+  const laid = readLaid(root), mine = laid.split([...checked.findings, ...v2]), laidLine = laid.line(mine.out);
+  const { own, out } = came.arrived.split(mine.own, came.base), arrivedLine = came.arrived.line(out);
   const held = applyHeld(root, own, { sees: (rule) => !rule.startsWith('ast-grep/'), part });
-  const old = { ...held, problems: [...laid.problems, ...held.problems], lines: [...held.lines, ...(laidLine ? [laidLine] : [])] };
+  const old = { ...held, problems: [...laid.problems, ...came.arrived.problems, ...held.problems],
+    lines: [...held.lines, ...[laidLine, arrivedLine].filter(Boolean)] };
   const open = new Set<unknown>(old.findings), regressions = checked.comparison.regressions.filter((f) => open.has(f));
   const r: CheckResult = { ...checked, findings: checked.findings.filter((f) => open.has(f)), comparison: { ...checked.comparison, regressions },
     exitCode: checked.write ? checked.exitCode : regressions.length ? 1 : 0 };
@@ -151,7 +165,9 @@ async function runCheck(argv: readonly string[]): Promise<number> {
   if (run) void v1.then(run.none, run.none);
   const [checked, result] = await Promise.all([v1, run ? runV2({ repo: root, today, v1: false, together: run, recordRuleEvents: false, ...paths }) : null]);
   const v2All = result?.findings ?? [];
-  const { r, v2Raw, old, heldCount } = takeHeld(root, checked, v2All, !withV2 || selected !== undefined || changed !== null);
+  const came = await cameFrom(root, config, today, withV2);
+  const { r, v2Raw, old, heldCount } = takeHeld(root, checked, v2All, !withV2 || selected !== undefined || changed !== null, came);
+  came.done();
   const v2 = [...(full && scoped ? v2Raw.filter(f => scoped.has(f.file)) : v2Raw), ...old.problems];
   // The CLI runs v1 separately. Record both engines once, after applying the reporting scope.
   if (flags.includes('--record-events') || process.env['SISO_RULE_EVENTS'] === '1') {

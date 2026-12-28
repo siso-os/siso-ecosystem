@@ -9,11 +9,13 @@ import {
   applyHeld, DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, HELD_FILE, heldMain, type Laid, laidAtInit, laidBy, type LaidPin, laidPinProblem,
   type MovedIn, movedInProblem, oxOwner, provenLaid, readLaid, runV2, tsconfigProblems, type V2Finding as Finding, validLaidPin, validMovedIn,
 } from '../gates/index.ts';
+import { type Arrived, readArrived, type Releases } from '../gates/index.ts';
 import { fileURLToPath } from 'node:url';
 import { isRecord, nativeTsc, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
 import { checkLaws, LOCK, LOCK_SCHEMA, repoFiles, type RepoSize, validRepoSize } from './laws.ts';
 import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
+import { arrivedTypes } from './arrived.ts';
 import { oldBugsFor, oldBugsMain } from './old-bugs.ts';
 import { main as toolchainMain } from './toolchain.ts';
 import { checkDrift, checkReachabilityAt, scanHarnessSources } from '../rewrite-gates/index.ts';
@@ -755,6 +757,8 @@ export interface DoctorOptions extends UpstreamOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Where the kit's tools (node_modules/.bin/ast-grep, oxlint) live; the running kit by default. */
   readonly toolRoot?: string;
+  /** Releases to hold an arrived folder against; Bedrock's own list by default, and the command line takes no other. */
+  readonly releases?: readonly Releases[];
 }
 /** The gate id an ast-grep or oxlint finding is also reported under: the gates engine runs the kit's ast-grep rules and
  *  owns six oxlint rules (lint-owners), so `verify` sees each of those twice. */
@@ -824,26 +828,57 @@ export interface DoctorReport {
   readonly findings: Finding[]; readonly held: number; readonly beside: string; readonly heldLines: readonly string[];
   /** What a generator laid here, and the findings left out because of it (packages/gates/laid.ts). */
   readonly laid: Laid; readonly notOurs: readonly Finding[];
+  /** The same for code that arrived from a release (packages/gates/arrived.ts). */
+  readonly arrived: Arrived; readonly arrivedLine: string;
+}
+const arrivedIn = (dir: string, opts: DoctorOptions): Arrived =>
+  readArrived(dir, { toolRoot: opts.toolRoot ?? KIT_ROOT, ...(opts.releases ? { releases: opts.releases } : {}) });
+/** Who wrote this file is not this repo: laid by a generator, or a release's own. */
+const withArrived = (laid: Laid, arrived: Arrived): Laid => ({ ...laid, given: (f) => laid.given(f) || arrived.given(f) });
+/** A check's findings without what the arrived release already had: the same check runs over the release as published. */
+async function lessArrived<T extends Finding>(
+  arrived: Arrived, findings: readonly T[], check: (dir: string) => readonly Finding[] | Promise<readonly Finding[]>,
+): Promise<{ readonly own: readonly T[]; readonly out: readonly T[] }> {
+  const base = arrived.lay();
+  try { return arrived.split(findings, base ? { dir: base.dir, findings: await check(base.dir) } : undefined); } finally { base?.done(); }
+}
+/** Type errors of the arrived folder, which the repo's own tsconfig need not read. */
+function typesOfArrived(dir: string, arrived: Arrived, bedrock: string): Finding[] {
+  if (arrived.release === null) return [];
+  const base = arrived.lay();
+  try {
+    let crashed: Finding[] = [];
+    const found = arrivedTypes(dir, arrived, repoFiles(dir), base?.dir ?? null, join(bedrock, 'node_modules', '@types'), (cwd, config) => {
+      const r = typecheck(cwd, bedrock, config);
+      crashed = r.findings.filter((f) => f.rule === 'typecheck/failed' || f.rule === 'tool/missing');
+      return r.findings;
+    });
+    return [...found, ...crashed];
+  } finally { base?.done(); }
 }
 /** Doctor without the findings on files a generator laid, and with the moved-in folders' held findings taken out and counted (packages/gates/held.ts). */
 export async function doctorReport(dir: string, opts: DoctorOptions = {}): Promise<DoctorReport> {
-  const laid = readLaid(dir), { own, out } = laid.split(await rawFindings(dir, opts, laid)), old = applyHeld(dir, own);
-  const findings = foldTwins([...laid.problems, ...old.findings, ...old.problems])
+  const laid = readLaid(dir), arrived = arrivedIn(dir, opts), mine = laid.split(await rawFindings(dir, opts, withArrived(laid, arrived)));
+  const came = await lessArrived(arrived, mine.own, (base) => rawFindings(base, opts, withArrived(readLaid(base), arrivedIn(base, opts))));
+  const old = applyHeld(dir, came.own), types = typesOfArrived(dir, arrived, opts.toolRoot ?? KIT_ROOT);
+  const findings = foldTwins([...laid.problems, ...arrived.problems, ...old.findings, ...old.problems, ...types])
     .toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
-  return { findings, held: old.held, beside: old.beside, heldLines: old.lines, laid, notOurs: foldTwins(out) };
+  return { findings, held: old.held, beside: old.beside, heldLines: old.lines, laid, notOurs: foldTwins(mine.out),
+    arrived, arrivedLine: arrived.line(foldTwins(came.out)) };
 }
 export const doctor = async (dir: string, opts: DoctorOptions = {}): Promise<Finding[]> => (await doctorReport(dir, opts)).findings;
 
-function typecheckCmd(dir: string, bedrock: string): { cmd: string; args: string[]; label: string } | null {
+function typecheckCmd(dir: string, bedrock: string, config = join(dir, 'tsconfig.json')): { cmd: string; args: string[]; label: string } | null {
   const typeRoots = existsSync(join(dir, 'node_modules', '@types', 'node')) ? [] : ['--typeRoots', join(bedrock, 'node_modules', '@types')];
   const native = nativeTsc(dir, bedrock);
   if (native) {
-    const info = join(dir, '.out', 'tsgo.tsbuildinfo');
+    // A config written for one question keeps its own build info beside it, and never the repo's.
+    const info = config === join(dir, 'tsconfig.json') ? join(dir, '.out', 'tsgo.tsbuildinfo') : `${config}.tsbuildinfo`;
     return { cmd: native, label: basename(native), args: ['--noEmit', '--pretty', 'false', '--incremental',
-      '--tsBuildInfoFile', info, '-p', join(dir, 'tsconfig.json'), ...typeRoots] };
+      '--tsBuildInfoFile', info, '-p', config, ...typeRoots] };
   }
   const tsc = [join(dir, 'node_modules', 'typescript', 'bin', 'tsc'), join(bedrock, 'node_modules', 'typescript', 'bin', 'tsc')].find((p) => existsSync(p));
-  return tsc ? { cmd: process.execPath, label: 'tsc', args: [tsc, '--noEmit', '--pretty', 'false', '-p', join(dir, 'tsconfig.json'), ...typeRoots] } : null;
+  return tsc ? { cmd: process.execPath, label: 'tsc', args: [tsc, '--noEmit', '--pretty', 'false', '-p', config, ...typeRoots] } : null;
 }
 function parseTypecheck(dir: string, label: string, r: ToolRun): { ok: boolean; findings: Finding[] } {
   const findings: Finding[] = [];
@@ -856,8 +891,8 @@ function parseTypecheck(dir: string, label: string, r: ToolRun): { ok: boolean; 
   }
   return { ok: r.status === 0, findings };
 }
-export function typecheck(dir: string, bedrock: string): { ok: boolean; findings: Finding[] } {
-  const spec = typecheckCmd(dir, bedrock);
+export function typecheck(dir: string, bedrock: string, config?: string): { ok: boolean; findings: Finding[] } {
+  const spec = typecheckCmd(dir, bedrock, config);
   if (!spec) {
     return { ok: false, findings: [finding('tool/missing', 'tsconfig.json', 1,
       'TypeScript is not installed in the repo or in siso-bedrock.', 'run npm ci.')] };
@@ -1016,14 +1051,19 @@ export async function verify(dir: string, opts: VerifyOptions = {}): Promise<Ver
     tcTask, lintAsync(dir, KIT_ROOT), doctorReport(dir, opts),
     Promise.resolve().then(() => runClientRealityChecks(dir, opts)),
   ]);
-  const real = doc.laid.split(reality), linted = doc.laid.split(lt.findings);
+  const realMine = doc.laid.split(reality), lintMine = doc.laid.split(lt.findings), { arrived } = doc;
+  const real = await lessArrived(arrived, realMine.own, (base) => runClientRealityChecks(base, opts));
+  const linted = await lessArrived(arrived, lintMine.own, (base) => lint(base, KIT_ROOT).findings);
+  // The arrived folder's types are doctor's (typesOfArrived), with the settings it was written under.
+  const typed = arrived.release === null ? tc.findings : tc.findings.filter((f) => !f.file.startsWith(arrived.folder));
   const allDoc = [...doc.findings, ...real.own, ...oldBugsFor(dir, opts.env, opts.noTest)];
   // A linter that failed on laid files alone has nothing against this repo; one that could not run names no laid file.
-  const lintOk = lt.ok || (linted.out.length > 0 && !linted.own.some((f) => f.severity === 'error'));
+  const lintOk = lt.ok || (linted.out.length + lintMine.out.length > 0 && !linted.own.some((f) => f.severity === 'error'));
   const tests = opts.noTest ? { code: 0, out: '' } : runTests(dir, testArgs(dir));
-  const laidLine = doc.laid.line(foldTwins([...linted.out, ...doc.notOurs, ...real.out]));
-  return { ok: tc.ok && lintOk && allDoc.length === 0 && tests.code === 0, typecheck: tc.ok, lint: lintOk, heldLines: doc.heldLines, laidLine, tests,
-    findings: [...tc.findings, ...foldTwins([...linted.own, ...allDoc])] };
+  const laidLine = [doc.laid.line(foldTwins([...lintMine.out, ...doc.notOurs, ...realMine.out])), doc.arrivedLine].filter(Boolean).join('\n');
+  const typesOk = tc.ok || (typed.length === 0 && tc.findings.length > 0);
+  return { ok: typesOk && lintOk && allDoc.length === 0 && tests.code === 0, typecheck: typesOk, lint: lintOk, heldLines: doc.heldLines, laidLine, tests,
+    findings: [...typed, ...foldTwins([...linted.own, ...allDoc])] };
 }
 
 const print = (findings: readonly Finding[]): void => { for (const f of findings) process.stdout.write(`${formatFinding(f)}\n`); };
@@ -1032,10 +1072,23 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === 'tools') return toolchainMain(argv.slice(1));
   if (argv[0] === 'skill') return skillMain(KIT_ROOT, argv.slice(1));
   if (argv[0] === 'old-bugs') return oldBugsMain(argv.slice(1), formatFinding);
+  if (argv[0] === 'arrived') {
+    const [, at = '.', flag, from] = argv, arrived = arrivedIn(resolve(at), {});
+    if (arrived.release === null || (flag !== undefined && (flag !== '--from' || from === undefined))) {
+      process.stderr.write(`${arrived.problems[0]?.message ?? 'usage: siso-kit.ts arrived <dir> [--from <the unpacked release>]'}\n`);
+      return arrived.release === null ? 1 : 2;
+    }
+    const { kept, lost } = arrived.keep(from);
+    process.stdout.write(`arrived: the released text of ${kept.length} changed file(s) is kept in ${arrived.folder}.base/; commit it\n`);
+    for (const f of lost) process.stdout.write(`arrived: not found: ${f}\n`);
+    return lost.length ? 1 : 0;
+  }
   if (argv[0] === 'held') {
     const dir = resolve(argv[1] ?? '.');
     const laid = readLaid(dir);
-    return heldMain(dir, argv[2], async () => laid.split(await rawFindings(dir, {}, laid)).own);
+    const arrived = arrivedIn(dir, {});
+    return heldMain(dir, argv[2], async () => [...(await lessArrived(arrived, laid.split(await rawFindings(dir, {}, withArrived(laid, arrived))).own,
+      (base) => rawFindings(base, {}, readLaid(base)))).own]);
   }
   if (argv[0] === 'ci') return ciMain(argv.slice(1), { kitRoot: KIT_ROOT });
   const dd = argv.indexOf('--');
@@ -1136,7 +1189,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       return r.exit;
     }
     if (cmd === 'doctor') {
-      const { findings: f, held, beside, heldLines, laid, notOurs } = await doctorReport(dir, opts), laidLine = laid.line(notOurs);
+      const { findings: f, held, beside, heldLines, laid, notOurs, arrivedLine } = await doctorReport(dir, opts);
+      const laidLine = [laid.line(notOurs), arrivedLine].filter(Boolean).join('\n');
       const lock = readLock(dir), off = typeof lock === 'string' ? [] : switchedOff(dir, lock);
       const extra = { ...(held ? { held } : {}), ...(laidLine ? { notOurs: laidLine } : {}) };
       if (v.json) process.stdout.write(`${JSON.stringify({ ok: f.length === 0, findings: f, switchedOff: off, ...extra }, null, 2)}\n`);
