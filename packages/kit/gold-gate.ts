@@ -30,7 +30,7 @@ export interface GoldConfig {
   readonly ui?: { readonly url?: string; readonly timeLimit?: string; readonly pairs?: ReadonlyArray<readonly [string, string]> };
   readonly events?: boolean;
   readonly capRatchet?: boolean;
-  readonly roles?: { readonly spec?: string; readonly urlEnv?: string };
+  readonly roles?: { readonly spec?: string; readonly socketDir?: string; readonly port?: string; readonly database?: string; readonly urlEnv?: string };
   readonly multistream?: string;
 }
 export interface GoldRolesRun { readonly target: PgTarget | PgConn; readonly spec: RoleConformanceSpec }
@@ -81,7 +81,7 @@ export function readGoldConfig(dir: string): GoldConfig {
     : [];
   const ui = isRecord(uiRaw) ? { ...strFields(uiRaw, ['url', 'timeLimit']), ...(pairs.length ? { pairs } : {}) } : undefined;
   const rolesRaw = g['roles'];
-  const roles = isRecord(rolesRaw) ? strFields(rolesRaw, ['spec', 'urlEnv']) : undefined;
+  const roles = isRecord(rolesRaw) ? strFields(rolesRaw, ['spec', 'socketDir', 'port', 'database', 'urlEnv']) : undefined;
   const multistream = str(g['multistream']);
   return {
     ...(sql !== undefined ? { sql } : {}),
@@ -279,11 +279,11 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
         let target: PgTarget | null = null;
         try {
           const u = new URL(urlVal);
+          const sock = cfg.roles?.socketDir ?? (u.searchParams.get('host') ?? '/var/run/postgresql');
           target = {
-            host: u.hostname, port: u.port ? Number(u.port) : 5432,
-            database: u.pathname.replace(/^\//, '') || 'postgres',
+            socketDir: sock, port: cfg.roles?.port ? Number(cfg.roles.port) : (u.port ? Number(u.port) : 5432),
+            database: cfg.roles?.database ?? (u.pathname.replace(/^\//, '') || 'postgres'),
             ...(u.username ? { user: decodeURIComponent(u.username) } : {}),
-            ...(u.password ? { password: decodeURIComponent(u.password) } : {}),
           };
         } catch {
           problems.push(`roles: env ${urlKey} is not a valid postgres URL`);
@@ -314,7 +314,7 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
       checked += r.total;
       for (const row of r.rows) {
         if (!row.selfTestPassed || !row.targetPassed) {
-          findings.push(mk(`gold/multistream/${row.id}`, rel, 1, `${row.scarOrigin}: ${row.invariant}`, 'fix multistream drill regression before release.'));
+          findings.push(mk(`gold/multistream/${row.id}`, rel, 1, row.detail || row.id, 'fix multistream drill regression before release.'));
         }
       }
     }

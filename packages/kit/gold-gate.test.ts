@@ -274,7 +274,7 @@ test('runGoldGate runs role-conformance (catches planted superuser role/URL) and
   try {
     const superRole = await runGoldGate(dir, {
       roles: {
-        target: { host: '127.0.0.1', port: 5432, database: 'app', user: 'postgres' },
+        target: { socketDir: '/tmp', port: 5432, database: 'app', user: 'postgres' },
         spec: { role: 'app_worker', tables: [{ table: 'orders', allowed: ['SELECT'] }] },
       },
     });
