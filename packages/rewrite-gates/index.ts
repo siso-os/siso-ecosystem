@@ -58,3 +58,43 @@ export {
   safeParseJson,
 } from './crucible/pure-fences.ts';
 export type { DecimalOptions } from './crucible/pure-fences.ts';
+export {
+  generateSchemaSamples,
+  sampleBoundaryCases,
+  sampleValidFull,
+  sampleValidMinimal,
+} from './crucible/schema-samples.ts';
+export type {
+  BoundarySample,
+  BoundarySampleKind,
+  JsonSchema,
+  JsonSchemaType,
+  SchemaSampleBundle,
+  SchemaSampleOptions,
+} from './crucible/schema-samples.ts';
+export {
+  assertLoopbackBaseUrl,
+  collectForbiddenCanaries,
+  DEFAULT_DENY_STATUSES,
+  DEFAULT_TIMEOUT_MS,
+  evaluateAccessResponse,
+  runAccessMatrix,
+  STANDARD_PRINCIPALS,
+} from './crucible/access-matrix.ts';
+export type {
+  AccessCellResult,
+  AccessExpectation,
+  AccessMatrixConfig,
+  AccessMatrixReport,
+  AccessPrincipal,
+  AccessRouteSpec,
+  AccessViolation,
+  AccessViolationCode,
+  AllowExpectation,
+  DenyExpectation,
+  EvaluateAccessInput,
+  HttpMethod,
+  PolicyDecision,
+  SchemaBoundaryCellResult,
+  StandardPrincipal,
+} from './crucible/access-matrix.ts';
