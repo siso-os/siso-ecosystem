@@ -1,0 +1,7 @@
+export { validateShard, validateStageTransition, validateShardDirectory, type Shard } from './src/shard-schema.ts';
+export { checkLifecycle } from './src/checks/shard-lifecycle.ts';
+export { checkPins } from './src/checks/pin-skew.ts';
+export { checkOrphans } from './src/checks/orphan-packages.ts';
+export { checkPlacement } from './src/checks/placement-and-dupes.ts';
+export { buildIndex } from './src/query.ts';
+export { audit } from './src/audit.ts';

@@ -1,0 +1,11 @@
+{
+  "shards": "catalog",
+  "pins": {
+    "latest": "siso.shard/1",
+    "consumers": [{ "path": "catalog/*.shard.json", "json_path": "schema" }]
+  },
+  "orphans": { "packages": ["../src/checks"], "consumers": ["../src/audit.ts"] },
+  "placement": {
+    "rules": [{ "repo": "..", "forbidden": "industry/**/ci-*.ts", "belongs_in": "bedrock" }]
+  }
+}
