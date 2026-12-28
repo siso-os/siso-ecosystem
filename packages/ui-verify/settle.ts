@@ -239,7 +239,8 @@ export async function settlePage(driver: SettleDriver, options: SettleOptions = 
       return {
         ok: false,
         code: 'UNSTABLE_RENDER',
-        message: `DOM kept mutating across ${String(quiet.framesObserved)} frames (${String(quiet.mutationsObserved)} mutations); failed to achieve ${String(cfg.quietFrames)} quiet frames`,
+        message: `DOM kept mutating across ${String(quiet.framesObserved)} frames`
+          + ` (${String(quiet.mutationsObserved)} mutations); failed to achieve ${String(cfg.quietFrames)} quiet frames`,
         rounds,
         totalFramesObserved,
         totalMutationsObserved,

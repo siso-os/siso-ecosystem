@@ -71,7 +71,10 @@ test('catches dead rule, dead selector, unused --foo, dead @keyframes, orphan sh
   const sources = [
     {
       path: 'src/index.html',
-      content: '<link rel="stylesheet" href="styles/main.css"><link rel="stylesheet" href="styles/empty.css"><link rel="stylesheet" href="styles/layers-only.css"><div class="card"></div>',
+      content: '<link rel="stylesheet" href="styles/main.css">'
+        + '<link rel="stylesheet" href="styles/empty.css">'
+        + '<link rel="stylesheet" href="styles/layers-only.css">'
+        + '<div class="card"></div>',
     },
     {
       path: 'src/tier.ts',

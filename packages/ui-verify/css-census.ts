@@ -355,7 +355,11 @@ function hasAnyLiveCustomProp(
 ): boolean {
   for (const d of declarations) {
     if (!d.isCustomProp) continue;
-    if (preserveProps.has(d.property) || usage.varRefs.has(d.property) || matchesPrefixOrSuffix(d.property.slice(2), usage.dynamicPrefixes, usage.dynamicSuffixes)) {
+    if (
+      preserveProps.has(d.property)
+      || usage.varRefs.has(d.property)
+      || matchesPrefixOrSuffix(d.property.slice(2), usage.dynamicPrefixes, usage.dynamicSuffixes)
+    ) {
       return true;
     }
   }

@@ -354,7 +354,8 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
   IMPORT_SPEC_RE.lastIndex = 0;
   for (const m of codeOnly.matchAll(IMPORT_SPEC_RE)) {
     const rawMatch = raw.slice(m.index, m.index + m[0].length);
-    const quoteMatch = /['"]([^'"]+)['"]/.exec(rawMatch.slice(rawMatch.lastIndexOf(m[1] !== undefined ? 'from' : '(') >= 0 ? rawMatch.lastIndexOf(m[1] !== undefined ? 'from' : '(') : 0));
+    const anchorIdx = rawMatch.lastIndexOf(m[1] !== undefined ? 'from' : '(');
+    const quoteMatch = /['"]([^'"]+)['"]/.exec(rawMatch.slice(anchorIdx >= 0 ? anchorIdx : 0));
     const spec = quoteMatch?.[1] ?? '';
     if (spec && isCrossModuleInternalImport(spec, doorPattern)) {
       findings.push(

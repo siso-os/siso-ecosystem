@@ -121,7 +121,8 @@ function evaluateSide(
     stats,
     attested,
     threshold,
-    reason: `${label} is ${pct}% single colour rgba(${String(r)},${String(g)},${String(b)},${String(a)}) >= threshold ${limitPct}%${attested ? ' (even with DOM attestation)' : ' (DOM not attested on both sides)'}`,
+    reason: `${label} is ${pct}% single colour rgba(${String(r)},${String(g)},${String(b)},${String(a)}) >= threshold ${limitPct}%`
+      + (attested ? ' (even with DOM attestation)' : ' (DOM not attested on both sides)'),
   };
 }
 
