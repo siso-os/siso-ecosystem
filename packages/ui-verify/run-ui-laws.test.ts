@@ -40,3 +40,12 @@ test('no source file is NOT MEASURED, never a pass', () => {
   assert.equal(r.code, 2);
   assert.match(r.out, /NOT MEASURED/);
 });
+
+test('a folder in the settings that is not there is not measured, not a crash', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ui-laws-'));
+  made.push(root);
+  writeFileSync(join(root, 'ui.json'), JSON.stringify({ roots: ['nowhere'] }));
+  const r = spawnSync(process.execPath, [COMMAND, '--repo', root, '--config', join(root, 'ui.json')], { encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /^NOT MEASURED: no folder nowhere/);
+});

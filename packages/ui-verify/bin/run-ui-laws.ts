@@ -7,7 +7,7 @@
 // `allow` is a ratchet: the count each law may not pass, so an app with old findings can adopt the check today.
 // Exit: 0 within the limits, 1 over one, 2 bad settings or NOT MEASURED (no source file was read).
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runCssCensus } from '../css-census.ts';
 import { lintUiLaws, UI_LAW_RULES } from '../ui-law-lint.ts';
@@ -63,6 +63,11 @@ export function runUiLaws(argv: readonly string[]): number {
   if (locked.length > 0 && since === undefined) process.stdout.write('NOT MEASURED locked files: pass --since REF to say what changed\n');
   const paths: string[] = [];
   const roots = strings(parsed['roots']);
+  const gone = roots.filter((root) => !existsSync(join(repo, root)));
+  if (gone.length > 0) {
+    process.stdout.write(`NOT MEASURED: no folder ${gone.join(', ')} in ${repo}, so nothing here is a result\n`);
+    return 2;
+  }
   for (const root of roots.length > 0 ? roots : ['']) walk(repo, root.replace(/\/+$/, ''), paths);
   const files = paths.toSorted().map((path) => ({ path, content: readFileSync(join(repo, path), 'utf8') }));
   const sources = files.filter((f) => !SHEET.test(f.path));
