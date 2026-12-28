@@ -3,23 +3,47 @@
 import { isRecord } from '../contract/contract.api.ts';
 import { auditHtmlLayerOrder, auditViewportLayout, wcagContrastRatio, type RgbaImage } from '../ui-verify/index.ts';
 
-export type ScreenRule = 'contrast' | 'overflow' | 'off-screen' | 'tap-target' | 'broken-image' | 'covered' | 'css-layer' | 'console' | 'blank';
+export type ScreenRule =
+  | 'contrast' | 'overflow' | 'off-screen' | 'tap-target' | 'input-zoom'
+  | 'broken-image' | 'covered' | 'css-layer' | 'console' | 'blank';
 export interface ScreenFinding {
   readonly rule: ScreenRule; readonly viewport: string; readonly route: string; readonly selector: string; readonly detail: string;
   /** How bad, so a known finding that grows counts as new. */ readonly amount: number;
 }
 interface TextSample {
   readonly selector: string; readonly fg: readonly number[]; readonly large: boolean;
+  /** Effective opacity (ancestor opacities * text alpha) in (0, 1]; absent means 1. */
+  readonly alpha?: number;
   /** Where the words are in the window. */ readonly at: readonly number[];
   /** Read from the pixels behind them; absent until then. */ readonly bg?: readonly number[];
 }
 interface Box { readonly selector: string; readonly left: number; readonly right: number; readonly width: number; readonly height: number }
+export interface InputFont { readonly selector: string; readonly fontSize: number }
 export interface ScreenProbe {
   readonly clientWidth: number; readonly viewWidth: number; readonly scrollWidth: number; readonly seen: number; readonly textLength: number;
   readonly landmarks: readonly string[]; readonly html: string; readonly texts: readonly TextSample[];
   readonly boxes: readonly Box[]; readonly taps: readonly Box[]; readonly broken: readonly string[];
   readonly covered: readonly { readonly selector: string; readonly by: string }[];
-  /** Text out of view, faded, covered or over a picture: contrast was not measured for it. */ readonly unreadable: number;
+  /** Visible text-entry controls (input/textarea/select) and their computed font-size in px. */
+  readonly zoomInputs?: readonly InputFont[];
+  /** Text out of view, invisible, covered or over a picture: contrast was not measured for it. */ readonly unreadable: number;
+}
+
+const MOBILE_ZOOM_MAX_WIDTH = 500;
+const IOS_MIN_INPUT_FONT_PX = 16;
+
+/** Composite foreground RGB at effective alpha (ancestor opacities * text alpha) over opaque background RGB. */
+export function compositeOverBg(
+  fg: readonly number[],
+  bg: readonly number[],
+  alpha = 1,
+): [number, number, number] {
+  const a = Math.max(0, Math.min(1, alpha));
+  return [
+    (fg[0] ?? 0) * a + (bg[0] ?? 0) * (1 - a),
+    (fg[1] ?? 0) * a + (bg[1] ?? 0) * (1 - a),
+    (fg[2] ?? 0) * a + (bg[2] ?? 0) * (1 - a),
+  ];
 }
 
 /** Runs inside the page and returns a ScreenProbe. */
@@ -40,21 +64,32 @@ export const SCREEN_PROBE = `(() => {
     right: Math.round(r.right), width: Math.round(r.width), height: Math.round(r.height) }; };
   const all = Array.from(document.body.querySelectorAll('*')).filter(shown);
   const controls = all.filter((el) => el.matches('a[href],button,input:not([type=hidden]),select,textarea,[role=button]') && !el.disabled);
+  const zoomSkip = new Set(['checkbox', 'radio', 'range', 'hidden', 'file', 'color', 'button', 'submit', 'reset', 'image']);
+  const zoomInputs = all.filter((el) => {
+    if (el.disabled) return false;
+    const tag = el.tagName;
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return tag === 'INPUT' && !zoomSkip.has((el.getAttribute('type') || 'text').toLowerCase());
+  }).map((el) => ({ selector: name(el), fontSize: Number(parseFloat(getComputedStyle(el).fontSize).toFixed(2)) }));
   const texts = []; let unreadable = 0;
   for (const el of all) {
     const words = Array.from(el.childNodes).find((c) => c.nodeType === 3 && c.textContent.trim());
     if (el.disabled || !words) continue;
-    const style = getComputedStyle(el), fg = rgba(style.color), range = document.createRange();
+    const style = getComputedStyle(el), fg = rgba(style.webkitTextFillColor || style.color), range = document.createRange();
     range.selectNodeContents(words);
     const r = range.getClientRects()[0];
     if (!r || r.width < 2) continue;
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     const hit = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
-    let faded = fg[3] < 255;
-    for (let n = el; n && !faded; n = n.parentElement) faded = Number(getComputedStyle(n).opacity) < 1;
-    if (faded || !hit || !(el.contains(hit) || hit.contains(el))) { unreadable += 1; continue; }
+    let opacity = 1;
+    for (let n = el; n; n = n.parentElement) {
+      const o = Number(getComputedStyle(n).opacity);
+      if (Number.isFinite(o)) opacity *= o;
+    }
+    const alpha = opacity * (fg[3] / 255);
+    if (alpha <= 0 || !hit || !(el.contains(hit) || hit.contains(el))) { unreadable += 1; continue; }
     const size = parseFloat(style.fontSize);
-    texts.push({ selector: name(el), fg: fg.slice(0, 3), at: [r.left, r.top, r.width, r.height],
+    texts.push({ selector: name(el), fg: fg.slice(0, 3), alpha, at: [r.left, r.top, r.width, r.height],
       large: size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) });
   }
   const covered = [];
@@ -67,7 +102,7 @@ export const SCREEN_PROBE = `(() => {
     clientWidth: width, viewWidth: innerWidth, scrollWidth: doc.scrollWidth, seen: all.length, unreadable,
     textLength: document.body.innerText.trim().length,
     landmarks: Array.from(document.querySelectorAll('header,nav,main,aside,footer,h1,[role=main]')).filter(shown).map(name),
-    html: doc.outerHTML, texts, covered,
+    html: doc.outerHTML, texts, covered, zoomInputs,
     boxes: all.filter((el) => el.matches('a,button,input,select,textarea,h1,h2,h3,p,img') && !scrolls(el)).map(box),
     taps: controls.filter((el) => !(el.tagName === 'A' && getComputedStyle(el).display === 'inline')).map(box),
     broken: Array.from(document.images).filter((i) => i.complete && i.naturalWidth === 0 && i.getAttribute('src')).map(name),
@@ -113,7 +148,8 @@ export function isScreenProbe(v: unknown): v is ScreenProbe {
   if (!isRecord(v)) return false;
   const numbers = ['clientWidth', 'viewWidth', 'scrollWidth', 'seen', 'textLength', 'unreadable'].every((k) => typeof v[k] === 'number');
   const lists = ['landmarks', 'texts', 'boxes', 'taps', 'broken', 'covered'].every((k) => Array.isArray(v[k]));
-  return numbers && lists && typeof v['html'] === 'string';
+  const zoomOk = v['zoomInputs'] === undefined || Array.isArray(v['zoomInputs']);
+  return numbers && lists && zoomOk && typeof v['html'] === 'string';
 }
 
 export function judgeScreen(probe: ScreenProbe, at: {
@@ -126,9 +162,12 @@ export function judgeScreen(probe: ScreenProbe, at: {
   };
   for (const t of probe.texts) {
     if (t.bg === undefined) continue;
+    const alpha = t.alpha ?? 1;
+    if (!Number.isFinite(alpha) || alpha <= 0) continue;
     const need = t.large ? 3 : 4.5;
-    const got = wcagContrastRatio(rgb(t.fg), rgb(t.bg));
-    if (got < need) add('contrast', t.selector, `${got.toFixed(2)}:1, needs ${need}:1`, Math.round((need - got) * 100));
+    const bg = rgb(t.bg);
+    const got = wcagContrastRatio(compositeOverBg(t.fg, bg, alpha), bg);
+    if (got < need) add('contrast', t.selector, `${got.toFixed(2)}:1, needs ${need}:1`, Math.max(1, Math.round((need - got) * 100)));
   }
   if (probe.scrollWidth > probe.clientWidth) {
     add('overflow', 'page', `${probe.scrollWidth}px of content in ${probe.clientWidth}px`, probe.scrollWidth - probe.clientWidth);
@@ -143,6 +182,19 @@ export function judgeScreen(probe: ScreenProbe, at: {
     for (const f of auditViewportLayout([layout]).failures) {
       const rule = f.code === 'TAP_TARGET_TOO_SMALL' ? 'tap-target' : 'off-screen';
       add(rule, b.selector, rule === 'tap-target' ? `${b.width}x${b.height}px, needs 44x44` : `left ${b.left}, right ${b.right}`, amount);
+    }
+  }
+  const viewportWidth = probe.viewWidth > 0 ? probe.viewWidth : probe.clientWidth;
+  if (viewportWidth <= MOBILE_ZOOM_MAX_WIDTH) {
+    for (const input of probe.zoomInputs ?? []) {
+      if (Number.isFinite(input.fontSize) && input.fontSize < IOS_MIN_INPUT_FONT_PX) {
+        add(
+          'input-zoom',
+          input.selector,
+          `${input.fontSize}px font-size < ${IOS_MIN_INPUT_FONT_PX}px triggers mobile auto-zoom`,
+          Math.max(1, Math.round((IOS_MIN_INPUT_FONT_PX - input.fontSize) * 100)),
+        );
+      }
     }
   }
   for (const selector of probe.broken) add('broken-image', selector, 'the image did not load');
