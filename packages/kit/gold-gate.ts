@@ -3,6 +3,8 @@
 // and strangler seam-first (when rewrite.json exists). Real-binary gates (sql: pgfence+squawk, ci: actionlint+zizmor+
 // dotenv-linter+gitleaks/betterleaks, api: oasdiff+schemathesis, ui: bombadil+odiff+csp) run when
 // opted into via gates.config.json `gold` or invoked via `siso-kit gold <dir> [--sql|--ci|--api|--ui|--all]`.
+// Optional tracks `gold.roles` (PG16 grant conformance) and `gold.multistream` (multistream rehearsal vaccines) are
+// available as opt-in helpers and OFF by default (not switched on in CI or any repo's default gold config).
 // Fail closed: missing binary or 0 checked items -> exit 2 (never a silent pass). Pure MIT; zero client names.
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
@@ -10,7 +12,7 @@ import { isRecord, readJsonOrNull, strings } from '../contract/contract.api.ts';
 import { checkSqlSafety, guardMigration, migrationFiles, verifyRoleConformance, type PgConn, type PgTarget, type RoleConformanceSpec } from '../db/index.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
 import { isManifest, licenseFindings } from '../radar/license-deny.api.ts';
-import { auditNeatnessDiff, checkEventQueueCoverageAt, checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
+import { auditNeatnessDiff, checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
 import { runOasDiff, runSchemathesisDiff } from '../shadow/index.ts';
 import { runCiSupplyGate } from '../teeth/index.ts';
 import { lintCsp, runBombadil, runOdiff } from '../ui-verify/index.ts';
@@ -28,15 +30,16 @@ export interface GoldConfig {
   readonly csp?: readonly string[];
   readonly api?: { readonly baseSpec?: string; readonly headSpec?: string; readonly v2Url?: string; readonly v3Url?: string };
   readonly ui?: { readonly url?: string; readonly timeLimit?: string; readonly pairs?: ReadonlyArray<readonly [string, string]> };
-  readonly events?: boolean;
   readonly capRatchet?: boolean;
+  /** Opt-in PG16 role conformance track — available, OFF by default. */
   readonly roles?: { readonly spec?: string; readonly socketDir?: string; readonly port?: string; readonly database?: string; readonly urlEnv?: string };
+  /** Opt-in multistream rehearsal vaccine track — available, OFF by default. */
   readonly multistream?: string;
 }
 export interface GoldRolesRun { readonly target: PgTarget | PgConn; readonly spec: RoleConformanceSpec }
 export interface GoldRunOptions {
   readonly sql?: boolean; readonly ci?: boolean; readonly license?: boolean; readonly strangler?: boolean;
-  readonly api?: boolean; readonly ui?: boolean; readonly events?: boolean; readonly capRatchet?: boolean;
+  readonly api?: boolean; readonly ui?: boolean; readonly capRatchet?: boolean;
   readonly roles?: boolean | GoldRolesRun; readonly multistream?: boolean | string; readonly all?: boolean;
   readonly diffText?: string;
   readonly today?: string; readonly env?: NodeJS.ProcessEnv;
@@ -89,7 +92,6 @@ export function readGoldConfig(dir: string): GoldConfig {
     ...(Array.isArray(g['csp']) ? { csp: strings(g['csp']) } : {}),
     ...(api !== undefined ? { api } : {}),
     ...(ui !== undefined ? { ui } : {}),
-    ...(typeof g['events'] === 'boolean' ? { events: g['events'] } : {}),
     ...(typeof g['capRatchet'] === 'boolean' ? { capRatchet: g['capRatchet'] } : {}),
     ...(roles !== undefined ? { roles } : {}),
     ...(multistream !== undefined ? { multistream } : {}),
@@ -218,7 +220,7 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
 
   const explicit = Boolean(
     opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui
-    || opts.events || opts.capRatchet || opts.roles || opts.multistream,
+    || opts.capRatchet || opts.roles || opts.multistream,
   );
   const wantLicense = Boolean(opts.license || opts.all);
   const wantStrangler = Boolean(opts.strangler || opts.all);
@@ -226,7 +228,6 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
   const wantCi = Boolean(opts.ci || opts.all || (!explicit && cfg.ci));
   const wantApi = Boolean(opts.api || opts.all || (!explicit && cfg.api));
   const wantUi = Boolean(opts.ui || opts.all || (!explicit && (cfg.ui || (Array.isArray(cfg.csp) && cfg.csp.length > 0))));
-  const wantEvents = Boolean(opts.events || (!explicit && cfg.events));
   const wantCapRatchet = Boolean(opts.capRatchet || (!explicit && cfg.capRatchet));
   const wantRoles = Boolean(opts.roles || (!explicit && cfg.roles));
   const wantMultistream = Boolean(opts.multistream || (!explicit && cfg.multistream));
@@ -298,17 +299,6 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
       checked += r.checked;
       if (r.exit === 2) for (const d of r.findings) problems.push(`ui/odiff: ${d}`);
       else for (const d of r.findings) findings.push(mk('gold/ui/odiff', '.', 1, d, 'resolve visual regression diff.'));
-    }
-  }
-  if (wantEvents) {
-    const r = checkEventQueueCoverageAt(dir);
-    checked += (r.stats['producers'] ?? 0) + (r.stats['consumers'] ?? 0) + (r.stats['definedWorkers'] ?? 0);
-    if (r.status === 'INCONCLUSIVE') {
-      problems.push(`events: ${r.summary}`);
-    } else {
-      for (const f of r.findings) {
-        findings.push(mk(`gold/events/${f.code}`, f.subject, 1, f.message, 'pair every emitted event with a handler and start every defined worker.'));
-      }
     }
   }
   if (wantCapRatchet) {

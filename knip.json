@@ -14,6 +14,7 @@
     "packs/*/src/forge/buttons/*.ts!",
     "packs/*/ops/graft/trace-lock/trace-lock.ts!",
     "packages/kit/launcher.ts!",
+    "packages/cachelint/public.ts!",
     "packages/testloop/{reporter,fs-trace-hook,env-trace-hook,pure-sentinel,prove-fix}.ts!",
     "packages/deploy/{pull-deploy,release-gate,swarm-and-shadow}.ts!",
     "packages/teeth/{strict-test-assert,prove-anti-forge,supply-lock,workflow-credentials}.ts!",
