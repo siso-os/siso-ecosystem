@@ -33,6 +33,16 @@ const LIVE_SCAN = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|ya?ml|sh|bash|html|toml
 const LIVE_SKIP = new Set([CONFIG_FILE, 'siso.project.json', 'kit.lock', 'corpus/RETIRED-CLAIMS.json']);
 const CORE = ['**/core/**', '**/*-core.ts', '**/*.core.ts', 'packages/contract/**'].map(globTest);
 const RULES_AT = 'packages/engine/blood/gate_rules.blood';
+const NON_MONEY_RATIO_SUFFIX = /(?:Ratio|Percent|Pct|Fraction|Multiplier|Factor|Share)$|(?:_ratio|_percent|_pct|_fraction|_multiplier|_factor|_share)$/i;
+const NON_MONEY_BUDGET_PREFIX = /^error_?budget/i;
+
+function isNonMoneyRatioHit(rule: string, detail: string): boolean {
+  if (rule !== 'money/decimal-literal') return false;
+  const ident = /^([A-Za-z0-9_$.]+)\s+holds money as a decimal\b/.exec(detail)?.[1];
+  if (!ident) return false;
+  const leaf = ident.slice(ident.lastIndexOf('.') + 1);
+  return NON_MONEY_RATIO_SUFFIX.test(leaf) || NON_MONEY_BUDGET_PREFIX.test(leaf);
+}
 
 function asksOf({ files, layers, liveHosts, also }: FilePassInput): Ask[] {
   const asks = new Map((also?.asks ?? []).map((a) => [a.path, a]));
@@ -52,8 +62,10 @@ function graphOf(text: () => string, file: string, s: Said): FileGraphFacts {
 }
 function analysisOf(inp: FilePassInput, file: string, s: Said): FileAnalysis {
   const text = (): string => readFileSync(join(inp.repo, file), 'utf8');
-  const jsFindings: Finding[] = (s.rules ?? []).map(({ rule, line, detail }) => ({ gate: `v2/${rule.split('/', 1)[0] ?? ''}`, rule, file, line,
-    severity: 'error', kind: 'safety', see: RULES_AT, message: detail, fix: FIXES[rule] ?? detail }));
+  const jsFindings: Finding[] = (s.rules ?? [])
+    .filter(({ rule, detail }) => !isNonMoneyRatioHit(rule, detail))
+    .map(({ rule, line, detail }) => ({ gate: `v2/${rule.split('/', 1)[0] ?? ''}`, rule, file, line,
+      severity: 'error', kind: 'safety', see: RULES_AT, message: detail, fix: FIXES[rule] ?? detail }));
   for (const [line, host] of s.live ?? []) jsFindings.push({ gate: 'v2/live', rule: 'live/host-literal', file, line, severity: 'error', kind: 'safety',
     see: 'packages/gates/v2/file-pass.ts',
     message: `the LIVE host ${inp.liveHosts[host] ?? ''} is written into ${file}; one run of this code reaches production.`,

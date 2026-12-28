@@ -15,10 +15,10 @@
 //   audit/factory-ratio-blind  the factory and product globs match no code at all, so the ratio would be a fake 0
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { mapBounded, readJsonFile } from '../../contract/contract.api.ts';
-import { globMatcher } from '../../scan/index.ts';
+import { globMatcher, lexJs } from '../../scan/index.ts';
 import { finder } from '../types.ts';
 import type { Finding, Gate, GateContext } from '../types.ts';
 
@@ -134,6 +134,76 @@ async function teeth(ctx: GateContext, known: ReadonlySet<string>): Promise<{ fi
   return { findings: slots.flat(), rules, bitten };
 }
 
+const RUNNER_CALL = /^(?:(?:test|it|describe|suite|before|after|beforeEach|afterEach)(?:\.(?:describe|use|configure|concurrent|sequential|skip|only|todo|fixme|fail|each))*|defineConfig|defineProject)$/;
+const RUNNER_CONFIG_FILE = /(?:^|\/)(?:vitest|playwright|jest)\.config\.[a-z]+$/i;
+
+function prevNonWs(code: string, from: number): number {
+  let i = from;
+  while (i >= 0 && /\s/.test(code[i] ?? '')) i--;
+  return i;
+}
+
+function readCallee(code: string, parenIdx: number): string {
+  const end = prevNonWs(code, parenIdx - 1);
+  if (end < 0) return '';
+  let i = end;
+  while (i >= 0 && /[A-Za-z0-9_$.]/.test(code[i] ?? '')) i--;
+  return code.slice(i + 1, end + 1);
+}
+
+function isRetryPropInRunnerOption(code: string, pos: number, filePath: string): boolean {
+  let braceDepth = 0;
+  let parenDepth = 0;
+  for (let i = pos - 1; i >= 0; i--) {
+    const ch = code[i];
+    if (ch === '}') { braceDepth++; continue; }
+    if (ch === ')') { parenDepth++; continue; }
+    if (ch === '{') {
+      if (braceDepth > 0) { braceDepth--; continue; }
+      const before = prevNonWs(code, i - 1);
+      if (before < 0) return false;
+      const bch = code[before];
+      if (bch === ')' || (bch === '>' && code[before - 1] === '=')) return false;
+      if (RUNNER_CONFIG_FILE.test(filePath) && code.slice(Math.max(0, before - 6), before + 1) === 'default') return true;
+      continue;
+    }
+    if (ch === '(') {
+      if (parenDepth > 0) { parenDepth--; continue; }
+      const callee = readCallee(code, i);
+      return RUNNER_CALL.test(callee);
+    }
+  }
+  return false;
+}
+
+function isRealFlakyRetry(root: string, filePath: string, line: number, detail: string, cache: Map<string, string>): boolean {
+  if (!/(?:retry|retries):\s*$/.test(detail)) return true;
+  let code = cache.get(filePath);
+  if (code === undefined) {
+    const abs = join(root, filePath);
+    if (!existsSync(abs)) return true;
+    code = lexJs(readFileSync(abs, 'utf8'), filePath.endsWith('x')).code;
+    cache.set(filePath, code);
+  }
+  let curLine = 1;
+  let start = 0;
+  while (curLine < line && start < code.length) {
+    const nl = code.indexOf('\n', start);
+    if (nl === -1) return true;
+    start = nl + 1;
+    curLine++;
+  }
+  const nl = code.indexOf('\n', start);
+  const end = nl === -1 ? code.length : nl;
+  const slice = code.slice(start, end);
+  let sawKey = false;
+  for (const m of slice.matchAll(/\b(?:retry|retries)\s*:/g)) {
+    sawKey = true;
+    if (isRetryPropInRunnerOption(code, start + m.index, filePath)) return true;
+  }
+  return !sawKey;
+}
+
 export function potetoAudit(knownGates: readonly string[]): Gate {
   const known = new Set(knownGates);
   return {
@@ -143,11 +213,15 @@ export function potetoAudit(knownGates: readonly string[]): Gate {
       const findings: Finding[] = [];
       const isFactory = globMatcher(ctx.config.audit.factoryGlobs);
       const isProduct = ctx.config.audit.productGlobs.length ? globMatcher(ctx.config.audit.productGlobs) : null;
+      const lexedCache = new Map<string, string>();
       let factory = 0;
       let product = 0;
       for (const f of ctx.scan.files) {
         for (const s of f.suppressions) findings.push(find({ rule: s.rule, file: f.path, line: s.line, message: s.detail, fix: FIX[s.rule] ?? 'Remove the escape hatch.' }));
-        for (const s of f.flakyCalls) findings.push(find({ rule: s.rule, file: f.path, line: s.line, message: s.detail, fix: FIX[s.rule] ?? 'Remove the flake mask.' }));
+        for (const s of f.flakyCalls) {
+          if (s.rule === 'flaky/retry' && !isRealFlakyRetry(ctx.root, f.path, s.line, s.detail, lexedCache)) continue;
+          findings.push(find({ rule: s.rule, file: f.path, line: s.line, message: s.detail, fix: FIX[s.rule] ?? 'Remove the flake mask.' }));
+        }
         if (f.kind !== 'source' || f.isTest) continue;
         if (isFactory(f.path)) factory += f.codeLoc;
         else if (!isProduct || isProduct(f.path)) product += f.codeLoc;
