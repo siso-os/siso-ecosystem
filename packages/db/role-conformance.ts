@@ -162,13 +162,13 @@ async function runSqlProbe(
   conn: PgConn,
   tableLabel: string,
   probeLabel: string,
-  sql: string,
+  probeSql: string,
   expected: 'allow' | 'deny',
   privilege: TablePrivilege,
   column?: string,
 ): Promise<{ readonly probe: RoleProbeResult; readonly violation: RoleConformanceViolation | null }> {
   try {
-    await conn.query(sql);
+    await conn.query(probeSql);
     if (expected === 'allow') {
       return {
         probe: { table: tableLabel, probe: probeLabel, expected, outcome: 'allowed', ok: true },

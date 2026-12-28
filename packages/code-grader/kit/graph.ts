@@ -1,32 +1,65 @@
-// The import graph: relative and workspace-package imports resolved to repo files, entrypoints, the set reached from
-// them, and import cycles (Tarjan SCC over value imports; `import type` cannot cycle at runtime).
+// The import graph: relative and workspace-package imports (including package.json `exports` subpaths, dynamic
+// `import()`, and `new URL(..., import.meta.url)`) resolved to repo files, entrypoints, deterministic shortest-chain
+// reachability, and import cycles (Tarjan SCC over value imports; `import type` cannot cycle at runtime).
 import { dirname, posix } from 'node:path';
 import { lineOf } from './lines.ts';
 import { isRecord } from './types.ts';
-import type { Graph, ImportEdge, SourceFile } from './types.ts';
+import type { Graph, ImportEdge, ImportKind, SourceFile } from './types.ts';
 
 const IMPORT = new RegExp([
   /(?:^|[\s;}])(import|export)\s+(type\s+)?([^'"`;]*?)\s*from\s*['"]([^'"]+)['"]/.source,
-  /(?:^|[\s;(=])import\s*\(\s*['"]([^'"]+)['"]\s*\)|^\s*import\s+['"]([^'"]+)['"]/.source,
+  /(?:^|[\s;(=[,?:!&|{+])import\s*\(\s*['"]([^'"]+)['"]\s*(?:,|\))/.source,
+  /(?:^|[\s;}])import\s+['"]([^'"]+)['"]/.source,
+  /\bnew\s+URL\s*\(\s*['"](\.\.?\/[^'"]+\.(?:[cm]?[jt]sx?))['"]\s*,\s*import\.meta\.url\s*\)/.source,
 ].join('|'), 'gm');
 const EXT_TRY = ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts', '/index.tsx', '/index.mts'];
 const MAIN_GUARD = new RegExp([
   /import\.meta\.main\b|process\.argv\[1\][\s\S]{0,160}import\.meta\.(?:url|filename)/.source,
   /import\.meta\.(?:url|filename)[\s\S]{0,160}process\.argv\[1\]/.source,
 ].join('|'));
+const EXPORT_CONDITIONS = ['import', 'node', 'default'] as const;
 
-
-function namesOf(clause: string): { readonly names: string[]; readonly star: boolean } {
+function namesOf(clause: string): { readonly names: string[]; readonly star: boolean; readonly allInlineType: boolean } {
   const star = /\*/.test(clause);
   const brace = /\{([\s\S]*)\}/.exec(clause);
-  const names = brace === null ? [] : (brace[1] ?? '').split(',').map((s) => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0] ?? '').filter((s) =>
-    /^[\w$]+$/.test(s));
+  const items = brace === null ? [] : (brace[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const names = items.map((s) => s.replace(/^type\s+/, '').split(/\s+as\s+/)[0] ?? '').filter((s) => /^[\w$]+$/.test(s));
   const dflt = /^\s*([\w$]+)\s*(?:,|$)/.exec(clause);
-  if (dflt !== null && dflt[1] !== undefined && dflt[1] !== 'type') names.push('default');
-  return { names, star };
+  const hasDefault = dflt !== null && dflt[1] !== undefined && dflt[1] !== 'type';
+  if (hasDefault) names.push('default');
+  const allInlineType = !star && !hasDefault && items.length > 0 && items.every((s) => /^type\s+[\w$]/.test(s));
+  return { names, star, allInlineType };
 }
 
-interface Workspace { readonly byName: ReadonlyMap<string, string>; readonly entries: readonly string[] }
+interface ExportRule { readonly key: string; readonly target: string }
+interface PkgMeta { readonly dir: string; readonly exports: readonly ExportRule[]; readonly main: string | null }
+interface Workspace { readonly byName: ReadonlyMap<string, PkgMeta>; readonly entries: readonly string[] }
+
+function exportTarget(v: unknown): string | null {
+  if (typeof v === 'string') return v;
+  if (!isRecord(v)) return null;
+  for (const cond of EXPORT_CONDITIONS) {
+    const t = exportTarget(v[cond]);
+    if (t !== null) return t;
+  }
+  return null;
+}
+
+function exportRules(exp: unknown): ExportRule[] {
+  if (typeof exp === 'string') return [{ key: '.', target: exp }];
+  if (!isRecord(exp)) return [];
+  const keys = Object.keys(exp);
+  if (!keys.some((k) => k.startsWith('.'))) {
+    const t = exportTarget(exp);
+    return t === null ? [] : [{ key: '.', target: t }];
+  }
+  const out: ExportRule[] = [];
+  for (const key of keys) {
+    const t = exportTarget(exp[key]);
+    if (t !== null) out.push({ key, target: t });
+  }
+  return out;
+}
 
 function pkgEntry(dir: string, pkg: Record<string, unknown>, has: (p: string) => boolean): string[] {
   const out: string[] = [];
@@ -50,54 +83,151 @@ function pkgEntry(dir: string, pkg: Record<string, unknown>, has: (p: string) =>
 }
 
 function workspace(files: readonly SourceFile[], json: (rel: string) => unknown, has: (p: string) => boolean): Workspace {
-  const byName = new Map<string, string>();
+  const byName = new Map<string, PkgMeta>();
   const entries: string[] = [];
   for (const f of files) {
     if (f.base !== 'package.json' || f.kind === 'fixture') continue;
     const pkg = json(f.rel);
     if (!isRecord(pkg)) continue;
     const dir = dirname(f.rel) === '.' ? '' : dirname(f.rel);
-    if (typeof pkg['name'] === 'string') byName.set(pkg['name'], dir);
+    if (typeof pkg['name'] === 'string') {
+      byName.set(pkg['name'], {
+        dir,
+        exports: exportRules(pkg['exports']),
+        main: typeof pkg['main'] === 'string' ? pkg['main'] : null,
+      });
+    }
     entries.push(...pkgEntry(dir, pkg, has));
   }
   return { byName, entries };
 }
 
-function resolveSpec(from: string, spec: string, has: (p: string) => boolean, ws: Workspace): string | null {
-  let base: string;
-  if (spec.startsWith('.')) base = posix.normalize(posix.join(posix.dirname(from), spec));
-  else {
-    const parts = spec.split('/');
-    const nameLen = spec.startsWith('@') ? 2 : 1;
-    const dir = ws.byName.get(parts.slice(0, nameLen).join('/'));
-    if (dir === undefined) return null;
-    const sub = parts.slice(nameLen).join('/');
-    if (sub === '') {
-      for (const g of ['index.ts', 'src/index.ts', 'mod.ts']) if (has(posix.join(dir, g))) return posix.join(dir, g);
-      return null;
-    }
-    base = posix.join(dir, sub);
-  }
-  const stems = /\.[cm]?jsx?$/.test(base) ? [base, base.replace(/\.([cm]?)js(x?)$/, '.$1ts$2')] : [base];
+function tryFile(base: string, has: (p: string) => boolean): string | null {
+  const norm = posix.normalize(base);
+  const stems = /\.[cm]?jsx?$/.test(norm) ? [norm, norm.replace(/\.([cm]?)js(x?)$/, '.$1ts$2')] : [norm];
   for (const stem of stems) for (const e of EXT_TRY) if (has(stem + e)) return stem + e;
   return null;
+}
+
+function matchExport(rules: readonly ExportRule[], subpath: string): string | null {
+  for (const r of rules) if (r.key === subpath) return r.target;
+  for (const r of rules) {
+    const star = r.key.indexOf('*');
+    if (star < 0) continue;
+    const pre = r.key.slice(0, star), suf = r.key.slice(star + 1);
+    if (subpath.startsWith(pre) && subpath.endsWith(suf) && subpath.length >= pre.length + suf.length) {
+      return r.target.replace('*', subpath.slice(pre.length, subpath.length - suf.length));
+    }
+  }
+  return null;
+}
+
+function resolveSpec(from: string, spec: string, has: (p: string) => boolean, ws: Workspace): string | null {
+  if (spec.startsWith('.')) return tryFile(posix.join(posix.dirname(from), spec), has);
+  const parts = spec.split('/');
+  const nameLen = spec.startsWith('@') ? 2 : 1;
+  const meta = ws.byName.get(parts.slice(0, nameLen).join('/'));
+  if (meta === undefined) return null;
+  const sub = parts.slice(nameLen).join('/');
+  const subpath = sub === '' ? '.' : `./${sub}`;
+  const exp = matchExport(meta.exports, subpath);
+  if (exp !== null) {
+    const hit = tryFile(posix.join(meta.dir, exp), has);
+    if (hit !== null) return hit;
+  }
+  if (sub === '') {
+    if (meta.main !== null) {
+      const hit = tryFile(posix.join(meta.dir, meta.main), has);
+      if (hit !== null) return hit;
+    }
+    for (const g of ['index.ts', 'src/index.ts', 'mod.ts']) if (has(posix.join(meta.dir, g))) return posix.join(meta.dir, g);
+    return null;
+  }
+  return tryFile(posix.join(meta.dir, sub), has);
+}
+
+/** `typeof import('./x.ts')` and `import('./x.ts').Type` (member other than then/catch/finally) are erased type positions. */
+function isTypePositionDynamic(text: string, kwAt: number, matchEnd: number): boolean {
+  const before = text.slice(Math.max(0, kwAt - 16), kwAt);
+  if (/\btypeof\s+$/.test(before)) return true;
+  if (text.charAt(matchEnd - 1) === ')') {
+    const after = /^\s*\.\s*([\w$]+)/.exec(text.slice(matchEnd, matchEnd + 40));
+    if (after !== null && after[1] !== 'then' && after[1] !== 'catch' && after[1] !== 'finally') return true;
+  }
+  return false;
 }
 
 function importsOf(f: SourceFile, has: (p: string) => boolean, ws: Workspace): ImportEdge[] {
   const out: ImportEdge[] = [];
   for (const m of f.noComments.matchAll(IMPORT)) {
-    const spec = m[4] ?? m[5] ?? m[6];
+    const fromSpec = m[4], dynSpec = m[5], bareSpec = m[6], urlSpec = m[7];
+    const spec = fromSpec ?? dynSpec ?? bareSpec ?? urlSpec;
     if (spec === undefined || /^(?:node:|https?:)/.test(spec)) continue;
-    const at = m.index + (m[0].length - m[0].trimStart().length);
-    if (f.code.slice(at, at + 6) !== f.noComments.slice(at, at + 6)) continue;
-    const clause = namesOf(m[3] ?? '');
-    out.push({
-      from: f.rel, spec, to: resolveSpec(f.rel, spec, has, ws), line: lineOf(f, at),
-      typeOnly: m[2] !== undefined, names: m[1] === 'export' && clause.names.length === 0 ? [] : clause.names,
-      star: clause.star || m[5] !== undefined,
-    });
+    const lead = m[0].search(/\b(?:import|export|new)\b/);
+    const at = m.index + (lead < 0 ? 0 : lead);
+    const probeLen = urlSpec !== undefined ? 3 : 6;
+    if (f.code.slice(at, at + probeLen) !== f.noComments.slice(at, at + probeLen)) continue;
+    let typeOnly = false;
+    let kind: ImportKind = 'static';
+    let names: readonly string[] = [];
+    let star = false;
+    if (fromSpec !== undefined) {
+      const clauseText = m[3] ?? '';
+      const trimmed = clauseText.trim();
+      // `import type from 'x'` and `import type, { a } from 'x'` bind a default value named `type`.
+      const kwType = m[2] !== undefined && trimmed !== '' && !trimmed.startsWith(',');
+      const clause = namesOf(clauseText);
+      typeOnly = kwType || clause.allInlineType;
+      const isExport = m[1] === 'export';
+      kind = isExport ? (typeOnly ? 'reexport-type' : 'reexport') : (typeOnly ? 'type' : 'static');
+      names = isExport && clause.names.length === 0 ? [] : clause.names;
+      star = clause.star;
+    } else if (dynSpec !== undefined) {
+      typeOnly = isTypePositionDynamic(f.noComments, at, m.index + m[0].length);
+      kind = typeOnly ? 'type' : 'dynamic';
+      star = !typeOnly;
+    } else if (urlSpec !== undefined) {
+      kind = 'url';
+    }
+    out.push({ from: f.rel, spec, to: resolveSpec(f.rel, spec, has, ws), line: lineOf(f, at), typeOnly, kind, names, star });
   }
   return out;
+}
+
+export interface Reach { readonly parent: ReadonlyMap<string, string | undefined> }
+
+/** Deterministic shortest-chain BFS from `roots`, following edges for which `follow(e)` returns true. */
+export function reachFrom(g: Graph, roots: readonly string[], follow: (e: ImportEdge) => boolean): Reach {
+  const parent = new Map<string, string | undefined>();
+  const queue: string[] = [];
+  for (const r of roots) {
+    if (parent.has(r)) continue;
+    parent.set(r, undefined);
+    queue.push(r);
+  }
+  for (let qi = 0; qi < queue.length; qi += 1) {
+    const file = queue[qi];
+    if (file === undefined) continue;
+    const nexts = [...new Set((g.out.get(file) ?? []).filter((e) => e.to !== null && follow(e)).map((e) => e.to ?? ''))].toSorted();
+    for (const next of nexts) {
+      if (parent.has(next)) continue;
+      parent.set(next, file);
+      queue.push(next);
+    }
+  }
+  return { parent };
+}
+
+/** Reconstructs the shortest import chain `root -> ... -> file`, or `[]` when `file` is not reached. */
+export function chainTo(reach: Reach, file: string): string[] {
+  if (!reach.parent.has(file)) return [];
+  const chain: string[] = [];
+  let cur: string | undefined = file;
+  while (cur !== undefined && chain.length <= reach.parent.size) {
+    chain.push(cur);
+    cur = reach.parent.get(cur);
+  }
+  return chain.toReversed();
 }
 
 function tarjan(nodes: readonly string[], next: (n: string) => readonly string[]): string[][] {
@@ -159,7 +289,8 @@ export function buildGraph(code: readonly SourceFile[], all: readonly SourceFile
     reached.add(n);
     for (const e of out.get(n) ?? []) if (e.to !== null && !reached.has(e.to)) queue.push(e.to);
   }
-  const valueNext = (n: string): string[] => (out.get(n) ?? []).filter((e) => !e.typeOnly && e.to !== null).map((e) => e.to ?? '');
+  const valueNext = (n: string): string[] =>
+    (out.get(n) ?? []).filter((e) => !e.typeOnly && e.kind !== 'url' && e.to !== null).map((e) => e.to ?? '');
   const cycles = cyclesOf(prod.map((f) => f.rel), valueNext);
   return { edges, out, inbound, entries, reached, cycles };
 }

@@ -6,7 +6,7 @@
 //              savepoint can never reach the next lease, even when the caller swears `dirty: false`
 //   cluster    Tier-C: `cp -a` of a stopped, migrated PGDATA snapshot + its own postmaster, at most `maxClusters` alive
 // Idle for `idleMs` with no lease out: shuts down. SIGTERM/SIGINT/`shutdown`: stops every postmaster, deletes PGDATA.
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { join, resolve } from 'node:path'
@@ -15,7 +15,8 @@ import { parseArgs, promisify } from 'node:util'
 import { encode, lineSplitter, parseReq, schemaManifest, sockFile, stampFile } from './pg-pool-protocol.ts'
 import type { HealthInfo, LeaseInfo, PoolReq, PoolRes, ReleaseInfo } from './pg-pool-protocol.ts'
 import { PgConn, findPgBin, quoteIdent as q } from './pg-wire.ts'
-import { writeFileWhole } from '../contract/contract.api.ts'
+import { resolveNativeBinary } from '../host/native-bin.api.ts'
+import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts'
 const run = promisify(execFile)
 const PORT = 5432
 const PG_FLAGS: Readonly<Record<string, string>> = {
@@ -23,8 +24,127 @@ const PG_FLAGS: Readonly<Record<string, string>> = {
   max_wal_senders: '0', shared_buffers: '64MB', work_mem: '4MB', max_connections: '64', listen_addresses: "''",
 }
 export interface DaemonOptions {
+  readonly useNativeProxy?: boolean
+  readonly nativeBinary?: string
   readonly stateDir: string; readonly pgBin: string; readonly idleMs: number; readonly ringSize: number; readonly maxClusters: number
 }
+function proxyBin(o: DaemonOptions): string | null {
+  return resolveNativeBinary('siso-pg-proxy', { binary: o.nativeBinary })
+}
+
+async function cloneDir(o: DaemonOptions, src: string, dest: string): Promise<void> {
+  const bin = proxyBin(o)
+  if (!bin) { await run('cp', ['-a', src, dest]); return }
+  const result = await run(bin, ['clone-dir', src, dest], { timeout: 300_000 })
+  const data = parseJson(result.stdout)
+  const positive = (n: unknown): boolean => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
+  if (!isRecord(data) || !['clonefile', 'reflink', 'copy'].some((mode) => mode === data['mode'])
+    || !positive(data['files']) || !positive(data['bytes']) || !existsSync(join(dest, 'PG_VERSION'))
+    || typeof data['elapsed_ms'] !== 'number' || !Number.isFinite(data['elapsed_ms']) || data['elapsed_ms'] < 0) {
+    throw new Error('invalid siso-pg-proxy clone-dir report')
+  }
+}
+
+const LOOPBACK = '127.0.0.1'
+function bridge(a: Socket, b: Socket): void {
+  const close = (): void => { a.destroy(); b.destroy() }
+  a.on('error', close).on('close', close)
+  b.on('error', close).on('close', close)
+  a.pipe(b).pipe(a)
+}
+
+async function resetSlot(port: number): Promise<void> {
+  const s = createConnection(port, LOOPBACK)
+  try {
+    await new Promise<void>((ok, fail) => {
+      const bad = (): void => { fail(new Error('siso-pg-proxy RESET failed')) }
+      s.setTimeout(5000, bad).once('error', fail).once('close', bad)
+      s.on('data', lineSplitter((line) => { if (/^OK \d+$/.test(line)) ok(); else bad() }))
+      s.write('RESET\n')
+    })
+  } finally { s.destroy() }
+}
+
+interface ProxySlot {
+  open(id: string): Promise<string>
+  reset(): Promise<void>
+  close(): void
+}
+
+// The postmaster and PgConn both use Unix sockets. Expose a one-connection upstream only during startup,
+// and give every lease its own Unix listener so an old lease cannot reconnect to a recycled slot.
+async function startSlot(bin: string, root: string, database: string): Promise<ProxySlot> {
+  let backend: Socket | undefined
+  const upstream = createServer((sock) => {
+    upstream.close()
+    backend = sock
+    bridge(sock, createConnection(join(root, `.s.PGSQL.${PORT}`)))
+  })
+  await new Promise<void>((ok, fail) => { upstream.once('error', fail).listen(0, LOOPBACK, ok) })
+  const addr = upstream.address()
+  if (!addr || typeof addr === 'string') throw new Error('missing proxy upstream port')
+  const child = spawn(bin, ['serve', '--upstream', `${LOOPBACK}:${addr.port}`, '--listen', `${LOOPBACK}:0`, '--control', `${LOOPBACK}:0`,
+    '--db', database, '--user', 'postgres'], { stdio: ['ignore', 'pipe', 'ignore'] })
+  const clients = new Set<Socket>()
+  let listener: Server | undefined, dir = '', closed = false
+  const detach = (): void => {
+    if (listener?.listening) listener.close()
+    for (const sock of clients) sock.destroy()
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    dir = ''
+  }
+  const close = (): void => {
+    if (closed) return
+    closed = true
+    if (upstream.listening) upstream.close()
+    backend?.destroy()
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    detach()
+  }
+  child.once('exit', close)
+  try {
+    const ports = await new Promise<number[]>((ok, fail) => {
+      const bad = (): void => { fail(new Error('invalid siso-pg-proxy READY')) }
+      const timeout = setTimeout(bad, 10_000)
+      child.once('error', fail)
+      child.stdout.once('close', () => { clearTimeout(timeout); bad() })
+      child.stdout.on('data', lineSplitter((line) => {
+        clearTimeout(timeout)
+        const match = /^READY 127\.0\.0\.1:(\d+) 127\.0\.0\.1:(\d+)$/.exec(line)
+        if (!match) bad()
+        else ok(match.slice(1).map(Number))
+      }))
+    })
+    const [port = 0, control = 0] = ports
+    if (port === control || ports.some((n) => n < 1 || n > 65535)) throw new Error('invalid siso-pg-proxy ports')
+    const healthy = (): void => { if (closed || !backend || backend.destroyed) throw new Error('siso-pg-proxy lost backend') }
+    return {
+      close,
+      async open(id) {
+        healthy()
+        dir = join(root, id)
+        mkdirSync(dir, { mode: 0o700 })
+        const server = createServer((sock) => {
+          clients.add(sock)
+          sock.once('close', () => clients.delete(sock))
+          bridge(sock, createConnection(port, LOOPBACK))
+        })
+        listener = server
+        await new Promise<void>((ok, fail) => { server.once('error', fail).listen(join(dir, `.s.PGSQL.${PORT}`), ok) })
+        healthy()
+        return dir
+      },
+      async reset() {
+        healthy()
+        if (clients.size) throw new Error('siso-pg-proxy client still connected')
+        detach()
+        await resetSlot(control)
+        healthy()
+      },
+    }
+  } catch (e) { close(); throw e }
+}
+
 // ---- postmaster plumbing --------------------------------------------------------------------------------------------
 export async function initCluster(bin: string, dataDir: string): Promise<void> {
   await run(join(bin, 'initdb'), ['-D', dataDir, '-A', 'trust', '-U', 'postgres', '--no-sync', '-E', 'UTF8', '--locale=C', '--no-instructions'])
@@ -61,7 +181,7 @@ class Semaphore {
   release(): void { const next = this.#queue.shift(); if (next) next(); else this.#free++ }
 }
 type LeaseReq = Extract<PoolReq, { op: 'lease' }>
-interface Worker { readonly db: string; commits: number; sessions: number }
+interface Worker { slot?: ProxySlot; readonly db: string; commits: number; sessions: number }
 interface Waiter { readonly ok: (db: string) => void; readonly fail: (e: Error) => void }
 interface Tpl {
   readonly name: string; readonly sha: string; readonly db: string
@@ -72,6 +192,7 @@ interface Lease {
 }
 export class PoolDaemon {
   readonly #o: DaemonOptions
+  readonly #slots = new Map<string, ProxySlot>()
   readonly #pgDir: string
   readonly #admin: PgConn
   readonly #cloner: PgConn
@@ -101,17 +222,21 @@ export class PoolDaemon {
   }
   /** initdb once into pg/base (kept stopped for Tier-C snapshots), `cp -a` it to pg/primary, start, open 2 admin conns. */
   static async start(o: DaemonOptions): Promise<PoolDaemon> {
+    const mode = o.useNativeProxy === undefined ? process.env['SISO_PG_PROXY_MODE'] ?? 'off' : o.useNativeProxy ? 'on' : 'off'
+    if (!['auto', 'on', 'off'].includes(mode)) throw new Error('invalid SISO_PG_PROXY_MODE')
+    const bin = proxyBin(o)
+    if (mode === 'on' && !bin) throw new Error('siso-pg-proxy required')
     const pgDir = join(o.stateDir, 'pg')
     rmSync(pgDir, { recursive: true, force: true })
     mkdirSync(pgDir, { recursive: true })
     await initCluster(o.pgBin, join(pgDir, 'base'))
-    await run('cp', ['-a', join(pgDir, 'base'), join(pgDir, 'primary')])
+    await cloneDir(o, join(pgDir, 'base'), join(pgDir, 'primary'))
     setInstance(join(pgDir, 'primary'), pgDir, PORT)
     await pgCtl(o.pgBin, join(pgDir, 'primary'), 'start')
     const target = { socketDir: pgDir, port: PORT, database: 'postgres' }
     const admin = await PgConn.connect(target)
     await admin.query('SET stats_fetch_consistency = none')
-    return new PoolDaemon(o, admin, await PgConn.connect(target))
+    return new PoolDaemon({ ...o, useNativeProxy: mode !== 'off' && bin !== null }, admin, await PgConn.connect(target))
   }
   get pgPid(): number { return Number(readFileSync(join(this.#pgDir, 'primary', 'postmaster.pid'), 'utf8').split('\n')[0]) }
   #log(msg: string): void { process.stderr.write(`[pg-pool ${new Date().toISOString()}] ${msg}\n`) }
@@ -212,6 +337,8 @@ export class PoolDaemon {
     for (const db of [...t.ready.splice(0), ...t.idle.splice(0).map((w) => w.db), t.db]) void this.#drop(db)
   }
   async #drop(db: string): Promise<void> {
+    this.#slots.get(db)?.close()
+    this.#slots.delete(db)
     try {
       await this.#cloner.query(`DROP DATABASE IF EXISTS ${q(db)} WITH (FORCE)`)
     } catch (e: unknown) {
@@ -256,7 +383,20 @@ export class PoolDaemon {
     const tpl = await this.#template(req.template, req.migrationsDir, req.schemaSha)
     const worker = req.tier === 'savepoint' ? tpl.idle.pop() ?? { db: await this.#fresh(tpl), commits: 0, sessions: 0 } : null
     const database = worker ? worker.db : await this.#fresh(tpl)
-    const info: LeaseInfo = { ...base, socketDir: this.#pgDir, port: PORT, database, dataDir: null }
+    let socketDir = this.#pgDir
+    if (worker && this.#o.useNativeProxy) {
+      try {
+        if (!worker.slot) {
+          const bin = proxyBin(this.#o)
+          if (!bin) throw new Error('siso-pg-proxy disappeared')
+          worker.slot = await startSlot(bin, this.#pgDir, database)
+          this.#slots.set(database, worker.slot)
+        }
+        socketDir = await worker.slot.open(leaseId)
+        if (owner.destroyed || this.#stopping) throw new Error('pg-pool: lease cancelled')
+      } catch (e) { await this.#drop(database); throw e }
+    }
+    const info: LeaseInfo = { ...base, socketDir, port: PORT, database, dataDir: null }
     this.#leases.set(leaseId, { info, owner, tpl, worker, clusterDir: null })
     return info
   }
@@ -292,6 +432,21 @@ export class PoolDaemon {
     }
     const { tpl, worker } = l
     if (!tpl || !worker) { void this.#drop(l.info.database); return { recycled: true, reason: 'clone dropped' } }
+    if (worker.slot) {
+      let reason = dirty ? 'caller marked dirty' : 'schema changed'
+      if (!dirty && !tpl.retired) {
+        try {
+          await worker.slot.reset()
+          if (!tpl.retired && !this.#stopping) {
+            tpl.idle.push(worker)
+            return { recycled: false, reason: 'clean' }
+          }
+        } catch { reason = 'proxy poisoned' }
+      }
+      this.#recycled++
+      await this.#drop(worker.db)
+      return { recycled: true, reason }
+    }
     await this.#quiesce(worker.db)
     const r = await this.#admin.queryParams('SELECT xact_commit, sessions FROM pg_stat_database WHERE datname = $1', [worker.db])
     const commits = Number(r.rows[0]?.[0] ?? 0), sessions = Number(r.rows[0]?.[1] ?? 0)
@@ -329,7 +484,7 @@ export class PoolDaemon {
     const snap = join(this.#pgDir, `snap_${name}_${sha.slice(0, 12)}`)
     const tmp = `${snap}.tmp`
     rmSync(tmp, { recursive: true, force: true })
-    await run('cp', ['-a', join(this.#pgDir, 'base'), tmp])
+    await cloneDir(this.#o, join(this.#pgDir, 'base'), tmp)
     setInstance(tmp, this.#pgDir, PORT + 1)
     await pgCtl(this.#o.pgBin, tmp, 'start')
     try {
@@ -350,7 +505,7 @@ export class PoolDaemon {
     try {
       mkdirSync(clusterDir)
       const dataDir = join(clusterDir, 'data')
-      await run('cp', ['-a', snap, dataDir])
+      await cloneDir(this.#o, snap, dataDir)
       const port = 6000 + (n % 2000)
       setInstance(dataDir, clusterDir, port)
       await pgCtl(this.#o.pgBin, dataDir, 'start')
@@ -380,6 +535,8 @@ export class PoolDaemon {
       this.#log(`stopping: ${reason}`)
       if (this.#idle) clearTimeout(this.#idle)
       this.#server?.close()
+      for (const slot of this.#slots.values()) slot.close()
+      this.#slots.clear()
       // No new ring clone starts, and nobody waits on one that never comes: retire every template, fail its waiters.
       const halt = new Error(`pg-pool: stopping (${reason})`)
       for (const t of this.#tpls.values()) {

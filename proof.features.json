@@ -358,8 +358,8 @@
     {
      "id": "M-X04",
      "file": "packages/scan/unsourced.ts",
-     "from": "if (new RegExp(r.pattern, 'iu').test(l)) out.push(",
-     "to": "if (!new RegExp(r.pattern, 'iu').test(l)) out.push("
+     "from": "if (r.rx.test(l)) out.push(",
+     "to": "if (!r.rx.test(l)) out.push("
     }
    ]
   },
@@ -2081,7 +2081,7 @@
     {
      "id": "M-V120-CAP-PATH",
      "file": "packages/host/cap-proxy.ts",
-     "from": "if (/%2e|%2f|%5c|\\\\/i.test(target) || !url.pathname.startsWith(rule.pathPrefix)) {",
+     "from": "if (!pathAllowed(target, url.pathname, rule.pathPrefix)) {",
      "to": "if (/%2e|%2f|%5c|\\\\/i.test(target)) {"
     },
     {

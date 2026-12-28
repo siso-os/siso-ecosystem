@@ -786,6 +786,10 @@ async function rawFindings(dir: string, opts: DoctorOptions, laid: Laid): Promis
   const canUnify = bedrock === KIT_ROOT && stdSg && existsSync(join(dir, '.git')) && !existsSync(join(dir, '.ignore')) && !existsSync(join(dir, '.rgignore'));
   const v2Task = runV2({ repo: dir, today, env, includeKitAstGrep: canUnify, runFastScar: (file) => runFastScar(dir, file) });
   const sgTask = canUnify ? Promise.resolve<Finding[] | null>(null) : astGrepFindingsAsync(dir, bedrock, excludes);
+  const goldCfg = readGoldConfig(dir);
+  const hasGold = Boolean(goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || goldCfg.csp?.length);
+  // Defer start by a microtask so v2Task and sgTask kick off before synchronous SQL checks inside runGoldGate.
+  const goldTask = hasGold ? Promise.resolve().then(() => runGoldGate(dir, { today, env })) : Promise.resolve(null);
   const out: Finding[] = [];
   const lock = readLock(dir);
   if (typeof lock === "string") out.push(finding("kit/lock-invalid", LOCK, 1, lock, "stamp with node <siso-bedrock>/bin/siso-kit.ts init, or restore kit.lock with sync."));
@@ -793,7 +797,7 @@ async function rawFindings(dir: string, opts: DoctorOptions, laid: Laid): Promis
   // A lock with no owners records the kit's own stand-in team, and kit/drift keeps CODEOWNERS equal to that render:
   // siso-locks still reports the placeholder; doctor does not fail a fresh stamp for the stand-in it was asked to write.
   out.push(...checkLocks(dir, { allowKitPlaceholderOwners: typeof lock !== 'string' && lock.params.owners.length === 0 }));
-  const [v2, sg] = await Promise.all([v2Task, sgTask]);
+  const [v2, sg, gr] = await Promise.all([v2Task, sgTask, goldTask]);
   out.push(...lawFindings(dir, v2.allVisible, v2.sizes), ...tsconfigProblems(dir, v2.allVisible));
   for (const hit of v2.lexJsFiles) {
     if (/\.(?:ts|mts|js|mjs)$/.test(hit.file) && !hit.file.startsWith(".agents/")) {
@@ -805,11 +809,11 @@ async function rawFindings(dir: string, opts: DoctorOptions, laid: Laid): Promis
     const text = readFileSync(join(dir, f), "utf8");
     if (/^\s*export\s+(?:async\s+)?function\s+lexJs\b/m.test(text)) out.push(finding("kit/one-lexer", f, lineOf(text, "lexJs"), `${f} defines a lexer.`, "use siso-bedrock's packages/scan; never a copy."));
   }
-  out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today),
+  const goldFiles = existsSync(join(dir, '.git')) ? v2.allVisible
+    : v2.allVisible.filter((f) => !/(?:^|\/)(?:\.siso|\.bedrock|coverage)\//.test(f));
+  out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today, goldFiles),
     ...goldNotConfigured(dir, v2.allVisible.filter((f) => !laid.given(f))));
-  const goldCfg = readGoldConfig(dir);
-  if (goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || goldCfg.csp?.length) {
-    const gr = await runGoldGate(dir, { today, env });
+  if (gr !== null) {
     out.push(...gr.findings, ...gr.problems.map((p) => finding(
       'gold/tool-problem', 'gates.config.json', 1, p, 'install required Wave-1 binary or fix gold config.', 'packages/kit/gold-gate.ts',
     )));

@@ -891,6 +891,77 @@
    ],
    "gap": "A sweeper that looks for leftovers has to guess what is still in use. And nothing makes a program give its temp folder back: on 22 December 2026 the temp folder of one of our machines held 6,822 entries and 2.9 GB, a third of them from one program.",
    "next": "Let the test runner give every test file one temp folder and delete it when that file ends or is killed. Then count what is left after a full day."
+  },
+  {
+   "id": "foundations/outage-patterns",
+   "question": "Which production failures repeat across companies every year, and how do you design them out up front?",
+   "also": "postmortems outages dan luu cascading failure retry storm dns expiry config push",
+   "asked": [
+    "what are the most common causes of production outages",
+    "prevent retry storms bad config pushes and expired certs",
+    "learn from public engineering postmortems"
+   ],
+   "ideal": "Every top recurring outage cause (bad config push, retry storm, expired cert, full disk, missing timeout) is blocked structurally before deploy.",
+   "needs": [
+    "foundations/staying-up"
+   ],
+   "today": [
+    {
+     "says": "Study real incident corpora like Dan Luu's post-mortems archive (250+ public outages): bad config pushes, missing timeouts, unbounded retries and disk/DNS exhaustion dominate.",
+     "sure": "said",
+     "from": "https://github.com/danluu/post-mortems"
+    }
+   ],
+   "gap": "Lessons from public outages are still remembered informally rather than checked automatically on every deploy config.",
+   "next": "Convert the top 10 outage patterns (missing HTTP timeouts, unbacked config flips, missing disk floor) into static deploy gates."
+  },
+  {
+   "id": "foundations/sandboxed-execution",
+   "question": "How do you run untrusted or agent-written code with fast startup and zero host bleed?",
+   "also": "sandbox microvm firecracker bwrap container isolation ephemeral compute",
+   "asked": [
+    "isolate agent code execution from host secrets",
+    "pick a lightweight sandbox or microvm for running untrusted builds",
+    "compare free cloud sandboxes and local bwrap isolation"
+   ],
+   "ideal": "Every untrusted command runs in a disposable, sub-second sandbox with read-only inputs, scrubbed env and zero access to host keys.",
+   "needs": [
+    "trust/strange-code",
+    "foundations/same-everywhere"
+   ],
+   "today": [
+    {
+     "says": "Use OS-level namespace sandboxes (bwrap) locally and disposable microVM sandboxes (Firecracker/cloud sandboxes tracked in SandboxFree) for untrusted builds and evals.",
+     "sure": "said",
+     "from": "https://sandboxfree.pages.dev/"
+    }
+   ],
+   "gap": "Local host agents still occasionally share environment or filesystem access outside strict microVM boundaries.",
+   "next": "Require isolated sandbox execution with zero host credentials for all untrusted repo evaluations."
+  },
+  {
+   "id": "foundations/kubernetes-and-orchestrator-traps",
+   "question": "When does container orchestration cause more outages than a single well-backed-up Linux host?",
+   "also": "kubernetes k8s complexity single server vps systemd caddy orchestration failure",
+   "asked": [
+    "should we deploy this business app on kubernetes or a single vps",
+    "avoid kubernetes networking and etcd outages on small teams",
+    "when is container orchestration actually justified"
+   ],
+   "ideal": "Systems stay on one simple, automated Linux host with verified backups until measured load forces multi-node orchestration.",
+   "needs": [
+    "foundations/staying-up",
+    "foundations/running-cost"
+   ],
+   "today": [
+    {
+     "says": "Review Kubernetes Failure Stories (k8s.af) before adding cluster complexity: for single-tenant business apps, one sovereign Linux host with Postgres, Caddy and off-box backups beats a cluster on reliability and cost.",
+     "sure": "said",
+     "from": "https://k8s.af/"
+    }
+   ],
+   "gap": "Over-engineering into clusters still tempts agents when templates do not default to one-box sovereign deploys.",
+   "next": "Document exact load thresholds (CPU, RAM, zero-downtime SLA) required before any project may leave single-host deploys."
   }
  ]
 }

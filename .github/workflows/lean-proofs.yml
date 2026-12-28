@@ -1,0 +1,66 @@
+# Kernel-checked Lean 4.16 formal proof verification and zero-sorryAx / zero-ofReduceBool axiom gate
+# on FREE public ubuntu-24.04 runners. Verifies Blood's SIMD mutation kernel equivalence, Blood's
+# SWAR/nibble-sieve leak-scanner soundness, and the bijective CI test sharder proof.
+name: lean-proofs
+on:
+  pull_request:
+    paths:
+      - 'packages/formal-lean/**'
+      - 'packages/blood-next/simd-mutants/kernel.blood'
+      - 'packages/blood-next/simd-mutants/lexer.blood'
+      - 'packages/blood-next/leaks-simd/scan.blood'
+      - 'packages/ci/bijective-shard.ts'
+      - 'packages/ci/bijective-shard.test.ts'
+      - '.github/workflows/lean-proofs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/formal-lean/**'
+      - 'packages/blood-next/simd-mutants/kernel.blood'
+      - 'packages/blood-next/simd-mutants/lexer.blood'
+      - 'packages/blood-next/leaks-simd/scan.blood'
+      - 'packages/ci/bijective-shard.ts'
+      - 'packages/ci/bijective-shard.test.ts'
+      - '.github/workflows/lean-proofs.yml'
+  schedule:
+    - cron: '17 4 * * *' # nightly UTC
+  workflow_dispatch:
+concurrency:
+  group: lean-proofs-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+permissions:
+  contents: read
+jobs:
+  lean-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Install pinned Lean 4.16.0 toolchain with SHA-256 verification
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl --retry 4 --retry-all-errors -fsSLo lean-4.16.0-linux.tar.zst "https://github.com/leanprover/lean4/releases/download/v4.16.0/lean-4.16.0-linux.tar.zst"
+          echo 'cdd31f1064783fff163be53e285722102f16767e65e6fb7f7cb1c232514e0c3a  lean-4.16.0-linux.tar.zst' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/lean"
+          tar --zstd -xf lean-4.16.0-linux.tar.zst -C "$RUNNER_TEMP/lean"
+          echo "$RUNNER_TEMP/lean/lean-4.16.0-linux/bin" >> "$GITHUB_PATH"
+      - name: Verify Lean 4.16 proofs and zero-sorryAx / zero-ofReduceBool axiom gate
+        run: |
+          set -eu
+          lean --version
+          lake --version
+          node packages/formal-lean/verify.ts --json
+      - name: Run strict unit tests, bijective sharder tests, and live planted-broken-theorem Lean check
+        run: |
+          set -eu
+          node packages/teeth/strict-test-assert.ts -- packages/formal-lean/verify.test.ts packages/ci/bijective-shard.test.ts
+          node packages/formal-lean/bin/live-proof-check.ts

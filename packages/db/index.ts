@@ -72,3 +72,7 @@ export type {
   TableGrantSpec,
   TablePrivilege,
 } from './role-conformance.ts';
+export { checkSqlNative } from './sqlcheck-native.ts';
+export type { NativeSqlOptions, NativeSqlReport, NativeTable } from './sqlcheck-native.ts';
+export { cloneDir as clonePgDirNative, startProxy as startPgProxyNative } from './pg-proxy-native.ts';
+export type { CloneResult as NativePgCloneResult, NativeProxy, ProxyStats } from './pg-proxy-native.ts';

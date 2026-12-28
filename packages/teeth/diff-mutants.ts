@@ -344,6 +344,8 @@ export interface Options {
   readonly shard?: Shard | null
   /** What starts the tests: runGroup behind the wall, unless a test of this tool answers for them. */
   readonly group?: typeof runGroup
+  /** False forces individual processes. Custom runners must explicitly opt into the batch protocol. */
+  readonly multiplex?: boolean
 }
 
 /** `crowded` and `bloated`: caught. The tests started more processes than the ceiling, or took more memory, and without the mutant they
@@ -488,6 +490,80 @@ function completeAttempt(r: RunResult): boolean {
     && !/exitCode:|signal:|hookFailed|cancelledByParent|\bcode: (?!['"]?(?:ERR_ASSERTION|ERR_TEST_FAILURE)\b)/.test(r.tail)
 }
 
+function mutatedOf(m: PlannedMutant, original: string): string {
+  const lines = original.split('\n')
+  lines[m.line - 1] = m.mutated
+  return lines.join('\n')
+}
+
+// Sharing a process needs a much narrower proof than sharing a read-only checkout. Admit only
+// synchronous scalar code with no access to ambient bindings, properties, computed keys or escapes.
+// Check the actual stripped program of every variant, including deletions. False negatives run cold.
+function scalarBody(body: string): boolean {
+  if (/[^a-zA-Z0-9_ \t\r\n'"(){}:;,?!+*/%<>=&|^-]|\/[/*]|\b(?:this|arguments|import|async|await|yield|let|var|test|assert|require)\b/.test(body)) return false
+  return ![...body.matchAll(/[a-zA-Z_]\w*/g)].some(([word]) => word !== 'undefined' && word in globalThis)
+}
+
+function scalarTest(test: string, target: string): boolean {
+  const js = stripTypes(readFileSync(test, 'utf8'))
+  if (!js || FAST_KILL_RE.test(js)) return false
+  const namedTest = /^\s*import\s*\{\s*test\s*\}\s*from\s*['"]node:test['"]\s*;?/m
+  const strict = /^\s*import\s+assert\s+from\s*['"]node:assert\/strict['"]\s*;?/m
+  if (!namedTest.test(js) || !strict.test(js)) return false
+  const body = js.replace(namedTest, '').replace(strict, '')
+    .replace(/^\s*import\s*\{[\w,\s]+\}\s*from\s*['"](\.{1,2}\/[\w./-]+\.ts)['"]\s*;?/m,
+      (line, path: string) => resolve(dirname(test), path) === target ? '' : line)
+  // Require just flat registrations. In particular, a top-level exception after registering
+  // a test can be reported differently by node:test when process isolation is off.
+  const flat = /\btest\s*\(\s*['"][\w -]+['"]\s*,\s*\(\s*\)\s*=>\s*\{([^{}]*)\}\s*\)\s*;?/g
+  const rest = body.replace(flat, (line, code: string) =>
+    scalarBody(code.replace(/\bassert\.(?:equal|strictEqual|notEqual|notStrictEqual|ok)\s*\(/g, '(')) ? '' : line)
+  return body.trim() !== '' && rest.trim() === ''
+}
+
+const BATCH_SIZE = 16
+interface Batch { readonly test: string; readonly original: string; readonly mutants: readonly PlannedMutant[] }
+function batches(dir: string, candidates: ReadonlySet<PlannedMutant>, testsFor: Covered['testsFor']): Batch[] {
+  const out: Batch[] = []
+  const groups = new Map<string, PlannedMutant[]>()
+  for (const m of candidates) {
+    const list = groups.get(m.file) ?? []
+    list.push(m)
+    groups.set(m.file, list)
+  }
+  for (const [file, list] of groups) {
+    const tests = testsFor(file), t = tests[0]
+    if (list.length < 2 || tests.length !== 1 || !t?.endsWith('.ts')) continue
+    const target = insideWorkspace(dir, file), test = join(dir, t)
+    if (!scalarTest(test, target)) continue
+    const original = readFileSync(target, 'utf8')
+    const safe = (source: string): boolean => {
+      const js = stripTypes(source)
+      return js !== null && scalarBody(js)
+    }
+    if (!safe(original)) continue
+    const eligible = list.filter(m => safe(mutatedOf(m, original)))
+    for (let i = 0; i + 1 < eligible.length; i += BATCH_SIZE) out.push({ test: t, original, mutants: eligible.slice(i, i + BATCH_SIZE) })
+  }
+  return out
+}
+
+// One wall, process ceiling and first-attempt budget for the entire batch. Never interpret a
+// worker exit as a kill. Only a complete receipt can remove work from the ordinary cold queue.
+async function runBatch(batch: Batch, dir: string, env: NodeJS.ProcessEnv, group: typeof runGroup, limit: number): Promise<string> {
+  const { test, original, mutants } = batch, first = mutants[0]
+  if (!first) return ''
+  const root = mkdtempSync(join(tmpdir(), 'siso-dm-sch-')), file = join(root, 'p.json'), hit = join(root, 'hit')
+  try {
+    const patch = buildSchemataPatch(insideWorkspace(dir, first.file), original, hit)
+    writeFileSync(file, JSON.stringify({ ...patch, test: join(dir, test), variants: mutants.map(m => mutatedOf(m, original)) }))
+    const result = await group([process.execPath, '--eval', ''], dir, schemataEnv(env, file), limit)
+    if (result.code !== 0 || result.timedOut || result.over || result.byWords || !existsSync(hit)) return ''
+    const codes = readFileSync(hit, 'utf8')
+    return codes.length === mutants.length && /^[KS?]+$/.test(codes) ? codes : ''
+  } finally { rmSync(root, { recursive: true, force: true }) }
+}
+
 /** Test files run one at a time, the file's own test first; the first red one kills the mutant. A schemata mutant (every
  *  covering test an I/O-free closure) runs in RAM in the shared tree; one whose run never loaded the target goes to disk.
  *  A closure that touches the file system stays on disk: it may read the target's source text, and needs a private tree
@@ -527,23 +603,18 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
     if (cached && reusable && (status === 'killed' || status === 'survived')) writeFileWhole(cached, receipt(cached, status))
     return { ...m, status, tests, ms }
   }
-  const mutatedOf = (original: string): string => {
-    const lines = original.split('\n')
-    lines[m.line - 1] = m.mutated
-    return lines.join('\n')
-  }
   const active = { ...env, SISO_DIFF_MUTANT: m.id, SISO_DIFF_MUTANT_TIMEOUT_MS: String(timeoutMs) }
   if (useSchemata) {
     const pDir = mkdtempSync(join(tmpdir(), 'siso-dm-sch-')), pFile = join(pDir, 'p.json'), hitFile = join(pDir, 'hit')
     try {
       const abs = insideWorkspace(trees.shared, m.file)
-      writeFileSync(pFile, JSON.stringify(buildSchemataPatch(abs, mutatedOf(readFileSync(abs, 'utf8')), hitFile)))
+      writeFileSync(pFile, JSON.stringify(buildSchemataPatch(abs, mutatedOf(m, readFileSync(abs, 'utf8')), hitFile)))
       const { status, ms } = await run(trees.shared, schemataEnv(active, pFile))
       if (status !== 'survived' || existsSync(hitFile)) return done(status, ms) // no hit file: the target never loaded from RAM
     } finally { rmSync(pDir, { recursive: true, force: true }) }
   }
   const tree = await trees.lease(), abs = insideWorkspace(tree, m.file), original = readFileSync(abs, 'utf8')
-  writeMutatedFile(abs, mutatedOf(original))
+  writeMutatedFile(abs, mutatedOf(m, original))
   try {
     const { status, ms } = await run(tree, active)
     return done(status, ms)
@@ -722,14 +793,33 @@ async function measureCases(o: Options, plan: Plan, share: Covered, trees: strin
   const pool: Trees = { shared: dir, lease: async () => free.pop() ?? clone(), release: (t, back) => {
     if (allThere(t, all)) { back(); free.push(t) }
   } }
-  // Share membership and report order are fixed before scheduling. Start the costliest outstanding cases first.
   const committed = testCosts(repo)
   const cost = (m: PlannedMutant): number => testsFor(m.file).reduce((sum, t) =>
     sum + ownMs([t], fileMs, dir, timings.get(t) ?? committed(t)), 0)
-  const queue = runnableUncached.map(m => ({ m, ms: cost(m) })).toSorted((left, right) => right.ms - left.ms)
-  const results = await mapBounded(queue, Math.max(jobs, 1), async ({ m }) =>
-    runMutant(m, pool, testsFor(m.file), { ...o, group }, childEnv, timeoutFor(m), firstLimit, keyOf(m), timings, pureSet.has(m), sticky))
-  const byCase = new Map(queue.map(({ m }, i) => [m, results[i]]))
+  const byCase = new Map<PlannedMutant, MutantResult>()
+  const attempted = new Set<PlannedMutant>()
+  const warm = b.complete && (o.multiplex ?? o.group === undefined) && !childEnv['NODE_OPTIONS'] && !childEnv['SISO_SCHEMATA_PATCH']
+  if (warm) await mapBounded(batches(dir, pureSet, testsFor), Math.max(jobs, 1), async batch => {
+    const first = batch.mutants[0]
+    if (!first) return
+    const limit = timeoutFor(first), started = performance.now()
+    const verdicts = await runBatch(batch, dir, childEnv, group, o.timeoutMs === null ? Math.min(firstLimit(batch.test), limit) : limit)
+    const ms = Math.ceil((performance.now() - started) / batch.mutants.length)
+    for (const [i, m] of batch.mutants.entries()) {
+      attempted.add(m)
+      const verdict = verdicts[i]
+      if (verdict !== 'K' && verdict !== 'S') continue
+      const status = verdict === 'K' ? 'killed' : 'survived', cached = keyOf(m)
+      if (cached) writeFileWhole(cached, receipt(cached, status))
+      byCase.set(m, { ...m, status, tests: testsFor(m.file), ms })
+    }
+  })
+  // Start the costliest outstanding cases first. Share membership and report order stay fixed.
+  const queue = runnableUncached.filter(m => !byCase.has(m)).map(m => ({ m, ms: cost(m) })).toSorted((left, right) => right.ms - left.ms)
+  await mapBounded(queue, Math.max(jobs, 1), async ({ m }) => {
+    const cached = attempted.has(m) ? null : keyOf(m)
+    byCase.set(m, await runMutant(m, pool, testsFor(m.file), { ...o, group }, childEnv, timeoutFor(m), firstLimit, cached, timings, pureSet.has(m), sticky))
+  })
   return plan.mutants.map((m, i) => requiredResult(m, settled[i] ?? byCase.get(m)))
 }
 

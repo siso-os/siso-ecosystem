@@ -26,6 +26,10 @@
       "destination": "packages/code-grader/README.md"
     },
     {
+      "source": "bin/siso-connected-check.ts",
+      "destination": "packages/code-grader/bin/siso-connected-check.ts"
+    },
+    {
       "source": "bin/siso-grade-agent.test.ts",
       "destination": "packages/code-grader/bin/siso-grade-agent.test.ts"
     },
@@ -320,6 +324,14 @@
     {
       "source": "kit/canonical.ts",
       "destination": "packages/code-grader/kit/canonical.ts"
+    },
+    {
+      "source": "kit/connected-parts.test.ts",
+      "destination": "packages/code-grader/kit/connected-parts.test.ts"
+    },
+    {
+      "source": "kit/connected-parts.ts",
+      "destination": "packages/code-grader/kit/connected-parts.ts"
     },
     {
       "source": "kit/detect.ts",

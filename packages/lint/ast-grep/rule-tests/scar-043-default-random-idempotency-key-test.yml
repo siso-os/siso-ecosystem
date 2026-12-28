@@ -1,0 +1,11 @@
+id: scar-043-default-random-idempotency-key
+valid:
+  - "export function sendPayment(amount: number, idempotencyKey: string) { return { amount, idempotencyKey }; }"
+  - "export const retryJob = (jobId: string, idempotencyKey?: string) => ({ jobId, idempotencyKey });"
+  - "export const trace = (traceId = crypto.randomUUID()) => traceId;"
+  - "export const send = (id: string, idempotencyKey = storedKey) => ({ id, idempotencyKey });"
+invalid:
+  - "export function finish(id: string, idempotencyKey = `job-finish:${crypto.randomUUID()}`) { return { id, idempotencyKey }; }"
+  - "export const cancel = (id: string, idempotencyKey = crypto.randomUUID()) => ({ id, idempotencyKey });"
+  - "export const retry = (id, idempotencyKey = `retry-${Math.random().toString(36)}`) => ({ id, idempotencyKey });"
+  - "export function charge(idempotencyKey: string = globalThis.crypto.randomUUID()) { return idempotencyKey; }"
