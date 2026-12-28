@@ -24,6 +24,10 @@ import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages
 import {
   changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey,
 } from '../packages/testloop/index.ts';
+import {
+  anotherAccountIsRefused, deadServiceDoesNotHoldTheCaller, emptyBackupIsRefused, frontKeepsItsOwnSecrets, longWorkIsNotStartedTwice,
+  oneKeyOneWrite, publishedPhotoHasNoPlace, signedOutStaysOut, strangersCannotLockTheOwnerOut, unknownOutcomeIsNotResent, type Verdict,
+} from '../packages/app-checks/index.ts';
 import { tapFailures } from '../packages/teeth/index.ts';
 
 export interface Step { readonly name: string; readonly cmd: readonly string[]; readonly cache?: boolean }
@@ -410,7 +414,31 @@ async function scarProblem(repo: string): Promise<string | null> {
   return guardPaths.some((path) => path.endsWith('.test.ts')) ? null : 'no executable test guard';
 }
 
+// Run consumer adapters in the ordinary worker environment, outside the evidence signer.
+async function checkApp(file: string): Promise<number> {
+  const probes = {
+    anotherAccountIsRefused, deadServiceDoesNotHoldTheCaller, emptyBackupIsRefused, frontKeepsItsOwnSecrets, longWorkIsNotStartedTwice,
+    oneKeyOneWrite, publishedPhotoHasNoPlace, signedOutStaysOut, strangersCannotLockTheOwnerOut, unknownOutcomeIsNotResent,
+  };
+  type Adapters = { [K in keyof typeof probes]?: Parameters<typeof probes[K]>[0] };
+  const adapters: Adapters = await import(pathToFileURL(realpathSync(file)).href);
+  const names = Object.keys(adapters);
+  if (!names.length || names.some(name => !Object.hasOwn(probes, name))) throw new Error('app-checks needs named check adapters');
+  const results = [];
+  for (const name of Object.keys(probes) as (keyof Adapters)[]) {
+    if (!Object.hasOwn(adapters, name)) continue;
+    const run = probes[name] as (app: NonNullable<Adapters[typeof name]>) => Promise<Verdict>;
+    const adapter = adapters[name];
+    if (!adapter) throw new Error('missing app-checks adapter');
+    const { check, status } = await run(adapter);
+    results.push({ check, status });
+  }
+  process.stdout.write(JSON.stringify(results) + '\n');
+  return results.every(row => row.status === 'held') ? 0 : 1;
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
+  if (argv.length === 2 && argv[0] === '--app-checks' && argv[1]) return checkApp(argv[1]);
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'

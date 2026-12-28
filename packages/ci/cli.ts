@@ -129,7 +129,7 @@ export async function ciMain(argv: readonly string[], opts: CiCliOptions = {}): 
   if (verb === 'preflight') return runKitBin(kitRoot, 'bin/siso-ci-preflight.ts', rest, env);
   if (verb === 'bench') return runKitBin(kitRoot, 'bin/siso-bench.ts', rest, env);
   try {
-    if (verb === 'run') return (await import('./ci-fast.ts')).ciFastMain(rest, repo, kitRoot, env, out, err);
+    if (verb === 'run') return await (await import('./ci-fast.ts')).ciFastMain(rest, repo, kitRoot, env, out, err);
     if (verb === 'prove-trunk' || verb === 'verify') return await manifestMain(verb, rest, repo, env, out);
     if (verb === 'matrix') return benchMatrixMain(['--repo', repo, ...rest]);
     if (verb === 'hygiene') return hygiene(rest, repo, out);

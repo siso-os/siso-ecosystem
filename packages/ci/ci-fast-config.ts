@@ -30,7 +30,7 @@ function readRunner(value: unknown) {
   const runner = object(value, 'runner', ['runsOn', 'cacheDir', 'pgPoolMode']);
   const { runsOn, pgPoolMode } = runner;
   if (typeof runsOn !== 'string' || !/^[\w][\w.-]*$/.test(runsOn)) throw new Error('invalid runner.runsOn label');
-  if (pgPoolMode !== 'off' && pgPoolMode !== 'auto' && pgPoolMode !== 'on') throw new Error('invalid runner.pgPoolMode');
+  if (pgPoolMode !== 'off' && pgPoolMode !== 'auto' && pgPoolMode !== 'on' && pgPoolMode !== 'recycle') throw new Error('invalid runner.pgPoolMode');
   const cacheDir = pathName(runner['cacheDir'], 'runner.cacheDir');
   return { runsOn, cacheDir, pgPoolMode } as const;
 }
@@ -43,12 +43,71 @@ function readPolicy(value: unknown) {
   return { edit: 'read-only', pr: 'read-only', trunk } as const;
 }
 
+function paths(value: unknown, key: string): string[] {
+  if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length) throw new Error(key + ' needs distinct paths');
+  return value.map((path: unknown) => pathName(path, key));
+}
+
+function lintPlan(value: unknown) {
+  const plan = object(value, 'narrowTsgolint', ['targets', 'modules', 'globals']);
+  const targets = paths(plan['targets'], 'narrowTsgolint.targets');
+  const modules = plan['modules'] === undefined ? [] : paths(plan['modules'], 'narrowTsgolint.modules');
+  const globals = plan['globals'] === undefined ? [] : paths(plan['globals'], 'narrowTsgolint.globals');
+  const all = [...targets, ...modules, ...globals];
+  if (new Set(all).size !== all.length || all.some(path => !/\.(?:[cm]?ts|tsx)$/.test(path))) throw new Error('invalid narrowTsgolint roots');
+  return { targets, modules, globals };
+}
+
+function mutationPlan(value: unknown) {
+  const plan = object(value, 'mutation-gate', ['target', 'tests', 'support', 'mutants']);
+  const target = pathName(plan['target'], 'mutation-gate.target');
+  const tests = paths(plan['tests'], 'mutation-gate.tests');
+  const support = plan['support'] === undefined ? [] : paths(plan['support'], 'mutation-gate.support');
+  const edits = plan['mutants'];
+  if (!Array.isArray(edits) || !edits.length) throw new Error('mutation-gate needs mutants');
+  const mutants = edits.map((edit: unknown) => {
+    const { id, offset, from, to } = object(edit, 'mutation-gate mutant', ['id', 'offset', 'from', 'to']);
+    if (typeof id !== 'string' || typeof offset !== 'number' || typeof from !== 'string' || typeof to !== 'string') {
+      throw new Error('invalid mutation-gate edit');
+    }
+    return { id, offset, from, to };
+  });
+  return { target, tests, support, mutants };
+}
+
+function actionPlan(value: unknown) {
+  const plan = object(value, 'action-verification', ['required', 'recovery', 'limitSeconds', 'write']);
+  const required = paths(plan['required'], 'action-verification.required');
+  const { recovery, limitSeconds, write } = plan;
+  if (recovery !== undefined || limitSeconds !== undefined) {
+    if (!recovery || typeof limitSeconds !== 'number' || !Number.isSafeInteger(limitSeconds) || limitSeconds < 1) {
+      throw new Error('action-verification recovery needs a manifest and positive limitSeconds');
+    }
+  }
+  return {
+    required, recovery: recovery === undefined ? undefined : pathName(recovery, 'action-verification.recovery'),
+    limitSeconds: typeof limitSeconds === 'number' ? limitSeconds : 0,
+    write: write === undefined ? undefined : pathName(write, 'action-verification.write'),
+  };
+}
+
 function readGates(value: unknown) {
-  const gates = object(value, 'gates', ['static', 'wiring-gate', 'speed-audit']);
+  const gates = object(value, 'gates', [
+    'static', 'wiring-gate', 'speed-audit', 'fast-gates', 'narrowTsgolint', 'mutation-gate', 'evidence-ledger', 'action-verification', 'app-checks',
+  ]);
   if (gates['static'] !== true) throw new Error('gates.static must be true');
   const optional = (name: string, key: string) => gates[name] === undefined ? undefined
     : pathName(object(gates[name], name, [key])[key], name + '.' + key);
-  return { wiring: optional('wiring-gate', 'config'), compare: optional('speed-audit', 'compare') };
+  for (const key of ['fast-gates', 'evidence-ledger']) {
+    if (gates[key] !== undefined && gates[key] !== true) throw new Error(key + ' must be true when present');
+  }
+  return {
+    wiring: optional('wiring-gate', 'config'), compare: optional('speed-audit', 'compare'),
+    fast: gates['fast-gates'] === true, evidence: gates['evidence-ledger'] === true, app: optional('app-checks', 'adapter'),
+    lint: gates['narrowTsgolint'] === undefined ? undefined : lintPlan(gates['narrowTsgolint']),
+    mutation: gates['mutation-gate'] === undefined ? undefined : mutationPlan(gates['mutation-gate']),
+    action: gates['action-verification'] === undefined ? undefined : actionPlan(gates['action-verification']),
+  };
 }
 
 export function loadCiFastConfig(repo: string, path = 'bedrock-ci.json') {

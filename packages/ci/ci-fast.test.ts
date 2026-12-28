@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createPublicKey } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
+import { field, parseJson, sha256 } from '../contract/contract.api.ts';
+import { findPoolPgBin } from '../db/index.ts';
+import { actionVerification } from '../teeth/index.ts';
+import { verifyEvidence } from '../truth/evidence-ledger/index.ts';
+import { RECOVERY_OBJECTS } from '../teeth/action-verification/index.ts';
+
+const profile = {
+  schema: 'siso.bedrock-ci/1',
+  checks: [{ name: 'suite', cmd: [process.execPath, 'suite.ts'] }],
+  clocks: { edit: ['suite'], pr: ['suite'], trunk: ['suite'] },
+  runner: { runsOn: 'ubuntu-24.04', cacheDir: 'build', pgPoolMode: 'off' },
+  cachePolicy: { edit: 'read-only', pr: 'read-only', trunk: 'on-success' },
+};
+
+function consumer(t: TestContext) {
+  const repo = makeTmp(t, 'ci-consumer');
+  const output = join(makeTmp(t, 'ci-output'), 'published');
+  put(repo, { 'suite.ts': 'process.exitCode = 0;' });
+  const run = (gates: Record<string, unknown>, mode = 'off', clock = 'pr') => {
+    put(repo, { 'bedrock-ci.json': { ...profile, gates: { static: true, ...gates }, runner: { ...profile.runner, pgPoolMode: mode } } });
+    const result = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-ci.ts'), 'run', '--clock', clock], {
+      cwd: repo, encoding: 'utf8', timeout: 60_000,
+      env: { PATH: process.env['PATH'], HOME: process.env['HOME'], TZ: 'UTC', PG_BIN: process.env['PG_BIN'],
+        GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: repo,
+        GITHUB_OUTPUT: output, SISO_CI_DEFAULT_BRANCH: 'main', SISO_CI_RUNS_ON: profile.runner.runsOn },
+    });
+    assert.ifError(result.error);
+    const log = result.stdout + result.stderr;
+    return {
+      log,
+      pass() { assert.equal(result.status, 0, log); },
+      fail(stage: string) {
+        assert.notEqual(result.status, 0, log);
+        assert.ok(result.stderr.includes('FAIL ' + stage), log);
+      },
+    };
+  };
+  return { repo, run, output };
+}
+
+test('legacy wiring and static checks still work without signing or a PG installation', t => {
+  const { repo, run } = consumer(t);
+  put(repo, { 'pins.json': { pins: { latest: 'v1', consumers: [{ path: 'pin.json', json_path: 'version' }] } }, 'pin.json': { version: 'v1' } });
+  const result = run({ 'wiring-gate': { config: 'pins.json' } });
+  result.pass();
+  assert.match(result.log, /PASS suite/);
+  assert.match(result.log, /"stage":"pg-pool","status":"skipped","reason":"off"/);
+  assert.doesNotMatch(result.log, /publicKey/);
+});
+
+test('fast-gates rejects a dangling local link and signs the repaired clock', t => {
+  const { repo, run } = consumer(t);
+  const gates = { 'fast-gates': true };
+  put(repo, { 'README.md': '[guide](./missing.md)' });
+  const red = run(gates);
+  red.fail('fast-gates');
+  assert.match(red.log, /doc-links/);
+  put(repo, { 'missing.md': '# Guide' });
+  const green = run(gates);
+  green.pass();
+  const clock = parseJson(green.log.split('\n').find(line => line.includes('siso.ci-clock/1')) ?? '');
+  const installed = (name: string) => existsSync(join(KIT_ROOT, 'crates', name, 'target/release', name))
+    || (process.env['PATH'] ?? '').split(delimiter).some(dir => existsSync(join(dir, name)));
+  assert.equal(field(clock, 'engine'), installed('siso-fast-gates') ? 'rust' : 'ts');
+  const receipt = field(clock, 'evidence');
+  const file = join(repo, String(field(receipt, 'file')));
+  assert.equal(sha256(readFileSync(file)), field(receipt, 'digest'));
+  assert.equal(field(receipt, 'cas'), installed('siso-fast-cas') ? 'rust' : 'ts');
+  const plan = field(receipt, 'plan');
+  const publicKey = createPublicKey(String(field(receipt, 'publicKey')));
+  const verified = verifyEvidence(JSON.stringify(field(receipt, 'ledger')), {
+    runId: String(field(plan, 'runId')), inputsSha256: String(field(plan, 'inputsSha256')), tests: ['fast-gates', 'static'],
+  }, publicKey);
+  assert.equal(verified.ok, true);
+  if (field(receipt, 'cas') === 'rust') {
+    const object = join(repo, '.out/ci/receipts', String(field(plan, 'runId')), 'objects', String(field(receipt, 'digest')));
+    assert.deepEqual(readFileSync(object), readFileSync(file));
+  }
+});
+
+test('narrowTsgolint catches an unhandled call across a module boundary', t => {
+  const { repo, run } = consumer(t);
+  const gates = { narrowTsgolint: { targets: ['use.ts'], modules: ['save.ts', 'unrelated.ts'] } };
+  put(repo, {
+    'tsconfig.json': { compilerOptions: { target: 'es2023' }, include: ['*.ts'] },
+    'use.ts': "import { save } from './save'; save();", 'save.ts': 'export async function save() {}', 'unrelated.ts': 'export {};',
+  });
+  const red = run(gates);
+  red.fail('narrowTsgolint');
+  assert.match(red.log, /"narrowed":true/);
+  put(repo, { 'use.ts': "import { save } from './save'; void save();" });
+  run(gates).pass();
+});
+
+test('mutation-gate rejects a survivor, admits a real kill and reuses only an unchanged green snapshot', t => {
+  const { repo, run } = consumer(t);
+  const source = 'export const size = 1;';
+  const gates = { 'mutation-gate': { target: 'size.ts', tests: ['size.test.ts'],
+    mutants: [{ id: 'larger', offset: source.indexOf('1'), from: '1', to: '2' }] } };
+  const suite = (check: string) => put(repo, { 'size.ts': source, 'size.test.ts': `
+    import { test } from 'node:test';
+    import assert from 'node:assert/strict';
+    import { size } from './size.ts';
+    test('size', () => assert.ok(${check}));` });
+  suite('size > 0');
+  const red = run(gates);
+  red.fail('mutation-gate');
+  assert.match(red.log, /survived/);
+  suite('size === 1');
+  const cold = run(gates, 'off', 'trunk');
+  cold.pass();
+  assert.match(cold.log, /"cached":false/);
+  const warm = run({ ...gates, 'action-verification': { required: ['mutation-gate', 'static'] } });
+  warm.pass();
+  assert.match(warm.log, /"cached":true/);
+  suite('size > 0');
+  run(gates).fail('mutation-gate');
+});
+
+test('evidence-ledger rejects a changed signature before trunk publication', t => {
+  const { repo, run, output } = consumer(t);
+  put(repo, { 'suite.ts': `
+    import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+    const root = '.out/ci/receipts/';
+    const file = root + readdirSync(root)[0] + '/inputs.json';
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, original.replace(/"signature":"(.)/, (_, c) => '"signature":"' + (c === 'A' ? 'B' : 'A')));` });
+  const result = run({ 'evidence-ledger': true }, 'off', 'trunk');
+  result.fail('evidence-ledger');
+  assert.match(result.log, /Invalid evidence signature/);
+  assert.equal(existsSync(output), false);
+});
+
+test('a static command changing the inputs cannot earn a signed green receipt', t => {
+  const { repo, run, output } = consumer(t);
+  put(repo, { 'suite.ts': "import { writeFileSync } from 'node:fs'; writeFileSync('input.ts', 'changed');" });
+  const result = run({ 'evidence-ledger': true }, 'off', 'trunk');
+  result.fail('evidence-ledger');
+  assert.match(result.log, /checkout changed/);
+  assert.equal(existsSync(output), false);
+});
+
+test('action-verification demands exact signed coverage, sufficient recovery time and a bound write', t => {
+  const { repo, run } = consumer(t);
+  const gate = { required: ['static'], recovery: 'recovery.json', limitSeconds: 60, write: 'write.json' };
+  const gates = { 'action-verification': gate };
+  const manifest = {
+    maxRecoverySeconds: 60, supportSeconds: 120, windows: Object.fromEntries(RECOVERY_OBJECTS.map(name => [name, 120])),
+    runtimeOwner: 'worker', stateFence: { boundary: 'outbox', writers: ['worker'] },
+    rollback: { action: 'restore', receiptId: 'probe', durationSeconds: 50, verified: true }, healthProbe: { id: 'health', timeoutSeconds: 10 },
+  };
+  const intent = { channel: 'outbox', accountId: 'account', operation: 'save', intentId: 'item' } as const;
+  const key = actionVerification.canonicalWriteKey(intent), payloadHash = sha256('body');
+  const request = { ...intent, payload: 'body', payloadHash, idempotencyKey: key, mode: 'preview_only' };
+  const checks = { authorized: true, rateAllowed: true, pins: [{ key, payloadHash, status: 'PASS', mutationApplied: true, triggeredCheck: 'payload-drift' }] };
+  put(repo, { 'recovery.json': manifest, 'write.json': { request, checks } });
+  run(gates).pass();
+  run({ 'action-verification': { required: ['static', 'mutation-gate'] } }).fail('action-verification');
+  put(repo, { 'recovery.json': { ...manifest, supportSeconds: 121 } });
+  const short = run(gates);
+  short.fail('action-verification');
+  assert.match(short.log, /window.data/);
+  put(repo, { 'recovery.json': manifest, 'write.json': { request: { ...request, payload: 'changed' }, checks } });
+  const drift = run(gates);
+  drift.fail('action-verification');
+  assert.match(drift.log, /payloadHash/);
+});
+
+test('app-checks rejects an adapter accepting an empty backup and an inconclusive adapter', t => {
+  const { repo, run } = consumer(t);
+  const gates = { 'app-checks': { adapter: 'backup.ts' } };
+  const adapter = (testBody: string) => put(repo, { 'backup.ts': `
+    export const emptyBackupIsRefused = {
+      real: async () => new Uint8Array(4), fresh: async () => new Uint8Array(1), passes: async bytes => ${testBody}
+    };` });
+  adapter('true');
+  run(gates).fail('app-checks');
+  adapter('false');
+  run(gates).fail('app-checks');
+  adapter('bytes.length === 4');
+  run(gates).pass();
+});
+
+test('PG16 recycle exposes a warm clone with the same OID and no old rows, then closes the socket', t => {
+  const { repo, run } = consumer(t);
+  try { findPoolPgBin(); } catch {
+    const off = run({});
+    off.pass();
+    assert.match(off.log, /"status":"skipped","reason":"off"/);
+    run({}, 'recycle').fail('pg-pool');
+    return;
+  }
+  put(repo, {
+    'migrations/001.sql': 'CREATE TABLE items(id integer);',
+    'suite.ts': `
+      import assert from 'node:assert/strict';
+      import { writeFileSync } from 'node:fs';
+      import { resolve } from 'node:path';
+      import { PgPoolClient, PgConn } from '${join(KIT_ROOT, 'packages/db/index.ts')}';
+      const client = await PgPoolClient.open();
+      try {
+        const lease = () => client.lease({ template: 'sample', tier: 'clone', migrationsDir: resolve('migrations') });
+        const scalar = async (db, sql) => {
+          const conn = await PgConn.connect(db);
+          try { return (await conn.query(sql)).rows[0]?.[0]; } finally { await conn.close(); }
+        };
+        const oid = 'SELECT oid FROM pg_database WHERE datname = current_database()';
+        const a = await lease(), before = await scalar(a, oid);
+        assert.ok(before);
+        await scalar(a, 'INSERT INTO items VALUES (1)');
+        assert.equal((await client.release(a.leaseId)).reason, 'clean');
+        const b = await lease();
+        assert.equal(await scalar(b, oid), before);
+        assert.equal(await scalar(b, 'SELECT count(*) FROM items'), '0');
+        await client.release(b.leaseId);
+        writeFileSync('.out/socket', process.env.SISO_PG_POOL_SOCK);
+      } finally { client.close(); }`,
+  });
+  run({}, 'recycle').pass();
+  assert.equal(existsSync(readFileSync(join(repo, '.out/socket'), 'utf8')), false);
+});
