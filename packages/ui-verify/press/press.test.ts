@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import { ARM_EFFECT_SCRIPT, determinismInitScript, loadSeed, realChange, scrolledTo } from './page.ts';
+import { ARM_EFFECT_SCRIPT, determinismInitScript, loadSeed, PressPage, realChange, scrolledTo } from './page.ts';
 import { encodePng, type RgbaImage } from '../pixel-diff.ts';
 import { main as runPressMain, parsePagesArg, parseSliceArg, parseViewportsArg } from '../bin/run-press.ts';
 import {
@@ -638,4 +638,26 @@ test('cut off: a control in a sideways scroller that fits the screen is reachabl
   const under = (parent: ReturnType<typeof part>) => scrolledTo(part(parent, 'visible', 100, 1500), styleOf, 1280);
   assert.equal(under(part(null, 'auto', 1232, 860)), true);
   for (const not of [part(null, 'hidden', 1232, 860), part(null, 'auto', 760, 860), part(null, 'auto', 1900, 1600)]) assert.equal(under(not), false);
+});
+
+test('seed: every load of a tab gets its own seed, in place of the last load\u2019s', async () => {
+  const sent: { method: string; params: Record<string, unknown> }[] = [];
+  const page = {
+    on: () => () => {},
+    send: async (method: string, params: Record<string, unknown> = {}) => {
+      sent.push({ method, params });
+      // The load itself is not played here: it stops at the first step of going anywhere, after the seed is in.
+      if (method === 'Page.navigate') throw new Error('stop here');
+      return method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: `script ${String(sent.length)}` } : {};
+    },
+  };
+  const browser = { newCdpPage: async () => page } as unknown as Parameters<typeof PressPage.open>[0];
+  const screen = { width: 1280, height: 800, mobile: false };
+  const tab = await PressPage.open(browser, 'http://127.0.0.1:4555', screen, { fixedNowMs: 7, seed: 1 });
+  for (const path of ['/shop', '/shop', '/till']) await assert.rejects(tab.go(path), /stop here/);
+  const added = sent.filter((one) => one.method === 'Page.addScriptToEvaluateOnNewDocument').map((one) => one.params['source']);
+  assert.deepEqual(added, [['/shop', 0], ['/shop', 1], ['/till', 0]].map(([path, visit]) => determinismInitScript(7, loadSeed(1, '1280x800', String(path), Number(visit)))));
+  const removed = sent.filter((one) => one.method === 'Page.removeScriptToEvaluateOnNewDocument').map((one) => one.params['identifier']);
+  const given = sent.flatMap((one, n) => (one.method === 'Page.addScriptToEvaluateOnNewDocument' ? [`script ${String(n + 1)}`] : []));
+  assert.deepEqual(removed, given.slice(0, -1));
 });
