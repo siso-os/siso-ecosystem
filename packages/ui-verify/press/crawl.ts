@@ -489,7 +489,8 @@ export async function explorePage(
     }
     safeRoot.push(f);
   }
-  const worthRoot = filterWorth(safeRoot, limits, page, [], omitted);
+  // The page's own controls first: under a small limit the menu every page shares would take all of it.
+  const worthRoot = filterWorth(safeRoot.toSorted((a, b) => Number(a.frame === true) - Number(b.frame === true)), limits, page, [], omitted);
   const queue: QueueEntry[] = [];
   for (let i = 0; i < worthRoot.length; i++) {
     const f = worthRoot[i];

@@ -563,3 +563,16 @@ test('time limits: a page that never settles fails the run with the page and con
   assert.equal(report.notMeasuredPages, 1);
   assert.ok(lines.some((line) => /till .*1 .*Save/.test(line)), lines.join('\n'));
 });
+
+test('order: a page\'s own controls are pressed before the menu every page shares', async () => {
+  const pressed: string[] = [];
+  const tab: Visitor & { close(): Promise<void> } = {
+    async go() {},
+    async press(t) { pressed.push(t.name); return true; },
+    async found() { return [{ ...makeFound('Menu home'), frame: true }, { ...makeFound('Menu stock'), frame: true }, makeFound('Save')]; },
+    async shot() { return makeShot({ url: 'http://127.0.0.1:4555/' }); },
+    close: async () => undefined,
+  };
+  await pressAll({ url: 'http://127.0.0.1:4555', pages: [{ name: 'till', path: '/till' }], limits: { perPage: 1, depth: 1 }, openVisitor: async () => tab });
+  assert.deepEqual(pressed, ['Save']);
+});
