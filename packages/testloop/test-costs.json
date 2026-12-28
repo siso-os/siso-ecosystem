@@ -130,8 +130,6 @@
   "packages/ui-verify/ui-gate.test.ts": 32717,
   "packages/vaccines/replant-runs.test.ts": 8579,
   "packages/vaccines/scar-guards.test.ts": 46238,
-  "packs/agent-stack/test/siso-forge.test.ts": 7548,
-  "packs/agent-stack/test/spells-mcp-t0-exec.test.ts": 3897,
   "packs/business-starter/packs/packs-births.test.ts": 35192,
   "packs/business-starter/store/whatsapp-inbox-adapter.test.ts": 5493,
   "packs/ui-bank/test/cli-tools.test.ts": 4792,

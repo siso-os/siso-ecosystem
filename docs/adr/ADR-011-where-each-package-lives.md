@@ -23,7 +23,7 @@ Amended 2026-12-25 (T-365): `store` and `packs` became public pack `packs/busine
 |---|---|---|---|
 | `store` | `packs/business-starter/store/` (public pack); `resilience/` stays in `packages/contract/resilience/` | CRM, invoicing, commerce, booking, storefront, e-sign, timesheets, staff SSO, WhatsApp and support inboxes are business starter code, not software-build tools (2). The two generic resilience guards (`egress-relay-guard`, `external-write-guard`) serve `scar-promote` and `contract`, so they stay in core | Moved 2026-12-25 (T-365). `bin/siso.ts` dynamically loads the pack and says plainly when `packs/` is absent. |
 | `packs` | `packs/business-starter/packs/` (public pack); `horizontal-physics.ts` stays in `packages/contract/` | Trade packs (`cafe-ops`, `clinic-ops`, `law-firm-ops`, `retail-pos-ops`, `universal-starter`) and client birth (`birth.ts`, `day-zero.ts`, `discovery-intake.ts`) belong in the business starter pack. `horizontal-physics.ts` is grafted by `packages/kit/adopt.ts` (`business-core`), which ships in the runtime tarball without `packs/` | Moved 2026-12-25 (T-365). `bin/siso-new.ts` dynamically loads the pack and says plainly when `packs/` is absent. |
-| `cockpit` | One copy, merged with `packs/agent-stack/src/cockpit.ts` | It is a tool for agents, so it stays in Bedrock (1), but there are two copies | Deduplicated 2026-12-25 (#487). |
+| `cockpit` | One copy, merged with `packs/agent-stack/src/cockpit.ts` | It is a tool for agents, so it stays in Bedrock (1), but there are two copies | Deduplicated 2026-12-25 (#487). Since 2026-12-28 the kit lives only in Agent OS; the four files the cockpit needs are in `packages/cockpit/kit/`, pinned by checksum. |
 | `knowledge` | Stays in `packages/knowledge/` | `packages/kb/ask.ts` and `siso ask` run on its searcher, so it stays in core | Stays (T-365, 2026-12-25). |
 
 ### Stay, but lose one piece
@@ -44,7 +44,7 @@ Amended 2026-12-25 (T-365): `store` and `packs` became public pack `packs/busine
 - **Tools for agents:** `agent-kit`, `flywheel`, `god-questions`, `kb`, `knowledge`, `radar`, `spells`, `think`, `vault`
 - **Stay, minus one piece (above):** `fleet`, `host`
 
-That is 52 stay in `packages/` (18 + 8 + 10 + 5 + 9 + 2 = 52, including `knowledge`), plus `cockpit` as a re-export shim to `packs/agent-stack/` (53 dirs total). `store` and `packs` live in `packs/business-starter/`.
+That is 52 stay in `packages/` (18 + 8 + 10 + 5 + 9 + 2 = 52, including `knowledge`), plus `cockpit` as a re-export of its pinned Agent OS files (53 dirs total). `store` and `packs` live in `packs/business-starter/`.
 
 ## Rules that follow
 

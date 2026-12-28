@@ -11,8 +11,6 @@
     "packs/business-starter/*/index.ts!",
     "packs/*/evals/*/*.ts!",
     "packs/*/test-support/*.ts",
-    "packs/*/src/forge/buttons/*.ts!",
-    "packs/*/ops/graft/trace-lock/trace-lock.ts!",
     "packages/cockpit/kit/*.ts!",
     "packages/kit/launcher.ts!",
     "packages/cachelint/public.ts!",

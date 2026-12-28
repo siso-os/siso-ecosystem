@@ -428,12 +428,6 @@
       "shipsToClients": true,
       "reason": "Offline checks for shard evidence, pin drift, package callers and placement."
     },
-    "packs/agent-stack": {
-      "bucket": "extract-agent-os",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Agent Kit stack extracts to Agent OS."
-    },
     "packs/business-starter": {
       "bucket": "archive",
       "artifact": "none",
