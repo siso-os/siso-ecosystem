@@ -23,6 +23,7 @@
   "db/sql-compat.ts": { "reviewBy": "2027-01-08" },
   "db/sql-prepare-check.ts": { "reviewBy": "2027-01-08", "why": "a private repo runs it: give it a caller here, do not delete it" },
   "db/sqlcheck-native.ts": { "reviewBy": "2027-01-08" },
+  "deploy/cutover-ownership.ts": { "reviewBy": "2027-01-08" },
   "deploy/mediamtx-loopback.ts": { "reviewBy": "2027-01-08" },
   "deploy/prod-boot-probe.ts": { "reviewBy": "2027-01-08" },
   "deploy/release-receipt.ts": { "reviewBy": "2027-01-08" },
