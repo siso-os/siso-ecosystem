@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import { realChange } from './page.ts';
+import { ARM_EFFECT_SCRIPT, realChange } from './page.ts';
 import { encodePng, type RgbaImage } from '../pixel-diff.ts';
 import { main as runPressMain, parsePagesArg, parseSliceArg, parseViewportsArg } from '../bin/run-press.ts';
 import {
@@ -589,4 +590,29 @@ test('effect: what a page changes by itself is not the press doing something; an
   // Taken off and put back in one redraw, as a page's own renderer does it.
   assert.equal(realChange([wrote('name', 'site'), wrote('name', null)]), false);
   assert.equal(realChange([wrote('aria-pressed', 'false')]), true);
+});
+
+// A dead button on a page that changes by itself. Seen in a real app before the rule above: 9 runs caught it 3 times. With it: 8 runs of 8.
+// Here the script the presser puts into a page runs on a stand-in page, and that page then changes the way the real one did.
+test('a page that changes by itself does not hide a dead button: the script put into the page', () => {
+  let tell: (changes: unknown[]) => void = () => {};
+  const asked: { attributeOldValue?: boolean }[] = [];
+  const document = { querySelectorAll: () => [], addEventListener: () => {} };
+  // What the script keeps about the press is written onto the window.
+  const window = { addEventListener: () => {}, scrollX: 0, scrollY: 0 };
+  class MutationObserver {
+    constructor(on: (changes: unknown[]) => void) { tell = on; }
+    observe(_: unknown, how: { attributeOldValue?: boolean }): void { asked.push(how); }
+    disconnect(): void {}
+  }
+  runInNewContext(ARM_EFFECT_SCRIPT, { window, document, location: { href: 'http://127.0.0.1/' }, MutationObserver });
+  const input = { nodeName: 'INPUT', getAttribute: () => 'site' };
+  const renamed = (oldValue: string | null) => ({ type: 'attributes', target: input, attributeName: 'name', oldValue, addedNodes: [], removedNodes: [] });
+  const late = { type: 'childList', target: { nodeName: 'HEAD' }, addedNodes: [{ nodeName: 'LINK' }], removedNodes: [] };
+  tell([renamed('site'), renamed(null)]);
+  tell([late]);
+  assert.equal(asked[0]?.attributeOldValue, true);
+  assert.match(JSON.stringify(window), /"mutated":false/);
+  tell([{ ...late, target: { nodeName: 'MAIN' } }]);
+  assert.match(JSON.stringify(window), /"mutated":true/);
 });
