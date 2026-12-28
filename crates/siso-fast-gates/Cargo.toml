@@ -1,0 +1,39 @@
+[package]
+name = "siso-fast-gates"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+rust-version = "1.95"
+
+[lib]
+name = "siso_fast_gates"
+path = "src/lib.rs"
+
+[[bin]]
+name = "siso-fast-gates"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+panic = "deny"
+
+[dependencies]
+memchr = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+regex = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
+percent-encoding = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = "symbols"
