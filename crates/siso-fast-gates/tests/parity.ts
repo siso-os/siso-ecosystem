@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseJson } from '../../../packages/contract/contract.api.ts';
+import { field, parseJson } from '../../../packages/contract/contract.api.ts';
 import { lifecycle } from '../../../packages/docgc/index.ts';
 import { lintText } from '../../../packages/scan/scan.api.ts';
 
@@ -12,14 +12,16 @@ const binary = process.argv[2] ?? join(import.meta.dirname, '../target/release/s
 const root = mkdtempSync(join(tmpdir(), 'gates-parity-'));
 const now = '2026-01-15';
 try {
-  const check = (id, expected) => {
+  const check = (id: string, expected: readonly unknown[]): void => {
     const args = ['--repo', root, '--json', '--only', id, '--now', now, '--threads', '2'];
     const result = spawnSync(binary, args, { encoding: 'utf8' });
     if (result.error) throw result.error;
     assert.equal(result.status, 1, result.stderr);
-    const actual = parseJson(result.stdout).gates[0];
-    assert.equal(actual.id, id);
-    assert.equal(JSON.stringify(actual.findings), JSON.stringify(expected));
+    const gates = field(parseJson(result.stdout), 'gates');
+    assert.ok(Array.isArray(gates) && gates.length === 1);
+    const actual: unknown = gates[0];
+    assert.equal(field(actual, 'id'), id);
+    assert.equal(JSON.stringify(field(actual, 'findings')), JSON.stringify(expected));
   };
 
   const claims = ['50%', '10x', '1.5×', '4,029x', '<5 ms', '≤ 2 s', '90% [MEASURED: ]', '3–5x'];

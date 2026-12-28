@@ -9,7 +9,7 @@ CARGO_BUILD_JOBS=2 cargo test --locked
 CARGO_BUILD_JOBS=2 cargo build --locked --release
 target/release/siso-fast-gates --repo ../.. --threads 2 --json
 target/release/siso-fast-gates --repo ../.. --only doc-links,doc-gc --now 2026-01-15
-node tests/parity.mjs
+node tests/parity.ts
 ~~~
 
 The optional Node comparison uses this checkout's document and sourcing checks. The Rust CLI runs independently. Exit 0 means clean, 1 means findings and 2 means an invocation, configuration or scan error. Human output includes timing. JSON contains sorted findings with relative paths, one-based lines and rule IDs. Pin the UTC date with `--now` to compare receipts across days.
