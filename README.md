@@ -1,6 +1,6 @@
 # Bedrock
 
-Bedrock turns bugs that slipped past a test suite into checks you can run on your own project.
+**What the world has learned about how software breaks, turned into checks you can run on your own project.**
 
 [![Eighteen small shops. All eighteen say their own tests pass. Then a stranger types somebody else's email address, and all eighteen turn red and show that person's orders. With Bedrock's check in the tests, five of five stay shut.](.github/assets/eighteen-shops.webp)](https://bedrock.sisolabs.space/#try)
 
@@ -11,10 +11,30 @@ all five agents in the next group blocked that access.
 [Watch the experiment](https://youtu.be/rwNWvQcKzP4) · [Try it yourself](https://bedrock.sisolabs.space/#try) ·
 [Read the evidence for `S19-057`](corpus/strata/19-agents-at-work.json#L212) (one model, one shop, 23 December 2026).
 
-## Try it
+<!-- video: the eighteen shops, then the fix, goes here -->
+## Why it exists
+
+A test suite only tests what somebody thought of. Most of what goes wrong has gone wrong somewhere before. Bedrock keeps
+those mistakes, and a check for each one it can stop, so the next project starts where the last one finished.
+
+**The aim:** every known way software breaks, from every source worth reading, with a check or a proven part that stops it.
+We are not there. What we hold is counted below.
+
+## What is inside
+
+Counted 2026-12-28. Run the command for today's figure.
+
+| Held | Count | Count it yourself |
+|---|---:|---|
+| [Scars](SCARS.json): past mistakes, each with its guard | 45 | `node -p "require('./SCARS.json').scars.length"` |
+| [Rules](rules.json): each with a gate and a planted fault it must catch | 27 | `node -p "require('./rules.json').rules.length"` |
+| [Mutants](mutants.json): deliberate bugs the tests must kill | 311 | `node -p "require('./mutants.json').mutants.length"` |
+| [Packages](packages): the engines, with the main ones under [What is in the box](#what-is-in-the-box) | 59 | `ls packages \| wc -l` |
+| [Knowledge layers](corpus/strata): graded sources and what they taught | 21 | `ls corpus/strata/*.json \| wc -l` |
+
+## Try it in one minute
 
 You need Git and [Node.js 22.18 or newer](package.json). Replace `../your-project` with the path to your checkout.
-
 ```sh
 git clone https://github.com/siso-os/siso-ecosystem.git bedrock && cd bedrock
 node bin/siso.ts ask "how do I stop charging a customer twice"
@@ -45,104 +65,82 @@ The last two rows are where we're heading, not what it does yet. [See how all th
 
 ## Where to go next
 
-| You want | Go to |
-|---|---|
-| To see it, with pictures | [bedrock.sisolabs.space](https://bedrock.sisolabs.space) |
-| What Bedrock is, and every question on its map | [What Bedrock is](GOALS/BEDROCK.md) |
-| To build a product on its code | [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md) |
-| The same idea for the agents that do the work | [What Agent Kit is](GOALS/AGENT-KIT.md) |
-| How it fits with everything else we make | [The big picture](https://www.sisolabs.space/ecosystem/), or [the map agents read](GOALS/SYSTEMS.md) |
+[See it in pictures](https://bedrock.sisolabs.space) · [What Bedrock is](GOALS/BEDROCK.md) · [Build on its code](GOALS/BUILD-ON-BEDROCK.md) ·
+[Agent Kit](GOALS/AGENT-KIT.md) · [What is built and what is not](GOALS/INTENT.md) · [The map agents read](GOALS/SYSTEMS.md)
 
-## Why we make it
+## Goal and benchmarks
 
-The shop's tests never tried signing in as someone else. When we find a gap like that, we write a check,
-put the bug back to prove the check catches it, and share it with other projects.
+**Goal:** the [perfect form of software](GOALS/BEDROCK.md). It is never reached. These are the bars we hold on the way.
+
+| Benchmark | The bar | Measure it |
+|---|---|---|
+| A stranger cannot see another customer's orders ([evidence](corpus/strata/19-agents-at-work.json)) | the drill passes | `node bin/siso.ts drills ../your-project` |
+| Every rule catches its planted fault | zero hard, zero soft findings | `npm run gates` |
+| Every test, no cache | 0 failed, 0 skipped, 0 todo | `npm run test:cold` |
+| Every static check | all pass | `npm run verify` |
+| Proofs are fresh before a push | receipts match the tree | `npm run verify:push` |
+
+## The knowledge behind this
+
+<!-- holdings:start -->
+Counted 2026-12-28 by `engines/library/holdings.py` in [Great Library](https://github.com/siso-os/great-library).
+
+| Collection | What it answers | Held today |
+|---|---|---|
+| [Bedrock's scars](https://github.com/siso-os/siso-ecosystem/blob/main/SCARS.json) | Mistakes already made, each turned into a lesson | 45 scars, 27 enforced rules |
+| [God Questions](https://github.com/siso-os/great-library/tree/main/catalogs/god-questions) | What is still unsolved in engineering | 809 questions |
+| [Frontier lab code](https://github.com/siso-os/great-library/tree/main/catalogs/frontier-labs) | What the best labs have published | 219 repositories |
+| [Sit-on-top sources](https://github.com/siso-os/great-library/tree/main/catalogs/sit-on-top-atlas) | What to build on instead of rebuilding | 462 permissive sources |
+| [Agent tools and lessons](https://agents.sisolabs.space/) | What works when agents do the work | 156 tools judged, 62 answers |
+| [Engineers' and founders' talks](https://source.sisolabs.space/) | What they said, linked to the second | 1,767 talks read into 127,336 quoted points |
+| [Lauren Tan's talks](https://source.sisolabs.space/p/poteto/) | How to run large teams of coding agents | 12 talks, 1,125 points |
+<!-- holdings:end -->
 
 ## Work on Bedrock itself
 
-Node >= 22.18 runs every `.ts` file directly (type stripping). There is no build step and no runtime dependency;
-`npm ci` installs only exact-pinned dev tools (TypeScript 7 to check with and 6 to call, oxlint, ast-grep, knip).
-
+Node >= 22.18 runs every `.ts` file directly. No build step, no runtime dependency.
 ```sh
 npm ci --ignore-scripts && npm rebuild @ast-grep/cli
-npm run verify        # every static wall in parallel; an unchanged tree is answered from the gate cache
-npm test              # warm: only suites whose inputs changed; green only with 0 failed, 0 skipped, 0 todo
+npm run verify        # every static wall; an unchanged tree is answered from the cache
+npm test              # suites whose inputs changed
 npm run test:cold     # every suite, no cache
-npm run gates         # the gates engine on this repo: Trust Tier T3 (0 hard, 0 soft) or exit 1
+npm run gates         # Trust Tier T3 (0 hard, 0 soft) or exit 1
 ```
 
-Host tools some checks need (each one missing is a failing step, never a skip): `actionlint`, `shellcheck`,
-`gitleaks`, `bwrap`, PostgreSQL 16 binaries (`PG_BIN`), Docker with `postgres:18-bookworm`, `restic`, `sqlite3`.
-
-To run the engine on a real product, or to check a release before it goes public, see [the kit guide](packages/kit/README.md#the-crucible).
+Some checks need host tools, and a missing one fails the step: `actionlint`, `shellcheck`, `gitleaks`, `bwrap`, PostgreSQL 16
+binaries (`PG_BIN`), Docker with `postgres:18-bookworm`, `restic`, `sqlite3`. To run the engine on a real product, see
+[the kit guide](packages/kit/README.md#the-crucible).
 
 ## What is in the box
 
-| Path | What it does |
+| Job | Where |
 |---|---|
-| `packages/contract` | Branded types and parsers; `parseEnv` and a fail-closed log redactor; retry budget and wide events |
-| `packages/scan` | One read-once scanner and lexer every other check shares |
-| `packages/gates` | The gates engine: slice layout, float money, capability-not-role, forward-only migrations, retired claims, doc links, secrets, test hygiene, anchor locks, plus the v2 rules (layers, cycles, dead exports, LIVE hosts, unsourced numbers) |
-| `packages/teeth` | Proof that each rule bites: planted fixtures, strict test assertion, anti-forgery for receipts, a SHA-256 lock on toolchain binaries |
-| `packages/testloop` | `siso-test`: a cached, input-hashed test runner that treats a skip, a todo or an empty file as red |
-| `packages/host` | Read-only tool and git probes, and `siso-cap-box`: a network-less bwrap sandbox whose only exit is a phantom-credential proxy on a Unix socket |
-| `packages/kit` | `siso-kit`: stamp a new repo, keep it in step with `kit.lock`, and a doctor that re-renders every kit file; a ratchet codemod that brings a new lint rule in as a shrink-only baseline |
-| `packages/db` | Grants matrix (pure, and live against `pg_roles`), a throwaway PG test cluster, a PREPARE check, and `sql-typegen`: query types read from Postgres over the wire (Parse/Describe, never executed) |
-| `packages/deploy` | Pull-based deploy, a release gate, swarm-and-shadow, a bubblewrap sandbox, chaos drills, a loopback-only MediaMTX double |
-| `packages/healer` | `siso-heal`: a zero-LLM PostToolUse healer (dead and duplicate imports, `.ts` extensions, `import type`, `fetch` timeouts) with a protected-path fence and atomic rollback |
-| `packages/shadow` | `siso-shadow-diff`: a 3-way shadow diff that learns noise from two baseline answers, never masks status, money, authorization or error codes, and maps ids 1-to-1 |
-| `packages/formal` | Five rules proved in Rattle (release gate, ledger, shards, backoff, approvals), each program compared with the TypeScript that runs; `siso every-input` proves a function's contract for every input |
-| `packages/truth` | Mutants, `prove` receipts, every-test-runs, scores |
-| `packages/agent-kit` | Makes an agent's home from a template, upgrades it, and keeps one private store per owner. One tool of [Agent Kit](GOALS/AGENT-KIT.md) |
-| `packages/ui-verify` | UI and API locks, and `siso-ui`: ARIA snapshot, exact-name click and same-origin GET on DEV or loopback only, with HAR record and replay that strips credentials |
-| `.agents/hooks` | Agent guards: destructive commands, LIVE hosts and secrets, generated files, worktrees, silent hook skips |
-| `corpus/` | Graded primary sources (`SOURCES.json`), thinkers (`PEOPLE-GRAPH.json`), physical floor breakers (`PHYSICS-BREAKERS.json`), and distilled philosophical/ExO 2.0 canon (`CANON-PILLARS.json`) |
-| `skills/` | Machine-checked operating skills (`evals/verify-skills.ts`), including `siso-bedrock-owner` (cross-repo doctrine skills live solely in `siso-agent-stack`) |
-| `bin/` | Repo CLIs: `siso-check`, `siso-oss-check`, `siso-doc-gc`, `siso-kb`, `siso-cache-lint`, `siso-log-extract`, `siso-kit-sync-safe` and more |
+| Parse untrusted input, redact logs, budget retries | `packages/contract` |
+| Gates, and proof that each rule bites | `packages/gates`, `packages/scan`, `packages/teeth` |
+| Cached tests that treat a skip as red; mutants and receipts | `packages/testloop`, `packages/truth` |
+| Stamp a repo and keep it in step | `packages/kit`, `packages/agent-kit` |
+| Database grants and types read from Postgres | `packages/db` |
+| Deploy, sandbox, chaos drills, shadow diff | `packages/deploy`, `packages/host`, `packages/shadow` |
+| Fix small mistakes without a model | `packages/healer` |
+| Proofs for release, ledger, shards, backoff, approvals | `packages/formal` |
+| UI and API locks (`siso-ui`, loopback or DEV only) | `packages/ui-verify` |
+| Agent guards, skills and command-line tools | `.agents/hooks`, `skills/`, `bin/` |
+| Graded sources and distilled canon | `corpus/` |
 
-The root JSON files are the repo's own ledgers: `feature-map.json`, `mutants.json`, `rules.json`, `layers.json`,
-`INVARIANTS.json`, `STACK-DECISIONS.json`, `ASSUMPTIONS.json` and `ECOSYSTEM.json`. `AGENTS.md` is the agent's
-boot file; `GOALS/INTENT.md` says what is built, partial or not wired yet.
+The root JSON files are the ledgers. [`AGENTS.md`](AGENTS.md) is the agent's first page.
 
 ## Put Bedrock's kit in your own repo
 
 `node bin/siso-kit.ts init ../my-app --name my-app` stamps a new repo with the checks, the hooks and the agent files.
 Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/README.md).
+Any repository can use [the basics workflow](packages/ci/README.md#basics-for-any-repository).
 
-For public releases, map paths in `provenance.json` to `public-clean`, `client-derived` or `internal-ops`.
-Strict mode blocks files missing from the map. To require regression tests, record past bugs in `SCARS.json`
-with schema `siso.scars/1` and a nonempty `scars` array. Each entry names an `id`, `title` and `machineGuard`.
-The check runs the named `.test.ts` guards and fails if none are available.
-
+Before a public release, map each path in `provenance.json` to `public-clean`, `client-derived` or `internal-ops`.
+To require regression tests, list past bugs in `SCARS.json` (`siso.scars/1`: `id`, `title`, `machineGuard`).
 ```sh
 node bin/siso-provenance.ts --strict-unclassified --map provenance.json README.md LICENSE
 node bin/siso-check.ts --repo ../your-project --require-scars --only old-bugs
 ```
-
-## Agent CLIs
-
-- `siso-ui snapshot|aria-click|api-get|screenshot|cut-off --url <page>`: looks at a built UI. Hosts other than loopback or
-  `dev.<product domain>` are refused. `cut-off` refuses the page its data; `--aside <css>`
-  leaves out parts it shares with other sites. It needs only a Chrome, and also reads `SISO_OWN_SITES`.
-- `siso-log-extract [--file log]`: cuts a long log to its failure window (<= 8 KB) and spills the full log to a named
-  file. `.agents/hooks/tool-output-cap.ts` is the same cut as an opt-in `PostToolUse` hook for `Bash`; it is not in the
-  stamped `.claude/settings.json`, because the host may ignore `updatedToolOutput`.
-- `sql-typegen --queries q.json --out types.ts --socket-dir <dir>`: row and parameter types from a live Postgres.
-
-## CI
-
-`.github/workflows/verify.yml` runs on two clocks. A pull request gets the fast job (typecheck, oxlint, ast-grep,
-gates). A push to `main`, a manual dispatch and a weekly schedule run the heavy job: every test cold, the rules proved
-in Rattle and a live re-proof of every receipt. Actions are pinned to commit SHAs, Node to an exact release, and runs on
-the same ref cancel each other.
-
-## Basics for any repository
-
-Any repo, in any language, can call `.github/workflows/basics.yml` pinned to a commit: see [the CI guide](packages/ci/README.md#basics-for-any-repository).
-
-## Versioning
-
-The version is in `package.json`; a stamped repo records the bedrock version it was stamped from in `kit.lock`.
 
 ## License
 
