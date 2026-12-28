@@ -18,68 +18,68 @@
 
 ## Packages — run `npm run ctx <pkg>` for full signatures
 
-- **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
-- **`app`** (`packages/app/index.ts`): The host owns transactions and business records. Hooks run synchronously inside its write bounda
-- **`approvals`** (`packages/approvals/index.ts`): 3 ts files
-- **`archive`** (`packages/archive/index.ts`): archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
-- **`bench`** (`packages/bench/index.ts`): The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.
-- **`blood-next`** (`packages/blood-next/`): 0 ts files
-- **`blood-tools`** (`packages/blood-tools/index.ts`): The door of blood-tools: three small tools as native Blood, as wasm or in TypeScript.
-- **`boundary-contract`** (`packages/boundary-contract/index.ts`): The door of boundary-contract: the server's alert kinds against what the screen says about them.
-- **`cachelint`** (`packages/cachelint/index.ts`): The cache lint's door: everything bin/siso-cache-lint.ts and its tests import.
-- **`ci`** (`packages/ci/index.ts`): SISO CI front door: signed proof-store (F05), volatility policy (S12-005), compact telemetry, wo
-- **`cockpit`** (`packages/cockpit/index.ts`): Door for @siso/platform/cockpit — client-owned roles.json -> real stock T3 policy.json, Claude m
-- **`code-grader`** (`packages/code-grader/index.ts`): code-grader's front door: grade a repo in 100 deterministic zero-AI signals, then render it as a
-- **`compiler`** (`packages/compiler/index.ts`): Fast compilers that are not trusted, behind something that is: React's through brc, TypeScript's
-- **`compound`** (`packages/compound/index.ts`): Front door for @siso/compound: library re-exports + a pure, testable CLI (`runCli` returns code/
-- **`contract`** (`packages/contract/index.ts`): The contract's front door (12 names, the T3 cap): parse untrusted input into branded types, mone
-- **`db`** (`packages/db/index.ts`): The db package's front door: the grants matrix (pure and live), the PG test harness, the PREPARE
-- **`deploy`** (`packages/deploy/index.ts`): The deploy door. Other packages import from here, never from the files behind it.
-- **`docgc`** (`packages/docgc/index.ts`): The doc GC's door: everything bin/siso-doc-gc.ts and its tests import.
-- **`dst`** (`packages/dst/index.ts`): The DST engine's front door: seeded RNG -> simulation clock -> chaotic network -> simulated sess
-- **`edg`** (`packages/edg/index.ts`): Public surface of the multi-entity EDG compiler.
-- **`engine`** (`packages/engine/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
-- **`equiv`** (`packages/equiv/index.ts`): 2 ts files
-- **`evolve`** (`packages/evolve/index.ts`): Goal ratchets and deflation.
-- **`fix`** (`packages/fix/index.ts`): The autofix engine's door: the pure planner (packages/fix/autofix.core.ts) and the tree runner. 
-- **`fleet`** (`packages/fleet/index.ts`): Fleet velocity & legibility front door: leaf worktree scopes, RAM guard, merge train, map-gen, p
-- **`flywheel`** (`packages/flywheel/index.ts`): The flywheel package's front door: GQ-023 cost ledger and router exports.
-- **`formal`** (`packages/formal/index.ts`): Front door for Rattle cores, contract comments proved for every input, and TLA models in TypeScr
-- **`formal-lean`** (`packages/formal-lean/index.ts`): Lean proof checks.
-- **`gates`** (`packages/gates/index.ts`): The gate engine's front door.
-- **`god-questions`** (`packages/god-questions/index.ts`): The god-questions door: the registry reader other packages use. Reach nothing else past it.
-- **`healer`** (`packages/healer/index.ts`): The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h
-- **`hear-users`** (`packages/hear-users/index.ts`): 3 ts files
-- **`host`** (`packages/host/index.ts`): The host door: read-only probes of the machine a check runs on. Tool lookup and version probes (
-- **`kb`** (`packages/kb/index.ts`): The knowledge base's door: the names bin/siso-kb.ts and the tests import. Reach nothing else pas
-- **`kit`** (`packages/kit/index.ts`): The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, v
-- **`knowledge`** (`packages/knowledge/index.ts`): SPDX-License-Identifier: MIT
-- **`labs-gen`** (`packages/labs-gen/labs-gen.api.ts`): SPDX-License-Identifier: MIT
-- **`lint`** (`packages/lint/`): 4 ts files
-- **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
-- **`llm-fence`** (`packages/llm-fence/index.ts`): Keep strangers' words from steering a model, and a model's answer from telling what it should no
-- **`miner`** (`packages/miner/index.ts`): Signed benchmark ratchets.
-- **`prove-fix`** (`packages/prove-fix/index.ts`): 3 ts files
-- **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
-- **`race`** (`packages/race/index.ts`): Race today's code against a rewrite in any language: is it right, does it follow edits, how much
-- **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
-- **`rewrite-gates`** (`packages/rewrite-gates/index.ts`): Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
-- **`scan`** (`packages/scan/index.ts`): The scanner's front door: one walk, one read, one lex, every fact a gate needs.
-- **`scar-promote`** (`packages/scar-promote/index.ts`): The door of scar-promote: a scar one repo paid for becomes a guard every repo has.
-- **`screen-check`** (`packages/screen-check/index.ts`): The door: the screen rules and the screenshot approval guard. The commands are `siso screen-rule
-- **`screen-map`** (`packages/screen-map/index.ts`): Look at every screen of an app, and prove that the looking works. bin/siso-screen-map.ts runs ga
-- **`shadow`** (`packages/shadow/index.ts`): The shadow door: the 3-way wire diff for shadow cutovers (baseline A, baseline B, candidate C), 
-- **`spells`** (`packages/spells/index.ts`): Sealed spell manifests, native skill projections, realm prompts and evidence-driven review.
-- **`teeth`** (`packages/teeth/index.ts`): The teeth front door: the enforcement locks, the anti-forge proof and the strict test runner's c
-- **`testloop`** (`packages/testloop/index.ts`): The test loop's door: the names bin/siso-test.ts and the tests import. Reach nothing else past i
-- **`think`** (`packages/think/index.ts`): Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch Guard, Reasoning Protocol
-- **`trace-compile`** (`packages/trace-compile/index.ts`): Mine trace dependencies and compile fully determined workflows to sealed JavaScript.
-- **`truth`** (`packages/truth/index.ts`): The truth package's door: the names other packages import. Reach nothing else past it.
-- **`ui-recipes`** (`packages/ui-recipes/index.ts`): Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Organ UI Bank contract.
-- **`ui-verify`** (`packages/ui-verify/index.ts`): Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint,
-- **`vaccines`** (`packages/vaccines/index.ts`): 8 ts files
-- **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
-- **`wiring-gate`** (`packages/wiring-gate/index.ts`): Validate shard evidence, check consumer pins and callers, and flag misplaced or duplicate files.
+- `packages/agent-kit/index.ts`: agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
+- `packages/app/index.ts`: The host owns transactions and business records. Hooks run synchronously inside its write bounda
+- `packages/approvals/index.ts`: 3 ts files
+- `packages/archive/index.ts`: archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
+- `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.
+- `packages/blood-next/`: 0 ts files
+- `packages/blood-tools/index.ts`: The door of blood-tools: three small tools as native Blood, as wasm or in TypeScript.
+- `packages/boundary-contract/index.ts`: The door of boundary-contract: the server's alert kinds against what the screen says about them.
+- `packages/cachelint/index.ts`: The cache lint's door: everything bin/siso-cache-lint.ts and its tests import.
+- `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005), compact telemetry, wo
+- `packages/cockpit/index.ts`: Door for @siso/platform/cockpit — client-owned roles.json -> real stock T3 policy.json, Claude m
+- `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI signals, then render it as a
+- `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's through brc, TypeScript's
+- `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI (`runCli` returns code/
+- `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input into branded types, mone
+- `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG test harness, the PREPARE
+- `packages/deploy/index.ts`: The deploy door. Other packages import from here, never from the files behind it.
+- `packages/docgc/index.ts`: The doc GC's door: everything bin/siso-doc-gc.ts and its tests import.
+- `packages/dst/index.ts`: The DST engine's front door: seeded RNG -> simulation clock -> chaotic network -> simulated sess
+- `packages/edg/index.ts`: Public surface of the multi-entity EDG compiler.
+- `packages/engine/index.ts`: The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
+- `packages/equiv/index.ts`: 2 ts files
+- `packages/evolve/index.ts`: Goal ratchets and deflation.
+- `packages/fix/index.ts`: The autofix engine's door: the pure planner (packages/fix/autofix.core.ts) and the tree runner.
+- `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard, merge train, map-gen, p
+- `packages/flywheel/index.ts`: The flywheel package's front door: GQ-023 cost ledger and router exports.
+- `packages/formal/index.ts`: Front door for Rattle cores, contract comments proved for every input, and TLA models in TypeScr
+- `packages/formal-lean/index.ts`: Lean proof checks.
+- `packages/gates/index.ts`: The gate engine's front door.
+- `packages/god-questions/index.ts`: The god-questions door: the registry reader other packages use. Reach nothing else past it.
+- `packages/healer/index.ts`: The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h
+- `packages/hear-users/index.ts`: 3 ts files
+- `packages/host/index.ts`: The host door: read-only probes of the machine a check runs on. Tool lookup and version probes (
+- `packages/kb/index.ts`: The knowledge base's door: the names bin/siso-kb.ts and the tests import. Reach nothing else pas
+- `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, v
+- `packages/knowledge/index.ts`: SPDX-License-Identifier: MIT
+- `packages/labs-gen/labs-gen.api.ts`: SPDX-License-Identifier: MIT
+- `packages/lint/`: 4 ts files
+- `packages/live-types/index.ts`: The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It
+- `packages/llm-fence/index.ts`: Keep strangers' words from steering a model, and a model's answer from telling what it should no
+- `packages/miner/index.ts`: Signed benchmark ratchets.
+- `packages/prove-fix/index.ts`: 3 ts files
+- `packages/proved-skip/index.ts`: The door of the proved skip: what a run took from outside itself, whether that is still the same
+- `packages/race/index.ts`: Race today's code against a rewrite in any language: is it right, does it follow edits, how much
+- `packages/radar/license-deny.api.ts`: license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap
+- `packages/rewrite-gates/index.ts`: Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
+- `packages/scan/index.ts`: The scanner's front door: one walk, one read, one lex, every fact a gate needs.
+- `packages/scar-promote/index.ts`: The door of scar-promote: a scar one repo paid for becomes a guard every repo has.
+- `packages/screen-check/index.ts`: The door: the screen rules and the screenshot approval guard. The commands are `siso screen-rule
+- `packages/screen-map/index.ts`: Look at every screen of an app, and prove that the looking works. bin/siso-screen-map.ts runs ga
+- `packages/shadow/index.ts`: The shadow door: the 3-way wire diff for shadow cutovers (baseline A, baseline B, candidate C),
+- `packages/spells/index.ts`: Sealed spell manifests, native skill projections, realm prompts and evidence-driven review.
+- `packages/teeth/index.ts`: The teeth front door: the enforcement locks, the anti-forge proof and the strict test runner's c
+- `packages/testloop/index.ts`: The test loop's door: the names bin/siso-test.ts and the tests import. Reach nothing else past i
+- `packages/think/index.ts`: Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch Guard, Reasoning Protocol
+- `packages/trace-compile/index.ts`: Mine trace dependencies and compile fully determined workflows to sealed JavaScript.
+- `packages/truth/index.ts`: The truth package's door: the names other packages import. Reach nothing else past it.
+- `packages/ui-recipes/index.ts`: Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Organ UI Bank contract.
+- `packages/ui-verify/index.ts`: Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint,
+- `packages/vaccines/index.ts`: 8 ts files
+- `packages/vault/index.ts`: The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
+- `packages/wiring-gate/index.ts`: Validate shard evidence, check consumer pins and callers, and flag misplaced or duplicate files.
 
 ## CLIs (`bin/`)
 
