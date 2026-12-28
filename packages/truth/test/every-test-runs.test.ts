@@ -108,6 +108,49 @@ test('a workflow run line and a --manifest command cover files too', (t) => {
   assert.equal(cli(['--repo', repo, '--manifest', join(repo, 'extra.json')]).code, 0);
 });
 
+const runTest = 'node --test a.test.ts';
+for (const [name, job, expected] of [
+  ['false after run', `    steps:\n      - run: ${runTest}\n        if: false`, 1],
+  ['false before run', `    steps:\n      - if: false\n        run: ${runTest}`, 1],
+  ['disabled job', `    if: false\n    steps:\n      - run: ${runTest}`, 1],
+  ['job condition after steps', `    steps:\n      - run: ${runTest}\n    if: 'false'`, 1],
+  ['false expression after block', `    steps:\n      - run: |\n          echo start\n          ${runTest}\n        if: \${{ false }} # disabled`, 1],
+  ['active step', `    steps:\n      - run: ${runTest}`, 0],
+  ['dynamic condition', `    steps:\n      - if: github.event_name == 'pull_request'\n        run: ${runTest}`, 0],
+] as const) {
+  test(`strict workflow coverage: ${name}`, (t) => {
+    const repo = tempDir(t);
+    write(repo, { 'a.test.ts': REG, '.github/workflows/ci.yml': `jobs:\n  check:\n${job}\n` });
+    const r = cli(['--repo', repo, '--json', '--strict']);
+    assert.equal(r.code, expected, r.out);
+    assert.deepEqual(report(r.out).orphans, expected === 1 ? ['a.test.ts'] : []);
+  });
+}
+
+test('disabled steps and jobs leave active siblings covered', (t) => {
+  const repo = tempDir(t);
+  write(repo, {
+    'a.test.ts': REG, 'b.test.ts': REG,
+    '.github/workflows/ci.yml': `---
+jobs:
+  disabled:
+    if: false
+    steps:
+      - run: node --test a.test.ts
+  active:
+    steps:
+      - if: "false"
+        run: node --test a.test.ts
+      - run: |
+          node --test b.test.ts
+`,
+  });
+  const r = cli(['--repo', repo, '--json', '--strict']);
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(report(r.out).orphans, ['a.test.ts']);
+  assert.ok(report(r.out).covered['b.test.ts']);
+});
+
 test('--json carries tree and orphans, --out writes the same JSON, output dirs are never scanned', (t) => {
   const repo = testRepo(t);
   write(repo, { '.siso/receipts/x.test.ts': REG, 'scratch/y.test.ts': REG, '.out/z.test.ts': REG });
