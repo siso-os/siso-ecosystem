@@ -4,33 +4,42 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { test } from 'node:test';
 import { field, parseJson } from '../../../packages/contract/contract.api.ts';
 import { lifecycle } from '../../../packages/docgc/index.ts';
 import { lintText } from '../../../packages/scan/scan.api.ts';
 
-const binary = process.argv[2] ?? join(import.meta.dirname, '../target/release/siso-fast-gates');
-const root = mkdtempSync(join(tmpdir(), 'gates-parity-'));
+const manifest = join(import.meta.dirname, '../Cargo.toml');
 const now = '2026-01-15';
-try {
-  const check = (id: string, expected: readonly unknown[]): void => {
-    const args = ['--repo', root, '--json', '--only', id, '--now', now, '--threads', '2'];
-    const result = spawnSync(binary, args, { encoding: 'utf8' });
-    if (result.error) throw result.error;
-    assert.equal(result.status, 1, result.stderr);
-    const gates = field(parseJson(result.stdout), 'gates');
-    assert.ok(Array.isArray(gates) && gates.length === 1);
-    const actual: unknown = gates[0];
-    assert.equal(field(actual, 'id'), id);
-    assert.equal(JSON.stringify(field(actual, 'findings')), JSON.stringify(expected));
-  };
 
+function check(root: string, id: string, expected: readonly unknown[]): void {
+  const args = ['run', '--quiet', '--locked', '--jobs', '2', '--manifest-path', manifest, '--',
+    '--repo', root, '--json', '--only', id, '--now', now, '--threads', '2'];
+  const result = spawnSync('cargo', args, { encoding: 'utf8' });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 1, result.stderr);
+  const gates = field(parseJson(result.stdout), 'gates');
+  assert.ok(Array.isArray(gates) && gates.length === 1);
+  const actual: unknown = gates[0];
+  assert.equal(field(actual, 'id'), id);
+  assert.equal(JSON.stringify(field(actual, 'findings')), JSON.stringify(expected));
+}
+
+test('Rust matches the eight Node sourcing findings byte for byte', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'gates-parity-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const claims = ['50%', '10x', '1.5×', '4,029x', '<5 ms', '≤ 2 s', '90% [MEASURED: ]', '3–5x'];
   const text = claims.join('\n');
   writeFileSync(join(root, 'stats.md'), text);
   const numbers = lintText(text, 'stats.md').map(({ file, line, kind, message }) =>
     ({ file, line, rule: 'docs/unsourced-number/' + kind, message }));
   assert.equal(numbers.length, claims.length);
-  check('unsourced-numbers', numbers);
+  check(root, 'unsourced-numbers', numbers);
+});
+
+test('Rust matches the six Node document lifecycle findings byte for byte', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'gates-parity-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
 
   const policy = { scope: { inboxGlobs: ['note*.md'], permanentAllowlist: [] }, lifecycle: { inboxTtlDays: 7 } };
   writeFileSync(join(root, 'DOC-GC-POLICY.json'), JSON.stringify(policy));
@@ -46,8 +55,5 @@ try {
       ({ file, line, rule: 'doc-gc/' + code, message }));
   });
   assert.equal(findings.length, notes.length);
-  check('doc-gc', findings);
-  process.stdout.write('14 findings match the Node checks byte for byte\n');
-} finally {
-  rmSync(root, { recursive: true, force: true });
-}
+  check(root, 'doc-gc', findings);
+});
