@@ -1,5 +1,4 @@
-// The proved skip in shadow. A command always runs, under the recorder. Before that it is said whether the kept pass would have stood in
-// for it; a run that then goes red was a wrong skip, and that is the only thing this is here to find. Nothing is ever skipped.
+// Shadow runs even on a hit, so it can catch a wrong skip. Only an explicit request may reuse a pass in place of a run.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -10,9 +9,11 @@ import { writeFileWhole } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
 import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
 import type { RunShape } from './inputs.ts';
-import { keep, keptIn, notAdmitted, recordOf, stands, takeBack, toolchainOf } from './kept.ts';
+import { forget, keep, keptIn, notAdmitted, recordOf, stands, takeBack, toolchainOf } from './kept.ts';
 
 export interface Shadow {
+  /** True only when the command did not run. */
+  readonly skipped: boolean;
   /** What a real skip would have done: `skip`, or `run` and why. */
   readonly would: 'skip' | 'run';
   readonly why: readonly string[];
@@ -113,12 +114,13 @@ function layered(tree: string): { at: string; was: string } | undefined {
 }
 
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
+ *  Only apply a hit in the real world, with the shipped program. Certification and substitute programs always run the command.
  *  It is given an empty standard input: what came in there would be an input that no one could ask for again.
  *  `world` is '' for the real clock and real random bytes, or <second>-<seed>: then both are fixed (recorder.c), and a pass holds in that world only.
  *  There a run may look at how long it took, so its pass answers `skip` only once it was green in the sped-up worlds too (worlds.ts).
  *  `cage` is '' outside one, or <first process number>-<us>-<us>: how far the elapsed time and the date go on at each look (ready.ts). */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>,
-  program: string | null = provedHere(), world = '', cage = ''): Shadow {
+  program: string | null = provedHere(), world = '', cage = '', mode: 'shadow' | 'apply' = 'shadow'): Shadow {
   if (world !== '' && !/^\d{1,10}-.+$/.test(world)) throw new Error(`a world is <second>-<seed>, not ${world}`);
   if (cage !== '') {
     if (world === '' || !/^\d{3,6}-\d+-\d+$/.test(cage)) throw new Error(`a cage is <number>-<us>-<us>, in a world, not ${cage}`);
@@ -131,12 +133,12 @@ export function shadow(store: string, recorder: string, command: readonly string
   const run: RunShape = { sealed: cage !== '', ...(layer === undefined ? {} : { tree: { ...layer, start: Date.now() } }), world: world !== '',
     command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
-  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'kept.ts', 'worlds.ts', 'worlds.core.ts', 'holds.core.ts',
+  const rule = ['shadow.ts', 'recorder.c', 'inputs.ts', 'ready.ts', 'kept.ts', 'worlds.ts', 'worlds.core.ts', 'holds.core.ts',
     'core/src/main.rt', 'cage/cage.sh', 'cage/libdw.c', 'cage/meminfo',
     '../formal/cache-invalidation-core/holds.bin'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const key = sha256(JSON.stringify([rule, world, cage, takenOver(), run.command])), kept = keptIn(store, key);
   const by = { rule: sha256(rule), toolchain: toolchainOf(recorder) }, why: string[] = [];
-  let apart = false;
+  let apart = false, verified = false;
   if (kept === null) why.push('no pass is kept');
   else {
     const now = recordOf(true, kept.inputs, kept.inputs.map((i) => stateOf(i, run)));
@@ -149,7 +151,18 @@ export function shadow(store: string, recorder: string, command: readonly string
       why.push(...kept.inputs.filter((_, i) => row(now, i) !== row(kept.record, i)).map((i) => i.join(' ')));
       if (why.length === 0) why.push('the kept record is not whole');
     } else if (!stands(kept, now, by)) why.push('kept by another rule or toolchain');
-    else if (world !== '') why.push(...notAdmitted(store, key, kept, run));
+    else {
+      if (world !== '') why.push(...notAdmitted(store, key, kept, run));
+      verified = why.length === 0;
+    }
+  }
+  const report = (said: Shadow): Shadow => {
+    appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, world, cage, ...said, why: why.slice(0, 40), lost: said.lost.slice(0, 40) })}\n`);
+    return said;
+  };
+  const would = verified ? 'skip' : 'run';
+  if (mode === 'apply' && verified && world === '' && program !== null && program === provedHere()) {
+    return report({ skipped: true, would, why, exit: 0, wrong: false, apart, lost: [], ms: 0, numbers: [], kinds: {}, key });
   }
   const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
   const given = { ...run.env, REC_WORLD: world === '' ? undefined : world, REC_CAGE: cage === '' ? undefined : cage };
@@ -162,12 +175,12 @@ export function shadow(store: string, recorder: string, command: readonly string
     ...changedMeanwhile(seen, run).map((p) => `changed while it ran: ${p}`),
     ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
+  if (apart) lost.push('the proved program and the plain code differ');
   if (lost.length === 0) keep(store, key, seen.inputs, states, by);
+  else if (world === '') forget(store, key); // A red or incomplete shadow must retire the old pass even without a world admission.
   const kinds: Record<string, number> = {};
   for (const [kind] of seen.inputs) kinds[kind] = (kinds[kind] ?? 0) + 1;
-  const would = why.length === 0 ? 'skip' : 'run', wrong = would === 'skip' && exit !== 0;
+  const wrong = would === 'skip' && exit !== 0;
   if (wrong) takeBack(store, key); // what that pass rested on was not all seen
-  const said: Shadow = { would, why, exit, wrong, apart, lost, ms, numbers: seen.numbers, kinds, key };
-  appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, world, cage, ...said, why: why.slice(0, 40), lost: lost.slice(0, 40) })}\n`);
-  return said;
+  return report({ skipped: false, would, why, exit, wrong, apart, lost, ms, numbers: seen.numbers, kinds, key });
 }

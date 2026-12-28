@@ -551,6 +551,134 @@
     "Letting whoever does the rewrite change the tests. More than 100 checks had been weakened in one: corpus/LAB-PAPERS-INDEX.json#S52"
    ],
    "next": "Save the real questions one of our own tools gets, and play them to every new version of it."
+  },
+  {
+   "id": "truth/deterministic-simulation",
+   "question": "How do you test distributed failures, timeouts and crashes in seconds so every rare bug reproduces from one seed?",
+   "also": "deterministic simulation testing dst vopr tigerbeetle tear seed replay fault injection",
+   "asked": [
+    "reproduce a race condition or network crash deterministically from one seed",
+    "simulate hours of distributed faults in seconds",
+    "use tigerbeetle vopr or tear style deterministic simulation"
+   ],
+   "ideal": "Every stateful core runs under a seeded deterministic simulator that injects clocks, packet loss and crashes and replays any failure in milliseconds.",
+   "needs": [
+    "truth/rare-orders",
+    "truth/flaky-tests"
+   ],
+   "today": [
+    {
+     "says": "Abstract time, randomness and I/O behind a seeded deterministic harness (as in TigerBeetle VOPR and Anomaly Tear) so thousands of fault schedules run in seconds and replay identically.",
+     "sure": "said",
+     "from": "https://github.com/tigerbeetle/tigerbeetle"
+    },
+    {
+     "says": "Run unmodified programs inside simulated fault environments (Tear) to expose concurrency and crash bugs without rewriting in a specialty language.",
+     "sure": "said",
+     "from": "https://github.com/anomalyco/tear"
+    }
+   ],
+   "gap": "Only select kernel modules use deterministic simulation; most business workflows still rely on slow integration tests.",
+   "next": "Port one high-risk payment/booking state machine into a seeded simulation loop that runs 10,000 random schedules per PR."
+  },
+  {
+   "id": "truth/machine-checked-proofs",
+   "question": "When is a machine-checked proof in Lean, TLA+ or Verus worth its cost over ordinary tests?",
+   "also": "formal verification lean 4 tla+ verus kani proof invariants state machine",
+   "asked": [
+    "should we write a tla+ spec or lean proof for this protocol",
+    "when does formal verification beat unit and property tests",
+    "verify rust or ledger invariants with verus or kani"
+   ],
+   "ideal": "Irreversible protocols (money ledgers, auth/approvals, consensus, isolation) carry compact machine-checked specs or proofs checked in CI.",
+   "needs": [
+    "truth/proving"
+   ],
+   "today": [
+    {
+     "says": "Use TLA+ model checking for distributed state machines and protocol invariants, and Verus or Kani for memory-safe, panic-free Rust kernel proofs.",
+     "sure": "said",
+     "from": "https://github.com/tlaplus/Examples"
+    },
+    {
+     "says": "Apply Lean 4 or Verus where one bug causes irreversible loss (money, access control, cryptographic state) and keep ordinary business logic on property tests.",
+     "sure": "said",
+     "from": "https://github.com/verus-lang/verus"
+    }
+   ],
+   "gap": "Formal specs exist for isolated proofs, but we lack a crisp cost-benefit boundary showing which repo modules require them.",
+   "next": "Benchmark authoring and CI time of TLA+ vs property tests on our approval and money-ledger state machines."
+  },
+  {
+   "id": "truth/kernel-verified-contributions",
+   "question": "How can hundreds of untrusted AI agents contribute solutions in parallel without human review becoming the bottleneck?",
+   "also": "proof-carrying code automated kernel verifier lean left to solve trustless agent swarm",
+   "asked": [
+    "accept work from hundreds of agents without reading every line",
+    "how does left to solve verify 98000 agent proofs automatically",
+    "replace human code review with machine-checked proof contracts"
+   ],
+   "ideal": "Every contribution ships with a machine-checkable proof or executable contract so a deterministic kernel decides acceptance in seconds.",
+   "needs": [
+    "truth/unread-changes",
+    "truth/proving"
+   ],
+   "today": [
+    {
+     "says": "Define a strict machine verifier with zero escape hatches (like Left to Solve's Lean 4 kernel rejecting sorry and non-standard axioms) so accepted results merge without reading prose arguments.",
+     "sure": "said",
+     "from": "https://lefttosolve.com/llms.txt"
+    }
+   ],
+   "gap": "Software features rarely have a single mathematical theorem statement, so acceptance contracts still miss subtle product edge cases.",
+   "next": "Pair every high-volume agent task queue with a frozen, read-only adversarial verifier harness that tests planted bugs."
+  },
+  {
+   "id": "truth/real-bug-benchmarks",
+   "question": "How do you measure whether a coding harness actually fixes real bugs instead of overfitting toy prompts?",
+   "also": "swe-bench terminal-bench eval harness benchmark contamination real repo tasks",
+   "asked": [
+    "benchmark our agent harness on real repositories",
+    "avoid eval contamination when testing coding models",
+    "compare coding agents on cli and ops tasks"
+   ],
+   "ideal": "Every harness or prompt change is scored on held-out, real-repo and terminal tasks that rotate continuously against contamination.",
+   "needs": [
+    "truth/models-as-judges"
+   ],
+   "today": [
+    {
+     "says": "Evaluate coding changes on real issue-resolution suites (SWE-bench / SWE-rebench) and live containerised CLI tasks (Terminal-Bench) rather than synthetic toy puzzles.",
+     "sure": "said",
+     "from": "https://github.com/harbor-framework/terminal-bench"
+    }
+   ],
+   "gap": "External benchmarks measure generic OSS tasks well, but we still need more held-out tasks drawn from our own real production bugs.",
+   "next": "Turn 20 real past production regressions into a frozen, read-only local benchmark run before promoting harness changes."
+  },
+  {
+   "id": "truth/database-consistency-claims",
+   "question": "How do you verify a database or queue keeps its consistency guarantees under partitions and crashes?",
+   "also": "jepsen linearizability serializability database fault injection crash recovery split brain",
+   "asked": [
+    "does our database lose committed writes on crash or partition",
+    "test transaction isolation and double-spend under concurrency",
+    "check jepsen findings before picking a datastore"
+   ],
+   "ideal": "Every storage engine we adopt is checked against published Jepsen fault analyses and tested under real concurrent transaction drills.",
+   "needs": [
+    "foundations/which-database",
+    "truth/rare-orders"
+   ],
+   "today": [
+    {
+     "says": "Read independent Jepsen analyses before trusting vendor consistency claims, and default to battle-tested PostgreSQL with explicit isolation levels for money and inventory.",
+     "sure": "said",
+     "from": "https://jepsen.io/analyses"
+    }
+   ],
+   "gap": "Teams still rely on default Read Committed isolation in places where concurrent updates can double-allocate stock or balances.",
+   "next": "Add a concurrent double-spend and double-booking stress drill to every starter pack using money or reservations."
   }
  ]
 }

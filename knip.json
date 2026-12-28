@@ -14,7 +14,7 @@
     "packs/*/src/forge/buttons/*.ts!",
     "packs/*/ops/graft/trace-lock/trace-lock.ts!",
     "packages/kit/launcher.ts!",
-    "packages/testloop/{reporter,fs-trace-hook,env-trace-hook,prove-fix}.ts!",
+    "packages/testloop/{reporter,fs-trace-hook,env-trace-hook,pure-sentinel,prove-fix}.ts!",
     "packages/deploy/{pull-deploy,release-gate,swarm-and-shadow}.ts!",
     "packages/teeth/{strict-test-assert,prove-anti-forge,supply-lock,workflow-credentials}.ts!",
     "packages/lint/oxlint-v22/refresh-known-rules.ts!",
@@ -32,7 +32,8 @@
     "packages/deploy/toxiproxy-chaos.ts!",
     "packages/ui-verify/openapi-export.ts!",
     "packages/live-types/race/{door,lint,names,ox,random}.ts!",
-    "test-support/*.ts"
+    "test-support/*.ts",
+    "crates/siso-leak-scan/generate.ts!"
   ],
   "project": [
     "**/*.{ts,tsx}!",
@@ -52,7 +53,8 @@
     "cargo-rattle",
     "gcc",
     "systemd-run",
-    "t3"
+    "t3",
+    "unshare"
   ],
   "ignoreExportsUsedInFile": {
     "interface": true,

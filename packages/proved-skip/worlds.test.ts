@@ -187,22 +187,23 @@ function inRealCages(): { took: unknown[]; twoDates: unknown[]; calm: Certified 
     };
   } finally { rmSync(at, { recursive: true, force: true }); }
 }
+const namespaces = process.platform === 'linux' && spawnSync('unshare', ['--user', '--map-root-user', '--mount', 'true']).status === 0;
 test('in real cages: PLANTED checks under 50 ms in a compiled program and between two of them are refused, and a calm one is admitted', () => {
   assert.equal(certify(store, cageOf(store, dir, ['true']) ?? (() => null)).cacheable, false, 'no cage around a folder in /tmp, so nothing is admitted');
   // Where this code is itself a copy in /tmp (diff-mutants makes one) no cage has it.
-  if (process.platform === 'linux' && !HOOK.startsWith('/tmp/')) {
+  if (namespaces && !HOOK.startsWith('/tmp/')) {
     assert.deepEqual(inRealCages(), { took: [0, 1], twoDates: [0, 1], calm: { cacheable: true, why: [], exit: 0 } });
   }
 });
 
 test('where no cage can be made nothing is run and nothing is admitted', () => {
-  if (process.platform !== 'linux') assert.equal(cageOf(store, dir, ['true']), null);
+  if (!namespaces) assert.equal(cageOf(store, dir, ['true']), null);
   const bin = fileURLToPath(new URL('./bin/siso-proved-worlds.ts', import.meta.url));
   const ask = (...args: string[]): (number | null | string)[] => {
     const r = spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: 'utf8' });
     return [r.status, r.stderr.split('\n')[0] ?? ''];
   };
   for (const bad of [[], ['store'], ['store', '--'], ['store', 'true', 'x']]) assert.deepEqual(ask(...bad), [2, 'siso-proved-worlds <store> -- <command...>']);
-  const none = 'siso-proved-worlds: a cage needs Linux, gcc and bwrap; nothing is admitted';
-  if (process.platform !== 'linux') assert.deepEqual(ask('store', '--', 'true'), [2, none]);
+  const none = 'siso-proved-worlds: a cage needs Linux, gcc, bwrap and user namespaces; nothing is admitted';
+  if (!namespaces) assert.deepEqual(ask('store', '--', 'true'), [2, none]);
 });

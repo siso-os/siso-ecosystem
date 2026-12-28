@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../../test-support/support.ts';
 import { walk } from '../../scan/scan.api.ts';
-import { listSources } from './source.ts';
+import { globAnyTest, globTest, listSources } from './source.ts';
 
 const FILES = { 'a.ts': 'one\n', 'gone.ts': 'x\n', 'gen/kept.ts': 'made\n', 'old/b.ts': 'old\n', '.gitignore': 'gen/\nlocal.ts\n' };
 
@@ -45,4 +45,34 @@ test('no path asked for is nothing to read; a folder without git is walked', (t)
   assert.equal(s.unhidden, null);
   assert.deepEqual([...s.stats.keys()].toSorted(), s.allVisible);
   assert.ok(Math.abs(s.at - Date.now()) < 60_000);
+});
+
+test('globAnyTest combines globs with exact regex-safe parity, and listSources handles multi-exclude and excluded tracked-ignored files', (t) => {
+  assert.equal(globAnyTest([])('a.ts'), false);
+  const patterns = ['old/**', '**/gen/*.ts', 'a?.ts', 'weird/[x](y)+z|w.ts'];
+  const combined = globAnyTest(patterns), each = patterns.map(globTest);
+  const samples = [
+    'old/b.ts', 'old/sub/c.ts', 'gen/x.ts', 'pkg/gen/x.ts', 'pkg/gen/sub/x.ts',
+    'a1.ts', 'a/b.ts', 'weird/[x](y)+z|w.ts', 'weird/x(y)+z|w.ts', 'weird/[x]yz.ts', '',
+  ];
+  for (const s of samples) assert.equal(combined(s), each.some((fn) => fn(s)), s);
+  assert.equal(globAnyTest(['a.ts'])('a.ts'), true);
+  assert.equal(globAnyTest(['a.ts'])('axts'), false);
+
+  const repo = makeTmp(t);
+  put(repo, {
+    '.gitignore': 'gen/\n',
+    'a.ts': 'ok\n',
+    'gen/kept.ts': 'ignored-and-tracked\n',
+    'gen/drop.ts': 'excluded-ignored\n',
+    'weird/[x](y)+z|w.ts': 'meta\n',
+    'old/b.ts': 'old\n',
+  });
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  execFileSync('git', ['add', '-A', '-f'], { cwd: repo });
+  const s = listSources(repo, ['old/**', 'gen/drop.ts', 'weird/[x](y)+z|w.ts']);
+  assert.deepEqual(s.files, ['.gitignore', 'a.ts', 'gen/kept.ts']);
+  assert.deepEqual(s.trackedIgnored, ['gen/kept.ts']);
+  assert.equal(s.sizes.has('gen/drop.ts'), true, 'tracked-ignored stats match pre-exclude lstat behavior');
+  assert.deepEqual(listSources(repo, ['old/**'], new Set(['gen/kept.ts', 'gen/drop.ts', 'a.ts'])).trackedIgnored, ['gen/drop.ts', 'gen/kept.ts']);
 });

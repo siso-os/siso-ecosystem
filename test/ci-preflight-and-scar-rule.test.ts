@@ -255,10 +255,12 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
     'ci-tools-image.yml',
     'compiler-bench.yml',
     'landed-mutants.yml',
+    'lean-proofs.yml',
     'live-types.yml',
     'one-pass.yml',
     'proved-cores.yml',
     'proved-skip-core.yml',
+    'rust-crates-release.yml',
     'verify.yml',
   ]);
   assert.deepEqual(

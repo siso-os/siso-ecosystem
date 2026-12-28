@@ -13,7 +13,9 @@ export const MANIFESTS: readonly string[] = ['package.json', 'package-lock.json'
 export interface Changed { readonly paths: readonly string[]; readonly manifests: boolean }
 export function changedPaths(root: string, base: string): Changed | { readonly error: string } {
   const git = (args: string[]): { ok: boolean; out: string } => {
-    const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    const r = spawnSync('git', ['--no-optional-locks', ...args], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    });
     return { ok: r.status === 0, out: r.status === 0 ? r.stdout : r.stderr || r.error?.message || '' };
   };
   const diff = git(['diff', '--no-renames', '--name-only', '-z', '--relative', base, '--']);
@@ -62,7 +64,9 @@ export function siblingTests(repo: string, file: string): string[] {
 
 /** Code files the work tree changed or added (git status, both sides of renames), or null outside a git tree. */
 export function changedFiles(repo: string): string[] | null {
-  const r = spawnSync('git', ['-C', repo, 'status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all'], { encoding: 'utf8' });
+  const r = spawnSync('git', ['--no-optional-locks', '-C', repo, 'status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all'], {
+    encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+  });
   if (r.status !== 0) return null;
   const parts = r.stdout.split('\0');
   const out: string[] = [];

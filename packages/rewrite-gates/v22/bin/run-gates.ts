@@ -6,9 +6,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  DEFAULT_SYSTEMD_OPTIONS, checkOrphanMigrationsAt, checkRouteWireAt, checkSchemaKeyAlignAt, checkSystemdContractAt, formatReport, isRecord,
+  DEFAULT_SYSTEMD_OPTIONS, checkRouteWireAt, checkSystemdContractAt, formatReport, isRecord,
 } from '../gates/index.ts';
 import type { GateReport } from '../gates/index.ts';
+import { checkOrphanMigrationPaths } from '../gates/orphan-migrations-gate.ts';
+import {
+  SCHEMA_SOURCE_RE, checkSchemaKeyAlignEntries, isMigrationSqlPath, isSchemaTestFile,
+} from '../gates/schema-key-align-gate.ts';
+import { scanRepoEntries } from '../gates/shared.ts';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -38,10 +43,32 @@ const config = isRecord(parsed) ? parsed : {};
 const reports: GateReport[] = [];
 
 const om = section(config, 'orphanMigrations');
-if (om !== undefined) reports.push(checkOrphanMigrationsAt(repo, { roots: strings(om, 'roots'), allow: strings(om, 'allow') }));
 const sk = section(config, 'schemaKeyAlign');
-if (sk !== undefined) {
-  reports.push(checkSchemaKeyAlignAt(repo, { migrationRoots: strings(sk, 'migrationRoots'), externalTables: strings(sk, 'externalTables') }));
+if (om !== undefined || sk !== undefined) {
+  const migrationRoots = sk === undefined ? [] : strings(sk, 'migrationRoots');
+  const entries = scanRepoEntries(
+    repo,
+    sk === undefined ? ['.sql'] : ['.sql', '.ts', '.tsx', '.mts', '.cts'],
+    undefined,
+    (rel) => {
+      if (om !== undefined && rel.endsWith('.sql')) return true;
+      if (sk === undefined) return false;
+      return isMigrationSqlPath(rel, migrationRoots) || (SCHEMA_SOURCE_RE.test(rel) && !isSchemaTestFile(rel));
+    },
+  );
+  if (om !== undefined) {
+    reports.push(checkOrphanMigrationPaths(
+      entries.filter((e) => e.path.endsWith('.sql')).map((e) => e.path),
+      { roots: strings(om, 'roots'), allow: strings(om, 'allow') },
+    ));
+  }
+  if (sk !== undefined) {
+    reports.push(checkSchemaKeyAlignEntries(
+      repo,
+      entries.filter((e) => isMigrationSqlPath(e.path, migrationRoots) || (SCHEMA_SOURCE_RE.test(e.path) && !isSchemaTestFile(e.path))),
+      { migrationRoots, externalTables: strings(sk, 'externalTables') },
+    ));
+  }
 }
 const sd = section(config, 'systemd');
 if (sd !== undefined) {

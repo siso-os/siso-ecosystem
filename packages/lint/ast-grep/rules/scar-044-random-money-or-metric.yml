@@ -1,0 +1,36 @@
+id: scar-044-random-money-or-metric
+language: typescript
+severity: error
+message: "Math.random() is used to produce a money, metric, or idempotency value: production screens and ledgers must never fabricate financial data or retry keys."
+note: "SCAR-044. Fix: read real values from the backing query or store; mint idempotency keys only inside a dedicated intent store using crypto.randomUUID()."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+  - "**/mutants/**"
+  - "**/sim/**"
+  - "**/dst/**"
+  - "**/bench/**"
+  - "**/fuzz/**"
+rule:
+  all:
+    - any:
+        - kind: variable_declarator
+          has:
+            field: name
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Revenue|Income|Earnings|Payout|Balance|Subscriptions|Tips|Sales|Commission|Profit|Amount|Cents|Minor|Analytics|IdempotencyKey|IdemKey)|revenue|income|earnings|payout|balance|subscriptions|tips|sales|commission|profit|amount|cents|minor|analytics|idempotencyKey|idemKey)$"
+        - kind: assignment_expression
+          has:
+            field: left
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Revenue|Income|Earnings|Payout|Balance|Subscriptions|Tips|Sales|Commission|Profit|Amount|Cents|Minor|Analytics|IdempotencyKey|IdemKey)|revenue|income|earnings|payout|balance|subscriptions|tips|sales|commission|profit|amount|cents|minor|analytics|idempotencyKey|idemKey)$"
+        - kind: pair
+          has:
+            field: key
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Revenue|Income|Earnings|Payout|Balance|Subscriptions|Tips|Sales|Commission|Profit|Amount|Cents|Minor|Analytics|IdempotencyKey|IdemKey)|revenue|income|earnings|payout|balance|subscriptions|tips|sales|commission|profit|amount|cents|minor|analytics|idempotencyKey|idemKey)$"
+    - has:
+        stopBy: end
+        kind: call_expression
+        has:
+          field: function
+          regex: "^Math\\.random$"

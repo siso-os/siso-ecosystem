@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 import { isRecord, parseStrictJson, sha256, unknownKeys } from '../contract/contract.api.ts';
 
 export const PROMOTION_RECEIPT_SCHEMA = 'siso.promotion-receipt/1';
-export const DEFAULT_MAX_FUTURE_SKEW_MS = 60_000;
+const DEFAULT_MAX_FUTURE_SKEW_MS = 60_000;
 
 const SHA40_RE = /^[0-9a-f]{40}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;

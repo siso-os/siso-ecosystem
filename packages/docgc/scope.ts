@@ -25,12 +25,21 @@ export function globRx(glob: string): RegExp {
   return new RegExp(`^${rx}$`);
 }
 
-export function markdownFiles(root: string, dir = ''): string[] {
-  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => {
+function walkMarkdown(root: string, dir: string, out: string[]): void {
+  for (const e of readdirSync(dir ? join(root, dir) : root, { withFileTypes: true })) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.isDirectory()) return SKIP.has(e.name) || rel === 'scratch' ? [] : markdownFiles(root, rel);
-    return e.isFile() && e.name.endsWith('.md') ? [rel] : [];
-  }).toSorted();
+    if (e.isDirectory()) {
+      if (!SKIP.has(e.name) && rel !== 'scratch') walkMarkdown(root, rel, out);
+    } else if (e.isFile() && e.name.endsWith('.md')) {
+      out.push(rel);
+    }
+  }
+}
+
+export function markdownFiles(root: string, dir = ''): string[] {
+  const out: string[] = [];
+  walkMarkdown(root, dir, out);
+  return out.toSorted();
 }
 
 export type Kind = { readonly kind: 'permanent'; readonly allow: Allow } | { readonly kind: 'inbox' } | null;

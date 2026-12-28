@@ -1,7 +1,7 @@
 // orphan-migrations-gate: every numbered SQL migration (`NNNN_name.sql`) must live directly in a declared migration
 // root. A numbered file anywhere else (an `owed/` folder, a feature folder, a doc) is never applied by the migrator,
 // so the schema it describes silently never ships. Also flags two files in one root sharing a number.
-import { readTree, finding, report } from './shared.ts';
+import { listFiles, finding, report } from './shared.ts';
 import type { Finding, GateReport, Tree } from './shared.ts';
 
 const GATE = 'orphan-migrations';
@@ -27,14 +27,15 @@ function trimSlash(p: string): string {
   return p.replace(/\/+$/, '');
 }
 
-export function checkOrphanMigrations(files: Tree, options: OrphanOptions): GateReport {
+/** Checks repo-relative SQL paths without reading file contents. */
+export function checkOrphanMigrationPaths(paths: Iterable<string>, options: OrphanOptions): GateReport {
   const roots = new Set(options.roots.map(trimSlash));
   const allow = options.allow.map(trimSlash);
   const findings: Finding[] = [];
   const seen = new Map<string, string>();
   let numbered = 0;
   let registered = 0;
-  for (const path of [...files.keys()].toSorted()) {
+  for (const path of [...paths].toSorted()) {
     const m = NUMBERED.exec(baseOf(path));
     if (m === null) continue;
     numbered += 1;
@@ -60,6 +61,10 @@ export function checkOrphanMigrations(files: Tree, options: OrphanOptions): Gate
   return report(GATE, findings, { numbered, registered, orphans: findings.filter((f) => f.code === 'orphan-migration').length });
 }
 
+export function checkOrphanMigrations(files: Tree, options: OrphanOptions): GateReport {
+  return checkOrphanMigrationPaths(files.keys(), options);
+}
+
 export function checkOrphanMigrationsAt(root: string, options: OrphanOptions): GateReport {
-  return checkOrphanMigrations(readTree(root, ['.sql']), options);
+  return checkOrphanMigrationPaths(listFiles(root, ['.sql']), options);
 }

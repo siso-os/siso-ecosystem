@@ -23,7 +23,7 @@ function git(root: string, args: string[]): Buffer {
 function snapshot(root: string, tree: string) {
   const paths = new Set<string>();
   const inputs = new Map<string, string>();
-  // Git's index lists paths in byte order. Include scanner inputs, recipes and their implementations.
+  // Git's index lists paths in byte order. Copy what the scanner walks; digest what the inventory reads of the root files.
   const records = git(root, ['ls-files', '--stage', '-z']).toString().split('\0');
   for (const record of records) {
     if (!record) continue;
@@ -38,11 +38,20 @@ function snapshot(root: string, tree: string) {
     const target = join(tree, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, bytes);
-    const data = path === ecosystem ? encode(policyAt(tree)) : bytes;
-    inputs.set(path, path + '\0' + match?.[1] + '\0' + sha256(data) + '\n');
+    if (required.includes(path)) inputs.set(path, path + '\0' + match?.[1] + '\0' + sha256(factsOf(path, tree, bytes)) + '\n');
   }
   for (const path of required) if (!inputs.has(path)) throw new Error('missing tracked input ' + path);
-  return sha256([...inputs.values()].join(''));
+  return [...inputs.values()].join('');
+}
+
+/** What the inventory reads of a root file. The digest is committed, so a byte it covers but never reads makes any two changes conflict:
+ * the version is site-facts.json's own field, and of the bench only the path is cited. Source files count through their imports. */
+function factsOf(path: string, tree: string, bytes: Buffer): string | Buffer {
+  if (path === ecosystem) return encode(policyAt(tree));
+  if (path === 'bin/bedrock-bench.ts') return '';
+  if (path !== 'package.json') return bytes;
+  const pkg = objectAt(tree, path);
+  return encode({ license: pkg['license'] ?? null, verify: field(pkg['scripts'], 'verify') ?? null });
 }
 
 function policyAt(tree: string) {
@@ -55,8 +64,8 @@ function policyAt(tree: string) {
 export function render(root: string): Render {
   const tree = mkdtempSync(join(tmpdir(), 'bedrock-inspection-'));
   try {
-    const digest = snapshot(realpathSync(root), tree);
-    return project(tree, readFileSync(join(tree, template), 'utf8'), digest, policyAt(tree));
+    const inputs = snapshot(realpathSync(root), tree);
+    return project(tree, readFileSync(join(tree, template), 'utf8'), inputs, policyAt(tree));
   } finally {
     rmSync(tree, { recursive: true, force: true });
   }

@@ -1,5 +1,5 @@
 // Static import/taint closure for --changed, isolation, and graph/js-trace modes; pure barrels prune per symbol.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { lexJs } from '../scan/index.ts';
 export interface Closure {
@@ -15,14 +15,16 @@ export interface Closure {
 export interface Graph {
   readonly closure: (file: string) => Closure;
   readonly text: (file: string) => string;
+  readonly lex?: (file: string) => ReturnType<typeof lexJs>;
 }
+type LexResult = ReturnType<typeof lexJs>;
 const IO = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite)['"]/;
 const SPAWNS = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(child_process|worker_threads|cluster|module|sqlite)['"]/;
 export const GLOBAL_IO = /\bprocess\s*\.\s*getBuiltinModule\b|\bfetch\s*\(/;
 const COMPUTED = /\b(?:import|require)\s*\(\s*(?!['"])/;
 const ENV = /\bprocess\s*(?:\?\.|\.)\s*env\b/g;
-function moduleInputs(src: string, file: string) {
-  const { code, literals } = lexJs(src, /[jt]sx$/.test(file));
+function moduleInputs(src: string, file: string, lexed: LexResult = lexJs(src, /[jt]sx$/.test(file))) {
+  const { code, literals } = lexed;
   const names = new Set<string>();
   let opaque = false;
   for (const m of code.matchAll(ENV)) {
@@ -61,21 +63,10 @@ const ANY_SPEC = new RegExp(
 const BARREL_STMT = /^\s*export\s+(?:type\s+)?(?:\{[\s\S]*?\}|\*(?:\s+as\s+\w+)?)\s+from\s*['"][^'"\n]+['"]\s*;?\s*$/gm;
 const STAR_EXPORT = /(?:^|[\n;])\s*export\s+\*\s+from\s*['"]([^'"\n]+)['"]/g;
 const STAR_AS_EXPORT = /(?:^|[\n;])\s*export\s+\*\s+as\s+(\w+)\s+from\s*['"]([^'"\n]+)['"]/g;
-const isFile = (abs: string): boolean => existsSync(abs) && statSync(abs).isFile();
-/** A relative specifier resolved to an existing file inside root, as a posix path, or null (bare, node:, outside). */
-function resolveSpec(root: string, from: string, spec: string): string | null {
-  if (!spec.startsWith('./') && !spec.startsWith('../')) return null;
-  const abs = join(root, dirname(from), spec);
-  for (const cand of [abs, `${abs}.ts`, `${abs}.js`, join(abs, 'index.ts'), join(abs, 'index.js')]) {
-    if (!isFile(cand)) continue;
-    const rel = relative(root, cand);
-    return rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(sep).join('/');
-  }
-  return null;
-}
+type ResolveSpec = (from: string, spec: string) => string | null;
 // Restore only relative path literals. Import examples inside fixture strings must not create dangling edges.
-function importSource(src: string, file: string): string {
-  const { code, literals } = lexJs(src, /[jt]sx$/.test(file));
+function importSource(src: string, file: string, lexed: LexResult = lexJs(src, /[jt]sx$/.test(file))): string {
+  const { code, literals } = lexed;
   const parts: string[] = [];
   let from = 0;
   for (let i = 0; i < literals.length; i += 2) {
@@ -101,36 +92,35 @@ interface Barrel {
   readonly starAs: ReadonlyMap<string, string>;
   readonly stars: readonly string[];
 }
-function parseBarrel(root: string, file: string, src: string): Barrel | null {
-  const stripped = importSource(src, file);
+function parseBarrel(file: string, stripped: string, resolve: ResolveSpec): Barrel | null {
   if (stripped.replace(BARREL_STMT, '').trim() !== '') return null;
   const named = new Map<string, { target: string; imported: string }>();
   const starAs = new Map<string, string>();
   const stars: string[] = [];
   for (const m of stripped.matchAll(NAMED_RE)) {
     if (m[1] !== 'export') continue;
-    const target = resolveSpec(root, file, m[3] ?? '');
+    const target = resolve(file, m[3] ?? '');
     if (!target) continue;
     for (const s of parseSpecifiers(m[2] ?? '')) named.set(s.alias, { target, imported: s.orig });
   }
   for (const m of stripped.matchAll(STAR_AS_EXPORT)) {
-    const target = resolveSpec(root, file, m[2] ?? '');
+    const target = resolve(file, m[2] ?? '');
     if (target && m[1]) starAs.set(m[1], target);
   }
   for (const m of stripped.matchAll(STAR_EXPORT)) {
-    const target = resolveSpec(root, file, m[1] ?? '');
+    const target = resolve(file, m[1] ?? '');
     if (target) stars.push(target);
   }
   return { named, starAs, stars };
 }
 interface Edge { readonly target: string; readonly names: readonly string[] | null }
-function parseEdges(root: string, file: string, src: string, missing: Set<string>): Edge[] {
+function parseEdges(file: string, stripped: string, resolve: ResolveSpec, missing: Set<string>): Edge[] {
   const resolveEdge = (spec: string): string | null => {
-    const target = resolveSpec(root, file, spec);
+    const target = resolve(file, spec);
     if (!target && /^\.{1,2}\//.test(spec)) missing.add(spec);
     return target;
   };
-  const clean = importSource(src, file).replace(TYPE_STMT, '');
+  const clean = stripped.replace(TYPE_STMT, '');
   const namedByTarget = new Map<string, Set<string>>();
   const opaqueTargets = new Set<string>();
   const consumed = clean.replace(NAMED_RE, (_full, _kw: string, body: string, spec: string) => {
@@ -145,7 +135,7 @@ function parseEdges(root: string, file: string, src: string, missing: Set<string
   });
   for (const m of consumed.matchAll(ANY_SPEC)) {
     // A URL may intentionally refer to a directory. Keep file dependencies without declaring it a missing module.
-    const target = m[4] ? resolveSpec(root, file, m[4]) : resolveEdge(m[1] ?? m[2] ?? m[3] ?? '');
+    const target = m[4] ? resolve(file, m[4]) : resolveEdge(m[1] ?? m[2] ?? m[3] ?? '');
     if (target) opaqueTargets.add(target);
   }
   const out: Edge[] = [];
@@ -170,30 +160,85 @@ function ioInfo(file: string, text: string): { io: string | null; spawns: boolea
 export function makeGraph(root: string): Graph {
   const moduleMemo = new Map<string, ReturnType<typeof moduleInputs>>();
   const texts = new Map<string, string>();
+  const lexMemo = new Map<string, LexResult>();
+  const importSrcMemo = new Map<string, string>();
+  const ioMemo = new Map<string, { io: string | null; spawns: boolean }>();
+  const isFileMemo = new Map<string, boolean>();
+  const resolveMemo = new Map<string, Map<string, string | null>>();
   const edgesMemo = new Map<string, readonly Edge[]>();
   const missing = new Map<string, Set<string>>();
   const barrelMemo = new Map<string, Barrel | null>();
   const memo = new Map<string, Closure>();
+  const isFile = (abs: string): boolean => {
+    let hit = isFileMemo.get(abs);
+    if (hit === undefined) {
+      hit = statSync(abs, { throwIfNoEntry: false })?.isFile() === true;
+      isFileMemo.set(abs, hit);
+    }
+    return hit;
+  };
+  /** A relative specifier resolved to an existing file inside root, as a posix path, or null (bare, node:, outside). */
+  const resolve: ResolveSpec = (from, spec) => {
+    if (!spec.startsWith('./') && !spec.startsWith('../')) return null;
+    const dir = dirname(from);
+    let bySpec = resolveMemo.get(dir);
+    if (bySpec === undefined) { bySpec = new Map(); resolveMemo.set(dir, bySpec); }
+    if (bySpec.has(spec)) return bySpec.get(spec) ?? null;
+    const abs = join(root, dir, spec);
+    let resolved: string | null = null;
+    for (const cand of [abs, `${abs}.ts`, `${abs}.js`, join(abs, 'index.ts'), join(abs, 'index.js')]) {
+      if (!isFile(cand)) continue;
+      const rel = relative(root, cand);
+      resolved = rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(sep).join('/');
+      break;
+    }
+    bySpec.set(spec, resolved);
+    return resolved;
+  };
   const text = (file: string): string => {
     let t = texts.get(file);
     if (t === undefined) {
-      t = existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '';
+      try { t = readFileSync(join(root, file), 'utf8'); } catch { t = ''; }
       texts.set(file, t);
     }
     return t;
+  };
+  const lexOf = (file: string): LexResult => {
+    let lexed = lexMemo.get(file);
+    if (!lexed) {
+      lexed = lexJs(text(file), /[jt]sx$/.test(file));
+      lexMemo.set(file, lexed);
+    }
+    return lexed;
+  };
+  const importSourceOf = (file: string): string => {
+    let stripped = importSrcMemo.get(file);
+    if (stripped === undefined) {
+      stripped = importSource(text(file), file, lexOf(file));
+      importSrcMemo.set(file, stripped);
+    }
+    return stripped;
+  };
+  const ioOf = (file: string): { io: string | null; spawns: boolean } => {
+    let info = ioMemo.get(file);
+    if (!info) {
+      info = ioInfo(file, text(file));
+      ioMemo.set(file, info);
+    }
+    return info;
   };
   const edgesOf = (file: string): readonly Edge[] => {
     let e = edgesMemo.get(file);
     if (!e) {
       const specs = new Set<string>();
-      e = parseEdges(root, file, text(file), specs);
+      e = parseEdges(file, importSourceOf(file), resolve, specs);
       edgesMemo.set(file, e);
       missing.set(file, specs);
     }
     return e;
   };
   const barrelOf = (file: string): Barrel | null => {
-    if (!barrelMemo.has(file)) barrelMemo.set(file, parseBarrel(root, file, text(file)));
+    if (!barrelMemo.has(file)) barrelMemo.set(file, parseBarrel(file, importSourceOf(file), resolve));
     return barrelMemo.get(file) ?? null;
   };
   const closure = (file: string): Closure => {
@@ -237,10 +282,12 @@ export function makeGraph(root: string): Graph {
         continue;
       }
       seenAll.add(f);
-      const src = text(f);
-      const info = ioInfo(f, src); io ??= info.io; if (info.spawns) spawns = true;
-      const reads = moduleMemo.get(f) ?? moduleInputs(src, f);
-      moduleMemo.set(f, reads);
+      const info = ioOf(f); io ??= info.io; if (info.spawns) spawns = true;
+      let reads = moduleMemo.get(f);
+      if (!reads) {
+        reads = moduleInputs(text(f), f, lexOf(f));
+        moduleMemo.set(f, reads);
+      }
       envOpaque ||= reads.opaque;
       for (const name of reads.declared) declared.add(name);
       for (const name of reads.names) env.add(name);
@@ -251,5 +298,5 @@ export function makeGraph(root: string): Graph {
     memo.set(file, out);
     return out;
   };
-  return { closure, text };
+  return { closure, text, lex: lexOf };
 }

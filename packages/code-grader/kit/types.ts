@@ -29,9 +29,11 @@ export interface SourceFile {
   readonly noStrings: string; readonly loc: number; readonly bytes: number; readonly kind: FileKind; readonly ts: boolean; readonly ui: boolean
 }
 
+export type ImportKind = 'static' | 'type' | 'reexport' | 'reexport-type' | 'dynamic' | 'url';
+
 export interface ImportEdge {
   readonly from: string; readonly spec: string; readonly to: string | null; readonly line: number; readonly typeOnly: boolean
-  readonly names: readonly string[]; readonly star: boolean
+  readonly kind: ImportKind; readonly names: readonly string[]; readonly star: boolean
 }
 
 export interface Graph {

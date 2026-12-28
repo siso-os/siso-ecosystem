@@ -518,6 +518,34 @@
     "Finding fault while somebody is still typing: in the same test it made people 7 to 10 seconds slower: https://alistapart.com/article/inline-validation-in-web-forms/"
    ],
    "next": "Take our longest form, drop every question that nobody can give a reason for, and compare how many people finish the old one and the new one."
+  },
+  {
+   "id": "beauty/automated-accessibility",
+   "question": "How do you catch broken contrast, missing labels and keyboard traps automatically on every build?",
+   "also": "accessibility a11y wcag axe-core contrast aria keyboard navigation screen reader",
+   "asked": [
+    "run automated accessibility checks in ci",
+    "catch contrast and missing aria labels before shipping ui",
+    "enforce wcag aa rules automatically on every page"
+   ],
+   "ideal": "Zero WCAG A/AA mechanical violations can merge because every rendered route passes an automated accessibility audit on desktop and mobile.",
+   "needs": [
+    "beauty/everyone"
+   ],
+   "today": [
+    {
+     "says": "Run Deque's axe-core ruleset against every rendered screen in CI to catch missing labels, contrast failures, landmark errors and ARIA misuse automatically.",
+     "sure": "said",
+     "from": "https://github.com/dequelabs/axe-core"
+    },
+    {
+     "says": "Back automated checks with W3C WCAG keyboard-focus and zoom tests since static rules catch only roughly half of real accessibility barriers.",
+     "sure": "said",
+     "from": "https://www.w3.org/WAI/standards-guidelines/wcag/"
+    }
+   ],
+   "gap": "Automated axe-core checks are not yet wired as a default blocking check on every generated business UI.",
+   "next": "Add an axe-core pass to the UI verification runner with a planted low-contrast/missing-label regression fixture."
   }
  ]
 }

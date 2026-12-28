@@ -15,10 +15,10 @@
 //   audit/factory-ratio-blind  the factory and product globs match no code at all, so the ratio would be a fake 0
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { readJsonFile } from '../../contract/contract.api.ts';
-import { globMatcher } from '../../scan/index.ts';
+import { mapBounded, readJsonFile } from '../../contract/contract.api.ts';
+import { globMatcher, lexJs } from '../../scan/index.ts';
 import { finder } from '../types.ts';
 import type { Finding, Gate, GateContext } from '../types.ts';
 
@@ -62,12 +62,14 @@ function runCommand(cmd: string, args: readonly string[], cwd: string): Promise<
   });
 }
 
+type ToothTask =
+  | { readonly kind: 'command'; readonly gate: string; readonly fixture: string; readonly verdict: (status: number | null, signal: string | null) => void }
+  | { readonly kind: 'fixture'; readonly fixture: string; readonly gate: string; readonly miss: () => void };
+
 async function teeth(ctx: GateContext, known: ReadonlySet<string>): Promise<{ findings: Finding[]; rules: number; bitten: number }> {
-  // One slot of findings per doctrine file problem or rule, in file order; fixture runs fill their slot afterwards, one at a time.
+  // One slot of findings per doctrine file problem or rule, in file order; tasks fill their own slot concurrently.
   const slots: Finding[][] = [];
-  const jobs: Array<{ slot: Finding[]; fixture: string; gate: string; miss: () => void }> = [];
-  // Command gates run concurrently after the rule loop; each writes only its own rule's slot, so order is kept.
-  const commands: Array<{ gate: string; fixture: string; verdict: (status: number | null, signal: string | null) => void }> = [];
+  const tasks: ToothTask[] = [];
   let rules = 0;
   let bitten = 0;
   const today = parseIsoDay(ctx.today) ?? 0;
@@ -105,10 +107,10 @@ async function teeth(ctx: GateContext, known: ReadonlySet<string>): Promise<{ fi
       if (known.has(rule.gate)) {
         if (!ctx.runFixture) continue;
         const gateId = rule.gate;
-        jobs.push({ slot: mine, fixture, gate: gateId, miss: () => { at('teeth/no-teeth', `gate ${gateId} reports nothing on its planted bug ${fixture}`, 'Fix the gate so it catches the planted bug, or fix the fixture so it plants one.'); } });
+        tasks.push({ kind: 'fixture', fixture, gate: gateId, miss: () => { at('teeth/no-teeth', `gate ${gateId} reports nothing on its planted bug ${fixture}`, 'Fix the gate so it catches the planted bug, or fix the fixture so it plants one.'); } });
       } else {
         const gate = rule.gate;
-        commands.push({ gate, fixture, verdict: (status, signal) => {
+        tasks.push({ kind: 'command', gate, fixture, verdict: (status, signal) => {
           if (status === 1) bitten++;
           else if (status === 0) at('teeth/no-teeth', `command "${gate}" passes its planted bug ${fixture}`, 'Make the command exit 1 when it finds the planted bug.');
           else at('teeth/broken-gate', `command "${gate}" exited ${status ?? signal ?? 'error'} (not a verdict)`, 'Exit 1 for a finding and 0 for clean; 2, 126 and 127 are usage or missing-tool errors.');
@@ -116,27 +118,90 @@ async function teeth(ctx: GateContext, known: ReadonlySet<string>): Promise<{ fi
       }
     }
   }
-  let nextCommand = 0;
-  const commandWorker = async (): Promise<void> => {
-    const job = commands[nextCommand++];
-    if (!job) return;
-    const [cmd, ...args] = job.gate.split(/\s+/);
-    const r = await runCommand(cmd ?? '', [...args, job.fixture], ctx.root);
-    job.verdict(r.status, r.signal);
-    await commandWorker();
-  };
-  await Promise.all(Array.from({ length: Math.min(availableParallelism(), commands.length) }, commandWorker));
   const runFixture = ctx.runFixture;
-  const runJob = async (i: number): Promise<void> => {
-    const job = jobs[i];
-    if (!job || !runFixture) return;
-    const found = await runFixture(job.fixture, job.gate);
+  await mapBounded(tasks, availableParallelism(), async (task) => {
+    if (task.kind === 'command') {
+      const [cmd, ...args] = task.gate.split(/\s+/);
+      const r = await runCommand(cmd ?? '', [...args, task.fixture], ctx.root);
+      task.verdict(r.status, r.signal);
+      return;
+    }
+    if (!runFixture) return;
+    const found = await runFixture(task.fixture, task.gate);
     if (found.some((f) => f.severity === 'error')) bitten++;
-    else job.miss();
-    await runJob(i + 1);
-  };
-  await runJob(0);
+    else task.miss();
+  });
   return { findings: slots.flat(), rules, bitten };
+}
+
+const RUNNER_CALL = /^(?:(?:test|it|describe|suite|before|after|beforeEach|afterEach)(?:\.(?:describe|use|configure|concurrent|sequential|skip|only|todo|fixme|fail|each))*|defineConfig|defineProject)$/;
+const RUNNER_CONFIG_FILE = /(?:^|\/)(?:vitest|playwright|jest)\.config\.[a-z]+$/i;
+
+function prevNonWs(code: string, from: number): number {
+  let i = from;
+  while (i >= 0 && /\s/.test(code[i] ?? '')) i--;
+  return i;
+}
+
+function readCallee(code: string, parenIdx: number): string {
+  const end = prevNonWs(code, parenIdx - 1);
+  if (end < 0) return '';
+  let i = end;
+  while (i >= 0 && /[A-Za-z0-9_$.]/.test(code[i] ?? '')) i--;
+  return code.slice(i + 1, end + 1);
+}
+
+function isRetryPropInRunnerOption(code: string, pos: number, filePath: string): boolean {
+  let braceDepth = 0;
+  let parenDepth = 0;
+  for (let i = pos - 1; i >= 0; i--) {
+    const ch = code[i];
+    if (ch === '}') { braceDepth++; continue; }
+    if (ch === ')') { parenDepth++; continue; }
+    if (ch === '{') {
+      if (braceDepth > 0) { braceDepth--; continue; }
+      const before = prevNonWs(code, i - 1);
+      if (before < 0) return false;
+      const bch = code[before];
+      if (bch === ')' || (bch === '>' && code[before - 1] === '=')) return false;
+      if (RUNNER_CONFIG_FILE.test(filePath) && code.slice(Math.max(0, before - 6), before + 1) === 'default') return true;
+      continue;
+    }
+    if (ch === '(') {
+      if (parenDepth > 0) { parenDepth--; continue; }
+      const callee = readCallee(code, i);
+      return RUNNER_CALL.test(callee);
+    }
+  }
+  return false;
+}
+
+function isRealFlakyRetry(root: string, filePath: string, line: number, detail: string, cache: Map<string, string>): boolean {
+  if (!/(?:retry|retries):\s*$/.test(detail)) return true;
+  let code = cache.get(filePath);
+  if (code === undefined) {
+    const abs = join(root, filePath);
+    if (!existsSync(abs)) return true;
+    code = lexJs(readFileSync(abs, 'utf8'), filePath.endsWith('x')).code;
+    cache.set(filePath, code);
+  }
+  let curLine = 1;
+  let start = 0;
+  while (curLine < line && start < code.length) {
+    const nl = code.indexOf('\n', start);
+    if (nl === -1) return true;
+    start = nl + 1;
+    curLine++;
+  }
+  const nl = code.indexOf('\n', start);
+  const end = nl === -1 ? code.length : nl;
+  const slice = code.slice(start, end);
+  let sawKey = false;
+  for (const m of slice.matchAll(/\b(?:retry|retries)\s*:/g)) {
+    sawKey = true;
+    if (isRetryPropInRunnerOption(code, start + m.index, filePath)) return true;
+  }
+  return !sawKey;
 }
 
 export function potetoAudit(knownGates: readonly string[]): Gate {
@@ -148,11 +213,15 @@ export function potetoAudit(knownGates: readonly string[]): Gate {
       const findings: Finding[] = [];
       const isFactory = globMatcher(ctx.config.audit.factoryGlobs);
       const isProduct = ctx.config.audit.productGlobs.length ? globMatcher(ctx.config.audit.productGlobs) : null;
+      const lexedCache = new Map<string, string>();
       let factory = 0;
       let product = 0;
       for (const f of ctx.scan.files) {
         for (const s of f.suppressions) findings.push(find({ rule: s.rule, file: f.path, line: s.line, message: s.detail, fix: FIX[s.rule] ?? 'Remove the escape hatch.' }));
-        for (const s of f.flakyCalls) findings.push(find({ rule: s.rule, file: f.path, line: s.line, message: s.detail, fix: FIX[s.rule] ?? 'Remove the flake mask.' }));
+        for (const s of f.flakyCalls) {
+          if (s.rule === 'flaky/retry' && !isRealFlakyRetry(ctx.root, f.path, s.line, s.detail, lexedCache)) continue;
+          findings.push(find({ rule: s.rule, file: f.path, line: s.line, message: s.detail, fix: FIX[s.rule] ?? 'Remove the flake mask.' }));
+        }
         if (f.kind !== 'source' || f.isTest) continue;
         if (isFactory(f.path)) factory += f.codeLoc;
         else if (!isProduct || isProduct(f.path)) product += f.codeLoc;

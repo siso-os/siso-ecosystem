@@ -1,0 +1,10 @@
+id: scar-045-static-idempotency-key
+valid:
+  - "send({ idempotencyKey: intentStore.keyFor('pay', payload) });"
+  - "send({ idempotencyKey: `team-bootstrap:${workspaceId}:v${version}` });"
+  - "send({ idempotencyKey: key });"
+  - "send({ label: 'bootstrap-default-team' });"
+invalid:
+  - "send({ idempotencyKey: 'bootstrap-default-team' });"
+  - "request('/v1/pay', { idempotencyKey: \"pay-once\" });"
+  - "update({ idempotencyKey: `fixed-key` });"
