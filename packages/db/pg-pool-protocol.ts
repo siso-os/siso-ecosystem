@@ -1,7 +1,7 @@
 // pg-pool-protocol: NDJSON over one unix socket between test workers and the warm PG16 pool daemon.
 // One JSON object per line, every request carries `id`, every response echoes it. Tiers:
 //   savepoint: long-lived worker DB, test runs inside BEGIN/SAVEPOINT/ROLLBACK, release is dirty-checked (xact_commit)
-//   clone:     fresh FILE_COPY clone from the lookahead ring, always dropped on release
+//   clone:     renamed ring slot, verified and reset on release or dropped on drift
 //   cluster:   private postmaster on a PGDATA snapshot copy (real crash/restart tests), at most 2 at once
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'

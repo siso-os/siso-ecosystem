@@ -76,3 +76,5 @@ export { checkSqlNative } from './sqlcheck-native.ts';
 export type { NativeSqlOptions, NativeSqlReport, NativeTable } from './sqlcheck-native.ts';
 export { cloneDir as clonePgDirNative, startProxy as startPgProxyNative } from './pg-proxy-native.ts';
 export type { CloneResult as NativePgCloneResult, NativeProxy, ProxyStats } from './pg-proxy-native.ts';
+export { captureSlotBaseline, cleanSlotStamp, FINGERPRINT_SQL, planSlotRecycle, resetSlotContents } from './pg-slot-recycle.ts'
+export type { RecyclePlan, SlotBaseline } from './pg-slot-recycle.ts'
