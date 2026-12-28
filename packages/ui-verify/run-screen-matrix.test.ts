@@ -207,7 +207,7 @@ test('empty trace, missing required layout, malformed JSON, and invalid CLI flag
 
   const expectedUsage = [
     'usage: run-screen-matrix.ts [--trace <receipt.json>] [--viewports mobile,tablet,desktop]',
-    '       [--themes dark,light] [--require-embedded] [--require-layout] [--json]',
+    '       [--themes dark,light] [--required-route <route>] [--require-embedded] [--require-layout] [--json]',
   ].join('\n');
   const helpRes = runIo(['--help']);
   assert.equal(helpRes.code, 0);
@@ -318,4 +318,84 @@ test('parseMatrixReceipt preserves valid optional fields, drops invalid ones, an
     assert.equal(textRes.code, 0, textRes.out + textRes.err);
     assert.equal(textRes.out, 'screen-matrix: PASS (2/2 checkpoints covering 2 cell(s))\n');
   });
+});
+
+test('CLI --required-route enforces per-route matrix coverage and preserves omitted behavior', () => {
+  const base = loadDefaultReceipt();
+  const baseCells = base.checkpoints.filter((cp) => cp['viewport'] !== 'tablet');
+  const forRoute = (route: string): Array<Record<string, unknown>> => baseCells.map((cp) => ({
+    ...cp,
+    id: `${route}-${String(cp['id'])}`,
+    route,
+  }));
+
+  // Split coverage: /a desktop-only + /b mobile-only.
+  const splitDoc: ReceiptDoc = {
+    checkpoints: [
+      ...forRoute('/a').filter((cp) => cp['viewport'] === 'desktop'),
+      ...forRoute('/b').filter((cp) => cp['viewport'] === 'mobile'),
+    ],
+    layout: [],
+  };
+  withReceipt(splitDoc, (path) => {
+    // Without --required-route, legacy union behavior still passes.
+    const legacy = runIo(['--trace', path, '--viewports', 'mobile,desktop', '--themes', 'dark,light']);
+    assert.equal(legacy.code, 0, legacy.out + legacy.err);
+
+    // Repeatable --required-route catches cross-route borrowing.
+    const repeatFail = runIo([
+      '--trace', path, '--viewports', 'mobile,desktop', '--themes', 'dark,light',
+      '--required-route', '/a', '--required-route', '/b',
+    ]);
+    assert.equal(repeatFail.code, 1);
+    assert.match(repeatFail.out, /\[MISSING_VIEWPORT_COVERAGE\].*route "\/a".*required viewport "mobile"/);
+    assert.match(repeatFail.out, /\[MISSING_VIEWPORT_COVERAGE\].*route "\/b".*required viewport "desktop"/);
+
+    // Comma-list --required-route catches cross-route borrowing too.
+    const commaFail = runIo([
+      '--trace', path, '--viewports', 'mobile,desktop', '--themes', 'dark,light',
+      '--required-route', '/a,/b',
+    ]);
+    assert.equal(commaFail.code, 1);
+    assert.match(commaFail.out, /\[MISSING_MATRIX_CELL\].*route "\/a".*mobile\/dark/);
+    assert.match(commaFail.out, /\[MISSING_MATRIX_CELL\].*route "\/b".*desktop\/light/);
+  });
+
+  // Complete /a with missing /b fails with MISSING_ROUTE_COVERAGE.
+  withReceipt({ checkpoints: forRoute('/a'), layout: [] }, (path) => {
+    const missing = runIo([
+      '--trace', path, '--viewports', 'mobile,desktop', '--themes', 'dark,light',
+      '--required-route', '/a', '--required-route', '/b',
+    ]);
+    assert.equal(missing.code, 1);
+    assert.match(missing.out, /\[MISSING_ROUTE_COVERAGE\].*required route "\/b" has 0 passing checkpoints/);
+  });
+
+  // Both /a and /b complete passes with expectedCells = 8 and requiredRoutes echoed in JSON.
+  withReceipt({ checkpoints: [...forRoute('/a'), ...forRoute('/b')], layout: [] }, (path) => {
+    const passJson = runIo([
+      '--trace', path, '--viewports', 'mobile,desktop', '--themes', 'dark,light',
+      '--required-route', '/a', '--required-route', '/b', '--json',
+    ]);
+    assert.equal(passJson.code, 0, passJson.out + passJson.err);
+    const parsed = JSON.parse(passJson.out) as {
+      ok: boolean;
+      requiredRoutes: string[];
+      expectedCells: number;
+    };
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.requiredRoutes, ['/a', '/b']);
+    assert.equal(parsed.expectedCells, 8);
+
+    const passText = runIo([
+      '--trace', path, '--viewports', 'mobile,desktop', '--themes', 'dark,light',
+      '--required-route', '/a,/b',
+    ]);
+    assert.equal(passText.code, 0, passText.out + passText.err);
+    assert.equal(passText.out, 'screen-matrix: PASS (8/8 checkpoints covering 8 cell(s) across 2 route(s))\n');
+  });
+
+  const badRouteRes = runIo(['--required-route', ' , ']);
+  assert.equal(badRouteRes.code, 2);
+  assert.equal(badRouteRes.err, 'run-screen-matrix: invalid --required-route: expected comma-separated non-empty values\n');
 });

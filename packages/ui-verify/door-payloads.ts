@@ -104,7 +104,14 @@ export function bodySchemasFromOpenApi(doc: Record<string, unknown>): {
   return { byRoute, components: comp };
 }
 
-function strFor(schema: Record<string, unknown>, fill: { readonly payload: string; readonly uuid: string; readonly valid?: boolean }): string {
+export interface SchemaFillOptions {
+  readonly payload: string;
+  readonly uuid: string;
+  readonly valid?: boolean;
+  readonly requiredOnly?: boolean;
+}
+
+function strFor(schema: Record<string, unknown>, fill: SchemaFillOptions): string {
   const en = schema['enum'];
   if (Array.isArray(en) && typeof en[0] === 'string') return en[0];
   const format = schema['format'];
@@ -122,7 +129,7 @@ function strFor(schema: Record<string, unknown>, fill: { readonly payload: strin
 
 export function valueForSchema(
   schema: unknown,
-  fill: { readonly payload: string; readonly uuid: string; readonly valid?: boolean },
+  fill: SchemaFillOptions,
   components: Readonly<Record<string, unknown>> = {},
   depth = 0,
 ): JsonVal {
@@ -149,6 +156,19 @@ export function valueForSchema(
     case 'object': {
       const props = isRecord(schema['properties']) ? schema['properties'] : {};
       const out: { [k: string]: JsonVal } = {};
+      if (fill.requiredOnly === true) {
+        const requiredKeys = Array.isArray(schema['required'])
+          ? schema['required'].filter((r): r is string => typeof r === 'string')
+          : [];
+        const requiredSet = new Set(requiredKeys);
+        for (const [k, v] of Object.entries(props)) {
+          if (requiredSet.has(k)) out[k] = valueForSchema(v, fill, components, depth + 1);
+        }
+        for (const k of requiredSet) {
+          if (!Object.hasOwn(out, k)) out[k] = valueForSchema(undefined, fill, components, depth + 1);
+        }
+        return out;
+      }
       for (const [k, v] of Object.entries(props)) out[k] = valueForSchema(v, fill, components, depth + 1);
       return out;
     }
@@ -158,7 +178,7 @@ export function valueForSchema(
 
 export function bodyForSchema(
   schema: Record<string, unknown>,
-  fill: { readonly payload: string; readonly uuid: string; readonly valid?: boolean },
+  fill: SchemaFillOptions,
   components: Readonly<Record<string, unknown>> = {},
 ): string {
   return JSON.stringify(valueForSchema(schema, fill, components, 0));

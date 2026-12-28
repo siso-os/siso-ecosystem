@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // run-screen-matrix: runnable CLI validator for embed-shell-matrix.ts receipts.
 //   node packages/ui-verify/bin/run-screen-matrix.ts [--trace <receipt.json>] [--viewports mobile,tablet,desktop]
-//        [--themes dark,light] [--require-embedded] [--require-layout] [--json]
+//        [--themes dark,light] [--required-route <route>] [--require-embedded] [--require-layout] [--json]
 // With no arguments, validates the committed Chromium receipt at packages/ui-verify/fixtures/screen-matrix/knowledge-reader-receipt.json.
 import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -33,6 +33,7 @@ export interface ScreenMatrixOptions {
   readonly tracePath?: string;
   readonly requiredViewports?: readonly string[];
   readonly requiredThemes?: readonly string[];
+  readonly requiredRoutes?: readonly string[];
   readonly requireEmbeddedHost?: boolean;
   readonly requireLayout?: boolean;
 }
@@ -41,6 +42,7 @@ export interface ScreenMatrixReport {
   readonly tracePath: string;
   readonly requiredViewports: readonly string[];
   readonly requiredThemes: readonly string[];
+  readonly requiredRoutes?: readonly string[];
   readonly expectedCells: number;
   readonly matrix: MatrixTraceResult;
   readonly layout?: ViewportLayoutAuditResult;
@@ -51,7 +53,7 @@ export const DEFAULT_RECEIPT_PATH = join(fileURLToPath(new URL('../fixtures/scre
 const REAL_IO: ScreenMatrixIo = { out: (s) => void process.stdout.write(s), err: (s) => void process.stderr.write(s) };
 const USAGE = [
   'usage: run-screen-matrix.ts [--trace <receipt.json>] [--viewports mobile,tablet,desktop]',
-  '       [--themes dark,light] [--require-embedded] [--require-layout] [--json]',
+  '       [--themes dark,light] [--required-route <route>] [--require-embedded] [--require-layout] [--json]',
 ].join('\n');
 
 function parseCheckpoint(raw: unknown, index: number): MatrixCheckpoint {
@@ -122,15 +124,19 @@ export function parseMatrixReceipt(raw: unknown): ParsedMatrixReceipt {
   };
 }
 
-/** Validate a matrix receipt JSON file across required viewports x themes and layout samples. */
+/** Validate a matrix receipt JSON file across required viewports x themes (and optional required routes) and layout samples. */
 export function runScreenMatrix(opts: ScreenMatrixOptions = {}): ScreenMatrixReport {
   const tracePath = resolve(opts.tracePath ?? DEFAULT_RECEIPT_PATH);
   const receipt = parseMatrixReceipt(parseJson(readFileSync(tracePath, 'utf8')));
   const requiredViewports = opts.requiredViewports ?? [...DEFAULT_TRIAL_VIEWPORTS];
   const requiredThemes = opts.requiredThemes ?? [...REQUIRED_THEMES];
+  const requiredRoutes = opts.requiredRoutes !== undefined && opts.requiredRoutes.length > 0
+    ? [...new Set(opts.requiredRoutes)]
+    : undefined;
   const matrix = assertMatrixTrace(receipt.trace, {
     requiredViewports,
     requiredThemes,
+    ...(requiredRoutes === undefined ? {} : { requiredRoutes }),
     requireEmbeddedHost: opts.requireEmbeddedHost === true,
   });
   const layout = opts.requireLayout === true || receipt.layout.length > 0 ? auditViewportLayout(receipt.layout) : undefined;
@@ -140,7 +146,8 @@ export function runScreenMatrix(opts: ScreenMatrixOptions = {}): ScreenMatrixRep
     tracePath,
     requiredViewports,
     requiredThemes,
-    expectedCells: requiredViewports.length * requiredThemes.length,
+    ...(requiredRoutes === undefined ? {} : { requiredRoutes }),
+    expectedCells: requiredViewports.length * requiredThemes.length * (requiredRoutes?.length ?? 1),
     matrix,
     ...(layout === undefined ? {} : { layout }),
   };
@@ -152,11 +159,19 @@ function parseList(raw: string, flag: string): string[] {
   return items;
 }
 
+function parseRepeatableList(values: readonly string[] | undefined, flag: string): string[] | undefined {
+  if (values === undefined || values.length === 0) return undefined;
+  const items: string[] = [];
+  for (const raw of values) items.push(...parseList(raw, flag));
+  return [...new Set(items)];
+}
+
 function formatText(report: ScreenMatrixReport): string {
   if (report.ok) {
+    const routeNote = report.requiredRoutes === undefined ? '' : ` across ${String(report.requiredRoutes.length)} route(s)`;
     const layoutNote = report.layout === undefined ? '' : `, ${String(report.layout.checked)} layout sample(s) clean`;
     const count = `${String(report.matrix.passedCheckpoints)}/${String(report.matrix.totalCheckpoints)}`;
-    return `screen-matrix: PASS (${count} checkpoints covering ${String(report.expectedCells)} cell(s)${layoutNote})\n`;
+    return `screen-matrix: PASS (${count} checkpoints covering ${String(report.expectedCells)} cell(s)${routeNote}${layoutNote})\n`;
   }
   const lines = [
     ...report.matrix.failures.map((f) => `- [${f.code}] ${f.detail} (fix: ${f.fix})`),
@@ -176,6 +191,7 @@ export function main(argv: readonly string[], io: ScreenMatrixIo = REAL_IO): num
         trace: { type: 'string' },
         viewports: { type: 'string' },
         themes: { type: 'string' },
+        'required-route': { type: 'string', multiple: true },
         'require-embedded': { type: 'boolean', default: false },
         'require-layout': { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
@@ -186,10 +202,12 @@ export function main(argv: readonly string[], io: ScreenMatrixIo = REAL_IO): num
   const { values } = parsed;
   if (values.help) { io.out(`${USAGE}\n`); return 0; }
   try {
+    const requiredRoutes = parseRepeatableList(values['required-route'], '--required-route');
     const report = runScreenMatrix({
       ...(values.trace === undefined ? {} : { tracePath: values.trace }),
       ...(values.viewports === undefined ? {} : { requiredViewports: parseList(values.viewports, '--viewports') }),
       ...(values.themes === undefined ? {} : { requiredThemes: parseList(values.themes, '--themes') }),
+      ...(requiredRoutes === undefined ? {} : { requiredRoutes }),
       requireEmbeddedHost: values['require-embedded'],
       requireLayout: values['require-layout'],
     });
