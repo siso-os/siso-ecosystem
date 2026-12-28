@@ -4,17 +4,23 @@
 // 2 bad arguments or unreadable/invalid config file.
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { canonicalJson, checkConnectedPartsAt, formatConnectedPartsText, parseConnectedConfig } from '../kit/index.ts';
+import {
+  canonicalJson, censusAt, censusData, checkConnectedPartsAt, formatCensusText, formatConnectedPartsText, parseCensusConfig, parseConnectedConfig,
+} from '../kit/index.ts';
 
-const USAGE = 'usage: siso-connected-check [--repo DIR] [--config FILE] [--as-of YYYY-MM-DD] [--json]\n';
-const VALUED = ['--repo', '--config', '--as-of'];
-const FLAGS = ['--json', '--help'];
+const USAGE = 'usage: siso-connected-check [--repo DIR] [--config FILE] [--as-of YYYY-MM-DD] [--json]\n'
+  + '       siso-connected-check --census [--strict] [--explain FILE] [--repo DIR] [--config FILE] [--json]\n';
+const VALUED = ['--repo', '--config', '--as-of', '--explain'];
+const FLAGS = ['--json', '--help', '--census', '--strict'];
 
 export interface ConnectedCheckArgs {
   readonly repo: string;
   readonly config: string;
   readonly asOf: string | undefined;
   readonly json: boolean;
+  readonly census: boolean;
+  readonly strict: boolean;
+  readonly explain: string | undefined;
 }
 
 export function parseConnectedCheckArgs(argv: readonly string[]): ConnectedCheckArgs | string {
@@ -33,7 +39,29 @@ export function parseConnectedCheckArgs(argv: readonly string[]): ConnectedCheck
     config: value('--config') ?? 'connected-parts.json',
     asOf: value('--as-of') ?? undefined,
     json: argv.includes('--json'),
+    census: argv.includes('--census') || argv.includes('--explain'),
+    strict: argv.includes('--strict'),
+    explain: value('--explain') ?? undefined,
   };
+}
+
+// Exit: 0 measured (and, with --strict, no failure), 1 strict failure, 2 bad config or nothing measured.
+function runCensus(repo: string, cfgPath: string, raw: unknown, args: ConnectedCheckArgs): number {
+  const config = parseCensusConfig(raw);
+  if (typeof config === 'string') {
+    process.stderr.write(`siso-connected-check: invalid config ${cfgPath}: ${config}\n`);
+    return 2;
+  }
+  const report = censusAt(repo, config);
+  if (args.explain !== undefined) {
+    const chain = report.chainFor(args.explain);
+    const use = report.files.find((f) => f.file === args.explain)?.use ?? 'not counted';
+    process.stdout.write(`${use} ${args.explain}\n${chain.length > 1 ? `  ${chain.join('\n  -> ')}\n` : ''}`);
+    return report.measured ? 0 : 2;
+  }
+  process.stdout.write(args.json ? canonicalJson(censusData(report)) : formatCensusText(report));
+  if (!report.measured) return 2;
+  return args.strict && report.failures.length > 0 ? 1 : 0;
 }
 
 export function runConnectedCheckCli(argv: readonly string[]): number {
@@ -61,6 +89,11 @@ export function runConnectedCheckCli(argv: readonly string[]): number {
     raw = parsed;
   } catch (err: unknown) {
     process.stderr.write(`siso-connected-check: invalid JSON in ${cfgPath}: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 2;
+  }
+  if (args.census) return runCensus(repo, cfgPath, raw, args);
+  if (args.strict) {
+    process.stderr.write(`--strict goes with --census; the declared-parts check already fails on its own\n${USAGE}`);
     return 2;
   }
   const config = parseConnectedConfig(raw);
