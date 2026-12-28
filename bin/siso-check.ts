@@ -13,11 +13,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { mapBounded, mayAskMemory, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
+import { isRecord, mapBounded, mayAskMemory, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
 import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/engine/index.ts';
 import {
@@ -33,6 +33,11 @@ export interface StepResult {
 
 const NODE = process.execPath;
 const GUARD_RUNNER = 'packages/vaccines/bin/siso-scar-guards.ts';
+const LIVE_FAST_SH = 'packages/live-types/bin/live-types-fast.sh';
+const LIVE_PIN = 'packages/live-types/pin.json';
+const SISO_TYPES = 'bin/siso-types.ts';
+const OXLINT_CONFIG = 'packages/lint/oxlint.json';
+const ROOT_CODE = /\.(?:[mc]?[jt]sx?|html|htm|xhtml)$/;
 
 /** The tool, from node_modules/.bin, or null when it is not installed. */
 const tool = (repo: string, name: string): string | null => { const p = join(repo, 'node_modules', '.bin', name); return existsSync(p) ? p : null; };
@@ -40,11 +45,61 @@ const tool = (repo: string, name: string): string | null => { const p = join(rep
 /** TypeScript 7 when installed (contract/compiler.ts), else whatever `tsc` the repo has. */
 export const typecheckTool = (repo: string): string => nativeTsc(repo) ?? tool(repo, 'tsc') ?? 'tsc';
 
-/** The typecheck of the two loops an agent waits on (--fast, --inner): Theo Browne's Rust port when installed, about 3x quicker
- *  after an edit. It never has the last word: verify, --push, --ci and --cert run Microsoft's compiler (typecheckTool). */
-export function quickTypecheck(repo: string, step: Step): Step {
+/** True when this checkout has the live-types door and its pinned resident binary is already cached on this host. */
+export function liveTypesReady(repo: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!mayAskMemory(env)) return false;
+  if (!existsSync(join(repo, LIVE_FAST_SH)) || !existsSync(join(repo, SISO_TYPES))) return false;
+  const pinFile = join(repo, LIVE_PIN);
+  if (!existsSync(pinFile)) return false;
+  let parsed: unknown;
+  try { parsed = parseJson(readFileSync(pinFile, 'utf8')); } catch { return false; }
+  if (!isRecord(parsed) || !isRecord(parsed['binaries'])) return false;
+  const want = parsed['binaries'][`${process.platform}-${process.arch}`];
+  if (typeof want !== 'string' || !/^[0-9a-f]{64}$/.test(want)) return false;
+  const cache = env['XDG_CACHE_HOME'] || join(homedir(), '.cache');
+  return existsSync(join(cache, 'live-types', want, 'live-types'));
+}
+
+/** Plain top-level folders equivalent to `. .agents` for the resident linter, or null when root-level code files exist. */
+export function liveScanDirs(repo: string): string[] | null {
+  if (!existsSync(repo)) return null;
+  const entries = readdirSync(repo, { withFileTypes: true });
+  if (entries.some((e) => !e.isDirectory() && ROOT_CODE.test(e.name))) return null;
+  const dirs = entries
+    .filter((e) => e.isDirectory() && (e.name === '.agents' || (!e.name.startsWith('.') && e.name !== 'node_modules' && e.name !== 'scratch')))
+    .map((e) => e.name)
+    .toSorted();
+  return dirs.length > 0 ? dirs : null;
+}
+
+/** The typecheck of the two loops an agent waits on (--fast, --inner): the resident live-types daemon when cached locally,
+ *  else Theo Browne's Rust port when installed. It never has the last word: verify, --push, --ci and --cert keep tsgo. */
+export function quickTypecheck(repo: string, step: Step, env: NodeJS.ProcessEnv = process.env): Step {
+  if (liveTypesReady(repo, env)) return { name: step.name, cmd: ['sh', join(repo, LIVE_FAST_SH), '-p', 'tsconfig.json'] };
   const rust = tool(repo, 'tsc-rs');
   return rust ? { name: step.name, cmd: [rust, '-p', 'tsconfig.json'] } : step;
+}
+
+/** Local --fast/--inner oxlint: routes through the resident live-types daemon when cached, with automatic cold fallback. */
+export function quickOxlint(repo: string, step: Step, targets: readonly string[] | null, env: NodeJS.ProcessEnv = process.env): Step {
+  if (targets !== null && targets.length > 0 && liveTypesReady(repo, env)) {
+    return {
+      name: step.name,
+      cmd: [NODE, join(repo, SISO_TYPES), 'oxlint', '-c', OXLINT_CONFIG, '--format', 'unix', '--ignore-pattern', '**/fixtures/**', ...targets],
+    };
+  }
+  return step;
+}
+
+/** Local --fast/--inner ast-grep: routes through the resident live-types daemon when cached, with automatic cold fallback. */
+export function quickAstGrep(repo: string, step: Step, targets: readonly string[] | null, env: NodeJS.ProcessEnv = process.env): Step {
+  if (targets !== null && targets.length > 0 && liveTypesReady(repo, env)) {
+    return {
+      name: step.name,
+      cmd: [NODE, join(repo, SISO_TYPES), 'lint', '--config', 'sgconfig.yml', '--error', '--ignore', 'fixtures', ...targets],
+    };
+  }
+  return step;
 }
 
 /** Every step's environment: the caller's, minus the parent test context, with TZ pinned to UTC (Frontier-1 B). */
@@ -271,7 +326,7 @@ function neverThere(repo: string, files: readonly string[]): string[] {
 }
 
 /** typecheck always; oxlint, ast-grep and sibling tests over `files` only (none when no code file changed). */
-export function fastSteps(repo: string, files: readonly string[]): Step[] {
+export function fastSteps(repo: string, files: readonly string[], env: NodeJS.ProcessEnv = process.env): Step[] {
   const all = steps(repo);
   const pick = (n: string): Step | undefined => all.find((s) => s.name === n);
   const tsc = pick('typecheck');
@@ -279,10 +334,16 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
   const sg = pick('ast-grep-scan');
   const out: Step[] = [];
   const scanFiles = files.filter((f) => !/(?:^|\/)fixtures\//.test(f) && existsSync(join(repo, f)));
-  if (tsc) out.push(quickTypecheck(repo, tsc));
+  if (tsc) out.push(quickTypecheck(repo, tsc, env));
   const code = scanFiles.filter((f) => /\.[cm]?[jt]sx?$/.test(f)); // oxlint fails when it is given nothing it can lint
-  if (ox && code.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...code] });
-  if (sg && scanFiles.length) out.push({ name: 'ast-grep-scan', cmd: [...sg.cmd.slice(0, sg.cmd.indexOf('.')), ...scanFiles] });
+  if (ox && code.length) {
+    const coldOx: Step = { name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...code] };
+    out.push(quickOxlint(repo, coldOx, code, env));
+  }
+  if (sg && scanFiles.length) {
+    const coldSg: Step = { name: 'ast-grep-scan', cmd: [...sg.cmd.slice(0, sg.cmd.indexOf('.')), ...scanFiles] };
+    out.push(quickAstGrep(repo, coldSg, scanFiles, env));
+  }
   const tests = [...new Set(files.flatMap((f) => siblingTests(repo, f)))].filter((f) => existsSync(join(repo, f)));
   if (tests.length) out.push({ name: 'tests', cmd: [NODE, '--test', ...tests] });
   return out;
@@ -290,9 +351,16 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
 
 /** The inner (fast-clock) loop: the four walls an edit most often breaks, scoped to changed files for gates (~600ms). */
 export const INNER: readonly string[] = ['typecheck', 'oxlint', 'ast-grep-scan', 'gates'];
-export const innerSteps = (repo: string): Step[] => steps(repo)
-  .filter((s) => INNER.includes(s.name)).map((s) => (s.name === 'typecheck' ? quickTypecheck(repo, s) : s))
-  .map((s) => (s.name === 'gates' ? { name: s.name, cmd: [...s.cmd, '--changed'] } : s));
+export function innerSteps(repo: string, env: NodeJS.ProcessEnv = process.env): Step[] {
+  const dirs = liveTypesReady(repo, env) ? liveScanDirs(repo) : null;
+  return steps(repo).filter((s) => INNER.includes(s.name)).map((s) => {
+    if (s.name === 'typecheck') return quickTypecheck(repo, s, env);
+    if (s.name === 'oxlint') return quickOxlint(repo, s, dirs, env);
+    if (s.name === 'ast-grep-scan') return quickAstGrep(repo, s, dirs, env);
+    if (s.name === 'gates') return { name: s.name, cmd: [...s.cmd, '--changed'] };
+    return s;
+  });
+}
 const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).filter((s) => !drop.includes(s.name));
 /** Only the old bugs a change since the last release can reach. Certification and main put every one of them back. */
 const nearBugs = (s: Step): Step => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s);

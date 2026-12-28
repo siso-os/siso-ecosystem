@@ -214,8 +214,8 @@
       "id": "M-X04",
       "invariant": "tools.unsourced-numbers",
       "file": "packages/scan/unsourced.ts",
-      "search": "if (new RegExp(r.pattern, 'iu').test(l)) out.push(",
-      "replace": "if (!new RegExp(r.pattern, 'iu').test(l)) out.push(",
+      "search": "if (r.rx.test(l)) out.push(",
+      "replace": "if (!r.rx.test(l)) out.push(",
       "test": "node --test bin/siso-unsourced-numbers.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -1404,7 +1404,7 @@
       "id": "M-V120-CAP-PATH",
       "invariant": "host.cap-box",
       "file": "packages/host/cap-proxy.ts",
-      "search": "if (/%2e|%2f|%5c|\\\\/i.test(target) || !url.pathname.startsWith(rule.pathPrefix)) {",
+      "search": "if (!pathAllowed(target, url.pathname, rule.pathPrefix)) {",
       "replace": "if (/%2e|%2f|%5c|\\\\/i.test(target)) {",
       "test": "node --test packages/host/cap-box.test.ts",
       "tier": "unit",
@@ -2913,11 +2913,21 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-LANDED-FAILED-IS-DONE",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/landed-mutants.ts",
+      "search": "if (t.state === 'success') done.add(t.sha)",
+      "replace": "done.add(t.sha)",
+      "test": "node --test packages/teeth/landed-mutants.test.ts",
+      "tier": "unit",
+      "author": "bedrock"
+    },
+    {
       "id": "M-LANDED-FORGOTTEN",
       "invariant": "teeth.locks",
       "file": "packages/teeth/landed-mutants.ts",
-      "search": "conclusion'] === 'skipped')) { done",
-      "replace": "conclusion'] === 'success')) { done",
+      "search": "if (!queue.some((j) => j['conclusion'] === 'skipped'))",
+      "replace": "if (queue.some((j) => j['conclusion'] === 'skipped'))",
       "test": "node --test packages/teeth/landed-mutants.test.ts",
       "tier": "unit",
       "author": "live-engine-3"

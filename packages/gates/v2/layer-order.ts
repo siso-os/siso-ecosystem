@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { isRecord, parseJson, strings } from '../../contract/contract.api.ts';
-import { globTest } from './source.ts';
+import { globAnyTest } from './source.ts';
 import type { Finding } from './types.ts';
 
 export interface Layers { readonly order: readonly string[]; readonly packages: Readonly<Record<string, string>>; readonly testsMayImportAnyLayer: boolean }
@@ -36,16 +36,51 @@ function workspaceNames(repo: string, files: readonly string[]): Map<string, str
   }
   return out;
 }
-function resolveSpec(spec: string, from: string, fileSet: ReadonlySet<string>, names: ReadonlyMap<string, string>): string | null {
-  let base: string | null = null;
-  if (spec.startsWith('.')) base = posix.normalize(posix.join(posix.dirname(from), spec));
-  else for (const [name, dir] of names) {
-    if (spec === name) base = dir; else if (spec.startsWith(`${name}/`)) base = posix.join(dir, spec.slice(name.length + 1));
+interface WorkspaceEntry { readonly name: string; readonly prefix: string; readonly dir: string }
+interface WorkspaceIndex { readonly size: number; readonly byFirst: ReadonlyMap<string, readonly WorkspaceEntry[]>; readonly empty: string | null }
+function indexWorkspaces(names: ReadonlyMap<string, string>): WorkspaceIndex {
+  const byFirst = new Map<string, WorkspaceEntry[]>();
+  let empty: string | null = null;
+  for (const [name, dir] of names) {
+    if (name === '') { empty = dir; continue; }
+    const slash = name.indexOf('/'), seg = slash < 0 ? name : name.slice(0, slash);
+    let list = byFirst.get(seg);
+    if (!list) { list = []; byFirst.set(seg, list); }
+    list.push({ name, prefix: `${name}/`, dir });
   }
-  if (base === null) return null;
-  const stem = base.replace(/\.(js|mjs|cjs|jsx)$/, '');
-  return [base, `${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.js`, `${stem}.jsx`, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`]
-    .find((c) => fileSet.has(c)) ?? null;
+  return { size: names.size, byFirst, empty };
+}
+function workspaceBase(spec: string, ws: WorkspaceIndex): string | null {
+  if (ws.size === 0) return null;
+  if (spec === '') return ws.empty;
+  if (spec.startsWith('/')) return ws.empty === null ? null : posix.join(ws.empty, spec.slice(1));
+  const slash = spec.indexOf('/'), seg = slash < 0 ? spec : spec.slice(0, slash);
+  const candidates = ws.byFirst.get(seg);
+  if (!candidates) return null;
+  let base: string | null = null;
+  for (const entry of candidates) {
+    if (spec === entry.name) base = entry.dir;
+    else if (spec.startsWith(entry.prefix)) base = posix.join(entry.dir, spec.slice(entry.prefix.length));
+  }
+  return base;
+}
+function stripJsExt(base: string): string {
+  if (base.endsWith('.js')) return base.slice(0, -3);
+  if (base.endsWith('.mjs') || base.endsWith('.cjs') || base.endsWith('.jsx')) return base.slice(0, -4);
+  return base;
+}
+function resolveBase(base: string, fileSet: ReadonlySet<string>): string | null {
+  if (fileSet.has(base)) return base;
+  const stem = stripJsExt(base);
+  let cand = `${stem}.ts`; if (fileSet.has(cand)) return cand;
+  cand = `${stem}.tsx`; if (fileSet.has(cand)) return cand;
+  cand = `${stem}.mts`; if (fileSet.has(cand)) return cand;
+  cand = `${stem}.js`; if (fileSet.has(cand)) return cand;
+  cand = `${stem}.jsx`; if (fileSet.has(cand)) return cand;
+  cand = `${base}/index.ts`; if (fileSet.has(cand)) return cand;
+  cand = `${base}/index.tsx`; if (fileSet.has(cand)) return cand;
+  cand = `${base}/index.js`; if (fileSet.has(cand)) return cand;
+  return null;
 }
 // node:module's register() hands Node a hook file by URL, and Node itself calls that file's initialize, resolve and load.
 const HOOKS: readonly string[] = ['initialize', 'resolve', 'load'];
@@ -80,12 +115,20 @@ export function hookImports(text: string, code: string): RawImport[] {
   return out;
 }
 export function buildGraphFromFacts(repo: string, files: readonly string[], factsOf: (f: string) => FileGraphFacts): Graph {
-  const codeFiles = files.filter((f) => CODE.test(f)), fileSet = new Set(codeFiles), names = workspaceNames(repo, files);
+  const codeFiles = files.filter((f) => CODE.test(f)), fileSet = new Set(codeFiles), ws = indexWorkspaces(workspaceNames(repo, files));
+  const pkgCache = new Map<string, string | null>();
   const edges: ImportEdge[] = [], exports = new Map<string, Map<string, number>>();
   for (const f of codeFiles) {
-    const facts = factsOf(f);
+    const facts = factsOf(f), fromDir = facts.imports.length > 0 ? posix.dirname(f) : '';
     for (const imp of facts.imports) {
-      const to = resolveSpec(imp.spec, f, fileSet, names);
+      let to: string | null;
+      if (imp.spec.startsWith('.')) to = resolveBase(posix.normalize(posix.join(fromDir, imp.spec)), fileSet);
+      else if (pkgCache.has(imp.spec)) to = pkgCache.get(imp.spec) ?? null;
+      else {
+        const base = workspaceBase(imp.spec, ws);
+        to = base === null ? null : resolveBase(base, fileSet);
+        pkgCache.set(imp.spec, to);
+      }
       if (to !== null) edges.push({ from: f, to, line: imp.line, names: imp.names, star: imp.star, typeOnly: imp.typeOnly });
     }
     exports.set(f, new Map(facts.exports));
@@ -94,19 +137,44 @@ export function buildGraphFromFacts(repo: string, files: readonly string[], fact
 }
 export function layerOf(file: string, layers: Layers): string | null {
   let best: string | null = null, len = -1;
-  for (const [dir, layer] of Object.entries(layers.packages))
-    if ((file === dir || file.startsWith(`${dir}/`)) && dir.length > len) { best = layer; len = dir.length; }
+  for (const dir in layers.packages) {
+    if (!Object.hasOwn(layers.packages, dir)) continue;
+    const layer = layers.packages[dir];
+    if (layer !== undefined && (file === dir || file.startsWith(`${dir}/`)) && dir.length > len) { best = layer; len = dir.length; }
+  }
   return best;
 }
 export function layerFindings(g: Graph, layers: Layers): Finding[] {
   const out: Finding[] = [];
+  const sortedPackages = Object.entries(layers.packages).toSorted((a, b) => b[0].length - a[0].length);
+  const rankOf = new Map<string, number>();
+  for (let i = 0; i < layers.order.length; i++) {
+    const name = layers.order[i];
+    if (name !== undefined && !rankOf.has(name)) rankOf.set(name, i);
+  }
+  const layerCache = new Map<string, string | null>(), testCache = new Map<string, boolean>();
+  const cachedLayer = (file: string): string | null => {
+    if (layerCache.has(file)) return layerCache.get(file) ?? null;
+    let found: string | null = null;
+    for (const [dir, layer] of sortedPackages) {
+      if (file === dir || file.startsWith(`${dir}/`)) { found = layer; break; }
+    }
+    layerCache.set(file, found);
+    return found;
+  };
+  const cachedIsTest = (file: string): boolean => {
+    let hit = testCache.get(file);
+    if (hit === undefined) { hit = isTestFile(file); testCache.set(file, hit); }
+    return hit;
+  };
+  const orderText = layers.order.join(' < ');
   for (const e of g.edges) {
-    if (layers.testsMayImportAnyLayer && isTestFile(e.from)) continue;
-    const a = layerOf(e.from, layers), b = layerOf(e.to, layers);
+    if (layers.testsMayImportAnyLayer && cachedIsTest(e.from)) continue;
+    const a = cachedLayer(e.from), b = cachedLayer(e.to);
     if (a === null || b === null) continue;
-    const ra = layers.order.indexOf(a), rb = layers.order.indexOf(b);
+    const ra = rankOf.get(a) ?? -1, rb = rankOf.get(b) ?? -1;
     if (ra >= 0 && rb > ra) out.push({ gate: 'v2/layers', rule: 'layers/inversion', file: e.from, line: e.line, severity: 'error', kind: 'safety', see: SEE,
-      message: `${e.from} (${a}) imports ${e.to} (${b}); layers.json orders ${layers.order.join(' < ')}, and a lower layer may not import a higher one.`,
+      message: `${e.from} (${a}) imports ${e.to} (${b}); layers.json orders ${orderText}, and a lower layer may not import a higher one.`,
       fix: `move the shared piece down into ${a}, or invert the dependency (the ${b} side passes it in).` });
   }
   return out;
@@ -138,21 +206,28 @@ export function loadedFrom(g: Graph, roots: readonly string[]): Set<string> {
 }
 export function cycleFindings(g: Graph): Finding[] {
   const adj = new Map<string, Array<{ to: string; line: number }>>();
-  for (const e of g.edges) if (!e.typeOnly) adj.set(e.from, [...(adj.get(e.from) ?? []), { to: e.to, line: e.line }]);
+  for (const e of g.edges) {
+    if (e.typeOnly) continue;
+    let list = adj.get(e.from);
+    if (!list) { list = []; adj.set(e.from, list); }
+    list.push({ to: e.to, line: e.line });
+  }
   const index = new Map<string, number>(), low = new Map<string, number>(), onStack = new Set<string>(), stack: string[] = [], sccs: string[][] = [];
   let counter = 0;
-  for (const root of [...new Set([...adj.keys(), ...g.edges.map((e) => e.to)])].toSorted()) {
+  // Nodes with no outgoing non-type edges cannot be part of any cycle or reach one.
+  for (const root of [...adj.keys()].toSorted()) {
     if (index.has(root)) continue;
-    const frames: Array<{ v: string; i: number }> = [{ v: root, i: 0 }];
+    const frames: Array<{ v: string; list: readonly { to: string; line: number }[]; i: number }> = [{ v: root, list: adj.get(root) ?? [], i: 0 }];
     index.set(root, counter); low.set(root, counter++); stack.push(root); onStack.add(root);
     while (frames.length) {
       const top = frames[frames.length - 1];
       if (!top) break;
-      const next = (adj.get(top.v) ?? [])[top.i];
+      const next = top.list[top.i];
       if (next) {
         top.i++;
         if (!index.has(next.to)) {
-          index.set(next.to, counter); low.set(next.to, counter++); stack.push(next.to); onStack.add(next.to); frames.push({ v: next.to, i: 0 });
+          index.set(next.to, counter); low.set(next.to, counter++); stack.push(next.to); onStack.add(next.to);
+          frames.push({ v: next.to, list: adj.get(next.to) ?? [], i: 0 });
         }
         else if (onStack.has(next.to)) low.set(top.v, Math.min(low.get(top.v) ?? 0, index.get(next.to) ?? 0));
         continue;
@@ -163,14 +238,14 @@ export function cycleFindings(g: Graph): Finding[] {
       if (low.get(top.v) === index.get(top.v)) {
         const comp: string[] = [];
         for (let w = stack.pop(); w !== undefined; w = w === top.v ? undefined : stack.pop()) { onStack.delete(w); comp.push(w); }
-        if (comp.length > 1 || (comp.length === 1 && (adj.get(top.v) ?? []).some((e) => e.to === top.v))) sccs.push(comp.toSorted());
+        if (comp.length > 1 || (comp.length === 1 && top.list.some((e) => e.to === top.v))) sccs.push(comp.toSorted());
       }
     }
   }
   const out: Finding[] = [];
   for (const comp of sccs) {
     const set = new Set(comp);
-    for (const f of comp) out.push({ gate: 'v2/imports', rule: 'imports/cycle', file: f, line: (adj.get(f) ?? []).find((x) => set.has(x.to))?.line ?? 1,
+    for (const f of comp) out.push({ gate: 'v2/imports', rule: 'imports/cycle', file: f, line: adj.get(f)?.find((x) => set.has(x.to))?.line ?? 1,
       severity: 'error', kind: 'safety', see: SEE, message: `import cycle: ${comp.join(' -> ')} -> ${comp[0] ?? ''}.`,
       fix: 'move the shared part into a module both import, so the graph has an order.' });
   }
@@ -181,29 +256,39 @@ export interface EntryHints { readonly visible?: readonly string[]; readonly dec
 const WRANGLER = /(^|\/)wrangler(\.[\w-]+)?\.(toml|json|jsonc)$/, WRANGLER_MAIN = /^\s*main\s*=\s*["']([^"'\n]+)["']|"main"\s*:\s*"([^"\n]+)"/gm;
 function entryTest(repo: string, hints: EntryHints): (f: string) => boolean {
   const declared = (hints.declared ?? []).map((d) => posix.normalize(d));
-  const globs = [
+  const isEntryGlob = globAnyTest([
     '**/index.ts', '**/index.tsx', '**/index.js', 'bin/**', '**/bin/**', '**/*.config.ts', '**/*.config.js', '**/*.tla.ts',
     'packages/*/app.ts', '**/*.d.ts', // the foundation builder bundles the first, the compiler reads the second
     ...declared,
-  ].map(globTest);
+  ]);
   const named = new Set<string>(), pkg = existsSync(join(repo, 'package.json')) ? parseJson(readFileSync(join(repo, 'package.json'), 'utf8')) : null;
   const collect = (v: unknown): void => {
     if (typeof v === 'string') for (const m of v.matchAll(/[\w./-]+\.(?:ts|tsx|js|mjs|cjs)\b/g)) named.add(posix.normalize(m[0]));
     else if (Array.isArray(v)) for (const x of v) collect(x); else if (isRecord(v)) for (const x of Object.values(v)) collect(x);
   };
   if (isRecord(pkg)) for (const k of ['main', 'module', 'bin', 'exports', 'scripts']) collect(pkg[k]);
-  for (const f of (hints.visible ?? []).filter((x) => WRANGLER.test(x))) // Worker main from wrangler config
+  for (const f of hints.visible ?? []) {
+    if (!WRANGLER.test(f)) continue; // Worker main from wrangler config
     for (const m of readFileSync(join(repo, f), 'utf8').matchAll(WRANGLER_MAIN)) named.add(posix.join(posix.dirname(f), m[1] ?? m[2] ?? ''));
-  return (f) => isTestFile(f) || named.has(f) || globs.some((t) => t(f)) || dirname(f) === '.';
+  }
+  return (f) => !f.includes('/') || isTestFile(f) || named.has(f) || isEntryGlob(f) || dirname(f) === '.';
 }
 export function deadExportFindings(repo: string, g: Graph, hints: EntryHints = {}): Finding[] {
   const isEntry = entryTest(repo, hints), used = new Map<string, Set<string>>(), whole = new Set<string>(), out: Finding[] = [];
   for (const e of g.edges) {
-    if (e.star) whole.add(e.to); const set = used.get(e.to) ?? new Set<string>(); for (const n of e.names) set.add(n); used.set(e.to, set);
+    if (e.star) whole.add(e.to);
+    if (e.names.length === 0) continue;
+    let set = used.get(e.to);
+    if (!set) { set = new Set<string>(); used.set(e.to, set); }
+    for (const n of e.names) set.add(n);
   }
-  for (const [file, ex] of g.exports) if (!isEntry(file) && !whole.has(file)) for (const [name, line] of ex) {
-    if (!used.get(file)?.has(name)) out.push({ gate: 'v2/dead', rule: 'dead/unused-export', file, line, severity: 'warn', kind: 'rewrite', see: SEE,
-      message: `${name} is exported but no file imports it.`, fix: 'delete it, or import it where it is meant to be used.' });
+  for (const [file, ex] of g.exports) {
+    if (ex.size === 0 || whole.has(file) || isEntry(file)) continue;
+    const fileUsed = used.get(file);
+    for (const [name, line] of ex) {
+      if (!fileUsed?.has(name)) out.push({ gate: 'v2/dead', rule: 'dead/unused-export', file, line, severity: 'warn', kind: 'rewrite', see: SEE,
+        message: `${name} is exported but no file imports it.`, fix: 'delete it, or import it where it is meant to be used.' });
+    }
   }
   return out;
 }

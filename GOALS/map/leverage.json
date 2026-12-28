@@ -275,6 +275,80 @@
    ],
    "gap": "Most of our products do not run on the kit yet, so a fix in it does not reach them.",
    "next": "Build the next small client product from the kit alone, and write down each hour that went into something the last one already had."
+  },
+  {
+   "id": "leverage/model-routing-by-evidence",
+   "question": "How do you pick the cheapest model that clears the quality bar on each job instead of guessing from hype?",
+   "also": "model routing benchmarks singularity index epoch ai artificial analysis cost quality pareto",
+   "asked": [
+    "which ai model gives the best quality per dollar for coding or extraction",
+    "route easy tasks to small cheap models and hard tasks to frontier models",
+    "use live benchmark data instead of guessing model rankings"
+   ],
+   "ideal": "Every job routes automatically along the measured Pareto frontier of accuracy, latency and price, updated daily from live evals.",
+   "needs": [
+    "leverage/token-bill"
+   ],
+   "today": [
+    {
+     "says": "Combine open composite capability indices (Singularity Index: 786 models across 647 benchmarks; Epoch AI ECI) with live provider pricing and verify on your own small task suite.",
+     "sure": "said",
+     "from": "https://singularityindex.xyz/"
+    },
+    {
+     "says": "Cross-check longitudinal training compute and benchmark trajectories from Epoch AI's open CC-BY-4.0 datasets.",
+     "sure": "said",
+     "from": "https://epoch.ai/data"
+    }
+   ],
+   "gap": "Public leaderboards drift from real repo performance unless calibrated against our own acceptance rate per model.",
+   "next": "Join Singularity Index + Epoch AI scores with our own merged-PR acceptance ledger to auto-update model routing."
+  },
+  {
+   "id": "leverage/reusing-community-compute",
+   "question": "How do you ride open datasets, proofs and benchmarks that others already spent billions of tokens creating?",
+   "also": "community tokens huggingface datasets open proofs synthetic corpora reuse leverage",
+   "asked": [
+    "find verified open datasets instead of burning tokens generating them from scratch",
+    "index community-generated reasoning and formal proof corpora",
+    "keep our dataset index fresh automatically without bloating disk"
+   ],
+   "ideal": "Before spending tokens to research, prove or synthesize data, agents search a live-indexed registry of verified community corpora.",
+   "needs": [
+    "leverage/better-not-more"
+   ],
+   "today": [
+    {
+     "says": "Index high-leverage meta-registries (HuggingFace Hub's 1.2M+ datasets, Left To Ask's 3.49M Lean declarations, OpenAlex and Zenodo) via lightweight metadata and virtual Parquet reads instead of bulk-downloading terabytes.",
+     "sure": "said",
+     "from": "https://huggingface.co/datasets"
+    }
+   ],
+   "gap": "Agents still forget to query existing verified corpora unless the registry sits in one fast, default CLI/MCP path.",
+   "next": "Measure how often agents reuse indexed community datasets vs re-generating data from scratch over 30 days."
+  },
+  {
+   "id": "leverage/open-source-first",
+   "question": "How do you know when an existing open-source project replaces a paid SaaS or saves months of custom code?",
+   "also": "open source alternatives saas replacement build vs buy licence audit self-hosted",
+   "asked": [
+    "find a permissive open source replacement for a paid saas tool",
+    "check whether to adopt an oss project or build our own",
+    "audit license and maintenance health before adopting open source"
+   ],
+   "ideal": "Every build starts with a 10-second lookup of live-verified, licence-cleared open-source candidates scored by real boot and maintenance health.",
+   "needs": [
+    "leverage/second-product"
+   ],
+   "today": [
+    {
+     "says": "Search curated open-source alternative directories (like OpenAlternative and SISO Software Hub), verify permissive licensing (MIT/Apache-2.0) and test cold boot before writing bespoke code.",
+     "sure": "said",
+     "from": "https://openalternative.co/"
+    }
+   ],
+   "gap": "Star counts alone mislead; many popular repos are abandoned, AGPL-trapped, or fail to boot cleanly.",
+   "next": "Require a clean cold-boot and licence check receipt before adopting any third-party open-source dependency."
   }
  ]
 }

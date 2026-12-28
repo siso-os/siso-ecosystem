@@ -12,6 +12,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
 import tls from 'node:tls';
+import { parseJson } from '../contract/contract.api.ts';
 
 export const ORIGINAL_HOST_HEADER = 'x-siso-original-host';
 export const UNMAPPED_REFUSED = 'UNMAPPED_REFUSED';
@@ -50,7 +51,7 @@ function isLoopbackIpv4(host) {
 export function parseEgressMap(raw) {
   const out = new Map();
   if (typeof raw !== 'string' || raw.trim() === '') return out;
-  const parsed = JSON.parse(raw);
+  const parsed = parseJson(raw);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('egress-trap: SISO_EGRESS_MAP must be a JSON object');
   }
@@ -193,9 +194,9 @@ function rewriteFetchRequest(input, init, rewrittenUrl, originalHost) {
     const headers = new Headers(input.headers);
     if (init?.headers) {
       const extra = new Headers(init.headers);
-      extra.forEach((v, k) => {
+      for (const [k, v] of extra) {
         headers.set(k, v);
-      });
+      }
     }
     headers.set(ORIGINAL_HOST_HEADER, originalHost);
     const nextInit = {
@@ -217,7 +218,7 @@ function rewriteFetchRequest(input, init, rewrittenUrl, originalHost) {
   }
   const headers = new Headers(init?.headers);
   headers.set(ORIGINAL_HOST_HEADER, originalHost);
-  return { url: rewrittenUrl.href, init: { ...(init ?? {}), headers } };
+  return { url: rewrittenUrl.href, init: { ...init, headers } };
 }
 
 function normalizeTlsArgs(arg0, arg1, arg2, arg3) {
@@ -254,7 +255,7 @@ export function installEgressTrap(env = process.env) {
   const egressMap = parseEgressMap(env.SISO_EGRESS_MAP);
   const logPath = env.SISO_EGRESS_LOG;
 
-  const origFetch = globalThis.fetch;
+  const origFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch')?.value;
   const origHttpRequest = http.request;
   const origHttpsRequest = https.request;
   const origTlsConnect = tls.connect;

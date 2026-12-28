@@ -165,18 +165,25 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
 
 test('the runner gets the time and the number side by side that were asked for, and its own number when none was', async () => {
   const { by, told, rawArgs } = programs({ REAL: CAUGHT }), repo = repoWith([row('REAL', undefined, BUG)]);
-  for (const args of [[], ['--jobs', '3', '--timeout', '7'], ['--mode', 'auto', '--cache-dir', 'cache-sub']]) {
+  for (const args of [[], ['--jobs', '3', '--timeout', '7'], ['--mode', 'auto', '--cache-dir', 'cache-sub'],
+    ['--mode', 'auto', '--cache-dir', 'cache-sub', '--cache-read-only']]) {
     assert.equal((await here((argv) => scarGuardsMain(argv, by), '--replant', '--repo', repo, ...args)).status, 0);
   }
   assert.deepEqual(told.slice(0, 2), [['--timeout', '180'], ['--timeout', '7', '--jobs', '3']]);
   assert.ok(rawArgs[0]?.includes('--no-cache') && rawArgs[0]?.[rawArgs[0].indexOf('--mode') + 1] === 'clone');
   assert.ok(!rawArgs[2]?.includes('--no-cache'));
+  assert.ok(!rawArgs[2]?.includes('--cache-read-only'));
   assert.equal(rawArgs[2]?.[rawArgs[2].indexOf('--mode') + 1], 'auto');
   assert.equal(rawArgs[2]?.[rawArgs[2].indexOf('--cache-dir') + 1], resolve('cache-sub'));
-  for (const bad of [['--mode', 'schemata'], ['--mode', 'bogus'], ['--cache-dir', '  ']]) {
+  assert.ok(!rawArgs[3]?.includes('--no-cache'));
+  assert.ok(rawArgs[3]?.includes('--cache-read-only'));
+  assert.equal(rawArgs[3]?.[rawArgs[3].indexOf('--cache-dir') + 1], resolve('cache-sub'));
+  assert.equal((await here((argv) => scarGuardsMain(argv, by), '--cache-read-only', '--repo', repo)).status, 2);
+  for (const bad of [['--mode', 'schemata'], ['--mode', 'bogus'], ['--cache-dir', '  '], ['--cache-read-only']]) {
     assert.equal((await here((argv) => scarGuardsMain(argv, by), '--replant', '--repo', repo, ...bad)).status, 2, bad.join(' '));
   }
   assert.throws(() => replantScars(repo, readLedgers(repo, LIST), undefined, { by, cacheDir: ' ' }), /--cache-dir/);
+  assert.throws(() => replantScars(repo, readLedgers(repo, LIST), undefined, { by, cacheReadOnly: true }), /--cache-read-only needs --cache-dir/);
   assert.deepEqual(guardArgs(5).slice(0, 2), ['--test-timeout=5', '--test-reporter=tap'], 'a guard that hangs ends by itself');
 });
 

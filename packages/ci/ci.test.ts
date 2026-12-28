@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { CI_VERBS, ciMain } from './cli.ts';
 import { assessCacheability, proofStoreStatus, signProofEnvelope, VOLATILITY_CLASSES } from './proof-store.ts';
 import { CI_TELEMETRY_SCHEMA, formatCiTelemetry } from './index.ts';
+import { barrelsMain } from './wildcard-barrel.ts';
 import { main as kitMain } from '../kit/kit.ts';
 
 const SHA_CO = '11bd71901bbe5b1630ceea73d27597364c9af683';
@@ -195,4 +196,175 @@ test('ci exposes replay, rule hygiene, bench and the matrix scanner through thei
   assert.equal((await capture('matrix', '--mode', 'scan', '--out-dir', repo)).code, 0);
   assert.ok(existsSync(join(repo, 'BENCH-AUTO-MANIFEST.json')));
   assert.deepEqual(await capture('matrix', '--mode', 'bad'), { code: 2, out: '', err: 'matrix: unknown mode\n' });
+});
+
+test(
+  'barrelsMain caches Git blobs (0o600), isolates .ts/.tsx, bypasses dirty/assume-unchanged/untracked, obeys env switches, and recovers from tampered packs',
+  (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-barrels-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, 'repo');
+  const cacheDir = join(root, 'cache');
+  const fakeHome = join(root, 'home');
+  mkdirSync(repo, { recursive: true });
+  mkdirSync(fakeHome, { recursive: true });
+
+  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 't@example.invalid',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 't@example.invalid',
+    },
+  }).trim();
+
+  const jsxTrap = 'export const view = <div>\nexport * from "./dep.ts";\n</div>;\n';
+  git('init', '-q', '-b', 'main');
+  git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(repo, 'dep.ts'), 'export const dep = 1;\n');
+  writeFileSync(join(repo, 'clean.ts'), 'export { dep } from "./dep.ts";\n');
+  writeFileSync(join(repo, 'wild.ts'), 'export * from "./dep.ts";\n');
+  // Identical bytes committed under both .tsx and .ts in both sort orders.
+  writeFileSync(join(repo, '0-jsx.tsx'), jsxTrap);
+  writeFileSync(join(repo, '1-ts.ts'), jsxTrap);
+  writeFileSync(join(repo, '2-ts.ts'), jsxTrap);
+  writeFileSync(join(repo, '3-jsx.tsx'), jsxTrap);
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+
+  const envKeys = [
+    'SISO_WILDCARD_BARREL_CACHE',
+    'SISO_WILDCARD_BARREL_CACHE_DIR',
+    'SISO_WILDCARD_BARREL_CACHE_READ_ONLY',
+    'SISO_TEST_OBS_DIR',
+    'SISO_TEST_CAS_DIR',
+    'SISO_TEST_CAS_READ_ONLY',
+    'HOME',
+  ] as const;
+  const saved = new Map<string, string | undefined>(envKeys.map((k) => [k, process.env[k]]));
+  t.after(() => {
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const runBarrels = (overrides: Readonly<Record<string, string | undefined>>) => {
+    for (const k of envKeys) delete process.env[k];
+    process.env['HOME'] = fakeHome;
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    let out = '', err = '';
+    const code = barrelsMain(['--repo', repo, '--full'], repo, (s) => { out += s; }, (s) => { err += s; });
+    return { code, out, err };
+  };
+
+  // Uncached baseline: catches wild.ts and both .ts files, but NOT the .tsx files with identical bytes.
+  const uncached = runBarrels({ SISO_WILDCARD_BARREL_CACHE: '0', SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir });
+  assert.equal(uncached.code, 1);
+  assert.match(uncached.err, /1-ts\.ts/);
+  assert.match(uncached.err, /2-ts\.ts/);
+  assert.match(uncached.err, /wild\.ts/);
+  assert.doesNotMatch(uncached.err, /0-jsx\.tsx/);
+  assert.doesNotMatch(uncached.err, /3-jsx\.tsx/);
+  assert.equal(existsSync(cacheDir), false);
+
+  // Env switches: OBS dir and read-only flags prevent writing any pack.
+  assert.deepEqual(runBarrels({ SISO_TEST_OBS_DIR: join(root, 'obs'), SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+  assert.equal(existsSync(cacheDir), false);
+  assert.deepEqual(runBarrels({ SISO_WILDCARD_BARREL_CACHE_READ_ONLY: '1', SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+  assert.equal(existsSync(cacheDir), false);
+  assert.deepEqual(runBarrels({ SISO_TEST_CAS_READ_ONLY: '1', SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+  assert.equal(existsSync(cacheDir), false);
+
+  // Cold cached run writes a 0o600 v1-*.pack with exact output parity.
+  const cold = runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir });
+  assert.deepEqual(cold, uncached);
+  const packs = readdirSync(cacheDir).filter((f) => /^v1-[0-9a-f]{16}\.pack$/.test(f));
+  assert.equal(packs.length, 1);
+  const packPath = join(cacheDir, packs[0] ?? '');
+  assert.equal(statSync(packPath).mode & 0o777, 0o600);
+
+  // Warm cached run matches byte-for-byte and skips loading TypeScript in a fresh process.
+  const warm = runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir });
+  assert.deepEqual(warm, uncached);
+  const probe = execFileSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    [
+      'import { createRequire } from "node:module";',
+      'import { barrelsMain } from "./packages/ci/wildcard-barrel.ts";',
+      'const req = createRequire(import.meta.url);',
+      'let err = "";',
+      'const code = barrelsMain(["--repo", process.argv[1], "--full"], process.argv[1], () => {}, (s) => { err += s; });',
+      'const tsLoaded = Object.keys(req.cache).some((k) => k.includes("/typescript/"));',
+      'console.log(JSON.stringify({ code, err, tsLoaded }));',
+    ].join('\n'),
+    repo,
+  ], {
+    encoding: 'utf8',
+    env: { ...process.env, SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir, HOME: fakeHome },
+  });
+  const parsedProbe = JSON.parse(probe.trim()) as { code: number; err: string; tsLoaded: boolean };
+  assert.equal(parsedProbe.code, uncached.code);
+  assert.equal(parsedProbe.err, uncached.err);
+  assert.equal(parsedProbe.tsLoaded, false);
+
+  // SISO_TEST_CAS_DIR derives sibling wildcard-barrels dir; "off" falls back to HOME/.cache/siso-ci/wildcard-barrels.
+  const casSibling = join(root, 'cas-parent', 'cas');
+  assert.deepEqual(runBarrels({ SISO_TEST_CAS_DIR: casSibling }), uncached);
+  assert.equal(readdirSync(join(root, 'cas-parent', 'wildcard-barrels')).length, 1);
+  assert.deepEqual(runBarrels({ SISO_TEST_CAS_DIR: 'off' }), uncached);
+  assert.equal(readdirSync(join(fakeHome, '.cache', 'siso-ci', 'wildcard-barrels')).length, 1);
+
+  // Dirty tracked file bypasses cache without poisoning the clean blob entry.
+  const cleanOrig = readFileSync(join(repo, 'clean.ts'), 'utf8');
+  writeFileSync(join(repo, 'clean.ts'), 'export * from "./dirty.ts";\n');
+  const dirtyRes = runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir });
+  assert.equal(dirtyRes.code, 1);
+  assert.match(dirtyRes.err, /clean\.ts.*dirty\.ts/);
+  writeFileSync(join(repo, 'clean.ts'), cleanOrig);
+  assert.deepEqual(runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+
+  // Untracked file is ignored and never pollutes cache.
+  writeFileSync(join(repo, 'untracked.ts'), 'export * from "./u.ts";\n');
+  assert.deepEqual(runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+  rmSync(join(repo, 'untracked.ts'));
+
+  // assume-unchanged (tag h) bypasses cache without poisoning.
+  git('update-index', '--assume-unchanged', 'clean.ts');
+  writeFileSync(join(repo, 'clean.ts'), 'export * from "./assumed.ts";\n');
+  const assumedRes = runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir });
+  assert.equal(assumedRes.code, 1);
+  assert.match(assumedRes.err, /clean\.ts.*assumed\.ts/);
+  git('update-index', '--no-assume-unchanged', 'clean.ts');
+  writeFileSync(join(repo, 'clean.ts'), cleanOrig);
+  assert.deepEqual(runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+
+  // Corrupt JSON pack fails closed and is atomically replaced with a valid 0o600 pack.
+  writeFileSync(packPath, '{corrupt');
+  assert.deepEqual(runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+  assert.equal(statSync(packPath).mode & 0o777, 0o600);
+  const validPack = JSON.parse(readFileSync(packPath, 'utf8')) as {
+    schema: string;
+    rulesDigest: string;
+    bodySha256: string;
+    entries: Record<string, unknown>;
+  };
+
+  // Tampered entry claiming [] with stale checksum fails closed and self-heals.
+  const wildKey = `${git('hash-object', 'wild.ts')}:T`;
+  writeFileSync(packPath, JSON.stringify({
+    ...validPack,
+    entries: { ...validPack.entries, [wildKey]: [] },
+  }));
+  assert.deepEqual(runBarrels({ SISO_WILDCARD_BARREL_CACHE_DIR: cacheDir }), uncached);
+  const healed = JSON.parse(readFileSync(packPath, 'utf8')) as { entries: Record<string, unknown> };
+  assert.deepEqual(healed.entries[wildKey], [['./dep.ts', false, 1]]);
 });

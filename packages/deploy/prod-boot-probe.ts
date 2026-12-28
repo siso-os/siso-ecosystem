@@ -168,8 +168,8 @@ function killProcessTree(pid: number | undefined, signal: NodeJS.Signals): void 
   } catch {
     try {
       process.kill(pid, signal);
-    } catch {
-      // Process already exited.
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
     }
   }
 }
@@ -184,7 +184,7 @@ export async function runProdBootProbe(config: ProbeConfig): Promise<ProbeResult
   const childArgs = ['--import', trapUrl, ...(config.nodeArgs ?? []), config.entry, ...(config.args ?? [])];
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    ...(config.env ?? {}),
+    ...config.env,
     TZ: 'UTC',
     SISO_EGRESS_LOG: logPath,
     SISO_EGRESS_MAP: JSON.stringify(config.egressMap ?? {}),

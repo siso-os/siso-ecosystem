@@ -42,6 +42,15 @@ export const assertDrillOrigin = (url: string): Verdict => {
   return v
 }
 
+/** Stricter guard for local security probes: allows ONLY loopback (127.*, localhost, *.localhost, [::1]), refusing dev.* too. */
+export const assertLoopbackOrigin = (url: string, env: NodeJS.ProcessEnv = process.env): Verdict => {
+  const v = classifyOrigin(url, env)
+  if (!v.allowed || v.kind !== 'loopback') {
+    throw new Error(`dev-fuzz-guard: REFUSED ${url}: loopback only (${v.reason})`)
+  }
+  return v
+}
+
 /** Verified against real bombadil 0.8.1: headless mode, exit on first violation, explicit --time-limit. */
 export interface Plan { cmd: string; args: string[] }
 export function buildCommand(url: string, timeLimit = '20s'): Plan {

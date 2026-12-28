@@ -100,11 +100,17 @@ export function inputDigester(root: string, env = childEnv(process.env)) {
   };
 }
 
-export function manifestContext(root: string, trunkSha: string, todayUtc: string, serviceDigest?: string, id = 'trunk'): ManifestContext {
+export function manifestContext(
+  root: string,
+  trunkSha: string,
+  todayUtc: string,
+  serviceDigest?: string,
+  id = 'trunk',
+  runner = runnerHash(import.meta.dirname),
+): ManifestContext {
   if (serviceDigest !== undefined && !/^[a-f0-9]{64}$/.test(serviceDigest)) throw new Error('expected SHA-256 service digest');
   const digest = inputDigester(root);
   const lock = readJson(join(root, 'kit.lock'));
-  const runner = runnerHash(import.meta.dirname);
   const ref = field(lock, 'bedrockRef');
   const policy = ['kit.lock', 'rules.json', 'gates.config.json', 'tsconfig.json', '.siso/ci-daemon.json', ...MANIFESTS];
   const ambient = listFiles(root, name => TREE_SKIP.has(name)).filter(p => p.endsWith('.d.ts'));

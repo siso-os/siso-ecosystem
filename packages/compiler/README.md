@@ -3,11 +3,17 @@
 Two fast compilers nobody should trust alone, each behind something that decides whether to believe it.
 
 ```ts
-import { compileReactFast, fastTypecheck, loadBrc } from '../compiler/index.ts';
+import { compileReactFast, fastTypecheck, loadBrc, transformOxcReact, viteOxcReact } from '../compiler/index.ts';
 
 const { code, by, why } = compileReactFast(file, source, { brc: loadBrc(bytes), parse, fallbacks: [oxc, babel] });
 const { code: exit, output, by: checker } = await fastTypecheck({ cwd, project: 'tsconfig.json' });
+const plugin = viteOxcReact(); // Drop-in Vite plugin: automatic JSX runtime, v3 sourcemaps, fail-closed on missing binding or syntax errors
+const compiled = transformOxcReact('App.tsx', source);
 ```
+
+- **`viteOxcReact` / `transformOxcReact` / `transformOxcReactBatch`** provide a zero-boilerplate Vite plugin and deterministic single/batch
+  transform API over `oxc-transform-react` (`0.164.0`). Defaults to React automatic JSX runtime, v3 source maps, and fail-closed diagnostics
+  when the native binding is absent or input TSX/JSX has syntax errors.
 
 - **`compileReactFast`** does React Compiler's job with [brc](https://github.com/saadel/blood-react-compiler) 0.4.0. It keeps brc's answer
   only when that answer is proven to be the author's program with memo guards around it. Any doubt sends the file to the next compiler.

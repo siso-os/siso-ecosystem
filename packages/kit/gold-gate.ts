@@ -79,9 +79,9 @@ export function readGoldConfig(dir: string): GoldConfig {
 }
 
 /** Clock 1 pure-Node checks: 0 external binaries, safe to run inside doctor() on every stamped client repo. */
-export function runStaticGoldChecks(dir: string, today: string): Finding[] {
+export function runStaticGoldChecks(dir: string, today: string, repoList?: readonly string[]): Finding[] {
   const out: Finding[] = [];
-  const files = repoFiles(dir).filter((p) => !/(?:^|\/)(?:fixtures|\.out|scratch)\//.test(p));
+  const files = (repoList ?? repoFiles(dir)).filter((p) => !/(?:^|\/)(?:fixtures|\.out|scratch)\//.test(p));
   const manifests = files.filter(isManifest).map((p) => {
     const abs = join(dir, p);
     return { path: p, body: existsSync(abs) ? readFileSync(abs) : null };
@@ -150,20 +150,29 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
       if (wantStrangler && f.rule.startsWith('gold/strangler')) findings.push(f);
     }
   }
-  if (wantSql) {
-    const sc = isRecord(cfg.sql) ? cfg.sql : {};
-    const mig = typeof sc['migrations'] === 'string' ? sc['migrations'] : undefined;
-    const from = typeof sc['from'] === 'string' ? sc['from'] : undefined;
-    const protect = strings(sc['protect']);
-    const r = checkSqlSafety({ repo: dir, ...(mig ? { migrations: mig } : {}), ...(from ? { from } : {}), ...(protect.length ? { protect } : {}), env });
-    checked += r.filesChecked;
-    for (const p of r.problems) problems.push(`sql: ${p}`);
-    for (const f of r.findings) findings.push(mk(`gold/sql/${f.tool}/${f.rule}`, f.file, f.line, f.message, 'fix lock/timeout hazard before migrating.'));
-  }
+  let ciTask: ReturnType<typeof runCiSupplyGate> | null = null;
   if (wantCi) {
     const cc = isRecord(cfg.ci) ? cfg.ci : {};
     const sec = cc['secrets'] === 'betterleaks' ? 'betterleaks' : 'gitleaks';
-    const r = await runCiSupplyGate({ root: dir, secrets: sec, osv: cc['osv'] === true, env });
+    ciTask = runCiSupplyGate({ root: dir, secrets: sec, osv: cc['osv'] === true, env });
+  }
+  try {
+    if (wantSql) {
+      const sc = isRecord(cfg.sql) ? cfg.sql : {};
+      const mig = typeof sc['migrations'] === 'string' ? sc['migrations'] : undefined;
+      const from = typeof sc['from'] === 'string' ? sc['from'] : undefined;
+      const protect = strings(sc['protect']);
+      const r = checkSqlSafety({ repo: dir, ...(mig ? { migrations: mig } : {}), ...(from ? { from } : {}), ...(protect.length ? { protect } : {}), env });
+      checked += r.filesChecked;
+      for (const p of r.problems) problems.push(`sql: ${p}`);
+      for (const f of r.findings) findings.push(mk(`gold/sql/${f.tool}/${f.rule}`, f.file, f.line, f.message, 'fix lock/timeout hazard before migrating.'));
+    }
+  } catch (err) {
+    if (ciTask !== null) await Promise.allSettled([ciTask]);
+    throw err;
+  }
+  if (ciTask !== null) {
+    const r = await ciTask;
     checked += typeof r.checked === 'number' ? r.checked : Object.values(r.checked).reduce((a, b) => a + b, 0);
     if (r.exit === 2) for (const f of r.findings) problems.push(`ci/${f.tool}: ${f.detail}`);
     else for (const f of r.findings) findings.push(mk(`gold/ci/${f.tool}`, '.', 1, f.detail, 'fix workflow/secret/env finding.'));

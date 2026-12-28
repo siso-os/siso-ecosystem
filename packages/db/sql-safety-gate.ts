@@ -15,6 +15,8 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isRecord, parseJson } from '../contract/contract.api.ts'
+import { resolveNativeBinary } from '../host/native-bin.api.ts'
+import { assertAdditiveMigration } from './block-migrations.ts'
 import { findOnPath, keptRun, upwards } from '../host/index.ts'
 
 export interface SqlFinding {
@@ -70,6 +72,14 @@ export function applyAllowMarkers(findings: readonly SqlFinding[], sources: read
   return { kept, allowed }
 }
 export interface SqlSafetyOptions {
+  readonly engine?: 'auto' | 'native' | 'js'
+  readonly nativeBinary?: string
+  /** Only callers explicitly requesting the static guard may omit pgfence and squawk. */
+  readonly staticOnly?: boolean
+  readonly additive?: boolean
+  readonly protectedTables?: readonly string[]
+  readonly requireRls?: boolean
+  readonly rlsExempt?: readonly string[]
   readonly repo: string; readonly migrations?: string; readonly from?: string; readonly protect?: readonly string[]; readonly env?: NodeJS.ProcessEnv
 }
 
@@ -236,6 +246,67 @@ const tool = (name: string, envVar: string, env: NodeJS.ProcessEnv): string | nu
   return o !== undefined && o !== '' ? findOnPath(resolve(o)) : findOnPath(name, env['PATH'] ?? '')
 }
 
+// Follow top-level CREATE/ALTER statements across the same ordered files as the static guard.
+function missingRls(sources: readonly { f: string; sql: string }[], exempt: readonly string[]): SqlFinding[] {
+  const pending = new Map<string, SqlFinding>()
+  const exemptions = new Set(exempt.map(bare))
+  const create = new RegExp(String.raw`^CREATE\s+(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${TABLE}`, 'i')
+  const enable = new RegExp(String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?${TABLE}\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY$`, 'i')
+  const key = (name: string): string => name.includes('.') ? bare(name) : `public.${bare(name)}`
+  for (const { f, sql } of sources) {
+    for (const { text, line } of splitSql(sql)) {
+      const table = create.exec(text)?.[1]
+      if (table) {
+        const name = key(table)
+        if (exemptions.has(name) || exemptions.has(name.split('.').at(-1) ?? '')) continue
+        pending.set(name, { tool: 'guard', file: f, line, rule: 'MISSING_RLS_ENABLE', message: `${name}: enable row-level security` })
+      }
+      const enabled = enable.exec(text)?.[1]
+      if (enabled) pending.delete(key(enabled))
+    }
+  }
+  return [...pending.values()]
+}
+
+const nonempty = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
+const names = (v: unknown): boolean => Array.isArray(v) && v.every(nonempty)
+function validTable(t: unknown): boolean {
+  return isRecord(t) && nonempty(t['schema']) && nonempty(t['table']) && names(t['columns']) && names(t['policies'])
+    && typeof t['rls'] === 'boolean' && Array.isArray(t['constraints']) && t['constraints'].every((c: unknown) =>
+      isRecord(c) && (c['name'] === null || nonempty(c['name'])) && nonempty(c['kind']) && typeof c['valid'] === 'boolean')
+}
+function nativeGuard(bin: string, o: SqlSafetyOptions, files: string[], protectedTables: readonly string[], env: NodeJS.ProcessEnv) {
+  const args = [...(o.additive ? ['--additive'] : []), ...(o.requireRls ? ['--require-rls'] : []),
+    ...protectedTables.flatMap((name) => ['--protected-tables', name]), ...(o.rlsExempt ?? []).flatMap((name) => ['--rls-exempt', name]), '--', ...files]
+  const r = spawnSync(bin, args, { cwd: o.repo, encoding: 'utf8', env, timeout: 300_000, maxBuffer: 64 << 20 })
+  if (r.error || (r.status !== 0 && r.status !== 1)) throw new Error(`siso-sqlcheck failed (${r.status ?? 'no exit code'})`)
+  const paths = new Set(files)
+  const finding = (v: unknown): v is SqlFinding => isRecord(v) && v['tool'] === 'guard' && nonempty(v['file']) && paths.has(v['file'])
+    && nonempty(v['rule']) && nonempty(v['message']) && typeof v['line'] === 'number' && Number.isSafeInteger(v['line']) && v['line'] > 0
+  const allowed = (v: unknown): v is AllowedFinding => finding(v) && 'reason' in v && nonempty(v.reason)
+  let data: unknown
+  try { data = parseJson(r.stdout) } catch { throw new Error('invalid siso-sqlcheck JSON') }
+  if (!isRecord(data) || Object.keys(data).length !== 6 || data['files'] !== files.length || typeof data['statements'] !== 'number'
+    || !Number.isSafeInteger(data['statements']) || data['statements'] <= 0 || !isRecord(data['catalog'])
+    || !Array.isArray(data['catalog']['tables']) || !data['catalog']['tables'].every(validTable)
+    || typeof data['elapsed_ms'] !== 'number' || !Number.isFinite(data['elapsed_ms']) || data['elapsed_ms'] < 0
+    || !Array.isArray(data['findings']) || !data['findings'].every(finding) || !Array.isArray(data['allowed']) || !data['allowed'].every(allowed)
+    || data['findings'].some((v: SqlFinding) => Object.keys(v).length !== 5) || data['allowed'].some((v: AllowedFinding) => Object.keys(v).length !== 6)
+    || (data['findings'].length > 0) !== (r.status === 1)) throw new Error('invalid siso-sqlcheck report or exit code')
+  return { findings: data['findings'], allowed: data['allowed'], statements: data['statements'] }
+}
+
+// In the full gate, retain the established marker names for protected operations and let Squawk
+// own its index finding when both tools reported the same line. Static-only callers get the raw report.
+function fullGateRule(f: SqlFinding): SqlFinding {
+  if (f.rule !== 'PROTECTED_TABLE_MUTATION') return f
+  const rule = f.message.endsWith(': unscoped delete on a protected table') ? 'protected-delete'
+    : f.message.endsWith(': unscoped update on a protected table') ? 'protected-update'
+      : f.message.endsWith(': truncating a protected table') ? 'truncate'
+        : f.message.endsWith(': dropping a protected table') ? 'drop-table' : f.rule
+  return { ...f, rule }
+}
+
 export function checkSqlSafety(o: SqlSafetyOptions): SqlSafetyReport {
   const env = o.env ?? process.env
   const repo = resolve(o.repo)
@@ -249,14 +320,35 @@ export function checkSqlSafety(o: SqlSafetyOptions): SqlSafetyReport {
   if (dir !== undefined && (!existsSync(dir) || !statSync(dir).isDirectory())) return done([], [`--migrations ${o.migrations ?? ''} is not a directory`], 0, 0)
   const files = migrationFiles(repo, dir, o.from)
   if (files.length === 0) return done([], dir === undefined ? [] : [`--migrations ${o.migrations ?? ''} holds no .sql file: nothing was checked`], 0, 0)
+  const protect = [...(o.protect ?? []), ...(o.protectedTables ?? [])]
+  let native: ReturnType<typeof nativeGuard> | null = null
+  try {
+    const bin = o.engine === 'js' ? null : resolveNativeBinary('siso-sqlcheck', { binary: o.nativeBinary, env })
+    if (bin) native = nativeGuard(bin, o, files, protect, env)
+    else if (o.engine === 'native') throw new Error('siso-sqlcheck unavailable')
+  } catch (e) { return done([], [`siso-sqlcheck: ${e instanceof Error ? e.message : String(e)}`], 0, 0) }
+  if (native && o.staticOnly) return done(native.findings, [], files.length, native.statements, native.allowed)
+  const sources = files.map((f) => ({ f, sql: readFileSync(join(repo, f), 'utf8') }))
+  const statements = native?.statements ?? sources.reduce((n, s) => n + splitSql(s.sql).length, 0)
+  const findings: SqlFinding[] = native ? [] : sources.flatMap((s) => guardMigration(s.sql, s.f, protect))
+  const problems: string[] = []
+  if (statements === 0) problems.push(`${files.length} migration file(s) hold no SQL statement: nothing was checked`)
+  if (!native && o.requireRls) findings.push(...missingRls(sources, o.rlsExempt ?? []))
+  if (!native && o.additive) {
+    for (const { f, sql } of sources) {
+      try { assertAdditiveMigration(sql) } catch (e) {
+        findings.push({ tool: 'guard', file: f, line: 0, rule: 'additive', message: e instanceof Error ? e.message : String(e) })
+      }
+    }
+  }
+  if (o.staticOnly) {
+    const { kept, allowed } = applyAllowMarkers(findings, sources, repo)
+    return done(kept, problems, files.length, statements, allowed)
+  }
   const pgfence = tool('pgfence', 'PGFENCE', env), squawk = tool('squawk', 'SQUAWK', env)
   const missing = [pgfence === null ? 'pgfence is MISSING: npm install -g @flvmnt/pgfence@0.9.0 (or set PGFENCE)' : '',
     squawk === null ? 'squawk is MISSING: install squawk 2.x (npm install -g squawk-cli, or set SQUAWK)' : ''].filter((s) => s !== '')
   if (pgfence === null || squawk === null) return done([], missing, 0, 0)
-  const sources = files.map((f) => ({ f, sql: readFileSync(join(repo, f), 'utf8') }))
-  const statements = sources.reduce((n, s) => n + splitSql(s.sql).length, 0)
-  const findings: SqlFinding[] = sources.flatMap((s) => guardMigration(s.sql, s.f, o.protect ?? []))
-  const problems: string[] = []
   const settings = upwards(repo, ['.squawk.toml', '.pgfence.toml', '.pgfence.json'])
   const run = (bin: string, args: readonly string[]): { out: string; err: string; status: number | null } => {
     // Settings can name more files to read (a baseline, a plugin): with any of them there, the tools run each time.
@@ -275,9 +367,13 @@ export function checkSqlSafety(o: SqlSafetyOptions): SqlSafetyReport {
   const sqRun = sq.status === 0 || sq.status === 1 ? squawkFindings(sq.out) : exited('squawk', sq)
   if (sq.status === 1 && sqRun.findings.length === 0 && sqRun.problem === null) problems.push(`squawk exited 1 with no finding: ${firstLine(sq.err)}`)
   for (const r of [pgRun, sqRun]) { findings.push(...r.findings); if (r.problem !== null) problems.push(r.problem) }
-  if (statements === 0) problems.push(`${files.length} migration file(s) hold no SQL statement: nothing was checked`)
+  if (native) {
+    const indexLines = new Set(sqRun.findings.filter((f) => f.rule === 'require-concurrent-index-creation').map((f) => `${f.file}:${f.line}`))
+    const guard = native.findings.filter((f) => f.rule !== 'INDEX_NOT_CONCURRENTLY' || !indexLines.has(`${f.file}:${f.line}`))
+    findings.unshift(...guard.map(fullGateRule))
+  }
   const { kept, allowed } = applyAllowMarkers(findings, sources, repo)
-  return done(kept, problems, files.length, statements, allowed)
+  return done(kept, problems, files.length, statements, [...(native?.allowed ?? []), ...allowed])
 }
 
 export interface CliIo { out(s: string): void; err(s: string): void }
