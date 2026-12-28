@@ -25,11 +25,14 @@ export interface MatrixTrace {
   readonly checkpoints: readonly MatrixCheckpoint[]; readonly claimedPass?: boolean; readonly summaryVerdict?: 'PASS' | 'FAIL';
 }
 export interface MatrixTraceOptions {
-  readonly requireEmbeddedHost?: boolean; readonly requiredViewports?: readonly string[]; readonly requiredThemes?: readonly string[];
+  readonly requireEmbeddedHost?: boolean;
+  readonly requiredViewports?: readonly string[];
+  readonly requiredThemes?: readonly string[];
+  readonly requiredRoutes?: readonly string[];
 }
 export type MatrixFailureCode =
   | 'EMPTY_TRACE' | 'CHECKPOINT_FAILED' | 'FALSE_GREEN_SUMMARY' | 'MISSING_PROVENANCE' | 'VIEWPORT_DIMENSION_MISMATCH'
-  | 'MISSING_VIEWPORT_COVERAGE' | 'MISSING_THEME_COVERAGE' | 'MISSING_MATRIX_CELL'
+  | 'MISSING_ROUTE_COVERAGE' | 'MISSING_VIEWPORT_COVERAGE' | 'MISSING_THEME_COVERAGE' | 'MISSING_MATRIX_CELL'
   | 'MISSING_EMBEDDED_SURFACE' | 'STANDALONE_CHROME_LEAKED' | 'EMBEDDED_IFRAME_INVISIBLE';
 export interface MatrixFailure { readonly code: MatrixFailureCode; readonly checkpointId?: string; readonly detail: string; readonly fix: string }
 export interface MatrixTraceResult {
@@ -95,10 +98,65 @@ function validateCheckpointProvenance(cp: MatrixCheckpoint, label: string, failu
   }
 }
 
+function checkCoverage(
+  passing: readonly MatrixCheckpoint[],
+  requiredViewports: readonly string[],
+  requiredThemes: readonly string[],
+  requireEmbeddedHost: boolean,
+  failures: MatrixFailure[],
+  route?: string,
+): void {
+  const prefix = route === undefined ? '' : `route "${route}" `;
+  const fixSuffix = route === undefined ? '' : ` on route "${route}"`;
+  for (const vp of requiredViewports) {
+    if (!passing.some((cp) => cp.viewport === vp)) {
+      failures.push(mkFailure(
+        'MISSING_VIEWPORT_COVERAGE', `${prefix}required viewport "${vp}" has 0 passing checkpoints`,
+        `Capture and pass checkpoints at viewport "${vp}"${fixSuffix}.`,
+      ));
+    }
+  }
+  for (const theme of requiredThemes) {
+    if (!passing.some((cp) => cp.theme === theme)) {
+      failures.push(mkFailure(
+        'MISSING_THEME_COVERAGE', `${prefix}required theme "${theme}" has 0 passing checkpoints`,
+        `Capture and pass checkpoints in theme "${theme}"${fixSuffix}.`,
+      ));
+    }
+  }
+  for (const vp of requiredViewports) {
+    for (const theme of requiredThemes) {
+      if (!passing.some((cp) => cp.viewport === vp && cp.theme === theme)) {
+        failures.push(mkFailure(
+          'MISSING_MATRIX_CELL', `${prefix}matrix cell "${vp}/${theme}" has 0 passing checkpoints`,
+          `Cover full Cartesian product by passing "${vp}/${theme}"${fixSuffix}.`,
+        ));
+      }
+    }
+  }
+  if (requireEmbeddedHost) {
+    for (const vp of requiredViewports) {
+      if (!passing.some((cp) => cp.viewport === vp && cp.surfaceMode === 'embedded-in-host')) {
+        failures.push(mkFailure(
+          'MISSING_EMBEDDED_SURFACE',
+          route === undefined
+            ? `requireEmbeddedHost enabled, but viewport "${vp}" has 0 passing embedded-in-host checkpoints`
+            : `requireEmbeddedHost enabled, but route "${route}" viewport "${vp}" has 0 passing embedded-in-host checkpoints`,
+          `Verify viewport "${vp}"${fixSuffix} inside surfaceMode="embedded-in-host" instead of standalone-only routes.`,
+        ));
+      }
+    }
+  }
+}
+
 /** Validate a UI verification trace: full viewport x theme x embedded-host Cartesian matrix + provenance. */
 export function assertMatrixTrace(trace: MatrixTrace, opts: MatrixTraceOptions = {}): MatrixTraceResult {
   const requiredViewports = opts.requiredViewports ?? REQUIRED_VIEWPORTS;
   const requiredThemes = opts.requiredThemes ?? REQUIRED_THEMES;
+  const requiredRoutes = opts.requiredRoutes !== undefined && opts.requiredRoutes.length > 0
+    ? [...new Set(opts.requiredRoutes)]
+    : undefined;
+  const requireEmbeddedHost = opts.requireEmbeddedHost === true;
   const failures: MatrixFailure[] = [];
   const total = trace.checkpoints.length;
   const passed = trace.checkpoints.filter((cp) => cp.pass === true).length;
@@ -131,43 +189,24 @@ export function assertMatrixTrace(trace: MatrixTrace, opts: MatrixTraceOptions =
   }
 
   const passing = trace.checkpoints.filter((cp) => cp.pass === true);
-  for (const vp of requiredViewports) {
-    if (!passing.some((cp) => cp.viewport === vp)) {
-      failures.push(mkFailure(
-        'MISSING_VIEWPORT_COVERAGE', `required viewport "${vp}" has 0 passing checkpoints`,
-        `Capture and pass checkpoints at viewport "${vp}".`,
-      ));
-    }
-  }
-  for (const theme of requiredThemes) {
-    if (!passing.some((cp) => cp.theme === theme)) {
-      failures.push(mkFailure(
-        'MISSING_THEME_COVERAGE', `required theme "${theme}" has 0 passing checkpoints`,
-        `Capture and pass checkpoints in theme "${theme}".`,
-      ));
-    }
-  }
-  for (const vp of requiredViewports) {
-    for (const theme of requiredThemes) {
-      if (!passing.some((cp) => cp.viewport === vp && cp.theme === theme)) {
+  if (requiredRoutes === undefined) {
+    checkCoverage(passing, requiredViewports, requiredThemes, requireEmbeddedHost, failures);
+  } else {
+    for (const route of requiredRoutes) {
+      const routePassing = passing.filter((cp) => cp.route === route);
+      if (routePassing.length === 0) {
         failures.push(mkFailure(
-          'MISSING_MATRIX_CELL', `matrix cell "${vp}/${theme}" has 0 passing checkpoints`,
-          `Cover full Cartesian product by passing "${vp}/${theme}".`,
+          'MISSING_ROUTE_COVERAGE',
+          `required route "${route}" has 0 passing checkpoints`,
+          `Capture and pass checkpoints for route "${route}" across all required viewports and themes.`,
         ));
+        continue;
       }
+      checkCoverage(routePassing, requiredViewports, requiredThemes, requireEmbeddedHost, failures, route);
     }
   }
 
-  if (opts.requireEmbeddedHost === true) {
-    for (const vp of requiredViewports) {
-      if (!passing.some((cp) => cp.viewport === vp && cp.surfaceMode === 'embedded-in-host')) {
-        failures.push(mkFailure(
-          'MISSING_EMBEDDED_SURFACE',
-          `requireEmbeddedHost enabled, but viewport "${vp}" has 0 passing embedded-in-host checkpoints`,
-          `Verify viewport "${vp}" inside surfaceMode="embedded-in-host" instead of standalone-only routes.`,
-        ));
-      }
-    }
+  if (requireEmbeddedHost) {
     for (const [index, cp] of trace.checkpoints.entries()) {
       const label = cp.id ?? cp.route ?? `checkpoint#${String(index + 1)}`;
       if (cp.standaloneChromeVisible === true) {

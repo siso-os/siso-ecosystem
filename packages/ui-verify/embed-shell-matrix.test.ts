@@ -162,6 +162,66 @@ test('assertMatrixTrace enforces full Cartesian cross-product and embedded-host 
   assert.equal(clean.passedCheckpoints, 4);
 });
 
+test('assertMatrixTrace enforces per-route Cartesian coverage when requiredRoutes is set without changing omitted behavior', () => {
+  const routeCheckpoints = (route: string, extra: Partial<MatrixCheckpoint> = {}): MatrixCheckpoint[] => [
+    mkCp({ id: `${route}-desktop-dark`, route, viewport: 'desktop', theme: 'dark', ...extra }),
+    mkCp({ id: `${route}-desktop-light`, route, viewport: 'desktop', theme: 'light', ...extra }),
+    mkCp({ id: `${route}-mobile-dark`, route, viewport: 'mobile', theme: 'dark', ...extra }),
+    mkCp({ id: `${route}-mobile-light`, route, viewport: 'mobile', theme: 'light', ...extra }),
+  ];
+
+  // Split coverage: /a desktop-only + /b mobile-only.
+  const splitTrace: MatrixTrace = {
+    checkpoints: [
+      mkCp({ id: 'a-d-d', route: '/a', viewport: 'desktop', theme: 'dark' }),
+      mkCp({ id: 'a-d-l', route: '/a', viewport: 'desktop', theme: 'light' }),
+      mkCp({ id: 'b-m-d', route: '/b', viewport: 'mobile', theme: 'dark' }),
+      mkCp({ id: 'b-m-l', route: '/b', viewport: 'mobile', theme: 'light' }),
+    ],
+  };
+
+  // Existing behavior without requiredRoutes (or empty requiredRoutes) stays identical: union passes.
+  assert.equal(assertMatrixTrace(splitTrace).ok, true);
+  assert.equal(assertMatrixTrace(splitTrace, { requiredRoutes: [] }).ok, true);
+
+  // With requiredRoutes: ['/a', '/b'], cross-route union borrowing MUST fail per-route.
+  const splitFail = assertMatrixTrace(splitTrace, { requiredRoutes: ['/a', '/b'] });
+  assert.equal(splitFail.ok, false);
+  assert.ok(splitFail.failures.some((f) => f.code === 'MISSING_VIEWPORT_COVERAGE' && f.detail.includes('route "/a"') && f.detail.includes('"mobile"')));
+  assert.ok(splitFail.failures.some((f) => f.code === 'MISSING_MATRIX_CELL' && f.detail.includes('route "/a"') && f.detail.includes('mobile/dark')));
+  assert.ok(splitFail.failures.some((f) => f.code === 'MISSING_MATRIX_CELL' && f.detail.includes('route "/a"') && f.detail.includes('mobile/light')));
+  assert.ok(splitFail.failures.some((f) => f.code === 'MISSING_VIEWPORT_COVERAGE' && f.detail.includes('route "/b"') && f.detail.includes('"desktop"')));
+  assert.ok(splitFail.failures.some((f) => f.code === 'MISSING_MATRIX_CELL' && f.detail.includes('route "/b"') && f.detail.includes('desktop/dark')));
+  assert.ok(splitFail.failures.some((f) => f.code === 'MISSING_MATRIX_CELL' && f.detail.includes('route "/b"') && f.detail.includes('desktop/light')));
+
+  // Complete /a with missing /b MUST fail with MISSING_ROUTE_COVERAGE for /b.
+  const missingB = assertMatrixTrace(
+    { checkpoints: routeCheckpoints('/a') },
+    { requiredRoutes: ['/a', '/b'] },
+  );
+  assert.equal(missingB.ok, false);
+  assert.equal(missingB.failures.length, 1);
+  assert.equal(missingB.failures[0]?.code, 'MISSING_ROUTE_COVERAGE');
+  assert.match(missingB.failures[0]?.detail ?? '', /required route "\/b" has 0 passing checkpoints/);
+
+  // Embedded host split across routes (/a embedded, /b standalone) MUST fail per-route MISSING_EMBEDDED_SURFACE.
+  const splitEmbed = assertMatrixTrace(
+    { checkpoints: [...routeCheckpoints('/a'), ...routeCheckpoints('/b', { surfaceMode: 'standalone' })] },
+    { requiredRoutes: ['/a', '/b'], requireEmbeddedHost: true },
+  );
+  assert.equal(splitEmbed.ok, false);
+  assert.ok(splitEmbed.failures.some((f) => f.code === 'MISSING_EMBEDDED_SURFACE' && f.detail.includes('route "/b"') && f.detail.includes('"desktop"')));
+  assert.ok(splitEmbed.failures.some((f) => f.code === 'MISSING_EMBEDDED_SURFACE' && f.detail.includes('route "/b"') && f.detail.includes('"mobile"')));
+
+  // Both /a and /b independently complete PASSES.
+  const bothComplete = requireCleanMatrixTrace(
+    { checkpoints: [...routeCheckpoints('/a'), ...routeCheckpoints('/b')], summaryVerdict: 'PASS' },
+    { requiredRoutes: ['/a', '/b'], requireEmbeddedHost: true },
+  );
+  assert.equal(bothComplete.ok, true);
+  assert.equal(bothComplete.passedCheckpoints, 8);
+});
+
 test('auditViewportLayout catches empty samples, horizontal overflow, off-screen clipping, and mobile tap targets < 44px', () => {
   const empty = auditViewportLayout([]);
   assert.equal(empty.ok, false);
