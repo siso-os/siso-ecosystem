@@ -1,5 +1,4 @@
-// Node refuses to strip TypeScript under node_modules. Handle only this package's sources,
-// leaving consumer code, nested dependencies and other hooks to their normal loaders.
+// Load this package's TypeScript under node_modules without changing how other code loads.
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';

@@ -1,5 +1,4 @@
-// npm prepare runs outside node_modules. Only these small entry points need to be
-// JavaScript on disk: the loader handles the package's TypeScript from there on.
+// Generate the installed CI entry points during npm prepare.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -21,7 +20,7 @@ for (const name of ['siso-check', 'siso-test', 'siso-diff-mutants', 'siso-proof-
 // runtime names from each door so adding an export needs no second list.
 for (const name of ['ci', 'engine', 'live-types', 'truth', 'testloop', 'strip-cache']) {
   const file = name === 'strip-cache' ? 'packages/testloop/strip-cache.ts' : `packages/${name}/index.ts`;
-  const api: object = await import(pathToFileURL(join(root, file)).href);
+  const api: Readonly<Record<string, unknown>> = await import(pathToFileURL(join(root, file)).href);
   const names = Object.keys(api).join(', ');
   emit(name, `import { load } from './load.mjs';\nexport const { ${names} } = await load('${file}');\n`);
 }
