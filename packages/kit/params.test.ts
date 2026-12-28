@@ -189,6 +189,8 @@ test('stamped .gitignore ignores .siso except the sync baseline in default mode'
   assert.match(gi, /^!\.siso\/sync-baseline\.json$/m);
   assert.match(gi, /^!\.siso\/sync-baseline\.json$/m);
   assert.match(gi, /^\.bedrock\/$/m);
+  // a helper's checkout is a whole second copy of the repo: read as new files, every turn check fails on it
+  assert.match(gi, /^\.claude\/worktrees\/$/m);
   assert.doesNotMatch(gi, /^!\.siso\/ci-daemon\.json$/m);
 });
 

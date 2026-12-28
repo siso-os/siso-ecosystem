@@ -288,7 +288,7 @@ ${page}${SECTION.close}`, section: true } : { path: 'AGENTS.md', body: page },
     { path: '.gitattributes', body: '* text=auto eol=lf\n' },
     // .siso/* and not .siso/: git cannot re-include a file under an ignored directory, and siso-kit-sync-safe's baseline is committed
     { path: '.gitignore', body: 'node_modules/\n.out/\nscratch/\n.beads/\n.siso/*\n!.siso/sync-baseline.json\n'
-      + (daemon ? '!.siso/ci-daemon.json\n' : '') + '.bedrock/\n.siso-kit/\ncoverage/\n*.log\n' },
+      + (daemon ? '!.siso/ci-daemon.json\n' : '') + '.bedrock/\n.siso-kit/\n.claude/worktrees/\ncoverage/\n*.log\n' },
     ...(daemon ? [{ path: '.siso/ci-daemon.json', body: JSON.stringify(DAEMON_POLICY, null, 2) + '\n' }] : []),
     { path: '.agents/siso-kit.ts', body: kitBody(KIT_SOURCE['launcher.ts'] ?? ''), mode: 0o755 },
     ...HOOK_FILES.map((f): Stamp => (f.endsWith('.sh') ? { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`), mode: 0o755 } : { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`) })),
