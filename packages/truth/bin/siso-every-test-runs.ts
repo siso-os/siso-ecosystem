@@ -147,34 +147,61 @@ function walk(repo: string, abs: string, files: string[], packageJsons: string[]
   }
 }
 
+interface WorkflowLine { readonly indent: number; readonly text: string; readonly number: number }
+
+// Group sibling keys before interpreting them so a trailing condition applies to the whole mapping.
+// An unindented sequence ("steps:" followed by "- run:" at the same depth) belongs to its key.
+function workflowBlocks(lines: WorkflowLine[]): WorkflowLine[][] {
+  const blocks: WorkflowLine[][] = [];
+  const first = lines[0];
+  if (!first) return blocks;
+  let block: WorkflowLine[] = [];
+  for (const line of lines) {
+    if (line.indent === first.indent && /^-(?:\s|$)/.test(line.text) === /^-(?:\s|$)/.test(first.text)) {
+      block = [];
+      blocks.push(block);
+    }
+    block.push(line);
+  }
+  return blocks;
+}
+
+function disabled(fields: WorkflowLine[][]): boolean {
+  return fields.some(([key]) => /^if:\s*(['"]?)(?:false|\$\{\{\s*false\s*\}\})\1(?:\s+#.*)?$/.test(key?.text ?? ''));
+}
+
+function workflowStep(step: WorkflowLine[], file: string, out: Command[]): void {
+  const [first, ...rest] = step;
+  if (!first) return;
+  const prefix = /^-\s*/.exec(first.text)?.[0] ?? '';
+  const fields = workflowBlocks(first.text === '-' ? rest : [
+    { ...first, indent: first.indent + prefix.length, text: first.text.slice(prefix.length) }, ...rest,
+  ]);
+  if (disabled(fields)) return;
+  const [run, ...body] = fields.find(([key]) => key?.text.startsWith('run:')) ?? [];
+  if (!run) return;
+  const dir = fields.find(([key]) => key?.text.startsWith('working-directory:'))?.[0]?.text ?? '';
+  const cwd = normalize(/^working-directory:\s*['"]?([^'"#\s]+)/.exec(dir)?.[1] ?? '').replace(/^\.\//, '');
+  const value = run.text.slice(4).trim();
+  const commands = /^[|>][-+]?(?:\s+#.*)?$/.test(value) ? body.map((line) => line.text) : [value];
+  for (const cmd of commands) {
+    if (cmd) out.push({ cmd, cwd: cwd === '.' ? '' : cwd, source: `.github/workflows/${file}:${run.number}` });
+  }
+}
+
 function workflowCommands(repo: string, out: Command[]): void {
   const wfDir = join(repo, '.github', 'workflows');
   if (!existsSync(wfDir)) return;
   for (const f of readdirSync(wfDir).filter((n) => /\.ya?ml$/.test(n))) {
-    const lines = readFileSync(join(wfDir, f), 'utf8').split('\n');
-    let stepIndent = -1;
-    let stepCwd = '';
-    for (const [i, line] of lines.entries()) {
-      const dm = /^(\s*)-\s/.exec(line);
-      if (dm) { stepIndent = (dm[1] ?? '').length; stepCwd = ''; }
-      const wm = /^(\s*)working-directory:\s*['"]?([^'"#\s]+)['"]?/.exec(line);
-      if (wm && (wm[1] ?? '').length > stepIndent) stepCwd = normalize(wm[2] ?? '').replace(/^\.\//, '');
-      const m = /^(\s*)-?\s*run:\s*(.*)$/.exec(line);
-      if (!m) continue;
-      const indent = (m[1] ?? '').length;
-      const rest = m[2] ?? '';
-      const body: string[] = [];
-      if (/^[|>][-+]?\s*$/.test(rest)) {
-        for (let j = i + 1; j < lines.length; j++) {
-          const l = lines[j] ?? '';
-          if (l.trim() !== '' && l.search(/\S/) <= indent) break;
-          body.push(l);
-        }
-      } else body.push(rest);
-      const cwd = stepCwd === '.' ? '' : stepCwd;
-      for (const cmd of body.map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))) {
-        out.push({ cmd, cwd, source: `.github/workflows/${f}:${i + 1}` });
-      }
+    const lines = readFileSync(join(wfDir, f), 'utf8').split('\n')
+      .map((line, i) => ({ indent: line.search(/\S/), text: line.trim(), number: i + 1 }))
+      .filter((line) => line.text && !line.text.startsWith('#'));
+    const jobs = workflowBlocks(lines).find(([key]) => /^jobs:(?:\s+#.*)?$/.test(key?.text ?? ''));
+    for (const job of workflowBlocks(jobs?.slice(1) ?? [])) {
+      const fields = workflowBlocks(job.slice(1));
+      if (disabled(fields)) continue;
+      const steps = fields.find(([key]) => key?.text.startsWith('steps:'));
+      for (const step of workflowBlocks(steps?.slice(1) ?? [])) workflowStep(step, f, out);
     }
   }
 }
