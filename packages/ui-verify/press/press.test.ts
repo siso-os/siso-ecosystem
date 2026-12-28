@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import { ARM_EFFECT_SCRIPT, realChange } from './page.ts';
+import { ARM_EFFECT_SCRIPT, determinismInitScript, loadSeed, realChange, scrolledTo } from './page.ts';
 import { encodePng, type RgbaImage } from '../pixel-diff.ts';
 import { main as runPressMain, parsePagesArg, parseSliceArg, parseViewportsArg } from '../bin/run-press.ts';
 import {
@@ -615,4 +615,27 @@ test('a page that changes by itself does not hide a dead button: the script put 
   assert.match(JSON.stringify(window), /"mutated":false/);
   tell([{ ...late, target: { nodeName: 'MAIN' } }]);
   assert.match(JSON.stringify(window), /"mutated":true/);
+});
+
+// An app that saves refuses a second new record under an id it has seen: with one seed for every load, 52 of 71 pages of a real app
+// answered 409 to the presser.
+test('seed: two page loads draw different ids, and the same load draws the same ones again', () => {
+  const draw = (seed: number): string => {
+    const sandbox = { crypto: { getRandomValues: (into: Uint32Array) => into }, setTimeout, clearTimeout };
+    runInNewContext(determinismInitScript(0, seed), sandbox);
+    return runInNewContext('Array.from(crypto.getRandomValues(new Uint32Array(6))).join()', Object.assign(sandbox, { Uint32Array, Uint8Array })) as string;
+  };
+  const first = draw(loadSeed(1, '1280x800', '/shop', 0));
+  assert.equal(draw(loadSeed(1, '1280x800', '/shop', 0)), first);
+  const others = [loadSeed(1, '1280x800', '/shop', 1), loadSeed(1, '1280x800', '/till', 0), loadSeed(1, '390x844', '/shop', 0)];
+  for (const other of others) assert.notEqual(draw(other), first);
+});
+
+test('cut off: a control in a sideways scroller that fits the screen is reachable; one past the edge of anything else is not', () => {
+  const part = (parent: Parameters<typeof scrolledTo>[0] | null, overflowX: string, scrollWidth: number, right: number) =>
+    ({ parentElement: parent, scrollWidth, clientWidth: 760, overflowX, getBoundingClientRect: () => ({ left: 100, right }) });
+  const styleOf = (one: unknown) => one as { overflowX: string };
+  const under = (parent: ReturnType<typeof part>) => scrolledTo(part(parent, 'visible', 100, 1500), styleOf, 1280);
+  assert.equal(under(part(null, 'auto', 1232, 860)), true);
+  for (const not of [part(null, 'hidden', 1232, 860), part(null, 'auto', 760, 860), part(null, 'auto', 1900, 1600)]) assert.equal(under(not), false);
 });
