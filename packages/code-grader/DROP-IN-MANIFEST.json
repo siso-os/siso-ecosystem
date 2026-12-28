@@ -326,6 +326,14 @@
       "destination": "packages/code-grader/kit/canonical.ts"
     },
     {
+      "source": "kit/census.test.ts",
+      "destination": "packages/code-grader/kit/census.test.ts"
+    },
+    {
+      "source": "kit/census.ts",
+      "destination": "packages/code-grader/kit/census.ts"
+    },
+    {
       "source": "kit/connected-parts.test.ts",
       "destination": "packages/code-grader/kit/connected-parts.test.ts"
     },

@@ -12,7 +12,9 @@ const IMPORT = new RegExp([
   /(?:^|[\s;}])import\s+['"]([^'"]+)['"]/.source,
   /\bnew\s+URL\s*\(\s*['"](\.\.?\/[^'"]+\.(?:[cm]?[jt]sx?))['"]\s*,\s*import\.meta\.url\s*\)/.source,
 ].join('|'), 'gm');
-const EXT_TRY = ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts', '/index.tsx', '/index.mts'];
+const EXT_TRY = [
+  '', '.ts', '.tsx', '.mts', '.cts', '/index.ts', '/index.tsx', '/index.mts', '.js', '.jsx', '.mjs', '.cjs', '/index.js', '/index.jsx', '/index.mjs',
+];
 const MAIN_GUARD = new RegExp([
   /import\.meta\.main\b|process\.argv\[1\][\s\S]{0,160}import\.meta\.(?:url|filename)/.source,
   /import\.meta\.(?:url|filename)[\s\S]{0,160}process\.argv\[1\]/.source,
@@ -104,7 +106,10 @@ function workspace(files: readonly SourceFile[], json: (rel: string) => unknown,
 
 function tryFile(base: string, has: (p: string) => boolean): string | null {
   const norm = posix.normalize(base);
-  const stems = /\.[cm]?jsx?$/.test(norm) ? [norm, norm.replace(/\.([cm]?)js(x?)$/, '.$1ts$2')] : [norm];
+  // TypeScript lets `./a.js` mean a.ts or a.tsx.
+  const stems = /\.[cm]?jsx?$/.test(norm)
+    ? [norm, norm.replace(/\.([cm]?)js(x?)$/, '.$1ts$2'), norm.replace(/\.js$/, '.tsx')]
+    : [norm];
   for (const stem of stems) for (const e of EXT_TRY) if (has(stem + e)) return stem + e;
   return null;
 }

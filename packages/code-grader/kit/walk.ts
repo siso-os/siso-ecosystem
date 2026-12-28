@@ -16,6 +16,7 @@ const TEXT_EXT = new Set([
   'sh', 'env', 'sha256', 'lock', 'conf', 'ndjson', 'log', 'txt', 'html', 'css',
 ]);
 const TS_EXT = new Set(['ts', 'tsx', 'mts', 'cts']);
+const JS_EXT = new Set(['js', 'jsx', 'mjs', 'cjs']);
 const MAX_BYTES = 1_000_000;
 const FIXTURE_SEG = /(?:^|\/)(?:fixtures?|__fixtures__|testdata|__mocks__|__snapshots__)\//;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:__tests__|tests?|e2e)\//;
@@ -38,11 +39,12 @@ function countLoc(text: string): number {
   return n;
 }
 
-export function makeFile(rel: string, text: string): SourceFile {
+/** `asCode` also reads JavaScript as code: a graph of what loads what must follow a `.mjs` launcher into its `.ts`. */
+export function makeFile(rel: string, text: string, asCode = false): SourceFile {
   const slash = rel.lastIndexOf('/');
   const base = rel.slice(slash + 1);
   const ext = extOf(base);
-  const ts = TS_EXT.has(ext);
+  const ts = TS_EXT.has(ext) || (asCode && JS_EXT.has(ext));
   // Taken apart when first asked for: who only wants a repo's routes asks this of the few files that can hold one.
   let lexed: ReturnType<typeof lex> | undefined, lines: number | undefined;
   const views = (): ReturnType<typeof lex> => lexed ??= ts ? lex(text) : { code: text, noComments: text, noStrings: text };

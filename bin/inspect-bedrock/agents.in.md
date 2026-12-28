@@ -13,6 +13,7 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 - `npm ci` installs pinned dev tools.
 - `node bin/inspect-bedrock.ts` rebuilds this page from `bin/inspect-bedrock/agents.in.md` and both JSON inventories. Stage them before `--check`.
 - `npm run ctx <slice>`: doors and tests.
+- `node bin/siso.ts connected-check --census --config FILE`: what production loads and what can be deleted.
 - `npm run verify`: cached checks.
 - `npm run verify:push`: proofs before pushing.
 - `node bin/siso.ts ship`: refresh proofs and verify. Certification runs in the merge queue.
