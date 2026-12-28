@@ -302,3 +302,40 @@ test('runGoldGate runs role-conformance (catches planted superuser role/URL) and
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('runGoldGate runs event-queue coverage (fail-closed when unmeasured) and cap-ratchet diff audit', async () => {
+  const dir = mkClientRepo({
+    'src/orders.ts': `emit('order.created'); emit('order.orphaned');\n`,
+    'src/worker.ts': `export function startBillingWorker() { return 'billing'; }\n`,
+    'gates.config.json': JSON.stringify({ gold: { events: true } }),
+  });
+  const emptyDir = mkClientRepo({ 'src/pure.ts': 'export const n = 1;\n' });
+  try {
+    const ev = await runGoldGate(dir, { events: true });
+    assert.equal(ev.exit, 1);
+    assert.ok(ev.findings.some((f) => f.rule === 'gold/events/orphan-producer'));
+    assert.ok(ev.findings.some((f) => f.rule === 'gold/events/worker-never-started'));
+
+    const unmeasured = await runGoldGate(emptyDir, { events: true });
+    assert.equal(unmeasured.exit, 2, 'zero events/workers must fail closed as not measured');
+    assert.ok(unmeasured.problems.some((p) => p.includes('INCONCLUSIVE')));
+
+    const diff = [
+      'diff --git a/gates/rules.json b/gates/rules.json',
+      '--- a/gates/rules.json',
+      '+++ b/gates/rules.json',
+      '-  "maxWarnings": 2',
+      '+  "maxWarnings": 9',
+      'diff --git a/src/orders.ts b/src/orders.ts',
+      '--- a/src/orders.ts',
+      '+++ b/src/orders.ts',
+      '+// TODO skip check',
+    ].join('\n');
+    const cr = await runGoldGate(dir, { capRatchet: true, diffText: diff });
+    assert.equal(cr.exit, 1);
+    assert.ok(cr.findings.some((f) => f.rule === 'gold/cap-ratchet/seam9.cap-ratchet'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(emptyDir, { recursive: true, force: true });
+  }
+});

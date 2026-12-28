@@ -10,7 +10,7 @@ import { isRecord, readJsonOrNull, strings } from '../contract/contract.api.ts';
 import { checkSqlSafety, guardMigration, migrationFiles, verifyRoleConformance, type PgConn, type PgTarget, type RoleConformanceSpec } from '../db/index.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
 import { isManifest, licenseFindings } from '../radar/license-deny.api.ts';
-import { checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
+import { auditNeatnessDiff, checkEventQueueCoverageAt, checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
 import { runOasDiff, runSchemathesisDiff } from '../shadow/index.ts';
 import { runCiSupplyGate } from '../teeth/index.ts';
 import { lintCsp, runBombadil, runOdiff } from '../ui-verify/index.ts';
@@ -28,14 +28,17 @@ export interface GoldConfig {
   readonly csp?: readonly string[];
   readonly api?: { readonly baseSpec?: string; readonly headSpec?: string; readonly v2Url?: string; readonly v3Url?: string };
   readonly ui?: { readonly url?: string; readonly timeLimit?: string; readonly pairs?: ReadonlyArray<readonly [string, string]> };
+  readonly events?: boolean;
+  readonly capRatchet?: boolean;
   readonly roles?: { readonly spec?: string; readonly urlEnv?: string };
   readonly multistream?: string;
 }
 export interface GoldRolesRun { readonly target: PgTarget | PgConn; readonly spec: RoleConformanceSpec }
 export interface GoldRunOptions {
   readonly sql?: boolean; readonly ci?: boolean; readonly license?: boolean; readonly strangler?: boolean;
-  readonly api?: boolean; readonly ui?: boolean; readonly roles?: boolean | GoldRolesRun; readonly multistream?: boolean | string;
-  readonly all?: boolean;
+  readonly api?: boolean; readonly ui?: boolean; readonly events?: boolean; readonly capRatchet?: boolean;
+  readonly roles?: boolean | GoldRolesRun; readonly multistream?: boolean | string; readonly all?: boolean;
+  readonly diffText?: string;
   readonly today?: string; readonly env?: NodeJS.ProcessEnv;
 }
 export interface GoldReport {
@@ -86,6 +89,8 @@ export function readGoldConfig(dir: string): GoldConfig {
     ...(Array.isArray(g['csp']) ? { csp: strings(g['csp']) } : {}),
     ...(api !== undefined ? { api } : {}),
     ...(ui !== undefined ? { ui } : {}),
+    ...(typeof g['events'] === 'boolean' ? { events: g['events'] } : {}),
+    ...(typeof g['capRatchet'] === 'boolean' ? { capRatchet: g['capRatchet'] } : {}),
     ...(roles !== undefined ? { roles } : {}),
     ...(multistream !== undefined ? { multistream } : {}),
   };
@@ -147,13 +152,18 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
   const problems: string[] = [];
   let checked = 0;
 
-  const explicit = Boolean(opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui || opts.roles || opts.multistream);
+  const explicit = Boolean(
+    opts.sql || opts.ci || opts.license || opts.strangler || opts.api || opts.ui
+    || opts.events || opts.capRatchet || opts.roles || opts.multistream,
+  );
   const wantLicense = Boolean(opts.license || opts.all);
   const wantStrangler = Boolean(opts.strangler || opts.all);
   const wantSql = Boolean(opts.sql || opts.all || (!explicit && cfg.sql));
   const wantCi = Boolean(opts.ci || opts.all || (!explicit && cfg.ci));
   const wantApi = Boolean(opts.api || opts.all || (!explicit && cfg.api));
   const wantUi = Boolean(opts.ui || opts.all || (!explicit && (cfg.ui || (Array.isArray(cfg.csp) && cfg.csp.length > 0))));
+  const wantEvents = Boolean(opts.events || (!explicit && cfg.events));
+  const wantCapRatchet = Boolean(opts.capRatchet || (!explicit && cfg.capRatchet));
   const wantRoles = Boolean(opts.roles || (!explicit && cfg.roles));
   const wantMultistream = Boolean(opts.multistream || (!explicit && cfg.multistream));
 
@@ -224,6 +234,28 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
       checked += r.checked;
       if (r.exit === 2) for (const d of r.findings) problems.push(`ui/odiff: ${d}`);
       else for (const d of r.findings) findings.push(mk('gold/ui/odiff', '.', 1, d, 'resolve visual regression diff.'));
+    }
+  }
+  if (wantEvents) {
+    const r = checkEventQueueCoverageAt(dir);
+    checked += (r.stats['producers'] ?? 0) + (r.stats['consumers'] ?? 0) + (r.stats['definedWorkers'] ?? 0);
+    if (r.status === 'INCONCLUSIVE') {
+      problems.push(`events: ${r.summary}`);
+    } else {
+      for (const f of r.findings) {
+        findings.push(mk(`gold/events/${f.code}`, f.subject, 1, f.message, 'pair every emitted event with a handler and start every defined worker.'));
+      }
+    }
+  }
+  if (wantCapRatchet) {
+    if (opts.diffText === undefined) {
+      problems.push('cap-ratchet: INCONCLUSIVE (no unified diff provided — not measured)');
+    } else {
+      const r = auditNeatnessDiff(opts.diffText);
+      checked += Math.max(1, (r.stats['diffFiles'] ?? 0) + (r.stats['capChanges'] ?? 0));
+      for (const f of r.findings) {
+        findings.push(mk(`gold/cap-ratchet/${f.code}`, f.subject, 1, f.message, 'tighten caps instead of raising limits alongside new code or violations.'));
+      }
     }
   }
   const grantCheck = opts.roles;
