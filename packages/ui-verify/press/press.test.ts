@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import { realChange } from './page.ts';
 import { encodePng, type RgbaImage } from '../pixel-diff.ts';
 import { main as runPressMain, parsePagesArg, parseSliceArg, parseViewportsArg } from '../bin/run-press.ts';
 import {
@@ -575,4 +576,17 @@ test('order: a page\'s own controls are pressed before the menu every page share
   };
   await pressAll({ url: 'http://127.0.0.1:4555', pages: [{ name: 'till', path: '/till' }], limits: { perPage: 1, depth: 1 }, openVisitor: async () => tab });
   assert.deepEqual(pressed, ['Save']);
+});
+
+test('effect: what a page changes by itself is not the press doing something; anything else is', () => {
+  const change = (target: string, added: string[], removed = 0) =>
+    ({ type: 'childList', target: { nodeName: target }, addedNodes: added.map((nodeName) => ({ nodeName })), removedNodes: { length: removed } });
+  assert.equal(realChange([change('HEAD', ['LINK', 'LINK'])]), false);
+  for (const real of [change('BODY', ['LINK']), change('HEAD', ['STYLE']), change('HEAD', ['LINK'], 1)]) assert.equal(realChange([real]), true);
+  const input = { nodeName: 'INPUT', getAttribute: (name: string) => (name === 'name' ? 'site' : 'true') };
+  const wrote = (attributeName: string, oldValue: string | null) =>
+    ({ type: 'attributes', target: input, attributeName, oldValue, addedNodes: [], removedNodes: { length: 0 } });
+  // Taken off and put back in one redraw, as a page's own renderer does it.
+  assert.equal(realChange([wrote('name', 'site'), wrote('name', null)]), false);
+  assert.equal(realChange([wrote('aria-pressed', 'false')]), true);
 });

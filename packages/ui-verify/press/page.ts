@@ -385,6 +385,29 @@ const LOADING_SCRIPT = `[...document.querySelectorAll('.animate-pulse,[aria-busy
   return r.width > 24 && r.height > 0 && r.top < innerHeight && r.bottom > 0;
 })`;
 
+type Change = {
+  type: string; target: { nodeName: string; getAttribute?(name: string): string | null }; attributeName?: string | null; oldValue?: string | null;
+  addedNodes: Iterable<{ nodeName: string }>; removedNodes: { length: number };
+};
+
+/**
+ * Whether these page changes can be the press doing something. A page changes by itself too: a part arriving late adds `<link>` tags
+ * to the head, and a redraw writes an attribute back to the value it already had. Neither counts.
+ */
+export function realChange(changes: Iterable<Change>): boolean {
+  const was = new Map<Change['target'], Map<string, string | null>>();
+  for (const m of changes) {
+    if (m.type === 'attributes') {
+      const names = was.get(m.target) ?? new Map<string, string | null>();
+      if (!names.has(m.attributeName ?? '')) was.set(m.target, names.set(m.attributeName ?? '', m.oldValue ?? null));
+      continue;
+    }
+    const arriving = m.type === 'childList' && m.target.nodeName === 'HEAD' && m.removedNodes.length === 0;
+    if (!arriving || [...m.addedNodes].some((n) => n.nodeName !== 'LINK')) return true;
+  }
+  return [...was].some(([element, names]) => [...names].some(([name, old]) => element.getAttribute?.(name) !== old));
+}
+
 const ARM_EFFECT_SCRIPT = `(() => {
   if (window.__pressObs) { try { window.__pressObs.disconnect(); } catch {} }
   const state = {
@@ -396,11 +419,12 @@ const ARM_EFFECT_SCRIPT = `(() => {
     startHref: location.href,
   };
   window.__pressState = state;
-  const obs = new MutationObserver(() => { state.mutated = true; });
+  const realChange = ${String(realChange)};
+  const obs = new MutationObserver((changes) => { if (realChange(changes)) state.mutated = true; });
   const markInput = () => { if (window.__pressState) window.__pressState.inputChanged = true; };
   const listened = window.__pressListened || (window.__pressListened = new WeakSet());
   for (const [root] of ${ROOTS_JS}) {
-    obs.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+    obs.observe(root, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
     if (!listened.has(root)) {
       listened.add(root);
       root.addEventListener('input', markInput, true);
