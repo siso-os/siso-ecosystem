@@ -149,6 +149,12 @@ test('against a base, only a changed row, planted file or file the guard loads i
   assert.deepEqual(near([]), ['B'], 'what cannot be followed may be what changed');
 });
 
+test('a missed bug is named right above the sum, so a caller that keeps only the end still has its name', async () => {
+  const rows = [row('HOLLOW', 'src/hollow.test.ts', BUG), row('REAL', undefined, BUG)];
+  const { stdout } = await here((argv) => scarGuardsMain(argv, programs({ REAL: CAUGHT, HOLLOW: MISSED }).by), '--replant', '--repo', repoWith(rows));
+  assert.match(stdout, /^CAUGHT REAL [^\n]*\nMISSED HOLLOW [^\n]*\nFAIL old bugs put back: 1 of 2/);
+});
+
 test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 on what it cannot use', async () => {
   const real = row('REAL', undefined, BUG), before = ledger([real]);
   const run = async (scars: readonly unknown[], verdict: Verdict, ...args: readonly string[]) =>
