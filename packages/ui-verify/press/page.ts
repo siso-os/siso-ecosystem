@@ -266,7 +266,7 @@ const FIND_SCRIPT = `(() => {
       const top = el.closest('header');
       const inBar = el.closest('nav,[role="navigation"],[role="banner"]') !== null || (top !== null && !top.closest('article,section,aside'));
       const frame = !inDialog && (main ? !main.contains(el) : inBar);
-      const selected = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page';
+      const selected = (${String(isChosen)})(el);
       const at = () => {
         const o = off();
         const b = el.getBoundingClientRect();
@@ -294,6 +294,12 @@ const FIND_SCRIPT = `(() => {
 })()`;
 
 type Box = { parentElement: Box | null; scrollWidth: number; clientWidth: number; getBoundingClientRect(): { left: number; right: number } };
+
+/** Chosen already, so pressing it again rightly changes nothing: the open tab or page, or the pressed half of a choice. Runs in the page. */
+export function isChosen(el: { getAttribute(name: string): string | null; parentElement?: { querySelector(selector: string): unknown } | null }): boolean {
+  if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page') return true;
+  return el.getAttribute('aria-pressed') === 'true' && Boolean(el.parentElement?.querySelector(':scope > [aria-pressed="false"]'));
+}
 
 /** Past the edge of the screen but inside a part that scrolls sideways and itself fits the screen: a wide table, not a control cut off. */
 export function scrolledTo(element: Box, styleOf: (one: Box) => { overflowX: string }, width: number): boolean {

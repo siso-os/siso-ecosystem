@@ -16,6 +16,7 @@ import {
   type Slice,
   type Visitor,
 } from './crawl.ts';
+import { PRESS_FLAGS } from './clock.ts';
 import { PressPage, type Screen, type Shot, type Target } from './page.ts';
 import { assertLoopbackOrigin, type PressBlockPolicy } from './safety.ts';
 
@@ -279,7 +280,7 @@ export async function comparePress(opts: ComparePressOptions): Promise<ComparePr
   let browser: Browser | null = null;
   try {
     if (opts.openVisitor === undefined) {
-      browser = await (opts.openBrowser ?? (() => openChrome(undefined, 30_000, ['--disable-gpu-compositing', '--num-raster-threads=1'])))();
+      browser = await (opts.openBrowser ?? (() => openChrome(undefined, 30_000, PRESS_FLAGS)))();
     }
     const byViewport = new Map<string, SeenStep[]>();
     for (const s of baselineSteps) {
