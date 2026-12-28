@@ -224,7 +224,9 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
     if (r.status === 'INCONCLUSIVE') {
       problems.push(`events: ${r.summary}`);
     } else {
-      for (const f of r.findings) findings.push(mk(`gold/events/${f.code}`, f.subject, 1, f.message, 'pair every emitted event with a handler and start every defined worker.'));
+      for (const f of r.findings) {
+        findings.push(mk(`gold/events/${f.code}`, f.subject, 1, f.message, 'pair every emitted event with a handler and start every defined worker.'));
+      }
     }
   }
   if (wantCapRatchet) {
@@ -233,7 +235,9 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
     } else {
       const r = auditNeatnessDiff(opts.diffText);
       checked += Math.max(1, (r.stats['diffFiles'] ?? 0) + (r.stats['capChanges'] ?? 0));
-      for (const f of r.findings) findings.push(mk(`gold/cap-ratchet/${f.code}`, f.subject, 1, f.message, 'tighten caps instead of raising gate limits alongside new code or violations.'));
+      for (const f of r.findings) {
+        findings.push(mk(`gold/cap-ratchet/${f.code}`, f.subject, 1, f.message, 'tighten caps instead of raising limits alongside new code or violations.'));
+      }
     }
   }
 
