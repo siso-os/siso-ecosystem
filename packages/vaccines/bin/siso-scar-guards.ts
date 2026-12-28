@@ -67,7 +67,9 @@ async function replantMain(v: Flags, by?: Programs): Promise<number> {
     ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
   const ok = report.ok && debts.length === 0, guards = v.guards === true ? await runScarGuardTests(repo, { clean: report.clean }) : null;
   const scope = v.touched === true ? `; only what changed since ${String(base)} was run` : '';
-  const lines = [...report.rows.map((r) => `${r.status.toUpperCase().padEnd(6)} ${r.scar} (${r.guard}): ${r.detail}`), ...debts.map((d) => `OWED   ${d}`),
+  // Whoever runs this may keep only the end of what it says, so the rows that failed stand last, just above the sum.
+  const rows = report.rows.toSorted((x, y) => Number(y.status === 'caught') - Number(x.status === 'caught'));
+  const lines = [...rows.map((r) => `${r.status.toUpperCase().padEnd(6)} ${r.scar} (${r.guard}): ${r.detail}`), ...debts.map((d) => `OWED   ${d}`),
     `${ok ? 'PASS' : 'FAIL'} old bugs put back: ${String(report.caught)} of ${String(report.ran)} caught by their guard; `
       + `${String(report.planted)} of ${String(report.scars)} rows carry their bug${scope}`];
   process.stdout.write(`${v.json === true ? JSON.stringify({ ...report, ok, debts, ...(guards ? { guards } : {}) }, null, 2)
