@@ -25,6 +25,9 @@ export type Db = { query(sql: string): unknown };
 const TABLE = 'people';
 export const title = (ctx: Ctx): string => 'People of ' + ctx.name;
 export const first = (xs: string[]): string => xs[0]!;
+export function unused(): string {
+  return 'nobody imports me';
+}
 export const all = (db: Db): unknown => db.query(\`SELECT * FROM \${TABLE}
   WHERE active\`);
 `,
@@ -75,6 +78,8 @@ test('a release as published is green and not judged again; unnamed by Bedrock i
 test('a safe one-line edit passes, beside what the release already had in the same file', async (t) => {
   const { dir, edit, red } = made(t);
   edit(PAGE, "'People of '", "'Team of '");
+  // Inside a function the release already reported as a whole (nothing imports it).
+  edit(PAGE, 'nobody imports me', 'still nobody');
   assert.deepEqual(await red(), []);
   const r = await doctorReport(dir, opts);
   assert.match(r.arrivedLine, /1 file\(s\) changed, 0 removed; [1-9]\d* finding/);
