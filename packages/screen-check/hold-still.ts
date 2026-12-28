@@ -1,6 +1,7 @@
 // What `settlePage` needs from a Chrome page: the network gone quiet, the fonts in, the DOM still, a picture.
 import { isRecord } from '../contract/contract.api.ts';
-import { buildQuietFramesScript, type CdpPage, type SettleDriver } from '../ui-verify/index.ts';
+import type { CdpPage } from '../ui-verify/index.ts';
+import { buildQuietFramesScript, type SettleDriver } from './settle.ts';
 
 const IDLE_MS = 500;
 /** A request still open after this is a feed or a long poll, not the page loading. */

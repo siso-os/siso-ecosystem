@@ -4,12 +4,13 @@
 // --baseline takes an earlier --json output: only findings that are new or worse fail.
 // It loads pages and clicks nothing, and it does not sign in. Point it at a local or test copy.
 // Exit 0 clean, 1 findings, 2 a page was not measured.
+import { settlePage, type SettleDriver } from '../settle.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import {
-  checkBlankGuard, decodePng, openChrome, settlePage, type Browser, type CdpPage, type SettleDriver,
+  checkBlankGuard, decodePng, openChrome, type Browser, type CdpPage,
 } from '../../ui-verify/index.ts';
 import { holdStillDriver, shoot } from '../hold-still.ts';
 import {

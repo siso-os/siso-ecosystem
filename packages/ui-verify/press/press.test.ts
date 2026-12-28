@@ -539,3 +539,27 @@ test('cli: run-press parses flags, refuses remote origins, and emits NOT_MEASURE
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('time limits: a page that never settles fails the run with the page and control named, and nothing waits for it', async () => {
+  const stuck: Visitor & { close(): Promise<void> } = {
+    async go() {},
+    press: () => new Promise<boolean>(() => {}),
+    async found() { return [makeFound('Save')]; },
+    async shot() { return makeShot({ url: 'http://127.0.0.1:4555/' }); },
+    close: async () => undefined,
+  };
+  const lines: string[] = [];
+  const report = await pressAll({
+    url: 'http://127.0.0.1:4555',
+    pages: [{ name: 'till', path: '/till' }, { name: 'stock', path: '/stock' }],
+    time: { controlMs: 50 },
+    onProgress: (line) => lines.push(line),
+    openVisitor: async () => stuck,
+  });
+  assert.equal(report.ok, false);
+  const [first, second] = report.faults.filter((f) => f.code === 'time-limit');
+  assert.match(first?.detail ?? '', /time limit at \/till, control "Save": no answer in 50 ms/);
+  assert.match(second?.detail ?? '', /time limit at \/stock: not opened/);
+  assert.equal(report.notMeasuredPages, 1);
+  assert.ok(lines.some((line) => /till .*1 .*Save/.test(line)), lines.join('\n'));
+});

@@ -2,6 +2,7 @@
 // presses, reports full coverage and named omissions, and detects single-build UI faults with exact replay paths.
 import { openChrome, type Browser } from '../chrome.ts';
 import { decodePng, dominantShare } from '../pixel-diff.ts';
+import { Overran, TIME_LIMITS, within, type TimeLimits } from './clock.ts';
 import type { NotMeasuredPage } from './impact.ts';
 import { ESCAPE, FILL, PressPage, type Found, type Screen, type Shot, type Target } from './page.ts';
 import { assertLoopbackOrigin, blockReason, type PressBlockPolicy } from './safety.ts';
@@ -54,6 +55,7 @@ export type OmittedReason =
   | 'limit:window-repeat'
   | 'skipped:slice'
   | 'skipped:blocked'
+  | 'limit:time'
   | 'not-measured';
 
 export interface OmittedControl {
@@ -75,7 +77,8 @@ export type PressFaultCode =
   | 'zero-pressed'
   | 'signed-out'
   | 'navigation-error'
-  | 'press-not-measured';
+  | 'press-not-measured'
+  | 'time-limit';
 
 export interface PressFault {
   readonly code: PressFaultCode;
@@ -128,6 +131,9 @@ export interface PressAllOptions {
   readonly viewports?: readonly PressViewport[] | undefined;
   readonly limits?: Partial<Limits> | undefined;
   readonly slice?: Slice | undefined;
+  readonly time?: Partial<TimeLimits> | undefined;
+  /** One line as each page and control is started. */
+  readonly onProgress?: ((line: string) => void) | undefined;
   readonly blockPolicy?: PressBlockPolicy | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
   readonly fixedNowMs?: number | undefined;
@@ -406,6 +412,12 @@ export async function explorePage(
     readonly slice?: Slice | undefined;
     readonly blockPolicy?: PressBlockPolicy | undefined;
     readonly onSeen?: ((seen: SeenStep) => void) | undefined;
+    readonly onProgress?: ((line: string) => void) | undefined;
+    readonly time?: Partial<TimeLimits> | undefined;
+    /** When the whole run must be over, on the `performance.now()` clock. */
+    readonly runEnd?: number | undefined;
+    /** Called when a control gave no answer: this tab still has that press in it and must not be used again. */
+    readonly onStuck?: (() => void) | undefined;
   } = {},
 ): Promise<PagePressReport> {
   const started = performance.now();
@@ -416,11 +428,27 @@ export async function explorePage(
     for (const c of controls) seenControls.add(`${c.kind}|${c.name}|${String(c.nth)}|${c.group}`);
   };
 
+  const time = { ...TIME_LIMITS, ...opts.time };
+  const pageEnd = started + time.pageMs, runEnd = opts.runEnd ?? started + time.runMs;
+  const overran = (path: readonly Target[], detail: string): PressFault => {
+    const step = stepName({ page, presses: path });
+    const at = path.length === 0 ? 'on opening it' : `control "${path.at(-1)?.name ?? ''}"`;
+    return { code: 'time-limit', page, viewport: vpLabel, path, step, detail: `time limit at ${page.path}, ${at}: ${detail}` };
+  };
+
+  opts.onProgress?.(`${page.name} ${vpLabel}: opening`);
+  let rootShot: Shot;
+  let rootFound: readonly Found[];
   try {
-    await tab.go(page.path);
+    [rootShot, rootFound] = await within(time.controlMs, (async () => {
+      await tab.go(page.path);
+      return [await tab.shot(), await tab.found()] as const;
+    })());
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
-    faults.push({ code: 'navigation-error', page, viewport: vpLabel, path: [], step: page.name, detail });
+    if (e instanceof Overran) opts.onStuck?.();
+    const refused: PressFault = { code: 'navigation-error', page, viewport: vpLabel, path: [], step: page.name, detail };
+    faults.push(e instanceof Overran ? overran([], detail) : refused);
     return {
       page,
       viewport: vpLabel,
@@ -436,8 +464,6 @@ export async function explorePage(
     };
   }
 
-  const rootShot = await tab.shot();
-  const rootFound = await tab.found();
   registerFound(rootFound);
   opts.onSeen?.({ page, presses: [], viewport: vpLabel, shot: rootShot });
   collectStepFaults(page, vpLabel, [], rootShot, null, faults);
@@ -483,14 +509,22 @@ export async function explorePage(
   while (pressedCount < limits.perPage) {
     const next = queue.shift();
     if (next === undefined) break;
+    if (performance.now() > Math.min(pageEnd, runEnd)) {
+      const used = performance.now() > runEnd ? `whole run's ${String(time.runMs)}` : `page's ${String(time.pageMs)}`;
+      faults.push(overran(next.presses.map(toTarget), `the ${used} ms were used up before this control; ${String(queue.length + 1)} left unpressed`));
+      queue.unshift(next);
+      break;
+    }
     const targets = next.presses.map(toTarget);
     const lastTarget = next.presses.at(-1);
     const step = stepName({ page, presses: targets });
     let shot: Shot;
     let foundAfter: readonly Found[];
+    opts.onProgress?.(`${page.name} ${vpLabel}: ${String(pressedCount + 1)} ${step}`);
     try {
-      const reached = await walkTo(tab, { page, presses: targets });
-      if (!reached) {
+      const seen = await within(time.controlMs, (async () => (await walkTo(tab, { page, presses: targets })
+        ? [await tab.shot(), await tab.found()] as const : null))());
+      if (seen === null) {
         const detail = 'press target was not found or could not be pressed; press was NOT MEASURED';
         if (lastTarget !== undefined) {
           omitted.push(makeOmitted(page, targets.slice(0, -1), lastTarget, 'not-measured', detail));
@@ -498,9 +532,13 @@ export async function explorePage(
         faults.push({ code: 'press-not-measured', page, viewport: vpLabel, path: targets, step, detail });
         continue;
       }
-      shot = await tab.shot();
-      foundAfter = await tab.found();
+      [shot, foundAfter] = seen;
     } catch (e) {
+      if (e instanceof Overran) {
+        opts.onStuck?.();
+        faults.push(overran(targets, e.message));
+        break;
+      }
       const detail = `no usable answer from press (${e instanceof Error ? e.message : String(e)}); press was NOT MEASURED`;
       if (lastTarget !== undefined) {
         omitted.push(makeOmitted(page, targets.slice(0, -1), lastTarget, 'not-measured', detail));
@@ -588,7 +626,9 @@ export async function explorePage(
   for (const left of queue) {
     const last = left.presses.at(-1);
     if (last !== undefined) {
-      omitted.push(makeOmitted(page, left.presses.slice(0, -1).map(toTarget), last, 'limit:perPage', `exceeds perPage limit ${String(limits.perPage)}`));
+      const late = faults.some((f) => f.code === 'time-limit');
+      const [reason, detail] = late ? ['limit:time', 'out of time'] as const : ['limit:perPage', `exceeds perPage limit ${String(limits.perPage)}`] as const;
+      omitted.push(makeOmitted(page, left.presses.slice(0, -1).map(toTarget), last, reason, detail));
     }
   }
 
@@ -631,6 +671,9 @@ export async function pressAll(opts: PressAllOptions): Promise<PressReport> {
   const viewports = opts.viewports !== undefined && opts.viewports.length > 0 ? opts.viewports : DEFAULT_VIEWPORTS;
 
   const pageReports: PagePressReport[] = [];
+  const runMs = opts.time?.runMs ?? TIME_LIMITS.runMs, runEnd = started + runMs;
+  const late: { page: PageTarget; viewport: string }[] = [];
+  let stuck = false;
   let browser: Browser | null = null;
   try {
     if (opts.openVisitor === undefined) {
@@ -655,8 +698,16 @@ export async function pressAll(opts: PressAllOptions): Promise<PressReport> {
         })();
       try {
         for (const page of pages) {
+          if (stuck || performance.now() > runEnd) {
+            late.push({ page, viewport: vpLabel });
+            continue;
+          }
           const report = await explorePage(tab, page, vpLabel, limits, {
             slice,
+            time: opts.time,
+            runEnd,
+            onProgress: opts.onProgress,
+            onStuck: () => { stuck = true; },
             blockPolicy: opts.blockPolicy,
             onSeen: opts.onSeen,
           });
@@ -686,6 +737,14 @@ export async function pressAll(opts: PressAllOptions): Promise<PressReport> {
       faults: [],
       durationMs: 0,
     });
+  }
+
+  for (const { page, viewport } of late) {
+    const why = stuck ? 'the run stopped at a control that gave no answer' : `the whole run's ${String(runMs)} ms were used up`;
+    pageReports.push({
+      page, viewport, status: 'not-measured', notMeasuredReason: why, foundCount: 0, domInteractiveCount: 0,
+      pressedCount: 0, stepsRun: 0, omittedCount: 0, omitted: [], durationMs: 0,
+      faults: [{ code: 'time-limit', page, viewport, path: [], step: page.name, detail: `time limit at ${page.path}: not opened, ${why}` }] });
   }
 
   const allFaults = pageReports.flatMap((p) => p.faults);

@@ -15,6 +15,7 @@ import {
   formatPressReport,
   normalizePages,
   pressAll,
+  TIME_LIMITS,
   readAccepted,
   type ComparePressReport,
   type ImpactRule,
@@ -49,6 +50,10 @@ const USAGE = [
   '  --twins <n>             Max identical-name siblings to press (default 2)',
   '  --every                 Use high limits (depth 3, perPage 1500, perGroup 400)',
   '  --slice <at>/<of>       Shard slice, e.g. 0/4',
+  '  --control-ms <n>        Time limit for one control (default 90000)',
+  '  --page-ms <n>           Time limit for one page at one width (default 900000)',
+  '  --run-ms <n>            Time limit for the whole run (default 3600000)',
+  '  --quiet                 No progress line per page and control on stderr',
   '  --block-words <csv>     Extra words or phrases never to press',
   '  --block-roles <csv>     Extra ARIA roles never to press',
   '  --accepted <file>       Accepted-differences JSON (compare mode): step, differs, why, since, until (<= 90 days ahead)',
@@ -176,6 +181,10 @@ export async function main(argv: readonly string[], io: RunPressIo = REAL_IO): P
     readonly twins?: string | undefined;
     readonly every?: boolean | undefined;
     readonly slice?: string | undefined;
+    readonly 'control-ms'?: string | undefined;
+    readonly 'page-ms'?: string | undefined;
+    readonly 'run-ms'?: string | undefined;
+    readonly quiet?: boolean | undefined;
     readonly 'block-words'?: string | undefined;
     readonly 'block-roles'?: string | undefined;
     readonly accepted?: string | undefined;
@@ -202,6 +211,10 @@ export async function main(argv: readonly string[], io: RunPressIo = REAL_IO): P
         twins: { type: 'string' },
         every: { type: 'boolean', default: false },
         slice: { type: 'string' },
+        'control-ms': { type: 'string' },
+        'page-ms': { type: 'string' },
+        'run-ms': { type: 'string' },
+        quiet: { type: 'boolean', default: false },
         'block-words': { type: 'string' },
         'block-roles': { type: 'string' },
         accepted: { type: 'string' },
@@ -318,7 +331,11 @@ export async function main(argv: readonly string[], io: RunPressIo = REAL_IO): P
       return report.ok ? 0 : 1;
     }
 
+    const limitMs = (flag: 'control-ms' | 'page-ms' | 'run-ms'): number => (values[flag] === undefined
+      ? TIME_LIMITS[flag === 'control-ms' ? 'controlMs' : flag === 'page-ms' ? 'pageMs' : 'runMs'] : parsePositiveInt(values[flag], `--${flag}`));
     const report = await pressAll({
+      time: { controlMs: limitMs('control-ms'), pageMs: limitMs('page-ms'), runMs: limitMs('run-ms') },
+      onProgress: values.quiet === true ? undefined : (line) => { io.err(`press: ${line}\n`); },
       url: values.url,
       pages: pagesToRun,
       viewports,
