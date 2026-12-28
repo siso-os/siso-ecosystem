@@ -530,7 +530,7 @@ test('browser: a URL keyboard gets a website and a rejected submission is still 
   const app = await serveRoutes({
     '/address': htmlDoc('Address', `
       <h1>Address</h1>
-      <input inputmode="url" aria-label="Website" oninput="document.querySelector('button').disabled = !URL.canParse(this.value)">
+      <input inputmode="url" aria-label="Website" oninput="document.querySelector('button').disabled = !window.URL.canParse(this.value)">
       <button disabled onclick="fetch('/refused')">Read</button>`),
   });
   t.after(() => app.close());
