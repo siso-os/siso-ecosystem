@@ -93,6 +93,7 @@ test('missing commands, unmeasured runs and timeouts are never proof', (t) => {
 test('syntax errors and missing imports fail closed despite Node reporting a failed file', (t) => {
   for (const source of ['export const = ;', "import './missing.mjs';\n" + good, "throw Error('crash');\n" + good]) {
     fixture(t, source).expect(2, 'invalid-base-failure');
+    fixture(t, source).expect(2, 'invalid-base-failure', 'node --test --test-reporter=spec check.test.mjs');
   }
 });
 

@@ -86,7 +86,7 @@ export function classify(run: Run) {
   if (MISSING_DEP.test(body)) return invalid('missing module or dependency (install dependencies in the repo first)');
   if (LOAD.test(body) || CRASH.test(body) || TIMEOUT.test(body)) return invalid('load error, crash or timeout');
   if (empty || (!fail && !pass)) return invalid('no executed tests detected');
-  if (status === 0 || !fail || /failureType: 'hookFailed'|error: 'test failed'|\bexitCode: \d+/m.test(body)) {
+  if (status === 0 || !fail || /failureType: 'hookFailed'|error: 'test failed'|^[ \t]*'test failed'$|\bexitCode: \d+/m.test(body)) {
     return invalid('inconsistent test result');
   }
   if (/^ *---$|failureType: 'testCodeFailure'/m.test(out) && !failedOnAssertion(out) && !runtimeExceptionInTest(out)) {
