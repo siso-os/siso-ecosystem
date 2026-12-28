@@ -76,7 +76,7 @@ export function generateRepoMap(repoDir: string): string {
           ? `packages/${p}/${apiFile}`
           : `packages/${p}/`;
       const summary = firstComment(join(root, door)) || `${listFiles(join(root, 'packages', p), '.ts').length} ts files`;
-      out.push(`- **\`${p}\`** (\`${door}\`): ${summary}`);
+      out.push(`- \`${door}\`: ${summary.trimEnd()}`);
     }
     out.push('');
   }

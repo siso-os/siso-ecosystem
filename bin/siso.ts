@@ -11,7 +11,7 @@ const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', '
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|'
   + 'compound|every-input|race|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|connected-check|screen-calls|ui-laws|'
-  + 'screen-rules|screen-bless|health-board|take-out|'
+  + 'screen-rules|screen-bless|wiring-gate|health-board|take-out|'
   + 'vaccines|merkle|guard|fence|spell|types|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
@@ -175,6 +175,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       if (r.out) process.stdout.write(r.out); if (r.err) process.stderr.write(r.err);
       return r.exit;
     }
+    case 'wiring-gate': return runNode('packages/wiring-gate/bin/wiring-gate.ts', rest);
     case 'connected': return runNode('packages/truth/bin/siso-connected.ts', rest);
     case 'health-board': return runNode('packages/truth/bin/siso-health-board.ts', rest);
     case 'ui-laws': return runNode('packages/ui-verify/bin/run-ui-laws.ts', rest);

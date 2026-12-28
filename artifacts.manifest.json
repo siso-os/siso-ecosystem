@@ -416,6 +416,12 @@
       "shipsToClients": false,
       "reason": "Spec vault checker and audit-to-scar ingestor."
     },
+    "packages/wiring-gate": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Offline checks for shard evidence, pin drift, package callers and placement."
+    },
     "packs/agent-stack": {
       "bucket": "extract-agent-os",
       "artifact": "none",

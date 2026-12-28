@@ -54,6 +54,7 @@
     "packages/teeth": "engine",
     "packages/ui-recipes": "engine",
     "packages/ui-verify": "engine",
+    "packages/wiring-gate": "engine",
     "packages/agent-kit": "product",
     "packages/cockpit": "product",
     "packages/kit": "product",

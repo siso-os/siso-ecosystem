@@ -1,0 +1,25 @@
+{
+  "schema": "siso.shard/1",
+  "id": "bedrock.ci.wiring-gate",
+  "title": "Check evidence before promoting a capability",
+  "kind": "code",
+  "pillar": "bedrock",
+  "sub_pillar": "code-kernel/ci",
+  "tier": 2,
+  "stage": "wired",
+  "why_10x": "One catalog lets multiple teams reuse a measured result or a recorded rejection.",
+  "reasoning": [
+    "A link alone cannot tell a reviewer when to reject an idea.",
+    "Keep rejected ideas searchable so later imports do not erase earlier evidence."
+  ],
+  "sources": [
+    { "type": "file", "ref": "packages/wiring-gate/src/shard-schema.ts" },
+    { "type": "url", "ref": "https://nodejs.org/docs/latest-v22.x/api/test.html", "note": "Native regression runner" }
+  ],
+  "success_criteria": "The audit rejects a reasoned idea missing its falsifier.",
+  "falsifier": "A planted missing falsifier produces a successful audit receipt.",
+  "target_consumers": ["bedrock.ci"],
+  "wired_in": [{ "repo": "siso-ecosystem", "path": "packages/wiring-gate/bin/wiring-gate.ts" }],
+  "created_at": "2026-12-28T14:34:00Z",
+  "updated_at": "2026-12-28T14:43:00Z"
+}
