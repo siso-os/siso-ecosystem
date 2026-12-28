@@ -114,7 +114,7 @@
       "bucket": "extract-agent-os",
       "artifact": "none",
       "shipsToClients": false,
-      "reason": "Thin re-export shim to packs/agent-stack cockpit policy compiler."
+      "reason": "Re-export the pinned Agent OS cockpit compiler and Exit Drill packaged with the runtime."
     },
     "packages/code-grader": {
       "bucket": "check",

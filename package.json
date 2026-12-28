@@ -92,7 +92,7 @@
     "siso-wiring-gate": "./.out/speed/siso-wiring-gate.mjs"
   },
   "scripts": {
-    "prepare": "node bin/prepare-speed.ts",
+    "prepare": "node bin/prepare-cockpit.mjs && node bin/prepare-speed.ts",
     "postpack": "node bin/prepare-speed.ts --source",
     "foundation": "node bin/foundation.ts",
     "verify": "TZ=UTC node bin/siso-check.ts",

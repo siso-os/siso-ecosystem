@@ -94,6 +94,12 @@ jobs:
       - &install-nm
         if: steps.nm_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - &prepare-cockpit
+        run: node bin/prepare-cockpit.mjs
+      - name: Check kit ownership against the released archive
+        env:
+          PLACEMENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'HEAD' }}
+        run: python3 -B -m unittest discover -s tests/placement -p 'test_agent_kit.py' -v
       - run: npm run typecheck
       - run: npm run foundation && node packages/teeth/strict-test-assert.ts -- packages/app/app.test.ts
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (the tests jobs run them);
@@ -187,6 +193,7 @@ jobs:
             fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
+      - *prepare-cockpit
       - run: npm run locks
       - name: Inspect Bedrock inventory (byte-strict on release/*, render + consistency on routine PRs)
         env:
@@ -250,6 +257,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       # A test that writes to the home folder is green for its author, and red behind the wall for whoever changes its code next.
       - name: The change's own test files behind the wall
         run: node bin/siso-diff-mutants.ts --behind-wall --base "$DIFF_BASE" --shard ${{ matrix.shard }}
@@ -324,6 +332,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       - run: node packages/testloop/bin/siso-tree-tests.ts --base HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
   # The same in the merge queue, on every line that main does not have yet, for all of it lands when this run is green: `plan` names
   # the commit to measure from, once for all the shares, because main can move while they wait for a machine. Not when `plan` found the
@@ -367,6 +376,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       - *measure-share
       - *upload-share
   # Every feature proven live, in the merge queue, on the commit main then gets: choosing which ones a change touched missed the change
@@ -402,6 +412,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       # Re-run every verifier and plant, then recheck the receipts against the final tree. Of a verifier's two greens `tests` makes the first
       # on this same commit, and `certified` counts them. Not for a new version: its certificate reads both from the receipts. The names of
       # the killing tests are checked for all that lands with this run, so from main and not from the change before it.
@@ -530,9 +541,13 @@ jobs:
             if [ -e "$p" ]; then runtime_paths+=("$p"); fi
           done
           npm ci --ignore-scripts --no-audit --no-fund
+          node bin/prepare-cockpit.mjs
           npm run foundation
           node packages/teeth/strict-test-assert.ts -- packages/app/app.test.ts
-          git archive --format=tar --add-file=.out/app/foundation.js --add-file=.out/app/foundation.d.ts --add-file=.out/app/foundation.js.sha256 "$RELEASE_SHA" "${runtime_paths[@]}" | gzip -n > "$RUNNER_TEMP/siso-kit-runtime-$v.tar.gz"
+          git archive --format=tar --add-file=.out/app/foundation.js --add-file=.out/app/foundation.d.ts --add-file=.out/app/foundation.js.sha256 --prefix=.out/kit/ --add-file=.out/kit/cockpit.ts --add-file=.out/kit/exit-drill.ts --add-file=.out/kit/leak.ts --add-file=.out/kit/parse-json.ts --prefix= "$RELEASE_SHA" "${runtime_paths[@]}" | gzip -n > "$RUNNER_TEMP/siso-kit-runtime-$v.tar.gz"
+          mkdir "$RUNNER_TEMP/runtime-check"
+          tar -xzf "$RUNNER_TEMP/siso-kit-runtime-$v.tar.gz" -C "$RUNNER_TEMP/runtime-check"
+          (cd "$RUNNER_TEMP/runtime-check" && node --input-type=module -e "import('./packages/cockpit/index.ts').then(m => { if (typeof m.runExitDrill !== 'function') process.exit(1) })")
           (cd "$RUNNER_TEMP" && if command -v sha256sum >/dev/null 2>&1; then sha256sum "siso-kit-runtime-$v.tar.gz"; else shasum -a 256 "siso-kit-runtime-$v.tar.gz"; fi > "siso-kit-runtime-$v.tar.gz.sha256")
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$RELEASE_SHA" --jq .ref
           assets=("$RUNNER_TEMP/cert/certify/RUN-$v.json" "$RUNNER_TEMP/cert/certify/next-work.json")
@@ -712,6 +727,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -739,6 +755,7 @@ jobs:
       - *nm-key
       - *nm-cache
       - *install-nm
+      - *prepare-cockpit
       - run: node bin/siso-one-pass.ts fetch
       - run: bash .github/judge-seeds.sh 420 "$GITHUB_RUN_ID"
   # Every week each test runs once under the trace: one that reads a folder tree-tests.json does not give it is red here, with its line.
@@ -767,6 +784,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       - run: node packages/testloop/bin/siso-tree-tests.ts --all
   # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
   # proofs proves every feature live; certify-pass-k (three whole runs, each in two halves), certify-verify (--cert --runs 3), certify-mutants
@@ -803,6 +821,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       - &certify-tree
         name: Name the tree under certification
         run: echo "CERTIFY_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
@@ -841,6 +860,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       - *certify-tree
       - name: Run verify 3/3 (cert clock)
         run: node bin/siso-check.ts --cert --no-cache --runs 3 --tree "$CERTIFY_TREE" --out .siso/receipts/check.json
@@ -889,6 +909,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
+      - *prepare-cockpit
       - *certify-tree
       - name: Run this share of the ACH mutant ledger
         run: >-
@@ -927,6 +948,7 @@ jobs:
       - *nm-key
       - *nm-cache
       - *install-nm
+      - *prepare-cockpit
       - *certify-tree
       - name: Run gates audit, 2000 DST seeds, and orphan test check
         run: |
@@ -966,6 +988,7 @@ jobs:
       - *nm-key
       - *nm-cache
       - *install-nm
+      - *prepare-cockpit
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           # Of this attempt only: "re-run failed jobs" would hide the flake that three repeats are there to find.
