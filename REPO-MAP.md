@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (61) — run `npm run ctx <pkg>` for full signatures
+## Packages — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`app`** (`packages/app/index.ts`): The host owns transactions and business records. Hooks run synchronously inside its write bounda
@@ -80,7 +80,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 8 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 56)
+## CLIs (`bin/`)
 
 - `bin/bedrock-bench.ts` — SPDX-License-Identifier: MIT
 - `bin/foundation.ts` — Build only from the checked-out release. No application ever executes this directory walk.
@@ -141,7 +141,7 @@
 
 ## Agent Skills & On-Demand Packets
 
-- **Core skills (21):** `skills/agent-compute-ecosystem/SKILL.md`, `skills/siso-ach-redteam/SKILL.md`, `skills/siso-audit-to-bedrock/SKILL.md`, `skills/siso-bedrock-owner/SKILL.md`, `skills/siso-benchmark/SKILL.md`, `skills/siso-benchmark-promoter/SKILL.md`, `skills/siso-deletion-pass/SKILL.md`, `skills/siso-dispatch-brief/SKILL.md`, `skills/siso-evidence-audit/SKILL.md`, `skills/siso-first-principles/SKILL.md`, `skills/siso-formal-audit/SKILL.md`, `skills/siso-gold-miner/SKILL.md`, `skills/siso-poteto-audit/SKILL.md`, `skills/siso-poteto-mode/SKILL.md`, `skills/siso-release-rehearse/SKILL.md`, `skills/siso-research-scout/SKILL.md`, `skills/siso-reuse-intake/SKILL.md`, `skills/siso-speed-audit/SKILL.md`, `skills/siso-stop-word-audit/SKILL.md`, `skills/siso-v3-harvester/SKILL.md`, `skills/ui-hub/SKILL.md`
+- **Core skills:** `skills/agent-compute-ecosystem/SKILL.md`, `skills/siso-ach-redteam/SKILL.md`, `skills/siso-audit-to-bedrock/SKILL.md`, `skills/siso-bedrock-owner/SKILL.md`, `skills/siso-benchmark/SKILL.md`, `skills/siso-benchmark-promoter/SKILL.md`, `skills/siso-deletion-pass/SKILL.md`, `skills/siso-dispatch-brief/SKILL.md`, `skills/siso-evidence-audit/SKILL.md`, `skills/siso-first-principles/SKILL.md`, `skills/siso-formal-audit/SKILL.md`, `skills/siso-gold-miner/SKILL.md`, `skills/siso-poteto-audit/SKILL.md`, `skills/siso-poteto-mode/SKILL.md`, `skills/siso-release-rehearse/SKILL.md`, `skills/siso-research-scout/SKILL.md`, `skills/siso-reuse-intake/SKILL.md`, `skills/siso-speed-audit/SKILL.md`, `skills/siso-stop-word-audit/SKILL.md`, `skills/siso-v3-harvester/SKILL.md`, `skills/ui-hub/SKILL.md`
 
 ## Hot Corpus (`corpus/`)
 

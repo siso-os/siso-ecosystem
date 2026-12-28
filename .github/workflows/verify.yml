@@ -188,7 +188,15 @@ jobs:
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
       - run: npm run locks
-      - run: node bin/inspect-bedrock.ts --check
+      - name: Inspect Bedrock inventory (byte-strict on release/*, render + consistency on routine PRs)
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "${HEAD_REF#release/}" != "$HEAD_REF" ]; then
+            node bin/inspect-bedrock.ts --check
+          else
+            node bin/inspect-bedrock.ts --check-tree
+          fi
       - name: Cap-ratchet diff audit
         env:
           CAP_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}

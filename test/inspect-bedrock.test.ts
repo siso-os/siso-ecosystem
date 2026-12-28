@@ -9,6 +9,7 @@ import { compare, inspect, render } from '../bin/inspect-bedrock.ts';
 import { project } from '../bin/inspect-bedrock/inventory.ts';
 import { isRecord, parseJson, sha256 } from '../packages/contract/contract.api.ts';
 import { canonicalJson } from '../packages/contract/reliability.api.ts';
+import { checkOrWriteRepoMap } from '../packages/fleet/index.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'inspection-test-'));
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -248,4 +249,91 @@ test('graph rejects a tracked import whose endpoint is absent from both registri
   put(root, 'packages/other/index.ts', "import { a } from '../a/index.ts';");
   git(root, 'add', 'packages/other/index.ts');
   assert.throws(() => render(root), /unregistered import packages\/other -> packages\/a/);
+});
+
+test('two branches that each add a new module merge cleanly one after the other without generated-file conflicts', () => {
+  const root = fixture();
+  const commit = (message: string) => {
+    git(root, 'add', '.');
+    git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', message);
+  };
+  const register = (name: string) => {
+    const lyr = record(parseJson(readFileSync(join(root, 'layers.json'), 'utf8')));
+    const lyrPkgs = record(lyr['packages']);
+    const entries = Object.fromEntries(
+      [...Object.entries(lyrPkgs), [`packages/${name}`, 'shell'] as [string, unknown]].toSorted(([a], [b]) => a.localeCompare(b)),
+    );
+    put(root, 'layers.json', JSON.stringify({ order: lyr['order'], packages: entries }, null, 2) + '\n');
+    const man = record(parseJson(readFileSync(join(root, artifacts), 'utf8')));
+    const manEntries = record(man['entries']);
+    const next = Object.fromEntries(
+      [...Object.entries(manEntries), [`packages/${name}`, { bucket: 'check', shipsToClients: true }] as [string, unknown]]
+        .toSorted(([a], [b]) => a.localeCompare(b)),
+    );
+    put(root, artifacts, JSON.stringify({ artifacts: man['artifacts'], entries: next }, null, 2) + '\n');
+  };
+  // Format base registries in sorted multi-line layout (matching real repo) with >= 4 entries so top/bottom inserts stay disjoint.
+  put(root, 'packages/m/index.ts', 'export const m = 1;\n');
+  const sortedLayers = {
+    order: layers.order,
+    packages: Object.fromEntries(
+      [...Object.entries(layers.packages), ['packages/m', 'shell'] as [string, string]].toSorted(([a], [b]) => a.localeCompare(b)),
+    ),
+  };
+  const sortedManifest = {
+    artifacts: manifest.artifacts,
+    entries: Object.fromEntries(
+      [...Object.entries(manifest.entries), ['packages/m', { bucket: 'check', shipsToClients: true }] as [string, unknown]]
+        .toSorted(([a], [b]) => a.localeCompare(b)),
+    ),
+  };
+  put(root, 'layers.json', JSON.stringify(sortedLayers, null, 2) + '\n');
+  put(root, artifacts, JSON.stringify(sortedManifest, null, 2) + '\n');
+  inspect(root, 'write');
+  checkOrWriteRepoMap(root, 'write');
+  commit('base');
+  const mainBranch = execFileSync('git', ['-C', root, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
+
+  // Branch A adds packages/aa-first (near top of sorted lists) without rewriting release-time ECOSYSTEM/site-facts.
+  git(root, 'checkout', '-qb', 'branch-a', mainBranch);
+  put(root, 'packages/aa-first/index.ts', '// First module\nexport const aa = 1;\n');
+  register('aa-first');
+  checkOrWriteRepoMap(root, 'write');
+  commit('add aa-first');
+  assert.equal(checkOrWriteRepoMap(root, 'check').ok, true);
+  inspect(root, 'check-tree');
+
+  // Branch B adds packages/zz-last (near bottom of sorted lists) from the same base.
+  git(root, 'checkout', '-qb', 'branch-b', mainBranch);
+  put(root, 'packages/zz-last/index.ts', '// Last module\nexport const zz = 2;\n');
+  register('zz-last');
+  checkOrWriteRepoMap(root, 'write');
+  commit('add zz-last');
+  assert.equal(checkOrWriteRepoMap(root, 'check').ok, true);
+  inspect(root, 'check-tree');
+
+  // Merge A then B into main: zero conflicts, REPO-MAP.md stays exact, --check-tree stays green.
+  git(root, 'checkout', '-q', mainBranch);
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'merge', '-q', '--no-edit', 'branch-a');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'merge', '-q', '--no-edit', 'branch-b');
+  assert.equal(checkOrWriteRepoMap(root, 'check').ok, true);
+  const map = readFileSync(join(root, 'REPO-MAP.md'), 'utf8');
+  assert.match(map, /packages\/aa-first\/index\.ts/);
+  assert.match(map, /packages\/zz-last\/index\.ts/);
+  inspect(root, 'check-tree');
+
+  // Tampering with committed ECOSYSTEM.json still fails --check-tree immediately.
+  const goodEco = readFileSync(join(root, ecosystem), 'utf8');
+  put(root, ecosystem, goodEco.replace('"components":5', '"components":99'));
+  git(root, 'add', ecosystem);
+  assert.throws(() => inspect(root, 'check-tree'), /inventorySha256 drift/);
+  put(root, ecosystem, goodEco);
+  git(root, 'add', ecosystem);
+
+  // Release refreshes ECOSYSTEM.json, site-facts.json, AGENTS.md and passes strict --check.
+  inspect(root, 'write');
+  git(root, 'add', 'AGENTS.md', ecosystem, 'site-facts.json');
+  inspect(root, 'check');
+  assert.ok(readFileSync(join(root, ecosystem), 'utf8').includes('packages/aa-first'));
+  assert.ok(readFileSync(join(root, ecosystem), 'utf8').includes('packages/zz-last'));
 });
