@@ -446,6 +446,10 @@ test('browser: pages that each hold a live connection can all be opened and pres
   const report = await pressAll({ url: `http://127.0.0.1:${String(addr.port)}`, pages, limits: { depth: 1 }, time: { controlMs: 15_000, runMs: 120_000 } });
   assert.deepEqual(report.faults, []);
   assert.equal(report.pages.reduce((n, p) => n + p.pressedCount, 0), pages.length);
+  // The comparison presses two builds, so it holds to the same limit.
+  const url = `http://127.0.0.1:${String(addr.port)}`;
+  const both = await comparePress({ baselineUrl: url, candidateUrl: url, pages, limits: { depth: 1 } });
+  assert.equal(both.ok, true, JSON.stringify(both).slice(0, 600));
 });
 
 test('browser: the chosen half of a two-way switch is not a dead button, and a lone pressed one that does nothing is', async (t) => {

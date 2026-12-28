@@ -298,7 +298,7 @@ type Box = { parentElement: Box | null; scrollWidth: number; clientWidth: number
 /** Chosen already, so pressing it again rightly changes nothing: the open tab or page, or the pressed half of a choice. Runs in the page. */
 export function isChosen(el: { getAttribute(name: string): string | null; parentElement?: { querySelector(selector: string): unknown } | null }): boolean {
   if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page') return true;
-  return el.getAttribute('aria-pressed') === 'true' && el.parentElement?.querySelector(':scope > [aria-pressed="false"]') != null;
+  return el.getAttribute('aria-pressed') === 'true' && Boolean(el.parentElement?.querySelector(':scope > [aria-pressed="false"]'));
 }
 
 /** Past the edge of the screen but inside a part that scrolls sideways and itself fits the screen: a wide table, not a control cut off. */
