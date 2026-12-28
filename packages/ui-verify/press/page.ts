@@ -22,6 +22,8 @@ export interface Found extends Target {
   readonly front: boolean;
   readonly field: boolean;
   readonly inDialog: boolean;
+  /** It belongs to the frame every page shares: a menu or the banner. */
+  readonly frame?: boolean | undefined;
   readonly selected: boolean;
 }
 
@@ -249,6 +251,11 @@ const FIND_SCRIPT = `(() => {
       }
       const inDialog = openDialog !== undefined && openDialog.contains(el);
       const front = openDialog === undefined || inDialog;
+      // Where a page marks its main area, the rest is the frame; where it does not, its menus, banner and top header are.
+      const main = document.querySelector('main,[role="main"]');
+      const top = el.closest('header');
+      const inBar = el.closest('nav,[role="navigation"],[role="banner"]') !== null || (top !== null && !top.closest('article,section,aside'));
+      const frame = !inDialog && (main ? !main.contains(el) : inBar);
       const selected = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page';
       const at = () => {
         const o = off();
@@ -265,6 +272,7 @@ const FIND_SCRIPT = `(() => {
         group,
         front,
         inDialog,
+        frame,
         selected,
         field: front && FIELD.test(kind) && !el.readOnly,
         x: Math.round(p.x),
@@ -817,6 +825,7 @@ export class PressPage {
         front: r['front'] === true,
         field: r['field'] === true,
         inDialog: r['inDialog'] === true,
+        frame: r['frame'] === true,
         selected: r['selected'] === true,
       };
     });
