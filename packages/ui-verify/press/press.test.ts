@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { findChrome } from '../chrome.ts';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { realChange } from './page.ts';
@@ -589,4 +591,22 @@ test('effect: what a page changes by itself is not the press doing something; an
   // Taken off and put back in one redraw, as a page's own renderer does it.
   assert.equal(realChange([wrote('name', 'site'), wrote('name', null)]), false);
   assert.equal(realChange([wrote('aria-pressed', 'false')]), true);
+});
+
+// A dead button on a page that changes by itself. Seen in a real app before the rule above: 9 runs caught it 3 times. With it: 8 runs of 8.
+test('a real browser: a page that changes by itself does not hide a dead button', async (t) => {
+  try { findChrome(); } catch { t.skip('no browser on this computer'); return; }
+  const page = `<!doctype html><title>Till</title><main><input name="site" aria-label="Site"><button type="button">Do nothing</button></main><script>
+    setInterval(() => {
+      const input = document.querySelector('input'); input.removeAttribute('name'); input.setAttribute('name', 'site');
+      const part = document.createElement('link'); part.rel = 'preload'; part.as = 'style'; part.href = 'data:text/css,'; document.head.append(part);
+    }, 50);
+  </script>`;
+  const server = createServer((_, r) => { r.writeHead(200, { 'content-type': 'text/html' }).end(page); });
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const at = server.address();
+  assert.ok(at !== null && typeof at === 'object');
+  const report = await pressAll({ url: `http://127.0.0.1:${String(at.port)}`, pages: [{ name: 'till', path: '/' }], limits: { depth: 1 } });
+  assert.ok(report.faults.some((f) => f.code === 'noop-press' && f.detail.includes('"Do nothing"')), JSON.stringify(report.faults));
 });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -71,6 +72,22 @@ createServer((q, r) => {
     assert.deepEqual(await ask(), [['now'], [0, 0, 0, -24, 0]]);
     p.ahead(30.8);
     assert.deepEqual(await ask(), [[], [0, 0, 0, -24, 0]]);
+  });
+  test('whose port another program took is started again on another, and the other program’s answer is never taken for its own', async (t) => {
+    const ports: string[] = [];
+    const squat: Settings = ({ port }) => {
+      ports.push(port);
+      if (ports.length === 1) {
+        const other = createServer((_, r) => { r.end('somebody else'); }).listen(Number(port), '127.0.0.1');
+        t.after(() => { other.closeAllConnections(); other.close(); });
+      }
+      return { PORT: port };
+    };
+    // It is slow to open its port, so the other one answers first.
+    const own = "import { createServer } from 'node:http'; setTimeout(() => createServer((q, r) => r.end('mine')).listen(process.env.PORT, '127.0.0.1'), 600);";
+    const running = await made(t, own, 'node server.mjs', squat).start();
+    assert.equal(ports.length, 2);
+    assert.equal(await (await fetch(running.url)).text(), 'mine');
   });
   test('that stops by itself says what it said', async (t) => {
     const p = made(t, "console.error('We need PORT and DB_FILE.'); process.exit(3);");
