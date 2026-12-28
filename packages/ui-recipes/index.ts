@@ -14,3 +14,11 @@ export type {
 } from "./catalogue.ts";
 export { AA_TEXT, DnaError, OPS_DNA, contrastRatio, emitDnaCss, validateDna } from "./dna.ts";
 export type { ColorRole, Dna, DnaFinding, DnaVerdict, Easing, FontId, Mode, ModeTokens, Oklch, Surface } from "./dna.ts";
+
+import { createCommandLedger } from "./command-ledger.ts";
+export { createCommandLedger, canonicalCommandFingerprint } from "./command-ledger.ts";
+export type { CommandAttempt, CommandInput, CommandLedger, CommandLedgerOptions, CommandState, IntentIdempotencyKey } from "./command-ledger.ts";
+export { httpStatusOf, isAccessRefusal, isReadRefusal, settleAllPreservingRefusal } from "./refusal-guard.ts";
+
+/** Shared across component mounts in this page. Use a separate ledger per request on the server. */
+export const commandLedger = createCommandLedger();
