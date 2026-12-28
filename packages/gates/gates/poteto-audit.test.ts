@@ -133,3 +133,34 @@ test('teeth: mixed command and internal fixture jobs preserve exact bitten count
     ['teeth/no-teeth rule cmd-miss', 'teeth/no-teeth rule fix-miss'],
   );
 });
+
+test('flaky/retry ignores domain data retry: keys in assertions while catching real test-runner retries', async () => {
+  const root = makeRepo({
+    'src/ok.ts': 'export const ok = 1;\n',
+    'test/delivery.test.ts': [
+      "import assert from 'node:assert/strict';",
+      "import { test } from 'node:test';",
+      "test('summary counts retries as domain data', () => {",
+      '  const expected = { send: 1, retry: 2, drop: 1 };',
+      '  assert.deepEqual({ send: 1, retry: 2, drop: 1 }, expected);',
+      '});',
+    ].join('\n'),
+    'test/flaky.test.ts': [
+      "import { test } from 'node:test';",
+      "test('hides a race with runner retry', { retry: 2 }, () => {});",
+      'test.describe.configure({ retries: 3 });',
+      'jest.retryTimes(2);',
+      'this.retries(2);',
+    ].join('\n'),
+  });
+  const cfg = parseConfig({});
+  const scanned = await scan(root, { spec: buildSpec(root, cfg, []), exclude: cfg.exclude });
+  const out = await potetoAudit([]).run({ root, scan: scanned, config: cfg, tracked: null, today: TODAY, runFixture: async () => [] });
+  const hits = out.findings.filter((f) => f.rule === 'flaky/retry').map((f) => `${f.file}:${f.line}`);
+  assert.deepEqual(hits, [
+    'test/flaky.test.ts:2',
+    'test/flaky.test.ts:3',
+    'test/flaky.test.ts:4',
+    'test/flaky.test.ts:5',
+  ]);
+});

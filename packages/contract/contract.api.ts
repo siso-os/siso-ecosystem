@@ -33,3 +33,21 @@ export { compileLock, diffLocks, parseSchema, readLock, renderLock } from './loc
 export type { Change, ChangeClass, ContractLock, LockDiff, LockRoute, Schema } from './lockfile.ts';
 export { CONFUSABLES, LEET, clampEventClock, extractBareDomains, foldForMatching, safeDecodeUntrustedNumber } from './unicode-fold.ts';
 export type { FoldOptions } from './unicode-fold.ts';
+export {
+  CSV_WHITESPACE_SPELLINGS,
+  createFieldErrors,
+  createReplayLedger,
+  decodeCanonicalBase64Url,
+  escapeCsvCell,
+  fieldErrorsFromEntries,
+  getFieldError,
+  hasFieldErrors,
+  isCanonicalBase64Url,
+  neutralizeCsvFormula,
+  nulSafeJsonReviver,
+  parseJsonNoNul,
+  setFieldError,
+  verifyCanonicalBase64UrlMac,
+  verifyHmacBase64Url,
+} from './wire-safety.ts';
+export type { FieldErrorBag, ReplayCheckResult, ReplayLedger, ReplayLedgerOptions } from './wire-safety.ts';
