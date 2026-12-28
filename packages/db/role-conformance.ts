@@ -1,4 +1,5 @@
 // role-conformance: real-PG16 least-privilege table and column (UPDATE) grant verifier.
+// Status: available via `packages/kit/gold-gate.ts` (`gold.roles`), OFF by default (not switched on in CI yet).
 // Reuses pg-wire.ts (no `pg` dep) and non-superuser-guard.ts.
 // Fail-closed: ONLY SQLSTATE 42501 counts as denied; missing tables, missing columns,
 // syntax errors, other SQLSTATEs, and superuser logins/URLs MUST fail red.

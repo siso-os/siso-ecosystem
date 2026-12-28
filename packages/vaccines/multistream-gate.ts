@@ -1,4 +1,5 @@
 // Portable proof contracts. Adapters supply anonymized observations on one monotonic clock.
+// Status: available via `packages/kit/gold-gate.ts` (`gold.multistream`), OFF by default (not switched on in CI yet; scar self-tests run in old-bugs).
 // A run covers one exit's active interval, a cutoff rehearsal and a separate faulted transport drill.
 import { isDeepStrictEqual } from 'node:util';
 import { runVaccineSuite, type ScarVaccine, type VaccineSuiteReport } from './vaccine.ts';
