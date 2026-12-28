@@ -345,6 +345,20 @@ function isNoopPress(
   return shot.sha.picture === parentShot.sha.picture;
 }
 
+/** The screen is the one the page loaded with: same address, words, dialogs and controls, and nothing was asked of the server. */
+function asLoaded(loaded: Shot, found: readonly Found[], shot: Shot, after: readonly Found[]): boolean {
+  if (shot.requests.length > 0 || shot.url !== loaded.url || shot.sha.words !== loaded.sha.words) return false;
+  if (shot.dom.dialog.count !== loaded.dom.dialog.count || shot.effect?.inputChanged === true) return false;
+  return sameControlSet(found, after);
+}
+
+/** A press on a page not loaded again that looks wrong: it counts only when a freshly loaded page says so too. */
+function doubtful(target: Found, loaded: Shot, shot: Shot, found: readonly Found[], after: readonly Found[]): boolean {
+  if (shot.uncaughtErrors.length > 0 || shot.consoleErrors.length > 0 || shot.failedRequests.length > 0) return true;
+  if (shot.dom.dialog.count > loaded.dom.dialog.count) return true;
+  return isNoopPress(target, loaded, shot, found, after);
+}
+
 function collectStepFaults(
   page: PageTarget,
   vpLabel: string,
@@ -527,6 +541,7 @@ export async function explorePage(
   const windows = createWindowsTracker();
   let pressedCount = 0;
   let stepsRun = 1; // initial page load
+  let standing = false; // the tab still shows the page as it loaded, so the next press needs no load of its own
 
   while (pressedCount < limits.perPage) {
     const next = queue.shift();
@@ -552,8 +567,15 @@ export async function explorePage(
     let foundAfter: readonly Found[];
     opts.onProgress?.(`${page.name} ${vpLabel}: ${String(pressedCount + 1)} ${step}`);
     try {
-      const seen = await within(time.controlMs, (async () => (await walkTo(tab, { page, presses: targets })
-        ? [await tab.shot(), await tab.found()] as const : null))());
+      const only = standing && targets.length === 1 ? targets[0] : undefined;
+      standing = false;
+      const look = async () => [await tab.shot(), await tab.found()] as const;
+      const afresh = async () => (await walkTo(tab, { page, presses: targets }) ? await look() : null);
+      const seen = await within(time.controlMs, (async () => {
+        if (only === undefined || lastTarget === undefined || !await tab.press(only)) return afresh();
+        const [now, after] = await look();
+        return doubtful(lastTarget, rootShot, now, rootFound, after) ? afresh() : [now, after] as const;
+      })());
       if (seen === null) {
         const detail = 'press target was not found or could not be pressed; press was NOT MEASURED';
         if (lastTarget !== undefined) {
@@ -610,6 +632,13 @@ export async function explorePage(
           detail: `dialog "${shot.dom.dialog.label || 'popup'}" did not close on Escape or any dialog close button`,
         });
       }
+    }
+
+    // Only worth a look when the next control is one of the page as it loaded.
+    if (queue[0]?.presses.length === 1) {
+      standing = asLoaded(rootShot, rootFound, shot, foundAfter);
+      // A menu or pop-up closes on Escape; what stays different after that needs a load.
+      if (!standing && shot.requests.length === 0 && await tab.press(ESCAPE)) standing = asLoaded(rootShot, rootFound, await tab.shot(), await tab.found());
     }
 
     const stateKey = `${shot.sha.picture}|${shot.sha.words}|${shot.url}`;

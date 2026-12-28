@@ -685,3 +685,18 @@ test('once: a menu entry is pressed on one page and each page\u2019s own control
   assert.equal(new Set(all.filter((c) => c.pressed).map((c) => c.key)).size, 3);
   assert.deepEqual(report.faults.filter((f) => f.code === 'zero-pressed'), []);
 });
+
+test('no load is spent after a press that changed nothing, and a fault is said only by a freshly loaded page', async () => {
+  const done: string[] = [];
+  let dirty = false;
+  const tab: Visitor & { close(): Promise<void> } = {
+    async go() { done.push('load'); dirty = false; },
+    async press(t) { done.push(t.name); dirty = t.name === 'Breaks'; return true; },
+    async found() { return [makeFound('Quiet', { selected: true }), makeFound('Also', { selected: true }), makeFound('Breaks')]; },
+    async shot() { return makeShot({ requests: [], consoleErrors: dirty ? ['boom'] : [] }); },
+    close: async () => undefined,
+  };
+  const report = await pressAll({ url: 'http://127.0.0.1:4555', limits: { depth: 1 }, openVisitor: async () => tab });
+  assert.deepEqual(done, ['load', 'load', 'Quiet', 'Also', 'Breaks', 'load', 'Breaks']);
+  assert.deepEqual(report.faults.map((f) => f.code), ['console-error']);
+});

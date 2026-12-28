@@ -266,7 +266,9 @@ const FIND_SCRIPT = `(() => {
       const top = el.closest('header');
       const inBar = el.closest('nav,[role="navigation"],[role="banner"]') !== null || (top !== null && !top.closest('article,section,aside'));
       const frame = !inDialog && (main ? !main.contains(el) : inBar);
-      const selected = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page';
+      // The chosen half of a choice is chosen: pressing it again changes nothing, and that is right.
+      const chosen = el.getAttribute('aria-pressed') === 'true' && el.parentElement?.querySelector(':scope > [aria-pressed="false"]') != null;
+      const selected = chosen || el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page';
       const at = () => {
         const o = off();
         const b = el.getBoundingClientRect();
