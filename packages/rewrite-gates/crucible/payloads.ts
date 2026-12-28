@@ -1,5 +1,15 @@
 // Pure neutral security crucible probe payloads and benign controls (RFC 2606 / RFC 6761 domains only).
-export const ORACLE_KINDS = [
+export type OracleKind =
+  | 'injection'
+  | 'traversal'
+  | 'xss'
+  | 'crlf'
+  | 'scoped'
+  | 'refused'
+  | 'oversize'
+  | 'hostHeader';
+
+export const ORACLE_KINDS: readonly OracleKind[] = [
   'injection',
   'traversal',
   'xss',
@@ -8,9 +18,7 @@ export const ORACLE_KINDS = [
   'refused',
   'oversize',
   'hostHeader',
-] as const;
-
-export type OracleKind = (typeof ORACLE_KINDS)[number];
+];
 
 export interface CrucibleProbe {
   readonly id: string;

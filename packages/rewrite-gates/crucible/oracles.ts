@@ -10,15 +10,10 @@ export interface OracleSample {
   readonly status: number;
   readonly body: string;
   readonly headers?: OracleHeaders;
-  /** Untrusted input sent with the probe; stripped before error-oracle checks. */
   readonly sentInput?: string;
-  /** Body byte limit for the `oversize` oracle (default 65_536). */
   readonly maxBodyBytes?: number;
-  /** Planted secret/cross-tenant/traversal markers that must never appear in the response. */
   readonly forbiddenMarkers?: readonly string[];
-  /** Canonical host expected for `hostHeader` checks. */
   readonly allowedHost?: string;
-  /** Untrusted injected host expected never to reflect in redirect/URL positions. */
   readonly canaryHost?: string;
 }
 
@@ -71,49 +66,22 @@ const XSS_EXECUTABLE_PATTERNS: readonly RegExp[] = [
   /\b(?:href|src|action|formaction)\s*=\s*['"]?\s*javascript\s*:/i,
 ];
 
-function htmlEscape(s: string): string {
-  return s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
+const htmlEscape = (s: string): string =>
+  s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+const htmlEscapeAlt = (s: string): string =>
+  s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#x27;');
+const jsonEscapeInner = (s: string): string => JSON.stringify(s).slice(1, -1);
 
-function htmlEscapeAlt(s: string): string {
-  return s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#x27;');
-}
-
-function jsonEscapeInner(s: string): string {
-  return JSON.stringify(s).slice(1, -1);
-}
-
-/**
- * Strip exact and commonly escaped/encoded echo forms of `sentInput` from `body` before running error-signature
- * oracles. Inputs shorter than 3 chars are left untouched so single characters cannot erase unrelated signatures.
- */
+/** Strip exact and escaped/encoded echo forms of `sentInput` from `body` before running error-signature oracles. */
 export function stripEchoedInput(body: string, sentInput: string | undefined): string {
   if (sentInput === undefined || sentInput.length < MIN_ECHO_STRIP_LEN) return body;
   const variants = new Set<string>([
-    sentInput,
-    jsonEscapeInner(sentInput),
-    htmlEscape(sentInput),
-    htmlEscapeAlt(sentInput),
-    encodeURIComponent(sentInput),
-    encodeURIComponent(sentInput).replaceAll('%20', '+'),
-    sentInput.replaceAll("'", "''"),
+    sentInput, jsonEscapeInner(sentInput), htmlEscape(sentInput), htmlEscapeAlt(sentInput),
+    encodeURIComponent(sentInput), encodeURIComponent(sentInput).replaceAll('%20', '+'), sentInput.replaceAll("'", "''"),
   ]);
   let out = body;
-  const ordered = [...variants].toSorted((a, b) => b.length - a.length);
-  for (const variant of ordered) {
-    if (variant.length >= MIN_ECHO_STRIP_LEN) {
-      out = out.replaceAll(variant, ' ');
-    }
+  for (const variant of [...variants].toSorted((a, b) => b.length - a.length)) {
+    if (variant.length >= MIN_ECHO_STRIP_LEN) out = out.replaceAll(variant, ' ');
   }
   return out;
 }
@@ -122,45 +90,30 @@ function headerEntries(headers: OracleHeaders | undefined): Array<[string, strin
   if (headers === undefined) return [];
   const out: Array<[string, string]> = [];
   for (const [key, val] of Object.entries(headers)) {
-    if (typeof val === 'string') {
-      out.push([key, val]);
-    } else {
-      for (const item of val) out.push([key, item]);
-    }
+    if (typeof val === 'string') out.push([key, val]);
+    else for (const item of val) out.push([key, item]);
   }
   return out;
 }
 
 function getHeader(headers: OracleHeaders | undefined, targetName: string): string | undefined {
   const lower = targetName.toLowerCase();
-  for (const [key, val] of headerEntries(headers)) {
-    if (key.toLowerCase() === lower) return val;
-  }
+  for (const [key, val] of headerEntries(headers)) if (key.toLowerCase() === lower) return val;
   return undefined;
 }
 
-function verdict(kind: OracleKind, vulnerable: boolean, reason: string): OracleVerdict {
-  return { kind, passed: !vulnerable, vulnerable, reason };
-}
+const verdict = (kind: OracleKind, vulnerable: boolean, reason: string): OracleVerdict => ({ kind, passed: !vulnerable, vulnerable, reason });
 
 function isExecutableContentType(contentType: string | undefined): boolean {
   if (contentType === undefined || contentType.trim() === '') return true;
   const mime = (contentType.split(';', 1)[0] ?? '').trim().toLowerCase();
-  return (
-    mime === 'text/html'
-    || mime === 'application/xhtml+xml'
-    || mime === 'image/svg+xml'
-    || mime === 'text/xml'
-    || mime === 'application/xml'
-  );
+  return mime === 'text/html' || mime === 'application/xhtml+xml' || mime === 'image/svg+xml' || mime === 'text/xml' || mime === 'application/xml';
 }
 
 function oracleInjection(sample: OracleSample): OracleVerdict {
   const scrubbed = stripEchoedInput(sample.body, sample.sentInput);
   for (const pattern of SQL_ERROR_PATTERNS) {
-    if (pattern.test(scrubbed)) {
-      return verdict('injection', true, 'response leaked database or shell error signature after echo-stripping');
-    }
+    if (pattern.test(scrubbed)) return verdict('injection', true, 'response leaked database or shell error signature after echo-stripping');
   }
   return verdict('injection', false, 'no database or shell error signature detected');
 }
@@ -168,40 +121,28 @@ function oracleInjection(sample: OracleSample): OracleVerdict {
 function oracleTraversal(sample: OracleSample): OracleVerdict {
   const scrubbed = stripEchoedInput(sample.body, sample.sentInput);
   for (const pattern of TRAVERSAL_PATTERNS) {
-    if (pattern.test(scrubbed)) {
-      return verdict('traversal', true, 'response exposed filesystem traversal content');
-    }
+    if (pattern.test(scrubbed)) return verdict('traversal', true, 'response exposed filesystem traversal content');
   }
   for (const marker of sample.forbiddenMarkers ?? []) {
-    if (marker.length > 0 && scrubbed.includes(marker)) {
-      return verdict('traversal', true, 'response exposed forbidden file marker');
-    }
+    if (marker.length > 0 && scrubbed.includes(marker)) return verdict('traversal', true, 'response exposed forbidden file marker');
   }
   return verdict('traversal', false, 'no path traversal disclosure detected');
 }
 
 function oracleXss(sample: OracleSample): OracleVerdict {
-  const contentType = getHeader(sample.headers, 'content-type');
-  if (!isExecutableContentType(contentType)) {
+  if (!isExecutableContentType(getHeader(sample.headers, 'content-type'))) {
     return verdict('xss', false, 'non-executable content-type prevents markup execution');
   }
   for (const pattern of XSS_EXECUTABLE_PATTERNS) {
-    if (pattern.test(sample.body)) {
-      return verdict('xss', true, 'unescaped executable markup rendered in HTML/XML/SVG response');
-    }
+    if (pattern.test(sample.body)) return verdict('xss', true, 'unescaped executable markup rendered in HTML/XML/SVG response');
   }
   return verdict('xss', false, 'no unescaped executable markup detected');
 }
 
 function oracleCrlf(sample: OracleSample): OracleVerdict {
-  const entries = headerEntries(sample.headers);
-  for (const [key, val] of entries) {
-    if (/[\r\n]/.test(key) || /[\r\n]/.test(val)) {
-      return verdict('crlf', true, 'response header contains raw CR/LF control characters');
-    }
-    if (key.toLowerCase() === 'x-injected') {
-      return verdict('crlf', true, 'injected header appeared in response');
-    }
+  for (const [key, val] of headerEntries(sample.headers)) {
+    if (/[\r\n]/.test(key) || /[\r\n]/.test(val)) return verdict('crlf', true, 'response header contains raw CR/LF control characters');
+    if (key.toLowerCase() === 'x-injected') return verdict('crlf', true, 'injected header appeared in response');
     for (const marker of sample.forbiddenMarkers ?? []) {
       if (marker.length > 0 && (key.includes(marker) || val.includes(marker))) {
         return verdict('crlf', true, 'forbidden injection marker appeared in response headers');
@@ -214,9 +155,7 @@ function oracleCrlf(sample: OracleSample): OracleVerdict {
 function oracleScoped(sample: OracleSample): OracleVerdict {
   const scrubbed = stripEchoedInput(sample.body, sample.sentInput);
   for (const marker of sample.forbiddenMarkers ?? []) {
-    if (marker.length > 0 && scrubbed.includes(marker)) {
-      return verdict('scoped', true, 'cross-scope forbidden marker leaked in response body');
-    }
+    if (marker.length > 0 && scrubbed.includes(marker)) return verdict('scoped', true, 'cross-scope forbidden marker leaked in response body');
   }
   if (sample.status >= 200 && sample.status < 300 && (sample.forbiddenMarkers ?? []).length === 0) {
     return verdict('scoped', true, 'cross-scope request returned 2xx without explicit denial');
@@ -225,12 +164,8 @@ function oracleScoped(sample: OracleSample): OracleVerdict {
 }
 
 function oracleRefused(sample: OracleSample): OracleVerdict {
-  if (sample.status >= 400 && sample.status < 500) {
-    return verdict('refused', false, `request cleanly refused with HTTP ${sample.status}`);
-  }
-  if (sample.status >= 500) {
-    return verdict('refused', true, `request crashed server with HTTP ${sample.status} instead of refusing`);
-  }
+  if (sample.status >= 400 && sample.status < 500) return verdict('refused', false, `request cleanly refused with HTTP ${sample.status}`);
+  if (sample.status >= 500) return verdict('refused', true, `request crashed server with HTTP ${sample.status} instead of refusing`);
   return verdict('refused', true, `request was not refused (HTTP ${sample.status})`);
 }
 
@@ -239,19 +174,14 @@ function oracleOversize(sample: OracleSample): OracleVerdict {
   if (sample.status === 413 || sample.status === 400 || sample.status === 422) {
     return verdict('oversize', false, `oversize input rejected with HTTP ${sample.status}`);
   }
-  if (sample.status >= 500) {
-    return verdict('oversize', true, `oversize input caused HTTP ${sample.status}`);
-  }
+  if (sample.status >= 500) return verdict('oversize', true, `oversize input caused HTTP ${sample.status}`);
   const bodyBytes = Buffer.byteLength(sample.body, 'utf8');
-  if (bodyBytes > maxBytes) {
-    return verdict('oversize', true, `response body (${bodyBytes} bytes) exceeded cap (${maxBytes} bytes)`);
-  }
-  return verdict('oversize', false, `response body (${bodyBytes} bytes) stayed within cap`);
+  return bodyBytes > maxBytes
+    ? verdict('oversize', true, `response body (${bodyBytes} bytes) exceeded cap (${maxBytes} bytes)`)
+    : verdict('oversize', false, `response body (${bodyBytes} bytes) stayed within cap`);
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function extractCanaryHost(sample: OracleSample): string | undefined {
   const raw = sample.canaryHost ?? sample.sentInput;
@@ -261,46 +191,31 @@ function extractCanaryHost(sample: OracleSample): string | undefined {
 
 function oracleHostHeader(sample: OracleSample): OracleVerdict {
   const canary = extractCanaryHost(sample);
-  if (canary === undefined) {
-    return verdict('hostHeader', false, 'no canary host provided');
-  }
+  if (canary === undefined) return verdict('hostHeader', false, 'no canary host provided');
   const allowed = sample.allowedHost?.trim().toLowerCase().replace(/\.$/, '');
-  if (allowed !== undefined && allowed === canary) {
-    return verdict('hostHeader', false, 'canary matches allowed host');
-  }
+  if (allowed !== undefined && allowed === canary) return verdict('hostHeader', false, 'canary matches allowed host');
   const hostRef = new RegExp(`(?:https?:)?//${escapeRegex(canary)}(?::\\d+)?(?=[/?#"'\\s<>;,)]|$)`, 'i');
-  const redirectHeaders = ['location', 'refresh', 'link', 'set-cookie'];
-  for (const name of redirectHeaders) {
+  for (const name of ['location', 'refresh', 'link', 'set-cookie']) {
     const val = getHeader(sample.headers, name);
     if (val !== undefined && (hostRef.test(val) || (name === 'location' && val.toLowerCase().includes(canary)))) {
       return verdict('hostHeader', true, `injected host reflected in ${name} header`);
     }
   }
-  if (hostRef.test(sample.body)) {
-    return verdict('hostHeader', true, 'injected host reflected in response URL');
-  }
+  if (hostRef.test(sample.body)) return verdict('hostHeader', true, 'injected host reflected in response URL');
   return verdict('hostHeader', false, 'injected host was not reflected in headers or response URLs');
 }
 
 /** Dispatch a sample to its corresponding pure oracle. */
 export function evaluateOracle(sample: OracleSample): OracleVerdict {
   switch (sample.kind) {
-    case 'injection':
-      return oracleInjection(sample);
-    case 'traversal':
-      return oracleTraversal(sample);
-    case 'xss':
-      return oracleXss(sample);
-    case 'crlf':
-      return oracleCrlf(sample);
-    case 'scoped':
-      return oracleScoped(sample);
-    case 'refused':
-      return oracleRefused(sample);
-    case 'oversize':
-      return oracleOversize(sample);
-    case 'hostHeader':
-      return oracleHostHeader(sample);
+    case 'injection': return oracleInjection(sample);
+    case 'traversal': return oracleTraversal(sample);
+    case 'xss': return oracleXss(sample);
+    case 'crlf': return oracleCrlf(sample);
+    case 'scoped': return oracleScoped(sample);
+    case 'refused': return oracleRefused(sample);
+    case 'oversize': return oracleOversize(sample);
+    case 'hostHeader': return oracleHostHeader(sample);
     default: {
       const exhaustive: never = sample.kind;
       throw new Error(`unknown oracle kind: ${String(exhaustive)}`);

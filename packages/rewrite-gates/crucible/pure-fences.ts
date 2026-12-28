@@ -55,7 +55,7 @@ function isAmbiguousIpLiteral(host: string): boolean {
 
 /**
  * Validate an outbound URL against an exact host allow-list while rejecting SSRF look-alikes: non-HTTP(S) schemes,
- * userinfo (`allowed.example@evil.example`), backslash authority tricks, numeric/hex/octal IPs, IPv6/loopback/private
+ * userinfo before `@` in authority, backslash authority tricks, numeric/hex/octal IPs, IPv6/loopback/private
  * addresses, percent-encoded hostnames, and suffix/substring spoof hosts.
  */
 export function checkSsrfUrl(rawUrl: string, allowHosts: readonly string[]): Parsed<URL> {

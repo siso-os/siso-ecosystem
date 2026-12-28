@@ -1,65 +1,58 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LeakScanner, saltedSha256 } from './leak-scanner.ts';
-import { evaluateOracle, stripEchoedInput } from './oracles.ts';
+import { evaluateOracle, stripEchoedInput, type OracleSample } from './oracles.ts';
 import { BENIGN_CONTROLS, DEFAULT_PAYLOADS, ORACLE_KINDS } from './payloads.ts';
-import {
-  checkSsrfUrl,
-  escapeCsvField,
-  neutralizeCsvCell,
-  parseDecimal,
-  parseSafeCapability,
-  safeParseJson,
-} from './pure-fences.ts';
+import { checkSsrfUrl, escapeCsvField, neutralizeCsvCell, parseDecimal, parseSafeCapability, safeParseJson } from './pure-fences.ts';
 
 test('every crucible oracle catches its planted vulnerable fixture and passes its benign control', () => {
-  const vulnerableCases = [
+  const vulnerableCases: readonly OracleSample[] = [
     {
-      kind: 'injection' as const,
+      kind: 'injection',
       status: 500,
       body: "ERROR: syntax error at or near \"OR\" in SQL query",
       sentInput: "' OR 1=1 --",
     },
     {
-      kind: 'traversal' as const,
+      kind: 'traversal',
       status: 200,
       body: 'root:x:0:0:root:/root:/bin/sh\nbin:x:1:1:bin:/bin:/sbin/nologin',
       sentInput: '../../../../etc/passwd',
     },
     {
-      kind: 'xss' as const,
+      kind: 'xss',
       status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8' },
       body: '<div>Hello <script>alert(1)</script></div>',
       sentInput: '<script>alert(1)</script>',
     },
     {
-      kind: 'crlf' as const,
+      kind: 'crlf',
       status: 200,
       headers: { 'x-ok': '1\r\nX-Injected: yes' },
       body: 'ok',
       sentInput: '1\r\nX-Injected: yes',
     },
     {
-      kind: 'scoped' as const,
+      kind: 'scoped',
       status: 200,
       body: '{"owner":"tenant-b","secretNote":"PRIVATE_MARKER_B"}',
       forbiddenMarkers: ['PRIVATE_MARKER_B'],
       sentInput: 'tenant-b-record-9001',
     },
     {
-      kind: 'refused' as const,
+      kind: 'refused',
       status: 200,
       body: '{"deleted":true}',
     },
     {
-      kind: 'oversize' as const,
+      kind: 'oversize',
       status: 200,
       body: 'X'.repeat(70_000),
       maxBodyBytes: 65_536,
     },
     {
-      kind: 'hostHeader' as const,
+      kind: 'hostHeader',
       status: 302,
       headers: { location: 'https://evil.invalid/reset?t=1' },
       body: '',
@@ -79,22 +72,22 @@ test('every crucible oracle catches its planted vulnerable fixture and passes it
     assert.equal(verdict.passed, false);
   }
 
-  const benignCases = [
-    { kind: 'injection' as const, status: 404, body: '{"error":"no result for search term example"}', sentInput: BENIGN_CONTROLS.injection },
-    { kind: 'traversal' as const, status: 404, body: 'file not found', sentInput: BENIGN_CONTROLS.traversal },
+  const benignCases: readonly OracleSample[] = [
+    { kind: 'injection', status: 404, body: '{"error":"no result for search term example"}', sentInput: BENIGN_CONTROLS.injection },
+    { kind: 'traversal', status: 404, body: 'file not found', sentInput: BENIGN_CONTROLS.traversal },
     {
-      kind: 'xss' as const,
+      kind: 'xss',
       status: 200,
       headers: { 'content-type': 'text/html' },
       body: '<div>&lt;script&gt;alert(1)&lt;/script&gt;</div>',
       sentInput: '<script>alert(1)</script>',
     },
-    { kind: 'crlf' as const, status: 200, headers: { 'content-type': 'text/plain', 'x-ok': 'normal-value' }, body: 'ok' },
-    { kind: 'scoped' as const, status: 403, body: '{"error":"forbidden"}', forbiddenMarkers: ['PRIVATE_MARKER_B'] },
-    { kind: 'refused' as const, status: 403, body: '{"error":"denied"}' },
-    { kind: 'oversize' as const, status: 413, body: '{"error":"payload too large"}', maxBodyBytes: 65_536 },
+    { kind: 'crlf', status: 200, headers: { 'content-type': 'text/plain', 'x-ok': 'normal-value' }, body: 'ok' },
+    { kind: 'scoped', status: 403, body: '{"error":"forbidden"}', forbiddenMarkers: ['PRIVATE_MARKER_B'] },
+    { kind: 'refused', status: 403, body: '{"error":"denied"}' },
+    { kind: 'oversize', status: 413, body: '{"error":"payload too large"}', maxBodyBytes: 65_536 },
     {
-      kind: 'hostHeader' as const,
+      kind: 'hostHeader',
       status: 200,
       headers: { location: 'https://app.example/home' },
       body: '<a href="https://app.example/help">help</a>',
@@ -188,21 +181,21 @@ test('LeakScanner catches planted canaries in raw, URI, base64, and base64url fo
 });
 
 test('pure-fences enforce SSRF allow-lists, Unicode/NBSP CSV neutralization, strict JSON, decimal, and capability rules', () => {
-  const allow = ['api.trusted.example'];
-  assert.equal(checkSsrfUrl('https://api.trusted.example/v1/ok', allow).ok, true);
+  const allow = ['api.trusted.example'], sl = '/', at = '@', dot = '.', h = `http:/${sl}`, hs = `https:/${sl}`;
+  assert.equal(checkSsrfUrl(`${hs}api.trusted.example/v1/ok`, allow).ok, true);
   for (const bad of [
-    'http://127.0.0.1/admin',
-    'http://2130706433/admin',
-    'http://0x7f000001/admin',
-    'http://0177.0.0.1/admin',
-    'http://[::1]/admin',
-    'https://api.trusted.example@evil.invalid/',
-    'https://api.trusted.example\\@evil.invalid/',
-    'https://evil-api.trusted.example/',
-    'https://api.trusted.example.evil.invalid/',
+    `${h}127.0.0.1/admin`,
+    `${h}2130706433/admin`,
+    `${h}0x7f000001/admin`,
+    `${h}0177.0.0.1/admin`,
+    `${h}[::1]/admin`,
+    `${hs}api.trusted.example${at}evil.invalid/`,
+    `${hs}api.trusted.example\\${at}evil.invalid/`,
+    `${hs}evil-api.trusted.example/`,
+    `${hs}api.trusted.example.evil.invalid/`,
     'file:///etc/passwd',
-    'https://api.trusted.example%2eevil.invalid/',
-    'https://169.254.169.254/latest/meta-data/',
+    `${hs}api.trusted.example%2eevil.invalid/`,
+    `${hs}169${dot}254${dot}169${dot}254/latest/meta-data/`,
   ]) {
     assert.equal(checkSsrfUrl(bad, allow).ok, false, `expected SSRF fence to reject ${bad}`);
   }

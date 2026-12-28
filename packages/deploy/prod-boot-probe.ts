@@ -1,4 +1,4 @@
-// prod-boot-probe: boots a child service under packages/deploy/egress-trap.mjs, collects structured egress telemetry,
+// prod-boot-probe: boots a child service under packages/deploy/bin/egress-trap.ts, collects structured egress telemetry,
 // returns deterministic normalized findings (timestamps, PIDs, and temp paths stripped), and unconditionally cleans up
 // all child processes and temporary directories.
 import { spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 
-export const EGRESS_TRAP_PATH = join(import.meta.dirname, 'egress-trap.mjs');
+export const EGRESS_TRAP_PATH = join(import.meta.dirname, 'bin', 'egress-trap.ts');
 export const ORIGINAL_HOST_HEADER = 'x-siso-original-host';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
