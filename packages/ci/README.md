@@ -57,7 +57,7 @@ Run `node_modules/.bin/siso-ci run --clock edit` locally. Use `--clock pr` for t
 For a source checkout use `node /path/to/bedrock/bin/siso.ts ci run --clock pr` from the consumer.
 Use `--config-path ci/checks.json` for a different profile. Paths resolve from the consumer root.
 
-Add either or both optional gates to run them on PRs and trunk.
+Add either or both of these gates to run them on PRs and trunk.
 
 ```json
 {
@@ -71,6 +71,50 @@ Add either or both optional gates to run them on PRs and trunk.
 Generate a baseline from a reviewed run with `siso-check --no-cache > checks.log` followed by
 `siso-ci audit --ci-log checks.log --save ci/baseline.json`. A missing, malformed or unrelated baseline fails the job,
 as does a regression reported by speed-audit.
+
+### Opt in to verification stages
+
+Add the stages you need to `gates`. They run on all three clocks. Omitting them preserves the original plan.
+This example checks a project whose mutation target contains `export const size = 1;`.
+
+```json
+{
+  "static": true,
+  "fast-gates": true,
+  "narrowTsgolint": { "targets": ["use.ts"], "modules": ["save.ts"], "globals": ["types.d.ts"] },
+  "mutation-gate": {
+    "target": "size.ts",
+    "tests": ["size.test.ts"],
+    "mutants": [{ "id": "larger", "offset": 20, "from": "1", "to": "2" }]
+  },
+  "app-checks": { "adapter": "ci/backup.ts" },
+  "evidence-ledger": true,
+  "action-verification": { "required": ["fast-gates", "narrowTsgolint", "mutation-gate", "app-checks", "static"] }
+}
+```
+
+- `fast-gates` checks local Markdown links and secrets. Install `siso-fast-gates` and `siso-fast-cas` on the runner PATH
+  or build each in its Bedrock crate with `cargo build --locked --release`. Missing binaries use TypeScript.
+  A failed native check fails the clock. The clock reports the structural engine and the evidence store separately.
+- Install `oxlint-tsgolint` as a locked consumer dev dependency for headless `no-floating-promises`.
+  List all project roots across targets, unchanged modules and global scripts or declarations. Only targets are linted.
+  Unsupported project shapes use the original headless request.
+- Mutation tests run in an isolated copy. List additional text inputs in `support`. Use UTF-16 offsets in the original source.
+  Only assertion failures kill mutants. Successful trunk runs can share complete green results through the workflow cache.
+- The app adapter exports one or more named objects matching the [app check functions](../app-checks/index.ts).
+  For example, export `emptyBackupIsRefused` implementing `BackupApp`. Each check must return `held`. Keep stdout for the worker.
+- Action verification requires the exact set of observed stages, including `static`, any applicable wiring or speed gates
+  and `pg-pool` when recycling. It verifies the signed observations before admitting their evidence families.
+  To check recovery, add `"recovery": "ci/recovery.json", "limitSeconds": 60`. To validate a proposed write without sending it,
+  add `"write": "ci/write.json"`. The documents use [RecoveryManifest, WriteRequest and WriteChecks](../teeth/action-verification/index.ts).
+  The write document has `request` and `checks` fields. Use reviewed, synthetic inputs.
+- Any new stage enables Ed25519 evidence. Set `evidence-ledger` alone to sign the original checks.
+  The runner verifies the input ledger again after static checks and emits a `siso.ci-clock/1` receipt with the plan,
+  public key, signed ledger and a local copy under `.out/ci/receipts/`.
+  Keep build outputs in `.out/` since edits to the input tree invalidate the receipt. Retain the trusted clock output for replay.
+  Each key lasts one run and proves integrity within that run. It does not identify the runner across jobs.
+
+### Call the reusable workflow
 
 Pin both references below to the same full commit SHA. The workflow checks out the engine separately and runs
 `npm ci --ignore-scripts` if the consumer has a lockfile. The default Node version is 24.22.3. Set `runs-on` to match
@@ -94,6 +138,9 @@ jobs:
 The job restores a private copy under `.out/bedrock-trunk` beside the consumer checkout. `cacheDir` names a relative directory
 inside that copy. Local runs use `.out/ci/<clock>/<cacheDir>`. Checks can read `SISO_CI_TRUNK_CAS_DIR`,
 `SISO_TSBUILDINFO_DIR` and `SISO_PG_SNAP_DIR`. `pgPoolMode` sets `SISO_PG_PROXY_MODE` to `off`, `auto` or `on`.
+With `pgPoolMode: "recycle"`, install PostgreSQL 16 on the runner. The clock starts a temporary pool, supplies
+`SISO_PG_POOL_SOCK` and auto proxy mode to checks, then stops the daemon even on failure. Use `PgPoolClient.open()`
+and release clone leases for clean reuse. Off mode emits a structured skip and never starts PostgreSQL.
 Checks receive no signing key. Use only synthetic database fixtures and public cache data.
 Only a successful default-branch push on the trunk clock can save the copy. Set `trunk` to `read-only` to disable saves.
 

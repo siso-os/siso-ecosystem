@@ -10,3 +10,7 @@ export { walkScreens } from './walk.ts';
 export type { Known, ScreenResult, WalkKind, WalkOptions, WalkReport } from './walk.ts';
 export { parseScreenPlants, provePlants } from './plants.ts';
 export type { PlantOptions, PlantReport, PlantRow, ScreenPlant } from './plants.ts';
+
+import { FLOW_GAP_RULES, findFlowGaps } from './flow-gaps.ts';
+export { FLOW_GAP_RULES, findFlowGaps };
+export type { FlowEdge, FlowGap, FlowGapOptions, FlowGapRule, FlowGraph, FlowNode } from './flow-gaps.ts';
