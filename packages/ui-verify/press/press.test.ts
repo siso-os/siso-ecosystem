@@ -700,3 +700,16 @@ test('no load is spent after a press that changed nothing, and a fault is said o
   assert.deepEqual(done, ['load', 'load', 'Quiet', 'Also', 'Breaks', 'load', 'Breaks']);
   assert.deepEqual(report.faults.map((f) => f.code), ['console-error']);
 });
+
+test('after a control that could not be pressed, the next one gets a freshly loaded page', async () => {
+  const done: string[] = [];
+  const tab: Visitor & { close(): Promise<void> } = {
+    async go() { done.push('load'); },
+    async press(t) { done.push(t.name); return t.name !== 'Gone'; },
+    async found() { return [makeFound('First', { selected: true }), makeFound('Gone'), makeFound('Last', { selected: true })]; },
+    async shot() { return makeShot({ requests: [] }); },
+    close: async () => undefined,
+  };
+  await pressAll({ url: 'http://127.0.0.1:4555', limits: { depth: 1 }, openVisitor: async () => tab });
+  assert.deepEqual(done, ['load', 'load', 'First', 'Gone', 'load', 'Gone', 'load', 'Last']);
+});
