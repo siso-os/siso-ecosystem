@@ -17,11 +17,23 @@ test('installed speed tools cache a foreign project and catch assertion, barrel 
       recursive: true, filter: (path) => !path.endsWith('.test.ts') && !path.endsWith('/node_modules') && !path.endsWith('/target'),
     });
   }
+  const checkExports = (cwd: string) => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { STATIC_CACHE_SCHEMA } from '@siso/ecosystem/ci';
+    import { stripOnceFlag } from '@siso/ecosystem/testloop/strip-cache';
+    assert.equal(STATIC_CACHE_SCHEMA, 'siso.static-cache/3');
+    assert.match(stripOnceFlag(), /^--import=data:/);
+    for (const door of ['engine', 'truth', 'live-types', 'testloop']) {
+      assert.ok(Object.keys(await import('@siso/ecosystem/' + door)).length);
+    }`], { cwd, env });
+  const sourcePackage = readFileSync(join(stage, 'package.json'), 'utf8');
+  checkExports(stage);
   const excluded = ['.out/test-cache/private.txt', '.out/speed/unrelated.mjs', 'packages/ci/.out/cache.txt'];
   put(stage, Object.fromEntries(excluded.map(path => [path, 'must stay local'])));
   const npm = { env: { ...env, HOME: makeTmp(t, 'npm-home') }, timeout: 60_000, encoding: 'utf8' as const };
   const tar = execFileSync('npm', ['pack', '--offline', '--silent'], { ...npm, cwd: stage }).trim().split('\n').at(-1);
   assert.ok(tar && tar.endsWith('.tgz'));
+  assert.equal(readFileSync(join(stage, 'package.json'), 'utf8'), sourcePackage);
   execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-save', '--no-audit', '--no-fund', join(stage, tar)],
     { ...npm, cwd: repo });
   for (const path of excluded) assert.equal(existsSync(join(kit, path)), false, path);
@@ -43,15 +55,7 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
     [file]: source, [barrel]: entry, 'lib/answer.ts': 'export const value: number = 42;',
   });
   execFileSync('git', ['init', '-q'], { cwd: repo, env });
-  execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import assert from 'node:assert/strict';
-    import { STATIC_CACHE_SCHEMA } from '@siso/ecosystem/ci';
-    import { stripOnceFlag } from '@siso/ecosystem/testloop/strip-cache';
-    assert.equal(STATIC_CACHE_SCHEMA, 'siso.static-cache/3');
-    assert.match(stripOnceFlag(), /^--import=data:/);
-    for (const door of ['engine', 'truth', 'live-types', 'testloop']) {
-      assert.ok(Object.keys(await import('@siso/ecosystem/' + door)).length);
-    }`], { cwd: repo, env });
+  checkExports(repo);
   const run = (name: string, args: string[], code: number, want = '42') => {
     const child = spawnSync(join(bin, name), args, {
       cwd: repo, env: { ...env, EXPECTED_ANSWER: want }, encoding: 'utf8', timeout: 30_000,

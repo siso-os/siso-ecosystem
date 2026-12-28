@@ -15,10 +15,7 @@
     "./bench": "./packages/bench/index.ts",
     "./boundary-contract": "./packages/boundary-contract/index.ts",
     "./cap-box": "./packages/host/cap.api.ts",
-    "./ci": {
-      "types": "./packages/ci/index.ts",
-      "default": "./.out/speed/ci.mjs"
-    },
+    "./ci": "./packages/ci/index.ts",
     "./cockpit": "./packages/cockpit/index.ts",
     "./code-grader": "./packages/code-grader/index.ts",
     "./compiler": "./packages/compiler/index.ts",
@@ -51,31 +48,16 @@
     "./shadow": "./packages/shadow/index.ts",
     "./store": "./packs/business-starter/store/index.ts",
     "./teeth": "./packages/teeth/index.ts",
-    "./testloop": {
-      "types": "./packages/testloop/index.ts",
-      "default": "./.out/speed/testloop.mjs"
-    },
+    "./testloop": "./packages/testloop/index.ts",
     "./think": "./packages/think/index.ts",
     "./ui-recipes": "./packages/ui-recipes/index.ts",
     "./vault": "./packages/vault/index.ts",
     "./package.json": "./package.json",
     "./race": "./packages/race/index.ts",
-    "./engine": {
-      "types": "./packages/engine/index.ts",
-      "default": "./.out/speed/engine.mjs"
-    },
-    "./live-types": {
-      "types": "./packages/live-types/index.ts",
-      "default": "./.out/speed/live-types.mjs"
-    },
-    "./truth": {
-      "types": "./packages/truth/index.ts",
-      "default": "./.out/speed/truth.mjs"
-    },
-    "./testloop/strip-cache": {
-      "types": "./packages/testloop/strip-cache.ts",
-      "default": "./.out/speed/strip-cache.mjs"
-    }
+    "./engine": "./packages/engine/index.ts",
+    "./live-types": "./packages/live-types/index.ts",
+    "./truth": "./packages/truth/index.ts",
+    "./testloop/strip-cache": "./packages/testloop/strip-cache.ts"
   },
   "bin": {
     "siso-agent-kit": "./bin/siso-agent-kit.ts",
@@ -108,6 +90,7 @@
   },
   "scripts": {
     "prepare": "node bin/prepare-speed.ts",
+    "postpack": "node bin/prepare-speed.ts --source",
     "foundation": "node bin/foundation.ts",
     "verify": "TZ=UTC node bin/siso-check.ts",
     "verify:push": "TZ=UTC node bin/siso-check.ts --push",
