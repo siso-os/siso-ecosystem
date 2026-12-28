@@ -1,6 +1,6 @@
 // Lexical checks over comment-masked source. Match whole declarations and tags across line breaks.
 import { apcaRgb, concentricRadius } from "../dna/core/dna.api.ts";
-import { extractBalanced, isTokenizedGradient, parseAttrs, scanTags } from "./tag-scan.core.ts";
+import { extractBalanced, isTokenizedGradient, parseAttrs, scanTags, type TagToken, type ParsedAttrs } from "./tag-scan.core.ts";
 import type { RuleId } from "./ui-bank-gate.core.ts";
 
 export type RawHit = { rule: RuleId; line: number; message: string };
@@ -81,7 +81,19 @@ function linearGradientHits(source: string, sealed: boolean, add: (rule: RuleId,
   }
 }
 
-export function craftHits(source: string, dna: boolean, sealed: boolean, legacyLines: ReadonlySet<number>, bank = sealed): RawHit[] {
+function inaccessibleClick(tag: TagToken, parsed: ParsedAttrs, source: string): boolean {
+  const keys = [...parsed.values.keys()];
+  const hasClick = parsed.values.has("onclick") || keys.some((k) => /^(?:@|v-on:)click(?:\.|$)/.test(k));
+  if ((tag.name !== "div" && tag.name !== "span") || !hasClick || parsed.hasSpread) return false;
+  // A pointer-only backdrop can dismiss a dialog that already handles Escape.
+  if (tag.selfClosing && /^\s*<div\b[^>]*role="dialog"[^>]*onKeyDown=[\s\S]{0,100}Escape/.test(source.slice(tag.end, tag.end + 400))) return false;
+  const keyboard = parsed.values.has("onkeydown") || parsed.values.has("onkeyup")
+    || keys.some((k) => /^(?:@|v-on:)key(?:down|up)(?:\.|$)/.test(k));
+  const focusable = parsed.values.get("tabindex") === "0" || parsed.values.get(":tabindex") === "0";
+  return !focusable || !keyboard || !parsed.values.has("role");
+}
+
+export function craftHits(source: string, dna: boolean, sealed: boolean, legacyLines: ReadonlySet<number>, bank = sealed, brand = true): RawHit[] {
   const hits: RawHit[] = [];
   const starts = [0];
   for (const m of source.matchAll(/\n/g)) starts.push(m.index + 1);
@@ -100,7 +112,7 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
   const find = (rule: RuleId, pattern: RegExp, message: string): void => {
     for (const m of source.matchAll(pattern)) add(rule, m.index, message);
   };
-  if (!dna) {
+  function brandStyles(): void {
     // UIB-05 retains ownership of utility literals and legacy --siso-* stylesheets.
     const legacy = /var\(--siso-/.test(source);
     const styles = source.replace(
@@ -150,6 +162,17 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
       /\bto-(?:pink|purple|fuchsia|violet|rose)-\d{2,3}\b[^\x22\x27\x60\n]{0,120}?\bfrom-(?:purple|indigo|violet|fuchsia)-\d{2,3}\b/gi,
       "AI-slop purple/indigo-to-pink gradient");
 
+    // UIB-25: Decorative neon or purple-pink glow shadows outside DNA elevation tokens.
+    find("UIB-25",
+      /\bbox-?shadow\s*:\s*["']?\s*(?!inset\b)0(?:px)?\s+0(?:px)?\s+(?:1[2-9]|[2-9]\d|\d{3,})px\b/gi, "decorative zero-offset neon glow box-shadow");
+    find("UIB-25", /\bdrop-shadow\s*\(\s*0(?:px)?\s+0(?:px)?\s+(?:1[2-9]|[2-9]\d|\d{3,})px\b/gi, "decorative zero-offset neon glow drop-shadow");
+    find("UIB-25", /(?<![\w-])shadow-(?:purple|violet|fuchsia|pink|indigo|cyan)-\d{2,3}(?:\/\d+)?(?![\w-])/gi,
+      "decorative colored neon glow shadow utility");
+    find("UIB-25", /(?<![\w-])(?:drop-)?shadow-\[0(?:px)?_0(?:px)?_(?:1[2-9]|[2-9]\d|\d{3,})px_[^\]]+\]/gi,
+      "arbitrary zero-offset neon glow shadow utility");
+  }
+  if (!dna && brand) brandStyles();
+  if (!dna) {
     // UIB-24: AI-slop placeholder Latin, cliché SaaS copy, or decorative emoji spam in UI markup.
     find("UIB-24", /\blorem\s+ipsum\b|\bdolor\s+sit\s+amet\b|\bconsectetur\s+adipiscing\b/gi, "placeholder Latin copy in UI source");
     find("UIB-24",
@@ -160,15 +183,6 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
       "cliche AI-slop SaaS copy");
     find("UIB-24", /<(?:h[1-6]|button|a|span|p|div|li|label)\b[^>]*>[^<]*(?:\u{1F680}|\u{2728}|\u{1F525}|\u{1F3AF}|\u{1F4A1}|\u{26A1})/giu,
       "decorative emoji spam in UI copy");
-
-    // UIB-25: Decorative neon or purple-pink glow shadows outside DNA elevation tokens.
-    find("UIB-25",
-      /\bbox-?shadow\s*:\s*["']?\s*(?!inset\b)0(?:px)?\s+0(?:px)?\s+(?:1[2-9]|[2-9]\d|\d{3,})px\b/gi, "decorative zero-offset neon glow box-shadow");
-    find("UIB-25", /\bdrop-shadow\s*\(\s*0(?:px)?\s+0(?:px)?\s+(?:1[2-9]|[2-9]\d|\d{3,})px\b/gi, "decorative zero-offset neon glow drop-shadow");
-    find("UIB-25", /(?<![\w-])shadow-(?:purple|violet|fuchsia|pink|indigo|cyan)-\d{2,3}(?:\/\d+)?(?![\w-])/gi,
-      "decorative colored neon glow shadow utility");
-    find("UIB-25", /(?<![\w-])(?:drop-)?shadow-\[0(?:px)?_0(?:px)?_(?:1[2-9]|[2-9]\d|\d{3,})px_[^\]]+\]/gi,
-      "arbitrary zero-offset neon glow shadow utility");
 
     // UIB-26: Fixed 100vh mobile viewport trap or HTML document missing a viewport meta tag.
     find("UIB-26", /(?<![-\w])height\s*:\s*["']?100vh(?:\s*!important)?(?=["';,}\s]|$)/gi, "fixed 100vh viewport trap; use min-height: 100dvh");
@@ -241,7 +255,7 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
     const missing = ["empty", "loading", "error"].filter((state) => !new RegExp("\\b(?:is|render)?" + state + "(?:State)?\\b", "i").test(slot));
     if (missing.length) add("UIB-14", offset, "escape slot lacks " + missing.join(", "));
   };
-  if (!sealed) {
+  if (brand && !sealed) {
     for (const m of source.matchAll(/\b(?:function|const)\s+\w*(?:Escape|Custom)Slot\b[\s\S]*?(?=\n(?:export |function |const )|$)/g)) checkStates(m[0],
       m.index);
   }
@@ -258,6 +272,7 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
       /user-?select\s*:\s*["']?none\b|\bselect-none\b/i.test(attrs)) {
       add("UIB-12", tag.start, "blocked data selection");
     }
+    if (inaccessibleClick(tag, parsed, source)) add("UIB-27", tag.start, `<${name}> click handler lacks keyboard access or interactive semantics`);
     // UIB-28: Missing <img> alt text or unlabelled icon-only <button> (deterministic a11y).
     const imgSemantics = (parsed.values.get("role") ?? "").toLowerCase();
     const ariaHidden = (parsed.values.get("aria-hidden") ?? "").toLowerCase();
@@ -276,14 +291,14 @@ export function craftHits(source: string, dna: boolean, sealed: boolean, legacyL
         }
       }
     }
-    if (!sealed && (/(?:Escape|Custom)Slot$/.test(name) || /\bdata-escape-slot\b/.test(attrs))) {
+    if (brand && !sealed && (/(?:Escape|Custom)Slot$/.test(name) || /\bdata-escape-slot\b/.test(attrs))) {
       const end = tag.selfClosing ? -1 : source.indexOf("</" + name + ">", tag.end);
       const slot = end < 0 ? attrs : source.slice(tag.start, end);
       checkStates(slot, tag.start);
     }
     const cls = /\b(?:class|className)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{([^}]*)\})/.exec(attrs);
     const classValue = cls?.[1] ?? cls?.[2] ?? [...(cls?.[3] ?? "").matchAll(/["'`]([^"'`]*)["'`]/g)].map((x) => x[1]).join(" ");
-    if (!dna && /(?<![\w-])ease-linear(?![\w-])/.test(classValue) && !EXEMPT_MOTION.test(attrs)) {
+    if (brand && !dna && /(?<![\w-])ease-linear(?![\w-])/.test(classValue) && !EXEMPT_MOTION.test(attrs)) {
       add("UIB-17", tag.start, "raw ease-linear utility on UI transition");
     }
     if (/(?<![\w:-])opacity-0(?![\w-])/.test(classValue) &&

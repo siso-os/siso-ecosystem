@@ -67,7 +67,7 @@ export const RULES: Readonly<Record<RuleId, { suggest: string; organ: string | n
   "UIB-24": { suggest: "replace AI-slop placeholder text, buzzwords, or decorative emoji with plain domain copy", organ: null },
   "UIB-25": { suggest: "use DNA elevation tokens var(--ui-shadow-card) or var(--ui-shadow-overlay) instead of neon glow shadows", organ: null },
   "UIB-26": { suggest: "use min-height: 100dvh or min-h-dvh instead of fixed 100vh, and include a viewport meta tag", organ: null },
-  "UIB-27": { suggest: "remove positive tabindex (> 0); keep natural DOM focus order with 0 or -1", organ: null },
+  "UIB-27": { suggest: "use a native button for actions and keep natural focus order with tabindex 0 or -1", organ: null },
   "UIB-28": { suggest: "add alt=\"...\" (or alt=\"\" for decorative images) on images and aria-label on icon-only buttons", organ: null },
   "UIB-29": { suggest: "render structured React/DOM nodes instead of raw HTML sinks (or sanitize with a signed gap)", organ: null },
   "UIB-30": { suggest: "pair target=\"_blank\" links with rel=\"noopener noreferrer\" to block reverse tabnabbing", organ: null },
@@ -142,12 +142,12 @@ function isPropSuppliedId(source: string, idExpr: string, isDynamic: boolean): b
   return new RegExp(`\\(\\s*\\{[^}]*\\b${idExpr}\\b`).test(source);
 }
 
-function detect(file: string, lines: readonly string[], sealedOrgan: boolean): RawHit[] {
+function detect(file: string, lines: readonly string[], sealedOrgan: boolean, brand = true): RawHit[] {
   const hits: RawHit[] = [];
   const ui = UI_EXT.test(file);
   const style = STYLE_EXT.test(file);
   const code = CODE_EXT.test(file);
-  const bank = sealedOrgan || isBankPath(file);
+  const bank = !brand || sealedOrgan || isBankPath(file);
   const window = (i: number, before: number, after: number): string => lines.slice(Math.max(0, i - before), i + after + 1).join("\n");
 
   for (const [i, line] of lines.entries()) {
@@ -155,10 +155,10 @@ function detect(file: string, lines: readonly string[], sealedOrgan: boolean): R
     if (ui && !bank && (/<table[\s>]/i.test(line) || /role\s*=\s*\{?["'](grid|table)["']/.test(line))) {
       hits.push({ rule: "UIB-01", line: n, message: "hand-written table/grid" });
     }
-    if (ui && /\buseEffect\s*\(/.test(line) && /\bfetch\s*\(|\baxios\s*[.(]/.test(window(i, 0, 8))) {
+    if (brand && ui && /\buseEffect\s*\(/.test(line) && /\bfetch\s*\(|\baxios\s*[.(]/.test(window(i, 0, 8))) {
       hits.push({ rule: "UIB-02", line: n, message: "raw fetch inside useEffect" });
     }
-    if (code && /\.toFixed\(\s*2\s*\)/.test(line) && MONEY.test(window(i, 1, 1))) {
+    if (brand && code && /\.toFixed\(\s*2\s*\)/.test(line) && MONEY.test(window(i, 1, 1))) {
       hits.push({ rule: "UIB-03", line: n, message: "float money formatting with toFixed(2)" });
     }
     if (ui && !bank) {
@@ -167,7 +167,7 @@ function detect(file: string, lines: readonly string[], sealedOrgan: boolean): R
       if (overlay || dialog) hits.push({ rule: "UIB-04", line: n,
         message: overlay ? "hand-rolled fixed overlay modal/drawer" : "hand-rolled role=dialog" });
     }
-    if ((ui || style) && !isDnaPath(file)) {
+    if (brand && (ui || style) && !isDnaPath(file)) {
       const outside = line.replace(/--(?:ui|dna)-[\w-]+\s*:[^;{}]+;?|(?:-webkit-)?mask-image\s*:[^;{}]+;?/gi, "");
       const hex = HEX.exec(outside);
       const isAnchor = hex !== null && /(href|to|id)\s*=\s*["'{`]*$/.test(outside.slice(0, hex.index + (hex[1]?.length ?? 0)));
@@ -248,9 +248,22 @@ function detect(file: string, lines: readonly string[], sealedOrgan: boolean): R
   }
   if (isScannable(file)) {
     const legacyLines = new Set(hits.filter((hit) => hit.rule === "UIB-05").map((hit) => hit.line));
-    hits.push(...craftHits(joined, isDnaPath(file), sealedOrgan, legacyLines, bank));
+    hits.push(...craftHits(joined, isDnaPath(file), sealedOrgan, legacyLines, bank, brand));
   }
   return hits;
+}
+
+// External code has no module seals, organ contracts, or exception comments. New rules are opt-in.
+const UNIVERSAL = new Set<RuleId>([
+  "UIB-09", "UIB-10", "UIB-12", "UIB-18", "UIB-21", "UIB-22", "UIB-23", "UIB-24",
+  "UIB-26", "UIB-27", "UIB-28", "UIB-29", "UIB-30", "UIB-31", "UIB-32", "UIB-33",
+]);
+
+export function scanUniversal(file: string, source: string): Finding[] {
+  const hits = detect(file, maskComments(source).split("\n"), false, false);
+  return hits.filter(hit => UNIVERSAL.has(hit.rule))
+    .map(hit => ({ ...hit, file, suggest: RULES[hit.rule].suggest }))
+    .toSorted((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
 }
 
 const HATCHABLE: readonly RuleId[] = (Object.keys(RULES) as RuleId[]).filter((r) => r !== "UIB-07");

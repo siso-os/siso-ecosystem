@@ -296,6 +296,12 @@
       "shipsToClients": true,
       "reason": "Verifies signed benchmark receipts and enforces suite-wide promotion rules."
     },
+    "packages/prove-fix": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Fail-on-base, pass-on-head bug-fix proof runner with vacuous-run rejection."
+    },
     "packages/proved-skip": {
       "bucket": "check",
       "artifact": "bedrock-check",
