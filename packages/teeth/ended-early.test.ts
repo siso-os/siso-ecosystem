@@ -65,3 +65,16 @@ test('a file that ends before its tests are done is no pass', { concurrency: tru
     }),
   ]);
 });
+
+test('stored reports cannot count zero assertions, skipped cases or inflated pass totals as success', async (t) => {
+  const root = makeTmp(t, 'observations');
+  const good = { tests: 2, pass: 2, fail: 0, assertions: 3 };
+  put(root, {
+    'good.json': good, 'none.json': { ...good, assertions: 0 }, 'skip.json': { ...good, pass: 0, skipped: 2 },
+    'inflated.json': { ...good, pass: 3 }, 'none.tap': '# tests 2\n# pass 2\n# fail 0\n# assertions 0\n',
+  });
+  for (const file of ['good.json', 'none.json', 'skip.json', 'inflated.json', 'none.tap']) {
+    const result = await strict(root, ['--from', file]);
+    assert.equal(result.code, file === 'good.json' ? 0 : 1, file + result.err);
+  }
+});

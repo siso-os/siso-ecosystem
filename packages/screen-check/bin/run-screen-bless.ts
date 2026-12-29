@@ -1,6 +1,6 @@
 // siso screen-bless: approve screenshots by name and reason, and check that every one on disk is still approved.
 //   check   --dir SHOTS --ledger FILE
-//   approve --dir SHOTS --ledger FILE --by NAME --why TEXT [file.png ...]   (no files named: all of them)
+//   approve --dir SHOTS --ledger FILE --by NAME --why TEXT [--review HASH] [file.png ...]   (no files named: all of them)
 // The ledger records who said yes; it does not prove it. Commit it, so a review sees each approval.
 // Exit 0 approved, 1 refused or unapproved, 2 nothing to judge.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,11 +12,12 @@ import { approve, checkApprovals, readApprovals, type Shot } from '../screen-ble
 function run(argv: readonly string[]): number {
   const { values, positionals } = parseArgs({
     args: [...argv], allowPositionals: true,
-    options: { dir: { type: 'string' }, ledger: { type: 'string' }, by: { type: 'string' }, why: { type: 'string' } },
+    options: { dir: { type: 'string' }, ledger: { type: 'string' }, by: { type: 'string' }, why: { type: 'string' },
+      review: { type: 'string', multiple: true } },
   });
   const [verb, ...named] = positionals;
   if ((verb !== 'check' && verb !== 'approve') || values.dir === undefined || values.ledger === undefined) {
-    process.stderr.write('usage: siso screen-bless check|approve --dir SHOTS --ledger FILE [--by NAME --why TEXT] [file.png ...]\n');
+    process.stderr.write('usage: siso screen-bless check|approve --dir SHOTS --ledger FILE [--by NAME --why TEXT] [--review HASH] [file.png ...]\n');
     return 2;
   }
   const dir = resolve(values.dir);
@@ -24,6 +25,10 @@ function run(argv: readonly string[]): number {
   const shots: Shot[] = found.filter((f) => f.endsWith('.png')).map((f) => f.split(sep).join('/')).toSorted()
     .map((file) => ({ file, bytes: readFileSync(join(dir, file)) }));
   const approvals = readApprovals(existsSync(values.ledger) ? parseJson(readFileSync(values.ledger, 'utf8')) : null);
+  if (existsSync(values.ledger) && approvals.length === 0) {
+    process.stderr.write('screen-bless: existing ledger contains no approvals\n');
+    return 2;
+  }
   if (shots.length === 0 && (verb === 'approve' || approvals.length === 0)) {
     process.stdout.write(`NOT MEASURED: no screenshot under ${dir}\n`);
     return 2;
@@ -38,7 +43,7 @@ function run(argv: readonly string[]): number {
   const missing = named.filter((n) => !shots.some((s) => s.file === n));
   const result = missing.length > 0
     ? { approvals, refused: missing.map((m) => `${m}: no such screenshot`) }
-    : approve(picked, approvals, { by: values.by ?? '', why: values.why ?? '' });
+    : approve(picked, approvals, { by: values.by ?? '', why: values.why ?? '' }, { reviewed: values.review ?? [] });
   if (result.refused.length > 0) {
     for (const r of result.refused) process.stdout.write(`REFUSED ${r}\n`);
     return 1;

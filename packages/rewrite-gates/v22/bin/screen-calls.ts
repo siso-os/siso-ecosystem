@@ -25,11 +25,11 @@ function run(): number {
     return 2;
   }
   const r = checkRouteWireAt(resolve(arg('--repo') ?? '.'), routeWireOptions(part));
-  const seen = (r.stats['clientCalls'] ?? 0) > 0 && (r.stats['routes'] ?? 0) > 0;
+  const seen = (r.stats['checked'] ?? 0) > 0 && (r.stats['routes'] ?? 0) > 0;
   const summary = `${r.stats['clientCalls'] ?? 0} screen calls, ${r.stats['routes'] ?? 0} routes, ${r.stats['notFollowed'] ?? 0} calls not followed, `
     + `${r.stats['prefixOnly'] ?? 0} matched by a path prefix only (not proven)`;
   process.stdout.write(argv.includes('--json') ? `${JSON.stringify(r, null, 2)}\n` : `${formatReport(r)}\n${seen ? summary : `NOT MEASURED: ${summary}`}\n`);
-  if (!r.ok) return 1;
+  if (r.findings.some((f) => f.severity === 'hard' && !['no-routes', 'no-client-calls'].includes(f.code))) return 1;
   return seen ? 0 : 2;
 }
 

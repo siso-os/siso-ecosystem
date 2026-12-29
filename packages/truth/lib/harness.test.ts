@@ -133,3 +133,14 @@ describe('the prover and siso-test call the same file a clean green', { concurre
     assert.equal(v.ok, other?.status === 'pass', `siso-test says ${other?.status}`);
   });
 });
+
+test('a passing file cannot mask an empty or skipped one', () => {
+  const pass = { status: 'pass', counts: { tests: 1, pass: 1, assertions: 1, fail: 0, skipped: 0, cancelled: 0, todo: 0 } };
+  const check = (second: unknown) => harnessVerdict(COLD_CMD, JSON.stringify({
+    schema: 'siso.test/1', mode: 'cold', ok: true, counts: { files: 2, ran: 2, cached: 0, pass: 2, fail: 0 }, files: [pass, second],
+  }));
+  assert.equal(check(pass).ok, true);
+  assert.equal(check({ status: 'skipped' }).ok, false);
+  assert.equal(check({ ...pass, counts: { ...pass.counts, assertions: 0 } }).ok, false);
+  assert.equal(check({ ...pass, counts: { ...pass.counts, tests: 0, pass: 0 } }).ok, false);
+});

@@ -1,7 +1,6 @@
 {
   "blood-tools/diet_fast": { "reviewBy": "2027-01-08" },
   "blood-tools/oss_gate_fast": { "reviewBy": "2027-01-08" },
-  "boundary-contract": { "reviewBy": "2027-01-08" },
   "compiler/vite-oxc-react.ts": { "reviewBy": "2027-01-08", "why": "Vite plugin exported for downstream apps" },
   "db/pg-proxy-native.ts": { "reviewBy": "2027-01-08" },
   "db/sqlcheck-native.ts": { "reviewBy": "2027-01-08" },

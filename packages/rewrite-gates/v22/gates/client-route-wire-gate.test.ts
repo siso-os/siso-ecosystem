@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { checkRouteWire, checkRouteWireAt, clientCalls, manifestRoutes, normalizePath, serverRoutes } from './client-route-wire-gate.ts';
 import { codes, tempTree, tree } from './test-util.ts';
@@ -119,4 +121,43 @@ describe('client-route-wire-gate app helpers and hand-written servers', () => {
     const r = checkRouteWire(tree({ 'server/s.ts': handWritten, 'web/a.ts': 'export const nothing = 1;\n' }), app);
     assert.deepEqual(codes(r), ['no-client-calls']);
   });
+});
+
+test('strict screen checks require concrete HTTP and RPC doors for every call', () => {
+  const check = (extra: string) => checkRouteWire(tree({
+    'server/doors.ts': "server.rpc('orders.list', list); app.get('/orders', list); // app.get('/typo', list)",
+    'web/page.tsx': "client.rpc('orders.list'); fetch('/orders'); " + extra,
+  }), { ...opts, strict: true });
+  assert.equal(check("/* fetch(bad) */ const note = \"rpc('missing')\";").ok, true);
+  assert.deepEqual(codes(check("rpc('orders.lits')")), ['unknown-rpc']);
+  assert.deepEqual(codes(check("fetch('/typo')")), ['unknown-route']);
+  assert.deepEqual(codes(check("fetch('/orders', {method:'DELETE'})")), ['method-mismatch']);
+  for (const call of ['rpc(name)', 'fetch(url)', "fetch('/orders' + suffix)", "fetch('/orders', {method: verb})"]) {
+    assert.deepEqual(codes(check(call)), ['unresolved-call'], call);
+  }
+  const empty = checkRouteWire(tree({ 'server/routes.ts': server, 'web/page.ts': "fetch('/static/logo')" }), { ...opts, strict: true });
+  assert.equal(empty.ok, false);
+  assert.deepEqual(codes(empty), ['no-client-calls']);
+});
+
+test('screen-calls CLI fails closed on unproven paths and an empty inventory', (t) => {
+  const run = (screen: string) => {
+    const app = tempTree({
+      'config.json': JSON.stringify({ routeWire: { ...opts, helpers: { invoke: 'RPC' }, routeVariables: ['path'] } }),
+      'server/openapi.json': JSON.stringify([{ method: 'RPC', path: 'orders.read' }]),
+      'server/routes.ts': "app.get('/orders', list); if (path.startsWith('/admin/')) forward(); // path === '/gone'",
+      'web/page.ts': screen,
+    });
+    t.after(() => app.cleanup());
+    const command = join(import.meta.dirname, '../bin/screen-calls.ts');
+    return spawnSync(process.execPath, [command, '--repo', app.dir, '--config', join(app.dir, 'config.json'), '--json'],
+      { encoding: 'utf8', timeout: 10000 });
+  };
+  const green = run("invoke('orders.read'); fetch('/orders');");
+  assert.equal(green.status, 0, green.stdout + green.stderr);
+  assert.match(green.stdout, /"checked": 2/);
+  const red = run("invoke('orders.red'); fetch('/admin/missing'); fetch('/gone'); fetch(target);");
+  assert.equal(red.status, 1);
+  for (const code of ['unknown-rpc', 'unknown-route', 'prefix-only', 'unresolved-call']) assert.ok(red.stdout.includes(code), red.stdout);
+  assert.equal(run("fetch('/static/icon')").status, 2);
 });

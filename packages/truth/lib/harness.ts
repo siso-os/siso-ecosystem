@@ -59,14 +59,13 @@ function summaries(out: string): Record<string, number>[] {
 }
 
 /** Summed node:test counts from a run's output, or null when no complete summary was printed. */
-function testSummary(out: string): Counts | null {
-  const runs = summaries(out);
+function testSummary(runs: readonly Record<string, number>[]): Counts | null {
   if (!runs.length || !runs.every((r) => KEYS.every((k) => Number.isFinite(r[k])))) return null;
   const sum = (k: Key): number => runs.reduce((n, r) => n + (r[k] ?? 0), 0);
   return { tests: sum('tests'), pass: sum('pass'), fail: sum('fail'), cancelled: sum('cancelled'), skipped: sum('skipped'), todo: sum('todo') };
 }
 
-function num(v: unknown): number { return typeof v === 'number' && Number.isFinite(v) ? v : -1; }
+function num(v: unknown): number { return typeof v === 'number' && Number.isSafeInteger(v) ? v : -1; }
 
 function parseSisoJson(cmd: string, out: string): HarnessVerdict | null {
   const trimmed = out.trim();
@@ -80,11 +79,15 @@ function parseSisoJson(cmd: string, out: string): HarnessVerdict | null {
   if ([files, cached, ran, pass, fail, unaffected].some((n) => n < 0)) {
     return { ok: false, reason: 'siso-test JSON summary is incomplete: not a provable GREEN', counts: null };
   }
+  if (c['assertions'] !== undefined && num(c['assertions']) < 1) return { ok: false, reason: 'no assertions observed', counts: null };
   const fileRows = Array.isArray(raw['files']) ? raw['files'].filter(isRecord) : [];
   let tests = 0, tPass = 0, tFail = 0, cancelled = 0, skipped = 0, todo = 0, withCounts = 0;
   for (const row of fileRows) {
     const fc = row['counts'];
-    if (!isRecord(fc)) continue;
+    if (row['status'] !== 'pass' || !isRecord(fc) || num(fc['tests']) < 1 || fc['tests'] !== fc['pass']
+      || (fc['assertions'] !== undefined && num(fc['assertions']) < 1)) {
+      return { ok: false, reason: 'a file did not report an executed passing suite', counts: null };
+    }
     withCounts++;
     tests += Math.max(0, num(fc['tests']));
     tPass += Math.max(0, num(fc['pass']));
@@ -105,7 +108,7 @@ function parseSisoJson(cmd: string, out: string): HarnessVerdict | null {
   for (const k of ['skipped', 'todo', 'cancelled', 'fail'] as const) {
     if (counts[k] > 0) return { ok: false, reason: `siso-test summary shows ${counts[k]} ${k}: not a clean GREEN`, counts };
   }
-  if (raw['ok'] !== true || pass !== ran || counts.pass !== counts.tests) {
+  if (files !== ran || withCounts !== files || raw['ok'] !== true || pass !== ran || counts.pass !== counts.tests) {
     return { ok: false, reason: `siso-test passed ${counts.pass} of ${counts.tests} tests (${pass}/${ran} files)`, counts };
   }
   return { ok: true, reason: `${counts.pass}/${counts.tests} passed across ${ran} files, 0 skipped (cold)`, counts };
@@ -134,7 +137,7 @@ function sisoTestVerdict(cmd: string, out: string): HarnessVerdict {
   for (const k of ['skipped', 'todo', 'cancelled', 'fail'] as const) {
     if (counts[k] > 0) return { ok: false, reason: `siso-test summary shows ${counts[k]} ${k}: not a clean GREEN`, counts };
   }
-  if (pass !== ran || !/^PASS every selected test file is green$/m.test(out)) {
+  if (files !== ran || pass !== ran || !/^PASS every selected test file is green$/m.test(out)) {
     return { ok: false, reason: `siso-test passed ${pass} of ${ran} files without a clean PASS line`, counts };
   }
   return { ok: true, reason: `${pass}/${ran} files passed, 0 skipped (cold)`, counts };
@@ -142,12 +145,16 @@ function sisoTestVerdict(cmd: string, out: string): HarnessVerdict {
 
 /** Whether an exit-0 run's output really is a clean, complete node:test or siso-test GREEN. */
 export function harnessVerdict(cmd: string, out: string): HarnessVerdict {
+  if (/^(?:(?:#|ℹ) )?(?:(?:assertions|cases|executed)[: ]+0|0 (?:assertions|cases|executed))\b/im.test(out)) {
+    return { ok: false, reason: 'zero observations reported', counts: null };
+  }
   const isNodeTest = NODE_TEST_CMD.test(cmd);
   if (!isNodeTest && (SISO_TEST_CMD.test(cmd) || SISO_TEST_OUT.test(out))) return sisoTestVerdict(cmd, out);
-  const counts = testSummary(out);
-  if (!NODE_TEST_CMD.test(cmd) && summaries(out).length === 0) return { ok: true, reason: 'not a node:test run', counts: null };
+  const runs = summaries(out);
+  const counts = testSummary(runs);
+  if (!isNodeTest && runs.length === 0) return { ok: true, reason: 'not a node:test run', counts: null };
   if (counts === null) return { ok: false, reason: 'node:test printed no complete summary (truncated output or a reporter that hides the counts): not a provable GREEN', counts };
-  if (counts.tests === 0) return { ok: false, reason: 'node:test ran 0 tests: a vacuous GREEN', counts };
+  if (runs.some((run) => run['tests'] === 0)) return { ok: false, reason: 'node:test ran 0 tests: a vacuous GREEN', counts };
   for (const k of ['skipped', 'todo', 'cancelled', 'fail'] as const) {
     if (counts[k] > 0) return { ok: false, reason: `node:test summary shows ${counts[k]} ${k}: not a clean GREEN`, counts };
   }

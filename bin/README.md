@@ -109,3 +109,13 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `organ` takes [baseline metrics](../packages/evolve/deflate.ts) under `baseline` and an [organ evaluation](../packages/ui-recipes/organ-bank.ts) under `candidate`. Both accessibility and measured improvement must pass.
 
 For regression promotion run `node bin/siso.ts scar-promote --repo DIR --check --json`. It compares the repository’s SCARS.json with shipped guards and exits 1 for a universal regression awaiting promotion.
+
+## Consumer enforcement
+
+Use `node bin/siso.ts` with the following commands from a checkout.
+
+- `connected-check --census --strict --repo DIR --config FILE` follows production imports. Set `entrypoints` and `maxUnused: 0` to reject dead or tests-only files. Use `--explain FILE` for a chain.
+- `screen-calls --repo DIR --config FILE` reads `routeWire.clientRoots` and `routeWire.serverRoots`. Alongside HTTP routes it checks literal `rpc(name)`, `client.rpc(name)` and `api.rpc(name)` against `server.rpc`, `router.rpc`, `rpc.register`, `registerRpc` or manifest entries like `{"method":"RPC","path":"orders.list"}`. Map custom callers with `helpers`. Unresolved calls and prefix-only matches fail. An empty or entirely ignored inventory cannot pass.
+- `ui-laws --repo DIR` checks literal spacing and colours outside token files, keyboard activation, labels and alt text, raw HTML, widths over 390px without a responsive cap, empty catches, floating-point money and untranslated code cells. Configure `"alerts":{"kinds":["busy"],"owners":["src/parse.ts"]}` to flag screens that guess server errors from message text. These lexical checks complement `screen-rules --url URL --shots DIR` on rendered pages.
+- Run `screen-bless check --dir DIR --ledger FILE` and inspect the changed images. For each replacement pass its printed change hash as `--review HASH` to `screen-bless approve --dir DIR --ledger FILE --by REVIEWER --why REASON`. Use a reason of at least 20 characters. The hash binds the path and both versions. The ledger records a reviewer's declaration, so keep it under code review.
+- `health-board --config FILE --repo DIR --json` runs trusted commands with individual `limitMs` deadlines. Timed-out checks turn the board red. A custom `saw` capture must be a positive integer. Incomplete, skipped or empty test runs remain unproven. For runners that report assertion counts, include `# assertions N` in TAP or `assertions` in a stored JSON summary for `node packages/teeth/strict-test-assert.ts --from FILE`. Node's default TAP reports test counts only.

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { APP_LAW_RULES } from './ui-law-app.ts';
 import { lintUiLawFile, lintUiLaws, UI_LAW_RULES } from './ui-law-lint.ts';
 
-test('catches all 7 UI laws in planted fixtures', () => {
+test('catches all screen laws in planted fixtures', () => {
   const report = lintUiLaws([
     {
       path: 'src/features/orders/OrdersView.tsx',
@@ -14,6 +14,9 @@ test('catches all 7 UI laws in planted fixtures', () => {
         '  useEffect(() => {',
         '    fetch("/api/orders");',
         '  }, []);',
+        '  try { save() } catch {}',
+        '  const cell = <td>{row.sku}</td>;',
+        '  const box = <div onClick={save} style={{ padding: 8, width: 700 }}><img src={icon}/></div>;',
         '  const label = (cents / 100).toFixed(2);',
         '  const colour = "#ff3366";',
         '  return <div style={{ color: colour }}>{label}{calcTax}</div>;',
@@ -131,4 +134,33 @@ test('a clean app passes the app laws, and a receipt or an untouched locked file
   assert.deepEqual(lintUiLaws(files, { ...APP_OPTIONS, changedFiles: new Set() }).findings, []);
   const inTest = [{ path: 'src/pay.test.ts', content: 'const x: any = 1;' }];
   assert.deepEqual(lintUiLaws(inTest).findings, []);
+});
+
+test('phone, keyboard, content and money laws each reject a single planted regression', () => {
+  const cases = [
+    ['NO_RAW_STYLE_VALUE', 'padding: token.space', 'padding: 8'],
+    ['NO_RAW_STYLE_VALUE', 'color: token.ink', 'color: "rgb(1,2,3)"'],
+    ['CLICK_NEEDS_KEYBOARD', '<div role="button" tabIndex={0} onKeyDown={go} onClick={go}/>', '<div onClick={() => go()}/>'],
+    ['REQUIRE_ACCESSIBLE_NAME', '<img alt="" src={icon}/>', '<img src={icon}/>'],
+    ['REQUIRE_ACCESSIBLE_NAME', '<button aria-label="Save"><Icon/></button>', '<button><Icon/></button>'],
+    ['REQUIRE_ACCESSIBLE_NAME', '<label htmlFor="n">Name</label><input id="n"/>', '<input id="n"/>'],
+    ['NO_RAW_INNER_HTML', '<div>{text}</div>', '<div dangerouslySetInnerHTML={{__html: text}}/>'],
+    ['NO_PHONE_OVERFLOW', 'width: 450, maxWidth: "100%"', 'width: 450'],
+    ['NO_SILENT_CATCH', 'try { go() } catch (e) { report(e) }', 'try { go() } catch (e) { /* ignored */ }'],
+    ['NO_SILENT_CATCH', 'save().catch(report)', 'save().catch(() => {})'],
+    ['NO_FLOAT_MONEY_MATH', 'const price = 150', 'const price = 1.50'],
+    ['NO_FLOAT_MONEY_MATH', '<b>{formatMoney(price)}</b>', '<b>{price/100}</b>'],
+    ['PROTECT_CODE_CELL', '<td translate="no">{item.sku}</td>', '<td>{item.sku}</td>'],
+  ];
+  const lint = (content: string, path = 'page.jsx') => lintUiLaws([{ path, content }]);
+  for (const [rule, clean = '', planted = ''] of cases) {
+    assert.equal(lint(clean).ok, true, clean);
+    assert.deepEqual(lint(planted).findings.map((f) => f.rule), [rule], planted);
+  }
+  assert.equal(lint('try { save() } catch {}', 'src/ui/save.ts').ok, false);
+  assert.equal(lint('@media (min-width: 480px) { .box { width: 100% } }', 'view.css').ok, true);
+  assert.equal(lint('.box { padding: 8px; color: red }', 'tokens.css').ok, true);
+  assert.equal(lint('.box { width: 720px; max-width: 100%; gap: var(--space) }', 'view.css').ok, true);
+  assert.deepEqual(lint('.box { min-width: 400px; gap: 1rem }', 'view.css').findings.map((f) => f.rule),
+    ['NO_RAW_STYLE_VALUE', 'NO_PHONE_OVERFLOW']);
 });

@@ -9,6 +9,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { checkNoShadowParsers } from '../../boundary-contract/index.ts';
+import { parseJson } from '../../contract/contract.api.ts';
 import { runCssCensus } from '../css-census.ts';
 import { lintUiLaws, UI_LAW_RULES } from '../ui-law-lint.ts';
 
@@ -53,7 +55,7 @@ export function runUiLaws(argv: readonly string[]): number {
   }
   const repo = resolve(repoArg);
   const configPath = arg(argv, '--config');
-  const parsed: unknown = configPath === undefined ? {} : JSON.parse(readFileSync(configPath, 'utf8'));
+  const parsed: unknown = configPath === undefined ? {} : parseJson(readFileSync(configPath, 'utf8'));
   if (!isRecord(parsed)) {
     process.stderr.write('ui-laws: settings must be a JSON object\n');
     return 2;
@@ -99,17 +101,31 @@ export function runUiLaws(argv: readonly string[]): number {
     entrySheets: strings(css['entrySheets']),
   });
 
+  const alerts = parsed['alerts'];
+  if (alerts !== undefined && (!isRecord(alerts) || !Array.isArray(alerts['kinds'])
+    || !alerts['kinds'].every((v: unknown) => typeof v === 'string' && v.trim())
+    || (alerts['owners'] !== undefined && (!Array.isArray(alerts['owners']) || !alerts['owners'].every((v: unknown) => typeof v === 'string'))))) {
+    process.stderr.write('ui-laws: alerts needs kinds and optional owners as string arrays\n');
+    return 2;
+  }
+  const boundary = isRecord(alerts) ? checkNoShadowParsers(
+    sources.filter((f) => /\.[cm]?[jt]sx?$/.test(f.path)).map(({ path, content }) => ({ path, text: content })),
+    strings(alerts['kinds']).map((kind) => ({ kind })), { owners: strings(alerts['owners']) },
+  ) : null;
+
   const allow = isRecord(parsed['allow']) ? parsed['allow'] : {};
   const limit = (key: string): number => (typeof allow[key] === 'number' ? allow[key] : 0);
   const counts = new Map<string, number>(UI_LAW_RULES.filter((r) => !off.has(r)).map((r) => [r, 0]));
   for (const f of findings) counts.set(f.rule, (counts.get(f.rule) ?? 0) + 1);
   if (census !== null) counts.set('css', census.findings.length);
+  if (boundary !== null) counts.set('alerts', boundary.length);
   const over = [...counts].filter(([key, n]) => n > limit(key)).map(([key]) => key);
 
   if (argv.includes('--json')) {
-    const data = { checkedFiles: files.length, counts: Object.fromEntries(counts), over, findings, css: census?.findings ?? null };
+    const data = { checkedFiles: files.length, counts: Object.fromEntries(counts), over, findings, boundary, css: census?.findings ?? null };
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
   } else {
+    for (const f of boundary ?? []) process.stdout.write(`${f.where} [${f.rule}] ${f.message}\n`);
     const shown = findings.filter((f) => over.includes(f.rule));
     const dead = over.includes('css') ? census?.findings ?? [] : [];
     for (const f of shown.slice(0, 40)) process.stdout.write(`${f.file}:${f.line} [${f.rule}] ${f.message}\n`);

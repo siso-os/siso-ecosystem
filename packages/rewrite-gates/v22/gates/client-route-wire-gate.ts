@@ -7,7 +7,7 @@
 import { finding, isRecord, lineOf, readTree, report } from './shared.ts';
 import type { Finding, GateReport, Tree } from './shared.ts';
 import { extractStrings } from './ts-strings.ts';
-import { callText, comparedRoutes, helperSites, unfollowedCalls } from './screen-reads.ts';
+import { callText, comparedRoutes, helperSites } from './screen-reads.ts';
 import { normalizePath } from './route-path.ts';
 import type { Route } from './route-path.ts';
 export { normalizePath } from './route-path.ts';
@@ -16,6 +16,8 @@ export type { Route } from './route-path.ts';
 const GATE = 'client-route-wire';
 
 export interface RouteWireOptions {
+  /** CLI checks require a nonempty inventory and a concrete door for each call. */
+  readonly strict?: boolean;
   readonly clientRoots: readonly string[];
   readonly serverRoots: readonly string[];
   /** Repo-relative JSON files: OpenAPI documents or route-manifest arrays. */
@@ -51,37 +53,44 @@ function segmentsMatch(client: string, route: string): boolean {
     if (rs === '*' || rs === '**') return true;
     const cs = c[i];
     if (cs === undefined) return false;
-    if (rs !== cs && rs !== ':p' && cs !== ':p') return false;
+    if (rs !== cs && rs !== ':p') return false;
   }
   return c.length === r.length;
 }
 
-const CALL_BEFORE = /(?:\bfetch|\b(?:api|http|client|request|axios|ky)\.(get|post|put|patch|delete|head))\s*\(\s*$/i;
+const BUILTINS: Readonly<Record<string, string>> = Object.fromEntries([
+  ['fetch', 'GET'], ['window.fetch', 'GET'], ['globalThis.fetch', 'GET'], ['rpc', 'RPC'], ['client.rpc', 'RPC'], ['api.rpc', 'RPC'],
+  ...['api', 'http', 'client', 'request', 'axios', 'ky'].flatMap((client) =>
+    ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'].map((method) => [`${client}.${method}`, method.toUpperCase()])),
+]);
 
-export function clientCalls(path: string, src: string, helpers: Readonly<Record<string, string>> = {}): ClientCall[] {
-  const out: ClientCall[] = [];
-  const sites = new Map(helperSites(src, Object.keys(helpers)).map((s) => [s.arg, s]));
-  for (const lit of extractStrings(src)) {
-    if (!lit.text.startsWith('/') || lit.text.startsWith('//')) continue;
-    const site = sites.get(lit.offset);
-    if (site !== undefined) {
-      const call = callText(src, site.open);
-      const named = /\bmethod\s*:\s*['"`](\w+)['"`]/.exec(call) ?? /,\s*['"`](GET|POST|PUT|PATCH|DELETE)['"`]\s*\)$/.exec(call);
-      const method = (named?.[1] ?? helpers[site.name] ?? 'GET').toUpperCase();
-      out.push({ method, path: normalizePath(lit.text), subject: `${path}:${lineOf(src, lit.offset)}` });
+function readCalls(path: string, src: string, helpers: Readonly<Record<string, string>>) {
+  const calls: ClientCall[] = [], unresolved: string[] = [];
+  const mask = src.split('');
+  const literals = new Map(extractStrings(src, mask).map((lit) => [lit.offset, lit.text]));
+  const methods = { ...BUILTINS, ...helpers };
+  for (const site of helperSites(mask.join(''), Object.keys(methods))) {
+    const subject = `${path}:${lineOf(src, site.arg)}`;
+    const value = literals.get(site.arg);
+    const call = callText(src, site.open);
+    const base = methods[site.name]?.toUpperCase() ?? 'GET';
+    const rpc = base === 'RPC';
+    if (value === undefined || !value || (rpc && value.includes('$X')) || !/^\(\s*(['"`])(?:\\.|(?!\1)[^\\])*\1\s*[,)]/.test(call)) {
+      unresolved.push(subject);
       continue;
     }
-    const before = CALL_BEFORE.exec(src.slice(Math.max(0, lit.offset - 40), lit.offset));
-    if (before === null) continue;
-    let method = (before[1] ?? '').toUpperCase();
-    if (method === '') {
-      const after = src.slice(lit.offset, lit.offset + 400);
-      const m = /\bmethod\s*:\s*['"`](\w+)['"`]/.exec(after.split(/\bfetch\s*\(/)[0] ?? '');
-      method = (m?.[1] ?? 'GET').toUpperCase();
-    }
-    out.push({ method, path: normalizePath(lit.text), subject: `${path}:${lineOf(src, lit.offset)}` });
+    if (!rpc && /^(?:https?:)?\/\//i.test(value)) continue;
+    if (!rpc && !value.startsWith('/')) { unresolved.push(subject); continue; }
+    const named = /\bmethod\s*:\s*['"`](\w+)['"`]/.exec(call) ?? /,\s*['"`](GET|POST|PUT|PATCH|DELETE)['"`]\s*\)$/.exec(call);
+    if (!rpc && /\bmethod\s*:/.test(call) && !named) { unresolved.push(subject); continue; }
+    const method = rpc || site.name.includes('.') && !site.name.endsWith('.fetch') ? base : (named?.[1] ?? base).toUpperCase();
+    calls.push({ method, path: rpc ? value : normalizePath(value), subject });
   }
-  return out;
+  return { calls, unresolved };
+}
+
+export function clientCalls(path: string, src: string, helpers: Readonly<Record<string, string>> = {}): ClientCall[] {
+  return readCalls(path, src, helpers).calls;
 }
 
 const SERVER_PATTERNS: readonly RegExp[] = [
@@ -98,9 +107,14 @@ export function serverRoutes(src: string): Route[] {
     const m = method.toUpperCase();
     if (METHODS.has(m)) out.push({ method: m, path: normalizePath(path) });
   };
-  for (const re of SERVER_PATTERNS) for (const m of src.matchAll(re)) add(m[1] ?? '', m[2] ?? '');
-  for (const m of src.matchAll(PATH_FIRST)) add(m[2] ?? '', m[1] ?? '');
-  for (const lit of extractStrings(src)) {
+  const mask = src.split('');
+  const literals = extractStrings(src, mask);
+  for (const m of src.matchAll(/\b(?:server\.rpc|router\.rpc|rpc\.register|registerRpc)\s*\(\s*['"`]([^'"`]+)['"`]/g)) {
+    if (mask[m.index] !== ' ') out.push({ method: 'RPC', path: m[1] ?? '' });
+  }
+  for (const re of SERVER_PATTERNS) for (const m of src.matchAll(re)) if (mask[m.index] !== ' ') add(m[1] ?? '', m[2] ?? '');
+  for (const m of src.matchAll(PATH_FIRST)) if (mask[m.index] !== ' ') add(m[2] ?? '', m[1] ?? '');
+  for (const lit of literals) {
     const m = /^(GET|POST|PUT|PATCH|DELETE|HEAD|ALL) (\/\S*)$/.exec(lit.text);
     if (m !== null) add(m[1] ?? '', m[2] ?? '');
   }
@@ -124,7 +138,10 @@ export function manifestRoutes(json: unknown): Route[] {
     if (!isRecord(item)) continue;
     const method = item['method'];
     const path = item['path'];
-    if (typeof method === 'string' && typeof path === 'string') out.push({ method: method.toUpperCase(), path: normalizePath(path) });
+    if (typeof method === 'string' && typeof path === 'string') {
+      const verb = method.toUpperCase();
+      out.push({ method: verb, path: verb === 'RPC' ? path : normalizePath(path) });
+    }
   }
   return out;
 }
@@ -146,7 +163,7 @@ export function checkRouteWire(files: Tree, options: RouteWireOptions): GateRepo
   const routes: Route[] = [];
   const calls: ClientCall[] = [];
   const bad: string[] = [];
-  let notFollowed = 0;
+  const unresolved: string[] = [];
   for (const [path, src] of [...files].toSorted((a, b) => a[0].localeCompare(b[0]))) {
     if (options.manifests.includes(path)) {
       const parsed = parseJson(src);
@@ -155,33 +172,50 @@ export function checkRouteWire(files: Tree, options: RouteWireOptions): GateRepo
       continue;
     }
     if (!SOURCE.test(path) || isTest(path)) continue;
-    if (under(path, options.serverRoots)) routes.push(...serverRoutes(src), ...comparedRoutes(src, options.routeVariables ?? [], options.routeMatchers));
+    if (under(path, options.serverRoots)) {
+      routes.push(...serverRoutes(src), ...comparedRoutes(src, options.routeVariables ?? [], options.routeMatchers));
+    }
     if (!under(path, options.clientRoots)) continue;
-    calls.push(...clientCalls(path, src, options.helpers));
+    const read = readCalls(path, src, options.helpers ?? {});
+    calls.push(...read.calls);
     // A server's own `send(reply)` is not a screen call, though it shares the name.
-    if (!under(path, options.serverRoots)) notFollowed += unfollowedCalls(src, options.helpers ?? {});
+    if (!under(path, options.serverRoots)) unresolved.push(...read.unresolved);
   }
+  const notFollowed = unresolved.length;
+  const checked = calls.filter((c) => c.method === 'RPC' || !options.ignorePrefixes.some((p) => c.path.startsWith(p)));
+  const stats = { clientCalls: calls.length, checked: checked.length, routes: routes.length, notFollowed };
+  const evidence = options.strict ? 'hard' : 'soft';
   const findings: Finding[] = bad.map((p) => finding(GATE, 'bad-manifest', 'hard', p, 'route manifest is not valid JSON'));
+  if (options.strict) for (const at of unresolved) findings.push(finding(GATE, 'unresolved-call', 'hard', at, 'cannot prove the call target or method'));
   if (routes.length === 0) {
-    findings.push(finding(GATE, 'no-routes', 'soft', '.', 'no backend routes or manifests found; nothing to check client calls against'));
-    return report(GATE, findings, { clientCalls: calls.length, routes: 0, notFollowed, prefixOnly: 0 });
+    findings.push(finding(GATE, 'no-routes', evidence, '.', 'no backend routes or manifests found; nothing to check client calls against'));
+    return report(GATE, findings, { ...stats, prefixOnly: 0 });
   }
-  if (calls.length === 0) findings.push(finding(GATE, 'no-client-calls', 'soft', '.', 'no screen call was found; nothing was checked'));
+  if (checked.length === 0) findings.push(finding(GATE, 'no-client-calls', evidence, '.', 'no screen call was found; nothing was checked'));
   let prefixOnly = 0;
-  for (const written of calls) {
-    if (options.ignorePrefixes.some((p) => written.path.startsWith(p))) continue;
+  for (const written of checked) {
+    if (written.method === 'RPC') {
+      if (!routes.some((r) => r.method === 'RPC' && r.path === written.path)) {
+        findings.push(finding(GATE, 'unknown-rpc', 'hard', written.subject, `no RPC procedure named ${written.path}`));
+      }
+      continue;
+    }
     const mount = (options.clientPrefixes ?? []).find((p) => written.path === p || written.path.startsWith(`${p}/`));
     const call = mount === undefined ? written : { ...written, path: written.path.slice(mount.length) || '/' };
-    const samePath = routes.filter((r) => segmentsMatch(call.path, r.path));
-    if (samePath.length > 0 && samePath.every((r) => r.path.endsWith('/**'))) prefixOnly += 1;
+    const samePath = routes.filter((r) => r.method !== 'RPC' && segmentsMatch(call.path, r.path));
+    const compatible = samePath.filter((r) => methodOk(call.method, r.method));
+    if (compatible.length > 0 && compatible.every((r) => r.path.endsWith('/**'))) {
+      prefixOnly += 1;
+      if (options.strict) findings.push(finding(GATE, 'prefix-only', 'hard', call.subject, `only a prefix matches ${call.method} ${call.path}`));
+    }
     if (samePath.length === 0) {
       findings.push(finding(GATE, 'unknown-route', 'hard', call.subject, `${call.method} ${call.path} is not a registered backend route`));
-    } else if (!samePath.some((r) => methodOk(call.method, r.method))) {
+    } else if (compatible.length === 0) {
       const have = [...new Set(samePath.map((r) => r.method))].toSorted().join(', ');
       findings.push(finding(GATE, 'method-mismatch', 'hard', call.subject, `${call.method} ${call.path}: route exists only for ${have}`));
     }
   }
-  return report(GATE, findings, { clientCalls: calls.length, routes: routes.length, notFollowed, prefixOnly });
+  return report(GATE, findings, { ...stats, prefixOnly });
 }
 
 /** The `routeWire` section of a settings file, as options. */
@@ -195,7 +229,7 @@ export function routeWireOptions(part: Record<string, unknown>): RouteWireOption
     if (typeof method === 'string') helpers[name] = method;
   }
   return {
-    clientRoots: list('clientRoots'), serverRoots: list('serverRoots'), manifests: list('manifests'), ignorePrefixes: list('ignorePrefixes'),
+    strict: true, clientRoots: list('clientRoots'), serverRoots: list('serverRoots'), manifests: list('manifests'), ignorePrefixes: list('ignorePrefixes'),
     helpers, clientPrefixes: list('clientPrefixes'), routeVariables: list('routeVariables'), routeMatchers: list('routeMatchers'),
   };
 }

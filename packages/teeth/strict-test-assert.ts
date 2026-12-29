@@ -18,6 +18,7 @@ import { notEnded } from '../truth/index.ts';
 
 export interface Summary {
   readonly tests: number;
+  readonly assertions?: number;
   readonly suites: number;
   readonly pass: number;
   readonly fail: number;
@@ -41,7 +42,10 @@ export function parseTap(text: string): Summary | null {
   const pass = get('pass');
   const fail = get('fail');
   if (tests === undefined || pass === undefined || fail === undefined) return null;
-  return { tests, suites: get('suites') ?? 0, pass, fail, cancelled: get('cancelled') ?? 0, skipped: get('skipped') ?? 0, todo: get('todo') ?? 0 };
+  const counts = [...text.matchAll(/^# assertions (.*)$/gm)].map((m) => Number(m[1]));
+  const assertions = counts.length > 0 ? Math.min(...counts) : undefined;
+  return { ...(assertions === undefined ? {} : { assertions }),
+    tests, suites: get('suites') ?? 0, pass, fail, cancelled: get('cancelled') ?? 0, skipped: get('skipped') ?? 0, todo: get('todo') ?? 0 };
 }
 
 /** Each failing test of a TAP report with its first error line (`not ok 3 - name :: message`), subtests too, wherever it
@@ -77,7 +81,11 @@ export function parseJsonSummary(value: unknown): Summary | null {
     if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) return null;
     out[k] = n;
   }
-  return { tests: out['tests'] ?? 0, suites: out['suites'] ?? 0, pass: out['pass'] ?? 0, fail: out['fail'] ?? 0, cancelled: out['cancelled'] ?? 0, skipped: out['skipped'] ?? 0, todo: out['todo'] ?? 0 };
+  const assertions = v['assertions'];
+  if (assertions !== undefined && typeof assertions !== 'number') return null;
+  return { ...(assertions === undefined ? {} : { assertions }),
+    tests: out['tests'] ?? 0, suites: out['suites'] ?? 0, pass: out['pass'] ?? 0, fail: out['fail'] ?? 0,
+    cancelled: out['cancelled'] ?? 0, skipped: out['skipped'] ?? 0, todo: out['todo'] ?? 0 };
 }
 
 /** Green only when every test ran and passed: the reasons list says why not. */
@@ -86,12 +94,13 @@ export function verdict(summary: Summary | null, exitCode: number | null, minTes
   if (emptyFiles.length) reasons.push(`${emptyFiles.length} test file(s) defined no test and were counted as a pass: ${emptyFiles.join(', ')}`);
   if (summary === null) reasons.push('no test summary was printed: the runner crashed, was killed, or ran nothing');
   else {
+    if (summary.assertions !== undefined && (!Number.isSafeInteger(summary.assertions) || summary.assertions < 1)) reasons.push('no assertions observed');
     if (summary.tests < Math.max(1, minTests)) reasons.push(`${summary.tests} test(s) ran; at least ${Math.max(1, minTests)} must`);
     if (summary.fail > 0) reasons.push(`${summary.fail} failed`);
     if (summary.cancelled > 0) reasons.push(`${summary.cancelled} cancelled`);
     if (summary.skipped > 0) reasons.push(`${summary.skipped} skipped (a missing tool must fail its test, not skip it)`);
     if (summary.todo > 0) reasons.push(`${summary.todo} todo`);
-    if (summary.pass + summary.skipped + summary.todo + summary.fail + summary.cancelled < summary.tests) reasons.push('the summary does not add up');
+    if (summary.pass + summary.skipped + summary.todo + summary.fail + summary.cancelled !== summary.tests) reasons.push('the summary does not add up');
   }
   if (open !== '') reasons.push(open);
   if (exitCode !== null && exitCode !== 0) reasons.push(`node --test exited ${exitCode}`);

@@ -113,12 +113,13 @@ function readTemplate(src: string, start: number): { readonly text: string; read
   return { text, end: src.length };
 }
 
-export function extractStrings(src: string): StringLit[] {
+export function extractStrings(src: string, mask?: string[]): StringLit[] {
   const out: StringLit[] = [];
   let i = 0;
   while (i < src.length) {
     const c = src[i] ?? '';
     const n = src[i + 1] ?? '';
+    const start = i;
     if (c === '/' && n === '/') {
       const e = src.indexOf('\n', i);
       i = e < 0 ? src.length : e;
@@ -135,7 +136,11 @@ export function extractStrings(src: string): StringLit[] {
       const r = readTemplate(src, i);
       out.push({ text: r.text, offset: i, template: true });
       i = r.end;
-    } else i += 1;
+    } else { i += 1; continue; }
+    if (mask) {
+      const quote = c === "'" || c === '"' || c === '`';
+      for (let j = start + Number(quote); j < i - Number(quote); j++) if (mask[j] !== '\n') mask[j] = ' ';
+    }
   }
   return out;
 }
