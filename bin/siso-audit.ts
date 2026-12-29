@@ -6,6 +6,10 @@ import { safeRepoPath } from '../packages/host/index.ts';
 import { findings, json, list, names, read } from './audit/input.ts';
 import { evidenceCheck, evidenceUsage } from './audit/evidence.ts';
 import { leases, modelUsage, relay, sessionCheck, writes } from './audit/models.ts';
+import { operations, operationsUsage, prekeys } from './audit/operations.ts';
+import { policy, policyUsage, receipt } from './audit/policy.ts';
+import { brief, quality, qualityUsage } from './audit/quality.ts';
+import { durabilityUsage, ownership, redelivery } from './audit/durability.ts';
 
 const usage = `usage: siso audit <check> <input> [args...]
   kv DIR                         lint prompt cache prefixes
@@ -22,7 +26,7 @@ const usage = `usage: siso audit <check> <input> [args...]
   ratchet BASE.json NOW.json     compare version 1 rule counts
   scar BUG.json                  compile a regression guard against the adjacent tree
   shard ITEMS.json INDEX COUNT   select a zero-based CI shard
-${evidenceUsage}${modelUsage}`;
+${evidenceUsage}${modelUsage}${operationsUsage}${policyUsage}${qualityUsage}${durabilityUsage}`;
 
 function matrix(file: string) {
   const data = json(file);
@@ -73,6 +77,9 @@ async function check(command: string, file: string, args: readonly string[]) {
     return { ok: true, items: selectShardItems(names(json(file)), Number(second), Number(third)) };
   }
   if (args.length > 1) throw new Error(usage);
+  if (command === 'prekeys' && second) return prekeys(file, second);
+  if (command === 'receipt' && second) return receipt(file, second);
+  if (command === 'brief' && second) return brief(file, second);
   if (command === 'expiry') {
     const { checkPolicyRowExpiry } = await import('../packages/rewrite-gates/index.ts');
     return checkPolicyRowExpiry(list(json(file)), second ?? new Date().toISOString().slice(0, 10));
@@ -143,12 +150,15 @@ async function check(command: string, file: string, args: readonly string[]) {
       if (!isRecord(bug) || typeof bug['targetFile'] !== 'string' || !safeRepoPath(bug['targetFile'])) throw new Error('expected a relative targetFile');
       return { ok: true, ...compileBugToScar(bug, read(join(dirname(file), bug['targetFile']))) };
     }
+    case 'ownership': return ownership(json(file));
+    case 'redelivery': return redelivery(json(file));
     case 'leases': return leases(json(file));
     case 'relay': return relay(json(file));
     case 'writes': return writes(json(file));
     case 'session': return sessionCheck(json(file));
     default: {
-      const result = await evidenceCheck(command, file);
+      const result = await evidenceCheck(command, file) ?? await operations(command, file)
+        ?? await policy(command, file) ?? await quality(command, file);
       if (!result) throw new Error(usage);
       return result;
     }

@@ -98,3 +98,4 @@ export type {
   SchemaBoundaryCellResult,
   StandardPrincipal,
 } from './crucible/access-matrix.ts';
+export { checkPublicCopy } from './wi01-runtime-guards.ts';
