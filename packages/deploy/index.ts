@@ -12,7 +12,7 @@ export type { ReleaseCrashAnswer, ReleaseCrashDiskState, ReleaseCrashInput } fro
 export { fetchWithRetry, parseDeployConfig, pollOnce as pullDeploy, rollback as pullDeployRollback, withDeployEvent } from './pull-deploy.ts';
 export type { DeployConfig, PollResult } from './pull-deploy.ts';
 export { SANDBOX_NODE, bwrapAvailable, chooseSandbox, runInSandbox } from './bwrap-sandbox.ts';
-export { runTraced } from './traced-cache.ts';
+export { inputsKey, parseTrace, runTraced } from './traced-cache.ts';
 export { diffSamples, renderNginxMirror, renderShadowWorker, shadowDiff as shadowMirror } from './swarm-and-shadow.ts';
 export { assertLoopback, checkFixture, fixtureOf, loadFixture, LOOPBACK, parseEvents, renderConfig, sha256Hex, SRT_PAYLOAD, summarize, syntheticRecording, validateConfigText } from './mediamtx-double.ts';
 export type { DoubleConfig, EventType, Fixture, MediaEvent, Proto, Summary } from './mediamtx-double.ts';
@@ -37,3 +37,4 @@ export { runMultistreamGate } from '../vaccines/index.ts';
 export type { MultistreamEvidence } from '../vaccines/index.ts';
 export { EGRESS_TRAP_PATH, ORIGINAL_HOST_HEADER, normalizeProbeFindings, parseEgressLog, runProdBootProbe } from './prod-boot-probe.ts';
 export type { ProbeConfig, ProbeEvent, ProbeFinding, ProbeResult, ProbeTransport } from './prod-boot-probe.ts';
+export { validateScenario } from './toxiproxy-chaos.ts';

@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { makeTmp, put } from '../test-support/support.ts';
+import { audit, report } from '../test-support/audit.ts';
+
+test('CI separates changes in one package and locks proof reuse on verifier edits', t => {
+  const dir = makeTmp(t), first = { id: 'a', files: ['packages/a/a.ts'] };
+  const changes = [first, { id: 'b', files: ['packages/b/b.ts'] }];
+  assert.deepEqual(audit(dir, 'waves', changes, 0)['waves'], [['a', 'b']]);
+  assert.deepEqual(audit(dir, 'waves', [first, { id: 'b', files: ['packages/a/b.ts'] }], 1)['waves'], [['a'], ['b']]);
+  assert.equal(audit(dir, 'proof-lock', first.files, 0)['locked'], null);
+  const path = 'packages/truth/check.ts';
+  assert.equal(audit(dir, 'proof-lock', [...first.files, path], 1)['locked'], path);
+});
+
+test('dispatch uses recorded capacity and binary evidence', t => {
+  const dir = makeTmp(t);
+  const facts = { targetHost: 'worker', model: 'small', briefText: 'run tests', requiredPaths: ['repo'], requiredBins: ['git'],
+    paths: ['repo'], bins: ['git'], capacityExit: 0, reasons: [] };
+  assert.deepEqual(audit(dir, 'dispatch', facts, 0)['issues'], []);
+  assert.partialDeepStrictEqual(audit(dir, 'dispatch', { ...facts, capacityExit: 3, reasons: ['disk-floor'], bins: [] }, 1),
+    { issues: [{ code: 'CAPACITY_HOLD', reasons: ['disk-floor'] }, { code: 'REQUIRED_BIN_MISSING' }] });
+});
+
+test('cleanup blocks a lease and prekey pressure plans eviction without removing either file', t => {
+  const root = makeTmp(t);
+  put(root, { 'cache/a': 'one', 'cache/b': 'two' });
+  const policy = { root, minAgeMs: 0 }, targets = ['cache'];
+  assert.equal(audit(root, 'cleanup', { policy, targets }, 0)['allowedCount'], 1);
+  assert.partialDeepStrictEqual(audit(root, 'cleanup', { policy: { ...policy, leasedPaths: targets }, targets }, 1),
+    { mode: 'dry-run', candidates: [{ refusals: [{ code: 'LEASED' }] }] });
+  const command = ['audit', 'prekeys', 'cache'];
+  assert.equal(report(root, [...command, '2'], 0)['keptFiles'], 2);
+  assert.partialDeepStrictEqual(report(root, [...command, '1'], 1), { dryRun: true, keptFiles: 1, reclaimedBytes: 3 });
+  assert.equal(readFileSync(join(root, 'cache/a'), 'utf8'), 'one');
+  assert.equal(readFileSync(join(root, 'cache/b'), 'utf8'), 'two');
+});
+
+test('Git ignore rules hide build output and retain sources, including negation', t => {
+  const dir = makeTmp(t), spec = { ignored: ['out/log'], tracked: ['out/keep'] };
+  assert.deepEqual(audit(dir, 'ignores', { ...spec, rules: 'out/*\n!out/keep' }, 0)['exposed'], []);
+  assert.deepEqual(audit(dir, 'ignores', { ...spec, rules: 'out/keep' }, 1), { ok: false, exposed: ['out/log'], hidden: ['out/keep'] });
+  assert.deepEqual(audit(dir, 'ignores', { ...spec, rules: '*.tmp' }, 1)['exposed'], ['out/log']);
+});
+
+test('worker planning refuses production and chaos validation refuses a public upstream', t => {
+  const dir = makeTmp(t), plan = { project: 'demo-lab', name: 'worker', size: '8g', subnet: 'default' };
+  assert.partialDeepStrictEqual(audit(dir, 'sandbox', plan, 0), { plan: { networkMode: 'nat', profile: { ramGb: 8 } } });
+  assert.match(String(audit(dir, 'sandbox', { ...plan, project: 'demo-prod' }, 1)['reason']), /FORBIDDEN_PROJECT_FENCE/);
+  const proxy = { name: 'api', protocol: 'http', listen: 'dev.example.com:8888', upstream: 'api.dev.example.com:80' };
+  const scenario = { name: 'pause', proxy, steps: [{ fault: { kind: 'timeout', ms: 20 } }] };
+  assert.deepEqual(audit(dir, 'chaos', scenario, 0)['errors'], []);
+  assert.match(String(audit(dir, 'chaos', { ...scenario, proxy: { ...proxy, upstream: 'example.org:80' } }, 1)['errors']), /upstream/);
+});

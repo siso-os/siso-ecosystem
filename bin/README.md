@@ -79,3 +79,33 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `plants` checks a [screen map](../packages/screen-map/map.core.ts) under `map` and its [fault list](../packages/screen-map/plants.ts) under `plants`. It checks coverage without modifying files or walking screens.
 - `visual` consumes Bloodshot lint JSON with `passed` and `findings`. Error findings fail even with a pass flag.
 - `motion` consumes motion-judge/1 JSON. Every video must have frames and a clean verdict.
+
+### Scheduling and local dry runs
+
+- `waves` takes changes like `[{"id":"a","files":["packages/api/read.ts"]}]`. Exit 1 means split the batch or review a barrier. The proposed waves never authorize a merge.
+- `proof-lock` takes changed paths such as `["src/app.ts"]`. A locked path requires cold CI. Run from the repository root to include local proof lockouts.
+- `dispatch` compares `requiredPaths` and `requiredBins` with observed `paths` and `bins` arrays. Include `targetHost`, `model`, `briefText`, the recorded capacity command’s `capacityExit` and its `reasons` array. No remote probe runs.
+- `cleanup` takes `{"policy":{"root":"/work","leasedPaths":["busy"]},"targets":["cache"]}`. The [cleanup policy](../packages/host/disk-invariants.ts) supports protected paths, tenant roots, minimum age and a walk budget. Every target must pass the dry run.
+- `prekeys DIR LIMIT` lists the oldest cache entries that exceed the file count. Exit 1 signals pressure. Neither disk check deletes files.
+- `ignores` takes `{"rules":"out/*\n!out/keep","ignored":["out/log"],"tracked":["out/keep"]}`. Git checks both lists against those rules in an isolated temporary repository. Requires Git on Linux or macOS.
+- `sandbox` previews a worker, for example `{"project":"demo-lab","name":"worker","size":"8g","subnet":"default"}`. Sizes are 8g, 16g and 32g. Production project names fail.
+- `chaos` validates a [fault scenario](../packages/deploy/toxiproxy-chaos.ts) and its target addresses without applying it.
+
+### Release, access and recovery
+
+- `receipt SIGNED.json WANT.json` verifies a [signed release](../packages/deploy/release-receipt.ts). Supply a separate trusted policy with `commit`, `now` and `maxAgeMs` in milliseconds, `requiredSteps`, `needsReal`, `services` and `keys` mapping signer IDs to pinned base64 SPKI public keys.
+- `ownership` simulates a handoff from legacy ownership at epoch 1. Try `{"resourceId":"stream","steps":[{"epoch":1,"to":"draining-legacy"},{"epoch":2,"to":"both-disabled","drained":"legacy"},{"epoch":3,"to":"target-owned"}]}`. It uses ephemeral keys and checks the plan only.
+- `redelivery` models a FIFO key store with `{"deliveries":[{"id":"A","key":"a"},{"id":"B","key":"b"}],"capacity":2,"seed":7,"runs":30}`. Each ID denotes one logical effect. The batch replays after a stop, lost answer or refusal at each write. Seeded properties and guided search try other delivery orders. Set capacity to 1 to reproduce a duplicate effect and see the reduced trace. Limits are 64 deliveries, 1–1000 runs and an unsigned 32-bit seed.
+- `access` takes recorded responses like `[{"decision":"deny","status":403,"headers":{},"body":"","forbiddenCanaries":["TEST_MARKER"]}]`. Decisions are allow or deny. Header values are strings. Findings identify row indexes and codes without printing response data.
+- `copy` takes `{"fields":{"title":"Published"},"denyTerms":["draft"],"allowDomains":[]}`. Every field is public.
+- `slots` merges capability extensions into a base table. Try `{"base":{},"extensions":{"export":{"cap":"reports.export","description":"Export reports","defaultRoles":["analyst"]}}}`. Replacing a base capability requires an explicit override.
+- `actions` checks structural transitions such as `[{"from":"proposed","event":"confirm"}]` against the [action graph](../packages/llm-fence/actions.core.ts). It does not evaluate time windows or run actions.
+
+### Artifact checks
+
+- `trace-key` takes `trace` (ftrace text), `salt` and `expected` (the saved input key). Run from the original workspace root. Changes to file bytes, directory listings or missing inputs invalidate the key.
+- `graph` takes a UTC day `asOf` and a nonempty `nodes` array for the [problem graph](../packages/think/problem-graph.core.ts). It reports cycles, missing targets, expired reviews and stored verdicts.
+- `brief INDEX.json PLAN.json` tests a compiled knowledge index with `{"question":"replay","bytes":512}`. At least one whole answer with its citation must fit.
+- `organ` takes [baseline metrics](../packages/evolve/deflate.ts) under `baseline` and an [organ evaluation](../packages/ui-recipes/organ-bank.ts) under `candidate`. Both accessibility and measured improvement must pass.
+
+For regression promotion run `node bin/siso.ts scar-promote --repo DIR --check --json`. It compares the repository’s SCARS.json with shipped guards and exits 1 for a universal regression awaiting promotion.
