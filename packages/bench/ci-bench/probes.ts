@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { spawnSync } from 'node:child_process';
-import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import {
+  constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pct, quantile } from './stats.ts';
@@ -20,6 +22,35 @@ function unitFile(repo: string, files: string[], pattern: RegExp) {
   const candidates = files.filter(f => pattern.test(f) && !/(?:^|\/)(?:fixtures?|e2e|integration)\//.test(f));
   const pure = candidates.filter(f => !/\bgit\b|\.git\b|child_process|subprocess/.test(readFileSync(join(repo, f), 'utf8')));
   return pure.find(f => !/node:(?:fs|net|http)|\bbundle\(/.test(readFileSync(join(repo, f), 'utf8'))) ?? pure[0];
+}
+
+function pythonUnit(repo: string, files: string[]) {
+  const tests = files.filter(f => /(?:^|\/)(?:test_\w+|\w+_test)\.py$/.test(f) && !/(?:^|\/)(?:fixtures?|e2e|integration)\//.test(f));
+  if (!tests.length) return;
+  // Ask the isolated interpreter only for names. Never import checkout code outside Bubblewrap.
+  const names = spawnSync('python3', ['-ISc', 'import sys; print(*sys.stdlib_module_names)'], { encoding: 'utf8' });
+  if (names.status !== 0) return;
+  const stdlib = new Set(names.stdout.trim().split(' '));
+  const modules = new Set(files.filter(f => f.endsWith('.py')).flatMap(f => f.slice(0, -3).split('/')));
+  const available = (dir: string, name: string) => existsSync(join(repo, dir, name + '.py')) || existsSync(join(repo, dir, name));
+  let best: string | undefined, score = Infinity;
+  for (const file of tests) {
+    const src = readFileSync(join(repo, file), 'utf8');
+    if (!/\bTestCase\b/.test(src) || !/\bdef test_/.test(src) || /\bgit\b|subprocess|\.venv|\/home\/|\/Users\/|\bfixtures?\b/.test(src)) continue;
+    const imports = [...src.matchAll(/^\s*(?:from\s+([.\w]+)\s+import|import\s+([^#;\n]+))/gm)]
+      .flatMap(m => (m[1] ?? m[2] ?? '').split(',')).map(m => m.trim().split(/[.\s]/)[0] ?? '');
+    const local = imports.filter(m => !stdlib.has(m));
+    const extendsPath = /sys\.path\.(?:insert|append)\(/.test(src);
+    if (local.some(m => !m || !(available('.', m) || available(dirname(file), m) || (extendsPath && modules.has(m))))) continue;
+    const io = /\b(?:open|read_text|read_bytes)\(|\b(?:runpy|importlib)\b|sys\.path/.test(src);
+    const cost = Number(io) * 2 + Number(local.length > 0);
+    if (cost < score) {
+      best = file;
+      score = cost;
+    }
+  }
+  // Discovery adds the sibling directory to sys.path, even for non-package folders such as my-tools/.
+  return best && 'python3 -m unittest discover -s ./' + dirname(best) + ' -p ' + basename(best);
 }
 
 export function detect(repo: string, files: string[], preferred: readonly string[] = []) {
@@ -45,8 +76,8 @@ export function detect(repo: string, files: string[], preferred: readonly string
     if (has(manifest) && (has('vendor') || has(join(dirname(manifest), 'vendor')) || registry()))
       probes.push({ name: 'cargo', command: 'cargo check --offline --locked --manifest-path ./' + manifest });
   }
-  const py = unitFile(repo, safe, /(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py$/);
-  if (py) probes.push({ name: 'python-test', command: 'python3 -m unittest ./' + py });
+  const py = pythonUnit(repo, safe);
+  if (py) probes.push({ name: 'python-test', command: py });
   const test = unitFile(repo, safe, /\.(?:test|spec)\.[cm]?[jt]s$/);
   if (test) probes.push({ name: 'unit', command: 'node --test ./' + test });
   return probes;
@@ -110,6 +141,7 @@ export function measure(cwd: string, cache: string, command: string, cold: boole
     TMPDIR: cache,
     NODE_COMPILE_CACHE: join(cache, 'node'),
     CARGO_TARGET_DIR: join(cache, 'cargo'),
+    PYTHONPATH: cwd,
     PYTHONPYCACHEPREFIX: join(cache, 'python'),
     XDG_CACHE_HOME: cache,
     SISO_GATES_NO_CACHE: cold ? '1' : '0',
@@ -188,6 +220,19 @@ function variance(samples: { wall: number; exit: number }[]) {
   };
 }
 
+export function scratchBase(repo: string, temp = tmpdir(), home = homedir(), device = (path: string) => statSync(path).dev) {
+  const dev = device(repo);
+  if (device(temp) === dev) return temp;
+  const base = join(home, '.cache/siso-ci-bench/tmp');
+  try {
+    if (device(home) !== dev || inside(realpathSync(repo), base)) return temp;
+    mkdirSync(base, { recursive: true, mode: 0o700 });
+    return device(base) === dev && !inside(realpathSync(repo), realpathSync(base)) ? base : temp;
+  } catch {
+    return temp; // A read-only home cannot host the reflink.
+  }
+}
+
 export function execute(repo: string, probes: Probe[], runs: number, clock: Clock) {
   if (probes.length && spawnSync('bwrap', [...mounts(repo).binds, '--unshare-net', '--unshare-pid', 'true']).status !== 0)
     throw new Error('Full mode requires Bubblewrap with user namespaces');
@@ -197,7 +242,7 @@ export function execute(repo: string, probes: Probe[], runs: number, clock: Cloc
       ec3: clock('ec3', () => ({ status: 'skipped', probes: [] })),
       ec4: clock('ec4', () => ({ status: 'skipped', noisy: null, failCount: null, flakeRatePct: null })),
     };
-  const root = mkdtempSync(join(tmpdir(), 'ci-bench-'));
+  const root = mkdtempSync(join(scratchBase(repo), 'ci-bench-'));
   try {
     // Retain only the best repeat candidate, even in workspaces with many manifests.
     let selected = -1;

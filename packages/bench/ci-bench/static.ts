@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { maskCode } from '../../cachelint/index.ts';
+import { lexJs } from '../../scan/index.ts';
 import { scanSuite } from '../scan-suite.ts';
 import { git, pct, quantile } from './stats.ts';
 
@@ -16,7 +18,8 @@ function jobRules(src: string) {
   const nodeCheck = /\b(?:node\s+|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?(?:test|check|lint|verify|ci)\b|siso-ci|bedrock-ci)/.test(src);
   const flags = {
     GHA_UNCACHED_APT_OR_TOOL_INSTALL: !cache && /apt(?:-get)?\s+(?:-\w+\s+)*install|curl[^|\n]*\|\s*(?:tar|bash|sh)\b/.test(src),
-    GHA_FULL_GIT_FETCH: /fetch-depth:\s*['"]?0\b/.test(src) && !/\b(?:gitleaks git|git (?:log|diff))\b/.test(src),
+    GHA_FULL_GIT_FETCH: /fetch-depth:\s*['"]?0\b/.test(src) &&
+      !/\b(?:gitleaks git|git (?:log|diff)|siso-basics\.ts["']?\s+(?:\\\s*)?--repo\s+\S+\s+(?:\\\s*)?--base)\b/.test(src),
     GHA_CONCURRENCY_CAP: /max-parallel:\s*['"]?[12]\b/.test(src),
     GHA_NO_CACHE_ENV:
       /SISO_GATES_NO_CACHE\s*[:=]\s*['"]?1\b/.test(src) ||
@@ -109,26 +112,43 @@ export function sources(repo: string, dir = ''): string[] {
     return entry.isFile() && /\.(?:[cm]?[jt]sx?|py|rs|go)$/.test(file) ? [file] : [];
   });
 }
+function namedAssertion(raw: string, code: string) {
+  const names = new Set<string>();
+  for (const match of code.matchAll(/\bimport\s*\{([^{}]+)\}\s*from\s*['"]/g)) {
+    const start = match.index + match[0].length;
+    if (!/^(?:node:)?assert(?:\/strict)?['"]/.test(raw.slice(start))) continue;
+    for (const part of (match[1] ?? '').split(',')) {
+      const [name, alias] = part.trim().split(/\s+as\s+/);
+      if (name && /^(?:ok|fail|match|doesNotMatch|throws|doesNotThrow|rejects|doesNotReject|ifError|(?:not)?(?:deep)?(?:strict)?equal)$/i.test(name))
+        names.add(alias ?? name);
+    }
+  }
+  if (!names.size) return false;
+  return [...code.matchAll(/(?<![.\w$])([\w$]+)\s*\(/g)].some(m => names.has(m[1] ?? ''));
+}
+
 export function testValue(repo: string, files: string[]) {
   const touched = new Set(
     git(repo, 'log', '--since=30 days ago', '-i', '--extended-regexp', '--grep=\\b(fix|revert|bug)\\b', '--format=', '--name-only').split(
       '\n',
     ),
   );
-  const tests = files.filter(file =>
+  const candidates = files.filter(file =>
     !/(?:^|\/)(?:fixtures?|mock-[^/]*|helpers?)(?:\/|\.|$)/.test(file) &&
     /(?:^|\/)test_[^/]+\.py$|_test\.(?:go|py|rs)$|[._](?:test|spec)\.[cm]?[jt]sx?$/.test(file));
   const zeroAssertions: string[] = [];
   let focusedOrSkipped = 0,
     tautologies = 0,
     sleeps = 0;
-  for (const file of tests) {
-    const src = readFileSync(join(repo, file), 'utf8').replace(
-      /\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
-      ' ',
-    );
+  const tests: string[] = [];
+  for (const file of candidates) {
+    const raw = readFileSync(join(repo, file), 'utf8');
+    const js = /\.[cm]?[jt]sx?$/.test(file);
+    const src = js ? lexJs(raw, file.endsWith('x')).code : maskCode(raw, file.endsWith('.py'));
+    if (file.endsWith('.rs') && !/#\s*\[\s*(?:test|cfg\s*\(\s*test\s*\))\s*\]/.test(src)) continue;
+    tests.push(file);
     const call = /\b(?:assert(?:\.[\w.]+|[A-Z]\w*|!)?|expect|self\.assert\w*|require\.\w+|t\.(?:Error|Fatal)\w*)\s*\(/;
-    if (!call.test(src) && !(file.endsWith('.py') && /\bassert[ \t]+\S/.test(src))) zeroAssertions.push(file);
+    if (!call.test(src) && !(js && namedAssertion(raw, src)) && !(file.endsWith('.py') && /\bassert[ \t]+\S/.test(src))) zeroAssertions.push(file);
     focusedOrSkipped += [...src.matchAll(/\.(?:skip|only|todo)\b/g)].length;
     const patterns = [
       /\bexpect\(\s*([\w.]+)\s*\)\.toBe\(\s*\1\s*\)/g,

@@ -2,6 +2,7 @@
 import { basename, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { telemetry, type ActionsOptions } from './ci-bench/actions.ts';
+import { cutPlan } from './ci-bench/cuts.ts';
 import { detect, execute, type Clock, type Probe } from './ci-bench/probes.ts';
 import { history, smells, sources, testValue } from './ci-bench/static.ts';
 import { auditTestValue } from './test-value.ts';
@@ -91,6 +92,7 @@ function plan({ ec1, ec2, ec3, ec4, ec5, ec6 }: Awaited<ReturnType<typeof collec
     },
   ].toSorted((a, b) => b.estimatedCutPct - a.estimatedCutPct);
   return {
+    unactivatedNative: ec1.workflows.filter(w => w.id === 'GHA_UNACTIVATED_NATIVE_CRATES').map(w => w.file),
     observedWarmFloorMs: warm,
     conservativeCutPct: 0,
     reachableCutPct: Math.max(wait, uncertain ? 0 : cache),
@@ -142,6 +144,6 @@ export async function ciBench(path: string, opts: CiBenchOptions = {}) {
     warmP50Ms: median(ec3.probes.filter((p) => !p.coldExit && !p.warmExit).map((p) => p.warmWallMs)),
     flakeRatePct: ec4.flakeRatePct ?? null,
   };
-  return { schema: 'siso.ci-bench/1', repo, ...data, ec7, thresholds, spans };
+  return { schema: 'siso.ci-bench/1', repo, ...data, ec7, cutPlan: cutPlan(data, root), thresholds, spans };
 }
 export type CiBenchReport = Awaited<ReturnType<typeof ciBench>>;

@@ -29,6 +29,9 @@ on:
         default: 15
 permissions:
   contents: read
+concurrency:
+  group: bedrock-drills-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   drills:
     # It starts the program of the change, so never for somebody else's copy of the repo: a runner may be a computer of our own.
@@ -37,6 +40,7 @@ jobs:
     timeout-minutes: ${{ inputs.minutes }}
     env:
       TZ: UTC
+      NODE_COMPILE_CACHE: ${{ github.workspace }}/.node-compile-cache-${{ github.run_id }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -44,8 +48,9 @@ jobs:
           sparse-checkout: ${{ inputs.sparse }}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
+          # Read the called workflow pin, which actionlint 1.7.12 lacks in its static job type.
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
           path: .bedrock
           persist-credentials: false
           fetch-depth: 1

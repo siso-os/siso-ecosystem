@@ -87,8 +87,10 @@ jobs:
       - name: Check the consumer CI benchmark baseline
         working-directory: consumer
         run: |
-          if [ -e .siso/ci-bench.baseline.json ]; then
-            node ../bedrock/bin/siso-ci-bench.ts --repo . --mode fast --ratchet-from .siso/ci-bench.baseline.json --fail-on-regression
+          baseline=.github/ci-bench.baseline.json
+          if [ ! -e "$baseline" ]; then baseline=.siso/ci-bench.baseline.json; fi
+          if [ -e "$baseline" ]; then
+            node ../bedrock/bin/siso-ci-bench.ts --repo . --mode fast --ratchet-from "$baseline" --fail-on-regression
           fi
       - name: Save manifests, TypeScript build info and PG snapshots
         if: >-

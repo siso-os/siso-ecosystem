@@ -69,16 +69,18 @@ function summarize(input: unknown, limit: number, slots: number) {
   const first = runs.filter((r) => r.attempt === 1 && r.workflow_span !== null);
   const green = first.filter((r) => r.jobs.every((j) => results.get(j.key.join('/')) === 'success'));
   const seconds = total(compute);
-  const topJobs = grouped
-    .toSorted((a, b) => b.wait_seconds - a.wait_seconds)
-    .slice(0, 10)
-    .map((g) => ({
-      name: names.get(g.job) ?? g.job,
-      n: g.n,
-      waitP50: g.job_wait.p50,
-      computeP50: g.job_compute.p50,
-      failRatePct: pct(g.evidence.filter((key) => results.get(key.join('/')) === 'failure').length, g.n),
-    }));
+  const durations = new Map(jobs.map(j => [j.key.join('/'), j.job_compute ?? 0]));
+  const ranked = grouped.map((g) => ({
+    name: names.get(g.job) ?? g.job,
+    n: g.n,
+    waitSeconds: g.wait_seconds,
+    computeSeconds: total(g.evidence.map(key => durations.get(key.join('/')) ?? 0)),
+    waitP50: g.job_wait.p50,
+    computeP50: g.job_compute.p50,
+    failRatePct: pct(g.evidence.filter((key) => results.get(key.join('/')) === 'failure').length, g.n),
+  }));
+  const topJobs = ranked.toSorted((a, b) => b.waitSeconds - a.waitSeconds).slice(0, 10);
+  const slowestJob = ranked.toSorted((a, b) => (b.computeP50 ?? 0) - (a.computeP50 ?? 0))[0];
   return {
     status: 'measured',
     complete: complete && !partial,
@@ -94,6 +96,8 @@ function summarize(input: unknown, limit: number, slots: number) {
     rerunWastePct: pct(total(runs.filter((r) => r.attempt > 1).map((r) => r.assigned_runner_seconds)), seconds),
     cancelledWastePct: pct(total(jobs.filter((j) => j.cancelled).map((j) => j.job_compute ?? 0)), seconds),
     waitSharePct: pct(total(waits), total(waits) + seconds),
+    sampledJobSeconds: total(waits) + seconds,
+    slowestJob,
     topJobs,
     contention: busy,
     findings: detectWaits(grouped, busy),

@@ -103,10 +103,10 @@ Node >= 22.18 runs every `.ts` file directly. No build step, no runtime dependen
 npm ci --ignore-scripts && npm rebuild @ast-grep/cli
 npm run verify && npm run gates  # cached static checks and Trust Tier T3
 npm test                          # changed suites, or npm run test:cold for all
-node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html
-node bin/siso.ts ci-bench --repos ../one,../two --mode full --runs 5 --otel-out spans.jsonl
+node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html # ranked cut plan
+node bin/siso.ts ci-bench --repos ../one,../two --concurrency 4 --mode full --runs 5 --otel-out spans.jsonl # 1–8 workers, default 4
+node bin/siso.ts ci-bench --repo . --mode fast --write-baseline && git add .github/ci-bench.baseline.json # commit for the ci-fast.yml ratchet
 ```
-
 Full CI benchmarks run trusted probes in a temporary Linux copy with Bubblewrap, GNU time and timeout (20s per check).
 Other checks need actionlint, shellcheck, gitleaks, PostgreSQL 16 (PG_BIN), Docker with postgres:18-bookworm, restic and sqlite3.
 See [the kit guide](packages/kit/README.md#the-crucible) to run the engine on a real product.

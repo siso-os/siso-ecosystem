@@ -9,7 +9,8 @@ import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { fetchActionsAsync, record, rows } from './actions-timing/snapshot.ts';
 import { ciBenchHtml, compareCiBench } from './ci-bench/report.ts';
-import { detect, nodePrefixes } from './ci-bench/probes.ts';
+import { cutPlan } from './ci-bench/cuts.ts';
+import { detect, nodePrefixes, scratchBase } from './ci-bench/probes.ts';
 import { ciBench } from './ci-bench.ts';
 import { diagnoseText } from './speed-audit.ts';
 
@@ -257,18 +258,26 @@ test('eval export appends one row per comparison and preserves missing measureme
   }
 });
 
-test('consumer ratchet passes without a baseline and blocks a planted workflow regression', t => {
+test('consumer ratchet prefers .github, falls back to .siso and blocks a planted workflow regression', t => {
   const repo = fixture(t);
   const root = join(import.meta.dirname, '../..');
   const yaml = readFileSync(join(root, '.github/workflows/ci-fast.yml'), 'utf8');
   const script = /Run the consumer contract[\s\S]*?run: \|\n([\s\S]*?)\n      - name: Save manifests/.exec(yaml)?.[1];
   assert.ok(script);
   const run = () => spawnSync('sh', ['-e', '-c', script.replace('../bedrock', '"$1"'), 'step', root], { cwd: repo });
+  const baseline = join(repo, '.github/ci-bench.baseline.json');
   assert.equal(run().status, 0);
-  mkdirSync(join(repo, '.siso'));
-  assert.equal(cli('--repo', repo, '--save', join(repo, '.siso/ci-bench.baseline.json')).status, 0);
+  assert.equal(cli('--repo', repo, '--write-baseline').status, 0);
+  assert.ok(existsSync(baseline) && !existsSync(join(repo, '.siso')));
+  assert.equal(run().status, 0);
   workflow(repo, 'fetch-depth: 0');
   assert.equal(run().status, 1);
+  mkdirSync(join(repo, '.siso'));
+  copyFileSync(baseline, join(repo, '.siso/ci-bench.baseline.json'));
+  assert.equal(cli('--repo', repo, '--write-baseline').status, 0);
+  assert.equal(run().status, 0, 'the new baseline takes precedence');
+  rmSync(baseline);
+  assert.equal(run().status, 1, 'the legacy baseline still catches the regression');
 });
 
 test('CLI fault budget limits deterministic mutations and passes a single path to the runner', t => {
@@ -354,7 +363,7 @@ test('EC3 detects workspace checks and EC4 prefers passing tests and flags broke
     writeFileSync(join(repo, dir, 'Cargo.toml'), '');
   }
   mkdirSync(join(repo, 'vendor'));
-  writeFileSync(join(repo, 'test_math.py'), 'assert True');
+  writeFileSync(join(repo, 'test_math.py'), 'import unittest\nclass Math(unittest.TestCase):\n    def test_sum(self): self.assertEqual(1+2, 3)');
   writeFileSync(join(repo, 'a.test.ts'), "import 'node:child_process'");
   writeFileSync(join(repo, 'b.test.ts'), 'assert(true)');
   assert.equal(detect(repo, ['a.test.ts', 'b.test.ts']).at(-1)?.command, 'node --test ./b.test.ts');
@@ -371,9 +380,9 @@ test('EC3 detects workspace checks and EC4 prefers passing tests and flags broke
 
 test('fleet disambiguates matching names and escapes HTML and SVG values', async t => {
   const root = fixture(t);
-  const paths = ['one/shared', 'two/shared'];
+  const paths = ['one/shared', 'two/shared', 'three/shared'];
   for (const path of paths) mkdirSync(join(root, path), { recursive: true });
-  const result = cli('--repos', paths.map(path => join(root, path)).join(','), '--json');
+  const result = cli('--repos', paths.map(path => join(root, path)).join(','), '--concurrency', '2', '--json');
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(rows(record(parseJson(result.stdout))['reports']).map(r => r['repo']), paths);
   const report = await ciBench(root);
@@ -410,6 +419,8 @@ test('EC1 evaluates cache, fetch and native flags within each job', async t => {
   ].join('\n'));
   const { ec1 } = await ciBench(repo);
   assert.deepEqual(ec1.workflows.map(f => f.id), ['GHA_UNCACHED_APT_OR_TOOL_INSTALL', 'GHA_UNACTIVATED_NATIVE_CRATES']);
+  workflow(repo, 'fetch-depth: 0\nrun: node bin/siso-basics.ts --repo . --base "$SHA"');
+  assert.ok(!(await ciBench(repo)).ec1.workflows.some(f => f.id === 'GHA_FULL_GIT_FETCH'));
   workflow(repo, 'jobs:\n  check:\n    steps:\n      - run: git status\n        fetch-depth: 0');
   assert.deepEqual((await ciBench(repo)).ec1.workflows.map(f => f.id), ['GHA_FULL_GIT_FETCH']);
 });
@@ -451,11 +462,13 @@ test('EC6 requires real assertion calls and catches self-comparisons', async t =
     'test_simple.py': 'assertEqual(x, 1)',
     'ok.spec.ts': 'assert(x)',
     'expect.test.ts': 'expect(x).toBe(1)',
-    'math_test.rs': 'assert!(x)',
+    'math_test.rs': '#[test] fn test_math() { assert!(x) }',
+    'browser_test.rs': '// #[test]\nfn launch() {}',
+    'module_test.rs': '#[cfg(test)] mod tests { fn check() { assert!(x) } }',
   };
   for (const [path, body] of Object.entries(samples)) writeFileSync(join(repo, path), body);
   const { ec6 } = await ciBench(repo);
-  assert.equal(ec6.testFiles, 9);
+  assert.equal(ec6.testFiles, 10);
   assert.deepEqual(ec6.zeroAssertions.toSorted(), ['empty.test.ts', 'test_empty.py']);
   assert.equal(ec6.tautologies, 8);
 });
@@ -528,4 +541,108 @@ test('measure finds Bubblewrap on the host PATH and passes only the sandbox envi
   });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(existsSync(wrapper + '.used'), 'timeout must invoke the host PATH wrapper');
+});
+
+test('EC6 keeps assertions after regex quotes and resolves named node:assert calls only', async t => {
+  const repo = fixture(t);
+  const files = {
+    'regex.test.ts': `const quote = /['"]/; assert.ok(quote.test(x))`,
+    'private.test.ts': 'class Example { #test() { expect(x).toBe(1) } }',
+    'named.test.mjs': "import { equal, ok } from 'node:assert/strict'; equal(x, 3)",
+    'alias.test.tsx': "import { deepStrictEqual as same } from 'node:assert'; same(x, y)",
+    'unused.test.js': "import { rejects } from 'node:assert'; // rejects(x)",
+    'other.test.js': "import { ok } from 'not-assert'; ok(x)",
+    'empty.test.ts': 'const fake = /assert.ok(x)/',
+    'test_comment.py': '# assert something',
+  };
+  for (const [file, src] of Object.entries(files)) writeFileSync(join(repo, file), src);
+  const { ec6 } = await ciBench(repo);
+  assert.deepEqual(ec6.zeroAssertions.toSorted(), ['empty.test.ts', 'other.test.js', 'test_comment.py', 'unused.test.js']);
+});
+
+test('EC3 keeps same-device TMPDIR, prefers home cache across devices and falls back for a separate cache', t => {
+  const repo = fixture(t), home = fixture(t), temp = fixture(t);
+  const base = join(home, '.cache/siso-ci-bench/tmp');
+  assert.equal(scratchBase(repo, temp, home), temp);
+  assert.ok(!existsSync(base));
+  assert.equal(scratchBase(repo, temp, home, p => Number(p !== temp)), base);
+  assert.ok(existsSync(base));
+  assert.equal(scratchBase(repo, temp, home, p => Number(p === repo || p === home)), temp);
+  assert.equal(scratchBase(repo, temp, home, p => Number(p === repo)), temp);
+});
+
+test('EC3 discovers a nested unittest with sibling and repo imports, avoiding external dependencies and fixtures', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'my-tools'));
+  const suite = 'import unittest\nclass Sample(unittest.TestCase):\n    def test_sum(self): self.assertEqual(a + b, 3)';
+  const files = {
+    'test_external.py': 'import missing_dependency\n' + suite,
+    'test_unreachable.py': 'from sibling import b\n' + suite,
+    'test_fixture.py': 'a = open("missing").read()\n' + suite,
+    'my-tools/test_local.py': 'from root_module import a\nfrom sibling import b\n' + suite,
+    'my-tools/sibling.py': 'b = 2',
+    'root_module.py': 'a = 1',
+  };
+  for (const [file, src] of Object.entries(files)) writeFileSync(join(repo, file), src);
+  assert.match(detect(repo, Object.keys(files))[0]?.command ?? '', /my-tools -p test_local\.py/);
+  const { ec3, ec4 } = await ciBench(repo, { mode: 'full', runs: 1 });
+  assert.equal(ec3.probes[0]?.exitCode, 0);
+  assert.ok('passCount' in ec4 && ec4.passCount === 1);
+});
+
+test('ranked cuts separate the top waiter from the slowest job and group exact workflow paths', async t => {
+  const repo = fixture(t), file = join(repo, 'jobs.json');
+  const snapshot = record(parseJson(readFileSync(actionsJson, 'utf8')));
+  const run = rows(snapshot['runs'])[0];
+  assert.ok(run);
+  const [first, second] = rows(run['jobs']);
+  const jobs = [
+    { ...first, name: 'queue', started_at: '2026-01-01T00:02:40Z', completed_at: '2026-01-01T00:02:50Z' },
+    { ...second, name: 'compile', completed_at: '2026-01-01T00:02:40Z' },
+  ];
+  writeFileSync(file, JSON.stringify({ ...snapshot, runs: [{ ...run, jobs }] }));
+  workflow(repo, 'on: pull_request');
+  writeFileSync(join(repo, '.github/workflows/<other>.yml'), 'on: pull_request');
+  writeFileSync(join(repo, 'empty.test.js'), 'test("empty", () => {})');
+  const report = await ciBench(repo, { actionsJson: file });
+  const [wait, compute, group, audit] = report.cutPlan;
+  assert.deepEqual(report.cutPlan.map(c => c.id), ['queue', 'compute', 'GHA_MISSING_CANCEL_IN_PROGRESS', 'test-value']);
+  assert.match(wait?.evidence ?? '', /p50 .*queue \(60s total\)/);
+  assert.match(compute?.evidence ?? '', /compile .*60s/);
+  assert.ok((wait?.estimatedCutPct ?? 0) > (compute?.estimatedCutPct ?? 0));
+  assert.deepEqual(group?.files, ['.github/workflows/<other>.yml', '.github/workflows/check.yml']);
+  assert.match(audit?.command ?? '', /node bin\/siso.ts ci-bench --repo=.*--audit-test-value/);
+  const html = ciBenchHtml([report]);
+  assert.match(html, /Ranked cut plan/);
+  assert.match(html, /&lt;other&gt;/);
+  assert.doesNotMatch(html, /<other>/);
+});
+
+test('cache cuts use successful low-reuse probes only and native cuts identify their workflow', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'crates'));
+  workflow(repo, 'run: node bin/siso.ts check');
+  const report = await ciBench(repo, { mode: 'full', runs: 1, commands: [{ name: 'sample', command: 'true' }] });
+  const probe = report.ec3.probes[0];
+  assert.ok(probe);
+  assert.deepEqual(report.ec7.unactivatedNative, ['check.yml']);
+  probe.cacheReuseRatio = 1;
+  assert.ok(cutPlan(report, repo).some(c => c.id === 'cache'));
+  assert.ok(cutPlan(report, repo).some(c => c.id === 'GHA_UNACTIVATED_NATIVE_CRATES'));
+  probe.exitCode = 1;
+  assert.ok(!cutPlan(report, repo).some(c => c.id === 'cache'));
+});
+
+test('fleet rejects out-of-range concurrency, worker failures and multi-repo baseline writes', t => {
+  const repo = fixture(t);
+  for (const n of ['0', '9', '2.5']) assert.equal(cli('--repos', repo, '--concurrency', n).status, 2);
+  assert.equal(cli('--repos', repo, '--write-baseline').status, 2);
+  assert.ok(!existsSync(join(repo, '.github/ci-bench.baseline.json')));
+  assert.equal(cli('--repos', repo + ',' + join(repo, 'absent')).status, 2);
+});
+
+test('Bedrock stays within the committed fast CI benchmark baseline', async () => {
+  const root = join(import.meta.dirname, '../..');
+  const diff = compareCiBench(await ciBench(root), join(root, '.github/ci-bench.baseline.json'));
+  assert.deepEqual(diff.filter(d => d.status === 'regressed'), []);
 });

@@ -47,11 +47,14 @@ export function ciBenchHtml(reports: CiBenchReport[]) {
       'Test value',
       'Ranked cuts',
     ];
-    const actions = r.ec7.topLevers
-      .map((l) => `<li><strong>${escape(l.category)}</strong> · ${escape(l.evidence)}<br>${escape(l.action)}</li>`)
-      .join('');
+    const actions = r.cutPlan.map(c => {
+      const impact = c.estimatedCutPct === null ? '' : ' · up to ' + c.estimatedCutPct + '% of sampled job time';
+      const command = c.command ? '<pre><code>' + escape(c.command) + '</code></pre>' : '';
+      return `<li><strong>${escape(c.id)}${escape(impact)}</strong><br>${escape(c.evidence)}<br>${escape(c.action)}${command}</li>`;
+    }).join('');
+    const plan = actions ? '<ol>' + actions + '</ol>' : '<p>No targeted cuts identified from this sample.</p>';
     return (
-      `<h2>${escape(r.repo)}</h2><ol>${actions}</ol>` +
+      `<h2>${escape(r.repo)}</h2><h3>Ranked cut plan</h3>${plan}` +
       cases
         .map(
           (item, i) => `<details><summary>EC${i + 1} · ${titles[i]}</summary>
@@ -64,7 +67,7 @@ export function ciBenchHtml(reports: CiBenchReport[]) {
 <title>CI benchmark</title><style>:root{color-scheme:light dark;--ink:light-dark(#005d52,#77ead7);--line:light-dark(#ccd5da,#424851)}
 body{font:16px/1.55 system-ui;margin:auto;padding:16px;max-width:960px}div{overflow:auto}table{width:100%;white-space:nowrap;border-collapse:collapse}
 th,td,summary{padding:12px;text-align:left;border-bottom:1px solid var(--line)}summary{cursor:pointer}summary:hover,h2{color:var(--ink)}
-pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><main><h1>CI benchmark</h1><div><table><thead><tr><th>Repository</th>
+li{margin-bottom:1em}li,pre{overflow-wrap:anywhere}pre{white-space:pre-wrap}</style><main><h1>CI benchmark</h1><div><table><thead><tr><th>Repository</th>
 <th>Smells</th><th>Wait p50 · s</th><th>Warm p50 · ms</th><th>Flake %</th><th>Potential cut</th></tr></thead>
 <tbody>${rows.join('')}</tbody></table></div><p>Potential cuts are scenarios. A dash means no measurement.</p>${sections.join('')}</main></html>`;
 }
