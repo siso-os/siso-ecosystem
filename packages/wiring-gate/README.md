@@ -19,6 +19,12 @@ node --test packages/wiring-gate/test/*.test.ts
 The [example config](examples/wiring-gate.config.json) audits this package. The [example shard](examples/catalog/wiring-gate.shard.json)
 records the CLI as its caller. Root CI registration is separate.
 
+## What does CI not run?
+
+`node packages/wiring-gate/bin/siso-unwired-audit.ts --plan` lists each package that only a person runs, and each module over 100 lines
+inside a wired package that no CI step reaches, with the program that should call it: on pull requests, on trunk, at night, or not at all.
+Add `--json` for a machine. It reads source text, so check a row before you retire a module: a path built at run time is invisible to it.
+
 ## Catalog
 
 Store one `siso.shard/1` object per `*.shard.json`. See [the schema](src/shard-schema.ts) for the field definitions.

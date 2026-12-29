@@ -1,5 +1,9 @@
 {
   "db/n1-migrations.ts": { "reviewBy": "2027-01-12" },
+  "db/outbox.ts": { "reviewBy": "2027-01-12" },
+  "db/wal-pitr.ts": { "reviewBy": "2027-01-12" },
+  "deploy/action-cache-fabric.ts": { "reviewBy": "2027-01-12" },
+  "deploy/flight-recorder.ts": { "reviewBy": "2027-01-12" },
   "gates/loopback-fence.preload.ts": { "reviewBy": "2027-01-12" },
   "gates/runtime-fences.ts": { "reviewBy": "2027-01-12" },
   "host/duty-hours.ts": { "reviewBy": "2027-01-12" },
@@ -7,6 +11,7 @@
   "host/slo-engine.ts": { "reviewBy": "2027-01-12" },
   "lint/oxlint-v22/refresh-known-rules.ts": { "reviewBy": "2027-01-08" },
   "screen-check/backdrop-contrast.ts": { "reviewBy": "2027-01-12" },
+  "security-os/crucible.ts": { "reviewBy": "2027-01-12" },
   "testloop/chrome-pool-daemon.ts": { "reviewBy": "2027-01-08" },
   "truth/holdout-gate.ts": { "reviewBy": "2027-01-08" }
 }

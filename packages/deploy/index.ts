@@ -4,6 +4,8 @@
 //   sandbox, trace   bwrap sandbox (gcp spot fallback) and the ftrace-keyed test cache
 //   shadow           read-only traffic mirror and its normalized money/schema diff
 //   release receipt  may exactly this commit go live: one signed record of the test run, refused unless complete, fresh and real
+//   action cache     one cache over slot, shared and signed remote tiers (ADR-012)
+//   flight recorder  a bounded, redacted ring of runtime events, and the regression test it writes after a crash
 //   media double     a loopback MediaMTX double (RTMP handshake + byte/hash accounting) or the real binary, fixtures replayed (U14)
 export { activeLevels, broken, CONFIG_LIMITS, createGate, DRIFT_CAP, enabled, FORWARD, HB_LIMIT, initial, INVARIANTS, KILL_OFF, KINDS, killedFor, loadReleaseConfig, parseReleaseConfig, SAFE_CONFIG, SPEC_TARGET, step, syncKillSwitch, WAYS_BACK } from './release-gate.ts';
 export type { ConfigLoad, Context, Event, Fault, Fence, Gate, KillSwitch, Kind, ReleaseConfig, State, Step, Target } from './release-gate.ts';
@@ -38,3 +40,14 @@ export type { MultistreamEvidence } from '../vaccines/index.ts';
 export { EGRESS_TRAP_PATH, ORIGINAL_HOST_HEADER, normalizeProbeFindings, parseEgressLog, runProdBootProbe } from './prod-boot-probe.ts';
 export type { ProbeConfig, ProbeEvent, ProbeFinding, ProbeResult, ProbeTransport } from './prod-boot-probe.ts';
 export { validateScenario } from './toxiproxy-chaos.ts';
+export {
+  ACTION_CACHE_SCHEMA, computeActionKey, createActionCacheFabric, evictLru, fabricModeFromEnv, publishImmutable, signedRemoteTier,
+} from './action-cache-fabric.ts';
+export type {
+  ActionCacheFabric, ActionSpec, EvictReport, FabricHit, FabricLookup, FabricMode, FabricOptions, FabricWrite, LinkFn, RemoteTier, SignedRemoteOptions,
+  Tier, TierMiss,
+} from './action-cache-fabric.ts';
+export { createFlightRecorder, emitReplayTest, FLIGHT_BUNDLE_SCHEMA, FLIGHT_KINDS, parseFlightBundle, REDACTED, redactFlightData } from './flight-recorder.ts';
+export type {
+  FlightBundle, FlightEvent, FlightEventInput, FlightKind, FlightRecorder, FlightRecorderOptions, FlightRedactor, FlightValue, ReplayTestOptions,
+} from './flight-recorder.ts';

@@ -5,7 +5,7 @@ import { createConnection, type Socket } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { takePidLock } from '../contract/contract.api.ts'
+import { isPidAlive, takePidLock } from '../contract/contract.api.ts'
 import { encode, lineSplitter, parseRes, schemaManifest, sockFile, stampFile } from './pg-pool-protocol.ts'
 import type { HealthInfo, LeaseInfo, PoolReq, PoolRes, ReleaseInfo, Tier } from './pg-pool-protocol.ts'
 const DAEMON = fileURLToPath(new URL('./pg-pool-daemon.ts', import.meta.url))
@@ -36,7 +36,6 @@ const connectOnce = (path: string): Promise<Socket> => new Promise((ok, fail) =>
   s.once('connect', () => { s.removeAllListeners('error'); ok(s) })
   s.once('error', fail)
 })
-const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const readStampLike = (file: string): string | null => { try { return readFileSync(file, 'utf8').trim() } catch { return null } }
 export const readStamp = (stateDir: string, template: string): string | null => readStampLike(stampFile(stateDir, template))
 async function connectOrSpawn(o: ClientOptions): Promise<Socket> {
@@ -49,7 +48,7 @@ async function connectOrSpawn(o: ClientOptions): Promise<Socket> {
     if (!spawned) {
       // A hibernating daemon removes its socket before the stopped PGDATA is safe to open.
       const holder = Number(readStampLike(join(o.stateDir, 'daemon.lock')))
-      if (holder > 0 && pidAlive(holder)) return null
+      if (holder > 0 && isPidAlive(holder)) return null
       // Another client spawning, or a dead one's lock being cleared: try again next turn. Up, the daemon's socket releases it.
       if (takePidLock(lock).ok) {
         const log = openSync(join(o.stateDir, 'daemon.log'), 'a')
@@ -71,7 +70,7 @@ function rmLockWhenUp(path: string, lock: string, daemonPid: number, deadline: n
     inflight = true
     void (async () => {
       try { (await connectOnce(path)).destroy(); rmSync(lock, { force: true }); clearInterval(iv) }
-      catch (e: unknown) { if (e instanceof Error && (Date.now() > deadline || !pidAlive(daemonPid))) { rmSync(lock, { force: true }); clearInterval(iv) } }
+      catch (e: unknown) { if (e instanceof Error && (Date.now() > deadline || !isPidAlive(daemonPid))) { rmSync(lock, { force: true }); clearInterval(iv) } }
       finally { inflight = false }
     })()
   }, 25)

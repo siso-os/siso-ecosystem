@@ -212,7 +212,13 @@ function toolsHeld(all: Repo, flow: Flow, call: ModelCall, add: Add): void {
     found = /^[\w$.]+$/.test(named) ? follow(all, src, named) : { src, range: tools };
   const said = found ? found.src.said.slice(found.range.from, found.range.to) : '',
     reads = toModel(flow, call);
-  if (!reads.has('stranger') || !(reads.has('private') || PRIVATE.test(said)) || (found && !ACTS.test(said)) || PERSON.test(said) || MAY.test(said))
+  if (
+    !(reads.has('stranger') || reads.has('fenced')) ||
+    !(reads.has('private') || PRIVATE.test(said)) ||
+    (found && !ACTS.test(said)) ||
+    PERSON.test(said) ||
+    MAY.test(said)
+  )
     return;
   add('rule-of-two', call.at, 'this model reads text from strangers and private data, and holds tools that act or send without asking anybody', FIX);
 }
@@ -240,7 +246,14 @@ function sinks(flow: Flow, scope: Range, calls: readonly ModelCall[], add: Add):
     if (calls.some((c) => c.at <= at && at < c.close)) continue; // the model call itself, or something that feeds it
     const labels = labelsOf(flow, { from: open + 1, to: closing(src.code, open) }),
       between = src.code.slice(last(at), at);
-    if (!labels.has('model-stranger') || !labels.has('model-private') || PERSON.test(between) || MAY.test(between) || GATE.test(between)) continue;
+    if (
+      !(labels.has('model-stranger') || labels.has('model-fenced')) ||
+      !labels.has('model-private') ||
+      PERSON.test(between) ||
+      MAY.test(between) ||
+      GATE.test(between)
+    )
+      continue;
     add(
       'rule-of-two',
       at,

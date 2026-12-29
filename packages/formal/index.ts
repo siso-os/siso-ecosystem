@@ -14,3 +14,14 @@ export type {
   SoundnessCheck, TlaCheckResultLike, TlaCompiledLike, TlaEngine, TlaLicenseInspection, TlaLicenseStatus, TlaModelConfigLike,
   TlaResolution, TlaTraceStepLike, UnresolvedTlaPackage,
 } from './tla-runner.ts';
+
+// Multi-tenant RBAC + ABAC + Postgres RLS bounded formal prover.
+export {
+  AUTHZ_MODEL_SCHEMA, AUTHZ_PROOF_SCHEMA, buildErrorReceipt, mergeSqlIntoModel, parsePostgresSql, parseSqlDirectory,
+  proveAuthzModel, proveFromInputs, provePostgresSql, validateAuthzModel,
+} from './authz-prover.ts';
+export type {
+  AbacRule, AuthzDelegation, AuthzInvariantId, AuthzModel, AuthzPrincipal, AuthzProofReceipt, AuthzRole, AuthzVerdict,
+  CounterexampleWitness, InvariantResult, ProofStats, ProveAuthzOptions, RlsCommand, RlsPolicySpec, RlsTableSpec,
+  SecurityDefinerFunctionSpec, SodRuleSpec, SqlParseResult,
+} from './authz-prover.ts';

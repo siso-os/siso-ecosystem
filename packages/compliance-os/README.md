@@ -1,18 +1,19 @@
-# compliance-os: data residency, erasure and consent, checked
+# compliance-os: data residency, erasure, consent and schema-vs-PII inventory, checked
 
-Three checks on what your code and config do with personal data. They run in milliseconds, need no network, model or
+Four checks on what your schemas, code and config do with personal data. They run in milliseconds, need no network, model or
 account, and give the same answer every time. They find engineering gaps. They are not legal advice.
 
 ```
 node bin/siso.ts compliance sovereignty --config residency.json --dir src
 node bin/siso.ts compliance erasure --config erasure.json   --dir .
 node bin/siso.ts compliance consent --config consent.json   --dir src
+node bin/siso.ts compliance schema-pii --config pii-inventory.json --dir db
 ```
 
 Exit 0 is clean, 1 has findings, 2 is bad usage. `--json` prints `siso.compliance/1`. Each finding has a rule, a place, what is
 wrong and how to fix it. A config with a typo, or one that would check nothing, is itself a finding.
 
-In code: `import { auditSovereignty, checkErasure, auditConsent } from '../compliance-os/index.ts'`.
+In code: `import { auditSovereignty, checkErasure, auditConsent, auditSchemaPiiInventory } from '../compliance-os/index.ts'`.
 
 ## sovereignty
 

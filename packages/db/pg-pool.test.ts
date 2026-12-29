@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { isPidAlive } from '../contract/contract.api.ts'
 import { initCluster, pgCtl, setInstance } from './pg-pool-daemon.ts'
 import { PgPoolClient, readStamp, restartCluster } from './pg-pool-client.ts'
 import type { LeaseInfo } from './pg-pool-protocol.ts'
@@ -18,7 +19,7 @@ const median = (xs: readonly number[]): number => {
   return s.length % 2 ? s[mid] ?? 0 : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2
 }
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+const alive = isPidAlive
 
 function writeMigrations(dir: string): void {
   mkdirSync(dir, { recursive: true })

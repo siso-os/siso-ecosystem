@@ -33,7 +33,7 @@
 - `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
 - `packages/comms-gate/index.ts`: Front door of comms-gate: email authentication, delivery-receipt reconci
 - `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
-- `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure and consent, ch
+- `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure, consent and li
 - `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI
 - `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input
 - `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG t
@@ -44,7 +44,7 @@
 - `packages/engine/index.ts`: The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cach
 - `packages/equiv/index.ts`: 2 ts files
 - `packages/evolve/index.ts`: Goal ratchets and deflation.
-- `packages/finops-os/index.ts`: The front door of finops-os: budgets, ledger entries and bank days, chec
+- `packages/finops-os/index.ts`: The front door of finops-os: budgets, ledger entries, bank days, adversa
 - `packages/fix/index.ts`: The autofix engine's door: the pure planner (packages/fix/autofix.core.t
 - `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard,
 - `packages/flywheel/index.ts`: The flywheel package's front door: GQ-023 cost ledger and router exports
