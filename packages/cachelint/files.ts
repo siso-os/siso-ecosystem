@@ -2,7 +2,7 @@
 // depth, .claude/{agents,commands,skills}/**/*.md, and every file the boot prefix @imports. Code: .ts, .js and Python files
 // (tests and declarations excluded), whose exported prompt builders are checked. Dependencies, output and fixtures never count.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
 import { maskMarkdown } from './mask.ts';
 
 const SKIP: ReadonlySet<string> = new Set(['.git', '.venv', 'venv', '__pycache__', 'node_modules', '.out', 'fixtures', 'scratch', '.siso', 'coverage']);
@@ -51,4 +51,39 @@ export function surface(root: string, extra: readonly string[]): Surface {
   const markdown = new Set([...all.filter((f) => PROMPT_MD.test(f)), ...boot, ...extra].filter((f) => f.endsWith('.md')));
   const code = new Set([...all.filter((f) => CODE.test(f) && !NOT_CODE.test(f)), ...extra.filter((f) => CODE.test(f))]);
   return { markdown: [...markdown].toSorted(), code: [...code].toSorted(), boot };
+}
+
+/** Discover standard prompt/skill/context/agent-kit template files inside a repository. */
+export function discoverKvLintTargets(repoRoot: string, extra?: readonly string[]): string[] {
+  const root = resolve(repoRoot);
+  const found = new Set<string>();
+  const addIfFile = (rel: string): void => {
+    const abs = join(root, rel);
+    if (existsSync(abs) && statSync(abs).isFile()) found.add(rel.split(sep).join('/'));
+  };
+
+  addIfFile('AGENTS.md');
+  addIfFile('BEDROCK-STATUS.json');
+
+  const skillsDir = join(root, 'skills');
+  if (existsSync(skillsDir) && statSync(skillsDir).isDirectory()) {
+    for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) addIfFile(join('skills', entry.name, 'SKILL.md'));
+    }
+  }
+
+  const agentKitDir = join(root, 'packages', 'agent-kit');
+  if (existsSync(agentKitDir) && statSync(agentKitDir).isDirectory()) {
+    for (const entry of readdirSync(agentKitDir, { withFileTypes: true })) {
+      if (entry.isFile() && /\.(?:ts|md|json)$/.test(entry.name) && !entry.name.endsWith('.test.ts')) {
+        addIfFile(join('packages', 'agent-kit', entry.name));
+      }
+    }
+  }
+
+  for (const rel of extra ?? []) {
+    const norm = relative(root, resolve(root, rel)).split(sep).join('/');
+    if (!norm.startsWith('..')) addIfFile(norm);
+  }
+  return [...found].toSorted();
 }

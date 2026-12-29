@@ -25,7 +25,6 @@
 - `packages/archive/index.ts`: archive: the release artifact format, a deterministic .tar.gz writer and
 - `packages/arena/index.ts`: Public door for the Competitor Killer Arena engine (siso.arena-receipt/1
 - `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out
-- `packages/blood-next/`: 0 ts files
 - `packages/blood-tools/index.ts`: The door of blood-tools: three small tools as native Blood, as wasm or i
 - `packages/boundary-contract/index.ts`: The door of boundary-contract: the server's alert kinds against what the
 - `packages/cachelint/index.ts`: The cache lint's door: everything bin/siso-cache-lint.ts and its tests i
@@ -62,7 +61,6 @@
 - `packages/llm-fence/index.ts`: Keep strangers' words from steering a model, and a model's answer from t
 - `packages/miner/index.ts`: Signed benchmark ratchets.
 - `packages/prove-fix/index.ts`: Proves a fix: runs one test on the commit before and the commit after, a
-- `packages/proved-skip/index.ts`: The door of the proved skip: what a run took from outside itself, whethe
 - `packages/race/index.ts`: Race today's code against a rewrite in any language: is it right, does i
 - `packages/radar/license-deny.api.ts`: license-deny: the license and dead-package traps the industry-gold audit
 - `packages/rewrite-gates/index.ts`: Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak

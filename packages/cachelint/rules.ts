@@ -6,6 +6,8 @@
 //   over-budget    AGENTS.md or CLAUDE.md over 8 KB or 100 lines; SKILL.md over 120 lines
 // Code is checked inside exported prompt builders (a name made of prompt, preamble or instruction words, or system
 // message/text/block, boot prefix/context, cache prefix) or across a whole file passed with --prompts.
+// lintKvPrefixContent asks by position instead: which changing token (a timestamp, elapsedMs, an id, a counter) sits in the
+// first 60% of a prompt file, and how many bytes of cached prefix it throws away.
 import { extent, lineOf, maskCode, maskMarkdown, statement } from './mask.ts';
 
 export type Code = 'volatile-time' | 'entropy' | 'unsorted-keys' | 'over-budget' | 'price-drift';
@@ -250,4 +252,156 @@ export function budget(file: string, text: string): Finding[] {
     out.push({ code: 'over-budget', file, line, message: `${bytes} bytes over the ${MEMORY_BYTES}-byte budget (8 KB)`, fix: FIX['over-budget'] });
   }
   return out;
+}
+
+export type KvKillerKind =
+  | 'dynamic-timestamp'
+  | 'dynamic-clock-call'
+  | 'dynamic-telemetry'
+  | 'dynamic-uuid-entropy'
+  | 'mutable-version-counter';
+
+export interface KvCacheFinding {
+  readonly file: string;
+  readonly line: number;
+  readonly location: string;
+  readonly kind: KvKillerKind;
+  readonly token: string;
+  readonly offsetRatio: number;
+  readonly prefixBytesInvalidated: number;
+  readonly totalBytes: number;
+  readonly fix: string;
+}
+
+interface KvPattern {
+  readonly kind: KvKillerKind;
+  readonly regex: RegExp;
+  readonly modes: 'all' | 'text-json' | 'ts-template';
+  readonly fix: (token: string) => string;
+}
+
+const PREFIX_WINDOW = 0.6;
+const NEGATED_ADVICE = /\b(?:never|avoid|do not|don't|forbid|ban|no)\b[^.\n]{0,40}$/i;
+const TEMPLATE_CONTEXT = /\b(?:manifest|prompt|template|preamble|instruction|header|system|context|status)\b/i;
+
+const KV_PATTERNS: readonly KvPattern[] = [
+  {
+    kind: 'dynamic-timestamp',
+    regex: /\b20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?\b/g,
+    modes: 'all',
+    fix: (t) => `Move dynamic timestamp (${t}) into an append-only suffix block after static rules.`,
+  },
+  {
+    kind: 'dynamic-timestamp',
+    regex: /\{\{\s*(?:now|date|today|timestamp|datetime|current_?date)\b[^}]*\}\}|\$\(\s*g?date\b[^)]*\)|!`[^`\n]*\bg?date\b[^`\n]*`/gi,
+    modes: 'text-json',
+    fix: (t) => `Move dynamic clock interpolation (${t}) into an append-only suffix block after static rules.`,
+  },
+  {
+    kind: 'dynamic-clock-call',
+    regex: /\b(?:Date\.now|performance\.now)\s*\(|\bnew\s+Date\s*\(\s*\)|\bprocess\.uptime\s*\(/g,
+    modes: 'all',
+    fix: (t) => `Inject clock value or move ${t} into an append-only volatile telemetry suffix block.`,
+  },
+  {
+    kind: 'dynamic-telemetry',
+    regex: /"(?:elapsedMs|wallMs|grade100|latencyMs|durationMs|commitSha|headSha|gitSha|runId|run_id|sessionId)"\s*:/g,
+    modes: 'text-json',
+    fix: (t) => `Move dynamic telemetry key (${t}) to an append-only suffix block so static fields stay KV-cached.`,
+  },
+  {
+    kind: 'dynamic-telemetry',
+    regex: /\b(?:elapsedMs|wallMs|grade100|latencyMs|commitSha|headSha|gitSha|runId|run_id)\s*[:=]/g,
+    modes: 'all',
+    fix: (t) => `Move dynamic telemetry (${t}) to an append-only suffix block past the 60% static prefix.`,
+  },
+  {
+    kind: 'dynamic-uuid-entropy',
+    regex: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b(?:randomUUID|Math\.random)\s*\(|\{\{\s*(?:uuid|nonce|random)\b[^}]*\}\}/gi,
+    modes: 'all',
+    fix: (t) => `Derive a stable content hash or move volatile entropy (${t}) to an append-only suffix block.`,
+  },
+  {
+    kind: 'mutable-version-counter',
+    regex: /^\s*reviewBy\s*:\s*["']?\d{4}-\d{2}-\d{2}["']?/gm,
+    modes: 'text-json',
+    fix: (t) => `Move mutable expiry metadata (${t.trim()}) to a footer/registry or append-only suffix block.`,
+  },
+  {
+    kind: 'mutable-version-counter',
+    regex: /"(?:version|kitVersion|skillsCount|sourceLines|turnCount|iteration|buildNumber)"\s*:\s*(?:"[^"]+"|\d+)/g,
+    modes: 'text-json',
+    fix: (t) => `Move mutable version/counter (${t}) after static instructions into an append-only suffix block.`,
+  },
+  {
+    kind: 'mutable-version-counter',
+    regex: /\b(?:kitVersion|turnCount|iteration|buildNumber|promptVersion)\s*:\s*[^,\n}]+/g,
+    modes: 'ts-template',
+    fix: (t) => `Move mutable version/counter field (${t.trim()}) to the tail of the template/manifest payload.`,
+  },
+];
+
+function isTsCommentLine(lineText: string): boolean {
+  const t = lineText.trimStart();
+  return t.startsWith('//') || t.startsWith('*') || t.startsWith('/*');
+}
+
+function hasTemplateContextNear(lines: readonly string[], lineNum: number): boolean {
+  const from = Math.max(0, lineNum - 6);
+  const to = Math.min(lines.length, lineNum + 2);
+  for (let i = from; i < to; i += 1) {
+    if (TEMPLATE_CONTEXT.test(lines[i] ?? '')) return true;
+  }
+  return false;
+}
+
+/** Lint one prompt, skill, JSON context packet, or template source for KV prefix-cache killers in its first 60%. */
+export function lintKvPrefixContent(
+  file: string,
+  content: string,
+  opts?: { readonly prefixWindowRatio?: number },
+): KvCacheFinding[] {
+  const totalBytes = Buffer.byteLength(content, 'utf8');
+  if (totalBytes === 0) return [];
+  const ratio = opts?.prefixWindowRatio ?? PREFIX_WINDOW;
+  const cutoffBytes = Math.ceil(totalBytes * ratio);
+  const isTs = /\.[cm]?tsx?$/.test(file);
+  const lines = content.split('\n');
+  const seen = new Set<string>();
+  const out: KvCacheFinding[] = [];
+
+  for (const spec of KV_PATTERNS) {
+    if (isTs && spec.modes === 'text-json') continue;
+    if (!isTs && spec.modes === 'ts-template') continue;
+    for (const match of content.matchAll(spec.regex)) {
+      const idx = match.index;
+      const byteOffset = Buffer.byteLength(content.slice(0, idx), 'utf8');
+      if (byteOffset >= cutoffBytes) continue;
+      const prefixBytesInvalidated = totalBytes - byteOffset;
+
+      const line = lineOf(content, idx);
+      const lineText = lines[line - 1] ?? '';
+      if (isTs) {
+        if (isTsCommentLine(lineText)) continue;
+        if (!hasTemplateContextNear(lines, line)) continue;
+      } else if (NEGATED_ADVICE.test(content.slice(content.lastIndexOf('\n', idx - 1) + 1, idx))) continue;
+
+      const key = `${line}:${spec.kind}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const token = match[0].trim().slice(0, 64);
+      out.push({
+        file,
+        line,
+        location: `${file}:${line}`,
+        kind: spec.kind,
+        token,
+        offsetRatio: Number((byteOffset / totalBytes).toFixed(4)),
+        prefixBytesInvalidated,
+        totalBytes,
+        fix: spec.fix(token),
+      });
+    }
+  }
+  return out.toSorted((a, b) => a.line - b.line || a.kind.localeCompare(b.kind));
 }
