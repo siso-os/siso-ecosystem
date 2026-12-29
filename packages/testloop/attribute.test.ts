@@ -60,3 +60,11 @@ test('the red names what was left out', () => {
   const both = 'unattributed failure: s: skipped, not a clean green; t: todo, not a clean green';
   assert.deepEqual(run(event('c.ts', 's', 'left out'), event('c.ts', 't', 'to do')), [[both], [both]]);
 });
+
+test("a file's stand-in test is no test, by whatever path Node was given the file and whether or not it says which file", () => {
+  for (const name of ['a.test.ts', './a.test.ts', '/r/a.test.ts']) for (const file of ['', '/r/a.test.ts']) {
+    const event = { t: 'pass' as const, file, name, nesting: 0, suite: false, ms: 1, skip: false, todo: false, msg: '' };
+    const [r] = attribute({ files: ['a.test.ts'], isolation: 'none' }, '/r', [event], { code: 0, signal: null, timedOut: false }, 9);
+    assert.deepEqual([r?.ok, r?.counts.pass, r?.errors], [false, 0, ['no test registered: a vacuous green is red']], `${name} in '${file}'`);
+  }
+});

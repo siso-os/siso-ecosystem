@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseJson } from '../contract/contract.api.ts';
 import { parseEvents } from './parse.ts';
 import { stripOnceFlag } from './strip-cache.ts';
@@ -14,6 +14,7 @@ export interface FileResult { readonly file: string; readonly ok: boolean; reado
 export interface Invocation { readonly files: readonly string[]; readonly isolation: Isolation }
 export interface InvokeOptions {
   readonly root: string; readonly reporter: string; readonly timeoutMs: number; readonly tracer: string | null;
+  /** The modules that watch a shared process, in place of the pure sentinel. */ readonly guards?: readonly string[];
   readonly envTrace?: boolean; readonly scratch: string; readonly jsTraceHook?: string | null; readonly extraEnv?: Readonly<Record<string, string>>;
 }
 export interface Invoked {
@@ -66,6 +67,10 @@ export function childEnv(base: NodeJS.ProcessEnv, flags: string = FAST_START): N
   if (n > 0) env['GIT_CONFIG_COUNT'] = String(n);
   return env;
 }
+const PACKED = import.meta.url.includes('/node_modules/');
+/** Node strips no types under node_modules: an installed kit loads its own modules through its prepared copies. */
+export const LOADER_ARGS: readonly string[] = PACKED ? ['--import', new URL('../../.out/speed/load.mjs', import.meta.url).href] : [];
+export const REPORTER = join(import.meta.dirname, PACKED ? '../../.out/speed/reporter.mjs' : 'reporter.ts');
 let flag: string | null = null;
 /** Node 22 spells it --experimental-test-isolation; later majors accept --test-isolation. */
 export function isolationFlag(): string {
@@ -88,7 +93,8 @@ function openFiles(inv: Invocation, root: string, events: readonly TestEvent[]):
   const ended = new Set(events.filter((e) => e.t === 'end').map((e) => (e.file === '' ? '' : relative(root, e.file).split(sep).join('/'))));
   return inv.files.filter((f) => !ended.has(inv.isolation === 'none' ? '' : f));
 }
-/** Per-file verdicts from the reporter's events. Node names a file's stand-in test after the path it was given. */
+/** Per-file verdicts from the reporter's events. A file with no test passes as a stand-in test that Node names after the path
+ *  it was given, absolute or relative, so the two are compared as places and not as text. */
 export function attribute(inv: Invocation, root: string, events: readonly TestEvent[], exit: Exit, wallMs: number): FileResult[] {
   const slots = new Map(inv.files.map((f) => [f, { counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, errors: [] as string[], ms: 0, empty: false, failed: false }]));
   const orphan: string[] = [];
@@ -105,7 +111,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
       continue;
     }
     if (e.nesting === 0) slot.ms += e.ms;
-    const standIn = e.nesting === 0 && e.name === file;
+    const standIn = e.nesting === 0 && resolve(root, e.name) === resolve(root, file);
     if (e.t === 'fail') {
       slot.failed = true;
       if (!e.suite && !standIn) slot.counts.fail++;
@@ -141,8 +147,8 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
   const envFile = join(dir, 'env.ndjson');
   const capture = tracer && o.envTrace;
   const nodeArgs = [
-    ...(import.meta.url.includes('/node_modules/') ? ['--import', new URL('../../.out/speed/load.mjs', import.meta.url).href] : []),
-    ...(inv.isolation === 'none' ? ['--import', join(import.meta.dirname, 'pure-sentinel.ts')] : []),
+    ...LOADER_ARGS,
+    ...(inv.isolation === 'none' ? o.guards ?? [join(import.meta.dirname, 'pure-sentinel.ts')] : []).flatMap((g) => ['--import', g]),
     ...(capture ? ['--import', join(import.meta.dirname, 'env-trace-hook.ts')] : []),
     ...(useJs && o.jsTraceHook ? ['--import', o.jsTraceHook] : []), '--test', `--test-timeout=${o.timeoutMs}`,
     `--test-reporter=${o.reporter}`, `--test-reporter-destination=${eventsFile}`,
