@@ -17,9 +17,9 @@ function firstComment(filePath: string): string {
   const lines = readFileSync(filePath, 'utf8').split('\n');
   for (const raw of lines.slice(0, 6)) {
     const line = raw.trim();
-    if (line.startsWith('#!') || line === '' || line.startsWith('---')) continue;
-    if (line.startsWith('//')) return stripBareStats(line.replace(/^\/\/\s*/, '')).slice(0, 96);
-    if (line.startsWith('# ')) return stripBareStats(line.replace(/^#\s*/, '')).slice(0, 96);
+    if (line.startsWith('#!') || line === '' || line.startsWith('---') || /^\/\/\s*SPDX-License-Identifier:/i.test(line)) continue;
+    if (line.startsWith('//')) return stripBareStats(line.replace(/^\/\/\s*/, '')).slice(0, 72);
+    if (line.startsWith('# ')) return stripBareStats(line.replace(/^#\s*/, '')).slice(0, 72);
     break;
   }
   return '';

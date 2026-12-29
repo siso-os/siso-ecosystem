@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set([
   'bench', 'audit', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'frontdoor-counts',
-  'bedrock-mcp', 'canary-trial', 'autoupdate',
+  'bedrock-mcp', 'canary-trial', 'arena', 'organism-check', 'autoupdate',
 ]);
 const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'
@@ -187,6 +187,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'hydrate-native': return (await import('./siso-hydrate-native.ts')).main(rest);
     case 'ci-bench': return (await import('./siso-ci-bench.ts')).main(rest);
     case 'ci-costs': return (await import('./siso-ci-costs.ts')).main(rest);
+    case 'arena': return runNode('bin/siso-arena.ts', rest);
+    case 'organism-check': return runNode('bin/siso-organism-check.ts', rest);
     case 'speed-audit': return (await import('../packages/bench/index.ts')).speedAuditMain(rest, ROOT);
     case 'prove-fix': {
       // Keep the original FILE and -- CMD forms available to existing callers.
