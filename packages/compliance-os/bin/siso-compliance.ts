@@ -7,23 +7,27 @@ import { parseArgs } from 'node:util';
 import { readJsonFile } from '../../contract/contract.api.ts';
 import {
   auditConsent,
+  auditSchemaPiiInventory,
   auditSovereignty,
   checkErasure,
   checkHandlers,
   checkSchema,
   parseConsentPolicy,
   parseErasureManifest,
+  parsePiiInventory,
   parseSovereigntyPolicy,
 } from '../index.ts';
 import type { Finding, SourceFile } from '../index.ts';
 
 const USAGE = [
-  'usage: siso-compliance <sovereignty|erasure|consent> --config FILE [--dir DIR] [--json]',
+  'usage: siso-compliance <sovereignty|erasure|consent|schema-pii> --config FILE [--dir DIR] [--json]',
   '  sovereignty  marked data must not reach a host its residency profile refuses',
   '  erasure      every store of personal data can forget one person in time (--dir also checks SQL and handlers)',
   '  consent      every send stands behind a live consent check (--dir is required)',
+  '  schema-pii   live SQL/Drizzle/Prisma/TS schemas match the siso.pii-inventory/1 manifest (--dir is required)',
 ].join('\n');
 const CODE = /\.[cm]?[jt]sx?$/,
+  SCHEMA_FILES = /(?:\.sql|\.prisma|\.[cm]?[jt]sx?)$/,
   TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const SKIP = new Set(['node_modules', '.git', '.out', 'dist', 'build', 'coverage', 'fixtures']);
 
@@ -52,6 +56,11 @@ function check(verb: string, raw: unknown, dir: string | undefined): readonly Fi
       ...checkErasure(manifest.value),
       ...(dir === undefined ? [] : [...checkSchema(manifest.value, filesIn(dir, /\.sql$/)), ...checkHandlers(manifest.value, code())]),
     ];
+  }
+  if (verb === 'schema-pii') {
+    if (dir === undefined) return null;
+    const manifest = parsePiiInventory(raw);
+    return manifest.findings.length > 0 ? manifest.findings : auditSchemaPiiInventory(manifest.value, filesIn(dir, SCHEMA_FILES));
   }
   if (verb !== 'consent' || dir === undefined) return null;
   const policy = parseConsentPolicy(raw);

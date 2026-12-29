@@ -5,16 +5,39 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isRecord, readJsonFile, shape } from '../../contract/contract.api.ts';
 import type { Obj, Shape } from '../../contract/contract.api.ts';
-import { checkInvoiceSequence, checkLedger, evaluateBudget, reconcileDay } from '../index.ts';
-import type { BudgetLevel, BudgetReport, Finding, FxQuote, LedgerEntry, Money, ReconcileReport, SpendReading } from '../index.ts';
+import {
+  MONEY_HARNESS_SCHEMA,
+  checkInvoiceSequence,
+  checkLedger,
+  createReferenceMoneyLedger,
+  evaluateBudget,
+  evaluateIdiotIndex,
+  reconcileDay,
+  runAdversarialMoneyHarness,
+} from '../index.ts';
+import type {
+  BudgetLevel,
+  BudgetReport,
+  CostLine,
+  Finding,
+  FxQuote,
+  HarnessReport,
+  IdiotIndexReport,
+  LedgerEntry,
+  Money,
+  ReconcileReport,
+  SpendReading,
+} from '../index.ts';
 
 const USAGE = [
   'usage: siso-finops budget    --config FILE [--now ISO-TIME] [--json]',
   '     | siso-finops ledger    --config FILE [--json]',
   '     | siso-finops reconcile --config FILE [--json]',
+  '     | siso-finops harness   --config FILE [--json]',
   '  budget     OK, WARN, THROTTLE or HARD_STOP for the spend so far',
   '  ledger     whole minor units, a currency on every amount, fresh exact exchange rates',
   '  reconcile  one bank day against the ledger, and invoice numbers without gaps',
+  '  harness    adversarial money ledger invariant suite and Idiot-Index margin-floor gate',
 ].join('\n');
 const ANY = /^[^\0]{0,500}$/,
   TOP = Number.MAX_SAFE_INTEGER;
@@ -45,7 +68,12 @@ const pick = <T extends string>(s: Shape, v: unknown, at: string, allowed: reado
 
 interface Answer {
   readonly ok: boolean;
-  readonly body: BudgetReport | ReconcileReport | { readonly findings: readonly Finding[] };
+  readonly schema?: string;
+  readonly body:
+    | BudgetReport
+    | ReconcileReport
+    | { readonly findings: readonly Finding[] }
+    | { readonly ledger?: HarnessReport; readonly idiotIndex?: readonly IdiotIndexReport[]; readonly findings: readonly Finding[] };
   readonly lines: readonly string[];
 }
 const listed = (
@@ -184,6 +212,109 @@ function reconcile(s: Shape, raw: unknown): Answer {
   };
 }
 
+function harness(s: Shape, raw: unknown): Answer {
+  const o = s.obj(raw, '', ['schema', 'seeds', 'opsPerSeed', 'initialBalances', 'idiotIndex']);
+  if (o['schema'] !== undefined) s.str(o, 'schema', '', /^siso\.money-harness\/1$/);
+  const runLedger = o['initialBalances'] !== undefined || o['seeds'] !== undefined || o['opsPerSeed'] !== undefined;
+  const runEconomics = o['idiotIndex'] !== undefined;
+  if (!runLedger && !runEconomics) {
+    s.problems.push('harness config must include initialBalances/seeds or idiotIndex');
+    return { ok: false, schema: MONEY_HARNESS_SCHEMA, body: { findings: [] }, lines: [] };
+  }
+
+  let ledgerReport: HarnessReport | undefined;
+  if (runLedger) {
+    const seedsRaw = o['seeds'];
+    let seeds: number[] = [1, 7, 42];
+    if (seedsRaw !== undefined) {
+      if (!Array.isArray(seedsRaw) || seedsRaw.length === 0 || !seedsRaw.every((v) => typeof v === 'number' && Number.isSafeInteger(v))) {
+        s.problems.push('seeds: must be a non-empty list of integers');
+      } else {
+        seeds = [...seedsRaw];
+      }
+    }
+    const opsPerSeed = s.int(o, 'opsPerSeed', '', 1, 100_000, 350);
+    const balances: Record<string, Record<string, number>> = {};
+    if (o['initialBalances'] !== undefined) {
+      if (!isRecord(o['initialBalances'])) {
+        s.problems.push('initialBalances: must be a currency-to-accounts object');
+      } else {
+        for (const [cur, accts] of Object.entries(o['initialBalances'])) {
+          if (!isRecord(accts)) {
+            s.problems.push(`initialBalances.${cur}: must be an account-to-minor-units object`);
+            continue;
+          }
+          const rec: Record<string, number> = {};
+          for (const acct of Object.keys(accts)) rec[acct] = s.int(accts, acct, `initialBalances.${cur}.`, 0, TOP);
+          balances[cur] = rec;
+        }
+      }
+    } else {
+      balances['USD'] = { alice: 100_000, bob: 100_000, merchant: 100_000 };
+    }
+    if (s.problems.length === 0) {
+      ledgerReport = runAdversarialMoneyHarness(createReferenceMoneyLedger(balances), { seeds, opsPerSeed });
+    }
+  }
+
+  const economicsReports: IdiotIndexReport[] = [];
+  if (runEconomics) {
+    const items = rows(
+      s,
+      o,
+      'idiotIndex',
+      ['sku', 'currency', 'revenueMinor', 'rawComputeFloorMinor', 'costLines', 'policy'],
+      (r, at) => {
+        const pol = s.obj(r['policy'], `${at}policy.`, ['minMarginBps', 'maxIdiotIndexMilli', 'maxIdiotIndex']);
+        const costLines = rows(s, r, 'costLines', ['category', 'amountMinor', 'attributed'], (cl, clAt): CostLine => ({
+          category: s.str(cl, 'category', `${at}${clAt}`, ANY),
+          amountMinor: typeof cl['amountMinor'] === 'number' ? cl['amountMinor'] : Number.NaN,
+          attributed: cl['attributed'] === true,
+        }));
+        const maxMilli = pol['maxIdiotIndexMilli'];
+        const maxStr = pol['maxIdiotIndex'];
+        return {
+          sku: s.str(r, 'sku', at, ANY),
+          currency: s.str(r, 'currency', at, ANY),
+          revenueMinor: typeof r['revenueMinor'] === 'number' ? r['revenueMinor'] : Number.NaN,
+          rawComputeFloorMinor: typeof r['rawComputeFloorMinor'] === 'number' ? r['rawComputeFloorMinor'] : Number.NaN,
+          costLines,
+          policy: {
+            minMarginBps: typeof pol['minMarginBps'] === 'number' ? pol['minMarginBps'] : Number.NaN,
+            ...(typeof maxMilli === 'number' ? { maxIdiotIndexMilli: maxMilli } : {}),
+            ...(typeof maxStr === 'string' ? { maxIdiotIndex: maxStr } : {}),
+          },
+        };
+      },
+    );
+    if (s.problems.length === 0) {
+      for (const item of items) economicsReports.push(evaluateIdiotIndex(item));
+    }
+  }
+
+  const findings: Finding[] = [
+    ...(ledgerReport?.findings ?? []),
+    ...economicsReports.flatMap((r) => r.findings),
+  ];
+  const ok = findings.length === 0;
+  return {
+    ok,
+    schema: MONEY_HARNESS_SCHEMA,
+    body: {
+      ...(ledgerReport === undefined ? {} : { ledger: ledgerReport }),
+      ...(runEconomics ? { idiotIndex: economicsReports } : {}),
+      findings,
+    },
+    lines: ok
+      ? [
+          `harness: clean${ledgerReport === undefined ? '' : `, ${ledgerReport.totalOps} ops`}${
+            runEconomics ? `, ${economicsReports.length} SKUs` : ''
+          }`,
+        ]
+      : listed(findings),
+  };
+}
+
 export function main(
   argv: readonly string[],
   write: (text: string) => void = (t) => {
@@ -204,19 +335,30 @@ export function main(
       nowMs = values.now === undefined ? Date.now() : Date.parse(values.now),
       read = shape();
     if (Number.isNaN(nowMs)) throw new Error('--now is not a time');
-    if ((verb !== 'budget' && verb !== 'ledger' && verb !== 'reconcile') || extra.length > 0 || values.config === undefined) {
+    if (
+      (verb !== 'budget' && verb !== 'ledger' && verb !== 'reconcile' && verb !== 'harness') ||
+      extra.length > 0 ||
+      values.config === undefined
+    ) {
       write(`${USAGE}\n`);
       return 2;
     }
     const raw = readJsonFile(values.config),
-      answer = verb === 'budget' ? budget(read, raw, nowMs) : verb === 'ledger' ? ledger(read, raw) : reconcile(read, raw);
+      answer =
+        verb === 'budget'
+          ? budget(read, raw, nowMs)
+          : verb === 'ledger'
+            ? ledger(read, raw)
+            : verb === 'reconcile'
+              ? reconcile(read, raw)
+              : harness(read, raw);
     // A config with a problem is refused whole: an answer from half-read input would mislead.
     const ok = answer.ok && read.problems.length === 0;
     const body = read.problems.length > 0 ? { problems: read.problems } : answer.body,
       lines = read.problems.length > 0 ? read.problems.map((p) => `config: ${p}`) : answer.lines;
     write(
       values.json === true
-        ? `${JSON.stringify({ schema: 'siso.finops/1', check: verb, ...body, ok }, null, 2)}\n`
+        ? `${JSON.stringify({ schema: answer.schema ?? 'siso.finops/1', check: verb, ...body, ok }, null, 2)}\n`
         : `${lines.join('\n')}\n`,
     );
     return ok ? 0 : 1;
