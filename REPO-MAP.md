@@ -33,7 +33,7 @@
 - `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
 - `packages/comms-gate/index.ts`: Front door of comms-gate: email authentication, delivery-receipt reconci
 - `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
-- `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure, consent and li
+- `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure, consent, schem
 - `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI
 - `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input
 - `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG t
