@@ -1,0 +1,106 @@
+id: scar-harvest-pid-probe-eperm-as-dead
+snapshots:
+  "const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };":
+    labels:
+    - source: try { process.kill(pid, 0); return true; } catch { return false; }
+      style: primary
+      start: 25
+      end: 91
+    - source: process.kill(pid, 0)
+      style: secondary
+      start: 31
+      end: 51
+    - source: process.kill(pid, 0)
+      style: secondary
+      start: 31
+      end: 51
+    - source: return true;
+      style: secondary
+      start: 53
+      end: 65
+    - source: return true;
+      style: secondary
+      start: 53
+      end: 65
+    - source: return false;
+      style: secondary
+      start: 76
+      end: 89
+    - source: "{ return false; }"
+      style: secondary
+      start: 74
+      end: 91
+    - source: "{ return false; }"
+      style: secondary
+      start: 74
+      end: 91
+  "function held(lock) { try { process.kill(lock.pid, 0); return true; } catch (e) { log(e); return false; } }":
+    labels:
+    - source: >-
+        try { process.kill(lock.pid, 0); return true; } catch (e) { log(e); return
+        false; }
+      style: primary
+      start: 22
+      end: 105
+    - source: process.kill(lock.pid, 0)
+      style: secondary
+      start: 28
+      end: 53
+    - source: process.kill(lock.pid, 0)
+      style: secondary
+      start: 28
+      end: 53
+    - source: return true;
+      style: secondary
+      start: 55
+      end: 67
+    - source: return true;
+      style: secondary
+      start: 55
+      end: 67
+    - source: return false;
+      style: secondary
+      start: 90
+      end: 103
+    - source: "{ log(e); return false; }"
+      style: secondary
+      start: 80
+      end: 105
+    - source: "{ log(e); return false; }"
+      style: secondary
+      start: 80
+      end: 105
+  "function running(pid) { try { process.kill(pid, 0); return true; } catch (e) { return false; } }":
+    labels:
+    - source: try { process.kill(pid, 0); return true; } catch (e) { return false; }
+      style: primary
+      start: 24
+      end: 94
+    - source: process.kill(pid, 0)
+      style: secondary
+      start: 30
+      end: 50
+    - source: process.kill(pid, 0)
+      style: secondary
+      start: 30
+      end: 50
+    - source: return true;
+      style: secondary
+      start: 52
+      end: 64
+    - source: return true;
+      style: secondary
+      start: 52
+      end: 64
+    - source: return false;
+      style: secondary
+      start: 79
+      end: 92
+    - source: "{ return false; }"
+      style: secondary
+      start: 77
+      end: 94
+    - source: "{ return false; }"
+      style: secondary
+      start: 77
+      end: 94

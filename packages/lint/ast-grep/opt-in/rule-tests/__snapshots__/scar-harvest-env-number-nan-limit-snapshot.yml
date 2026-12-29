@@ -1,0 +1,44 @@
+id: scar-harvest-env-number-nan-limit
+snapshots:
+  "if (Number(process.env['MAX_BYTES']) < size) stop();":
+    labels:
+    - source: Number(process.env['MAX_BYTES']) < size
+      style: primary
+      start: 4
+      end: 43
+    - source: <
+      style: secondary
+      start: 37
+      end: 38
+    - source: Number(process.env['MAX_BYTES'])
+      style: secondary
+      start: 4
+      end: 36
+  if (items.length > Number(process.env.MAX_ITEMS)) stop();:
+    labels:
+    - source: items.length > Number(process.env.MAX_ITEMS)
+      style: primary
+      start: 4
+      end: 48
+    - source: ">"
+      style: secondary
+      start: 17
+      end: 18
+    - source: Number(process.env.MAX_ITEMS)
+      style: secondary
+      start: 19
+      end: 48
+  "while (spent <= Number.parseInt(process.env.BUDGET, 10)) spend();":
+    labels:
+    - source: spent <= Number.parseInt(process.env.BUDGET, 10)
+      style: primary
+      start: 7
+      end: 55
+    - source: <=
+      style: secondary
+      start: 13
+      end: 15
+    - source: Number.parseInt(process.env.BUDGET, 10)
+      style: secondary
+      start: 16
+      end: 55

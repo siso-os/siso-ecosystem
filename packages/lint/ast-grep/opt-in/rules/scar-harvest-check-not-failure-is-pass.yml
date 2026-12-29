@@ -1,0 +1,22 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-check-not-failure-is-pass
+language: typescript
+severity: error
+message: "'Not failure' is read as passed, so a skipped, cancelled, timed out or still running check counts as green."
+note: "Fix: name what passes, conclusion === 'success', and treat every other value as not passed."
+rule:
+  all:
+    - any:
+        - pattern: $C !== 'failure'
+        - pattern: $C != 'failure'
+    - any:
+        - inside:
+            stopBy: { kind: statement_block }
+            kind: call_expression
+            has: { field: function, regex: '\.every$' }
+        - inside:
+            stopBy: { kind: statement_block }
+            kind: variable_declarator
+            has: { field: name, regex: '^(?:is|all|has)?_?(?:ok|green|pass(?:ed|es|ing)?|success(?:ful)?)$|(?:Ok|Green|Pass(?:ed|es|ing)?|Success(?:ful)?)$' }
+constraints:
+  C: { regex: '(?:^|\.)conclusion$' }

@@ -1,0 +1,12 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-timestamp-as-key
+language: typescript
+severity: error
+message: "The clock is the only key: two entries in the same millisecond share it, and the second silently replaces the first."
+note: "Fix: key by a counter or crypto.randomUUID(), and keep the time as a field of the entry."
+rule:
+  any:
+    - pattern: $M.set(Date.now(), $V)
+    - pattern: $M.set(String(Date.now()), $V)
+    - pattern: $M.set(Date.now().toString(), $V)
+    - pattern: $M[Date.now()] = $V

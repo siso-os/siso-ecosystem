@@ -1,0 +1,21 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-pid-probe-eperm-as-dead
+language: typescript
+severity: error
+message: "Every error from process.kill(pid, 0) is read as 'dead', but EPERM means the process is alive under another user: its lock or data gets taken over while it runs."
+note: "Fix: catch (e) and return true when e.code is 'EPERM'; only ESRCH means the process is gone."
+# A test probes the child it started itself, so EPERM cannot happen there.
+ignores: ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**", "**/fixtures/**"]
+rule:
+  all:
+    - kind: try_statement
+    - has: { field: body, has: { stopBy: end, pattern: 'process.kill($PID, 0)' } }
+    - has: { field: body, has: { kind: return_statement, regex: '^return\s+true\s*;?$' } }
+    - has:
+        field: handler
+        has:
+          field: body
+          all:
+            - has: { kind: return_statement, regex: '^return\s+false\s*;?$' }
+            - not: { regex: 'EPERM|ESRCH' }
+            - not: { has: { kind: if_statement } }

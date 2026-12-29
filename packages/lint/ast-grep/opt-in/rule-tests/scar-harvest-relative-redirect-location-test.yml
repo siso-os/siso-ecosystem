@@ -1,0 +1,9 @@
+id: scar-harvest-relative-redirect-location
+valid:
+  - "const next = new URL(res.headers.get('location') ?? '', res.url);"
+  - "const origin = new URL(req.headers.get('origin') ?? 'https://example.com');"
+  - "const next = new URL(location, current);"
+invalid:
+  - "const next = new URL(res.headers.get('location'));"
+  - "const next = new URL(res.headers.get('location') ?? '');"
+  - "const next = new URL(response.headers.get('Location')!);"

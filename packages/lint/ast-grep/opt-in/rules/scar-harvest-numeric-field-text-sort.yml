@@ -1,0 +1,13 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-numeric-field-text-sort
+language: typescript
+severity: error
+message: "Numbers are compared as text, so 10 sorts before 9 and the newest or largest item is wrong once a digit is added."
+note: "Fix: compare as numbers, a.seq - b.seq, or BigInt values with < and >."
+rule:
+  any:
+    - pattern: String($A.$F).localeCompare(String($B.$F))
+    - pattern: $A.$F.toString().localeCompare($B.$F.toString())
+    - pattern: '`${$A.$F}`.localeCompare(`${$B.$F}`)'
+constraints:
+  F: { regex: '^(?:seq|sequence|count|index|position|rank|number|total|size|age|amount|price|score|order)$|(?:Seq|Count|Index|Position|Rank|Number|Total|Size|Minor|Ms)$' }

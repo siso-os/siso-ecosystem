@@ -1,0 +1,44 @@
+id: scar-harvest-check-not-failure-is-pass
+snapshots:
+  const green = runs.every((run) => run.conclusion !== 'failure');:
+    labels:
+    - source: run.conclusion !== 'failure'
+      style: primary
+      start: 34
+      end: 62
+    - source: runs.every
+      style: secondary
+      start: 14
+      end: 24
+    - source: runs.every((run) => run.conclusion !== 'failure')
+      style: secondary
+      start: 14
+      end: 63
+  const passed = run.conclusion !== 'failure';:
+    labels:
+    - source: run.conclusion !== 'failure'
+      style: primary
+      start: 15
+      end: 43
+    - source: passed
+      style: secondary
+      start: 6
+      end: 12
+    - source: passed = run.conclusion !== 'failure'
+      style: secondary
+      start: 6
+      end: 43
+  "if (checks.every(({ conclusion }) => conclusion !== 'failure')) merge();":
+    labels:
+    - source: conclusion !== 'failure'
+      style: primary
+      start: 37
+      end: 61
+    - source: checks.every
+      style: secondary
+      start: 4
+      end: 16
+    - source: checks.every(({ conclusion }) => conclusion !== 'failure')
+      style: secondary
+      start: 4
+      end: 62

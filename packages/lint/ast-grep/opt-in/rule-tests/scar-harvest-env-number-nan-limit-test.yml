@@ -1,0 +1,10 @@
+id: scar-harvest-env-number-nan-limit
+valid:
+  - "const limit = Number(process.env.MAX_ITEMS); if (!Number.isFinite(limit)) throw new Error('MAX_ITEMS is not a number');"
+  - "if (items.length > Number(process.env.MAX_ITEMS ?? 100)) stop();"
+  - "const limit = Number(process.env.MAX_ITEMS) > 0 ? Number(process.env.MAX_ITEMS) : 100;"
+  - "if (items.length > limit) stop();"
+invalid:
+  - "if (items.length > Number(process.env.MAX_ITEMS)) stop();"
+  - "if (Number(process.env['MAX_BYTES']) < size) stop();"
+  - "while (spent <= Number.parseInt(process.env.BUDGET, 10)) spend();"

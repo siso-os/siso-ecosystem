@@ -1,0 +1,15 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-upgrade-socket-no-error-listener
+language: typescript
+severity: error
+message: "This upgrade handler never listens for 'error' on the raw socket: one client reset during the handshake becomes an uncaught exception and stops the server."
+note: "Fix: make socket.on('error', () => socket.destroy()) the first line of the handler, before any await."
+rule:
+  all:
+    - any:
+        - pattern: $S.on('upgrade', ($REQ, $SOCK, $$$REST) => { $$$BODY })
+        - pattern: $S.on('upgrade', async ($REQ, $SOCK, $$$REST) => { $$$BODY })
+        - pattern: $S.on('upgrade', function ($REQ, $SOCK, $$$REST) { $$$BODY })
+    # ws attaches its own listener inside handleUpgrade; a named helper may do the same.
+    - not: { has: { stopBy: end, kind: call_expression, regex: '\.(?:on|once|addListener)\(\s*["'']error["'']' } }
+    - not: { has: { stopBy: end, kind: call_expression, has: { field: function, regex: '\.handleUpgrade$' } } }

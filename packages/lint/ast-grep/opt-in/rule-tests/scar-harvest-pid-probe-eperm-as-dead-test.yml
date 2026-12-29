@@ -1,0 +1,9 @@
+id: scar-harvest-pid-probe-eperm-as-dead
+valid:
+  - "const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };"
+  - "const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { if (e.code === 'EPERM') return true; return false; } };"
+  - "const stop = (pid) => { try { process.kill(pid, 'SIGTERM'); return true; } catch { return false; } };"
+invalid:
+  - "const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };"
+  - "function running(pid) { try { process.kill(pid, 0); return true; } catch (e) { return false; } }"
+  - "function held(lock) { try { process.kill(lock.pid, 0); return true; } catch (e) { log(e); return false; } }"

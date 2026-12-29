@@ -1,0 +1,22 @@
+id: scar-harvest-double-url-encode
+language: typescript
+severity: error
+message: "URLSearchParams already encodes its values, so encodeURIComponent here encodes twice: the reader gets %2520 instead of a space."
+note: "Fix: pass the raw value, params.set('q', value). Keep encodeURIComponent for strings you join into a URL by hand."
+rule:
+  any:
+    - all:
+        - any:
+            - pattern: $P.set($K, encodeURIComponent($V))
+            - pattern: $P.append($K, encodeURIComponent($V))
+        - has: { field: function, has: { field: object, regex: '(?:^|\.)(?:searchParams|urlSearchParams)$' } }
+    - all:
+        - pattern: encodeURIComponent($V)
+        - inside:
+            kind: pair
+            field: value
+            inside:
+              kind: object
+              inside:
+                kind: arguments
+                inside: { kind: new_expression, has: { field: constructor, regex: '^URLSearchParams$' } }

@@ -1,0 +1,16 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-relative-redirect-location
+language: typescript
+severity: error
+message: "A Location header may be relative ('/login'), and new URL throws on that without a base."
+note: "Fix: resolve it against the address you requested, new URL(location, response.url), then check the host before you follow it."
+rule:
+  any:
+    - pattern: new URL($H.get($NAME))
+    - pattern: new URL($H.get($NAME)!)
+    - pattern: new URL($H.get($NAME) ?? $D)
+    - pattern: new URL($H.get($NAME) || $D)
+    - pattern: new URL($H.get($NAME) as string)
+constraints:
+  H: { regex: '(?:^|\.)headers$' }
+  NAME: { regex: '^["''][lL]ocation["'']$' }

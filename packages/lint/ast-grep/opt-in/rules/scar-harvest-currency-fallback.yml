@@ -1,0 +1,14 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-currency-fallback
+language: typescript
+severity: error
+message: "A missing currency is replaced with a fixed one, so an amount in another currency is stored, summed or charged at the wrong value."
+note: "Fix: refuse the record when its currency is missing, or carry the account's own currency from the same source as the amount."
+rule:
+  any:
+    - pattern: $CUR ?? $CODE
+    - pattern: $CUR || $CODE
+constraints:
+  # A plain field path: a missing find() result is not a record without its currency.
+  CUR: { regex: '^[\w$.?!]*[cC]urrency(?:Code)?$' }
+  CODE: { kind: string, regex: '^["''][A-Za-z]{3}["'']$' }

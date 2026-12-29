@@ -1,0 +1,9 @@
+id: scar-harvest-json-parse-stream-chunk
+valid:
+  - "child.stdout.on('data', (chunk) => { text += chunk; });"
+  - "socket.on('message', (data) => { handle(JSON.parse(String(data))); });"
+  - "stream.on('data', (chunk) => { buffer += chunk; const lines = buffer.split('\\n'); buffer = lines.pop() ?? ''; for (const line of lines) handle(JSON.parse(line)); });"
+invalid:
+  - "socket.on('data', (chunk) => { handle(JSON.parse(chunk.toString())); });"
+  - "child.stdout.on('data', (data) => handle(JSON.parse(String(data))));"
+  - "stream.on('data', (part) => { const event = JSON.parse(part.toString('utf8')); emit(event); });"

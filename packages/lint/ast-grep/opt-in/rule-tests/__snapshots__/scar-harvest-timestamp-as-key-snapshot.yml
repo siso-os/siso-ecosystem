@@ -1,0 +1,20 @@
+id: scar-harvest-timestamp-as-key
+snapshots:
+  "history[Date.now()] = snapshot;":
+    labels:
+    - source: history[Date.now()] = snapshot
+      style: primary
+      start: 0
+      end: 30
+  "pending.set(Date.now(), job);":
+    labels:
+    - source: pending.set(Date.now(), job)
+      style: primary
+      start: 0
+      end: 28
+  "pending.set(String(Date.now()), job);":
+    labels:
+    - source: pending.set(String(Date.now()), job)
+      style: primary
+      start: 0
+      end: 36

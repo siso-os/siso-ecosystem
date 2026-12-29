@@ -1,0 +1,20 @@
+id: scar-harvest-currency-fallback
+snapshots:
+  const code = payload.currencyCode ?? 'usd';:
+    labels:
+    - source: payload.currencyCode ?? 'usd'
+      style: primary
+      start: 13
+      end: 42
+  const currency = invoice.currency ?? 'USD';:
+    labels:
+    - source: invoice.currency ?? 'USD'
+      style: primary
+      start: 17
+      end: 42
+  "total.add(money(row.amountMinor, row.currency || 'EUR'));":
+    labels:
+    - source: row.currency || 'EUR'
+      style: primary
+      start: 33
+      end: 54

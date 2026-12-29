@@ -1,0 +1,15 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-double-url-decode
+language: typescript
+severity: error
+message: "searchParams.get already decodes, so this decodes twice: a literal % in the value throws URIError or turns into another character."
+note: "Fix: use the value searchParams.get returns as it is."
+rule:
+  all:
+    - any:
+        - pattern: decodeURIComponent($P.get($K))
+        - pattern: decodeURIComponent($P.get($K) ?? $D)
+        - pattern: decodeURIComponent($P.get($K) || $D)
+        - pattern: decodeURIComponent($P.get($K)!)
+constraints:
+  P: { regex: '(?:^|\.)(?:searchParams|urlSearchParams)$' }

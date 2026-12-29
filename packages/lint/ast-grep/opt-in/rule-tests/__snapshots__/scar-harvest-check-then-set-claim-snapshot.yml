@@ -1,0 +1,46 @@
+id: scar-harvest-check-then-set-claim
+snapshots:
+  "if (!(await locks.exists(name))) { await locks.set(name, owner, { ttl: 60 }); await run(); }":
+    labels:
+    - source: "if (!(await locks.exists(name))) { await locks.set(name, owner, { ttl: 60 }); await run(); }"
+      style: primary
+      start: 0
+      end: 92
+    - source: "locks.set(name, owner, { ttl: 60 })"
+      style: secondary
+      start: 41
+      end: 76
+    - source: "locks.set(name, owner, { ttl: 60 })"
+      style: secondary
+      start: 41
+      end: 76
+  "if (!(await store.get(key))) { await store.set(key, '1'); await send(message); }":
+    labels:
+    - source: if (!(await store.get(key))) { await store.set(key, '1'); await send(message); }
+      style: primary
+      start: 0
+      end: 80
+    - source: store.set(key, '1')
+      style: secondary
+      start: 37
+      end: 56
+    - source: store.set(key, '1')
+      style: secondary
+      start: 37
+      end: 56
+  "if ((await store.get(eventId)) === null) { await charge(order); await store.set(eventId, 'done'); }":
+    labels:
+    - source: >-
+        if ((await store.get(eventId)) === null) { await charge(order); await
+        store.set(eventId, 'done'); }
+      style: primary
+      start: 0
+      end: 99
+    - source: store.set(eventId, 'done')
+      style: secondary
+      start: 70
+      end: 96
+    - source: store.set(eventId, 'done')
+      style: secondary
+      start: 70
+      end: 96

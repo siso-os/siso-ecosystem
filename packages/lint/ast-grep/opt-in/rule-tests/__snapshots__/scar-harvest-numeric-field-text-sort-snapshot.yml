@@ -1,0 +1,20 @@
+id: scar-harvest-numeric-field-text-sort
+snapshots:
+  "rows.toSorted((a, b) => String(a.seq).localeCompare(String(b.seq)));":
+    labels:
+    - source: String(a.seq).localeCompare(String(b.seq))
+      style: primary
+      start: 24
+      end: 66
+  "rows.toSorted((a, b) => String(b.retryCount).localeCompare(String(a.retryCount)));":
+    labels:
+    - source: String(b.retryCount).localeCompare(String(a.retryCount))
+      style: primary
+      start: 24
+      end: 80
+  "rows.toSorted((a, b) => a.position.toString().localeCompare(b.position.toString()));":
+    labels:
+    - source: a.position.toString().localeCompare(b.position.toString())
+      style: primary
+      start: 24
+      end: 82

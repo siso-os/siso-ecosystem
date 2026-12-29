@@ -1,0 +1,9 @@
+id: scar-harvest-upgrade-socket-no-error-listener
+valid:
+  - "server.on('upgrade', (req, socket, head) => { socket.on('error', () => socket.destroy()); proxy(req, socket, head); });"
+  - "server.on('upgrade', (req, socket, head) => { wss.handleUpgrade(req, socket, head, (ws) => { wss.emit('connection', ws, req); }); });"
+  - "server.on('request', (req, res) => { res.end('ok'); });"
+invalid:
+  - "server.on('upgrade', (req, socket, head) => { proxy(req, socket, head); });"
+  - "server.on('upgrade', async (req, socket, head) => { const user = await authenticate(req); if (user === null) socket.destroy(); else accept(socket, head); });"
+  - "server.on('upgrade', function (req, socket, head) { socket.write('HTTP/1.1 101 Switching Protocols'); });"

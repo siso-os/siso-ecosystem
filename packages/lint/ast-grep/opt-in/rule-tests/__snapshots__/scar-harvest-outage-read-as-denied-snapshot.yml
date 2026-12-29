@@ -1,0 +1,28 @@
+id: scar-harvest-outage-read-as-denied
+snapshots:
+  const denied = res.status === 403 || res.status === 500;:
+    labels:
+    - source: res.status === 403 || res.status === 500
+      style: primary
+      start: 15
+      end: 55
+  "if ([401, 403, 503].includes(res.status)) return signOut();":
+    labels:
+    - source: "[401, 403, 503].includes(res.status)"
+      style: primary
+      start: 4
+      end: 40
+    - source: "[401, 403, 503]"
+      style: secondary
+      start: 4
+      end: 19
+    - source: "[401, 403, 503]"
+      style: secondary
+      start: 4
+      end: 19
+  if (res.status === 401 || res.status === 403 || res.status === 503) return signOut();:
+    labels:
+    - source: res.status === 401 || res.status === 403 || res.status === 503
+      style: primary
+      start: 4
+      end: 66
