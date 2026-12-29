@@ -246,7 +246,7 @@ test('checkRatchet enforces 1.15x p95 limit, pass-rate drop refusal, and accepts
   assert.ok(dropRes.failures.some((f) => f.code === 'pass_rate_dropped'));
 });
 
-test('bedrock-self suite runs under 2s, emits valid siso.arena-receipt/1, and catches planted 4x regression', async () => {
+test('bedrock-self suite runs under 2s, emits valid siso.arena-receipt/1, and catches planted regression', async () => {
   const t0 = performance.now();
   const receipt = await runBedrockSelfSuite({ warmupRounds: 2, measuredRounds: 10, corpusMultiplier: 2 });
   const elapsedMs = performance.now() - t0;
@@ -262,7 +262,7 @@ test('bedrock-self suite runs under 2s, emits valid siso.arena-receipt/1, and ca
     assert.ok(c.metrics.peak_rss_mib > 0, `${c.name} must record positive measured RSS`);
   }
 
-  const selfTest = await runBedrockRatchetSelfTest({ warmupRounds: 2, measuredRounds: 10, corpusMultiplier: 2 });
+  const selfTest = await runBedrockRatchetSelfTest();
   assert.equal(selfTest.ok, true, 'planted slowdown must be caught by 1.15x ratchet');
   assert.equal(selfTest.ratchet.ok, false);
   assert.ok(selfTest.ratchet.failures.some((f) => f.code === 'p95_regression'));

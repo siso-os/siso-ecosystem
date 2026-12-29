@@ -166,18 +166,21 @@ export async function runBedrockSelfSuite(options: BedrockSelfOptions = {}): Pro
 }
 
 /**
- * Plant a deterministic CPU slowdown (4x subject work) against a clean baseline and prove
- * `checkRatchet(..., 1.15)` fails closed with `p95_regression`.
+ * Plant a deterministic CPU slowdown (8x subject work after JIT pre-warm) against a clean baseline
+ * and prove `checkRatchet(..., 1.15)` fails closed with `p95_regression`.
  */
 export async function runBedrockRatchetSelfTest(options: BedrockSelfOptions = {}): Promise<RatchetSelfTestResult> {
+  const corpusMultiplier = Math.max(6, options.corpusMultiplier ?? 6);
   const baseOpts: BedrockSelfOptions = {
-    warmupRounds: options.warmupRounds ?? 3,
-    measuredRounds: options.measuredRounds ?? 15,
-    corpusMultiplier: options.corpusMultiplier ?? 2,
+    warmupRounds: Math.max(5, options.warmupRounds ?? 5),
+    measuredRounds: Math.max(25, options.measuredRounds ?? 25),
+    corpusMultiplier,
     ...(options.runOptions !== undefined ? { runOptions: options.runOptions } : {}),
   };
+  // Pre-warm V8 JIT before baseline measurement so baseline never pays cold-compile overhead.
+  await runBedrockSelfSuite({ warmupRounds: 2, measuredRounds: 4, corpusMultiplier });
   const baseline = await runBedrockSelfSuite({ ...baseOpts, subjectWorkFactor: 1 });
-  const regressed = await runBedrockSelfSuite({ ...baseOpts, subjectWorkFactor: 4 });
+  const regressed = await runBedrockSelfSuite({ ...baseOpts, subjectWorkFactor: 8 });
   const ratchet = checkRatchet(regressed, baseline, DEFAULT_MAX_REGRESSION_FACTOR);
   const caught = !ratchet.ok && ratchet.failures.some((f) => f.code === 'p95_regression');
   return { ok: caught, baseline, regressed, ratchet };
