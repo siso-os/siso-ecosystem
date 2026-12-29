@@ -79,15 +79,21 @@ export function checkout(repo: string, cwd: string) {
   return modules;
 }
 
+const systemPaths = ['/usr', '/bin', '/lib', '/lib64'];
+
+export function nodePrefixes(executable: string, home: string) {
+  const prefixes = new Set([executable, realpathSync(executable)].map(path => resolve(dirname(path), '..')));
+  const allowed = (prefix: string) => prefix !== '/' && !inside(prefix, home) &&
+    !/\/(?:\.ssh|\.config)(?:\/|$)/.test(prefix) && !systemPaths.some(path => inside(path, prefix));
+  return [...prefixes].filter(prefix => existsSync(prefix) && allowed(prefix) && allowed(realpathSync(prefix)));
+}
+
 function mounts(cwd: string, modules?: string) {
   const home = homedir();
-  const prefix = resolve(dirname(process.execPath), '..');
-  const paths = ['/usr', '/bin', '/lib', '/lib64', '/etc/ld.so.cache'].filter(existsSync);
+  const paths = [...systemPaths, '/etc/ld.so.cache'].filter(existsSync);
   const binds = paths.flatMap(path => ['--ro-bind', path, path]);
   binds.push('--tmpfs', home);
-  if (inside(home, prefix) && prefix !== home && !/\/(?:\.ssh|\.config)(?:\/|$)/.test(prefix)) {
-    binds.push('--ro-bind', prefix, prefix);
-  }
+  for (const prefix of nodePrefixes(process.execPath, home)) binds.push('--ro-bind', prefix, prefix);
   const target = join(cwd, 'node_modules');
   const dependencies = modules ? ['--ro-bind', modules, target] : [];
   return { binds, dependencies };

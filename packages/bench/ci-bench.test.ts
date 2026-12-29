@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { fetchActionsAsync, record, rows } from './actions-timing/snapshot.ts';
 import { ciBenchHtml, compareCiBench } from './ci-bench/report.ts';
-import { detect } from './ci-bench/probes.ts';
+import { detect, nodePrefixes } from './ci-bench/probes.ts';
 import { ciBench } from './ci-bench.ts';
 import { diagnoseText } from './speed-audit.ts';
 
@@ -484,4 +484,29 @@ test('EC3 averages the two middle probes and rejects a single warm outlier from 
   assert.ok(a && b && a.warmWallMs < b.warmWallMs);
   assert.equal(thresholds.coldP50Ms, (a.coldWallMs + b.coldWallMs) / 2);
   assert.equal(thresholds.warmP50Ms, (a.warmWallMs + b.warmWallMs) / 2);
+});
+
+test('EC3 runs Node from a hosted tool cache outside home and rejects private prefixes', t => {
+  const repo = fixture(t), tools = fixture(t), home = fixture(t);
+  const prefix = join(tools, 'opt/hostedtoolcache/node/24.22.3/x64');
+  const executable = join(prefix, 'bin/node');
+  mkdirSync(join(prefix, 'bin'), { recursive: true });
+  copyFileSync(process.execPath, executable);
+  const alias = join(tools, 'alias');
+  mkdirSync(join(alias, 'bin'), { recursive: true });
+  symlinkSync(executable, join(alias, 'bin/node'));
+  assert.deepEqual(nodePrefixes(join(alias, 'bin/node'), home), [alias, prefix]);
+  for (const path of [home, join(home, '.ssh'), join(home, '.config/tool')]) {
+    mkdirSync(join(path, 'bin'), { recursive: true });
+    const file = join(path, 'bin/node');
+    writeFileSync(file, 'fixture');
+    assert.deepEqual(nodePrefixes(file, home), []);
+  }
+  const command = 'unit=node -e "process.exit(process.execPath === process.argv[1] ? 0 : 1)" ' + executable;
+  const result = spawnSync(executable, [join(import.meta.dirname, '../../bin/siso-ci-bench.ts'),
+    '--repo', repo, '--mode', 'full', '--runs', '1', '--cmd', command, '--json'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const report = record(parseJson(result.stdout));
+  assert.equal(rows(record(report['ec3'])['probes'])[0]?.['exitCode'], 0);
+  assert.equal(record(report['ec4'])['passCount'], 1);
 });

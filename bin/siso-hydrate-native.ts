@@ -2,11 +2,11 @@
 // Build or verify the platform-specific native tool cache and its SHA-256 manifest.
 // SPDX-License-Identifier: MIT
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { sha256 } from '../packages/contract/contract.api.ts';
+import { sha256, writeFileWhole } from '../packages/contract/contract.api.ts';
 import { nativeTools, resolveNativeBinary, type NativeTool } from '../packages/host/native-bin.api.ts';
 
 const filename = (tool: NativeTool) => `${tool}-${process.platform}-${process.arch}`;
@@ -30,24 +30,21 @@ function build(dir: string, tools: readonly NativeTool[]) {
   const stage = mkdtempSync(join(dir, '.hydrate-'));
   const manifest = join(dir, 'checksums.sha256');
   try {
-    const pins = new Map<string, string>();
+    const binaries = new Map<string, string>();
     for (const tool of tools) {
       const cwd = resolve(import.meta.dirname, '../crates', tool);
       const target = join(stage, 'target', tool);
       execFileSync('cargo', ['build', '--release', '--locked', '--target-dir', target], { cwd, stdio: 'inherit' });
-      const name = filename(tool);
-      copyFileSync(join(target, 'release', tool), join(stage, name));
-      pins.set(name, sha256(readFileSync(join(stage, name))));
+      binaries.set(filename(tool), join(target, 'release', tool));
     }
     const lines = existsSync(manifest) ? readFileSync(manifest, 'utf8').split(/\r?\n/) : [];
-    const kept = lines.filter(line => line && !pins.has(line.replace(/^[a-f\d]{64}\s+\*?(?:\.\/)?/i, '')));
-    for (const [name, hash] of pins) {
-      renameSync(join(stage, name), join(dir, name));
-      kept.push(hash + '  ' + name);
+    const kept = lines.filter(line => line && !binaries.has(line.replace(/^[a-f\d]{64}\s+\*?(?:\.\/)?/i, '')));
+    for (const [name, path] of binaries) {
+      const bytes = readFileSync(path);
+      writeFileWhole(join(dir, name), bytes, { mode: 0o755 });
+      kept.push(sha256(bytes) + '  ' + name);
     }
-    const next = join(stage, 'checksums.sha256');
-    writeFileSync(next, kept.join('\n') + '\n');
-    renameSync(next, manifest);
+    writeFileWhole(manifest, kept.join('\n') + '\n');
     return check(dir, tools);
   } finally {
     rmSync(stage, { recursive: true, force: true });
