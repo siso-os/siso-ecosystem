@@ -7,10 +7,11 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ArenaSuite } from '../schema.ts'
 
 const FILES = 120
-const PLANTED = [7, 58, 103]
+const PLANTED = new Set([7, 58, 103])
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const HEX = '0123456789abcdef'
@@ -54,7 +55,7 @@ function writeCase(root: string, kase: SecretCase, seed: number): readonly strin
   for (let i = 0; i < FILES; i++) {
     const name = `f${String(i).padStart(3, '0')}.ts`
     const body = Array.from({ length: 60 }, (_, n) => `export const v${n} = "${roll('abcdefghij klmnop', 40)}"`)
-    if (PLANTED.includes(i)) {
+    if (PLANTED.has(i)) {
       body.splice(30, 0, kase.line(roll))
       if (kase.secret) planted.push(name)
     }
@@ -73,7 +74,7 @@ export function gitleaksVersion(): string | null {
   return file === undefined ? '0.0.0' : `0.0.0+sha256.${createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 12)}`
 }
 
-const CHILD = join(import.meta.dirname, 'secret-scan-child.ts')
+const CHILD = fileURLToPath(import.meta.resolve('./secret-scan-child.ts'))
 const named = (paths: readonly string[]): string => [...new Set(paths.map((p) => basename(p)))].toSorted().join()
 
 export function scanWithBedrock(dir: string): string {
