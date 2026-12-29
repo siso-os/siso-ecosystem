@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { makeTmp, put, ROOT } from '../../test-support/harness.ts';
+import { parseEntry, readJson } from './parse.ts';
+import { pool } from './plan.ts';
 import { runSuite, sharesProcess } from './suite.ts';
 
 const run = async (root: string): Promise<Record<string, string>> => {
@@ -28,20 +30,43 @@ test('held', async () => {
   ${last}
 });`;
 
-test('a run that is killed keeps every pass it had already proved', async (t) => {
+async function killedRun(t: TestContext): Promise<void> {
   const repo = makeTmp(t, 'killed'), out = makeTmp(t, 'signals');
   const [quick = '', slow = '', go = ''] = ['quick', 'slow', 'go'].map((name) => join(out, name));
-  put(repo, { 'test/quick.test.ts': held(quick, slow), 'test/slow.test.ts': held(slow, go) }); // the quick one ends once both run
+  const stopped = join(out, 'stopped');
+  put(repo, {
+    'test/quick.test.ts': held(quick, slow), // the quick one ends once both run
+    'test/slow.test.ts': held(slow, go, `process.once('exit', () => writeFileSync(${JSON.stringify(stopped)}, ''));`),
+    // writeFileWhole creates a temporary sibling before rename. Seeing it alone proves nothing.
+    '.out/test-cache/entries/.pending.json.000000000000.tmp': '',
+  });
   const flags = ['--trace=off', '--concurrency=2', '--isolation=process', '--timeout-ms=60000']; // as run() above, so its passes are found
-  const child = spawn(process.execPath, [join(ROOT, 'bin/siso-test.ts'), '--repo', repo, ...flags], { stdio: 'ignore' });
+  // SIGKILL bypasses the runner's finally block. Keep its scratch under this test's cleanup hook.
+  const child = spawn(process.execPath, [join(ROOT, 'bin/siso-test.ts'), '--repo', repo, ...flags], {
+    stdio: 'ignore', env: { ...process.env, TMPDIR: out },
+  });
   const gone = once(child, 'exit');
-  t.after(() => { child.kill('SIGKILL'); });
   const entries = join(repo, '.out/test-cache/entries');
-  await until('the quick pass is saved while the slow file still runs', () => existsSync(slow) && readdirSync(entries).length === 1);
-  child.kill('SIGKILL');
-  await gone;
-  writeFileSync(go, '');
+  try {
+    await until('the quick pass is saved while the slow file still runs', () => {
+      assert.equal(child.exitCode ?? child.signalCode, null, 'runner exited before saving the quick pass');
+      return existsSync(slow) && readdirSync(entries).some((name) =>
+        name.endsWith('.json') && parseEntry(readJson(join(entries, name)))?.file === 'test/quick.test.ts');
+    });
+    assert.ok(child.kill('SIGKILL'));
+    assert.deepEqual(await gone, [null, 'SIGKILL']);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await gone;
+    writeFileSync(go, '');
+  }
+  // The isolated slow worker outlives the killed runner. Don't let the next run release it by accident.
+  await until('the original slow worker exited', () => existsSync(stopped));
   assert.deepEqual(await run(repo), { 'test/quick.test.ts': 'cached', 'test/slow.test.ts': 'pass' });
+}
+
+test('a run that is killed keeps every pass it had already proved', async (t) => {
+  await pool(Array.from({ length: 25 }), 3, () => killedRun(t));
 });
 
 const READS_ONE = "if (readFileSync('data.txt', 'utf8') !== 'one') throw Error('not one');";
