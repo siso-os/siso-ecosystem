@@ -1,5 +1,5 @@
 # FREE 4-platform public OSS Rust binary factory.
-# Discovers every crates/*/Cargo.toml, runs `cargo test --release`, builds static release binaries
+# Discovers every crates/*/Cargo.toml (each makes one binary of its own name), runs `cargo test --release`, builds static release binaries
 # across Linux x64/arm64 (musl) and macOS arm64/x64, generates deterministic SHA-256 manifests,
 # and uploads artifacts so downstream repos fetch prebuilt binaries in <300 ms instead of compiling Rust.
 name: rust-crates-release
@@ -46,24 +46,14 @@ jobs:
           built=0
           for manifest in "${manifests[@]}"; do
             crate_dir="$(dirname "$manifest")"
-            lock_flag=""
-            if [ -f "$crate_dir/Cargo.lock" ]; then
-              lock_flag="--locked"
-            fi
-            cargo test --release --manifest-path "$manifest" $lock_flag
+            name="$(basename "$crate_dir")"
+            target_dir="$crate_dir/target"
+            [ -f "$crate_dir/Cargo.lock" ] || target_dir=crates/target # a member of crates/Cargo.toml shares its lock and its target
+            cargo test --release --manifest-path "$manifest" --locked
             # rust-lld ships inside the pinned toolchain, so linking static musl needs no install
-            RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld -C linker-flavor=ld.lld" cargo build --release --target "$TARGET" --manifest-path "$manifest" $lock_flag
-            target_dir="$crate_dir/target/$TARGET/release"
-            for bin in "$target_dir"/*; do
-              if [ -f "$bin" ] && [ -x "$bin" ]; then
-                base="$(basename "$bin")"
-                case "$base" in
-                  *.d|*.so|*.rlib|*.rmeta|*.a) continue ;;
-                esac
-                cp "$bin" "$OUT/${base}-${MACHINE}"
-                built=$((built + 1))
-              fi
-            done
+            RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld -C linker-flavor=ld.lld" cargo build --release --target "$TARGET" --manifest-path "$manifest" --locked
+            cp "$target_dir/$TARGET/release/$name" "$OUT/$name-$MACHINE" # by name: the shared target holds the other members too
+            built=$((built + 1))
           done
           cd "$OUT"
           if [ "$built" -gt 0 ]; then
@@ -107,24 +97,14 @@ jobs:
           built=0
           for manifest in "${manifests[@]}"; do
             crate_dir="$(dirname "$manifest")"
-            lock_flag=""
-            if [ -f "$crate_dir/Cargo.lock" ]; then
-              lock_flag="--locked"
-            fi
-            cargo test --release --manifest-path "$manifest" $lock_flag
+            name="$(basename "$crate_dir")"
+            target_dir="$crate_dir/target"
+            [ -f "$crate_dir/Cargo.lock" ] || target_dir=crates/target # a member of crates/Cargo.toml shares its lock and its target
+            cargo test --release --manifest-path "$manifest" --locked
             # rust-lld ships inside the pinned toolchain, so linking static musl needs no install
-            RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld -C linker-flavor=ld.lld" cargo build --release --target "$TARGET" --manifest-path "$manifest" $lock_flag
-            target_dir="$crate_dir/target/$TARGET/release"
-            for bin in "$target_dir"/*; do
-              if [ -f "$bin" ] && [ -x "$bin" ]; then
-                base="$(basename "$bin")"
-                case "$base" in
-                  *.d|*.so|*.rlib|*.rmeta|*.a) continue ;;
-                esac
-                cp "$bin" "$OUT/${base}-${MACHINE}"
-                built=$((built + 1))
-              fi
-            done
+            RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld -C linker-flavor=ld.lld" cargo build --release --target "$TARGET" --manifest-path "$manifest" --locked
+            cp "$target_dir/$TARGET/release/$name" "$OUT/$name-$MACHINE" # by name: the shared target holds the other members too
+            built=$((built + 1))
           done
           cd "$OUT"
           if [ "$built" -gt 0 ]; then
@@ -220,23 +200,13 @@ jobs:
           built=0
           for manifest in "${manifests[@]}"; do
             crate_dir="$(dirname "$manifest")"
-            lock_flag=""
-            if [ -f "$crate_dir/Cargo.lock" ]; then
-              lock_flag="--locked"
-            fi
-            cargo test --release --manifest-path "$manifest" $lock_flag
-            cargo build --release --target "$TARGET" --manifest-path "$manifest" $lock_flag
-            target_dir="$crate_dir/target/$TARGET/release"
-            for bin in "$target_dir"/*; do
-              if [ -f "$bin" ] && [ -x "$bin" ]; then
-                base="$(basename "$bin")"
-                case "$base" in
-                  *.d|*.dylib|*.rlib|*.rmeta|*.a) continue ;;
-                esac
-                cp "$bin" "$OUT/${base}-${MACHINE}"
-                built=$((built + 1))
-              fi
-            done
+            name="$(basename "$crate_dir")"
+            target_dir="$crate_dir/target"
+            [ -f "$crate_dir/Cargo.lock" ] || target_dir=crates/target # a member of crates/Cargo.toml shares its lock and its target
+            cargo test --release --manifest-path "$manifest" --locked
+            cargo build --release --target "$TARGET" --manifest-path "$manifest" --locked
+            cp "$target_dir/$TARGET/release/$name" "$OUT/$name-$MACHINE" # by name: the shared target holds the other members too
+            built=$((built + 1))
           done
           cd "$OUT"
           if [ "$built" -gt 0 ]; then

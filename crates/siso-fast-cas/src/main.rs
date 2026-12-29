@@ -21,6 +21,14 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         println!("{USAGE}");
         return Ok(true);
     }
+    if action == "--version" && args.len() == 0 {
+        println!(concat!(
+            env!("CARGO_PKG_NAME"),
+            " ",
+            env!("CARGO_PKG_VERSION")
+        ));
+        return Ok(true);
+    }
     let mut options = BTreeMap::new();
     let mut positional = Vec::new();
     while let Some(arg) = args.next() {

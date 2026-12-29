@@ -22,7 +22,7 @@ import { select } from './select.ts';
 import type { Candidate } from './select.ts';
 
 const REPO = resolve(import.meta.dirname, '../..');
-const CRATE_DIR = join(import.meta.dirname, 'rust-fact-index');
+const CRATE_DIR = join(REPO, 'crates/siso-fact-index');
 const CRATE_MANIFEST = join(CRATE_DIR, 'Cargo.toml');
 const TMP = mkdtempSync(join(tmpdir(), 'siso-fact-index-test-'));
 const CARGO_TARGET = join(TMP, 'cargo-target');
@@ -181,6 +181,44 @@ test('stale-mtime guard returns null when any crate source is newer than binary 
   assert.equal(isNativeBinFresh(missingBin, fakeSources), false);
   assert.equal(filesNamingNative(root, files, landed, { bin: missingBin, crateDir: fakeCrate }), null);
   assert.deepEqual(filesNaming(files, reader, landed, { bin: missingBin, crateDir: fakeCrate }), ['src/consumer.test.ts']);
+});
+
+test('the binary is found where hydrate-native and cargo put it, and a stale or damaged one there is passed over', () => {
+  const kit = join(TMP, 'kit');
+  const root = join(TMP, 'discovery-repo');
+  const cache = join(TMP, 'hydrated');
+  const crateDir = join(kit, 'crates/siso-fact-index');
+  const release = join(crateDir, 'target/release');
+  for (const dir of [join(crateDir, 'src'), release, cache, root]) mkdirSync(dir, { recursive: true });
+  const put = (path: string, at: number, body = 'exit 0'): void => {
+    writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+    utimesSync(path, at, at);
+  };
+  for (const rel of FACT_INDEX_SOURCES) put(join(crateDir, rel), 1000);
+  const hydrated = join(cache, `siso-fact-index-${process.platform}-${process.arch}`);
+  const built = join(release, 'siso-fact-index');
+  const find = (env: NodeJS.ProcessEnv = {}): string | null =>
+    findFactIndexBin(root, { crateDir, env: { SISO_NATIVE_BIN_DIR: cache, ...env } });
+
+  assert.equal(find(), null);
+  put(built, 2000);
+  assert.equal(find(), built, 'cargo build --release is found');
+  put(hydrated, 2000);
+  assert.equal(find(), hydrated, 'the hydrated cache comes first');
+  put(hydrated, 500);
+  assert.equal(find(), built, 'a hydrated binary older than the source is passed over');
+  assert.equal(find({ SISO_FACT_INDEX_BIN: hydrated }), null, 'a stale binary is refused also when it is named');
+  assert.equal(find({ SISO_FACT_INDEX_BIN: built, SISO_NATIVE_OFF: '1' }), built);
+  assert.equal(find({ SISO_NATIVE_OFF: '1' }), null);
+
+  put(hydrated, 2000);
+  writeFileSync(join(cache, 'checksums.sha256'), `${'0'.repeat(64)}  siso-fact-index-${process.platform}-${process.arch}\n`);
+  assert.equal(find(), built, 'a hydrated binary that is not the listed one is passed over');
+  utimesSync(join(crateDir, 'src/lib.rs'), 3000, 3000);
+  assert.equal(find(), null, 'both are older than the source');
+  rmSync(join(crateDir, 'src'), { recursive: true });
+  for (const rel of ['Cargo.toml', 'Cargo.lock']) rmSync(join(crateDir, rel));
+  assert.equal(find(), null, 'without any source nothing shows that a binary is fresh');
 });
 
 test('siso-fact-index matches JS reference with 0 diffs across real packages/testloop files', () => {

@@ -2,8 +2,10 @@
 // e.g. `readFileSync(join(root, 'dir', 'file.ts'))`. Uses the zero-dep Rust `siso-fact-index` binary when present
 // and fresh (mtime >= all crate sources), and transparently falls back to a memoized pure-TS reference matcher.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join, posix, resolve } from 'node:path';
+import { sha256 } from '../contract/contract.api.ts';
 
 const IMPORTED = /\b(?:from|import|require)\s*\(?\s*(['"])[^'"\n]*\1/g;
 const JOINED = /(['"`])\s*,\s*(['"`])/g;
@@ -24,7 +26,7 @@ const GENERIC_DIRS: ReadonlySet<string> = new Set([
 ]);
 
 export const FACT_INDEX_SOURCES: readonly string[] = ['Cargo.toml', 'Cargo.lock', 'src/lib.rs', 'src/main.rs'];
-const DEFAULT_CRATE_DIR = join(import.meta.dirname, 'rust-fact-index');
+const DEFAULT_CRATE_DIR = join(import.meta.dirname, '../../crates/siso-fact-index');
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** Per-reader memoization of cleaned source text so repeated queries read each file at most once. */
@@ -114,35 +116,58 @@ function cleanedText(read: (path: string) => string, path: string): string {
   return text;
 }
 
-/** True iff `binPath` exists as a regular file and its mtime is at least as new as every existing source file. */
+/** True iff `binPath` is a regular file at least as new as every existing source file. With no source at all nothing shows that it is fresh. */
 export function isNativeBinFresh(binPath: string, sourcePaths: readonly string[]): boolean {
   const binStat = statSync(binPath, { throwIfNoEntry: false });
   if (binStat === undefined || !binStat.isFile()) return false;
+  let sources = 0;
   for (const src of sourcePaths) {
     const srcStat = statSync(src, { throwIfNoEntry: false });
-    if (srcStat !== undefined && srcStat.mtimeMs > binStat.mtimeMs) return false;
+    if (srcStat === undefined) continue;
+    if (srcStat.mtimeMs > binStat.mtimeMs) return false;
+    sources += 1;
   }
-  return true;
+  return sources > 0;
 }
 
 const crateSourcePaths = (crateDir: string): string[] => FACT_INDEX_SOURCES.map((rel) => join(crateDir, rel));
 
-/** Locate a fresh prebuilt `siso-fact-index` native binary under `root/.out/`, or null if missing or stale. */
+/** True iff the binary may be run and, where checksums.sha256 lies beside it, is the one that this list names. */
+function isIntact(binary: string): boolean {
+  try {
+    accessSync(binary, constants.X_OK);
+    const list = join(dirname(binary), 'checksums.sha256');
+    if (!existsSync(list)) return true;
+    const rows = readFileSync(list, 'utf8').split(/\r?\n/).map((line) => /^([\da-f]{64})\s+\*?(?:\.\/)?(.+)$/i.exec(line));
+    const pins = rows.filter((row) => row?.[2] === basename(binary)).map((row) => row?.[1]?.toLowerCase());
+    return pins.length === 1 && pins[0] === sha256(readFileSync(binary));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Locate a fresh prebuilt `siso-fact-index`, or null if every one is missing, stale or damaged. SISO_FACT_INDEX_BIN names the only one to
+ * use. Without it: `root/.out/`, then the cache of `siso hydrate-native`, then Cargo's own target. SISO_NATIVE_OFF=1 turns the search off.
+ */
 export function findFactIndexBin(
   root: string,
-  opts: { readonly crateDir?: string; readonly candidates?: readonly string[] } = {},
+  opts: { readonly crateDir?: string; readonly candidates?: readonly string[]; readonly env?: NodeJS.ProcessEnv } = {},
 ): string | null {
+  const env = opts.env ?? process.env;
+  const crateDir = opts.crateDir ?? DEFAULT_CRATE_DIR;
   const ext = process.platform === 'win32' ? '.exe' : '';
-  const candidates = opts.candidates ?? [
+  const named = env['SISO_FACT_INDEX_BIN'];
+  const cache = env['SISO_NATIVE_BIN_DIR'] ?? join(homedir(), '.cache/siso-ecosystem/bin');
+  const candidates = opts.candidates ?? (named !== undefined ? [resolve(named)] : env['SISO_NATIVE_OFF'] === '1' ? [] : [
     join(root, `.out/bin/siso-fact-index${ext}`),
     join(root, `.out/cargo-target-fact-index/release/siso-fact-index${ext}`),
     join(root, `.out/cargo-target/release/siso-fact-index${ext}`),
-  ];
-  const sources = crateSourcePaths(opts.crateDir ?? DEFAULT_CRATE_DIR);
-  for (const candidate of candidates) {
-    if (isNativeBinFresh(candidate, sources)) return candidate;
-  }
-  return null;
+    resolve(cache, `siso-fact-index-${process.platform}-${process.arch}`),
+    join(crateDir, `target/release/siso-fact-index${ext}`),
+  ]);
+  const sources = crateSourcePaths(crateDir);
+  return candidates.find((candidate) => isNativeBinFresh(candidate, sources) && isIntact(candidate)) ?? null;
 }
 
 /** Pure-TS reference matcher: returns code files in `files` whose non-import text names any target in `landed`. */

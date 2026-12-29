@@ -7,8 +7,8 @@ From this directory, build and check a repository with Rust 1.95 or newer.
 ~~~sh
 CARGO_BUILD_JOBS=2 cargo test --locked
 CARGO_BUILD_JOBS=2 cargo build --locked --release
-target/release/siso-fast-gates --repo ../.. --threads 2 --json
-target/release/siso-fast-gates --repo ../.. --only doc-links,doc-gc --now 2026-01-15
+../target/release/siso-fast-gates --repo ../.. --threads 2 --json
+../target/release/siso-fast-gates --repo ../.. --only doc-links,doc-gc --now 2026-01-15
 node --test tests/parity.test.ts
 ~~~
 
