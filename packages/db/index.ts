@@ -78,6 +78,8 @@ export { cloneDir as clonePgDirNative, startProxy as startPgProxyNative } from '
 export type { CloneResult as NativePgCloneResult, NativeProxy, ProxyStats } from './pg-proxy-native.ts';
 export { captureSlotBaseline, cleanSlotStamp, FINGERPRINT_SQL, planSlotRecycle, resetSlotContents } from './pg-slot-recycle.ts'
 export type { RecyclePlan, SlotBaseline } from './pg-slot-recycle.ts'
+export { checkMigrationsKept, checkN1Sql, verifyN1Migrations } from './n1-migrations.ts';
+export type { MigrationTree, N1Finding, N1Report, N1Rule, N1Waiver } from './n1-migrations.ts';
 export {
   BULK_ANOMALY_SCHEMA,
   buildBulkAnomalySql,

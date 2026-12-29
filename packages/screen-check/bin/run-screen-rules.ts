@@ -4,6 +4,7 @@
 // --baseline takes an earlier --json output: only findings that are new or worse fail.
 // It loads pages and clicks nothing, and it does not sign in. Point it at a local or test copy.
 // Exit 0 clean, 1 findings, 2 a page was not measured.
+import { cdpSettleDriver } from '../cdp-settle.ts';
 import { settlePage, type SettleDriver } from '../settle.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import {
   checkBlankGuard, decodePng, openChrome, type Browser, type CdpPage,
 } from '../../ui-verify/index.ts';
-import { holdStillDriver, shoot } from '../hold-still.ts';
+import { shoot } from '../hold-still.ts';
 import {
   HIDE_WORDS, isScreenProbe, judgeScreen, newScreenFindings, SCREEN_PROBE, withBackgrounds, type ScreenFinding, type ScreenProbe,
 } from '../screen-rules.ts';
@@ -52,7 +53,7 @@ async function visit(browser: Browser, url: string, route: string, size: typeof 
       if (p['type'] === 'error') errors.push(args.map((a) => (isRecord(a) ? String(a['value'] ?? a['description']) : '')).join(' '));
     });
     await page.send('Runtime.enable');
-    const still = await holdStillDriver(page);
+    const still = await cdpSettleDriver(page);
     const failed = await page.open(url, 30_000);
     if (failed !== null) return none(failed);
     const settled = await settlePage(still);
