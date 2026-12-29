@@ -85,7 +85,9 @@ describe('siso-frontdoor-counts', () => {
   test('planted stale counts fail --check and --write recovers to green', (t) => {
     const dir = makeFixtureRepo(t);
     const readmePath = join(dir, 'README.md');
-    const stale = readFileSync(readmePath, 'utf8').replace('v1.2.3', 'v0.0.1');
+    const original = readFileSync(readmePath, 'utf8');
+    const stale = original.replace('| [Packages](packages) | 4 |', '| [Packages](packages) | 999 |');
+    assert.notEqual(stale, original);
     writeFileSync(readmePath, stale);
 
     const before = checkFrontdoor(dir);
@@ -109,6 +111,42 @@ describe('siso-frontdoor-counts', () => {
 
     const secondWrite = writeFrontdoor(dir);
     assert.equal(secondWrite.changed, false);
+  });
+
+  test('bumping package.json version does not stale README while structural count drift still fails closed', (t) => {
+    const dir = makeFixtureRepo(t);
+    const readmeBefore = readFileSync(join(dir, 'README.md'), 'utf8');
+    assert.doesNotMatch(readmeBefore, /\bv?1\.2\.3\b/);
+    assert.match(readmeBefore, /version in \[package\.json\]\(package\.json\)/);
+
+    // Release version bump must leave frontdoor-counts green without rewriting README.md.
+    writeFileSync(join(dir, 'package.json'), `${JSON.stringify({ name: 'fixture', version: '1.2.4' }, null, 2)}\n`);
+    const afterBump = checkFrontdoor(dir);
+    assert.equal(afterBump.ok, true);
+    assert.equal(afterBump.countsStale, false);
+    assert.equal(afterBump.counts.version, '1.2.4');
+    assert.deepEqual(afterBump.brokenLinks, []);
+    assert.equal(main(['--check', '--repo', dir]), 0);
+    assert.equal(writeFrontdoor(dir).changed, false);
+
+    // Mutating structural counts on disk must still fail closed with exit 1.
+    const mutations: readonly (readonly [string, () => void])[] = [
+      ['packages', () => mkdirSync(join(dir, 'packages', 'gamma'), { recursive: true })],
+      ['scars', () => writeFileSync(join(dir, 'SCARS.json'), JSON.stringify({ scars: [{ id: 'S1' }, { id: 'S2' }, { id: 'S3' }] }))],
+      ['rules', () => writeFileSync(join(dir, 'rules.json'), JSON.stringify({ rules: [{ id: 'R1' }, { id: 'R2' }] }))],
+      ['mutants', () => writeFileSync(join(dir, 'mutants.json'), JSON.stringify({ mutants: [{ id: 'M1' }, { id: 'M2' }, { id: 'M3' }, { id: 'M4' }] }))],
+    ];
+    for (const [label, mutate] of mutations) {
+      mutate();
+      const stale = checkFrontdoor(dir);
+      assert.equal(stale.ok, false, `expected ${label} mutation to fail check`);
+      assert.equal(stale.countsStale, true, `expected ${label} mutation to mark countsStale`);
+      assert.equal(main(['--check', '--repo', dir]), 1, `expected ${label} mutation to exit 1`);
+
+      const written = writeFrontdoor(dir);
+      assert.equal(written.changed, true, `expected --write to refresh ${label} count`);
+      assert.equal(main(['--check', '--repo', dir]), 0, `expected --check to pass after refreshing ${label}`);
+    }
   });
 
   test('planted broken relative links, escaping links, and missing anchors fail --check', (t) => {
@@ -189,7 +227,10 @@ describe('siso-frontdoor-counts', () => {
     assert.match(okRun.stdout, /"ok": true/);
 
     const readmePath = join(dir, 'README.md');
-    writeFileSync(readmePath, readFileSync(readmePath, 'utf8').replace('v1.2.3', 'v9.9.9'));
+    const originalReadme = readFileSync(readmePath, 'utf8');
+    const staleReadme = originalReadme.replace('| [Mutants](mutants.json) | 3 |', '| [Mutants](mutants.json) | 999 |');
+    assert.notEqual(staleReadme, originalReadme);
+    writeFileSync(readmePath, staleReadme);
     const staleRun = spawnSync(process.execPath, [linkPath, '--check', '--repo', dir], {
       encoding: 'utf8',
       timeout: 15_000,
