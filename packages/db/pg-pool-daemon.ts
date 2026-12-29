@@ -26,6 +26,7 @@ const run = promisify(execFile)
 const PORT = 5432
 const PG_FLAGS: Readonly<Record<string, string>> = {
   fsync: 'off', synchronous_commit: 'off', full_page_writes: 'off', jit: 'off', wal_level: 'minimal',
+  max_wal_size: '1GB', min_wal_size: '80MB', // initdb counts these in segments, and ours are of 1 MB
   max_wal_senders: '0', shared_buffers: '64MB', work_mem: '4MB', max_connections: '64', listen_addresses: "''",
 }
 export interface DaemonOptions {
@@ -44,10 +45,18 @@ function proxyBin(o: DaemonOptions): string | null {
   return resolveNativeBinary('siso-pg-proxy', { binary: o.nativeBinary })
 }
 
+/** Copy a stopped PGDATA. On Btrfs and XFS its files share their blocks until one is written; elsewhere, or with a `cp` that has no
+ *  such flag, it is a plain copy, begun again from nothing. */
+export async function copyData(src: string, dest: string, reflink = process.platform === 'linux'): Promise<void> {
+  if (reflink) {
+    try { await run('cp', ['-a', '--reflink=auto', src, dest]); return } catch { rmSync(dest, { recursive: true, force: true }) }
+  }
+  await run('cp', ['-a', src, dest])
+}
 async function cloneDir(o: DaemonOptions, src: string, dest: string): Promise<void> {
   // Directory cloning is independent of the optional savepoint connection proxy.
   const bin = proxyBin(o)
-  if (!bin) { await run('cp', ['-a', src, dest]); return }
+  if (!bin) { await copyData(src, dest); return }
   let data
   try { data = await cloneDirNative(bin, src, dest, 300_000) } catch {
     throw new Error('invalid siso-pg-proxy clone-dir report')
@@ -160,7 +169,7 @@ async function startSlot(bin: string, root: string, database: string): Promise<P
 
 // ---- postmaster plumbing --------------------------------------------------------------------------------------------
 export async function initCluster(bin: string, dataDir: string): Promise<void> {
-  await run(join(bin, 'initdb'), ['-D', dataDir, '-A', 'trust', '-U', 'postgres', '--no-sync', '-E', 'UTF8', '--locale=C', '--no-instructions'])
+  await run(join(bin, 'initdb'), ['-D', dataDir, '-A', 'trust', '-U', 'postgres', '--no-sync', '--wal-segsize=1', '-E', 'UTF8', '--locale=C', '--no-instructions'])
   const flags = Object.entries(PG_FLAGS).map(([k, v]) => `${k} = ${v}`).join('\n')
   appendFileSync(join(dataDir, 'postgresql.conf'), `\n# pg-pool\n${flags}\ninclude_if_exists = 'instance.conf'\n`)
 }
