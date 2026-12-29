@@ -43,5 +43,35 @@ export type {
   SendWallPolicy,
   TenantBoundary,
 } from './human-send-wall.ts';
+export {
+  COMMS_SUPPORT_MEETING_SCHEMA,
+  DEFAULT_MEETING_GOVERNANCE_POLICY,
+  DEFAULT_SUPPORT_SLA_POLICY,
+  evaluateMeetingGovernance,
+  evaluateSupportSla,
+  parseMeetingGovernanceInput,
+  parseSupportSlaInput,
+} from './support-meeting-gate.ts';
+export type {
+  ActionItemStatus,
+  ConsentJurisdiction,
+  MeetingActionItem,
+  MeetingGovernanceInput,
+  MeetingGovernanceMetrics,
+  MeetingGovernancePolicy,
+  MeetingGovernanceReport,
+  MeetingParticipantConsent,
+  MeetingRecord,
+  MeetingRecordingSpec,
+  MeetingStatus,
+  SupportPriority,
+  SupportQueueTier,
+  SupportSlaInput,
+  SupportSlaMetrics,
+  SupportSlaPolicy,
+  SupportSlaReport,
+  SupportTicket,
+  SupportTicketStatus,
+} from './support-meeting-gate.ts';
 export { finding } from './finding.ts';
 export type { Finding, Severity } from './finding.ts';
