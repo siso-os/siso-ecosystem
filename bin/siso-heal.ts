@@ -5,7 +5,8 @@
 //   siso-heal.ts --hook              PostToolUse: read the hook JSON on stdin, fix its tool_input.file_path; exit 0
 //   --protect GLOB (repeatable) adds to the fence (money, ledger, auth, capability, secret, migrations, ...).
 // Exit 0 clean (or fixed, or fenced), 1 fixable (check) or rolled back or unparseable (fix), 2 usage.
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parseJson } from '../packages/contract/contract.api.ts'
 import { heal } from '../packages/healer/index.ts'
@@ -51,4 +52,6 @@ export function main(argv: readonly string[], stdin = (): string => readFileSync
   return results.some((r) => red.has(r.status)) ? 1 : 0
 }
 
-if (import.meta.main) process.exitCode = main(process.argv.slice(2))
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  process.exitCode = main(process.argv.slice(2))
+}

@@ -9,7 +9,7 @@ import { isRecord, parseStrictJson, sha256 } from '../contract/contract.api.ts';
 import { audit } from '../wiring-gate/index.ts';
 import { inputFile, loadCiFastConfig, type Clock } from './ci-fast-config.ts';
 import { actions as verifyActions, evidence } from './ci-fast-evidence.ts';
-import { lintRoots, mutate, nativeTool, structural, withPool } from './ci-fast-stages.ts';
+import { checkCosts, checkHealing, checkSandbox, curate, lintRoots, mutate, nativeTool, structural, withPool } from './ci-fast-stages.ts';
 import { workerEnv } from './engine.ts';
 
 type Config = ReturnType<typeof loadCiFastConfig>;
@@ -96,12 +96,12 @@ export async function ciFastMain(args: readonly string[], repo: string, kit: str
   const path = values['config-path'];
   const config = loadCiFastConfig(repo, path);
   const { childEnv, publish, cache } = checkEnv(repo, clock, config, env);
-  const { wiring, compare, fast, lint, mutation, app, action } = config.gates;
+  const { wiring, compare, fast, lint, mutation, app, action, healer, sandbox, curator, costs } = config.gates;
   const recycle = config.runner.pgPoolMode === 'recycle';
   const worker = { repo, kit, env: childEnv };
   const script = join(kit, kit.includes('/node_modules/') ? '.out/speed/siso-check.mjs' : 'bin/siso-check.ts');
   const binary = fast ? nativeTool(worker, 'siso-fast-gates') : undefined;
-  const extended = fast || lint || mutation || app || action || config.gates.evidence || recycle;
+  const extended = healer || sandbox || curator || costs || fast || lint || mutation || app || action || config.gates.evidence || recycle;
   let signer: ReturnType<typeof evidence> | undefined;
   const rows: { test: string; exitCode: number; outputSha256: string }[] = [];
   const record = (name: string, result: { ok: boolean }, log = JSON.stringify(result)) => {
@@ -130,6 +130,30 @@ export async function ciFastMain(args: readonly string[], repo: string, kit: str
     }
     stage = 'speed-audit';
     const baseline = clock !== 'edit' && compare ? readBaseline(repo, compare) : undefined;
+    if (healer) {
+      stage = 'healer';
+      const result = checkHealing(repo, healer);
+      record(stage, result);
+      if (!result.ok) return finish();
+    }
+    if (sandbox) {
+      stage = 'sandbox';
+      const result = checkSandbox(worker, sandbox, env);
+      record(stage, result);
+      if (!result.ok) return finish();
+    }
+    if (curator) {
+      stage = 'curator-gate';
+      const result = await curate(worker, curator);
+      record(stage, result);
+      if (!result.ok) return finish();
+    }
+    if (costs) {
+      stage = 'cost-ledger';
+      const result = checkCosts(repo, costs);
+      record(stage, result);
+      if (!result.ok) return finish();
+    }
     if (fast) {
       stage = 'fast-gates';
       const result = await structural(worker, binary);

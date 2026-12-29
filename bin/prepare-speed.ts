@@ -7,7 +7,7 @@ import { isRecord, parseJson, writeFileWhole } from '../packages/contract/contra
 
 const root = resolve(import.meta.dirname, '..');
 const out = join(root, '.out', 'speed');
-const doors = ['ci', 'engine', 'live-types', 'truth', 'testloop', 'strip-cache', 'wiring-gate'].map(name => ({
+const doors = ['ci', 'engine', 'healer', 'live-types', 'truth', 'testloop', 'strip-cache', 'wiring-gate'].map(name => ({
   name,
   key: name === 'strip-cache' ? './testloop/strip-cache' : './' + name,
   file: name === 'strip-cache' ? 'packages/testloop/strip-cache.ts' : `packages/${name}/index.ts`,
@@ -21,7 +21,7 @@ async function generate(): Promise<void> {
   emit('load', stripTypeScriptTypes(readFileSync(join(root, 'bin/speed-loader.ts'), 'utf8')));
   // node:test loads the reporter before processing --import.
   emit('reporter', "import { load } from './load.mjs';\nexport default (await load('packages/testloop/reporter.ts')).default;\n");
-  for (const name of ['siso-check', 'siso-ci', 'siso-test', 'siso-diff-mutants', 'siso-proof-passport', 'siso-wiring-gate']) {
+  for (const name of ['siso-check', 'siso-ci', 'siso-heal', 'siso-test', 'siso-diff-mutants', 'siso-proof-passport', 'siso-wiring-gate']) {
     const file = name === 'siso-wiring-gate' ? 'packages/wiring-gate/bin/wiring-gate.ts' : `bin/${name}.ts`;
     emit(name, `#!/usr/bin/env node\nimport { cli } from './load.mjs';\nawait cli('${file}');\n`, 0o755);
   }

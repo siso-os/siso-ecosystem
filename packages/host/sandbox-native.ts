@@ -21,11 +21,11 @@ export interface SandboxResult {
   readonly stderr: string;
 }
 
-export function findSandboxBinary(): string | null {
-  const override = process.env['SISO_SANDBOX_BIN'];
+export function findSandboxBinary(env: NodeJS.ProcessEnv = process.env): string | null {
+  const override = env['SISO_SANDBOX_BIN'];
   if (override !== undefined) return findOnPath(resolve(override));
-  const target = process.env['CARGO_TARGET_DIR'];
-  return (target && findOnPath(resolve(target, 'release/siso-sandbox'))) || findOnPath('siso-sandbox');
+  const target = env['CARGO_TARGET_DIR'];
+  return (target && findOnPath(resolve(target, 'release/siso-sandbox'))) || findOnPath('siso-sandbox', env['PATH'] ?? '');
 }
 
 function failed(reason: string): SandboxResult {
@@ -34,7 +34,8 @@ function failed(reason: string): SandboxResult {
 
 function invoke(binary: string | null, args: string[]): SandboxResult {
   if (!binary) return failed('missing-binary');
-  const result = spawnSync(binary, args, { encoding: 'utf8' });
+  const timeout = args[0] === '--probe-json' ? 5_000 : undefined;
+  const result = spawnSync(binary, args, { encoding: 'utf8', timeout });
   if (result.error || result.status === null) return failed('launcher-failed');
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
