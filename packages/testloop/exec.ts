@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseJson } from '../contract/contract.api.ts';
 import { parseEvents } from './parse.ts';
 import { stripOnceFlag } from './strip-cache.ts';
@@ -93,7 +93,8 @@ function openFiles(inv: Invocation, root: string, events: readonly TestEvent[]):
   const ended = new Set(events.filter((e) => e.t === 'end').map((e) => (e.file === '' ? '' : relative(root, e.file).split(sep).join('/'))));
   return inv.files.filter((f) => !ended.has(inv.isolation === 'none' ? '' : f));
 }
-/** Per-file verdicts from the reporter's events. Node names a file's stand-in test after the path it was given. */
+/** Per-file verdicts from the reporter's events. A file with no test passes as a stand-in test that Node names after the path
+ *  it was given, absolute or relative, so the two are compared as places and not as text. */
 export function attribute(inv: Invocation, root: string, events: readonly TestEvent[], exit: Exit, wallMs: number): FileResult[] {
   const slots = new Map(inv.files.map((f) => [f, { counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, errors: [] as string[], ms: 0, empty: false, failed: false }]));
   const orphan: string[] = [];
@@ -110,7 +111,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
       continue;
     }
     if (e.nesting === 0) slot.ms += e.ms;
-    const standIn = e.nesting === 0 && e.name === file;
+    const standIn = e.nesting === 0 && resolve(root, e.name) === resolve(root, file);
     if (e.t === 'fail') {
       slot.failed = true;
       if (!e.suite && !standIn) slot.counts.fail++;
