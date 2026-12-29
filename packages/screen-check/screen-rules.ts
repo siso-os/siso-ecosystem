@@ -2,10 +2,12 @@
 // the judge decides. A page on which nothing was seen is not measured by the caller, never a pass.
 import { isRecord } from '../contract/contract.api.ts';
 import { auditHtmlLayerOrder, auditViewportLayout, wcagContrastRatio, type RgbaImage } from '../ui-verify/index.ts';
+import { checkA11y, type A11yRule } from './a11y-check.ts';
 
 export type ScreenRule =
   | 'contrast' | 'overflow' | 'off-screen' | 'tap-target' | 'input-zoom'
-  | 'broken-image' | 'covered' | 'css-layer' | 'console' | 'blank';
+  | 'broken-image' | 'covered' | 'css-layer' | 'console' | 'blank'
+  | A11yRule;
 export interface ScreenFinding {
   readonly rule: ScreenRule; readonly viewport: string; readonly route: string; readonly selector: string; readonly detail: string;
   /** How bad, so a known finding that grows counts as new. */ readonly amount: number;
@@ -200,6 +202,10 @@ export function judgeScreen(probe: ScreenProbe, at: {
   for (const selector of probe.broken) add('broken-image', selector, 'the image did not load');
   for (const c of probe.covered) add('covered', c.selector, `${c.by} sits on top of it`);
   for (const v of auditHtmlLayerOrder(probe.html).violations) add('css-layer', v.where, v.detail);
+  const hasMeasuredContrast = probe.texts.some((t) => t.bg !== undefined);
+  for (const f of checkA11y({ html: probe.html }, { skipHtmlContrast: hasMeasuredContrast }).findings) {
+    add(f.rule, f.selector, `${f.detail} (${f.fix})`, f.amount);
+  }
   for (const error of at.errors ?? []) add('console', 'page', error.slice(0, 200));
   return out;
 }

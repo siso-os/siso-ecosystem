@@ -149,14 +149,14 @@ test('mobile viewports catch <16px text inputs that trigger auto-zoom while 16px
 
   // Real Chrome probe: 14px input caught only on mobile, 16px input and checkbox excluded pass cleanly.
   const smallInput = run(`<main><h1 style="color:#000;font-size:48px">Orders</h1>${words.repeat(3)}`
-    + '<input id="name" style="font-size:14px;width:200px;height:48px;color:#111"></main>');
+    + '<input id="name" aria-label="Name" style="font-size:14px;width:200px;height:48px;color:#111"></main>');
   assert.equal(smallInput.code, 1, smallInput.out);
   assert.match(smallInput.out, /^input-zoom\s+mobile\s+.*#name/m, smallInput.out);
   assert.doesNotMatch(smallInput.out, /^input-zoom\s+desktop\s+/m, smallInput.out);
 
   const okInput = run(`<main><h1 style="color:#000;font-size:48px">Orders</h1>${words.repeat(3)}`
-    + '<input id="name" style="font-size:16px;width:200px;height:48px;color:#111">'
-    + '<input id="agree" type="checkbox" style="font-size:12px;width:44px;height:44px"></main>');
+    + '<input id="name" aria-label="Name" style="font-size:16px;width:200px;height:48px;color:#111">'
+    + '<input id="agree" type="checkbox" aria-label="Agree" style="font-size:12px;width:44px;height:44px"></main>');
   assert.equal(okInput.code, 0, okInput.out);
   assert.doesNotMatch(okInput.out, /^input-zoom /m, okInput.out);
 });
