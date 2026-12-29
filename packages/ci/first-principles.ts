@@ -976,7 +976,6 @@ export function reason(root: string, options: ReasonOptions = {}): ReasonReport 
       evidenceCount: evidence.length,
     });
   }
-  findings.sort((a, b) => b.multiplier - a.multiplier || (a.id < b.id ? -1 : 1));
   return {
     schema: CI_REASON_SCHEMA,
     repo: basename(resolve(root)),
@@ -985,7 +984,7 @@ export function reason(root: string, options: ReasonOptions = {}): ReasonReport 
     basis: 'static-estimate',
     unread: repo.unread,
     checks: RULES.length,
-    findings,
+    findings: findings.toSorted((a, b) => b.multiplier - a.multiplier || (a.id < b.id ? -1 : 1)),
     clear,
   };
 }
