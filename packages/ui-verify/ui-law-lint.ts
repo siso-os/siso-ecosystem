@@ -7,23 +7,13 @@
 //   6. NO_DOM_LIB_REFERENCE — /// <reference lib="dom" /> leak in non-web .ts files
 //   7. NO_RAW_INNER_HTML — raw innerHTML/outerHTML/insertAdjacentHTML writes bypassing html`...`
 
+import { blank, lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
 import { APP_LAW_RULES, appLawHits } from './ui-law-app.ts';
-import type { AppLawOptions, AppLawRuleId } from './ui-law-app.ts';
+import type { AppLawOptions } from './ui-law-app.ts';
 import { MARKUP_RULES, markupHits } from './ui-law-markup.ts';
 import { isMoneyMath } from './money-math.core.ts';
 
-export type UiLawRuleId =
-  | AppLawRuleId
-  | typeof MARKUP_RULES[number]
-  | 'NO_USE_EFFECT_FETCH'
-  | 'NO_BARE_FETCH'
-  | 'NO_RAW_HEX_COLOR'
-  | 'NO_FLOAT_MONEY_MATH'
-  | 'NO_CROSS_MODULE_INTERNAL_IMPORT'
-  | 'NO_DOM_LIB_REFERENCE'
-  | 'NO_RAW_INNER_HTML';
-
-export const UI_LAW_RULES: readonly UiLawRuleId[] = [
+export const UI_LAW_RULES = [
   'NO_USE_EFFECT_FETCH',
   'NO_BARE_FETCH',
   'NO_RAW_HEX_COLOR',
@@ -33,7 +23,8 @@ export const UI_LAW_RULES: readonly UiLawRuleId[] = [
   'NO_RAW_INNER_HTML',
   ...APP_LAW_RULES,
   ...MARKUP_RULES,
-];
+] as const;
+export type UiLawRuleId = typeof UI_LAW_RULES[number];
 
 export interface UiLawFile {
   readonly path: string;
@@ -102,117 +93,23 @@ function isWebFile(filePath: string, webDirs: readonly string[]): boolean {
   return pathHasSegment(filePath, webDirs);
 }
 
-function buildLineStarts(src: string): number[] {
-  const starts = [0];
-  for (let i = 0; i < src.length; i++) {
-    if (src.charCodeAt(i) === 10) starts.push(i + 1);
+/** Keep the same offsets for code checks and checks that also read literal values. */
+function maskSource(raw: string, sheet: boolean, jsx: boolean, html: boolean) {
+  if (sheet) {
+    // Quoted CSS values can themselves contain comment delimiters. Preserve those values and URL slashes.
+    const noComments = raw.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)/g,
+      (text) => text.startsWith('/*') || text.startsWith('<!--') ? blank(text) : text);
+    return { noComments, codeOnly: noComments };
   }
-  return starts;
-}
-
-function posOf(starts: readonly number[], offset: number): { readonly line: number; readonly column: number } {
-  let lo = 0;
-  let hi = starts.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if ((starts[mid] ?? 0) <= offset) lo = mid + 1;
-    else hi = mid - 1;
+  const text = html ? raw.replace(/<!--[\s\S]*?(?:-->|$)/g, blank) : raw;
+  const { code, comments } = lexJs(text, jsx || html);
+  let noComments = '', from = 0;
+  for (let i = 0; i < comments.length; i += 2) {
+    const start = comments[i] ?? 0, end = comments[i + 1] ?? start;
+    noComments += text.slice(from, start) + blank(text.slice(start, end));
+    from = end;
   }
-  const lineIdx = Math.max(0, hi);
-  const lineStart = starts[lineIdx] ?? 0;
-  return { line: lineIdx + 1, column: offset - lineStart + 1 };
-}
-
-function snippetAt(raw: string, starts: readonly number[], line: number): string {
-  const start = starts[line - 1] ?? 0;
-  const next = starts[line] ?? raw.length;
-  return raw.slice(start, next).replace(/\r?\n$/, '').trim();
-}
-
-/**
- * Produces two offset-aligned masks of `raw`:
- *   - `noComments`: comments replaced with spaces (preserves strings/literals for hex checks)
- *   - `codeOnly`: comments AND string/template contents replaced with spaces (for code-structure checks)
- */
-function maskSource(raw: string, isCss: boolean): { readonly noComments: string; readonly codeOnly: string } {
-  const nc = raw.split('');
-  const co = raw.split('');
-  const blank = (buf: string[], from: number, to: number): void => {
-    for (let k = from; k < to; k++) if (buf[k] !== '\n') buf[k] = ' ';
-  };
-
-  // A template's words are a string and what stands in ${...} is code. Each open hole counts its own braces.
-  const holes: number[] = [];
-  const words = (from: number): number => {
-    let j = from;
-    while (j < raw.length && raw[j] !== '`' && !(raw[j] === '$' && raw[j + 1] === '{')) j += raw[j] === '\\' ? 2 : 1;
-    blank(co, from, Math.min(j, raw.length));
-    if (raw[j] !== '$') return j + 1;
-    holes.push(0);
-    return j + 2;
-  };
-
-  let i = 0;
-  while (i < raw.length) {
-    const ch = raw[i];
-    const next = raw[i + 1];
-
-    if (!isCss && (ch === '`' || (ch === '}' && holes.at(-1) === 0))) {
-      if (ch === '}') holes.pop();
-      i = words(i + 1);
-      continue;
-    }
-    const depth = holes.at(-1);
-    if (depth !== undefined && (ch === '{' || ch === '}')) holes[holes.length - 1] = depth + (ch === '{' ? 1 : -1);
-
-    // Block comment /* ... */
-    if (ch === '/' && next === '*') {
-      const end = raw.indexOf('*/', i + 2);
-      const stop = end < 0 ? raw.length : end + 2;
-      blank(nc, i, stop);
-      blank(co, i, stop);
-      i = stop;
-      continue;
-    }
-
-    // HTML comment <!-- ... -->
-    if (ch === '<' && next === '!' && raw.slice(i, i + 4) === '<!--') {
-      const end = raw.indexOf('-->', i + 4);
-      const stop = end < 0 ? raw.length : end + 3;
-      blank(nc, i, stop);
-      blank(co, i, stop);
-      i = stop;
-      continue;
-    }
-
-    // Line comment // ... (JS/TS only; skip http:// or https://)
-    if (!isCss && ch === '/' && next === '/') {
-      const end = raw.indexOf('\n', i + 2);
-      const stop = end < 0 ? raw.length : end;
-      blank(nc, i, stop);
-      blank(co, i, stop);
-      i = stop;
-      continue;
-    }
-
-    // String literal
-    if (ch === "'" || ch === '"') {
-      const quote = ch;
-      let j = i + 1;
-      while (j < raw.length) {
-        if (raw[j] === '\\') { j += 2; continue; }
-        if (raw[j] === quote) { j += 1; break; }
-        j += 1;
-      }
-      blank(co, i + 1, Math.max(i + 1, j - 1));
-      i = j;
-      continue;
-    }
-
-    i += 1;
-  }
-
-  return { noComments: nc.join(''), codeOnly: co.join('') };
+  return { noComments: noComments + text.slice(from), codeOnly: code };
 }
 
 function findMatchingParen(code: string, openParen: number): number {
@@ -242,18 +139,6 @@ function isCrossModuleInternalImport(spec: string, doorPattern: RegExp): boolean
   return true;
 }
 
-function makeFinding(
-  rule: UiLawRuleId,
-  file: string,
-  raw: string,
-  starts: readonly number[],
-  offset: number,
-  message: string,
-): UiLawFinding {
-  const { line, column } = posOf(starts, offset);
-  return { rule, file, line, column, snippet: snippetAt(raw, starts, line), message };
-}
-
 /** Lints a single source file against every UI law. */
 export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): readonly UiLawFinding[] {
   const transportDirs = options.transportDirs ?? DEFAULT_TRANSPORT_DIRS;
@@ -266,51 +151,39 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
   const isTsx = /\.[jt]sx$/i.test(file.path);
   const isPlainTs = /\.ts$/i.test(file.path) && !isTsx;
   const raw = file.content;
-  const starts = buildLineStarts(raw);
-  const { noComments, codeOnly } = maskSource(raw, isCss);
+  const starts = lineStarts(raw);
+  const { noComments, codeOnly } = maskSource(raw, isCss, isTsx, /\.html$/i.test(file.path));
   const findings: UiLawFinding[] = [];
+  const add = (rule: UiLawRuleId, offset: number, message: string): void => {
+    const line = lineAt(starts, offset), start = starts[line - 1] ?? 0;
+    const snippet = raw.slice(start, starts[line]).trim();
+    findings.push({ rule, file: file.path, line, column: offset - start + 1, snippet, message });
+  };
 
   // Law 6: /// <reference lib="dom" /> leak in non-web .ts files
   if (isPlainTs && !isWebFile(file.path, webDirs)) {
     const domMatch = DOM_LIB_REF_RE.exec(raw);
     if (domMatch) {
-      findings.push(
-        makeFinding(
-          'NO_DOM_LIB_REFERENCE',
-          file.path,
-          raw,
-          starts,
-          domMatch.index,
-          'triple-slash lib="dom" reference leaks browser globals into a non-web .ts file',
-        ),
-      );
+      add('NO_DOM_LIB_REFERENCE', domMatch.index, 'triple-slash lib="dom" reference leaks browser globals into a non-web .ts file');
     }
   }
 
   // Law 3: raw hex colour outside token files (skipping href="#..." anchors & comments)
-  if (!isTokenFile(file.path, tokenPatterns)) {
+  const tokens = isTokenFile(file.path, tokenPatterns);
+  if (!tokens) {
     HEX_COLOR_RE.lastIndex = 0;
     for (const m of noComments.matchAll(HEX_COLOR_RE)) {
       const idx = m.index;
       const before = noComments.slice(Math.max(0, idx - 32), idx);
       if (ANCHOR_ATTR_RE.test(before)) continue;
       if (/url\(\s*['"]?$/i.test(before)) continue;
-      findings.push(
-        makeFinding(
-          'NO_RAW_HEX_COLOR',
-          file.path,
-          raw,
-          starts,
-          idx,
-          `raw hex colour "${m[0]}" outside a token file; reference a design token instead`,
-        ),
-      );
+      add('NO_RAW_HEX_COLOR', idx, `raw hex colour "${m[0]}" outside a token file; reference a design token instead`);
     }
   }
 
   const source = { path: normPath(file.path), raw, noComments, codeOnly, tool: pathHasSegment(file.path, toolDirs) };
-  for (const hit of [...appLawHits(source, options), ...markupHits(source, isTokenFile(file.path, tokenPatterns))]) {
-    findings.push(makeFinding(hit.rule, file.path, raw, starts, hit.offset, hit.message));
+  for (const hit of [...appLawHits(source, options), ...markupHits(source, tokens)]) {
+    add(hit.rule, hit.offset, hit.message);
   }
   if (isCss) return findings;
 
@@ -323,16 +196,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
     const body = codeOnly.slice(open + 1, close);
     const fetchHit = FETCH_CALL_RE.exec(body);
     if (fetchHit) {
-      findings.push(
-        makeFinding(
-          'NO_USE_EFFECT_FETCH',
-          file.path,
-          raw,
-          starts,
-          open + 1 + fetchHit.index,
-          'data fetch inside useEffect; move data loading into a loader/query boundary',
-        ),
-      );
+      add('NO_USE_EFFECT_FETCH', open + 1 + fetchHit.index, 'data fetch inside useEffect; move data loading into a loader/query boundary');
     }
   }
 
@@ -345,49 +209,22 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
       // Avoid double-reporting if already inside a useEffect? Keep both laws distinct so each rule fires deterministically.
       const insideEffect = useEffectRanges.some((r) => idx >= r.start && idx <= r.end);
       if (insideEffect) continue;
-      findings.push(
-        makeFinding(
-          'NO_BARE_FETCH',
-          file.path,
-          raw,
-          starts,
-          idx,
-          'bare fetch() call outside a transport directory; route requests through the transport client',
-        ),
-      );
+      add('NO_BARE_FETCH', idx, 'bare fetch() call outside a transport directory; route requests through the transport client');
     }
   }
 
   // Law 4: .toFixed(2) or / 100 float money math in .tsx
   if (isTsx) {
     for (const m of codeOnly.matchAll(/\b(?:price|cost|amount|total|balance|fee|money)\s*[:=]\s*-?\d+\.\d+\b/gi)) {
-      findings.push(makeFinding('NO_FLOAT_MONEY_MATH', file.path, raw, starts, m.index, 'use integer minor units for money literals'));
+      add('NO_FLOAT_MONEY_MATH', m.index, 'use integer minor units for money literals');
     }
     for (const m of codeOnly.matchAll(/\.toFixed\s*\(\s*2\s*\)/g)) {
       if (!isMoneyMath(codeOnly, raw, m.index)) continue;
-      findings.push(
-        makeFinding(
-          'NO_FLOAT_MONEY_MATH',
-          file.path,
-          raw,
-          starts,
-          m.index,
-          'float money formatting (.toFixed(2)) in .tsx; format integer minor units via a money helper',
-        ),
-      );
+      add('NO_FLOAT_MONEY_MATH', m.index, 'float money formatting (.toFixed(2)) in .tsx; format integer minor units via a money helper');
     }
     for (const m of codeOnly.matchAll(/(?<![/])\/\s*100(?:\.0+)?\b/g)) {
       if (!isMoneyMath(codeOnly, raw, m.index)) continue;
-      findings.push(
-        makeFinding(
-          'NO_FLOAT_MONEY_MATH',
-          file.path,
-          raw,
-          starts,
-          m.index,
-          'float money division (/ 100) in .tsx; keep money in integer minor units',
-        ),
-      );
+      add('NO_FLOAT_MONEY_MATH', m.index, 'float money division (/ 100) in .tsx; keep money in integer minor units');
     }
   }
 
@@ -399,21 +236,13 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
     const quoteMatch = /['"]([^'"]+)['"]/.exec(rawMatch.slice(anchorIdx >= 0 ? anchorIdx : 0));
     const spec = quoteMatch?.[1] ?? '';
     if (spec && isCrossModuleInternalImport(spec, doorPattern)) {
-      findings.push(
-        makeFinding(
-          'NO_CROSS_MODULE_INTERNAL_IMPORT',
-          file.path,
-          raw,
-          starts,
-          m.index,
-          `cross-module internal import "${spec}"; import the other module through its door (index.ts or *.api.ts)`,
-        ),
-      );
+      add('NO_CROSS_MODULE_INTERNAL_IMPORT', m.index,
+        `cross-module internal import "${spec}"; import the other module through its door (index.ts or *.api.ts)`);
     }
   }
 
   for (const m of codeOnly.matchAll(/\bdangerouslySetInnerHTML\s*[:=]/g)) {
-    findings.push(makeFinding('NO_RAW_INNER_HTML', file.path, raw, starts, m.index, 'render text instead of injecting raw HTML'));
+    add('NO_RAW_INNER_HTML', m.index, 'render text instead of injecting raw HTML');
   }
 
   // Law 7: raw innerHTML / outerHTML / insertAdjacentHTML writes bypassing escaped html`...`
@@ -428,16 +257,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
     } else if (/^html\s*`/.test(rhsRaw)) {
       continue;
     }
-    findings.push(
-      makeFinding(
-        'NO_RAW_INNER_HTML',
-        file.path,
-        raw,
-        starts,
-        m.index,
-        'raw HTML sink write bypasses escaped html`...` tagged template',
-      ),
-    );
+    add('NO_RAW_INNER_HTML', m.index, 'raw HTML sink write bypasses escaped html`...` tagged template');
   }
 
   return findings;
@@ -445,13 +265,6 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
 
 /** Lints a batch of source files against every UI law. */
 export function lintUiLaws(files: readonly UiLawFile[], options: UiLawOptions = {}): UiLawReport {
-  const findings: UiLawFinding[] = [];
-  for (const file of files) {
-    findings.push(...lintUiLawFile(file, options));
-  }
-  return {
-    ok: findings.length === 0,
-    checkedFiles: files.length,
-    findings,
-  };
+  const findings = files.flatMap((file) => lintUiLawFile(file, options));
+  return { ok: findings.length === 0, checkedFiles: files.length, findings };
 }
