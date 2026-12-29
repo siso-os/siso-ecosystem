@@ -175,7 +175,8 @@ test('planted load-time leak: a module the test takes nothing from still runs wh
     ["import * as all from './reg.ts';\nexport const b = all.hit();", /reg\.ts:2 uses process/],
     ["import { reg } from './reg.ts';\nexport const b = Object.assign(reg, { n: 1 });", /b\.ts:2 changes reg/],
     ["import { mkdirSync } from 'node:fs';\nexport const b = mkdirSync('x');", /b\.ts:1 imports mkdirSync from node:fs/],
-    ["/* 😀😀😀😀😀😀 */ function go(): number { return process.chdir('/') ?? 1; }\nexport const b = go();", /b\.ts:1 uses process/],
+    // Letters that take two places each: counted as one, what is blanked as `f` would be the line after it.
+    [`const ${'\u{1D49C}'.repeat(30)} = 1;\nfunction f(): void {}\nexport const b = 1;\nprocess.chdir('/');`, /b\.ts:4 uses process/],
     ["import 'left-pad';\nexport const b = 1;", /b\.ts:1 imports left-pad/],
     ["export const b = Reflect.get(globalThis, 'process').chdir('/');", /b\.ts:1 uses process/],
   ] as const) assert.match(beside(code), why, code);
