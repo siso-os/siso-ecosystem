@@ -14,3 +14,10 @@ export type {
   SeamXrayRpcCall, SeamXrayRunResult, SeamXrayStats, SeamXrayTable, SeamXrayTableRef,
   SeamXrayTrigger, SeamXrayView, UnreachableModuleFinding, WriteOnlyTableFinding,
 } from './seam-xray-native.ts';
+export {
+  benchmarkNativeParity, NATIVE_ACCEL_TOOLS, NativeToolError, probeNativeCapabilities, resolveNativeTool, runNativeOrFallback,
+} from './native-accel.ts';
+export type {
+  NativeAccelOptions, NativeAccelTool, NativeAnswer, NativeCapability, NativeFound, NativeMissing, NativeParity, NativeResolution, NativeRun,
+  NativeTelemetry, NativeTrust,
+} from './native-accel.ts';

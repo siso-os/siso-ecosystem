@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Build or verify the platform-specific native tool cache and its SHA-256 manifest.
+// Build or verify the platform-specific native tool cache and its SHA-256 manifest. --status says which of the scanners' tools this
+// machine would really run, and why not for the others; it is red when one is there and broken.
 // SPDX-License-Identifier: MIT
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { sha256, writeFileWhole } from '../packages/contract/contract.api.ts';
 import { nativeTools, resolveNativeBinary, type NativeTool } from '../packages/host/native-bin.api.ts';
+import { probeNativeCapabilities } from '../packages/scan/index.ts';
 
 const filename = (tool: NativeTool) => `${tool}-${process.platform}-${process.arch}`;
 
@@ -51,10 +53,20 @@ function build(dir: string, tools: readonly NativeTool[]) {
   }
 }
 
+function tellStatus(dir: string | undefined): number {
+  const all = probeNativeCapabilities(dir === undefined ? {} : { env: { ...process.env, SISO_NATIVE_BIN_DIR: resolve(dir) } });
+  for (const c of all) {
+    const how = c.state === 'ready' ? `${c.at.path} (${c.at.trust}, version ${c.at.version ?? 'not told'})` : c.reason;
+    process.stdout.write(`${c.state} ${c.tool}: ${how}\n`);
+  }
+  return all.some((c) => c.state === 'broken') ? 1 : 0;
+}
+
 export function main(args: readonly string[]) {
   const { values } = parseArgs({ args: [...args], options: {
-    check: { type: 'boolean' }, dir: { type: 'string' }, crate: { type: 'string' },
+    check: { type: 'boolean' }, status: { type: 'boolean' }, dir: { type: 'string' }, crate: { type: 'string' },
   } });
+  if (values.status) return tellStatus(values.dir);
   const dir = resolve(values.dir ?? process.env['SISO_NATIVE_BIN_DIR'] ?? join(homedir(), '.cache/siso-ecosystem/bin'));
   if (values.check && values.crate !== undefined) throw new Error('--check verifies all crates');
   const tools = nativeTools.filter(tool => values.crate === undefined || values.crate === tool);

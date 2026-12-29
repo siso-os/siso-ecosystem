@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { hash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import { deserialize, serialize } from 'node:v8';
 import { field, mapBounded, parseJson } from '../contract/contract.api.ts';
 import { makeTmp, must, put, ROOT, type Ran } from '../../test-support/harness.ts';
@@ -13,15 +14,21 @@ import { KNOWN } from './kept-knip.ts';
 
 const KNIP = join(ROOT, 'node_modules/.bin/knip'), PKG = join(ROOT, 'node_modules/knip'), DOOR = 'packages/lint/bin/siso-knip.ts';
 
-/** One of this kit's scripts, beside others, and not as part of this test. */
-const run = (script: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>): Promise<Ran> => new Promise((done, no) => {
-  const { NODE_TEST_CONTEXT: _, ...own } = process.env, argv = [join(ROOT, script), ...args];
-  const c = spawn(process.execPath, argv, { cwd, env: { ...own, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let stdout = '', stderr = '';
-  c.stdout.setEncoding('utf8').on('data', (s: string) => { stdout += s; });
-  c.stderr.setEncoding('utf8').on('data', (s: string) => { stderr += s; });
-  c.on('error', no).on('close', (code) => { done({ status: code ?? -1, stdout, stderr }); });
-});
+/** Node's compiled code of knip, for all the runs here: each would compile the same files anew. */
+const COMPILED = mkdtempSync(join(tmpdir(), 'kept-knip-compiled-'));
+after(() => { rmSync(COMPILED, { recursive: true, force: true }); });
+
+/** One of this kit's scripts, beside others, and not as part of this test. `without`: words of this environment that it does not get. */
+const run = (script: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, without: readonly string[] = []): Promise<Ran> =>
+  new Promise((done, no) => {
+    const own: NodeJS.ProcessEnv = { ...process.env, NODE_COMPILE_CACHE: COMPILED }, argv = [join(ROOT, script), ...args];
+    for (const k of ['NODE_TEST_CONTEXT', ...without]) Reflect.deleteProperty(own, k);
+    const c = spawn(process.execPath, argv, { cwd, env: { ...own, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    c.stdout.setEncoding('utf8').on('data', (s: string) => { stdout += s; });
+    c.stderr.setEncoding('utf8').on('data', (s: string) => { stderr += s; });
+    c.on('error', no).on('close', (code) => { done({ status: code ?? -1, stdout, stderr }); });
+  });
 
 /** Every plugin of knip that reads along in source, and source that wakes them. */
 const PLUGINS = ['@angular/cli', '@github/catalyst', 'ember-cli', 'execa', '@microsoft/fast-element', 'jest', 'knex', 'lit', 'nano-spawn', 'pino',
@@ -43,6 +50,8 @@ customElements.define('e-f', E); console.log(A, B, C);
 /** @import { X } from './other.ts' */
 `;
 
+// Each test has folders of its own, and none changes this process's environment.
+describe('knip with kept readings', { concurrency: 3 }, () => {
 test('a reading touches no file, no clock and no environment but through resolveModule, with every plugin that reads along', async (t) => {
   assert.equal(field(parseJson(readFileSync(join(PKG, 'package.json'), 'utf8')), 'version'), KNOWN, 'another knip: run this file on it, then set KNOWN');
   const repo = makeTmp(t, 'kept-knip-watch');
@@ -103,14 +112,30 @@ test('kept readings change no answer, in two checkouts that share them, whatever
   const home = makeTmp(t, 'kept-knip-home'), one = makeTmp(t, 'kept-knip-one'), two = join(makeTmp(t, 'kept-knip-two'), 'longer/way');
   put(one, FX);
   cpSync(one, two, { recursive: true });
-  let before = '';
-  for (const [i, [what, change, args = []]] of STEPS.entries()) {
-    for (const r of [one, two]) change(r);
-    const [alone, kept] = await Promise.all([knip(one, home, 'plain', args), knip(one, home, '', args)]);
+  // knip as it is rests on no run before it, so it answers for a copy of each step's tree, beside the runs that do.
+  const then = makeTmp(t, 'kept-knip-then'), trees = STEPS.map(([what, change, args = []], i) => {
+    const tree = join(then, String(i));
+    cpSync(i === 0 ? one : join(then, String(i - 1)), tree, { recursive: true });
+    change(tree);
+    return { what, change, args, tree };
+  });
+  const answers = mapBounded(trees, 3, ({ tree, args }) => knip(tree, home, 'plain', args));
+  const withKept = async (): Promise<readonly { readonly kept: Ran; readonly other: Ran | undefined }[]> => {
+    const said = [];
+    for (const [i, { change, args }] of trees.entries()) {
+      for (const r of [one, two]) change(r);
+      const kept = await knip(one, home, '', args);
+      said.push({ kept, other: i % 3 === 0 ? await knip(two, home, '', args) : undefined });
+    }
+    return said;
+  };
+  const [all, said] = await Promise.all([answers, withKept()]);
+  assert.deepEqual([all.length, said.length], [STEPS.length, STEPS.length]);
+  for (const [i, { what }] of trees.entries()) {
+    const alone = must(all[i]), { kept, other } = must(said[i]);
     assert.deepEqual(kept, alone, what);
-    if (i % 3 === 0) assert.deepEqual(await knip(two, home, '', args), alone, `${what}, in the other checkout`);
-    if (i > 0) assert.notEqual(alone.stdout, before, `${what} changes knip's answer`);
-    before = alone.stdout;
+    if (i % 3 === 0) assert.deepEqual(other, alone, `${what}, in the other checkout`);
+    if (i > 0) assert.notEqual(alone.stdout, all[i - 1]?.stdout, `${what} changes knip's answer`);
   }
 });
 
@@ -122,7 +147,7 @@ test('what is there is used, a damaged one is none, a wrong one is found by the 
   const first = stores(home), part = join(home, must(first[0])), good = readFileSync(part);
   const twin = join(makeTmp(t, 'kept-knip-twin'), 'elsewhere');
   cpSync(repo, twin, { recursive: true });
-  const again = [await say(''), await knip(twin, home, '', [])];
+  const again = await Promise.all([say(''), knip(twin, home, '', [])]);
   assert.deepEqual([...again, first.length, stores(home)], [alone, alone, 1, first], 'a second run, and another checkout, read nothing anew');
 
   type Kept = Record<'root' | 'about' | 'sum', string> & { body: Uint8Array };
@@ -133,21 +158,26 @@ test('what is there is used, a damaged one is none, a wrong one is found by the 
   assert.deepEqual([await say(''), stores(home).length], [alone, 2], "another file's reading in this one's place is none");
   rmSync(join(home, must(stores(home)[1])));
   put1({ ...wrong, sum: hash('sha1', Buffer.concat([Buffer.from(`${a}\0${wrong.root}\0${wrong.about}\0`), wrong.body])) });
-  assert.notEqual((await say('')).stdout, alone.stdout, 'one that claims to be right is believed');
-  const last = await say('compare');
+  const [believed, last] = await Promise.all([say(''), say('compare')]);
+  assert.notEqual(believed.stdout, alone.stdout, 'one that claims to be right is believed');
   assert.deepEqual([last.status, last.stdout, /only knip alone:\n.*src\/deep\/a\.ts/.test(last.stderr)], [3, alone.stdout, true], last.stderr);
-  for (const bytes of [good.subarray(0, good.length / 2), Buffer.from(''), Buffer.from('nonsense')]) {
-    rmSync(home, { recursive: true });
-    mkdirSync(join(part, '..'), { recursive: true });
-    writeFileSync(part, bytes);
-    assert.deepEqual(await say('compare'), alone, 'a damaged part is none');
-  }
+  const damaged = [good.subarray(0, good.length / 2), Buffer.from(''), Buffer.from('nonsense')];
+  const homes = [makeTmp(t, 'kept-knip-half'), makeTmp(t, 'kept-knip-empty'), home];
+  const none = await mapBounded([...damaged.entries()], 3, async ([i, bytes]) => {
+    const own = must(homes[i]), hurt = join(own, must(first[0]));
+    rmSync(own, { recursive: true });
+    mkdirSync(join(hurt, '..'), { recursive: true });
+    writeFileSync(hurt, bytes);
+    return knip(repo, own, 'compare', []);
+  });
+  assert.equal(none.length, 3);
+  for (const r of none) assert.deepEqual(r, alone, 'a damaged part is none');
   // Many parts become one that still has all; the store of an older knip goes when there are more than four.
   for (let i = 0; i < 26; i++) writeFileSync(join(part, `../1${String(i)}`), good);
   for (let i = 0; i < 5; i++) put(home, { [`old${String(i)}/1`]: '' });
   put(repo, { 'src/main.ts': 'export const n = 1\n' });
-  const changed = await say('plain');
-  assert.deepEqual([await say(''), readdirSync(home).length, stores(home).filter((f) => !f.startsWith('old')).length], [changed, 4, 1]);
+  const [changed, kept] = await Promise.all([say('plain'), say('')]);
+  assert.deepEqual([kept, readdirSync(home).length, stores(home).filter((f) => !f.startsWith('old')).length], [changed, 4, 1]);
   assert.deepEqual([await say(''), stores(home).filter((f) => !f.startsWith('old')).length], [changed, 1], 'nothing was lost');
 });
 
@@ -175,11 +205,11 @@ test('a comparison starts two runs, and a run it started never compares again', 
 });
 
 test('without a word where, readings go under the home folder, and nowhere from a test or on a machine of GitHub', async (t) => {
-  const repo = makeTmp(t, 'kept-knip-where'), homes = ['here', 'test', 'github'].map((h) => join(repo, h)), own = { ...process.env };
-  for (const k of ['SISO_LIVE', 'SISO_LIVE_OFF', 'SISO_KNIP', 'SISO_KNIP_HOME', 'GITHUB_ACTIONS']) Reflect.deleteProperty(process.env, k);
-  t.after(() => { Object.assign(process.env, own); });
+  const repo = makeTmp(t, 'kept-knip-where'), homes = ['here', 'test', 'github'].map((h) => join(repo, h));
+  const without = ['SISO_LIVE', 'SISO_LIVE_OFF', 'SISO_KNIP', 'SISO_KNIP_HOME', 'GITHUB_ACTIONS'];
   put(repo, FX);
   const envs: readonly Readonly<Record<string, string>>[] = [{}, { SISO_LIVE_OFF: '1' }, { GITHUB_ACTIONS: 'true' }];
-  await mapBounded([...envs.entries()], 3, ([i, env]) => run(DOOR, [KNIP, '--no-progress'], repo, { HOME: homes[i] ?? '', ...env }));
+  await mapBounded([...envs.entries()], 3, ([i, env]) => run(DOOR, [KNIP, '--no-progress'], repo, { HOME: homes[i] ?? '', ...env }, without));
   assert.deepEqual(homes.map((h) => existsSync(join(h, '.cache/siso-knip'))), [true, false, false]);
+});
 });

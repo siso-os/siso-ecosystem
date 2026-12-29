@@ -3,10 +3,23 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { main as runPressMain } from '../bin/run-press.ts';
-import { comparePress, pressAll } from './index.ts';
+import { openChrome, type Browser } from '../chrome.ts';
+import { PRESS_FLAGS } from './clock.ts';
+import { comparePress, pressAll, type ComparePressOptions, type PressAllOptions } from './index.ts';
+
+/** One Chrome for every direct press here: each visitor gets a browser context (cookies, storage, sockets) of its own, so tests share a
+ *  process and nothing else. The command's test opens its own, as a user's run does. Started by the first test that asks. */
+let chrome: Promise<Browser> | undefined;
+const openBrowser = async (): Promise<Browser> => {
+  const shared = await (chrome ??= openChrome(undefined, 30_000, PRESS_FLAGS));
+  return { ...shared, close: () => Promise.resolve() };
+};
+after(async () => { await (await chrome)?.close(); });
+const press = (opts: PressAllOptions): ReturnType<typeof pressAll> => pressAll({ ...opts, openBrowser });
+const compare = (opts: ComparePressOptions): ReturnType<typeof comparePress> => comparePress({ ...opts, openBrowser });
 
 function htmlDoc(title: string, body: string, style = ''): string {
   return `<!doctype html>
@@ -200,11 +213,39 @@ async function serveRoutes(routes: Readonly<Record<string, string>>): Promise<{ 
   };
 }
 
+// A press mostly waits for its page to settle, so several share the machine; the bound keeps a small one responsive.
+describe('press in a real browser', { concurrency: 6 }, () => {
+// The longest one goes first, so that nothing waits for it at the end.
+test('browser: pages that each hold a live connection can all be opened and pressed in one tab', async (t) => {
+  const server = createServer((req, res) => {
+    const live = req.url === '/live';
+    res.writeHead(200, { 'content-type': live ? 'text/event-stream' : 'text/html; charset=utf-8', 'cache-control': live ? 'no-cache' : 'max-age=0' });
+    if (live) { res.write('data: on\n\n'); return; }
+    const count = `<p id="n">0</p><button onclick="document.getElementById('n').textContent='1'">Count</button>`;
+    res.end(htmlDoc('Live', `<h1>Live ${req.url ?? ''}</h1>${count}<script>new EventSource('/live');</script>`));
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => { resolve(); }); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const addr = server.address();
+  if (addr === null || typeof addr === 'string') throw new Error('expected TCP address');
+  const pages = Array.from({ length: 9 }, (_, i) => `/p${String(i)}`);
+
+  const url = `http://127.0.0.1:${String(addr.port)}`;
+  const [report, both] = await Promise.all([
+    press({ url, pages, limits: { depth: 1 }, time: { controlMs: 15_000, runMs: 120_000 } }),
+    // The comparison presses two builds, so it holds to the same limit.
+    compare({ baselineUrl: url, candidateUrl: url, pages, limits: { depth: 1 } }),
+  ]);
+  assert.deepEqual(report.faults, []);
+  assert.equal(report.pages.reduce((n, p) => n + p.pressedCount, 0), pages.length);
+  assert.equal(both.ok, true, JSON.stringify(both).slice(0, 600));
+});
+
 test('browser: clean page passes with 0 faults, skips blocked Sign out, and reports exact coverage', async (t) => {
   const app = await startSampleApp();
   t.after(() => app.close());
 
-  const report = await pressAll({
+  const report = await press({
     url: app.origin,
     pages: [{ name: 'clean', path: '/clean' }],
     viewports: [{ name: 'desktop', width: 1280, height: 800 }],
@@ -231,7 +272,7 @@ test('browser: planted faults are all detected with exact press paths (including
   const app = await startSampleApp();
   t.after(() => app.close());
 
-  const report = await pressAll({
+  const report = await press({
     url: app.origin,
     pages: [{ name: 'planted', path: '/planted' }],
     viewports: [{ name: 'desktop', width: 1280, height: 800 }],
@@ -265,16 +306,6 @@ test('browser: comparePress compares two builds using pixel-diff.ts and catches 
   const app = await startSampleApp();
   t.after(() => app.close());
 
-  const same = await comparePress({
-    baselineUrl: app.origin,
-    candidateUrl: app.origin,
-    pages: [{ name: 'clean', path: '/clean' }],
-    viewports: [{ name: 'desktop', width: 800, height: 600 }],
-    limits: { depth: 2, perPage: 6 },
-  });
-  assert.equal(same.ok, true, `expected identical builds to match, got diffs=${JSON.stringify(same.diffs)}`);
-  assert.ok(same.sameCount >= 3);
-
   // Serve candidate app where `/clean` renders the changed build.
   const candServer = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -286,13 +317,24 @@ test('browser: comparePress compares two builds using pixel-diff.ts and catches 
   if (candAddr === null || typeof candAddr === 'string') throw new Error('expected TCP address');
   const candOrigin = `http://127.0.0.1:${String(candAddr.port)}`;
 
-  const diff = await comparePress({
-    baselineUrl: app.origin,
-    candidateUrl: candOrigin,
-    pages: [{ name: 'clean', path: '/clean' }],
-    viewports: [{ name: 'desktop', width: 800, height: 600 }],
-    limits: { depth: 1, perPage: 3 },
-  });
+  const [same, diff] = await Promise.all([
+    compare({
+      baselineUrl: app.origin,
+      candidateUrl: app.origin,
+      pages: [{ name: 'clean', path: '/clean' }],
+      viewports: [{ name: 'desktop', width: 800, height: 600 }],
+      limits: { depth: 2, perPage: 6 },
+    }),
+    compare({
+      baselineUrl: app.origin,
+      candidateUrl: candOrigin,
+      pages: [{ name: 'clean', path: '/clean' }],
+      viewports: [{ name: 'desktop', width: 800, height: 600 }],
+      limits: { depth: 1, perPage: 3 },
+    }),
+  ]);
+  assert.equal(same.ok, true, `expected identical builds to match, got diffs=${JSON.stringify(same.diffs)}`);
+  assert.ok(same.sameCount >= 3);
   assert.equal(diff.ok, false);
   assert.ok(diff.differentCount >= 1);
   const firstDiff = diff.diffs[0];
@@ -314,16 +356,17 @@ test('browser: run-press CLI writes --json report for clean (exit 0) and planted
   const err: string[] = [];
   const io = { out: (s: string) => { out.push(s); }, err: (s: string) => { err.push(s); } };
 
-  const cleanJson = join(dir, 'clean.json');
-  const cleanCode = await runPressMain(['--url', app.origin, '--pages', '/clean', '--json', cleanJson], io);
+  const cleanJson = join(dir, 'clean.json'), plantedJson = join(dir, 'planted.json');
+  const [cleanCode, plantedCode] = await Promise.all([
+    runPressMain(['--url', app.origin, '--pages', '/clean', '--json', cleanJson], io),
+    runPressMain(['--url', app.origin, '--pages', '/planted', '--json', plantedJson], io),
+  ]);
   assert.equal(cleanCode, 0, `expected exit 0, stderr=${err.join('')}`);
   const cleanReport = parseJson(readFileSync(cleanJson, 'utf8'));
   assert.ok(isRecord(cleanReport));
   assert.equal(cleanReport['ok'], true);
   assert.equal(cleanReport['measuredPages'], 1);
 
-  const plantedJson = join(dir, 'planted.json');
-  const plantedCode = await runPressMain(['--url', app.origin, '--pages', '/planted', '--json', plantedJson], io);
   assert.equal(plantedCode, 1);
   const plantedReport = parseJson(readFileSync(plantedJson, 'utf8'));
   assert.ok(isRecord(plantedReport));
@@ -351,7 +394,7 @@ test('browser: a submit button that stays disabled until every field is filled i
   });
   t.after(() => app.close());
 
-  const report = await pressAll({ url: app.origin, pages: ['/form'], limits: { depth: 3, perPage: 20 } });
+  const report = await press({ url: app.origin, pages: ['/form'], limits: { depth: 3, perPage: 20 } });
   assert.ok(pressPath(report, 'uncaught-error', 'Send request'), `the gated Send request button was never pressed; faults=${JSON.stringify(report.faults)}`);
   assert.equal(report.ok, false);
 });
@@ -380,7 +423,7 @@ test('browser: buttons inside shadow DOM and a same-origin iframe are found and 
   });
   t.after(() => app.close());
 
-  const report = await pressAll({ url: app.origin, pages: ['/widgets'], limits: { depth: 2, perPage: 20 } });
+  const report = await press({ url: app.origin, pages: ['/widgets'], limits: { depth: 2, perPage: 20 } });
   assert.ok(pressPath(report, 'uncaught-error', 'Shadow save'), `shadow DOM button was never pressed; report=${JSON.stringify(report.pages)}`);
   assert.ok(pressPath(report, 'failed-request', 'Frame save'), `iframe button was never pressed; report=${JSON.stringify(report.pages)}`);
   assert.equal(report.ok, false);
@@ -404,7 +447,7 @@ test('browser: a fixed bar covering a button does not take the press in its plac
   });
   t.after(() => app.close());
 
-  const report = await pressAll({ url: app.origin, pages: ['/covered'], limits: { depth: 2, perPage: 10 } });
+  const report = await press({ url: app.origin, pages: ['/covered'], limits: { depth: 2, perPage: 10 } });
   assert.ok(pressPath(report, 'uncaught-error', 'Save draft'), `the click landed on the bar, not Save draft; faults=${JSON.stringify(report.faults)}`);
   assert.equal(report.ok, false);
 });
@@ -424,32 +467,9 @@ test('browser: a press that fails 1.5 s later is still caught', async (t) => {
   });
   t.after(() => app.close());
 
-  const report = await pressAll({ url: app.origin, pages: ['/late'], limits: { depth: 2, perPage: 10 } });
+  const report = await press({ url: app.origin, pages: ['/late'], limits: { depth: 2, perPage: 10 } });
   assert.ok(pressPath(report, 'uncaught-error', 'Save later'), `the late failure was missed; faults=${JSON.stringify(report.faults)}`);
   assert.equal(report.ok, false);
-});
-
-test('browser: pages that each hold a live connection can all be opened and pressed in one tab', async (t) => {
-  const server = createServer((req, res) => {
-    const live = req.url === '/live';
-    res.writeHead(200, { 'content-type': live ? 'text/event-stream' : 'text/html; charset=utf-8', 'cache-control': live ? 'no-cache' : 'max-age=0' });
-    if (live) { res.write('data: on\n\n'); return; }
-    const count = `<p id="n">0</p><button onclick="document.getElementById('n').textContent='1'">Count</button>`;
-    res.end(htmlDoc('Live', `<h1>Live ${req.url ?? ''}</h1>${count}<script>new EventSource('/live');</script>`));
-  });
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => { resolve(); }); });
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  const addr = server.address();
-  if (addr === null || typeof addr === 'string') throw new Error('expected TCP address');
-  const pages = Array.from({ length: 9 }, (_, i) => `/p${String(i)}`);
-
-  const report = await pressAll({ url: `http://127.0.0.1:${String(addr.port)}`, pages, limits: { depth: 1 }, time: { controlMs: 15_000, runMs: 120_000 } });
-  assert.deepEqual(report.faults, []);
-  assert.equal(report.pages.reduce((n, p) => n + p.pressedCount, 0), pages.length);
-  // The comparison presses two builds, so it holds to the same limit.
-  const url = `http://127.0.0.1:${String(addr.port)}`;
-  const both = await comparePress({ baselineUrl: url, candidateUrl: url, pages, limits: { depth: 1 } });
-  assert.equal(both.ok, true, JSON.stringify(both).slice(0, 600));
 });
 
 test('browser: the chosen half of a two-way switch is not a dead button, and a lone pressed one that does nothing is', async (t) => {
@@ -464,7 +484,7 @@ test('browser: the chosen half of a two-way switch is not a dead button, and a l
   });
   t.after(() => app.close());
 
-  const report = await pressAll({ url: app.origin, pages: ['/switch'], limits: { depth: 1 } });
+  const report = await press({ url: app.origin, pages: ['/switch'], limits: { depth: 1 } });
   assert.deepEqual(report.faults.map((f) => [f.code, f.path.at(-1)?.name]), [['noop-press', 'Stuck']]);
 });
 
@@ -475,7 +495,7 @@ test('browser: type into an already focused editable combobox and still name an 
       <button role="combobox" aria-label="Stuck">Choose</button>`),
   });
   t.after(() => app.close());
-  const report = await pressAll({ url: app.origin, pages: ['/fields'], limits: { depth: 1 } });
+  const report = await press({ url: app.origin, pages: ['/fields'], limits: { depth: 1 } });
   assert.deepEqual(report.faults.map((f) => [f.code, f.path.at(-1)?.name]), [['noop-press', 'Stuck']]);
   assert.ok(report.pages[0]?.controls?.some((c) => c.pressed && c.key.endsWith('combobox Find')));
 });
@@ -488,7 +508,7 @@ test('browser: cropped decoration is quiet but a switch with clipped words is na
     'button { padding: 0; width: 72px; height: 32px; overflow: hidden; white-space: nowrap; } i { display: block; width: 100px; height: 60px; }'),
   });
   t.after(() => app.close());
-  const report = await pressAll({ url: app.origin, pages: ['/art'], limits: { depth: 1 } });
+  const report = await press({ url: app.origin, pages: ['/art'], limits: { depth: 1 } });
   assert.deepEqual(report.faults.map((f) => f.code), ['cutoff']);
   assert.match(report.faults[0]?.detail ?? '', /Label.*clipped/);
 });
@@ -508,7 +528,7 @@ test('browser: controls added on reload belong to the page. A fixed cover still 
   });
   t.after(() => app.close());
   const steps: string[][] = [];
-  const report = await pressAll({ url: app.origin, pages: ['/board'], once: true, limits: { depth: 2 },
+  const report = await press({ url: app.origin, pages: ['/board'], once: true, limits: { depth: 2 },
     onSeen: (s) => steps.push(s.presses.map((p) => p.name)) });
   assert.deepEqual(steps, [[], ['Make'], ['Open'], ['Added']]);
   assert.deepEqual(report.faults.map((f) => [f.code, f.step]), [['press-not-measured', 'board > button "Covered"']]);
@@ -522,7 +542,7 @@ test('browser: a time segment responds to a key, a read-only time field does not
       <input type="time" value="10:00" aria-label="End" readonly>`),
   });
   t.after(() => app.close());
-  const report = await pressAll({ url: app.origin, pages: ['/clock'], limits: { depth: 1 } });
+  const report = await press({ url: app.origin, pages: ['/clock'], limits: { depth: 1 } });
   assert.deepEqual(report.faults.map((f) => [f.code, f.path.at(-1)?.name]), [['noop-press', 'End']]);
 });
 
@@ -534,7 +554,8 @@ test('browser: a URL keyboard gets a website and a rejected submission is still 
       <button disabled onclick="fetch('/refused')">Read</button>`),
   });
   t.after(() => app.close());
-  const report = await pressAll({ url: app.origin, pages: ['/address'], limits: { depth: 2 } });
+  const report = await press({ url: app.origin, pages: ['/address'], limits: { depth: 2 } });
   assert.ok(pressPath(report, 'failed-request', 'Read'));
   assert.ok(report.faults.every((f) => f.path.at(-1)?.name === 'Read'));
+});
 });
