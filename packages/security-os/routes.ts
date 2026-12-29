@@ -135,7 +135,7 @@ function opening(code: string, at: number): number {
 }
 
 /** The address a file answers at by where it lies: `app/api/orders/[id]/route.ts`, `src/routes/orders/+server.ts`. */
-export function filedAt(path: string): string | null {
+function filedAt(path: string): string | null {
   const next =
     /(?:^|\/)src\/app\/(.*\/)?route\.[jt]sx?$/.exec(path) ??
     /(?:^|\/)app\/(.*\/)?route\.[jt]sx?$/.exec(path) ??

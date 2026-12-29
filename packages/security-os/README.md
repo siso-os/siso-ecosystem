@@ -50,6 +50,10 @@ it did not run here: it needs a running site, a database or another tool, and th
 
 ## Proof
 
+Bedrock's own 3,129 files take 1.0 to 1.2 seconds once the disk has them in memory, and 3.0 cold (29 December 2026, ten Apple M4 cores under load). A repo of 48,000
+files takes most of a minute, nearly all of it reading.
+
+
 `planted-bugs.test.ts` plants a bug for every rule in a program that is right: the right one gives nothing, the planted one gives exactly its rule.
 `security-os.test.ts` holds the look-alikes that must stay quiet, and the numbers of CVSS, semver and OSV.
 

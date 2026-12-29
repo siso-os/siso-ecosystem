@@ -21,7 +21,7 @@ export const WEBHOOK_PATH = /(?:^|\/)(?:[\w-]*webhooks?|hooks?|callbacks?)(?:\/|
 const PUBLIC_NOTE = /\/[/*]\s*security-os:\s*public-route\b/;
 
 /** `/health`, `/login`, `/auth/sign-up`, `/public/…`. `/users/7/status` and `/public-orders` are none of them. */
-export function isPublicPath(path: string): boolean {
+function isPublicPath(path: string): boolean {
   const all = segments(path),
     [first = '', ...rest] = all;
   if (first === 'public') return true;
@@ -61,7 +61,7 @@ const ASKED = new RegExp(
 const HANDS_REQUEST = /(?<![\w$.])((?:[\w$]+\.)*[\w$]+)\s*\(\s*(?:c|ctx|context|req|request|event|headers)(?:\.\w+)*\s*[,)]/g;
 
 /** Something here refuses a caller that it does not know: `if (!session) return 401`, or a call that promises to. */
-export function refusesStrangers(all: Repo, src: Source, range: Range, hops = 3): boolean {
+function refusesStrangers(all: Repo, src: Source, range: Range, hops = 3): boolean {
   const code = src.code.slice(range.from, range.to);
   for (const m of code.matchAll(/(?<![\w$.])((?:[\w$]+\.)*[\w$]+)\s*(?:<[^()<>]*>)?\s*\(/g)) {
     if (

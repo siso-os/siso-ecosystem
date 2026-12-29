@@ -144,7 +144,7 @@ export function readLock(path: string, raw: string): readonly Component[] {
 }
 
 /** Do as you like, name the author. Everything else waits for a person. */
-export const PERMISSIVE: ReadonlySet<string> = new Set([
+const PERMISSIVE: ReadonlySet<string> = new Set([
   '0BSD',
   'Apache-2.0',
   'Artistic-2.0',
@@ -312,8 +312,8 @@ export function cvss3(vector: string): number | null {
     pick('UI', { N: 0.85, R: 0.62 });
   if (Number.isNaN(impact + ease)) return null;
   if (impact <= 0) return 0;
-  const cents = Math.round(Math.min((wide ? 1.08 : 1) * (impact + ease), 10) * 100_000); // their own rounding up, without floating dust
-  return (cents % 10_000 === 0 ? cents : (Math.floor(cents / 10_000) + 1) * 10_000) / 100_000;
+  const scaled = Math.round(Math.min((wide ? 1.08 : 1) * (impact + ease), 10) * 100_000); // their own rounding up, without floating dust
+  return (scaled % 10_000 === 0 ? scaled : (Math.floor(scaled / 10_000) + 1) * 10_000) / 100_000;
 }
 
 export interface Advisory {
