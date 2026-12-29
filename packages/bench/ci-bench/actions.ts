@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parseJson } from '../../contract/contract.api.ts';
 import { actionsTiming, groups } from '../actions-timing.ts';
 import { contention } from '../actions-timing/contention.ts';
-import { fetchActions, record, rows } from '../actions-timing/snapshot.ts';
+import { actionsFailure, fetchActionsAsync, record, rows } from '../actions-timing/snapshot.ts';
 import { detectWaits } from '../ci-detectors.ts';
 import { git, pct, quantile } from './stats.ts';
 
@@ -60,7 +60,7 @@ function summarize(input: unknown, limit: number, slots: number) {
     findings: detectWaits(grouped, busy),
   };
 }
-export function telemetry(repo: string, opts: ActionsOptions) {
+export async function telemetry(repo: string, opts: ActionsOptions) {
   const limit = opts.actionsLimit ?? 30,
     slots = opts.runnerSlots ?? 1;
   const empty = { computeP50Sec: null, queueWaitP50Sec: null, waitSharePct: null };
@@ -70,8 +70,13 @@ export function telemetry(repo: string, opts: ActionsOptions) {
     opts.actionsRepo ?? /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(git(repo, 'remote', 'get-url', 'origin').trim())?.[1];
   if (!name) return { ...empty, status: 'unavailable', reason: 'No GitHub origin. Supply --actions-repo or --actions-json.' };
   try {
-    return summarize(fetchActions(name, new Date().toISOString(), limit), limit, slots);
-  } catch {
-    return { ...empty, status: 'unavailable', reason: 'Actions fetch failed. Check gh, access and network or supply --actions-json.' };
+    const snapshot = await fetchActionsAsync(name, new Date().toISOString(), limit);
+    const { failures, runs } = snapshot;
+    if (!failures.length) return summarize(snapshot, limit, slots);
+    const reason = failures.length + ' job requests failed. ' + [...new Set(failures)].toSorted().join(', ');
+    if (failures.length === runs.length) return { ...empty, status: 'unavailable', reason };
+    return { ...summarize(snapshot, limit, slots), complete: false, reason };
+  } catch (error) {
+    return { ...empty, status: 'unavailable', reason: actionsFailure(error) };
   }
 }

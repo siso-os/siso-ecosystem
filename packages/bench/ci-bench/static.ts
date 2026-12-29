@@ -14,11 +14,12 @@ function workflow(src: string, native: boolean) {
     [/\b(?:flake8|black)\b/, /\bruff\b/],
     [/cargo test/, /nextest/],
   ] as const;
+  const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*\}\})/m.test(src);
   const flags = {
     GHA_UNCACHED_APT_OR_TOOL_INSTALL: !cache && /apt(?:-get)?\s+(?:-\w+\s+)*install|curl[^|\n]*\|\s*(?:tar|bash|sh)\b/.test(src),
     GHA_FULL_GIT_FETCH: /fetch-depth:\s*['"]?0\b/.test(src),
     GHA_CONCURRENCY_CAP: /max-parallel:\s*['"]?[12]\b/.test(src),
-    GHA_MISSING_CANCEL_IN_PROGRESS: /\bpull_request(?:_target)?\b/.test(src) && !/cancel-in-progress:\s*true/.test(src),
+    GHA_MISSING_CANCEL_IN_PROGRESS: /\bpull_request(?:_target)?\b/.test(src) && !cancelsPr,
     GHA_NO_CACHE_ENV:
       /SISO_GATES_NO_CACHE\s*[:=]\s*['"]?1\b/.test(src) ||
       (/\b(?:node|npm|pnpm|yarn)\b/.test(src) && !/NODE_COMPILE_CACHE|actions\/cache/.test(src)),

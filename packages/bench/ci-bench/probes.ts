@@ -46,15 +46,12 @@ function measure(cwd: string, cache: string, command: string, cold: boolean) {
     SISO_GATES_NO_CACHE: cold ? '1' : '0',
   };
   const usage = join(cache, 'usage');
+  rmSync(usage, { force: true });
+  const timer = existsSync('/usr/bin/time') ? ['/usr/bin/time', '-f', '%U %S %M', '-o', usage] : [];
   const start = performance.now();
   const result = spawnSync(
-    '/usr/bin/time',
+    '/usr/bin/timeout',
     [
-      '-f',
-      '%U %S %M',
-      '-o',
-      usage,
-      '/usr/bin/timeout',
       '-k',
       '1',
       '20',
@@ -77,6 +74,7 @@ function measure(cwd: string, cache: string, command: string, cold: boolean) {
       cache,
       '--chdir',
       cwd,
+      ...timer,
       'sh',
       '-c',
       command,
@@ -84,12 +82,14 @@ function measure(cwd: string, cache: string, command: string, cold: boolean) {
     { cwd, env, timeout: 23000, killSignal: 'SIGKILL', maxBuffer: 8388608 },
   );
   const wall = performance.now() - start;
-  if (result.error && !existsSync(usage)) throw new Error('Full mode requires GNU time and timeout');
-  const [user, system, rss] = readFileSync(usage, 'utf8').trim().split('\n').at(-1)?.split(' ').map(Number) ?? [];
+  const report = timer.length && existsSync(usage) ? readFileSync(usage, 'utf8').trim() : '';
+  const line = report.split('\n').at(-1) ?? '';
+  const [user, system, rss] = line.split(' ').map(Number);
+  const valid = /^\d+(?:\.\d+)? \d+(?:\.\d+)? \d+$/.test(line);
   return {
     wall,
-    cpu: user === undefined || system === undefined ? null : Math.round((user + system) * 1000),
-    rss: rss === undefined ? null : rss / 1024,
+    cpu: !valid || user === undefined || system === undefined ? null : Math.round((user + system) * 1000),
+    rss: !valid || rss === undefined ? null : rss / 1024,
     exit: result.status ?? 124,
     bytes: (result.stdout?.length ?? 0) + (result.stderr?.length ?? 0),
   };
@@ -117,7 +117,7 @@ function variance(samples: { wall: number; exit: number }[]) {
 export function execute(repo: string, probes: Probe[], runs: number, clock: Clock) {
   if (probes.length && spawnSync('bwrap', ['--ro-bind', '/', '/', '--unshare-net', '--unshare-pid', 'true']).status !== 0)
     throw new Error('Full mode requires Bubblewrap with user namespaces');
-  if (probes.length && (!existsSync('/usr/bin/time') || !existsSync('/usr/bin/timeout'))) throw new Error('Full mode requires GNU time and timeout');
+  if (probes.length && !existsSync('/usr/bin/timeout')) throw new Error('Full mode requires GNU timeout');
   if (!probes.length)
     return {
       ec3: clock('ec3', () => ({ status: 'skipped', probes: [] })),
@@ -144,7 +144,7 @@ export function execute(repo: string, probes: Probe[], runs: number, clock: Cloc
           cacheReuseRatio: cold.wall / warm.wall,
           coldCpuMs: cold.cpu,
           warmCpuMs: warm.cpu,
-          peakRssMiB: Math.max(cold.rss ?? 0, warm.rss ?? 0),
+          peakRssMiB: cold.rss === null ? warm.rss : Math.max(cold.rss, warm.rss ?? 0),
           exitCode: cold.exit || warm.exit,
           coldExit: cold.exit,
           warmExit: warm.exit,
