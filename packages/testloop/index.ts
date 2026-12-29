@@ -128,3 +128,13 @@ export type {
   SymbolSelection,
   TestEntry,
 } from './symbol-select.ts';
+export { TEST_VALUE_SCHEMA, rankAndPruneTests } from './test-value.ts';
+export type {
+  TestValueInvariants,
+  TestValueOptions,
+  TestValueRecord,
+  TestValueReport,
+  TestValueScore,
+} from './test-value.ts';
+export { runTestValueCli } from './bin/siso-test-value.ts';
+export type { TestValueCliIo } from './bin/siso-test-value.ts';

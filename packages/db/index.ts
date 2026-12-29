@@ -78,3 +78,24 @@ export { cloneDir as clonePgDirNative, startProxy as startPgProxyNative } from '
 export type { CloneResult as NativePgCloneResult, NativeProxy, ProxyStats } from './pg-proxy-native.ts';
 export { captureSlotBaseline, cleanSlotStamp, FINGERPRINT_SQL, planSlotRecycle, resetSlotContents } from './pg-slot-recycle.ts'
 export type { RecyclePlan, SlotBaseline } from './pg-slot-recycle.ts'
+export {
+  BULK_ANOMALY_SCHEMA,
+  buildBulkAnomalySql,
+  canonicalPayloadFingerprint,
+  detectBulkAnomalies,
+  parseMonotonicId,
+  parseTimestampMs,
+} from './bulk-anomaly-check.ts';
+export type {
+  BulkAnomalyFinding,
+  BulkAnomalyKind,
+  BulkAnomalyOptions,
+  BulkAnomalyReport,
+  BulkAnomalySeverity,
+  BulkAnomalySqlQueries,
+  BulkAnomalySqlSpec,
+  BulkRow,
+  ParameterizedSql,
+} from './bulk-anomaly-check.ts';
+export { runBulkAnomalyCli } from './bin/siso-bulk-anomaly.ts';
+export type { BulkAnomalyCliIo } from './bin/siso-bulk-anomaly.ts';

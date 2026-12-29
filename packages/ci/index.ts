@@ -77,3 +77,24 @@ export {
   modInverse, rankOf, selectShardItems, shardItemAt, shardOf, shardSize, unrankOf,
 } from './bijective-shard.ts';
 export type { BijectiveShardOptions, BijectiveShardPlan } from './bijective-shard.ts';
+export {
+  IMPACT_EXTENDED_SCHEMA,
+  classifyNonImportFile,
+  globToRegExp,
+  normalizeRepoPath,
+  parseGitNameStatus,
+  planExtendedImpact,
+} from './impact-extended.ts';
+export type {
+  ChangedEntry,
+  ChangedStatus,
+  ExtendedImpactInput,
+  ExtendedImpactPlan,
+  ExtendedImpactStats,
+  ImpactReason,
+  ImpactReasonKind,
+  ImpactRule,
+  NonImportKind,
+} from './impact-extended.ts';
+export { runImpactExtendedCli } from './bin/siso-impact-extended.ts';
+export type { ImpactExtendedCliIo } from './bin/siso-impact-extended.ts';

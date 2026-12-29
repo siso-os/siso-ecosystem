@@ -51,3 +51,27 @@ export { ledgerOf, LEDGER_STATUSES, MIN_RETIRE_WHY, probeKey } from './feature-p
 export type { Inventory, LedgerEntry, LedgerKind, LedgerReport, LedgerStatus, ProbeResult, RetiredWhy } from './feature-parity.ts';
 export { evaluateMutantRun, judgeAnswer, negatedRefusal, probeAgrees } from './truth-rules.ts';
 export type { MutantGateReport, MutantOutcome, TruthAnswerKind } from './truth-rules.ts';
+export {
+  EGRESS_TRAP_SCHEMA,
+  EgressRefusedError,
+  UNMAPPED_REFUSED,
+  extractFetchTarget,
+  extractHttpTarget,
+  extractTlsTarget,
+  installEgressTrap,
+  isHostAllowed,
+  isLoopbackHost,
+  normalizeHost,
+  withEgressTrap,
+} from './egress-trap.ts';
+export type {
+  EgressAllowPolicy,
+  EgressChannel,
+  EgressEvent,
+  EgressTrapHandle,
+  EgressTrapOptions,
+  EgressTrapSummary,
+  ExtractedTarget,
+} from './egress-trap.ts';
+export { runEgressTrapCli } from './bin/siso-egress-trap.ts';
+export type { EgressCliIo } from './bin/siso-egress-trap.ts';
