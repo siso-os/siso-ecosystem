@@ -4,6 +4,7 @@
 // 2. Fork-Upkeep & Upstream Divergence Gate (`auditForkUpkeep`)
 // 3. Runtime & Dependency End-of-Life Gate (`auditRuntimeEol`)
 // Zero-dependency pure TypeScript. Every check fails closed on missing or invalid inputs.
+import { parseStrictJson } from '../contract/contract.api.ts';
 
 export const RELEASE_LIFECYCLE_SCHEMA = 'siso.release-lifecycle/1' as const;
 export const DEFAULT_MAX_FLAG_AGE_DAYS = 90;
@@ -593,7 +594,11 @@ function readOptionalNumber(rec: Record<string, unknown>, keys: readonly string[
 
 /** Parse `fork.json` or `SOURCES.json` style JSON text into `ForkSpec[]`. Throws on malformed JSON or shape. */
 export function parseForkManifest(jsonText: string): readonly ForkSpec[] {
-  const parsed: unknown = JSON.parse(jsonText);
+  const res = parseStrictJson(jsonText);
+  if (!res.ok) {
+    throw new Error(`fork manifest is not valid JSON: ${res.error}`);
+  }
+  const parsed: unknown = res.value;
   let rows: unknown[];
   if (Array.isArray(parsed)) {
     rows = parsed;
@@ -759,14 +764,6 @@ function parseContainerRuntimes(path: string, content: string, out: RuntimeObser
   }
 }
 
-function parseJsonResult(raw: string): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string } {
-  try {
-    return { ok: true, value: JSON.parse(raw) };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-
 /** Pure extractor that scans repo config files (`package.json`, `.nvmrc`, `pyproject.toml`, workflows, containers). */
 export function extractRuntimeObservationsFromFiles(
   files: readonly RepoConfigFile[],
@@ -777,7 +774,7 @@ export function extractRuntimeObservationsFromFiles(
     const base = path.split('/').at(-1) ?? path;
 
     if (base === 'package.json') {
-      const parsed = parseJsonResult(file.content);
+      const parsed = parseStrictJson(file.content);
       if (!parsed.ok) {
         out.push({
           runtime: 'node',

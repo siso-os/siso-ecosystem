@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { writeFileWhole } from '../../contract/contract.api.ts';
+import { parseStrictJson, writeFileWhole } from '../../contract/contract.api.ts';
 import {
   auditReleaseLifecycle,
   extractFlagReferencesFromSource,
@@ -87,12 +87,11 @@ function readJsonChecked(filePath: string, label: string): unknown {
   if (!existsSync(full)) {
     throw new LifecycleInputError(`${label} file not found: ${filePath}`);
   }
-  try {
-    return JSON.parse(readFileSync(full, 'utf8'));
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    throw new LifecycleInputError(`${label} is not valid JSON (${filePath}): ${msg}`);
+  const parsed = parseStrictJson(readFileSync(full, 'utf8'));
+  if (!parsed.ok) {
+    throw new LifecycleInputError(`${label} is not valid JSON (${filePath}): ${parsed.error}`);
   }
+  return parsed.value;
 }
 
 function collectRepoConfigFiles(repoDir: string): readonly RepoConfigFile[] {
