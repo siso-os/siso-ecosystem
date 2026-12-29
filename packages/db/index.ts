@@ -80,3 +80,24 @@ export { captureSlotBaseline, cleanSlotStamp, FINGERPRINT_SQL, planSlotRecycle, 
 export type { RecyclePlan, SlotBaseline } from './pg-slot-recycle.ts'
 export { checkMigrationsKept, checkN1Sql, verifyN1Migrations } from './n1-migrations.ts';
 export type { MigrationTree, N1Finding, N1Report, N1Rule, N1Waiver } from './n1-migrations.ts';
+export {
+  BULK_ANOMALY_SCHEMA,
+  buildBulkAnomalySql,
+  canonicalPayloadFingerprint,
+  detectBulkAnomalies,
+  parseMonotonicId,
+  parseTimestampMs,
+} from './bulk-anomaly-check.ts';
+export type {
+  BulkAnomalyFinding,
+  BulkAnomalyKind,
+  BulkAnomalyOptions,
+  BulkAnomalyReport,
+  BulkAnomalySeverity,
+  BulkAnomalySqlQueries,
+  BulkAnomalySqlSpec,
+  BulkRow,
+  ParameterizedSql,
+} from './bulk-anomaly-check.ts';
+export { runBulkAnomalyCli } from './bin/siso-bulk-anomaly.ts';
+export type { BulkAnomalyCliIo } from './bin/siso-bulk-anomaly.ts';
