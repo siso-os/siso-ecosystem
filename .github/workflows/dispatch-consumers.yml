@@ -1,0 +1,190 @@
+# Zero-maintenance cross-repo release fan-out.
+# When a Bedrock release is published (or dispatched manually), notifies every configured
+# consumer repository with repository_dispatch event_type=bedrock-release.
+#
+# Target repositories come from the optional repository variable BEDROCK_CONSUMER_REPOS
+# (comma- or whitespace-separated owner/repo entries). When unset, defaults to public
+# siso-os/* repositories only so no private names live in this MIT repository.
+#
+# Secret handling:
+# - When SISO_DISPATCH_TOKEN is unset (for example on public forks), skips cleanly with a
+#   step summary notice instead of failing the workflow.
+# - When SISO_DISPATCH_TOKEN is set, fails closed if any consumer dispatch returns a non-2xx
+#   HTTP status after attempting all targets.
+name: dispatch-consumers
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to fan out (e.g. v3.44.0). Defaults to latest published release.'
+        required: false
+        type: string
+      dry_run:
+        description: 'Validate targets and payload without sending repository_dispatch requests.'
+        required: false
+        type: boolean
+        default: false
+concurrency:
+  group: dispatch-consumers-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TZ: UTC
+    steps:
+      - name: Fan out bedrock-release repository_dispatch
+        env:
+          REPO_NAME: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          FALLBACK_SHA: ${{ github.sha }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          CONSUMER_REPOS: ${{ vars.BEDROCK_CONSUMER_REPOS }}
+          DISPATCH_TOKEN: ${{ secrets.SISO_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          tag="$RELEASE_TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh api "repos/${REPO_NAME}/releases/latest" --jq '.tag_name')
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Invalid release tag: $tag"
+            exit 1
+          fi
+
+          sha=""
+          if ref_json=$(gh api "repos/${REPO_NAME}/git/ref/tags/${tag}" 2>/dev/null); then
+            obj_type=$(printf '%s' "$ref_json" | jq -r '.object.type // empty')
+            obj_sha=$(printf '%s' "$ref_json" | jq -r '.object.sha // empty')
+            if [ "$obj_type" = "tag" ] && [ -n "$obj_sha" ]; then
+              sha=$(gh api "repos/${REPO_NAME}/git/tags/${obj_sha}" --jq '.object.sha // empty')
+            else
+              sha="$obj_sha"
+            fi
+          fi
+          if [ -z "$sha" ]; then
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "::notice::Tag ${tag} not found; using workflow commit ${FALLBACK_SHA} for dry run."
+              sha="$FALLBACK_SHA"
+            else
+              echo "::error::Could not resolve commit SHA for tag ${tag} in ${REPO_NAME}."
+              exit 1
+            fi
+          fi
+
+          default_repos="siso-os/bedrock,siso-os/bedrock-machine,siso-os/agent-os,siso-os/great-library"
+          raw_repos="${CONSUMER_REPOS:-$default_repos}"
+
+          declare -a targets=()
+          declare -A seen=()
+          normalized=$(printf '%s' "$raw_repos" | tr ',\t\r\n' '    ')
+          for entry in $normalized; do
+            [ -n "$entry" ] || continue
+            if ! printf '%s' "$entry" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+              echo "::error::Invalid consumer repository slug: $entry"
+              exit 1
+            fi
+            if [ "$entry" = "$REPO_NAME" ]; then
+              continue
+            fi
+            if [ -n "${seen[$entry]+x}" ]; then
+              continue
+            fi
+            seen["$entry"]=1
+            targets+=("$entry")
+          done
+
+          payload=$(jq -cn \
+            --arg repo "$REPO_NAME" \
+            --arg tag "$tag" \
+            --arg sha "$sha" \
+            '{event_type: "bedrock-release", client_payload: {repo: $repo, tag: $tag, sha: $sha}}')
+
+          {
+            echo "### Bedrock Release Dispatch"
+            echo ""
+            echo "- Source: \`${REPO_NAME}\`"
+            echo "- Tag: \`${tag}\`"
+            echo "- SHA: \`${sha}\`"
+            echo "- Event: \`bedrock-release\`"
+            echo "- Dry run: \`${DRY_RUN}\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "::notice::No consumer repositories configured; nothing to dispatch."
+            echo "No consumer repositories configured." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$DRY_RUN" = "true" ]; then
+            {
+              echo "| Repository | Status |"
+              echo "| --- | --- |"
+              for target in "${targets[@]}"; do
+                echo "| \`${target}\` | dry-run |"
+              done
+              echo ""
+              echo "Payload: \`${payload}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Dry run complete for ${#targets[@]} consumer(s): ${targets[*]}"
+            exit 0
+          fi
+
+          if [ -z "$DISPATCH_TOKEN" ]; then
+            echo "::notice::SISO_DISPATCH_TOKEN is not set; skipping repository_dispatch fan-out."
+            {
+              echo "> **Skipped:** \`secrets.SISO_DISPATCH_TOKEN\` is not set (expected on forks and unconfigured repositories)."
+              echo ""
+              echo "| Repository | Status |"
+              echo "| --- | --- |"
+              for target in "${targets[@]}"; do
+                echo "| \`${target}\` | skipped (no token) |"
+              done
+              echo ""
+              echo "Payload: \`${payload}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          failed=0
+          resp_file=$(mktemp)
+          trap 'rm -f "$resp_file"' EXIT
+
+          {
+            echo "| Repository | HTTP | Result |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for target in "${targets[@]}"; do
+            http_code=$(curl -sS -o "$resp_file" -w "%{http_code}" \
+              --retry 2 --retry-connrefused \
+              -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Content-Type: application/json" \
+              -d "$payload" \
+              "https://api.github.com/repos/${target}/dispatches" || true)
+            http_code="${http_code:-000}"
+            if [[ "$http_code" =~ ^[0-9]+$ ]] && [ "$http_code" -ge 200 ] && [ "$http_code" -lt 300 ]; then
+              echo "Dispatched bedrock-release (${tag}) to ${target} (HTTP ${http_code})"
+              echo "| \`${target}\` | ${http_code} | ok |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              err_msg=$(jq -r '.message // empty' "$resp_file" 2>/dev/null || true)
+              echo "::error::Failed to dispatch bedrock-release to ${target} (HTTP ${http_code}${err_msg:+: $err_msg})"
+              echo "| \`${target}\` | ${http_code} | failed |" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          done
+
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
