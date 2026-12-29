@@ -1,0 +1,9 @@
+{
+  "name": "@siso/compiler",
+  "private": true,
+  "type": "module",
+  "description": "Fast TypeScript/React checker and compiler experiments.",
+  "workspaces": [
+    "bench"
+  ]
+}
