@@ -649,6 +649,14 @@ fn execute(o: &Options) -> Result<(u8, String)> {
     Ok((code, report.render(o.json, false)))
 }
 fn main() -> std::process::ExitCode {
+    if env::args_os().skip(1).eq(["--version"]) {
+        println!(concat!(
+            env!("CARGO_PKG_NAME"),
+            " ",
+            env!("CARGO_PKG_VERSION")
+        ));
+        return std::process::ExitCode::SUCCESS;
+    }
     match options(env::args().skip(1)).and_then(|o| execute(&o)) {
         Ok((code, out)) => {
             println!("{out}");

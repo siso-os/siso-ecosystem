@@ -12,7 +12,10 @@ const overrides = {
   'siso-git-guard': 'SISO_GIT_GUARD_BIN',
   'siso-seam-xray': 'SISO_SEAM_XRAY_BIN',
   'siso-sandbox': 'SISO_SANDBOX_BIN',
+  'siso-fact-index': 'SISO_FACT_INDEX_BIN',
 }
+/** The members of crates/Cargo.toml. Cargo builds them into crates/target, and every other crate into its own target. */
+const workspaceMembers: ReadonlySet<string> = new Set(['siso-fast-cas', 'siso-fast-gates'])
 export type NativeTool = keyof typeof overrides
 export const nativeTools = Object.freeze(Object.keys(overrides) as NativeTool[])
 export interface NativeOptions {
@@ -55,15 +58,25 @@ function verify(path: string, expected?: string): string {
   return path
 }
 
+/** Where a tool may be when nobody names it: the hydrated cache, then Cargo's release build. None when discovery is off. findFactIndexBin
+ *  in packages/testloop looks in the same two: its layer is below this one. */
+function nativeCandidates(tool: NativeTool, options: NativeOptions): string[] {
+  const env = options.env ?? process.env
+  if (env['SISO_NATIVE_OFF'] === '1') return []
+  const cache = options.cacheDir ?? env['SISO_NATIVE_BIN_DIR'] ?? join(homedir(), '.cache', 'siso-ecosystem', 'bin')
+  const crates = resolve(options.repoRoot ?? resolve(import.meta.dirname, '../..'), 'crates')
+  return [
+    resolve(cache, `${tool}-${process.platform}-${process.arch}`),
+    join(workspaceMembers.has(tool) ? crates : join(crates, tool), 'target/release', tool),
+  ]
+}
+
 /** Explicit paths take precedence over disabling discovery. Only missing implicit candidates are optional. */
 export function resolveNativeBinary(tool: NativeTool, options: NativeOptions = {}): string | null {
   const env = options.env ?? process.env
   const override = options.binary ?? env[overrides[tool]]
   if (override !== undefined) return verify(resolve(override), options.expectedSha256)
-  if (env['SISO_NATIVE_OFF'] === '1') return null
-  const cache = options.cacheDir ?? env['SISO_NATIVE_BIN_DIR'] ?? join(homedir(), '.cache', 'siso-ecosystem', 'bin')
-  const root = options.repoRoot ?? resolve(import.meta.dirname, '../..')
-  for (const path of [resolve(cache, `${tool}-${process.platform}-${process.arch}`), resolve(root, 'crates', tool, 'target/release', tool)]) {
+  for (const path of nativeCandidates(tool, options)) {
     if (lstatSync(path, { throwIfNoEntry: false })) return verify(path, options.expectedSha256)
   }
   return null

@@ -9,6 +9,14 @@ use std::{env, io, path::Path};
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.split_first() {
+        Some((flag, [])) if flag == "--version" => {
+            println!(concat!(
+                env!("CARGO_PKG_NAME"),
+                " ",
+                env!("CARGO_PKG_VERSION")
+            ));
+            Ok(())
+        }
         Some((sub, [src, dst])) if sub == "clone-dir" => {
             let stats = cow::clone_dir(Path::new(src), Path::new(dst))?;
             println!("{stats}");

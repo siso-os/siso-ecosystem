@@ -139,6 +139,13 @@ fn render_human(report: &EngineReport) -> String {
 
 fn main() -> ExitCode {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args == ["--version"] {
+        let _ = writeln!(
+            io::stdout(),
+            concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"))
+        );
+        return ExitCode::SUCCESS;
+    }
     let parsed = match parse_args(&raw_args) {
         Ok(c) => c,
         Err(msg) => {

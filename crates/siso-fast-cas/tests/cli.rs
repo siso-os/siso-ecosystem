@@ -97,3 +97,16 @@ fn batch_rejects_manifest_hash_drift() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn version_is_the_crate_name_and_the_package_version() -> Result<()> {
+    let out = Command::new(env!("CARGO_BIN_EXE_siso-fast-cas"))
+        .arg("--version")
+        .output()?;
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        concat!("siso-fast-cas ", env!("CARGO_PKG_VERSION"), "\n")
+    );
+    Ok(())
+}

@@ -17,6 +17,14 @@ fn run() -> Result<()> {
         .map(|s| s.into_string().map_err(|_| "non-UTF-8 argument"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     match args.as_slice() {
+        [flag] if flag == "--version" => {
+            println!(concat!(
+                env!("CARGO_PKG_NAME"),
+                " ",
+                env!("CARGO_PKG_VERSION")
+            ));
+            Ok(())
+        }
         [op, src, dst] if op == "clone-fixture" => cow::run(Path::new(src), Path::new(dst)),
         [op, flag, root, rest @ ..] if flag == "--root" => {
             let root = Path::new(root).canonicalize()?;

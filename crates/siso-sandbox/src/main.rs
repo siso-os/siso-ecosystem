@@ -27,6 +27,11 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const core::ffi::c_char) -> i
         .skip(1)
         .map(|p| unsafe { CStr::from_ptr(*p) })
         .collect();
+    if args == [c"--version"] {
+        let msg = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"), "\n");
+        unsafe { write(1, msg.as_ptr().cast(), msg.len()) };
+        return 0;
+    }
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let result = linux::run(&args);
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -50,6 +55,14 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const core::ffi::c_char) -> i
 #[cfg(not(target_os = "linux"))]
 fn main() -> std::process::ExitCode {
     use std::{env, process::ExitCode};
+    if env::args_os().skip(1).eq(["--version"]) {
+        println!(concat!(
+            env!("CARGO_PKG_NAME"),
+            " ",
+            env!("CARGO_PKG_VERSION")
+        ));
+        return ExitCode::SUCCESS;
+    }
     if env::args_os().skip(1).eq(["--probe-json"]) {
         println!(
             r#"{{"schema":"siso.sandbox-probe/1","os":"{}","arch":"{}","landlock_abi":0,"seccomp_net_deny":false,"ready":false,"reason":"unsupported-os"}}"#,

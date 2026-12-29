@@ -11,12 +11,21 @@ on:
       - 'packages/formal/wasm-core.sh'
       - 'packages/formal/rust-core.sh'
       - '.github/workflows/proved-cores.yml'
+  push: # only a push to main keeps the prover's answers, for every later run to start from
+    branches: [main]
+    paths:
+      - 'packages/formal/*-core/**'
+      - 'packages/formal/fixtures/pair-core/**'
+      - 'packages/formal/prove-core.sh'
+      - 'packages/formal/wasm-core.sh'
+      - 'packages/formal/rust-core.sh'
+      - '.github/workflows/proved-cores.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: proved-cores-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   prove:
     runs-on: ubuntu-24.04
@@ -51,10 +60,27 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      # Only the answers are kept, never a program: each run fetches the pinned Rattle and rattle-guard itself and checks their sums. An answer has
+      # its source, prover and script in its name, so one from another source is never read.
+      - name: The prover's answers that main kept
+        id: kept
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/proved-cores-kept/verdicts
+          key: proved-cores-${{ runner.os }}-${{ runner.arch }}-${{ matrix.core }}-${{ hashFiles('packages/formal/prove-core.sh', format('packages/formal/{0}-core/**', matrix.core)) }}
+          restore-keys: proved-cores-${{ runner.os }}-${{ runner.arch }}-${{ matrix.core }}-
       - name: It is proved, the kept program is this source's, the TypeScript answers as it does, and every planted mistake is refused
         env:
+          KEPT: ${{ github.workspace }}/.out/proved-cores-kept # absolute, for the script works in a folder of its own
           TEST: ${{ matrix.test && format('node --test {0}/{1}', github.workspace, matrix.test) }}
         run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}
+      - name: Keep them for later runs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
+        continue-on-error: true # a cache that is lost costs time, and says nothing of the build
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/proved-cores-kept/verdicts
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - name: As a Rust library, without its promises, it answers as the proved program does
         if: matrix.core == 'landing' || matrix.core == 'shard'
         run: KEEP=1 bash packages/formal/rust-core.sh ${{ matrix.core }}
