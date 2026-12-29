@@ -134,26 +134,72 @@ jobs:
           retention-days: 7
       - name: The pinned binary is this build
         run: node bin/siso-one-pass.ts same "$RUNNER_TEMP/onepass-$MACHINE" "$MACHINE"
+  # GitHub cancels a job that no Mac took within 15 minutes, before its first step and whatever its timeout, and Macs are scarce at night. The same
+  # sources on the same machine need one proof a week: a night asks only for the Macs that still owe it, so one that was not to be had is asked for
+  # again the next night, and stays red until then. A push, a release and a run by hand ask for all of them.
+  mac-plan:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TZ: UTC
+    outputs:
+      key: ${{ steps.inputs.outputs.key }}
+      include: ${{ steps.plan.outputs.include }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: What a proof is good for
+        id: inputs
+        env:
+          SOURCES: ${{ hashFiles('packages/engine/**', 'bin/siso-one-pass.ts', '.github/workflows/one-pass.yml') }}
+        run: echo "key=$(date -u +%G-%V)-$SOURCES" >> "$GITHUB_OUTPUT"
+      - name: Was darwin-arm64 proven this week
+        id: darwin-arm64
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/mac-proven
+          key: one-pass-proven-darwin-arm64-${{ steps.inputs.outputs.key }}
+          lookup-only: true
+      - name: Was darwin-x64 proven this week
+        id: darwin-x64
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/mac-proven
+          key: one-pass-proven-darwin-x64-${{ steps.inputs.outputs.key }}
+          lookup-only: true
+      - name: The Macs to ask for
+        id: plan
+        env:
+          NIGHT: ${{ github.event_name }}
+          DARWIN_ARM64: ${{ steps.darwin-arm64.outputs.cache-hit }}
+          DARWIN_X64: ${{ steps.darwin-x64.outputs.cache-hit }}
+        run: |
+          include=()
+          # Intel Macs: no Blood compiler runs there, so the arm64 one builds for them and Rosetta runs the build. Without full LTO Apple's
+          # assembler refuses the object files ("unsupported relocation with subtraction expression", anomalyco/blood#179).
+          [ "$NIGHT" = schedule ] && [ "$DARWIN_ARM64" = true ] || include+=('{"on":"macos-15","machine":"darwin-arm64","blood":"macos-arm64","sum":"f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355","node":"arm64"}')
+          [ "$NIGHT" = schedule ] && [ "$DARWIN_X64" = true ] || include+=('{"on":"macos-15","machine":"darwin-x64","blood":"macos-arm64","sum":"f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355","flags":"--target macos-x64 --lto full","node":"x64"}')
+          (IFS=,; echo "include=[${include[*]}]") | tee -a "$GITHUB_OUTPUT"
   # macOS uses its own runner pool and no longer waits behind Linux builds.
   build-macos:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
+    needs: mac-plan
+    if: needs.mac-plan.outputs.include != '[]'
     strategy:
       fail-fast: false
       max-parallel: 1 # serialize scarce hosted macos-15 jobs to avoid 15m runner acquisition starvation
       matrix:
-        include:
-          - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 }
-          # Intel Macs: no Blood compiler runs there, so the arm64 one builds for them and Rosetta runs the build. Without full LTO Apple's
-          # assembler refuses the object files ("unsupported relocation with subtraction expression", anomalyco/blood#179).
-          - { on: macos-15, machine: darwin-x64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355, flags: --target macos-x64 --lto full, node: x64 }
+        include: ${{ fromJSON(needs.mac-plan.outputs.include) }}
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 45
+    timeout-minutes: 25
     env:
       TZ: UTC
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       BLOOD: ${{ matrix.blood }}
       SUM: ${{ matrix.sum }}
       MACHINE: ${{ matrix.machine }}
+      FLAGS: ${{ matrix.flags }} # words, so it stands without quotes below
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -161,7 +207,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          architecture: ${{ matrix.node }} # none named: the machine's own
+          architecture: ${{ matrix.node }} # the build is asked by a Node of its own machine
       - name: Build with the pinned Blood
         run: |
           set -eu
@@ -179,7 +225,7 @@ jobs:
           blood pkg fetch # regex, yaml and watch with its walk, at the commit and hash in package.lock
           # Measured in run 51765720250: --opt 3 gives the same bytes as no flag. --lto thin is 4% larger and takes 4 s more to build,
           # for 0 to 2% from zero and 2% after an edit. Neither is used where it can be left out.
-          blood --db "$RUNNER_TEMP/db" build op.main ${{ matrix.flags }} -o "$RUNNER_TEMP/out/onepass"
+          blood --db "$RUNNER_TEMP/db" build op.main $FLAGS -o "$RUNNER_TEMP/out/onepass"
           "$RUNNER_TEMP/out/onepass" version
           cp "$RUNNER_TEMP/out/onepass" "$RUNNER_TEMP/onepass-$MACHINE"
           shasum -a 256 "$RUNNER_TEMP/onepass-$MACHINE"
@@ -193,3 +239,10 @@ jobs:
           retention-days: 7
       - name: The pinned binary is this build
         run: node bin/siso-one-pass.ts same "$RUNNER_TEMP/onepass-$MACHINE" "$MACHINE"
+      - name: Proven for this week
+        run: mkdir -p .out/mac-proven && echo "$GITHUB_SHA" > .out/mac-proven/commit
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        continue-on-error: true # a mark that is lost costs one more Mac, and says nothing of the build
+        with:
+          path: .out/mac-proven
+          key: one-pass-proven-${{ matrix.machine }}-${{ needs.mac-plan.outputs.key }}
