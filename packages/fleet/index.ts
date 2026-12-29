@@ -43,3 +43,16 @@ export type { TaskRoute } from './task-router.ts';
 export { runFastTests, runLocalTry, runShip } from './local-dev.ts';
 export { nextVersion, prepareRelease, releaseDue, replaceLockfileVersion, replacePackageVersion, runRelease } from './release.ts';
 export type { BumpKind, ReleaseDue } from './release.ts';
+export {
+  DEFAULT_CONTROL_PATHS, inputsDigestOf, issuePolyglotPassport, MAX_PASSPORT_TTL_MS, POLYGLOT_PASSPORT_SCHEMA, POLYGLOT_RUNTIMES,
+  toolchainDigestOf, verifyPolyglotPassport,
+} from './polyglot-passport.ts';
+export type {
+  EcosystemProof, EcosystemRun, ExpectedRuntime, IssuePolyglotInput, PolyglotExpectation, PolyglotPassport, PolyglotPassportPayload,
+  PolyglotRefusal, PolyglotRuntime, PolyglotVerdict, RerunReason, RuntimeRerun, SuiteInput, SuiteTest, ToolchainIdentity,
+} from './polyglot-passport.ts';
+export { partitionIndependentLanes, planSpeculativeBatch, recoverOnFailure, verifyQueueSnapshotFreshness } from './speculative-train.ts';
+export type {
+  ConflictGraph, Eviction, LanePartition, QueuedPr, RunOutcome, SnapshotReason, SnapshotSource, SnapshotVerdict, TrainLane, TrainMode,
+  TrainPlan, TrainRecovery, TrainRun,
+} from './speculative-train.ts';
