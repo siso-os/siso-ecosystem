@@ -66,6 +66,9 @@ test('a workflow that no landing asks for takes two machines at most, however it
     assert.deepEqual(machines(many), ['workflow/takes-the-machines'], many);
   }
   assert.deepEqual(machines(matrix, OWNER), []);
+  assert.deepEqual(machines(`\n      max-parallel: 8${matrix}`, '.github/workflows/proved-cores.yml'), []);
+  assert.deepEqual(machines(`\n      max-parallel: 9${matrix}`, '.github/workflows/proved-cores.yml'), ['workflow/takes-the-machines']);
+  assert.deepEqual(machines(matrix, '.github/workflows/proved-cores.yml'), ['workflow/takes-the-machines']);
 });
 
 const PUSHED = 'on:\n  push:\n    branches: [main]\n', RUN = "github.event_name == 'push'";

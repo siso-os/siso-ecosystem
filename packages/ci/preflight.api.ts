@@ -108,6 +108,7 @@ const SKIP_CMD_RE = new RegExp(String.raw`^(?:curl|tar|sudo|apt-get|npm\s+(?:ci|
 /** What an earlier step of the job built or fetched: no other machine has it. */
 const JOB_FILE_RE = /\$\{?RUNNER_TEMP\b/;
 const CALLED_RE = /^ {2}workflow_call:/m, STARTED_RE = /^ {2}(?:pull_request|merge_group|push):/m;
+const PR_COND_RE = /github\.event_name\s*==\s*['"]pull_request['"](?!\s*&&\s*startsWith\()/;
 const NON_PR_COND_RE = /github\.event_name\s*(?:!=\s*['"]pull_request['"]|==\s*['"](?:schedule|workflow_dispatch|push)['"])/;
 
 const elapsedMs = (start: number): number => Math.round((performance.now() - start) * 100) / 100;
@@ -173,7 +174,10 @@ export function parseWorkflowFastGates(workflowFile: string, content: string): P
     if (indent === 0) { inJobs = false; continue; }
     if (jobIndent < 0) jobIndent = indent;
     if (indent === jobIndent && /^[A-Za-z0-9_-]+\s*:\s*(?:#.*)?$/.test(trimmed)) { currentJobSkipped = false; continue; }
-    if (/^if\s*:\s*(.+)$/.test(trimmed)) { if (NON_PR_COND_RE.test(trimmed)) currentJobSkipped = true; continue; }
+    if (/^if\s*:\s*(.+)$/.test(trimmed)) {
+      if (indent <= jobIndent + 2 && !PR_COND_RE.test(trimmed) && NON_PR_COND_RE.test(trimmed)) currentJobSkipped = true;
+      continue;
+    }
     if (/^uses\s*:\s*.*\/\.github\/workflows\//.test(trimmed)) { sawReusableJob = true; continue; }
     if (/^steps\s*:\s*(?:#.*)?$/.test(trimmed)) { sawSteps = true; continue; }
     if (currentJobSkipped) continue;

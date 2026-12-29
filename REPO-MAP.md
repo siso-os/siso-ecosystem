@@ -104,6 +104,7 @@
 - `bin/siso-cap-box.ts` — siso-cap-box: run a command in the network-less bwrap sandbox whose only way out is the phantom-
 - `bin/siso-check.ts` — siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
 - `bin/siso-ci-bench.ts`
+- `bin/siso-ci-costs.ts` — siso-ci-costs: parse CI test timing logs (siso-test, TAP, node --test, Vitest JSON, Python unitt
 - `bin/siso-ci-preflight.ts` — siso-ci-preflight: thin CLI door over packages/ci/preflight.api.ts.
 - `bin/siso-ci.ts` — siso-ci: unified SISO CI entrypoint composing Bedrock's proof-store, physics gate, supply gate, 
 - `bin/siso-contract-lock.ts` — siso-contract-lock: compile a route+schema manifest into contract.lock.json, check a lock is cur

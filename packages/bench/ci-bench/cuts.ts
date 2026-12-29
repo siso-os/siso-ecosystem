@@ -31,6 +31,17 @@ const remedies: Record<string, string> = {
   GHA_TIMEOUT_BLOAT: 'Measure p95, isolate hangs and split long steps before tightening the timeout.',
   GHA_MISSING_CANCEL_IN_PROGRESS: 'Group runs by workflow and PR number and enable cancel-in-progress for pull requests.',
   GHA_UNACTIVATED_NATIVE_CRATES: 'Hydrate verified native binaries before checks. Compare time and output against the fallback.',
+  GHA_WHOLE_WORKFLOW_DIFF_GATE:
+    'Gate heavy lanes on per-lane scripts and source paths instead of the entire workflow YAML so pin bumps do not trigger every lane.',
+  GHA_RUNNER_TIER_POLLUTION:
+    'Route jobs with timeout-minutes >= 20 onto heavy runners instead of CHECKS_RUNS_ON or *-lite pools so fast checks never queue behind long builds.',
+  GHA_EPHEMERAL_CARGO_TARGET:
+    'Keep CARGO_TARGET_DIR inside a cached workspace directory or persist it with Swatinem/rust-cache or actions/cache across runs.',
+  GHA_DEAD_CACHE_SAVE: 'Move main-branch actions/cache/save steps into a job that actually executes on push to refs/heads/main.',
+  GHA_LOW_MAX_PARALLEL:
+    'Raise max-parallel on hosted ubuntu-* matrix jobs with >= 4 entries (for example to 8) instead of serializing them at 1 or 2.',
+  GHA_STALE_AUDITED_KIT:
+    'Read kit.lock dynamically or update AUDITED_KIT automatically on kit delivery, and add a parity test so static caches keep hitting.',
 };
 
 function actionsCuts(ec2: Evidence['ec2']): Cut[] {
@@ -62,7 +73,7 @@ export function cutPlan({ ec1, ec2, ec3, ec6 }: Evidence, root: string) {
   const groups = new Map<string, string[]>();
   for (const { id, file } of ec1.workflows) {
     const files = groups.get(id) ?? [];
-    files.push('.github/workflows/' + file);
+    files.push(file.includes('/') ? file : '.github/workflows/' + file);
     groups.set(id, files);
   }
   for (const [id, files] of groups) {
