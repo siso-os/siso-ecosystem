@@ -20,3 +20,4 @@ jobs:
         with:
           node-version: 24.22.3
       - run: node bin/siso-canary-trial.ts
+      - run: node bin/siso-canary-trial.ts --self-test-planted-break

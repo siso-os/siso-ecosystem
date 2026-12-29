@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set([
-  'bench', 'audit', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'frontdoor-counts', 'autoupdate',
+  'bench', 'audit', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'frontdoor-counts',
+  'bedrock-mcp', 'canary-trial', 'autoupdate',
 ]);
 const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'

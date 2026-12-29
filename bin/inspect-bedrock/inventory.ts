@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Project the existing Labs import graph and the two registries onto inspection/1.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { must } from '../../packages/contract/index.ts';
 import { field, isRecord, parseStrictJson, sha256 } from '../../packages/contract/contract.api.ts';
@@ -11,6 +11,27 @@ export const outputs = ['AGENTS.md', 'ECOSYSTEM.json', 'site-facts.json'] as con
 export const encode = (value: unknown): string => canonicalJson(value) + '\n';
 const artifacts = 'artifacts.manifest.json';
 const ref = (path: string, pointer: string | null = null, line = 1) => ({ path, pointer, line });
+
+/** Extract sorted CLI subcommand verbs (with 1-based line numbers) from `bin/siso.ts`. */
+export function cliCommandsOf(source: string): Array<{ readonly verb: string; readonly line: number }> {
+  const found = new Map<string, number>();
+  const lineAt = (index: number): number => source.slice(0, index).split('\n').length;
+  for (const m of source.matchAll(/\bcase\s+['"]([\w-]+)['"]\s*:/g)) {
+    const verb = m[1];
+    if (verb && !found.has(verb)) found.set(verb, lineAt(m.index));
+  }
+  const toolsMatch = /\bTOOLS[^=]*=\s*new Set\(\[([^\]]*)\]/.exec(source);
+  if (toolsMatch && toolsMatch[1] !== undefined) {
+    const base = toolsMatch.index + toolsMatch[0].indexOf(toolsMatch[1]);
+    for (const m of toolsMatch[1].matchAll(/['"]([\w-]+)['"]/g)) {
+      const verb = m[1];
+      if (verb && !found.has(verb)) found.set(verb, lineAt(base + m.index));
+    }
+  }
+  return [...found.entries()]
+    .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([verb, line]) => ({ verb, line }));
+}
 
 export function objectAt(root: string, path: string) {
   const value = must(parseStrictJson(readFileSync(join(root, path), 'utf8')));
@@ -80,9 +101,20 @@ function inventory(root: string, template: string, inputs: string) {
   const inputsSha256 = sha256(inputs + encode(edges.filter((e) => e.kind === 'imports')));
   const sources = [{ id: 'bedrock', kind: 'local', repo: source, pin: null, license: 'MIT',
     into: components.map((c) => c.path), evidence: ref(artifacts, '/artifacts/bedrock-check/repo') }];
-  const capabilities = components.map(({ id, bucket, evidence }) => ({
+  const sisoPath = join(root, 'bin/siso.ts');
+  const cliCapabilities = existsSync(sisoPath)
+    ? cliCommandsOf(readFileSync(sisoPath, 'utf8')).map(({ verb, line }) => ({
+      kind: 'cli', id: 'cli.' + verb, owner: 'bin/siso.ts', mode: 'cli', evidence: ref('bin/siso.ts', null, line),
+    }))
+    : [];
+  const mcpPath = join(root, 'bin/siso-bedrock-mcp.ts');
+  const mcpCapabilities = existsSync(mcpPath)
+    ? [{ kind: 'mcp', id: 'mcp.siso-bedrock-mcp', owner: 'bin/siso-bedrock-mcp.ts', mode: 'stdio', evidence: ref('bin/siso-bedrock-mcp.ts') }]
+    : [];
+  const componentCapabilities = components.map(({ id, bucket, evidence }) => ({
     kind: bucket === 'parts' ? 'part' : 'unit', id, owner: id, mode: 'unknown', evidence,
   })).toSorted((a, b) => Number(a.kind === 'unit') - Number(b.kind === 'unit'));
+  const capabilities = [...cliCapabilities, ...mcpCapabilities, ...componentCapabilities];
   const checks = [
     { id: 'inspection', argv: ['node', 'bin/inspect-bedrock.ts', '--check'], evidence: ref('bin/inspect-bedrock.ts') },
     { id: 'verify', argv: ['npm', 'run', 'verify'], evidence: ref('package.json', '/scripts/verify') },
@@ -112,7 +144,7 @@ export function project(root: string, template: string, inputs: string, policy: 
     throw new Error('invalid package metadata or verify script');
   }
   const facts = { schema: 'siso.site-facts/2', id: inspection.id, domain: inspection.domain, inputsSha256: inspection.inputsSha256,
-    inventorySha256: sha256(raw), license: pkg['license'], version: pkg['version'], siteUrl: null, demoUrl: null,
+    inventorySha256: sha256(raw), license: pkg['license'], version: pkg['version'], siteUrl: 'https://bedrock.sisolabs.space', demoUrl: null,
     docsUrl: 'https://github.com/siso-os/siso-ecosystem#readme',
     counts: Object.entries(inspection.counts).toSorted(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, value]) => ({
       id, value, rule: id, evidence: ref('ECOSYSTEM.json', '/inspection/counts/' + id, line),
