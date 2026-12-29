@@ -9,7 +9,7 @@ import { drop, inputDigester, manifestContext, lookup, persist, runnerHash, salt
 import { MANIFESTS } from './changed.ts';
 import { classify } from './classify.ts';
 import type { Isolation } from './classify.ts';
-import { invoke, testEnv } from './exec.ts';
+import { invoke, REPORTER, testEnv } from './exec.ts';
 import type { Counts, FileResult, Invocation, Invoked } from './exec.ts';
 import { DEFAULT_GLOBS, discover } from './glob.ts';
 import { makeGraph } from './graph.ts';
@@ -59,7 +59,6 @@ export interface SuiteResult {
   readonly counts: { readonly files: number; readonly cached: number; readonly ran: number; readonly pass: number; readonly fail: number; readonly unaffected: number };
 }
 export class UsageError extends Error {}
-const REPORTER = join(import.meta.dirname, import.meta.url.includes('/node_modules/') ? '../../.out/speed/reporter.mjs' : 'reporter.ts');
 const JS_TRACE_HOOK = join(import.meta.dirname, 'fs-trace-hook.ts');
 const inCache = (p: string): boolean => p === '.out/test-cache' || p.startsWith('.out/test-cache/');
 const withTree = (inputs: readonly Input[]): Input[] => [...inputs.filter((i) => i.kind !== 'T'), { path: '.', kind: 'T' }];

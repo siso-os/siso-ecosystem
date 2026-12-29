@@ -34,3 +34,42 @@ The suite checks the signature once and looks up each action by name and input h
 Missing, changed or failed actions run locally. When a batch is absent, a signed individual proof
 can supply a green. Single-file R2 jobs without a manifest ID still publish individual proofs
 in the background. A local hit needs no network. `npm run test:cold` bypasses both read caches.
+
+# Running test files without a process each
+
+Three runners replace `node --test` per file. All take repo-relative files and return the same
+result per file: `ok`, `counts`, `errors`. A skip, a todo or a file with no test is red.
+
+From a shell, `siso warp-test --batch FILE...` runs a pure batch. Use `--isolate` or `--warm` for the
+other two, or `--why` to see what keeps a file out of the batch.
+
+```ts
+import { runIsolated, runPureBatch, warmPool } from '@siso/ecosystem/testloop';
+
+const batch = await runPureBatch({ root, files }); // batch.ok, batch.results, batch.purity
+const results = await runIsolated({ root, files });
+
+const pool = warmPool({ root, size: 4 });
+await pool.runAll(files);
+pool.close(); // waiting workers keep the process alive
+```
+
+| Runner | Use it for | Isolation |
+| --- | --- | --- |
+| `runPureBatch` | A whole suite | Files proven pure share processes. Every other file runs alone. |
+| `runIsolated` | Files that keep module state but leave globals alone | One process. Each file gets its own copy of every repo module. |
+| `warmPool` | An edit loop, or files that change anything | A process per file, booted before it is needed. |
+
+**Pure batch.** `scanPurity(makeGraph(root), files)` reads every module a file loads and says why a
+file is not pure, by file and line. It fails closed: a package import, a file write, a timer, the
+clock, a computed import or module state all send the file to its own process. It trusts types that
+say `readonly`, `Readonly<...>` or `as const`, so a cast that writes through one goes unseen.
+`pure-sentinel.ts` watches each shared process and fails a leaked environment value, folder, global
+or timer under the name of the file that leaked it.
+
+**Module isolator.** The query `?siso_iso=<n>` on a module's address makes the copy. Packages under
+`node_modules` stay shared. `require()` of a repo module cannot be copied, so it fails with the name
+of the file that asked. Changes inside a builtin, such as `Math.random = ...`, are not detected.
+
+**Warm pool.** A worker runs one file and ends, so a crash, an early exit or a blocked thread costs
+that file only. `timeoutMs` (30 s by default) limits each test. A blocked worker is killed 5 s later.

@@ -138,3 +138,11 @@ export type {
 } from './test-value.ts';
 export { runTestValueCli } from './bin/siso-test-value.ts';
 export type { TestValueCliIo } from './bin/siso-test-value.ts';
+export { runPureBatch } from './pure-batch.ts';
+export type { PureBatchOptions, PureBatchResult } from './pure-batch.ts';
+export { scanPurity } from './pure-scan.ts';
+export type { Purity } from './pure-scan.ts';
+export { runIsolated } from './module-isolator.ts';
+export type { SharedOptions } from './module-isolator.ts';
+export { warmPool } from './zygote-worker.ts';
+export type { WarmPool, WarmPoolOptions } from './zygote-worker.ts';

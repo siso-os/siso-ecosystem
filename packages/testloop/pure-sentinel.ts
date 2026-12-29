@@ -57,6 +57,19 @@ function restoreState(values: ReadonlyMap<string, string>, to: ProcessSnapshot):
   for (const g of Object.getOwnPropertyNames(globalThis)) if (!to.globals.has(g)) Reflect.deleteProperty(globalThis, g);
 }
 
+/** Loaded with this query, the sentinel also tells timers a file left running. The suite's own shards do not ask. */
+const watchTimers = import.meta.url.includes('?timers');
+const timers = (): number => (watchTimers ? process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length : 0);
+let running = timers();
+let held = false; // a leaked timer keeps the process from ending
+/** The names of what changed since `was`, each running timer told once. */
+function leaksSince(was: ProcessSnapshot): string[] {
+  const before = running;
+  running = timers();
+  held ||= running > before;
+  return [...diffSnapshots(was, snapshotState()), ...(running > before ? ['a running timer'] : [])];
+}
+
 const pristine = snapshotState();
 const pristineValues = captureRestoreValues();
 let base: ProcessSnapshot | null = null;
@@ -64,18 +77,17 @@ let currentFile: string | null = null;
 
 /** Check current process state against the pristine snapshot; restore and throw on any leak. */
 export function checkBoundary(nextFile: string | null, culprit: string | null = currentFile): void {
-  const now = snapshotState();
   if (base === null) {
     base = pristine;
     currentFile = nextFile;
-    const loaded = diffSnapshots(pristine, now);
+    const loaded = leaksSince(pristine);
     if (loaded.length > 0) {
       restoreState(pristineValues, pristine);
       throw new Error(`pure-sentinel: module load leaked ${loaded.join(', ')} into shared process`);
     }
     return;
   }
-  const leaked = diffSnapshots(base, now);
+  const leaked = leaksSince(base);
   currentFile = nextFile;
   if (leaked.length > 0) {
     restoreState(pristineValues, base);
@@ -91,7 +103,8 @@ beforeEach((t) => {
 
 after(() => {
   if (base === null) return;
-  const leaked = diffSnapshots(base, snapshotState());
+  const leaked = leaksSince(base);
+  if (held) setTimeout(() => process.exit(1), 500).unref(); // fires only while something holds the process open
   if (leaked.length === 0) return;
   restoreState(pristineValues, base);
   process.exitCode = 1;
