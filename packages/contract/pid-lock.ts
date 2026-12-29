@@ -16,7 +16,9 @@ function holderOf(path: string): number | null {
   }
 }
 
-export function isPidAlive(pid: number, signal: (p: number, s: 0) => void = process.kill): boolean {
+const defaultSignal = (p: number, s: 0): void => { process.kill(p, s); };
+
+export function isPidAlive(pid: number, signal: (p: number, s: 0) => void = defaultSignal): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try { signal(pid, 0); return true; } catch (e) { return is(e, 'EPERM'); }
 }

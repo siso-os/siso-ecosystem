@@ -74,11 +74,9 @@ test('livePool keeps a pool whose holder pid returns EPERM (alive under another 
   const sock = join(dir, 'pool.sock');
   writeFileSync(sock, '');
   writeFileSync(join(dir, 'pool.json'), JSON.stringify({ socket: sock, snapshotKey: 'snap-1', pid: 1 }));
-  const origKill = process.kill;
-  process.kill = ((pid: number, sig?: string | number) => {
+  t.mock.method(process, 'kill', (pid: number, sig?: string | number): true => {
     if (pid === 1 && sig === 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
-    return origKill.call(process, pid, sig as never);
-  }) as typeof process.kill;
-  t.after(() => { process.kill = origKill; });
+    return true;
+  });
   assert.deepEqual(livePool(dir), { socket: sock, snapshotKey: 'snap-1', pid: 1 });
 });
