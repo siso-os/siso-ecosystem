@@ -62,16 +62,23 @@ test('Problem Graph L2 PLANTED FAULT: structural cycle in dependsOn goes RED', (
   assert.ok(findings.some((f) => f.code === 'STRUCTURAL_CYCLE'));
 });
 
-test('Problem Graph: warm in-process Katz ranking (<2ms), what-if unlock, and <=2KB task slice', () => {
-  // Warm up V8 JIT once, then measure steady-state in-process query floor.
-  evaluateGraph(SEED, {});
-  const t0 = performance.now();
+test('Problem Graph: warm Katz ranking, what-if unlock, and <=2KB task slice', () => {
+  // Warm both steps. A single scheduling pause on a busy mutation runner can exceed the whole budget.
   const states = evaluateGraph(SEED, {});
   const top = topBottlenecks(states, 5);
-  const ms = performance.now() - t0;
-  assert.ok(ms < timeBudget(25), `Expected <25ms warm in-process, got ${ms.toFixed(3)}ms`);
   assert.equal(top.length, 5);
   assert.equal(states.get('l0.cost-per-accepted-change')?.derivedScore, 0);
+
+  const samples = Array.from({ length: 5 }, () => {
+    const start = performance.now();
+    const ranked = topBottlenecks(evaluateGraph(SEED, {}), 5);
+    const ms = performance.now() - start;
+    assert.deepEqual(ranked, top);
+    return ms;
+  });
+  const median = samples.toSorted((a, b) => a - b)[2] ?? Infinity;
+  const budget = timeBudget(25);
+  assert.ok(median < budget, `Expected median warm ranking <${budget}ms, got ${median.toFixed(3)}ms`);
 
   const wi = simulateWhatIf(SEED, {}, 'data.registry-merge-conflicts', 0.85);
   assert.ok(wi.improvedRealized.length > 0);
