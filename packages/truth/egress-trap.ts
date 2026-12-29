@@ -346,7 +346,7 @@ export function installEgressTrap(options: EgressTrapOptions = {}): EgressTrapHa
 
   const wrapHttp = (
     channel: 'http.request' | 'http.get' | 'https.request' | 'https.get',
-    targetMod: object,
+    targetMod: MutableHttpMod | MutableHttpsMod,
     origFn: (...args: never[]) => unknown,
   ): ((...callArgs: unknown[]) => unknown) => function trappedHttp(...callArgs: unknown[]): unknown {
     const refusal = check(channel, extractHttpTarget(callArgs));
