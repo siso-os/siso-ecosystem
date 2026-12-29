@@ -64,3 +64,33 @@ test('media-replay verifies clean loopback ingest and catches dropped chunks', t
   assert.equal(dropped['ok'], false);
   assert.ok(Number(dropped['skippedChunks']) > 0);
 });
+
+test('slo, duty, incident and fault-injection offline audits pass clean inputs and reject violations', t => {
+  const dir = makeTmp(t);
+  const now = Date.UTC(2030, 0, 2, 12, 0, 0);
+  const samples = [
+    { atMs: now - 360 * 60_000, total: 1000, bad: 0 },
+    { atMs: now - 60_000, total: 1000, bad: 0 },
+  ];
+  assert.equal(audit(dir, 'slo', { spec: { id: 'api', objective: 0.999 }, samples, nowMs: now }, 0)['status'], 'ok');
+  const burning = [
+    { atMs: now - 350 * 60_000, total: 1000, bad: 100 },
+    { atMs: now - 2 * 60_000, total: 1000, bad: 100 },
+  ];
+  assert.equal(audit(dir, 'slo', { spec: { id: 'api', objective: 0.999 }, samples: burning, nowMs: now }, 1)['status'], 'page');
+
+  const dutyBase = { timeZone: 'UTC', start: '09:00', end: '17:00', days: [3] };
+  assert.equal(audit(dir, 'duty', { ...dutyBase, nowMs: Date.UTC(2030, 0, 2, 10, 0, 0) }, 0)['onDuty'], true);
+  assert.equal(audit(dir, 'duty', { ...dutyBase, nowMs: Date.UTC(2030, 0, 2, 20, 0, 0) }, 1)['onDuty'], false);
+
+  const inc = { id: 'inc-7', service: 'checkout', severity: 'warning', startedAtMs: now, summary: 'timeout for alice@example.com' };
+  const packed = audit(dir, 'incident', inc, 0)['packet'] as Record<string, unknown>;
+  assert.equal(packed['summary'], 'timeout for [email]');
+  assert.equal(audit(dir, 'incident', { ...inc, extraSecret: 'oops' }, 1)['ok'], false);
+
+  const atomic = audit(dir, 'fault-injection', { mode: 'atomic' }, 0);
+  assert.equal(atomic['schema'], 'siso.chaos-report/1');
+  assert.equal(atomic['profilesPassed'], 6);
+  const broken = audit(dir, 'fault-injection', { mode: 'non-atomic', profiles: ['partial-write-crash'] }, 1);
+  assert.equal(broken['profilesPassed'], 0);
+});

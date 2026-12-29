@@ -67,6 +67,8 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 
 - `locks` reads a SQL file and flags strong row locks assuming no key columns change. Use it for non-key updates.
 - `pg-plan` takes `{"template":"template_app","table":"app.receipts","clone":"t_copy"}`. Run the returned migration in the new template before sealing and cloning it.
+- `n1-migrations` takes `{"base":{...},"head":{...}}` SQL maps and enforces [N-1 compatibility](../packages/db/n1-migrations.ts).
+- `holdout` runs the [out-of-band holdout gate](../packages/truth/holdout-gate.ts) on relative `reference`, `candidate` and `generator` modules.
 - `shadow` compares `baseline` and `candidate` observations. Each has HTTP `status`, `body`, table-to-row-array maps `before` and `after`, and `calls` listing outbound method, path and body.
 - `pool` takes `{"key":"new","leases":1,"live":{"socket":"service.sock","snapshotKey":"old","pid":5}}`. Use null for an unknown key or lease count or an absent pool. Exit 1 means use a private pool.
 - `loop-room` takes `backingFreeBytes`, `loopAvailBytes` and optional `reserveBytes` and `currentHeldBytes`. Current overcommit fails even when the proposed adjustment would fix it.
@@ -92,6 +94,10 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `sandbox` previews a worker, for example `{"project":"demo-lab","name":"worker","size":"8g","subnet":"default"}`. Sizes are 8g, 16g and 32g. Production project names fail.
 - `chaos` validates a [fault scenario](../packages/deploy/toxiproxy-chaos.ts) and its target addresses without applying it.
 - `media-replay` takes `{"protocol":"rtmp","name":"clip","bytes":4096}` (optional `seed`, `dropEveryNth`, `path`) and replays a checksummed synthetic recording over the loopback-only MediaMTX double.
+- `slo` takes `{"spec":{"id":"api","objective":0.999},"samples":[...],"nowMs":...}` for [SLO burn rates](../packages/host/slo-engine.ts).
+- `duty` takes `{"nowMs":...,"timeZone":"Europe/Paris","start":"09:00","end":"17:00"}` for [duty hours](../packages/host/duty-hours.ts).
+- `incident` scrubs and packs an [incident packet](../packages/host/incident-packet.ts), failing on redacted id/service or extra fields.
+- `fault-injection` runs the [chaos gate](../packages/truth/fault-injection.ts) across 6 fault profiles and 4 invariants (`siso.chaos-report/1`).
 
 ### Release, access and recovery
 
