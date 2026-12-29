@@ -38,7 +38,8 @@ export type { AgentFixItem, BenchBadges, BenchHit, BenchMode, CeilingHit, Dimens
 export type { DimensionScore, DimensionStatus, PartnerMetric, ShieldsBadge } from './unified.ts';
 export type { UnifiedBenchArgs, UnifiedBenchOptions, UnifiedBenchScorecard } from './unified.ts';
 export { ciBench, type CiBenchOptions, type CiBenchReport } from './ci-bench.ts';
-export { ciBenchHtml, compareCiBench, exportCiEval, fleetText, type FleetSections } from './ci-bench/report.ts';
+export { ciBenchHtml, compareCiBench, ciBenchMarkdown, exportCiEval, fleetText, powerText, type FleetSections } from './ci-bench/report.ts';
+export { computePowerScore, type PowerScore, type PowerScoreInput } from './ci-bench/power-score.ts';
 export { ciCoverage, type Coverage } from './ci-bench/coverage.ts';
 export { compareToOss, type VsOss } from './ci-bench/vs-oss.ts';
 export { auditTestValue, type TestValueOptions } from './test-value.ts';

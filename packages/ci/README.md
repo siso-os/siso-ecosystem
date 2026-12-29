@@ -158,6 +158,14 @@ jobs:
       clock: ${{ github.event_name == 'push' && 'trunk' || 'pr' }}
 ```
 
+`passport-reuse: true` skips the checks when this exact commit already has a proof from a green push to the default branch, as on a
+scheduled or repeated run. A pull request has a new commit and tree, so it runs in full. The job looks for an artifact
+`passport-<commit>` with `passport.json`, `passport.pub`, `manifest-trunk` and `signer.json`, and checks it with
+`siso-proof-passport --verify --strict`. Forks, a change to the checks themselves, a missing file and any error end in the full run.
+This workflow only reads passports. Publish one from your own push job after the same contract is green, with `siso ci prove-trunk`
+and `siso-proof-passport --issue`; without that nothing is skipped. A private repository also needs the secret `passport-token`,
+which may read Actions.
+
 The job restores a private copy under `.out/bedrock-trunk` beside the consumer checkout. `cacheDir` names a relative directory
 inside that copy. Local runs use `.out/ci/<clock>/<cacheDir>`. Checks can read `SISO_CI_TRUNK_CAS_DIR`,
 `SISO_TSBUILDINFO_DIR` and `SISO_PG_SNAP_DIR`. `pgPoolMode` sets `SISO_PG_PROXY_MODE` to `off`, `auto` or `on`.

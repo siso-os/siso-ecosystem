@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { parseJson, sha256 } from '../contract/contract.api.ts';
 import {
@@ -294,4 +294,152 @@ test('a passport binds the signed v2 manifest bytes and rechecks its current inp
   writeFileSync(join(root, 'optional'), 'changed');
   assert.equal(verify(), 1);
   assert.match(messages.at(-1) ?? '', /stale/);
+});
+
+test('--strict needs every binding, a clean checkout of that commit, and no change to the checks themselves', async t => {
+  const { createPrivateKey } = await import('node:crypto');
+  const { keygenCiSigner, manifestContext, mintManifestV2, signManifestV2 } = await import('../testloop/index.ts');
+  const root = mkdtempSync(join(tmpdir(), 'passport-strict-')), files = mkdtempSync(join(tmpdir(), 'passport-files-'));
+  t.after(() => { for (const dir of [root, files]) rmSync(dir, { recursive: true, force: true }); });
+  const who = ['-c', 'user.name=t', '-c', 'user.email=t@localhost'];
+  const git = (...args: string[]) => execFileSync('git', ['-C', root, ...who, ...args], { encoding: 'utf8' }).trim();
+  const commit = (file: string) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    appendFileSync(join(root, file), 'x\n');
+    git('add', '-A');
+    git('commit', '-qm', file);
+    return git('rev-parse', 'HEAD');
+  };
+  const signer = keygenCiSigner(), keys = generatePassportKeypair(), other = generatePassportKeypair();
+  const at = (name: string) => join(files, name);
+  writeFileSync(at('signer.json'), signer.signerJson);
+  writeFileSync(at('pub'), keys.publicKeyPem);
+  writeFileSync(at('other-pub'), other.publicKeyPem);
+  writeFileSync(at('key'), keys.privateKeyPem);
+  writeFileSync(at('slots'), JSON.stringify(VALID_SLOTS));
+  git('init', '-q');
+  let log = '';
+  const cli = (...argv: string[]) => {
+    log = '';
+    return proofPassportMain([...argv, '--now', new Date(NOW_MS).toISOString()], { stdout: s => { log += s; }, stderr: s => { log += s; } });
+  };
+  const bound = () => ({
+    '--repo': root, '--commit': git('rev-parse', 'HEAD'), '--tree': git('rev-parse', 'HEAD^{tree}'),
+    '--manifest': at('manifest'), '--signer-pub': at('signer.json'),
+  });
+  const issue = (ttl = '3600') => {
+    const { '--commit': sha } = bound();
+    const action = { inputs: [{ kind: 'S', pathOrKey: 'optional', digest: 'missing' }], result: 'pass', ms: 1 } as const;
+    const manifest = mintManifestV2(manifestContext(root, sha, '2026-12-25'), signer.kid, { build: action }, NOW_MS);
+    writeFileSync(at('manifest'), signManifestV2(manifest, createPrivateKey(signer.privatePem)));
+    assert.equal(cli('--issue', '--in', at('slots'), '--key', at('key'), '--ttl', ttl, '--out', at('passport'), ...Object.entries(bound()).flat()), 0, log);
+  };
+  const strict = (more: Record<string, string> = {}, drop = '') => {
+    const all = { '--in': at('passport'), '--pub': at('pub'), ...bound(), '--changed-base': git('rev-parse', 'HEAD^1'), ...more };
+    return cli('--verify', '--strict', ...Object.entries(all).filter(([name]) => name !== drop).flat());
+  };
+
+  const first = commit('src/a.ts');
+  commit('src/b.ts');
+  issue();
+  assert.equal(strict(), 0, log);
+  for (const name of ['--commit', '--tree', '--manifest', '--signer-pub', '--repo', '--pub', '--changed-base']) {
+    assert.equal(strict({}, name), 2, `${name} may not be left out`);
+  }
+  assert.equal(cli('--issue', '--strict', '--in', at('slots')), 2);
+  assert.equal(cli('--verify', '--in', at('passport'), '--pub', at('pub'), '--changed-base', first), 2, 'only strict looks at changes');
+  assert.equal(strict({ '--commit': first }), 1);
+  assert.match(log, /not at --commit/);
+  assert.equal(strict({ '--tree': TREE_A }), 1);
+  assert.match(log, /not the tree/);
+  for (const base of ['HEAD^1', COMMIT_B]) assert.equal(strict({ '--changed-base': base }), 1, base);
+  assert.equal(strict({ '--pub': at('other-pub') }), 1);
+  assert.match(log, /INVALID_SIGNATURE/);
+
+  // Planted tampering: one changed digest in the passport, then one changed byte in the manifest.
+  const passport = readFileSync(at('passport'), 'utf8'), manifest = readFileSync(at('manifest'), 'utf8');
+  writeFileSync(at('passport'), passport.replace(VALID_SLOTS.secretScanDigest, '6'.repeat(64)));
+  assert.equal(strict(), 1);
+  assert.match(log, /DIGEST_MISMATCH/);
+  writeFileSync(at('passport'), passport);
+  writeFileSync(at('manifest'), manifest.replace('"ms":1', '"ms":2'));
+  assert.equal(strict(), 1);
+  assert.match(log, /invalid, stale or incomplete/);
+  writeFileSync(at('manifest'), manifest);
+  assert.equal(strict(), 0, log);
+
+  issue('86401');
+  assert.equal(strict(), 1);
+  assert.match(log, /longer than a day/);
+  issue();
+  writeFileSync(join(root, 'src/a.ts'), 'not committed');
+  assert.equal(strict(), 1);
+  assert.match(log, /differs from --commit/);
+  git('checkout', '--', '.');
+
+  assert.equal(strict({ '--changed-files': 'src/c.ts' }, '--changed-base'), 0, log);
+  assert.equal(strict({ '--changed-files': 'kit.lock' }), 1, 'a named file adds to what git lists');
+  // Each of these gets a passport that is right in every way, and still runs cold.
+  for (const file of ['.github/workflows/ci.yml', 'kit.lock', 'rules.json', 'packages/testloop/proof-store.ts', 'packages/truth/index.ts']) {
+    commit(file);
+    issue();
+    assert.equal(strict(), 1, file);
+    assert.match(log, new RegExp(`cold run: ${file.replaceAll('.', '\\.')} decides`));
+    git('rm', '-qr', file);
+    git('commit', '-qm', 'gone');
+    issue();
+    assert.equal(strict(), 1, `${file} taken away`);
+  }
+  commit('src/d.ts');
+  issue();
+  assert.equal(strict({ '--changed-files': 'bedrock-ci.json' }), 1, 'the contract');
+  assert.equal(strict(), 0, log);
+});
+
+test('the reusable workflow reuses a passport only when asked, and never for a fork, a push or a cached proof', () => {
+  const text = readFileSync(join(import.meta.dirname, '../../.github/workflows/ci-fast.yml'), 'utf8');
+  const step = /- name: Reuse the proof[^]*?(?=\n {6}- )/.exec(text)?.[0] ?? '';
+  const guard = /if: >-([^]*?)\n {8}\w/.exec(step)?.[1] ?? '';
+  assert.match(text, /passport-reuse:\n[^]*?type: boolean\n {8}default: false/);
+  for (const need of ['inputs.passport-reuse &&', "inputs.clock == 'pr' &&", 'github.event.pull_request.head.repo.full_name == github.repository']) {
+    assert.ok(guard.includes(need), need);
+  }
+  assert.doesNotMatch(guard, /"push"|pull_request_target/);
+  assert.match(step, /event=push&branch=\$SISO_CI_DEFAULT_BRANCH&head_sha=\$commit&status=success/);
+  assert.match(step, /--verify --strict/);
+  assert.doesNotMatch(step, /bedrock-trunk|actions\/cache@|actions\/cache\//);
+  assert.doesNotMatch(text, /upload-artifact|--issue/, 'this workflow publishes no passport');
+  assert.ok(text.indexOf('id: passport') < text.indexOf('id: restore'), 'it decides before anything is restored');
+  for (const id of ['id: restore', 'id: gates', 'Install locked npm dependencies', 'Check the consumer CI benchmark baseline']) {
+    assert.match(text.slice(text.indexOf(id), text.indexOf(id) + 160), /if: steps\.passport\.outputs\.reused != 'true'/, id);
+  }
+});
+
+test('the reuse step falls back to the full run when GitHub, the artifact or the passport fails', t => {
+  const text = readFileSync(join(import.meta.dirname, '../../.github/workflows/ci-fast.yml'), 'utf8');
+  const step = /- name: Reuse the proof[^]*?(?=\n {6}- )/.exec(text)?.[0] ?? '';
+  const script = (/run: \|\n([^]*)$/.exec(step)?.[1] ?? '').replaceAll(/^ {10}/gm, '');
+  const dir = mkdtempSync(join(tmpdir(), 'passport-step-')), consumer = join(dir, 'consumer');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['consumer', 'bin', 'temp']) mkdirSync(join(dir, name));
+  const git = (...args: string[]) => execFileSync('git', ['-C', consumer, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args]);
+  git('init', '-q');
+  const run = (gh: string, node: string) => {
+    for (const [name, body] of Object.entries({ gh, node })) writeFileSync(join(dir, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    writeFileSync(join(dir, 'output'), '');
+    const r = spawnSync('bash', ['-c', script], { cwd: consumer, encoding: 'utf8', env: {
+      PATH: `${join(dir, 'bin')}:${process.env['PATH'] ?? ''}`, GITHUB_OUTPUT: join(dir, 'output'), RUNNER_TEMP: join(dir, 'temp'),
+      GITHUB_REPOSITORY: 'a/b', SISO_CI_DEFAULT_BRANCH: 'main',
+    } });
+    assert.equal(r.status, 0, r.stderr);
+    return readFileSync(join(dir, 'output'), 'utf8');
+  };
+  const list = 'if [ "$1" = api ]; then echo 7; fi';
+  assert.equal(run(list, 'exit 0'), '', 'no commit at all');
+  for (const message of ['one', 'two']) git('commit', '-q', '--allow-empty', '-m', message);
+  assert.equal(run('exit 1', 'exit 0'), '', 'GitHub refuses');
+  assert.equal(run('exit 0', 'exit 0'), '', 'no green push of this commit');
+  assert.equal(run('if [ "$1" = api ]; then echo 7; else exit 1; fi', 'exit 0'), '', 'no artifact');
+  assert.equal(run(list, 'exit 1'), '', 'the passport is refused');
+  assert.equal(run(list, 'exit 0'), 'reused=true\n');
 });

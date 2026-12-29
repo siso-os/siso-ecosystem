@@ -25,7 +25,7 @@ Bedrock — live counts from disk (`node bin/siso.ts frontdoor-counts --check`; 
 
 | Held | Count | Source |
 |---|---:|---|
-| [Packages](packages) | 62 | `packages/` |
+| [Packages](packages) | 63 | `packages/` |
 | [CLI commands](bin) | 67 | `bin/*.ts` (non-test) |
 | [Proved cores](packages/formal/catalog.ts) & [gates](packages/gates/gates) | 15 cores, 10 gates | `packages/formal/*-core`, `packages/gates/gates/` |
 | [Scars](SCARS.json) & [rules](rules.json) | 45 scars, 27 rules | `SCARS.json`, `rules.json` |
@@ -52,6 +52,7 @@ Requires Git and [Node.js 22.18+](package.json). Replace `../your-project` with 
 git clone https://github.com/siso-os/siso-ecosystem.git bedrock && cd bedrock
 node bin/siso.ts ask "how do I stop charging a customer twice"
 node bin/siso.ts drills ../your-project
+node bin/siso.ts security ../your-project # what is unsafe in its code, keys and packages; no model, no network
 ```
 
 `ask` returns evidence-linked guidance. `drills` runs sign-in and payment probes against your app; add it to your test
@@ -116,6 +117,7 @@ npm run verify && npm run gates  # cached static checks and Trust Tier T3
 npm test                          # changed suites, or npm run test:cold for all
 node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html
 node bin/siso.ts ci-bench --repos ../a,../b --coverage --vs-oss # who has a baseline, and the gap to ruff, vitest and four more; --require-coverage fails on a gap
+node bin/siso.ts ci-bench --repo . --coverage-file coverage/lcov.info --mutation-summary kills.json --github-summary # power score, 0 to 100; as a GitHub Action: see action.yml
 node bin/siso.ts ci-costs --repo . --shards 8 --write <test-logs...> # update test-costs.json & report LPT shard skew
 ```
 Full CI probes use Bubblewrap, GNU time, and timeout; optional checks use actionlint, shellcheck, gitleaks, PostgreSQL 16,

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import { basename, dirname, resolve } from 'node:path';
-import { lstatSync, writeFileSync } from 'node:fs';
+import { appendFileSync, lstatSync, realpathSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
 import { mapBounded, writeFileWhole } from '../packages/contract/contract.api.ts';
-import { ciBench, ciBenchHtml, ciCoverage, compareCiBench, compareToOss, exportCiEval, fleetText } from '../packages/bench/index.ts';
-import type { CiBenchOptions, CiBenchReport } from '../packages/bench/index.ts';
+import {
+  ciBench, ciBenchHtml, ciBenchMarkdown, ciCoverage, compareCiBench, compareToOss, exportCiEval, fleetText, powerText,
+} from '../packages/bench/ci-bench.api.ts';
+import type { CiBenchOptions, CiBenchReport } from '../packages/bench/ci-bench.api.ts';
 
 const str = { type: 'string' } as const,
   bool = { type: 'boolean' } as const;
@@ -31,6 +34,9 @@ const options = {
   'export-eval': str,
   'audit-test-value': bool,
   faults: str,
+  'coverage-file': str,
+  'mutation-summary': str,
+  'github-summary': bool,
   'test-cmd': str,
   'ratchet-from': str,
   'fail-on-regression': bool,
@@ -54,7 +60,10 @@ function command(spec: string) {
 // Scanning, copying and running probes are synchronous. A promise pool alone would still serialize them.
 function inWorker(path: string, opts: CiBenchOptions) {
   return new Promise<CiBenchReport>((done, reject) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { path, options: opts } });
+    // Node strips no types under node_modules, and a worker starts without the loader of the installed command.
+    const installed = import.meta.url.includes('/node_modules/') && import.meta.url.endsWith('.ts');
+    const execArgv = installed ? ['--import', new URL('../.out/speed/load.mjs', import.meta.url).href] : [];
+    const worker = new Worker(new URL(import.meta.url), { workerData: { path, options: opts }, execArgv });
     worker.once('message', done);
     worker.once('error', reject);
     worker.once('exit', code => reject(new Error('Benchmark worker exited without a report (' + code + ')')));
@@ -65,7 +74,8 @@ function writeBaseline(path: string, { schema, thresholds }: CiBenchReport) {
   const dir = resolve(path, '.github');
   if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Refusing linked .github directory');
   // ci-fast runs without Actions or probes. Store only reproducible thresholds, never local paths or traces.
-  const limits = { ...thresholds, computeP50Sec: null, queueWaitP50Sec: null, coldP50Ms: null, warmP50Ms: null, flakeRatePct: null };
+  const limits = { ...thresholds, computeP50Sec: null, queueWaitP50Sec: null, coldP50Ms: null, warmP50Ms: null, flakeRatePct: null,
+    powerScore: null };
   writeFileWhole(resolve(dir, 'ci-bench.baseline.json'), JSON.stringify({ schema, thresholds: limits }, null, 2) + '\n');
 }
 
@@ -86,16 +96,17 @@ export async function main(args: readonly string[]): Promise<number> {
     const names = v['actions-repos']?.split(',');
     if (paths.some((p) => !p) || (v.repos && v.repo) || (names && (names.length !== paths.length || names.some((n) => !n))))
       throw new Error('Invalid repo list');
-    const baseline = v['ratchet-from'] ?? v.compare;
+    const baseline = v['ratchet-from'] ?? v.compare, summary = process.env['GITHUB_STEP_SUMMARY'];
     if (
       (v['write-baseline'] && (v.repos || baseline)) ||
-      (v.repos && (baseline || v['actions-repo'] || v['actions-json'])) ||
+      (v.repos && (baseline || v['actions-repo'] || v['actions-json'] || v['coverage-file'] || v['mutation-summary'])) ||
       (!v.repos && names) ||
       (v['actions-json'] && v['actions-repo']) ||
       (v['export-eval'] !== undefined && (!v.compare || !v['export-eval'])) ||
       ((v.faults !== undefined || v['test-cmd'] !== undefined) && !v['audit-test-value']) ||
       (v.compare && v['ratchet-from']) ||
-      (v['fail-on-regression'] && !baseline)
+      (v['fail-on-regression'] && !baseline) ||
+      (v['github-summary'] && v.json && !summary) // both would go to stdout
     )
       throw new Error('Incompatible benchmark options');
     const run = concurrency > 1 && paths.length > 1 ? inWorker : ciBench;
@@ -107,6 +118,8 @@ export async function main(args: readonly string[]): Promise<number> {
           { repoLabel: basename(dirname(resolve(path))) + '/' + basename(resolve(path)) }),
         auditTestValue: Boolean(v['audit-test-value']),
         faults: count(v.faults, 10),
+        ...(v['coverage-file'] && { coverageFile: v['coverage-file'] }),
+        ...(v['mutation-summary'] && { mutationSummary: v['mutation-summary'] }),
         ...(v['test-cmd'] && { testCmd: v['test-cmd'] }),
         runs: count(v.runs, 5),
         commits: count(v.commits, 15),
@@ -134,11 +147,17 @@ export async function main(args: readonly string[]): Promise<number> {
     if (v.save) writeFileSync(v.save, json);
     if (v.html) writeFileSync(v.html, ciBenchHtml(reports, extra));
     if (v['otel-out']) writeFileSync(v['otel-out'], reports.flatMap((r) => r.spans.map((s) => JSON.stringify(s))).join('\n') + '\n');
+    if (v['github-summary']) {
+      const page = ciBenchMarkdown(reports, diff);
+      if (summary) appendFileSync(summary, page);
+      else process.stdout.write(page);
+    }
     if (v.json) process.stdout.write(json);
-    else {
+    else if (!v['github-summary'] || summary) {
       for (const r of reports) {
         process.stdout.write(
-          `${r.repo} · ${r.ec1.smellCount} smells · Actions ${'reason' in r.ec2 ? r.ec2.reason : r.ec2.status} · probes ${r.ec3.status}\n`,
+          `${r.repo} · power ${powerText(r.powerScore)} · ${r.ec1.smellCount} smells` +
+          ` · Actions ${'reason' in r.ec2 ? r.ec2.reason : r.ec2.status} · probes ${r.ec3.status}\n`,
         );
         if (r.testValue) process.stdout.write(JSON.stringify(r.testValue) + '\n');
         process.stdout.write(JSON.stringify(r.thresholds) + '\n');
@@ -158,7 +177,8 @@ export async function main(args: readonly string[]): Promise<number> {
     return 2;
   }
 }
-if (import.meta.main) {
+// The installed command loads this file and names it as the program, so import.meta.main is false there.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   if (parentPort) {
     const task: { path: string; options: CiBenchOptions } = workerData;
     parentPort.postMessage(await ciBench(task.path, task.options), []);

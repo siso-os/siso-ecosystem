@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { classify, DEFAULT_GLOBS, discover, makeGraph, testGlobs } from '../testloop/index.ts';
+import { classify, DEFAULT_GLOBS, discover, makeGraph, testGlobs } from '../testloop/suite.api.ts';
 import type { CauseId } from './ci-detectors/timing-rules.ts';
 import { launches, missingStrip } from './ci-detectors/commands.ts';
 export const SUITE_SCAN_SCHEMA = 'siso.suite-scan/1';

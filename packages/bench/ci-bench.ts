@@ -3,12 +3,14 @@ import { basename, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { telemetry, type ActionsOptions } from './ci-bench/actions.ts';
 import { cutPlan } from './ci-bench/cuts.ts';
+import { powerInputs, type PowerFiles } from './ci-bench/power-inputs.ts';
+import { computePowerScore } from './ci-bench/power-score.ts';
 import { detect, execute, type Clock, type Probe } from './ci-bench/probes.ts';
 import { history, smells, sources, testValue } from './ci-bench/static.ts';
 import { auditTestValue } from './test-value.ts';
 import { pct } from './ci-bench/stats.ts';
 
-export interface CiBenchOptions extends ActionsOptions {
+export interface CiBenchOptions extends ActionsOptions, PowerFiles {
   repoLabel?: string;
   mode?: 'fast' | 'full';
   runs?: number;
@@ -135,7 +137,14 @@ export async function ciBench(path: string, opts: CiBenchOptions = {}) {
   };
   const data = await collect(root, opts, clock, start);
   const ec7 = clock('ec7', () => plan(data));
-  const { ec1, ec2, ec3, ec4 } = data;
+  const { ec1, ec2, ec3, ec4, ec6 } = data;
+  const measured = powerInputs(root, opts), wall = 'totalWallP50Sec' in ec2 ? ec2.totalWallP50Sec : null;
+  const powerScore = computePowerScore({
+    coveragePct: measured.coveragePct,
+    mutationKillRate: measured.mutationKillRate ?? (data.testValue?.injected ? data.testValue.killRatePct : null),
+    leadTimeMin: wall === null ? null : wall / 60,
+    smellCount: ec1.smellCount, zeroAssertions: ec6.zeroAssertions.length, flakeRatePct: ec4.flakeRatePct ?? null,
+  });
   const thresholds = {
     smellCount: ec1.smellCount,
     computeP50Sec: ec2.computeP50Sec ?? null,
@@ -143,7 +152,8 @@ export async function ciBench(path: string, opts: CiBenchOptions = {}) {
     coldP50Ms: median(ec3.probes.filter((p) => !p.coldExit && !p.warmExit).map((p) => p.coldWallMs)),
     warmP50Ms: median(ec3.probes.filter((p) => !p.coldExit && !p.warmExit).map((p) => p.warmWallMs)),
     flakeRatePct: ec4.flakeRatePct ?? null,
+    powerScore: powerScore.value,
   };
-  return { schema: 'siso.ci-bench/1', repo, ...data, ec7, cutPlan: cutPlan(data, root), thresholds, spans };
+  return { schema: 'siso.ci-bench/1', repo, ...data, ec7, cutPlan: cutPlan(data, root), powerScore, thresholds, spans };
 }
 export type CiBenchReport = Awaited<ReturnType<typeof ciBench>>;

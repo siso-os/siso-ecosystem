@@ -21,7 +21,8 @@ async function generate(): Promise<void> {
   emit('load', stripTypeScriptTypes(readFileSync(join(root, 'bin/speed-loader.ts'), 'utf8')));
   // node:test loads the reporter before processing --import.
   emit('reporter', "import { load } from './load.mjs';\nexport default (await load('packages/testloop/reporter.ts')).default;\n");
-  for (const name of ['siso-bedrock-mcp', 'siso-check', 'siso-ci', 'siso-heal', 'siso-test', 'siso-diff-mutants', 'siso-proof-passport', 'siso-wiring-gate']) {
+  for (const name of ['siso-bedrock-mcp', 'siso-check', 'siso-ci', 'siso-ci-bench', 'siso-heal', 'siso-test', 'siso-diff-mutants',
+    'siso-proof-passport', 'siso-wiring-gate']) {
     const file = name === 'siso-wiring-gate' ? 'packages/wiring-gate/bin/wiring-gate.ts' : `bin/${name}.ts`;
     emit(name, `#!/usr/bin/env node\nimport { cli } from './load.mjs';\nawait cli('${file}');\n`, 0o755);
   }

@@ -21,6 +21,14 @@ on:
         description: Full Bedrock commit SHA
         type: string
         required: true
+      passport-reuse:
+        description: Skip the checks of a commit that a green push to the default branch already proved
+        type: boolean
+        default: false
+    secrets:
+      passport-token:
+        description: Reads Actions artifacts of this repository. Needed only by passport-reuse in a private repository.
+        required: false
 permissions:
   contents: read
 jobs:
@@ -55,7 +63,7 @@ jobs:
         with:
           path: consumer
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.passport-reuse && 2 || 1 }}
           fetch-tags: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -68,8 +76,40 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node-version }}
+      # Proofs come from an artifact of a green push run at this exact commit, never from actions/cache, which any branch can fill.
+      # A fork, a push and the trunk clock never get here. Whatever goes wrong below ends in the full run.
+      - name: Reuse the proof of this exact commit
+        id: passport
+        if: >-
+          inputs.passport-reuse && inputs.clock == 'pr' &&
+          contains(fromJSON('["pull_request","merge_group","schedule","workflow_dispatch"]'), github.event_name) &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        shell: bash
+        working-directory: consumer
+        env:
+          GH_TOKEN: ${{ secrets.passport-token || github.token }}
+        run: |
+          set -uo pipefail
+          cold() { echo "No proof to reuse: $1. Running every check."; exit 0; }
+          commit=$(git rev-parse HEAD) || cold 'no commit'
+          tree=$(git rev-parse 'HEAD^{tree}') || cold 'no tree'
+          base=$(git rev-parse --verify 'HEAD^1') || cold 'no parent commit'
+          runs="repos/$GITHUB_REPOSITORY/actions/runs?event=push&branch=$SISO_CI_DEFAULT_BRANCH&head_sha=$commit&status=success"
+          ids=$(gh api "$runs" --jq '.workflow_runs[].id') || cold 'cannot list push runs'
+          for id in $ids; do
+            dir=$(mktemp -d "$RUNNER_TEMP/passport.XXXXXXXX") || cold 'no temporary folder'
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n "passport-$commit" -D "$dir" || continue
+            if node ../bedrock/bin/siso-proof-passport.ts --verify --strict --repo . --commit "$commit" --tree "$tree" \
+              --changed-base "$base" --in "$dir/passport.json" --pub "$dir/passport.pub" \
+              --manifest "$dir/manifest-trunk" --signer-pub "$dir/signer.json"; then
+              echo "reused=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          cold 'no valid passport for this commit'
       - name: Restore a private copy of the latest green trunk snapshot
         id: restore
+        if: steps.passport.outputs.reused != 'true'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: .out/bedrock-trunk
@@ -77,14 +117,16 @@ jobs:
           restore-keys: |
             bedrock-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ inputs.ref }}-
       - name: Install locked npm dependencies
-        if: hashFiles('consumer/package-lock.json') != ''
+        if: steps.passport.outputs.reused != 'true' && hashFiles('consumer/package-lock.json') != ''
         working-directory: consumer
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run the consumer contract
         id: gates
+        if: steps.passport.outputs.reused != 'true'
         working-directory: consumer
         run: node ../bedrock/bin/siso-ci.ts run --clock "$CLOCK" --config-path "$CONFIG_PATH"
       - name: Check the consumer CI benchmark baseline
+        if: steps.passport.outputs.reused != 'true'
         working-directory: consumer
         run: |
           baseline=.github/ci-bench.baseline.json

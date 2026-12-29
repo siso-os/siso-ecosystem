@@ -470,3 +470,53 @@ it('says which rules refuse a change, and which only somebody who asks for them 
   assert.deepEqual(as('stop'), ['locks-the-table', 'never-starts']);
   assert.deepEqual(as('lead'), ['csv-formula', 'no-bound', 'no-cap', 'open-redirect', 'overlaps-itself']);
 });
+
+it('finds a request of node:http with no time limit, and leaves one alone that has or may have a limit', () => {
+  const node = (call: string, from = "import http from 'node:http'; import https from 'https';"): string => `${from}\n${call}`;
+  each(['no-time-limit'], node("https.get('https://a.example/x', (res) => { res.resume(); });"), node('http.request({ host, path }, done => 1);'),
+    node("https.request(url, { method: 'POST' }, (res) => {});"), node('http.get(new URL(path, home));'),
+    node("http.get('http://a.example');", "const http = require('http');"));
+  each([], node("https.get('https://a.example', { timeout: 5_000 }, (res) => {});"), node('http.request({ host, signal }, cb);'),
+    node('http.request({ ...options, host });'), node('http.request(options, (res) => {});'), node('https.request(url, options);'),
+    node('http.get({ host, agent });'), node("const req = http.get('http://a.example'); req.setTimeout(5_000, () => req.destroy());"),
+    node("const req = http.get('http://a.example'); setTimeout(() => req.destroy(), 5_000);"),
+    node("// http.get('http://a.example')"), node("http.get('/api/orders');", "import { http } from './client.js';"),
+    node("http.get('/api/orders');", "import axios from 'axios'; const http = axios.create({ timeout: 5_000 });"));
+  const [hit] = knownMistakes('src/a.js', node("https.get(\n  'https://a.example',\n);"));
+  assert.deepEqual([hit?.line, hit?.end], [2, 4]);
+  assert.match(hit?.fix ?? '', /signal: AbortSignal\.timeout\(15_000\)/);
+});
+
+it('finds a mailer that says sent and only wrote a file or a log', () => {
+  const said = (text: string, file = 'src/mailer.ts'): string[] => rules(text, file);
+  const toFile = "import { appendFile } from 'node:fs/promises';\nexport async function deliver(m) {\n"
+    + "  await appendFile('outbox.jsonl', JSON.stringify(m));\n"
+    + '  return { sent: true };\n}';
+  const toLog = "export const send = async (m) => { console.log('to', m.to); return { id: 1, delivered: true }; };";
+  for (const file of ['src/mailer.ts', 'lib/send-email.js', 'app/sms.ts', 'src/notify/notify-customer.ts', 'src/sender.mjs', 'src/messaging.ts']) {
+    assert.deepEqual(said(toFile, file), ['says-sent'], file);
+    assert.deepEqual(said(toLog, file), ['says-sent'], file);
+  }
+  assert.deepEqual(said(`import type { Mail } from './wire.ts';\nimport { config } from './config.ts';\n${toFile}`), ['says-sent'], 'neither import sends');
+  assert.deepEqual(said("export const send = (m) => { fs.writeFileSync('m.txt', m); return Promise.resolve({ sent: true }); };"), ['says-sent']);
+  assert.equal(knownMistakes('src/mailer.ts', toFile)[0]?.line, 4);
+});
+
+it('leaves alone a mailer that sends, may send, tells the truth or only pretends by name', () => {
+  const log = "console.log('to', m.to);", yes = 'return { sent: true };';
+  const fn = (body: string, head = ''): string => `${head}export async function deliver(m) { ${body} }`;
+  for (const text of [
+    fn(`${log} await fetch(url, { signal }); ${yes}`), fn(`${log} await smtp.sendMail(m); ${yes}`), fn(`${log} execFileSync('msmtp', [m.to]); ${yes}`),
+    fn(`${log} await db.insert(m); ${yes}`), fn(`${log} await transport(m); ${yes}`),
+    fn(`${log} await wire(m); ${yes}`, "import { wire } from './wire.ts';\n"),
+    fn(`${log} await go(m); ${yes}`, "import { go } from 'some-mail-company';\n"), fn(`${log} return { sent: false };`), fn(yes),
+    fn(`// ${log}\n${yes}`), fn(`${log} return 'sent: true';`), fn(`${log} // return { sent: true }`),
+    `type Result = { sent: true } | { sent: false }; ${fn(`${log} return { sent: false };`)}`,
+    `interface Ok { sent: true; } ${fn(`${log} throw new Error('no mail server set');`)}`,
+  ]) assert.deepEqual(rules(text, 'src/mailer.ts'), [], text);
+  const bad = fn(`${log} ${yes}`);
+  assert.deepEqual(rules(bad, 'src/mailer.ts'), ['says-sent']);
+  for (const file of ['src/orders.ts', 'src/dev-mailer.ts', 'src/fake/mailer.ts', 'src/console-sender.ts', 'test/mailer.ts', 'src/mailer.test.ts']) {
+    assert.deepEqual(rules(bad, file), [], file);
+  }
+});

@@ -42,7 +42,7 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 
 ## Layout
 
-- `packages/` contains `agent-kit` `app` `app-checks` `approvals` `archive` `arena` `bench` `blood-tools` `boundary-contract` `cachelint` `ci` `cockpit` `code-grader` `compiler` `compound` `contract` `db` `deploy` `docgc` `dst` `edg` `engine` `equiv` `evolve` `fix` `fleet` `flywheel` `formal` `formal-lean` `gates` `god-questions` `healer` `hear-users` `host` `kb` `kit` `knowledge` `labs-gen` `lint` `live-types` `llm-fence` `miner` `prove-fix` `race` `radar` `rewrite-gates` `scan` `scar-promote` `screen-check` `screen-map` `shadow` `spells` `teeth` `testloop` `think` `trace-compile` `truth` `ui-recipes` `ui-verify` `vaccines` `vault` `wiring-gate`.
+- `packages/` contains `agent-kit` `app` `app-checks` `approvals` `archive` `arena` `bench` `blood-tools` `boundary-contract` `cachelint` `ci` `cockpit` `code-grader` `compiler` `compound` `contract` `db` `deploy` `docgc` `dst` `edg` `engine` `equiv` `evolve` `fix` `fleet` `flywheel` `formal` `formal-lean` `gates` `god-questions` `healer` `hear-users` `host` `kb` `kit` `knowledge` `labs-gen` `lint` `live-types` `llm-fence` `miner` `prove-fix` `race` `radar` `rewrite-gates` `scan` `scar-promote` `screen-check` `screen-map` `security-os` `shadow` `spells` `teeth` `testloop` `think` `trace-compile` `truth` `ui-recipes` `ui-verify` `vaccines` `vault` `wiring-gate`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON.
 
 ## Spells and God Questions

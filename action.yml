@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+# Use it after actions/checkout, with `permissions: { contents: read, actions: read }`:
+#   - uses: siso-os/siso-ecosystem@<full commit SHA>
+#     with: { baseline: .github/ci-bench.baseline.json, fail-on-regression: true }
+# The power score weighs mutation kill rate 35%, line coverage 25%, lead time 25% and hygiene 15%. A part nobody measured is named
+# and left out, never guessed, so compare a partial score only with one of the same parts.
+name: SISO CI Bench
+description: Scores a CI setup from 0 to 100 and lists its smells, queue waits and empty tests. Reads the repository and installs nothing.
+branding:
+  icon: activity
+  color: green
+inputs:
+  mode:
+    description: fast reads files only, full also runs the checks it finds
+    default: fast
+  with-actions:
+    description: Read queue and wall time from GitHub Actions (needs permissions actions read)
+    default: 'true'
+  baseline:
+    description: Report of an earlier run to compare with, relative to the repository
+    default: ''
+  fail-on-regression:
+    description: Fail when a metric is worse than in the baseline
+    default: 'false'
+  node-version:
+    description: Node 22.18 or newer
+    default: '24'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: Measure
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+        WITH_ACTIONS: ${{ inputs.with-actions }}
+        BASELINE: ${{ inputs.baseline }}
+        FAIL: ${{ inputs.fail-on-regression }}
+      run: |
+        args=(--repo . --mode "$MODE" --github-summary --save "$RUNNER_TEMP/ci-bench.json" --html "$RUNNER_TEMP/ci-bench.html")
+        if [[ "$WITH_ACTIONS" == true ]]; then args+=(--with-actions --actions-repo "$GITHUB_REPOSITORY"); fi
+        if [[ -n "$BASELINE" ]]; then
+          if [[ "$FAIL" == true ]]; then args+=(--ratchet-from "$BASELINE" --fail-on-regression); else args+=(--compare "$BASELINE"); fi
+        fi
+        node "$GITHUB_ACTION_PATH/bin/siso-ci-bench.ts" "${args[@]}"

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { maskCode } from '../../cachelint/index.ts';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import { lexJs } from '../../scan/index.ts';
+import { lexJs } from '../../scan/scan.api.ts';
 import { scanSuite } from '../scan-suite.ts';
 import { hasSlowRustLinker } from './rust-linker.ts';
 import { git, pct, quantile } from './stats.ts';
@@ -187,8 +187,9 @@ function workflow(src: string, native: boolean, file: string, repo: string) {
   const ids = new Set(jobBlocks(src).flatMap((block) => jobRules(block, file, src, repo)));
   const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{[^}]+\}\})/m.test(src);
   // One defect, one finding: a file with no group at all is told to add one, not also to switch on a field of it.
-  const ungrouped = triggers(src).some((event) => /^pull_request(?:_target)?$/.test(event)) && !/^(['"]?)concurrency\1:/m.test(src);
-  if (/\bpull_request(?:_target)?\b/.test(src) && !cancelsPr)
+  const onPr = triggers(src).some((event) => /^pull_request(?:_target)?$/.test(event)); // a reusable workflow may name the event and not start on it
+  const ungrouped = onPr && !/^(['"]?)concurrency\1:/m.test(src);
+  if (onPr && !cancelsPr)
     ids.add(ungrouped ? 'GHA_MISSING_CONCURRENCY_BLOCK' : 'GHA_MISSING_CANCEL_IN_PROGRESS');
   const bedrock = /\b(?:siso(?:-ci|-check)?\.ts|bedrock-ci|npm (?:run )?(?:verify|check|test))\b/.test(src);
   const reusable = /^ci-fast\.ya?ml$/.test(file) || /\bworkflow_call:/.test(src);
