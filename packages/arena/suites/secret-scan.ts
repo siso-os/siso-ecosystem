@@ -39,14 +39,23 @@ export const SECRET_CASES: readonly SecretCase[] = [
   { name: 'stripe', secret: true, line: (r) => `stripe.api_key = "${'sk'}_live_${r(LETTERS, 24)}"` },
   { name: 'google', secret: true, line: (r) => `const key = "${'AI'}za${r(LETTERS, 35)}"` },
   { name: 'npm', secret: true, line: (r) => `//registry.npmjs.org/:_authToken=${'np'}m_${r(LETTERS, 36)}` },
-  { name: 'private-key', secret: true, line: (r) => `-----BEGIN ${'PRIVATE'} KEY-----\n${r(LETTERS, 64)}\n${r(LETTERS, 64)}\n${r(LETTERS, 40)}\n-----END ${'PRIVATE'} KEY-----` },
+  {
+    name: 'private-key', secret: true,
+    line: (r) => [`-----BEGIN ${'PRIVATE'} KEY-----`, r(LETTERS, 64), r(LETTERS, 64), r(LETTERS, 40), `-----END ${'PRIVATE'} KEY-----`].join('\n'),
+  },
   { name: 'gitlab', secret: true, line: (r) => `GITLAB_PAT=${'gl'}pat-${r(LETTERS, 20)}` },
   { name: 'sendgrid', secret: true, line: (r) => `mail.setApiKey('${'S'}G.${r(LETTERS, 22)}.${r(LETTERS, 43)}')` },
   { name: 'digitalocean', secret: true, line: (r) => `DO_PAT=${'do'}p_v1_${r(HEX, 64)}` },
   { name: 'pypi', secret: true, line: (r) => `password = ${'py'}pi-AgEIcHlwaS5vcmc${r(LETTERS, 70)}` },
   { name: 'shopify', secret: true, line: (r) => `SHOP=${'sh'}pat_${r(HEX, 32)}` },
-  { name: 'clean-digests', secret: false, line: (r) => `export const digest = "${r(HEX, 64)}" // ${r(HEX, 8)}-${r(HEX, 4)}-4${r(HEX, 3)}-a${r(HEX, 3)}-${r(HEX, 12)}` },
-  { name: 'clean-placeholders', secret: false, line: () => 'API_KEY="your-api-key-goes-here-0000"\npassword: "${DB_PASSWORD}"\ntoken = "xxxxxxxxxxxxxxxxxxxxxxxx"' },
+  {
+    name: 'clean-digests', secret: false,
+    line: (r) => `export const digest = "${r(HEX, 64)}" // ${r(HEX, 8)}-${r(HEX, 4)}-4${r(HEX, 3)}-a${r(HEX, 3)}-${r(HEX, 12)}`,
+  },
+  {
+    name: 'clean-placeholders', secret: false,
+    line: () => 'API_KEY="your-api-key-goes-here-0000"\npassword: "${DB_PASSWORD}"\ntoken = "xxxxxxxxxxxxxxxxxxxxxxxx"',
+  },
   { name: 'clean-code', secret: false, line: () => 'const token = readToken(request.headers.get("authorization") ?? "")' },
 ]
 
@@ -84,7 +93,8 @@ export function scanWithBedrock(dir: string): string {
 
 /** gitleaks with its default rules. It uses every core unless GOMAXPROCS says otherwise, as it does for anybody. */
 function scanWithGitleaks(dir: string): string {
-  const out = execFileSync('gitleaks', ['dir', dir, '--no-banner', '--exit-code', '0', '--report-format', 'json', '--report-path', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  const args = ['dir', dir, '--no-banner', '--exit-code', '0', '--report-format', 'json', '--report-path', '-']
+  const out = execFileSync('gitleaks', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
   const hits = parseJson(out || '[]')
   return named(strings(Array.isArray(hits) ? hits.map((hit) => field(hit, 'File')) : []))
 }
