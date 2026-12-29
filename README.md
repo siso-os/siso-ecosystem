@@ -21,7 +21,7 @@ coding agents cannot silently weaken a check, leak data, or double-charge a cust
 ## What is inside
 
 <!-- frontdoor-counts:start -->
-Bedrock `v3.43.1` — live counts from disk (`node bin/siso.ts frontdoor-counts --check`):
+Bedrock — live counts from disk (`node bin/siso.ts frontdoor-counts --check`; version in [package.json](package.json)):
 
 | Held | Count | Source |
 |---|---:|---|
