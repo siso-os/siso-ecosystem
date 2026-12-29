@@ -171,7 +171,7 @@ export const pgCtl = (bin: string, dataDir: string, ...args: string[]): Promise<
   run(join(bin, 'pg_ctl'), ['-D', dataDir, '-w', '-t', '60', '-l', join(dataDir, 'server.log'), ...args], { env: { ...process.env, LC_ALL: 'C' } })
 /** Seconds a shutdown gives the primary's fast stop before it falls back to an immediate one. */
 const FAST_STOP_S = 2
-const alive = isPidAlive
+const alive = (pid: number): boolean => isPidAlive(pid)
 function onTmpfs(path: string): boolean {
   if (process.platform !== 'linux') return false
   const real = realpathSync(path)
