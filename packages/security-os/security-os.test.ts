@@ -28,7 +28,7 @@ import {
 } from './index.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const assertQuiet = (files: Readonly<Record<string, string>>): void => assert.deepEqual(auditRepo(repoOf(files)).findings, []);
+const found = (files: Readonly<Record<string, string>>): readonly unknown[] => auditRepo(repoOf(files)).findings;
 
 describe('what is right stays quiet', () => {
   it('a client that calls an address is no server', () => {
@@ -38,11 +38,14 @@ describe('what is right stays quiet', () => {
     assert.deepEqual(checkUnguardedRoutes(all), { check: 'unguarded-routes', seen: 0, findings: [] });
   });
   it('doors that have to be open: health, sign-in, public', () => {
-    assertQuiet({
-      'src/app.ts':
-        "const app = new Hono();\napp.post('/login', signIn);\napp.post('/api/auth/sign-up', join)" +
-        ";\napp.all('/health', up);\napp.post('/public/quote', quote);\n",
-    });
+    assert.deepEqual(
+      found({
+        'src/app.ts':
+          "const app = new Hono();\napp.post('/login', signIn);\napp.post('/api/auth/sign-up', join)" +
+          ";\napp.all('/health', up);\napp.post('/public/quote', quote);\n",
+      }),
+      [],
+    );
   });
   it('and names that only look like them are not', () => {
     const all = repoOf({
@@ -54,11 +57,14 @@ describe('what is right stays quiet', () => {
     );
   });
   it('a guard in the function that makes the app, and one that a helper puts on it', () => {
-    assertQuiet({
-      'app.ts': "export function createApp() {\n  const app = new Hono();\n  app.use('*', requireAuth);\n  return app;\n}\n",
-      'orders.ts': "export function addOrders(app: Hono) {\n  app.post('/orders', (c) => save(c));\n}\n",
-      'main.ts': "import { createApp } from './app.ts';\nimport { addOrders } from './orders.ts';\nconst app = createApp();\naddOrders(app);\n",
-    });
+    assert.deepEqual(
+      found({
+        'app.ts': "export function createApp() {\n  const app = new Hono();\n  app.use('*', requireAuth);\n  return app;\n}\n",
+        'orders.ts': "export function addOrders(app: Hono) {\n  app.post('/orders', (c) => save(c));\n}\n",
+        'main.ts': "import { createApp } from './app.ts';\nimport { addOrders } from './orders.ts';\nconst app = createApp();\naddOrders(app);\n",
+      }),
+      [],
+    );
   });
   it('a Next.js middleware counts for what its matcher names, and for nothing else', () => {
     const files = (matcher: string) =>
@@ -72,11 +78,14 @@ describe('what is right stays quiet', () => {
     assert.equal(checkUnguardedRoutes(files('/((?!api|_next).*)')).findings.length, 1);
   });
   it('a webhook checked by the library of whoever sends it, or in a helper of ours', () => {
-    assertQuiet({
-      'src/a.ts':
-        "app.post('/webhook', async (req, res) => { const event = stripe.webhooks.constructEvent(req.rawBody," +
-        " req.headers['stripe-signature'], key); await take(event); });\n",
-    });
+    assert.deepEqual(
+      found({
+        'src/a.ts':
+          "app.post('/webhook', async (req, res) => { const event = stripe.webhooks.constructEvent(req.rawBody," +
+          " req.headers['stripe-signature'], key); await take(event); });\n",
+      }),
+      [],
+    );
     const helper =
       "export function assertSignature(raw, given) {\n  const want = createHmac('sha256'," +
       " KEY).update(raw).digest();\n  if (!timingSafeEqual(want, given)) throw new Error('no');\n}\n";
@@ -89,24 +98,33 @@ describe('what is right stays quiet', () => {
   });
   it('a comment, a text, or a test that shows the mistake is no mistake', () => {
     const bad = "app.post('/orders', (req, res) => save(req.body));\nconst key = process.env.JWT_SECRET || 'dev';\nconsole.log(user.email);\n";
-    assertQuiet({
-      'src/a.ts': bad
-        .split('\n')
-        .map((l) => `// ${l}`)
-        .join('\n'),
-      'src/b.ts': `export const example = ${JSON.stringify(bad)};\n`,
-      'src/c.test.ts': bad,
-    });
+    assert.deepEqual(
+      found({
+        'src/a.ts': bad
+          .split('\n')
+          .map((l) => `// ${l}`)
+          .join('\n'),
+        'src/b.ts': `export const example = ${JSON.stringify(bad)};\n`,
+        'src/c.test.ts': bad,
+      }),
+      [],
+    );
   });
   it('cookies that are taken away, that scripts must read, and flags that depend on the place', () => {
-    assertQuiet({
-      'src/a.ts':
-        "res.cookie('session', '', { maxAge: 0 });\nres.cookie('csrf_token', t, { secure: true, sameSite: 'lax' });\n" +
-        "const base = { httpOnly: true, sameSite: 'lax' };\nres.cookie('session', id, { ...base, secure: isProd });\n",
-    });
+    assert.deepEqual(
+      found({
+        'src/a.ts':
+          "res.cookie('session', '', { maxAge: 0 });\nres.cookie('csrf_token', t, { secure: true, sameSite: 'lax' });\n" +
+          "const base = { httpOnly: true, sameSite: 'lax' };\nres.cookie('session', id, { ...base, secure: isProd });\n",
+      }),
+      [],
+    );
   });
   it('personal data that is counted, masked or only asked about', () => {
-    assertQuiet({ 'src/a.ts': "logger.info(maskEmail(user.email), hash(user.ssn), user.email ? 'has one' : 'none', server.address(), row.phone);\n" });
+    assert.deepEqual(
+      found({ 'src/a.ts': "logger.info(maskEmail(user.email), hash(user.ssn), user.email ? 'has one' : 'none', server.address(), row.phone);\n" }),
+      [],
+    );
   });
   it('a model that reads strangers but holds nothing private, and one that sends nothing', () => {
     const seen = checkPromptTaint(
