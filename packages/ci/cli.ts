@@ -20,10 +20,11 @@ import { landMain } from './land.ts';
 import { earlyRedMain } from './early-red.ts';
 import { staticCacheMain } from './static-cache.ts';
 import { scheduleMain } from './schedule.ts';
+import { warmEvictMain } from './warm-evict.ts';
 
 export const CI_VERBS = ['physics', 'supply', 'audit', 'proof', 'status', 'check', 'test', 'mutants', 'train',
   'pr-bench', 'matrix', 'bench', 'hygiene', 'preflight', 'local', 'prove-trunk', 'verify',
-  'doctor', 'parallel', 'early-red', 'barrels', 'migrations', 'land', 'static-cache', 'schedule', 'run'] as const;
+  'doctor', 'parallel', 'early-red', 'barrels', 'migrations', 'land', 'static-cache', 'schedule', 'warm-evict', 'run'] as const;
 export type CiVerb = (typeof CI_VERBS)[number];
 
 export interface CiCliOptions {
@@ -125,6 +126,7 @@ export async function ciMain(argv: readonly string[], opts: CiCliOptions = {}): 
   if (verb === 'land') return landMain(rest, repo, out, err);
   if (verb === 'static-cache') return staticCacheMain(rest, repo, out, err);
   if (verb === 'schedule') return scheduleMain(rest, repo, out, err);
+  if (verb === 'warm-evict') return warmEvictMain(rest, repo, out, err);
   if (verb === 'pr-bench') return prBenchMain(rest, repo, out, err);
   if (verb === 'preflight') return runKitBin(kitRoot, 'bin/siso-ci-preflight.ts', rest, env);
   if (verb === 'bench') return runKitBin(kitRoot, 'bin/siso-bench.ts', rest, env);

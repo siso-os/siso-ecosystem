@@ -147,8 +147,29 @@ export interface ReaderPin {
   readonly readerGlobs: readonly string[];
   /** Audited SHA-256 digests of canonical `[path, "mode sha"][]` entries matching `readerGlobs`. */
   readonly auditedDigests: readonly string[];
-  /** Optional allowlist of pinned kit HEAD commits; if set, kitHead must be listed. */
-  readonly auditedKitHeads?: readonly string[];
+  /** Optional kit pin. `'kit.lock'` takes the commit from `bedrockRef` in the checkout's own kit.lock, so a kit delivery needs no edit here.
+   *  A list allows only those commits, and misses on every kit update until somebody adds the new one. */
+  readonly auditedKitHeads?: readonly string[] | 'kit.lock';
+}
+
+/** The kit commit that a kit.lock pins, or null when it is missing, malformed or names no full commit. */
+export function readBedrockRef(lock: Buffer | null): string | null {
+  if (lock === null) return null;
+  try {
+    const doc = parseJson(lock.toString('utf8'));
+    const ref: unknown = typeof doc === 'object' && doc !== null ? Reflect.get(doc, 'bedrockRef') : null;
+    return typeof ref === 'string' && /^[0-9a-f]{40}$/.test(ref) ? ref : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The kit commits a reader pin allows in `root`. No readable kit.lock allows none: the check then runs fresh. */
+export function auditedKitHeads(root: string, pin: ReaderPin): readonly string[] | null {
+  if (pin.auditedKitHeads !== 'kit.lock') return pin.auditedKitHeads ?? null;
+  const path = join(root, 'kit.lock');
+  const ref = statSync(path, { throwIfNoEntry: false })?.isFile() === true ? readBedrockRef(readFileSync(path)) : null;
+  return ref === null ? [] : [ref];
 }
 
 /** Declarative scan-narrowing policy for a static check whose input globs and reader identity are audited. */
@@ -228,9 +249,10 @@ export function computeReaderDigest(tree: TreeIndex, readerGlobs: readonly strin
   return sha256(JSON.stringify(sorted));
 }
 
-function verifyReaderPin(tree: TreeIndex, pin: ReaderPin | undefined, kitHead: string): string | null {
+function verifyReaderPin(root: string, tree: TreeIndex, pin: ReaderPin | undefined, kitHead: string): string | null {
   if (pin === undefined) return '';
-  if (pin.auditedKitHeads !== undefined && !pin.auditedKitHeads.includes(kitHead)) return null;
+  const heads = auditedKitHeads(root, pin);
+  if (heads !== null && !heads.includes(kitHead)) return null;
   const digest = computeReaderDigest(tree, pin.readerGlobs);
   if (digest === null || !pin.auditedDigests.includes(digest)) return null;
   return digest;
@@ -249,7 +271,7 @@ export async function scanDigest(
 ): Promise<string | null> {
   if (!tree.regular) return null;
   if (spec.matchInvocation !== undefined && !spec.matchInvocation(ctx, cmd, args)) return null;
-  const readerHash = verifyReaderPin(tree, spec.reader, kitHead);
+  const readerHash = verifyReaderPin(ctx.root, tree, spec.reader, kitHead);
   if (readerHash === null) return null;
   if (spec.pinnedConfigs !== undefined) {
     for (const [cfgPath, expectedBlob] of Object.entries(spec.pinnedConfigs)) {
@@ -420,7 +442,7 @@ export function observedDigest(
   readerPin?: ReaderPin,
   kitHead = '',
 ): string | null {
-  const readerHash = verifyReaderPin(tree, readerPin, kitHead);
+  const readerHash = verifyReaderPin(ctx.root, tree, readerPin, kitHead);
   if (readerHash === null) return null;
   const bound: [string, string][] = [];
   for (const item of inputs) {

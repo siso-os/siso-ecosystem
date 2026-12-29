@@ -261,6 +261,43 @@ The test runner reads `manifest-trunk` from `SISO_CI_TRUNK_CAS_DIR` with `SISO_C
 
 Use `siso-kit init DIR --name NAME --ci-mode any-device` to run CI identically on any developer or agent device (stamps a manual `verify.yml` dispatch without a centralized daemon). Use `--ci-mode local-daemon` only when a host runs a dedicated container daemon.
 
+## Adopt the warm parts in another repository
+
+Each part works alone. Install the package as in [the first section](#run-the-installed-tools-in-another-repository). From a source checkout, `siso ci` is `node <bedrock>/bin/siso-ci.ts`.
+
+| Your CI is slow because | Take | Start with |
+| --- | --- | --- |
+| every UI test starts a browser | [`ChromePoolDaemon`](../testloop/chrome-pool-daemon.ts) | `const pool = new ChromePoolDaemon({ ... })`, `await pool.ensureWarm()` once, then `await pool.acquire()` for each test |
+| every database test starts Postgres | [`pg-pool-daemon`](../db/pg-pool-daemon.ts) | run `node <bedrock>/packages/db/pg-pool-daemon.ts`, export the `env` it prints, then use `PgPoolClient` from `@siso/ecosystem/db` |
+| suites start `node` hundreds of times | [`WarmPool`](warm-spawn.ts) | `const pool = new WarmPool(2, env)`, then `pool.run(file, args, { cwd, env })` where you had `spawnSync(process.execPath, ...)` |
+| changes wait for each other to land | [`ooo-queue`](ooo-queue.ts) | `runTomasuloQueue(changes, gitDriver({ repo, heads, verify }), { slots: 4 })` |
+| the same tree is proved again elsewhere | [`proof-passport`](proof-passport.ts) | `siso-proof-passport --issue`, then `--verify` where it is needed |
+| warm folders fill the disk | [`warm-evict`](warm-evict.ts) | `siso ci warm-evict --root <dir> --max-bytes 8g`, then again with `--apply` |
+| a kit update empties the static cache | [`static-cache`](static-cache.ts) | `auditedKitHeads: 'kit.lock'` in the `ReaderPin` |
+
+The warm pool pays where the start of Node is most of the time. A program's own work gains nothing, and one that changes how Node loads modules gets a real process.
+
+### Keep warm folders within a budget
+
+Run this before each job, or from a timer, on every machine that keeps a folder for each pull request or runner slot:
+
+```sh
+siso ci warm-evict --root ~/.cache/ci --entries 'pr/*' --max-bytes 8g --max-idle-hours 72          # says what would go
+siso ci warm-evict --root ~/.cache/ci --entries 'pr/*' --max-bytes 8g --max-idle-hours 72 --apply  # removes it
+```
+
+The least recently used go first, only until the rest fits. Use `--entries 'slot-*/pr/*'` when each slot has its own. These always stay, even over the budget:
+
+- An entry with a `*.lock`, `*.pid` or `lock` file whose process is alive, is on another host, or cannot be told. Write `{"pid":123,"host":"name"}` in it. In a container the host tells its processes from those of others.
+- An entry that was written to in the last ten minutes (`--grace-minutes`). A job that only reads calls `touchWarmEntry(dir)`.
+- An entry named with `--keep pr/12`.
+
+A job takes its lock before it uses the folder and looks afterwards whether the folder is still there. Eviction renames a folder, reads its locks again, and gives it back when a job came in between. Exit 1 means that something could not be removed, or that what has to stay is over the budget by itself.
+
+### Do not write the kit commit by hand
+
+A `ReaderPin` with a list of commits in `auditedKitHeads` stops hitting at every kit update until somebody edits it, and nothing turns red. With `'kit.lock'` the commit is read from the `bedrockRef` of the checkout. The first run after an update is fresh, the next ones hit. A kit at another commit than `kit.lock` names, or a `kit.lock` that cannot be read, never replays a pass. The digests in `auditedDigests` still guard the reader's own source.
+
 ## Any-device primitives
 
 - `siso ci doctor`: fail-closed device precheck (Node major.minor, git >= 2.38, required PATH tools, pinned Bedrock ref, required paths) with canonical `envHash`.

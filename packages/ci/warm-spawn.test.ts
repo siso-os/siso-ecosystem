@@ -227,11 +227,19 @@ test('timers, streams and programs that are still running are waited for', async
     console.log((await promisify(execFile)('sh', ['-c', 'sleep 0.05; echo child'])).stdout);`));
 });
 
+test('a program that only holds the text of a loader hook runs warm: the name in it is none of its own', async () => {
+  const text = ['', "import { registerHooks, syncBuiltinESMExports } from 'node:module';", 'syncBuiltinESMExports();', 'registerHooks({});', ''].join('\n');
+  const file = put('holds-hooks.ts', `export const preload: string = \`${text}\`;\nconsole.log(preload.length);`);
+  assert.equal((await same(file)).how, 'warm');
+  assert.equal((await same(put('imports-it.ts', `import { preload } from './holds-hooks.ts'; console.log(preload);`))).how, 'warm');
+});
+
 test('a program that needs a process of its own gets one before anything of it has run', async () => {
   put('old/package.json', '{}');
   const mark = join(home, 'ran'), begin = `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(mark)}, 'x');\n`;
   for (const [name, code, runs] of [
     ['hooks.ts', `${begin}import { registerHooks } from 'node:module';\nregisterHooks({});\nconsole.log('x');`, true],
+    ['hooks-of-another.ts', `${begin}import { registerHooks as register } from 'node:module';\nregister({});\nconsole.log('x');`, true],
     ['runner.ts', `${begin}import { run } from 'node:test'; console.log(typeof run);`, true],
     ['named.ts', `${begin}import { pid } from 'node:process'; console.log(typeof pid);`, true],
     ['common.cjs', `console.log(typeof require);`, false], ['typo.ts', `const = 1;`, false], ['old/way.ts', `console.log(typeof require);`, false],
