@@ -207,3 +207,73 @@ esac
     }
   }
 });
+
+test('EC2 clamps a two-second inversion, omits queued jobs and degrades on excessive skew', async t => {
+  const repo = fixture(t);
+  const file = join(repo, 'snapshot.json');
+  const snapshot = record(parseJson(readFileSync(actionsJson, 'utf8')));
+  const run = rows(snapshot['runs'])[0];
+  assert.ok(run);
+  const job = rows(run['jobs'])[0];
+  assert.ok(job);
+  const sample = async (started_at: string) => {
+    const jobs = [
+      { ...job, created_at: '2026-01-01T00:01:42Z', started_at, completed_at: '2026-01-01T00:01:39Z' },
+      { ...job, id: 2, started_at: null, completed_at: null, status: 'queued' },
+    ];
+    writeFileSync(file, JSON.stringify({ ...snapshot, runs: [{ ...run, jobs }] }));
+    return (await ciBench(repo, { actionsJson: file })).ec2;
+  };
+  const measured = await sample('2026-01-01T00:01:40Z');
+  assert.ok('topJobs' in measured);
+  assert.deepEqual([measured.queueWaitP50Sec, measured.computeP50Sec, measured.topJobs[0]?.n, measured.complete], [0, 0, 1, false]);
+  assert.equal((await sample('2026-01-01T00:01:36Z')).status, 'unavailable');
+});
+
+test('eval export appends one row per comparison and preserves missing measurements', async t => {
+  const repo = fixture(t);
+  const baseline = join(repo, 'before.json');
+  const output = join(repo, 'pairs.jsonl');
+  const prev = await ciBench(repo, { actionsJson });
+  assert.ok('totalWallP50Sec' in prev.ec2 && prev.ec2.totalWallP50Sec);
+  prev.ec2.totalWallP50Sec *= 2;
+  prev.thresholds.smellCount += 3;
+  prev.thresholds.computeP50Sec = 15;
+  writeFileSync(baseline, JSON.stringify(prev));
+  for (let i = 0; i < 2; i++) {
+    const result = cli('--repo', repo, '--actions-json', actionsJson, '--compare', baseline, '--export-eval', output);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const lines = readFileSync(output, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 2);
+  for (const line of lines) {
+    const row = record(parseJson(line));
+    assert.equal(row['schema'], 'siso.swe-ci-perf/1');
+    assert.deepEqual(row['deltas'], { smellCount: -3, computeP50Sec: -5, queueWaitP50Sec: 0, coldP50Ms: null, warmP50Ms: null, flakeRatePct: null });
+    assert.deepEqual([row['smellsEliminated'], row['wallSpeedupPct'], row['flakeDelta'], row['parityRequired']], [3, 50, null, true]);
+  }
+});
+
+test('consumer ratchet passes without a baseline and blocks a planted workflow regression', t => {
+  const repo = fixture(t);
+  const root = join(import.meta.dirname, '../..');
+  const yaml = readFileSync(join(root, '.github/workflows/ci-fast.yml'), 'utf8');
+  const script = /Run the consumer contract[\s\S]*?run: \|\n([\s\S]*?)\n      - name: Save manifests/.exec(yaml)?.[1];
+  assert.ok(script);
+  const run = () => spawnSync('sh', ['-e', '-c', script.replace('../bedrock', '"$1"'), 'step', root], { cwd: repo });
+  assert.equal(run().status, 0);
+  mkdirSync(join(repo, '.siso'));
+  assert.equal(cli('--repo', repo, '--save', join(repo, '.siso/ci-bench.baseline.json')).status, 0);
+  workflow(repo, 'fetch-depth: 0');
+  assert.equal(run().status, 1);
+});
+
+test('CLI fault budget limits deterministic mutations and passes a single path to the runner', t => {
+  const repo = fixture(t);
+  writeFileSync(join(repo, 'flag.ts'), 'export const flag = (x: number) => x>0 === true');
+  writeFileSync(join(repo, 'flag.test.ts'), "import { flag } from './flag.ts'; if (!flag(1)) throw new Error()");
+  const result = cli('--repo', repo, '--audit-test-value', '--faults', '2', '--test-cmd', 'node --test', '--json');
+  assert.equal(result.status, 0, result.stderr);
+  const audit = record(record(parseJson(result.stdout))['testValue']);
+  assert.deepEqual([audit['injected'], audit['killed']], [2, 2]);
+});

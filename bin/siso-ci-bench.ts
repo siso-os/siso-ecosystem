@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { ciBench, ciBenchHtml, compareCiBench } from '../packages/bench/index.ts';
+import { exportCiEval, ciBench, ciBenchHtml, compareCiBench } from '../packages/bench/index.ts';
 
 const str = { type: 'string' } as const,
   bool = { type: 'boolean' } as const;
@@ -22,6 +22,10 @@ const options = {
   html: str,
   'otel-out': str,
   compare: str,
+  'export-eval': str,
+  'audit-test-value': bool,
+  faults: str,
+  'test-cmd': str,
   'ratchet-from': str,
   'fail-on-regression': bool,
   json: bool,
@@ -58,6 +62,8 @@ export async function main(args: readonly string[]): Promise<number> {
       (v.repos && (baseline || v['actions-repo'] || v['actions-json'])) ||
       (!v.repos && names) ||
       (v['actions-json'] && v['actions-repo']) ||
+      (v['export-eval'] !== undefined && (!v.compare || !v['export-eval'])) ||
+      ((v.faults !== undefined || v['test-cmd'] !== undefined) && !v['audit-test-value']) ||
       (v.compare && v['ratchet-from']) ||
       (v['fail-on-regression'] && !baseline)
     )
@@ -67,6 +73,9 @@ export async function main(args: readonly string[]): Promise<number> {
       const actionsRepo = names?.[i] ?? v['actions-repo'];
       collected.push(await ciBench(path, {
         mode,
+        auditTestValue: Boolean(v['audit-test-value']),
+        faults: count(v.faults, 10),
+        ...(v['test-cmd'] && { testCmd: v['test-cmd'] }),
         runs: count(v.runs, 5),
         commits: count(v.commits, 15),
         actionsLimit: count(v['actions-limit'], v.repos ? 15 : 30),
@@ -81,6 +90,7 @@ export async function main(args: readonly string[]): Promise<number> {
     const first = reports[0];
     if (!first) throw new Error('Missing repo');
     const diff = baseline ? compareCiBench(first, baseline) : [];
+    if (v.compare && v['export-eval']) exportCiEval(first, v.compare, v['export-eval'], paths[0] ?? '.', diff);
     const failures = diff.filter((d) => d.status === 'regressed').map((d) => d.metric);
     const report = v.repos ? { schema: 'siso.ci-bench-fleet/1', reports } : { ...first, diff };
     const json = JSON.stringify(report, null, 2) + '\n';
@@ -93,6 +103,7 @@ export async function main(args: readonly string[]): Promise<number> {
         process.stdout.write(
           `${r.repo} · ${r.ec1.smellCount} smells · Actions ${'reason' in r.ec2 ? r.ec2.reason : r.ec2.status} · probes ${r.ec3.status}\n`,
         );
+        if (r.testValue) process.stdout.write(JSON.stringify(r.testValue) + '\n');
         process.stdout.write(JSON.stringify(r.thresholds) + '\n');
       }
       for (const d of diff) process.stdout.write(`${d.metric} ${d.prior} → ${d.current} (${d.status})\n`);

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { telemetry, type ActionsOptions } from './ci-bench/actions.ts';
 import { detect, execute, type Clock, type Probe } from './ci-bench/probes.ts';
 import { history, smells, sources, testValue } from './ci-bench/static.ts';
+import { auditTestValue } from './test-value.ts';
 import { pct, quantile } from './ci-bench/stats.ts';
 
 export interface CiBenchOptions extends ActionsOptions {
@@ -11,6 +12,9 @@ export interface CiBenchOptions extends ActionsOptions {
   runs?: number;
   commits?: number;
   commands?: Probe[];
+  auditTestValue?: boolean;
+  faults?: number;
+  testCmd?: string;
 }
 async function collect(repo: string, opts: CiBenchOptions, clock: Clock, start: (id: string) => () => void) {
   const ec1 = clock('ec1', () => smells(repo));
@@ -22,7 +26,10 @@ async function collect(repo: string, opts: CiBenchOptions, clock: Clock, start: 
   const { ec3, ec4 } = execute(repo, probes, opts.runs ?? 5, clock);
   const ec5 = clock('ec5', () => history(repo, opts.commits ?? 15));
   const ec6 = clock('ec6', () => testValue(repo, files));
-  return { ec1, ec2, ec3, ec4, ec5, ec6 };
+  const audit = opts.auditTestValue ? clock('test-value', () => auditTestValue({
+    repo, faults: opts.faults ?? 10, testCmd: opts.testCmd ?? 'node --test',
+  })) : undefined;
+  return { ec1, ec2, ec3, ec4, ec5, ec6, ...(audit && { testValue: audit }) };
 }
 
 function plan({ ec1, ec2, ec3, ec4, ec5, ec6 }: Awaited<ReturnType<typeof collect>>) {

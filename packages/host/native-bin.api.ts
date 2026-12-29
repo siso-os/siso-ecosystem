@@ -4,6 +4,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { sha256 } from '../contract/contract.api.ts'
 
 const overrides = {
+  'siso-fast-cas': 'SISO_FAST_CAS_BIN',
+  'siso-fast-gates': 'SISO_FAST_GATES_BIN',
   'siso-leak-scan': 'SISO_LEAK_SCAN_BIN',
   'siso-sqlcheck': 'SISO_SQLCHECK',
   'siso-pg-proxy': 'SISO_PG_PROXY_BIN',
@@ -12,6 +14,7 @@ const overrides = {
   'siso-sandbox': 'SISO_SANDBOX_BIN',
 }
 export type NativeTool = keyof typeof overrides
+export const nativeTools = Object.freeze(Object.keys(overrides) as NativeTool[])
 export interface NativeOptions {
   readonly binary?: string | undefined
   readonly env?: NodeJS.ProcessEnv

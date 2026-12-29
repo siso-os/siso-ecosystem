@@ -6,6 +6,11 @@ reviewBy: "2027-03-09"
 
 # siso-speed-audit
 
+## Start with CI benchmarks
+Run `node "$FLEET/bin/siso.ts" ci-bench --repo "$PWD" --mode fast` and add `--save .siso/ci-bench.baseline.json` to opt into the consumer ratchet.
+Off-laptop, replace fast mode with `--mode full --with-actions` for paired timings and queue evidence.
+Repeat the same mode with `--compare previous.json --fail-on-regression` and optionally `--export-eval results.jsonl`.
+
 Speed is a structural design property, not a CI-runner billing problem. Rearranging what runs, when it runs, and how it executes cuts minutes into milliseconds without weakening a single assertion or gate.
 
 ## 0. Compute hygiene and zero-RAM static X-ray first

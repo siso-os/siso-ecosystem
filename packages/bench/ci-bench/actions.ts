@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parseJson } from '../../contract/contract.api.ts';
 import { actionsTiming, groups } from '../actions-timing.ts';
 import { contention } from '../actions-timing/contention.ts';
-import { actionsFailure, fetchActionsAsync, record, rows } from '../actions-timing/snapshot.ts';
+import { actionsFailure, fetchActionsAsync, record, rows, utc } from '../actions-timing/snapshot.ts';
 import { detectWaits } from '../ci-detectors.ts';
 import { git, pct, quantile } from './stats.ts';
 
@@ -14,8 +14,34 @@ export interface ActionsOptions {
   actionsLimit?: number;
   runnerSlots?: number;
 }
+function clamp(value: unknown, floor: unknown) {
+  const skew = utc(floor) - utc(value);
+  return skew > 0 && skew <= 5000 ? floor : value;
+}
+
+function normalize(input: unknown) {
+  const snapshot = record(input);
+  let partial = false;
+  const runs = rows(snapshot['runs']).map(run => {
+    const jobs = rows(run['jobs']).flatMap(job => {
+      if (job['conclusion'] === 'skipped') return [];
+      // A terminal cancellation without a runner is known zero compute.
+      if (job['conclusion'] === 'cancelled' && job['started_at'] == null && job['completed_at'] != null) return [job];
+      if (job['started_at'] == null || job['completed_at'] == null) {
+        partial = true;
+        return [];
+      }
+      const start = clamp(job['started_at'], job['created_at'] ?? run['created_at']);
+      return [{ ...job, started_at: start, completed_at: clamp(job['completed_at'], start) }];
+    });
+    return { ...run, jobs };
+  });
+  return { snapshot: { ...snapshot, runs }, partial };
+}
+
 function summarize(input: unknown, limit: number, slots: number) {
-  const { runs, complete } = actionsTiming(input, limit);
+  const { snapshot, partial } = normalize(input);
+  const { runs, complete } = actionsTiming(snapshot, limit);
   const results = new Map<string, unknown>();
   for (const run of rows(record(input)['runs'])) {
     for (const job of rows(run['jobs'])) results.set([run['id'], run['run_attempt'], job['id']].join('/'), job['conclusion']);
@@ -42,7 +68,7 @@ function summarize(input: unknown, limit: number, slots: number) {
     }));
   return {
     status: 'measured',
-    complete,
+    complete: complete && !partial,
     runCount: new Set(runs.map((r) => r.id)).size,
     attempts: runs.length,
     queueWaitP50Sec: quantile(waits),
@@ -64,7 +90,13 @@ export async function telemetry(repo: string, opts: ActionsOptions) {
   const limit = opts.actionsLimit ?? 30,
     slots = opts.runnerSlots ?? 1;
   const empty = { computeP50Sec: null, queueWaitP50Sec: null, waitSharePct: null };
-  if (opts.actionsJson) return summarize(parseJson(readFileSync(opts.actionsJson, 'utf8')), limit, slots);
+  if (opts.actionsJson) {
+    try {
+      return summarize(parseJson(readFileSync(opts.actionsJson, 'utf8')), limit, slots);
+    } catch {
+      return { ...empty, status: 'unavailable', reason: 'Invalid or unreadable Actions snapshot' };
+    }
+  }
   if (!opts.withActions && !opts.actionsRepo) return { ...empty, status: 'skipped' };
   const name =
     opts.actionsRepo ?? /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(git(repo, 'remote', 'get-url', 'origin').trim())?.[1];

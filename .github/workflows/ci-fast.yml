@@ -84,6 +84,12 @@ jobs:
         id: gates
         working-directory: consumer
         run: node ../bedrock/bin/siso-ci.ts run --clock "$CLOCK" --config-path "$CONFIG_PATH"
+      - name: Check the consumer CI benchmark baseline
+        working-directory: consumer
+        run: |
+          if [ -e .siso/ci-bench.baseline.json ]; then
+            node ../bedrock/bin/siso-ci-bench.ts --repo . --mode fast --ratchet-from .siso/ci-bench.baseline.json --fail-on-regression
+          fi
       - name: Save manifests, TypeScript build info and PG snapshots
         if: >-
           success() && inputs.clock == 'trunk' && github.event_name == 'push' &&

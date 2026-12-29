@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { readFileSync } from 'node:fs';
+import { git, pct } from './stats.ts';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { parseJson } from '../../contract/contract.api.ts';
 import { expect, record } from '../actions-timing/snapshot.ts';
 import { compareRatchet } from '../ratchet.ts';
@@ -75,4 +76,28 @@ th,td,summary{padding:12px;text-align:left;border-bottom:1px solid var(--line)}s
 pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><main><h1>CI benchmark</h1><div><table><thead><tr><th>Repository</th>
 <th>Smells</th><th>Wait p50 · s</th><th>Warm p50 · ms</th><th>Flake %</th><th>Potential cut</th></tr></thead>
 <tbody>${rows.join('')}</tbody></table></div><p>Potential cuts are scenarios. A dash means no measurement.</p>${sections.join('')}</main></html>`;
+}
+
+function speedup(prior: unknown, current: number | null) {
+  return typeof prior === 'number' && prior > 0 && current !== null ? pct(prior - current, prior) : null;
+}
+
+export function exportCiEval(report: CiBenchReport, baseline: string, output: string, root: string, diff: ReturnType<typeof compareCiBench>) {
+  const prev = record(parseJson(readFileSync(baseline, 'utf8')));
+  const before = Object.fromEntries(diff.map(d => [d.metric, d.prior]));
+  const after = report.thresholds;
+  const deltas = Object.fromEntries(diff.map(d => [d.metric, d.delta]));
+  const wall = 'totalWallP50Sec' in report.ec2 ? report.ec2.totalWallP50Sec : null;
+  const previousWall = record(prev['ec2'] ?? {})['totalWallP50Sec'];
+  const sample = {
+    schema: 'siso.swe-ci-perf/1', recordedAt: new Date().toISOString(), repo: report.repo,
+    headSha: git(root, 'rev-parse', '--verify', 'HEAD').trim() || null,
+    prevRepo: prev['repo'] ?? null, before, after, deltas,
+    smellsEliminated: Math.max(0, -(deltas['smellCount'] ?? 0)),
+    wallSpeedupPct: speedup(previousWall, wall),
+    coldSpeedupPct: speedup(before['coldP50Ms'], after.coldP50Ms),
+    warmSpeedupPct: speedup(before['warmP50Ms'], after.warmP50Ms),
+    flakeDelta: deltas['flakeRatePct'], parityRequired: true,
+  };
+  appendFileSync(output, JSON.stringify(sample) + '\n');
 }

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -7,7 +8,7 @@ import { test, type TestContext } from 'node:test'
 import { sha256 } from '../contract/contract.api.ts'
 import { main as ossCheck } from '../../bin/siso-oss-check.ts'
 import { checkSqlSafety, PoolDaemon } from '../db/index.ts'
-import { resolveNativeBinary } from './native-bin.api.ts'
+import { nativeTools, resolveNativeBinary } from './native-bin.api.ts'
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'native-bin-'))
@@ -144,4 +145,25 @@ mkdir "$3" && touch "$3/PG_VERSION"
 echo '{"mode":"copy","files":1,"bytes":10,"elapsed_ms":-1}'`)
   await assert.rejects(PoolDaemon.start({ stateDir: root, pgBin: root, nativeBinary: binary, idleMs: 5000, ringSize: 1, maxClusters: 1 }),
     /invalid siso-pg-proxy clone-dir report/)
+})
+
+test('hydrate-native checks every cached executable against a mandatory manifest', (t) => {
+  const { root } = fixture(t)
+  const check = () => spawnSync(process.execPath, [
+    join(import.meta.dirname, '../../bin/siso.ts'), 'hydrate-native', '--check', '--dir', root,
+  ], { encoding: 'utf8' })
+  assert.equal(check().status, 1)
+  assert.equal(nativeTools.length, 8)
+  const pins = nativeTools.map(tool => {
+    const name = `${tool}-${process.platform}-${process.arch}`
+    executable(join(root, name))
+    return sha256('#!/bin/sh\nexit 0\n') + '  ' + name
+  })
+  assert.equal(check().status, 1)
+  writeFileSync(join(root, 'checksums.sha256'), pins.join('\n'))
+  assert.equal(check().status, 0)
+  executable(join(root, `siso-fast-cas-${process.platform}-${process.arch}`), 'exit 1')
+  const corrupt = check()
+  assert.equal(corrupt.status, 1)
+  assert.match(corrupt.stderr, /SHA-256 mismatch for siso-fast-cas/)
 })

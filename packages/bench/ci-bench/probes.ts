@@ -30,7 +30,7 @@ export function detect(repo: string, files: string[]) {
   return probes;
 }
 
-function measure(cwd: string, cache: string, command: string, cold: boolean) {
+export function measure(cwd: string, cache: string, command: string, cold: boolean, readOnly = false) {
   const env = {
     PATH: process.env['PATH'],
     HOME: cache,
@@ -66,7 +66,7 @@ function measure(cwd: string, cache: string, command: string, cold: boolean) {
       '/dev',
       '--proc',
       '/proc',
-      '--bind',
+      readOnly ? '--ro-bind' : '--bind',
       cwd,
       cwd,
       '--bind',
