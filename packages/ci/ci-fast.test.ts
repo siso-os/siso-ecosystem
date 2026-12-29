@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createPublicKey } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { KIT_ROOT, makeTmp, put, runTs } from '../../test-support/support.ts';
 import { field, parseJson, sha256 } from '../contract/contract.api.ts';
 import { findPoolPgBin } from '../db/index.ts';
+import type { NativeTool } from '../host/native-bin.api.ts';
 import { actionVerification } from '../teeth/index.ts';
 import { verifyEvidence } from '../truth/evidence-ledger/index.ts';
 import { RECOVERY_OBJECTS } from '../teeth/action-verification/index.ts';
+import { nativeTool } from './ci-fast-stages.ts';
 
 const profile = {
   schema: 'siso.bedrock-ci/1',
@@ -66,8 +68,7 @@ test('fast-gates rejects a dangling local link and signs the repaired clock', t 
   const green = run(gates);
   green.pass();
   const clock = parseJson(green.log.split('\n').find(line => line.includes('siso.ci-clock/1')) ?? '');
-  const installed = (name: string) => existsSync(join(KIT_ROOT, 'crates', name, 'target/release', name))
-    || (process.env['PATH'] ?? '').split(delimiter).some(dir => existsSync(join(dir, name)));
+  const installed = (name: NativeTool) => nativeTool({ repo, kit: KIT_ROOT, env: process.env }, name) !== undefined;
   assert.equal(field(clock, 'engine'), installed('siso-fast-gates') ? 'rust' : 'ts');
   const receipt = field(clock, 'evidence');
   const file = join(repo, String(field(receipt, 'file')));
@@ -315,4 +316,117 @@ test('cost-ledger rejects combined spend above the cap and accepts the exact lim
   assert.doesNotMatch(red.log, /sample/);
   setCap(10);
   run(gates).pass();
+});
+
+test('nativeTool resolves cached ~/.cache/siso-ecosystem/bin binaries while preserving local and PATH priority', t => {
+  const repo = makeTmp(t, 'ci-native-repo');
+  const kit = makeTmp(t, 'ci-native-kit');
+  const home = makeTmp(t, 'ci-native-home');
+  const pathDir = makeTmp(t, 'ci-native-path');
+  const customDir = makeTmp(t, 'ci-native-custom');
+  const baseEnv: NodeJS.ProcessEnv = { HOME: home, PATH: pathDir };
+
+  // Absent everywhere -> undefined (TS fallback).
+  assert.equal(nativeTool({ repo, kit, env: baseEnv }, 'siso-fast-gates'), undefined);
+  assert.equal(nativeTool({ repo, kit, env: baseEnv }, 'siso-fast-cas'), undefined);
+
+  // Cached binaries in ~/.cache/siso-ecosystem/bin/<name>-<platform>-<arch> are resolved and checksum-verified.
+  const cacheBinDir = join(home, '.cache', 'siso-ecosystem', 'bin');
+  mkdirSync(cacheBinDir, { recursive: true });
+  const suffix = `${process.platform}-${process.arch}`;
+  const cachedGatesName = `siso-fast-gates-${suffix}`;
+  const cachedCasName = `siso-fast-cas-${suffix}`;
+  const cachedGates = join(cacheBinDir, cachedGatesName);
+  const cachedCas = join(cacheBinDir, cachedCasName);
+  writeFileSync(cachedGates, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  writeFileSync(cachedCas, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(cacheBinDir, 'checksums.sha256'), [
+    `${sha256(readFileSync(cachedGates))}  ${cachedGatesName}`,
+    `${sha256(readFileSync(cachedCas))}  ${cachedCasName}`,
+  ].join('\n') + '\n');
+
+  assert.equal(nativeTool({ repo, kit, env: baseEnv }, 'siso-fast-gates'), cachedGates);
+  assert.equal(nativeTool({ repo, kit, env: baseEnv }, 'siso-fast-cas'), cachedCas);
+  assert.equal(nativeTool({ repo, kit, env: { ...baseEnv, SISO_NATIVE_OFF: '1' } }, 'siso-fast-gates'), undefined);
+
+  // SISO_NATIVE_BIN_DIR overrides the default cache directory.
+  const customCas = join(customDir, cachedCasName);
+  writeFileSync(customCas, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(nativeTool({ repo, kit, env: { ...baseEnv, SISO_NATIVE_BIN_DIR: customDir } }, 'siso-fast-cas'), customCas);
+
+  // $PATH takes priority over ~/.cache/siso-ecosystem/bin.
+  const pathGates = join(pathDir, 'siso-fast-gates');
+  writeFileSync(pathGates, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(nativeTool({ repo, kit, env: { HOME: home, PATH: [pathDir, '/nonexistent'].join(delimiter) } }, 'siso-fast-gates'), pathGates);
+
+  // Local crates/<name>/target/release takes priority over $PATH and cache.
+  const localDir = join(kit, 'crates', 'siso-fast-gates', 'target', 'release');
+  mkdirSync(localDir, { recursive: true });
+  const localGates = join(localDir, 'siso-fast-gates');
+  writeFileSync(localGates, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(nativeTool({ repo, kit, env: baseEnv }, 'siso-fast-gates'), localGates);
+});
+
+test('ci-fast runs cached ~/.cache/siso-ecosystem/bin binaries end-to-end for fast-gates and fast-cas', t => {
+  const repo = makeTmp(t, 'ci-cached-consumer');
+  const home = makeTmp(t, 'ci-cached-home');
+  const output = join(makeTmp(t, 'ci-cached-output'), 'published');
+  const cacheBinDir = join(home, '.cache', 'siso-ecosystem', 'bin');
+  mkdirSync(cacheBinDir, { recursive: true });
+  const suffix = `${process.platform}-${process.arch}`;
+  const gatesName = `siso-fast-gates-${suffix}`;
+  const casName = `siso-fast-cas-${suffix}`;
+  const gatesBin = join(cacheBinDir, gatesName);
+  const casBin = join(cacheBinDir, casName);
+  const gatesReport = JSON.stringify({
+    schema: 'siso-fast-gates/1',
+    ok: true,
+    gates: [{ id: 'doc-links', ok: true }, { id: 'secrets', ok: true }],
+  });
+  writeFileSync(gatesBin, `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(gatesReport + '\n')});\n`);
+  writeFileSync(casBin, `#!${process.execPath}\n`
+    + `import { createHash } from 'node:crypto';\n`
+    + `import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';\n`
+    + `import { join } from 'node:path';\n`
+    + `const [op, target, , dir] = process.argv.slice(2);\n`
+    + `const objects = join(dir, 'objects');\n`
+    + `mkdirSync(objects, { recursive: true });\n`
+    + `if (op === 'put') {\n`
+    + `  const digest = createHash('sha256').update(readFileSync(target)).digest('hex');\n`
+    + `  copyFileSync(target, join(objects, digest));\n`
+    + `  process.stdout.write(JSON.stringify({ ok: true, digest }) + '\\n');\n`
+    + `} else {\n`
+    + `  const digest = createHash('sha256').update(readFileSync(join(objects, target))).digest('hex');\n`
+    + `  process.stdout.write(JSON.stringify({ ok: digest === target, digest }) + '\\n');\n`
+    + `}\n`);
+  chmodSync(gatesBin, 0o755);
+  chmodSync(casBin, 0o755);
+  writeFileSync(join(cacheBinDir, 'checksums.sha256'), [
+    `${sha256(readFileSync(gatesBin))}  ${gatesName}`,
+    `${sha256(readFileSync(casBin))}  ${casName}`,
+  ].join('\n') + '\n');
+
+  put(repo, {
+    'suite.ts': 'process.exitCode = 0;',
+    'bedrock-ci.json': { ...profile, gates: { static: true, 'fast-gates': true }, runner: { ...profile.runner, pgPoolMode: 'off' } },
+  });
+  const result = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-ci.ts'), 'run', '--clock', 'pr'], {
+    cwd: repo, encoding: 'utf8', timeout: 60_000,
+    env: {
+      PATH: dirname(process.execPath), HOME: home, TZ: 'UTC',
+      GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: repo,
+      GITHUB_OUTPUT: output, SISO_CI_DEFAULT_BRANCH: 'main', SISO_CI_RUNS_ON: profile.runner.runsOn,
+    },
+  });
+  assert.ifError(result.error);
+  const log = result.stdout + result.stderr;
+  assert.equal(result.status, 0, log);
+  const clock = parseJson(log.split('\n').find(line => line.includes('siso.ci-clock/1')) ?? '');
+  assert.equal(field(clock, 'engine'), 'rust');
+  const receipt = field(clock, 'evidence');
+  assert.equal(field(receipt, 'cas'), 'rust');
+  const plan = field(receipt, 'plan');
+  const file = join(repo, String(field(receipt, 'file')));
+  const object = join(repo, '.out/ci/receipts', String(field(plan, 'runId')), 'objects', String(field(receipt, 'digest')));
+  assert.deepEqual(readFileSync(object), readFileSync(file));
 });

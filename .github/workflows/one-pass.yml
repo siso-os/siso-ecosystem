@@ -139,7 +139,7 @@ jobs:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
     strategy:
       fail-fast: false
-      max-parallel: 2 # landings wait for the same machines
+      max-parallel: 1 # serialize scarce hosted macos-15 jobs to avoid 15m runner acquisition starvation
       matrix:
         include:
           - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 }
@@ -147,7 +147,7 @@ jobs:
           # assembler refuses the object files ("unsupported relocation with subtraction expression", anomalyco/blood#179).
           - { on: macos-15, machine: darwin-x64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355, flags: --target macos-x64 --lto full, node: x64 }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       TZ: UTC
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
@@ -161,6 +161,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+          architecture: ${{ matrix.node }} # none named: the machine's own
       - name: Build with the pinned Blood
         run: |
           set -eu
@@ -178,7 +179,7 @@ jobs:
           blood pkg fetch # regex, yaml and watch with its walk, at the commit and hash in package.lock
           # Measured in run 51765720250: --opt 3 gives the same bytes as no flag. --lto thin is 4% larger and takes 4 s more to build,
           # for 0 to 2% from zero and 2% after an edit. Neither is used where it can be left out.
-          blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/onepass"
+          blood --db "$RUNNER_TEMP/db" build op.main ${{ matrix.flags }} -o "$RUNNER_TEMP/out/onepass"
           "$RUNNER_TEMP/out/onepass" version
           cp "$RUNNER_TEMP/out/onepass" "$RUNNER_TEMP/onepass-$MACHINE"
           shasum -a 256 "$RUNNER_TEMP/onepass-$MACHINE"
