@@ -71,6 +71,7 @@
     "siso-ci": "./.out/speed/siso-ci.mjs",
     "siso-ci-bench": "./.out/speed/siso-ci-bench.mjs",
     "siso-contract-lock": "./bin/siso-contract-lock.ts",
+    "siso-data-resilience": "./packages/db/bin/siso-data-resilience.ts",
     "siso-diff-mutants": "./.out/speed/siso-diff-mutants.mjs",
     "siso-disk": "./bin/siso-disk.ts",
     "siso-evolve": "./bin/siso-evolve.ts",
