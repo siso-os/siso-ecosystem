@@ -98,6 +98,7 @@
 - `bin/siso-bench.ts` — siso-bench: root shim; the CLI lives in packages/bench/bin/siso-bench.ts.
 - `bin/siso-bugs.ts` — siso-bugs: the expected-failure registry (poteto-noodle `pnpm bugs`).
 - `bin/siso-cache-lint.ts`
+- `bin/siso-canary-trial.ts` — Try this checkout against trusted consumer checks.
 - `bin/siso-cap-box.ts` — siso-cap-box: run a command in the network-less bwrap sandbox whose only way out is the phantom-
 - `bin/siso-check.ts` — siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
 - `bin/siso-ci-bench.ts`

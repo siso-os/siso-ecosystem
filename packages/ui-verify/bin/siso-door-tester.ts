@@ -81,6 +81,7 @@ function parseSpec(raw: unknown, originOverride?: string): DoorTargetSpec | stri
 }
 
 export async function runDoorTesterCli(argv: readonly string[]): Promise<number> {
+  if (argv[0] === '--contracts') return (await import('../route-contracts.ts')).verifyRoutes(argv.slice(1));
   if (argv.includes('--help')) { process.stdout.write(USAGE); return 0; }
   const val = (k: string): string | undefined => { const i = argv.indexOf(k); return i < 0 ? undefined : argv[i + 1]; };
   const cfgPath = val('--config');

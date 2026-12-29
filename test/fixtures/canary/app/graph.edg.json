@@ -1,0 +1,13 @@
+{
+  "edg": 2, "name": "sample-app", "schema": "catalog", "tenant": "catalog_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 20,
+  "tiers": { "owner": "privileged" },
+  "entities": {
+    "item": {
+      "path": "/items", "table": "items", "primaryKey": "id",
+      "fields": { "id": "uuid public generated", "label": "text public required max=50" },
+      "scopes": { "catalog": "" },
+      "rules": ["allow owner * * @catalog"]
+    }
+  }
+}

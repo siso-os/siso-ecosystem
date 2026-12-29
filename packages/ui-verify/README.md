@@ -2,6 +2,16 @@
 
 Zero-dependency browser and HTTP API verification gates for loopback web apps: `chrome.ts`, `dev-fuzz-guard.ts`, `door-tester.ts`, `pixel-diff.ts` (Rust + bit-exact TS), `pixel-judge.ts`, `smoke.ts`, `cut-off.ts`, and `press/`.
 
+## Route contracts
+
+Run `node bin/siso.ts verify-routes --url http://127.0.0.1:3000 --config routes.json --json` against a local test server.
+
+```json
+{"routes":[{"path":"/ready","status":200,"headers":{"Cache-Control":"no-store"}},{"path":"/account","status":401}]}
+```
+
+Each GET must return the declared status and optional exact response header values. Redirects are checked in place. Exit 0 means all routes passed, 1 means a request or expectation failed, and 2 means the contract or origin was invalid.
+
 ## Door tester (`packages/ui-verify/bin/siso-door-tester.ts`)
 
 Tests an app's HTTP doors against missing/spoiled sign-in, cross-actor record access (IDOR) with canary leak scanning,
