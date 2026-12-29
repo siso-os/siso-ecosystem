@@ -92,14 +92,3 @@ export function runCrater(kitRoot = KIT_ROOT): CraterResult {
 
   return { ok: checks.every((c) => c.ok), checks };
 }
-
-export {
-  CRATER_MANIFEST_SCHEMA, CRATER_RECEIPT_SCHEMA, CraterInputError, classifyConsumer,
-  loadCraterManifest, parseCraterManifest, runConsumerManifestCrater, verifyCraterReceipt,
-} from './crater-consumers.ts';
-export type {
-  CraterArchetypeCheck, CraterArchetypesSummary, CraterBlockingReason, CraterClassification,
-  CraterConsumer, CraterConsumerResult, CraterManifest, CraterOutcome, CraterReceipt,
-  CraterReceiptBody, CraterSideResult, CraterSideStatus, CraterSummary, CraterVerdict,
-  LoadedManifest, RunConsumerCraterOptions,
-} from './crater-consumers.ts';

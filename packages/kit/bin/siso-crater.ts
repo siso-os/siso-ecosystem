@@ -35,7 +35,7 @@ const USAGE = [
   'Exit codes: 0 = ALLOW, 1 = BLOCK, 2 = invalid input',
 ].join('\n');
 
-export function formatHumanReceipt(receipt: CraterReceipt): string {
+function formatHumanReceipt(receipt: CraterReceipt): string {
   const lines: string[] = [
     `CRATER GATE: ${receipt.verdict}`,
     `  baseSha:      ${receipt.baseSha}`,

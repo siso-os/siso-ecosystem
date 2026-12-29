@@ -614,3 +614,46 @@ test('manifest parser and classifier unit boundaries fail closed on invalid fiel
   assert.equal(classifyConsumer(sideFail, sidePass, true).outcome, 'FIXED');
   assert.equal(classifyConsumer(sidePass, sideTimeout, true).blockReason, 'INCONCLUSIVE_BLOCK');
 });
+
+test('bin/siso-kit.ts crater subcommand is live-wired and executes consumer checks', async () => {
+  const sisoKitCli = resolve(HERE, '../../bin/siso-kit.ts');
+  await withTempWorkspace(async (root) => {
+    const baseDir = join(root, 'base');
+    const candidateDir = join(root, 'candidate');
+    const consumerDir = join(root, 'consumer-wired');
+    const manifestPath = join(root, 'crater.manifest.json');
+
+    writeTargetPackage(baseDir, 'export const ok = true;\n');
+    writeTargetPackage(candidateDir, 'export const ok = true;\n');
+    writeConsumerProject(consumerDir, 'process.exit(0);\n');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        schema: CRATER_MANIFEST_SCHEMA,
+        consumers: [
+          {
+            id: 'consumer-wired',
+            repo: './consumer-wired',
+            checkCmd: ['node', 'check.mjs'],
+            timeoutMs: 10_000,
+            required: true,
+            isolatedEnv: {},
+          },
+        ],
+      }),
+    );
+
+    const res = spawnSync(
+      process.execPath,
+      [sisoKitCli, 'crater', '--manifest', manifestPath, '--base', baseDir, '--candidate', candidateDir, '--json'],
+      { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout: 30_000 },
+    );
+    assert.equal(res.status, 0, `expected exit 0, got ${String(res.status)}; stderr=${res.stderr}`);
+    const verified = verifyCraterReceipt(parseJson(res.stdout));
+    assert.equal(verified.ok, true);
+    if (verified.ok) {
+      assert.equal(verified.value.verdict, 'ALLOW');
+      assert.equal(verified.value.summary.passed, 1);
+    }
+  });
+});

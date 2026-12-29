@@ -906,7 +906,7 @@ export function verifyCraterReceipt(raw: unknown, signingKey?: string): Parsed<C
   const body: CraterReceiptBody = {
     schema: CRATER_RECEIPT_SCHEMA,
     ...(manifestName !== undefined ? { manifestName } : {}),
-    verdict: verdict as CraterVerdict,
+    verdict,
     baseSha: baseSha.value,
     candidateSha: candidateSha.value,
     failFast: raw['failFast'],
@@ -1448,7 +1448,7 @@ function assertExistingDir(dir: string, label: string): string {
  * Fails closed (`verdict: "BLOCK"`) on any required regression, timeout/setup block, or archetype failure.
  */
 export async function runConsumerManifestCrater(
-  rawManifest: CraterManifest | unknown,
+  rawManifest: unknown,
   opts: RunConsumerCraterOptions,
 ): Promise<CraterReceipt> {
   const parsed = parseCraterManifest(rawManifest);
