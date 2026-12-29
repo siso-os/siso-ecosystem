@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 // siso-compliance: CLI door for packages/compliance-os. Exit 0 clean, 1 findings, 2 bad usage or unreadable input.
-import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readJsonFile } from '../../contract/contract.api.ts';
 import {
+  DEFAULT_A11Y_CONFIG,
+  auditAccessibility,
   auditConsent,
   auditSchemaPiiInventory,
   auditSovereignty,
   checkErasure,
   checkHandlers,
   checkSchema,
+  evaluateBreachNotice,
+  parseA11yConfig,
+  parseBreachNotice,
   parseConsentPolicy,
   parseErasureManifest,
   parsePiiInventory,
@@ -20,14 +25,17 @@ import {
 import type { Finding, SourceFile } from '../index.ts';
 
 const USAGE = [
-  'usage: siso-compliance <sovereignty|erasure|consent|schema-pii> --config FILE [--dir DIR] [--json]',
+  'usage: siso-compliance <sovereignty|erasure|consent|schema-pii|a11y|breach> [--config FILE] [--dir DIR] [--now ISO] [--json]',
   '  sovereignty  marked data must not reach a host its residency profile refuses',
   '  erasure      every store of personal data can forget one person in time (--dir also checks SQL and handlers)',
   '  consent      every send stands behind a live consent check (--dir is required)',
   '  schema-pii   live SQL/Drizzle/Prisma/TS schemas match the siso.pii-inventory/1 manifest (--dir is required)',
+  '  a11y         deterministic WCAG 2.2 AA static HTML/JSX/TSX/CSS and contrast audit (--dir and/or --config)',
+  '  breach       regulatory breach notification SLA, subject-notice, and completeness gate (--config is required)',
 ].join('\n');
 const CODE = /\.[cm]?[jt]sx?$/,
   SCHEMA_FILES = /(?:\.sql|\.prisma|\.[cm]?[jt]sx?)$/,
+  A11Y_FILES = /\.(?:html?|jsx|tsx|css)$/i,
   TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const SKIP = new Set(['node_modules', '.git', '.out', 'dist', 'build', 'coverage', 'fixtures']);
 
@@ -43,8 +51,26 @@ function filesIn(root: string, wanted: RegExp, dir = root): SourceFile[] {
     });
 }
 
-function check(verb: string, raw: unknown, dir: string | undefined): readonly Finding[] | null {
+function check(
+  verb: string,
+  configPath: string | undefined,
+  dir: string | undefined,
+  nowIso: string | undefined,
+): readonly Finding[] | null {
   const code = (): SourceFile[] => (dir === undefined ? [] : filesIn(dir, CODE));
+  if (verb === 'a11y') {
+    if (configPath === undefined && dir === undefined) return null;
+    const cfg = configPath === undefined ? { value: DEFAULT_A11Y_CONFIG, findings: [] } : parseA11yConfig(readJsonFile(configPath));
+    if (cfg.findings.length > 0) return cfg.findings;
+    if (dir === undefined && cfg.value.colorPairs.length === 0) return null;
+    return auditAccessibility(dir === undefined ? [] : filesIn(dir, A11Y_FILES), cfg.value);
+  }
+  if (configPath === undefined) return null;
+  const raw = readJsonFile(configPath);
+  if (verb === 'breach') {
+    const parsed = parseBreachNotice(raw);
+    return parsed.findings.length > 0 ? parsed.findings : evaluateBreachNotice(parsed.value, nowIso === undefined ? {} : { nowIso });
+  }
   if (verb === 'sovereignty') {
     const policy = parseSovereigntyPolicy(raw);
     return policy.findings.length > 0 ? policy.findings : auditSovereignty(policy.value, code());
@@ -77,7 +103,13 @@ export function main(
     const { values, positionals } = parseArgs({
       args: [...argv],
       allowPositionals: true,
-      options: { config: { type: 'string' }, dir: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } },
+      options: {
+        config: { type: 'string' },
+        dir: { type: 'string' },
+        now: { type: 'string' },
+        json: { type: 'boolean' },
+        help: { type: 'boolean' },
+      },
     });
     if (values.help === true) {
       write(`${USAGE}\n`);
@@ -85,12 +117,12 @@ export function main(
     }
     const [verb, ...extra] = positionals,
       dir = values.dir === undefined ? undefined : resolve(values.dir);
-    if (verb === undefined || extra.length > 0 || values.config === undefined) {
+    if (verb === undefined || extra.length > 0) {
       write(`${USAGE}\n`);
       return 2;
     }
     if (dir !== undefined && !statSync(dir).isDirectory()) throw new Error('--dir is not a directory');
-    const findings = check(verb, readJsonFile(values.config), dir);
+    const findings = check(verb, values.config, dir, values.now);
     if (findings === null) {
       write(`${USAGE}\n`);
       return 2;
@@ -108,5 +140,5 @@ export function main(
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
   process.exitCode = main(process.argv.slice(2));
