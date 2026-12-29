@@ -114,6 +114,7 @@
 - `bin/siso-evolve.ts` — siso-evolve: Impossible-Goal ratchet CLI shim. Lives at bin/siso-evolve.ts; the logic is package
 - `bin/siso-flywheel-fresh.ts` — siso-flywheel-fresh: release certification planner, RUN record writer and artifact verifier.
 - `bin/siso-format-check.ts` — siso-format-check: two shape rules with a shrink-only baseline (shape-budget.json), the size gua
+- `bin/siso-frontdoor-counts.ts` — Live README counts and relative-link gate.
 - `bin/siso-grade.ts` — siso-grade: the one canonical 100-signal, 7-layer zero-AI grader lives in packages/code-grader; 
 - `bin/siso-heal.ts` — siso-heal: the zero-LLM edit-time healer (packages/healer) on one or more TypeScript files.
 - `bin/siso-hydrate-native.ts` — Build or verify the platform-specific native tool cache and its SHA-256 manifest.

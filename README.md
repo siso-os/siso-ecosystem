@@ -1,6 +1,6 @@
 # Bedrock
 
-**What the world has learned about how software breaks, turned into checks you can run on your own project.**
+**Deterministic checks, sandboxes, formal cores, and standardized pack contracts that stop coding agents from shipping broken software.**
 
 [![Eighteen small shops. All eighteen say their own tests pass. Then a stranger types somebody else's email address, and all eighteen turn red and show that person's orders. With Bedrock's check in the tests, five of five stay shut.](.github/assets/eighteen-shops.webp)](https://bedrock.sisolabs.space/#try)
 
@@ -11,40 +11,51 @@ all five agents in the next group blocked that access.
 [Watch the experiment](https://youtu.be/rwNWvQcKzP4) · [Try it yourself](https://bedrock.sisolabs.space/#try) ·
 [Read the evidence for `S19-057`](corpus/strata/19-agents-at-work.json#L212) (one model, one shop, 23 December 2026).
 
-<!-- video: the eighteen shops, then the fix, goes here -->
-## Why it exists
+## Why Bedrock exists
 
-A test suite only tests what somebody thought of. Most of what goes wrong has gone wrong somewhere before. Bedrock keeps
-those mistakes, and a check for each one it can stop, so the next project starts where the last one finished.
-
-**The aim:** every known way software breaks, from every source worth reading, with a check or a proven part that stops it.
-We are not there. What we hold is counted below.
+Prompt-only rules and self-written unit tests miss the bugs someone already paid to discover. Bedrock turns known
+failure modes into executable checks, a network-less capability sandbox (`cap-box`), formally verified state cores
+([`packages/formal`](packages/formal/catalog.ts)), and a standardized pack contract ([`packs/`](packs/business-starter/packs/index.ts)) so
+coding agents cannot silently weaken a check, leak data, or double-charge a customer.
 
 ## What is inside
 
-Counted 2026-12-28. Run the command for today's figure.
+<!-- frontdoor-counts:start -->
+Bedrock `v3.43.1` — live counts from disk (`node bin/siso.ts frontdoor-counts --check`):
 
-| Held | Count | Count it yourself |
+| Held | Count | Source |
 |---|---:|---|
-| [Scars](SCARS.json): past mistakes, each with its guard | 45 | `node -p "require('./SCARS.json').scars.length"` |
-| [Rules](rules.json): each with a gate and a planted fault it must catch | 27 | `node -p "require('./rules.json').rules.length"` |
-| [Mutants](mutants.json): deliberate bugs the tests must kill | 311 | `node -p "require('./mutants.json').mutants.length"` |
-| [Packages](packages): the engines, with the main ones under [What is in the box](#what-is-in-the-box) | 59 | `ls packages \| wc -l` |
-| [Knowledge layers](corpus/strata): graded sources and what they taught | 21 | `ls corpus/strata/*.json \| wc -l` |
+| [Packages](packages) | 63 | `packages/` |
+| [CLI commands](bin) | 64 | `bin/*.ts` (non-test) |
+| [Proved cores](packages/formal/catalog.ts) & [gates](packages/gates/gates) | 15 cores, 10 gates | `packages/formal/*-core`, `packages/gates/gates/` |
+| [Scars](SCARS.json) & [rules](rules.json) | 45 scars, 27 rules | `SCARS.json`, `rules.json` |
+| [Mutants](mutants.json) | 311 | `mutants.json` (bugs tests must kill) |
+| [Canon pillars](corpus/CANON-PILLARS.json) & [strata](corpus/strata) | 12 pillars, 21 strata | `corpus/CANON-PILLARS.json`, `corpus/strata/*.json` |
+<!-- frontdoor-counts:end -->
+
+## What it beats
+
+Prose instructions rely on an agent remembering to follow them. Executable checks refuse broken code before it lands.
+Measured on small projects (22–23 December 2026, [evidence](corpus/strata/19-agents-at-work.json) and [GOALS/BEDROCK.md](GOALS/BEDROCK.md)):
+
+| Verification mode | Without Bedrock | With Bedrock |
+|---|---|---|
+| Advisory prose agents could query (`siso ask`) | 7 of 24 hard tickets right | 8 of 24 |
+| Same knowledge enforced as a deterministic check | 7 of 24 | 19 of 24 |
+| Deterministic check on an unseen project | 0 of 32 | 27 of 32 |
+| Running sign-in & payment drills on live apps | 0 of 5 shops / sites | 5 of 5 |
 
 ## Try it in one minute
 
-You need Git and [Node.js 22.18 or newer](package.json). Replace `../your-project` with the path to your checkout.
+Requires Git and [Node.js 22.18+](package.json). Replace `../your-project` with your checkout path.
 ```sh
 git clone https://github.com/siso-os/siso-ecosystem.git bedrock && cd bedrock
 node bin/siso.ts ask "how do I stop charging a customer twice"
 node bin/siso.ts drills ../your-project
 ```
 
-`ask` explains what has worked and links to the evidence. `drills` checks sign-in and payments where they apply.
-Add the drill to your project's test command so the same mistake fails the next build.
-
-[Agency OS](https://business-os.sisolabs.space/) uses Bedrock's checks to catch regressions in the software it builds for businesses.
+`ask` returns evidence-linked guidance. `drills` runs sign-in and payment probes against your app; add it to your test
+command so regressions fail the next build. [Agency OS](https://business-os.sisolabs.space/) uses Bedrock to gate regressions.
 
 <!-- siso-bigger:start siso-ecosystem. Written by bigger.py from bigger.json in SISO's platform repo. Edit it there, not here. -->
 ## The bigger picture
@@ -70,14 +81,14 @@ The last two rows are where we're heading, not what it does yet. [See how all th
 
 ## Goal and benchmarks
 
-**Goal:** the [perfect form of software](GOALS/BEDROCK.md). It is never reached. These are the bars we hold on the way.
+**Goal:** the [perfect form of software](GOALS/BEDROCK.md). These are the deterministic bars we hold on every change:
 
 | Benchmark | The bar | Measure it |
 |---|---|---|
 | A stranger cannot see another customer's orders ([evidence](corpus/strata/19-agents-at-work.json)) | the drill passes | `node bin/siso.ts drills ../your-project` |
 | Every rule catches its planted fault | zero hard, zero soft findings | `npm run gates` |
 | Every test, no cache | 0 failed, 0 skipped, 0 todo | `npm run test:cold` |
-| Every static check | all pass | `npm run verify` |
+| Every static check & live README counts | all pass | `npm run verify` · `node bin/siso.ts frontdoor-counts --check` |
 | Proofs are fresh before a push | receipts match the tree | `npm run verify:push` |
 
 ## The knowledge behind this
@@ -103,42 +114,28 @@ Node >= 22.18 runs every `.ts` file directly. No build step, no runtime dependen
 npm ci --ignore-scripts && npm rebuild @ast-grep/cli
 npm run verify && npm run gates  # cached static checks and Trust Tier T3
 npm test                          # changed suites, or npm run test:cold for all
-node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html # ranked cut plan
-node bin/siso.ts ci-bench --repos ../one,../two --concurrency 4 --mode full --runs 5 --otel-out spans.jsonl # 1–8 workers, default 4
-node bin/siso.ts ci-bench --repo . --mode fast --write-baseline && git add .github/ci-bench.baseline.json # commit for the ci-fast.yml ratchet
+node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html
 ```
-Full CI benchmarks run trusted probes in a temporary Linux copy with Bubblewrap, GNU time and timeout (20s per check).
-Other checks need actionlint, shellcheck, gitleaks, PostgreSQL 16 (PG_BIN), Docker with postgres:18-bookworm, restic and sqlite3.
-See [the kit guide](packages/kit/README.md#the-crucible) to run the engine on a real product.
+Full CI probes use Bubblewrap, GNU time, and timeout; optional checks use actionlint, shellcheck, gitleaks, PostgreSQL 16,
+Docker, restic, and sqlite3. See [the kit guide](packages/kit/README.md#the-crucible) to run the engine on a product.
 
 ## What is in the box
 
 | Job | Where |
 |---|---|
-| Parse untrusted input, redact logs, budget retries | `packages/contract` |
-| Gates, and proof that each rule bites; checks on your app | `packages/gates`, `packages/scan`, `packages/teeth`, `packages/app-checks` |
-| Cached tests that treat a skip as red; mutants and receipts | `packages/testloop`, `packages/truth` |
-| Stamp a repo and keep it in step | `packages/kit`, `packages/agent-kit` |
-| Database grants and types read from Postgres | `packages/db` |
-| Deploy, sandbox, chaos drills, shadow diff | `packages/deploy`, `packages/host`, `packages/shadow` |
-| Fix small mistakes without a model | `packages/healer` |
-| Proofs for release, ledger, shards, backoff, approvals | `packages/formal` |
-| UI and API locks (`siso-ui`, loopback or DEV only) | `packages/ui-verify` |
-| Agent guards, skills and command-line tools | `.agents/hooks`, `skills/`, `bin/` |
-| Graded sources and distilled canon | `corpus/` |
+| Parse untrusted input, redact logs, integer money, retry budgets | `packages/contract` |
+| Gates, planted-fault proofs, and consumer app checks | `packages/gates`, `packages/scan`, `packages/teeth`, `packages/app-checks` |
+| Cached tests (skips are red), mutants, receipts, formal cores | `packages/testloop`, `packages/truth`, `packages/formal` |
+| Stamp a repo, standardize packs, keep kits in step | `packages/kit`, `packages/agent-kit`, `packs/` |
+| Postgres grants/types, deploy, cap-box sandbox, shadow diff | `packages/db`, `packages/deploy`, `packages/host`, `packages/shadow` |
+| Deterministic healing, UI/API locks, agent hooks, corpus | `packages/healer`, `packages/ui-verify`, `.agents/hooks`, `skills/`, `corpus/` |
 
-The root JSON files are the ledgers. [`AGENTS.md`](AGENTS.md) is the agent's first page.
+Root JSON files are the ledgers. [`AGENTS.md`](AGENTS.md) is the agent's first page.
 
 ## Put Bedrock's kit in your own repo
 
-`node bin/siso-kit.ts init ../my-app --name my-app` stamps a new repo with the checks, the hooks and the agent files.
-Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/README.md).
-Any repository can use [the basics workflow](packages/ci/README.md#basics-for-any-repository). See [consumer checks](bin/README.md) for `siso-canary-trial`, `verify-routes`, `node bin/siso.ts audit --help` and `siso-bedrock-mcp`.
-
-Before a public release, map each path in `provenance.json` to `public-clean`, `client-derived` or `internal-ops`.
-Ask your app about ten common mistakes with `@siso/ecosystem/app-checks` ([what each takes](packages/app-checks/index.ts)); list a
-repo's past bugs worth carrying here with `packages/scar-promote/bin/siso-scar-promote.ts --repo <dir> --own <its/own/folder/>`.
-To require regression tests, list past bugs in `SCARS.json` (`siso.scars/1`: `id`, `title`, `machineGuard`).
+`node bin/siso-kit.ts init ../my-app --name my-app` stamps checks, hooks, and agent files ([kit guide](packages/kit/README.md),
+[basics workflow](packages/ci/README.md#basics-for-any-repository), [consumer checks](bin/README.md), [app-checks](packages/app-checks/index.ts)).
 ```sh
 node bin/siso-provenance.ts --strict-unclassified --map provenance.json README.md LICENSE
 node bin/siso-check.ts --repo ../your-project --require-scars --only old-bugs
@@ -146,5 +143,4 @@ node bin/siso-check.ts --repo ../your-project --require-scars --only old-bugs
 
 ## License
 
-MIT, see [LICENSE](LICENSE).\
-Want this set up for your business? [Talk to us](https://www.sisolabs.space/book-demo/?for=software&from=siso-ecosystem)
+MIT, see [LICENSE](LICENSE). Want this set up for your business? [Talk to us](https://www.sisolabs.space/book-demo/?for=software&from=siso-ecosystem)
