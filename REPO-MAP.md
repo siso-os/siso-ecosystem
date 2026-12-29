@@ -32,6 +32,7 @@
 - `packages/cockpit/index.ts`: Door for @siso/platform/cockpit — client-owned roles.json -> real stock
 - `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
 - `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
+- `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure and consent, ch
 - `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI
 - `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input
 - `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG t
@@ -42,6 +43,7 @@
 - `packages/engine/index.ts`: The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cach
 - `packages/equiv/index.ts`: 2 ts files
 - `packages/evolve/index.ts`: Goal ratchets and deflation.
+- `packages/finops-os/index.ts`: The front door of finops-os: budgets, ledger entries and bank days, chec
 - `packages/fix/index.ts`: The autofix engine's door: the pure planner (packages/fix/autofix.core.t
 - `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard,
 - `packages/flywheel/index.ts`: The flywheel package's front door: GQ-023 cost ledger and router exports
@@ -52,6 +54,7 @@
 - `packages/healer/index.ts`: The healer door: a deterministic, zero-LLM, single-file TypeScript auto-
 - `packages/hear-users/index.ts`: 3 ts files
 - `packages/host/index.ts`: The host door: read-only probes of the machine a check runs on. Tool loo
+- `packages/identity-os/index.ts`: The front door of identity-os: sign-in, offboarding and key rotation, ch
 - `packages/kb/index.ts`: The knowledge base's door: the names bin/siso-kb.ts and the tests import
 - `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold
 - `packages/knowledge/index.ts`: Public door for packages/knowledge — Layer-8 Compiled Knowledge Engine (

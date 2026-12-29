@@ -4,9 +4,9 @@ Money is whole minor units with a currency beside it, and sums use whole-number 
 gives the same answer. No network, model or account.
 
 ```
-node packages/finops-os/bin/siso-finops.ts budget    --config budget.json [--now 2026-01-01T00:00:00Z]
-node packages/finops-os/bin/siso-finops.ts ledger    --config ledger.json
-node packages/finops-os/bin/siso-finops.ts reconcile --config day.json
+node bin/siso.ts finops budget --config budget.json [--now 2026-01-01T00:00:00Z]
+node bin/siso.ts finops ledger --config ledger.json
+node bin/siso.ts finops reconcile --config day.json
 ```
 
 Exit 0 is clean (`WARN` included), 1 has findings, or a budget at `THROTTLE` or `HARD_STOP`, 2 is bad usage. `--json` prints

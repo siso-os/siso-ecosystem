@@ -128,6 +128,12 @@
       "shipsToClients": true,
       "reason": "Fast untrusted compiler guards backed by authoritative verification."
     },
+    "packages/compliance-os": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Static data-residency, erasure and consent checks; reads code and config without a model."
+    },
     "packages/compound": {
       "bucket": "check",
       "artifact": "bedrock-check",
@@ -188,6 +194,12 @@
       "shipsToClients": false,
       "reason": "Experimental k-monotone deflation and autonomous evolution harness."
     },
+    "packages/finops-os": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Budget breaker, exchange-rate and ledger checks, and bank-day reconciliation in whole minor units."
+    },
     "packages/fix": {
       "bucket": "check",
       "artifact": "bedrock-check",
@@ -247,6 +259,12 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Read-only host tool probes and cap-box sandbox helpers (disk ops move to bedrock-machine)."
+    },
+    "packages/identity-os": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Sign-in, passkey, one-time-code, offboarding and key-rotation contracts, with probes for your own code."
     },
     "packages/kb": {
       "bucket": "lab",

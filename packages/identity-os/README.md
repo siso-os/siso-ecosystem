@@ -4,10 +4,10 @@ Contracts for the parts of identity that fail quietly. Each has a verifier that 
 that tries the known attacks on **your own** function and reports the ones that get through. No network, model or account.
 
 ```
-node packages/identity-os/bin/siso-identity.ts auth     --config auth.json
-node packages/identity-os/bin/siso-identity.ts offboard --config events.json [--now 2026-01-01T00:00:00Z]
-node packages/identity-os/bin/siso-identity.ts keys     --config ring.json   [--now 2026-01-01T00:00:00Z]
-node packages/identity-os/bin/siso-identity.ts scan     --dir src
+node bin/siso.ts identity auth --config auth.json
+node bin/siso.ts identity offboard --config events.json [--now 2026-01-01T00:00:00Z]
+node bin/siso.ts identity keys --config ring.json   [--now 2026-01-01T00:00:00Z]
+node bin/siso.ts identity scan --dir src
 ```
 
 Exit 0 is clean, 1 has findings, 2 is bad usage. `--json` prints `siso.identity/1`.
