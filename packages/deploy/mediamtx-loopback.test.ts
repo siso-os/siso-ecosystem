@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { mapBounded } from '../contract/contract.api.ts'
 import { fixtureOf, sha256Hex, summarize, syntheticRecording, type Proto } from './mediamtx-double.ts'
 import { findBinary, replayFixture, startHarness, type Harness } from './mediamtx-loopback.ts'
 
@@ -86,16 +87,56 @@ test('MUTANT non-loopback harness host refused before any socket or process (dou
   for (const mode of ['double', 'real', 'auto'] as const) await assert.rejects(async () => { const h = await startHarness({ mode, host: '0.0.0.0' }); await h.stop() }, /refused/, mode)
 })
 
-const fakeBinary = (name: string, rtmpHost: string): string => {
+const fakeBinary = (name: string, rtmpHost: string, conflicts = 0): string => {
   const file = join(dir, name)
-  const body = [`#!${process.execPath}`, "const fs = require('node:fs')",
-    "const cfg = fs.readFileSync(process.argv[2], 'utf8')",
-    "const rtmp = /^rtmpAddress: (.+)$/m.exec(cfg)[1], srt = /^srtAddress: (.+)$/m.exec(cfg)[1]",
-    `console.log('2026/01/01 00:00:00 INF [RTMP] listener opened on ' + ${JSON.stringify(rtmpHost)} + rtmp.slice(rtmp.indexOf(':')) + ' (TCP)')`,
-    "console.error('2026/01/01 00:00:00 INF [SRT] listener opened on ' + srt + ' (UDP)')", "setInterval(() => {}, 1000)", ''].join('\n')
+  const body = `#!${process.execPath}
+const fs = require('node:fs'), net = require('node:net')
+const cfg = fs.readFileSync(process.argv[2], 'utf8')
+const port = (key) => Number(new RegExp('^' + key + 'Address: 127[.]0[.]0[.]1:([0-9]+)$', 'm').exec(cfg)[1])
+const rtmp = port('rtmp'), api = port('api'), srt = port('srt')
+const host = '127.0.0.1'
+if (rtmp === api) throw Error('duplicate TCP ports')
+net.createServer().listen(rtmp, host, () => {
+  console.log('INF [RTMP] listener opened on ' + ${JSON.stringify(rtmpHost)} + ':' + rtmp + ' (TCP)')
+  require('node:dgram').createSocket('udp4').bind(srt, host, () => {
+    console.error('INF [SRT] listener opened on ' + host + ':' + srt + ' (UDP)')
+    const attempts = __filename + '.attempts'
+    fs.appendFileSync(attempts, 'x')
+    const collide = fs.statSync(attempts).size <= ${conflicts}
+    net.createServer().listen(collide ? rtmp : api, host, () => {
+      console.log('INF [API] listener opened on ' + host + ':' + api + ' (TCP)')
+    })
+  })
+})
+`
   writeFileSync(file, body, 'utf8'); chmodSync(file, 0o755)
   return file
 }
+
+test('25 parallel starts bind distinct RTMP and API listeners and keep the double bound', async () => {
+  const binary = fakeBinary('mediamtx-parallel', '127.0.0.1')
+  const doubles = await mapBounded(Array.from({ length: 25 }), 25, () => double())
+  assert.equal(new Set(doubles.map((h) => h.rtmpPort)).size, 25)
+  assert.equal(new Set(doubles.map((h) => h.srtPort)).size, 25)
+  await mapBounded(doubles, 4, async () => {
+    const h = await startHarness({ mode: 'real', binary })
+    try {
+      const api = /\[API\] listener opened on 127\.0\.0\.1:(\d+)/.exec(h.lines().join('\n'))
+      assert.ok(api)
+      assert.notEqual(Number(api[1]), h.rtmpPort)
+    } finally { await h.stop() }
+  })
+})
+
+test('a late API bind conflict gets fresh ports, persistent conflicts stop after three attempts', async () => {
+  const once = fakeBinary('mediamtx-once', '127.0.0.1', 1)
+  const h = await startHarness({ mode: 'real', binary: once })
+  await h.stop()
+  assert.equal(readFileSync(once + '.attempts', 'utf8'), 'xx')
+  const always = fakeBinary('mediamtx-busy', '127.0.0.1', 3)
+  await assert.rejects(() => startHarness({ mode: 'real', binary: always }), /EADDRINUSE/)
+  assert.equal(readFileSync(always + '.attempts', 'utf8'), 'xxx')
+})
 
 test('real-binary path (fake mediamtx that announces its listeners): config handed over, loopback verified, process stopped', async () => {
   const bin = fakeBinary('mediamtx-ok', '127.0.0.1')
@@ -112,6 +153,7 @@ test('the real binary runs in its own temp folder with MoQ off: its generated TL
   const file = join(dir, 'mediamtx-where')
   writeFileSync(file, [`#!${process.execPath}`, "console.log('where ' + process.cwd() + ' moq=' + process.env['MTX_MOQ'])",
     "console.log('INF [RTMP] started with listener on 127.0.0.1:1935 (TCP/RTMP)')",
+    "console.log('INF [API] started with listener on 127.0.0.1:9997 (TCP/HTTP)')",
     "console.log('INF [SRT] started with listener on 127.0.0.1:8890 (UDP/SRT)')",
     'setInterval(() => {}, 1000)', ''].join('\n'), 'utf8')
   chmodSync(file, 0o755)

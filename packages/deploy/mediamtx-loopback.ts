@@ -5,11 +5,13 @@
 // not a media server. A short stream becomes "N RTP packets lost", a silent one "closed: timed out".
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createSocket } from 'node:dgram'
+import { createSocket, type Socket as DatagramSocket } from 'node:dgram'
 import { accessSync, constants, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { connect, createServer, type Socket } from 'node:net'
+import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { retry, RetryBudget } from '../contract/reliability.api.ts'
 import { assertLoopback, checkFixture, LOOPBACK, parseEvents, renderConfig, SRT_PAYLOAD, summarize, validateConfigText, type Fixture, type MediaEvent, type Proto } from './mediamtx-double.ts'
 
 export interface Stats { readonly rtmpBytes: number; readonly rtmpSha256: string; readonly srtBytes: number; readonly srtDatagrams: number; readonly srtSha256: string }
@@ -33,7 +35,7 @@ export interface HarnessOptions { readonly mode?: 'auto' | 'real' | 'double'; re
 
 function makeLog() {
   const lines: string[] = []
-  const waiters: { re: RegExp; resolve: (l: string) => void }[] = []
+  const waiters: { re: RegExp; resolve: (l: string) => void; reject: (e: Error) => void }[] = []
   const push = (l: string): void => {
     lines.push(l)
     for (const w of waiters.filter((x) => x.re.test(l))) { waiters.splice(waiters.indexOf(w), 1); w.resolve(l) }
@@ -41,11 +43,12 @@ function makeLog() {
   const waitFor = (re: RegExp, ms = 5000): Promise<string> => new Promise<string>((resolve, reject) => {
     const hit = lines.find((l) => re.test(l))
     if (hit !== undefined) { resolve(hit); return }
-    const w = { re, resolve: (l: string): void => { clearTimeout(timer); resolve(l) } }
+    const w = { re, resolve: (l: string): void => { clearTimeout(timer); resolve(l) }, reject: (e: Error): void => { clearTimeout(timer); reject(e) } }
     const timer = setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); reject(new Error(`timed out after ${ms} ms waiting for ${re}`)) }, ms)
     waiters.push(w)
   })
-  return { lines, push, waitFor }
+  const close = (e: Error): void => { for (const w of waiters.splice(0)) w.reject(e) }
+  return { lines, push, waitFor, close }
 }
 function idleTimer(ms: number, onIdle: () => void): { arm(): void; clear(): void } {
   let t: NodeJS.Timeout | undefined
@@ -54,7 +57,7 @@ function idleTimer(ms: number, onIdle: () => void): { arm(): void; clear(): void
 }
 const closeServer = (s: { close(cb: () => void): unknown }): Promise<void> => new Promise<void>((res) => { s.close(() => { res() }) })
 
-interface DoubleOptions { readonly host: string; readonly rtmpPort: number; readonly srtPort: number; readonly path: string; readonly idleMs: number }
+interface DoubleOptions { readonly host: string; readonly path: string; readonly idleMs: number }
 
 /** The deterministic stand-in: fixed timestamps, fixed S1, no clock, no randomness. */
 async function startLoopbackDouble(o: DoubleOptions): Promise<Harness> {
@@ -119,13 +122,14 @@ async function startLoopbackDouble(o: DoubleOptions): Promise<Harness> {
     if (msg.length === 0) { ut.clear(); if (!ended) finish('srt', 'SRT', peer); ended = false; peer = null; return }
     got.srt += msg.length; got.datagrams++; hash.srt.update(msg); ut.arm()
   })
-  await new Promise<void>((res, rej) => { rtmp.once('error', rej); rtmp.listen(o.rtmpPort, o.host, () => { res() }) })
-  await new Promise<void>((res, rej) => { udp.once('error', rej); udp.bind(o.srtPort, o.host, () => { res() }) })
-  emit('INF', `[RTMP] listener opened on ${o.host}:${o.rtmpPort} (TCP)`)
-  emit('INF', `[SRT] listener opened on ${o.host}:${o.srtPort} (UDP)`)
+  const rtmpPort = await listen(rtmp)
+  let srtPort: number
+  try { srtPort = await bind(udp) } catch (e) { await closeServer(rtmp); throw e }
+  emit('INF', `[RTMP] listener opened on ${o.host}:${rtmpPort} (TCP)`)
+  emit('INF', `[SRT] listener opened on ${o.host}:${srtPort} (UDP)`)
   return {
-    kind: 'double', host: o.host, rtmpPort: o.rtmpPort, srtPort: o.srtPort, path: o.path,
-    rtmpUrl: () => `rtmp://${o.host}:${o.rtmpPort}/${o.path}`, srtUrl: () => `srt://${o.host}:${o.srtPort}?streamid=publish:${o.path}`,
+    kind: 'double', host: o.host, rtmpPort, srtPort, path: o.path,
+    rtmpUrl: () => `rtmp://${o.host}:${rtmpPort}/${o.path}`, srtUrl: () => `srt://${o.host}:${srtPort}?streamid=publish:${o.path}`,
     lines: () => L.lines, events: () => parseEvents(L.lines), waitFor: L.waitFor,
     expect: (proto, bytes) => { want[proto] = bytes; got[proto] = 0; hash[proto] = createHash('sha256'); if (proto === 'srt') got.datagrams = 0 },
     stats: () => ({ rtmpBytes: got.rtmp, rtmpSha256: hash.rtmp.copy().digest('hex'), srtBytes: got.srt, srtDatagrams: got.datagrams, srtSha256: hash.srt.copy().digest('hex') }),
@@ -144,24 +148,34 @@ export function findBinary(explicit?: string, pathEnv: string = process.env['PAT
   for (const dir of pathEnv.split(delimiter)) if (dir !== '' && ok(join(dir, 'mediamtx'))) return join(dir, 'mediamtx')
   return null
 }
-async function freePort(kind: 'tcp' | 'udp'): Promise<number> {
-  if (kind === 'udp') {
-    const s = createSocket('udp4')
-    await new Promise<void>((res, rej) => { s.once('error', rej); s.bind(0, LOOPBACK, () => { res() }) })
-    const port = s.address().port
-    await closeServer(s)
-    return port
-  }
-  const s = createServer()
-  await new Promise<void>((res, rej) => { s.once('error', rej); s.listen(0, LOOPBACK, () => { res() }) })
-  const addr = s.address()
-  await closeServer(s)
+async function listen(server: Server): Promise<number> {
+  await new Promise<void>((res, rej) => { server.once('error', rej); server.listen(0, LOOPBACK, res) })
+  const addr = server.address()
   if (addr === null || typeof addr === 'string') throw new Error('no tcp port')
   return addr.port
 }
+async function bind(socket: DatagramSocket): Promise<number> {
+  await new Promise<void>((res, rej) => { socket.once('error', rej); socket.bind(0, LOOPBACK, res) })
+  return socket.address().port
+}
 
-async function startReal(binary: string, o: DoubleOptions & { readonly apiPort: number; readonly startupMs: number }): Promise<Harness> {
-  const cfg = renderConfig({ host: o.host, rtmpPort: o.rtmpPort, srtPort: o.srtPort, apiPort: o.apiPort, path: o.path })
+// MediaMTX takes port numbers, not open descriptors. Hold both TCP listeners through allocation.
+async function reservePorts() {
+  const reserve = () => createServer((socket) => { socket.destroy() })
+  const rtmp = reserve(), api = reserve(), srt = createSocket('udp4')
+  try {
+    return { rtmpPort: await listen(rtmp), apiPort: await listen(api), srtPort: await bind(srt) }
+  } finally {
+    await Promise.all([closeServer(rtmp), closeServer(api), closeServer(srt)])
+  }
+}
+
+class PortInUse extends Error {}
+const portBudget = new RetryBudget()
+
+async function startReal(binary: string, o: DoubleOptions & { readonly startupMs: number }): Promise<Harness> {
+  const ports = await reservePorts()
+  const cfg = renderConfig({ host: o.host, ...ports, path: o.path })
   const bad = validateConfigText(cfg)
   if (bad.length > 0) throw new Error(`generated config failed its own check: ${bad.join('; ')}`)
   const dir = mkdtempSync(join(tmpdir(), 'mtx-'))
@@ -170,14 +184,21 @@ async function startReal(binary: string, o: DoubleOptions & { readonly apiPort: 
   // From 1.22 the binary starts MoQ on every interface and writes a TLS key into its folder. An older one ignores the setting,
   // which its config file would refuse.
   const child = spawn(binary, [join(dir, 'mediamtx.yml')], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { MTX_MOQ: 'no' } })
-  const exited = new Promise<void>((res) => { child.once('exit', () => { res() }) })
+  const exited = new Promise<void>((res) => {
+    child.once('close', () => {
+      const conflict = L.lines.find((line) => /EADDRINUSE|address already in use/i.test(line))
+      L.close(conflict ? new PortInUse(conflict) : new Error('mediamtx exited before listener readiness'))
+      res()
+    })
+  })
   for (const stream of [child.stdout, child.stderr]) {
     let buf = ''
     stream.setEncoding('utf8')
     stream.on('data', (c: string) => { buf += c; const parts = buf.split('\n'); buf = parts.pop() ?? ''; for (const p of parts) L.push(p) })
+    stream.once('end', () => { if (buf) L.push(buf) })
   }
   const stop = async (): Promise<void> => {
-    if (child.exitCode === null && child.signalCode === null) {
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM')
       const t = setTimeout(() => { child.kill('SIGKILL') }, 3000)
       await exited
@@ -187,15 +208,15 @@ async function startReal(binary: string, o: DoubleOptions & { readonly apiPort: 
   }
   try {
     const failed = new Promise<never>((_, rej) => { child.once('error', rej) })
-    const up = (proto: 'RTMP' | 'SRT'): Promise<string> =>
+    const up = (proto: 'RTMP' | 'SRT' | 'API'): Promise<string> =>
       L.waitFor(new RegExp(`\\[${proto}\\] (?:listener opened|started with listener)`), o.startupMs)
-    await Promise.race([Promise.all([up('RTMP'), up('SRT')]), failed])
+    await Promise.race([Promise.all([up('RTMP'), up('SRT'), up('API')]), failed])
     const sum = summarize(parseEvents(L.lines))
     if (sum.nonLoopback.length > 0) throw new Error(`mediamtx announced a non-loopback listener (${sum.nonLoopback.join(', ')}): refused`)
   } catch (e) { await stop(); throw e }
   return {
-    kind: 'real', host: o.host, rtmpPort: o.rtmpPort, srtPort: o.srtPort, path: o.path,
-    rtmpUrl: () => `rtmp://${o.host}:${o.rtmpPort}/${o.path}`, srtUrl: () => `srt://${o.host}:${o.srtPort}?streamid=publish:${o.path}`,
+    kind: 'real', host: o.host, rtmpPort: ports.rtmpPort, srtPort: ports.srtPort, path: o.path,
+    rtmpUrl: () => `rtmp://${o.host}:${ports.rtmpPort}/${o.path}`, srtUrl: () => `srt://${o.host}:${ports.srtPort}?streamid=publish:${o.path}`,
     lines: () => L.lines, events: () => parseEvents(L.lines), waitFor: L.waitFor, expect: () => undefined,
     stats: () => ({ rtmpBytes: 0, rtmpSha256: '', srtBytes: 0, srtDatagrams: 0, srtSha256: '' }), stop,
   }
@@ -208,9 +229,13 @@ export async function startHarness(o: HarnessOptions = {}): Promise<Harness> {
   const mode = o.mode ?? 'auto'
   const bin = mode === 'double' ? null : findBinary(o.binary, o.pathEnv)
   if (mode === 'real' && bin === null) throw new Error('mode real requested but no mediamtx binary was found')
-  const base = { host, rtmpPort: await freePort('tcp'), srtPort: await freePort('udp'), path: o.path ?? 'live', idleMs: o.idleMs ?? 300 }
+  const base = { host, path: o.path ?? 'live', idleMs: o.idleMs ?? 300 }
   if (bin === null) return startLoopbackDouble(base)
-  return startReal(bin, { ...base, apiPort: await freePort('tcp'), startupMs: o.startupMs ?? 10_000 })
+  // A different process can win the handoff. Only a reported bind conflict gets fresh ports.
+  return retry(() => startReal(bin, { ...base, startupMs: o.startupMs ?? 10_000 }), {
+    budget: portBudget, maxAttempts: 3, baseMs: 10, capMs: 40, rng: Math.random, sleep: (ms) => delay(ms),
+    classify: (e) => e instanceof PortInUse ? 'error' : 'fatal',
+  })
 }
 
 export interface ReplayOptions { readonly chunkBytes?: number; readonly dropEveryNth?: number; readonly stallAfterBytes?: number }
