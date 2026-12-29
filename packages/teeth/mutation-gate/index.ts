@@ -4,14 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { sha256 } from '../../contract/contract.api.ts';
 import { emptyTestFiles, parseTap, verdict } from '../strict-test-assert.ts';
+import { runWorkerSchemata, type Mutant } from '../worker-schemata.ts';
 
-export interface Mutant {
-  readonly id: string;
-  /** UTF-16 offset in the original target. Each edit is applied independently. */
-  readonly offset: number;
-  readonly from: string;
-  readonly to: string;
-}
+export type { Mutant };
 
 /** One self-contained Node test project. Supply all inputs as portable relative paths and UTF-8 text.
  * Use only deterministic tests with no dependencies outside this snapshot. Copies isolate edits, not untrusted code. */
@@ -21,6 +16,9 @@ export interface MutationPlan {
   readonly tests: readonly string[];
   readonly mutants: readonly Mutant[];
   readonly timeoutMs?: number;
+  /** `worker-schemata` judges mutants in warm worker threads, and gives each one a worker cannot judge exactly a process of its own.
+   * The baseline runs in a process either way. Without it, every mutant does. */
+  readonly mode?: 'subprocess' | 'worker-schemata';
   /** Use a trusted directory. Grant publication only to the trusted writer. */
   readonly cache?: { readonly directory: string; readonly publish?: boolean };
 }
@@ -112,8 +110,11 @@ export function runMutationGate(plan: MutationPlan): MutationLedger {
   const { files, target, tests, mutants, cache } = plan;
   const inputs = Object.keys(files).toSorted().map(path => [path, files[path]]);
   const edits = mutants.map(({ id, offset, from, to }) => [id, offset, from, to]);
-  const runner = [import.meta.filename, join(import.meta.dirname, '../strict-test-assert.ts')].map(path => sha256(readFileSync(path)));
-  const key = sha256(JSON.stringify([runner, process.version, process.platform, process.arch, inputs, target, tests, timeout, edits]));
+  const fast = plan.mode === 'worker-schemata';
+  const engine = ['mutation-gate/index.ts', 'strict-test-assert.ts', ...(fast ? ['worker-schemata.ts'] : [])];
+  const runner = engine.map(path => sha256(readFileSync(join(import.meta.dirname, '..', path))));
+  const mode = fast ? ['worker-schemata'] : [];
+  const key = sha256(JSON.stringify([runner, process.version, process.platform, process.arch, inputs, target, tests, timeout, edits, ...mode]));
   const file = cache && join(cache.directory, key + '.json');
   const green = mutants.map(({ id }) => ({ id, status: 'killed' as const }));
   const expected = JSON.stringify({ key, baseline: 'passed', results: green }) + '\n';
@@ -121,9 +122,11 @@ export function runMutationGate(plan: MutationPlan): MutationLedger {
 
   const baseline = observe(plan, original, timeout);
   if (baseline !== 'passed') return { key, cached: false, ok: false, baseline, results: [] };
+  const read = (path: string): string | undefined => Object.hasOwn(files, path) ? files[path] : undefined;
+  const warm = fast ? runWorkerSchemata({ read, target, tests, mutants, timeoutMs: timeout }).verdicts : null;
   const results = mutants.map(({ id, offset, from, to }) => {
     const source = original.slice(0, offset) + to + original.slice(offset + from.length);
-    const outcome = observe(plan, source, timeout);
+    const outcome = warm?.get(id) ?? observe(plan, source, timeout);
     const status = outcome === 'assertion' ? 'killed' : outcome === 'passed' ? 'survived' : outcome;
     return { id, status } as const;
   });
