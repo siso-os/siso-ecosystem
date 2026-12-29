@@ -65,6 +65,7 @@
     "siso-agent-kit": "./bin/siso-agent-kit.ts",
     "siso-autoupdate": "./bin/siso-autoupdate.ts",
     "siso-bedrock": "./bin/siso.ts",
+    "siso-bedrock-mcp": "./.out/speed/siso-bedrock-mcp.mjs",
     "siso-bench": "./bin/siso-bench.ts",
     "siso-cap-box": "./bin/siso-cap-box.ts",
     "siso-check": "./.out/speed/siso-check.mjs",
