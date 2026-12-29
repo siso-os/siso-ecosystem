@@ -1,0 +1,1 @@
+Checks privacy, consent and data-residency contracts at build time.

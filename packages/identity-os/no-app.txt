@@ -1,0 +1,1 @@
+Checks sign-in, offboarding and key-rotation contracts at build time.

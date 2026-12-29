@@ -1,0 +1,1 @@
+Checks budgets, currency entries and bank reconciliation at build time.
