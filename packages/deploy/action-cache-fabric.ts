@@ -7,9 +7,9 @@
 // A read never trusts a tier. Bytes that do not hash to their digest are dropped and the next tier is asked, so the worst a
 // broken cache can do is a miss. The remote tier may be down or lying: that too is a miss with a reason, never a throw.
 import { randomUUID, type KeyObject } from 'node:crypto';
-import { copyFileSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { isRecord, parseJson, sha256, writeFileWhole } from '../contract/contract.api.ts';
 import {
   canPublishProof, getArtifact, normalizeKey, putArtifact, putSignedProof, signSigV4, verifyProofEnvelope, type RemoteCacheConfig,
 } from '../testloop/index.ts';
@@ -104,16 +104,6 @@ const readOrNull = (path: string): Buffer | null => {
   try { return readFileSync(path); } catch (e) { if (errCode(e) === 'ENOENT') return null; throw e; }
 };
 
-function writeWhole(path: string, data: string | Buffer): void {
-  const temp = tempIn(join(path, '..'));
-  try {
-    writeFileSync(temp, data, { flag: 'wx', mode: 0o444 });
-    renameSync(temp, path);
-  } finally {
-    rmSync(temp, { force: true });
-  }
-}
-
 /** One local tier. `replace` is L1's rule (the latest result wins); without it the first record published stays. */
 class LocalTier {
   readonly dir: string;
@@ -156,14 +146,14 @@ class LocalTier {
     const existing = readOrNull(blob);
     if (!existing || sha256(existing) !== digest) {
       if (existing) rmSync(blob, { force: true });
-      if (source === null) writeWhole(blob, bytes);
+      if (source === null) writeFileWhole(blob, bytes, { mode: 0o444 });
       else publishImmutable(source, blob, this.#link);
     }
     const record = `${JSON.stringify({ schema: ACTION_CACHE_SCHEMA, key, digest, size: bytes.length })}\n`;
     const path = recordPath(this.dir, key);
     if (this.#replace) {
       const same = this.lookup(key)?.digest === digest;
-      if (!same) writeWhole(path, record);
+      if (!same) writeFileWhole(path, record, { mode: 0o444 });
       return same && existing ? 'present' : 'written';
     }
     const temp = tempIn(join(path, '..'));
