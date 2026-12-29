@@ -3,9 +3,9 @@
 // or a --prompts file (never reported as 0).
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { surface } from './files.ts';
+import { discoverKvLintTargets, surface } from './files.ts';
 import { estimateTokens, TOKEN_FORMULA, type Cost } from './pricing.ts';
-import { budget, lintCode, lintMarkdown, type Finding } from './rules.ts';
+import { budget, lintCode, lintKvPrefixContent, lintMarkdown, type Finding, type KvCacheFinding } from './rules.ts';
 
 export interface Policy {
   readonly costs: (tokens: number) => readonly Cost[];
@@ -74,5 +74,54 @@ export function scan(o: CacheLintOptions, policy: Policy): CacheLintReport {
   return {
     exit: findings.length ? 1 : 0, error: null, markdown: s.markdown.length, code: s.code.length, findings,
     cost: o.costReport ? prefixCost(o.repo, s.boot, o.tokens, policy) : null,
+  };
+}
+
+export interface KvCacheLintReport {
+  readonly schema: 'siso.kv-cache-lint/1';
+  readonly elapsedMs: number;
+  readonly filesScanned: number;
+  readonly totalBytesScanned: number;
+  readonly totalPrefixBytesInvalidated: number;
+  readonly ok: boolean;
+  readonly findings: readonly KvCacheFinding[];
+}
+
+export interface KvCacheLintOptions {
+  readonly prefixWindowRatio?: number;
+  readonly includeExtraPaths?: readonly string[];
+}
+
+/** Scan a repository's prompts, skills, BEDROCK-STATUS.json, and agent-kit templates for KV prefix-cache killers. */
+export function lintKvPrefixRepo(repoRoot: string, opts: KvCacheLintOptions = {}): KvCacheLintReport {
+  const t0 = performance.now();
+  const root = resolve(repoRoot);
+  const targets = discoverKvLintTargets(root, opts.includeExtraPaths);
+  const findings: KvCacheFinding[] = [];
+  let totalBytesScanned = 0;
+  let totalPrefixBytesInvalidated = 0;
+
+  for (const rel of targets) {
+    const content = readFileSync(join(root, rel), 'utf8');
+    totalBytesScanned += Buffer.byteLength(content, 'utf8');
+    const fileFindings = lintKvPrefixContent(
+      rel,
+      content,
+      opts.prefixWindowRatio === undefined ? undefined : { prefixWindowRatio: opts.prefixWindowRatio },
+    );
+    if (fileFindings.length > 0) {
+      findings.push(...fileFindings);
+      totalPrefixBytesInvalidated += Math.max(...fileFindings.map((f) => f.prefixBytesInvalidated));
+    }
+  }
+
+  return {
+    schema: 'siso.kv-cache-lint/1',
+    elapsedMs: Number((performance.now() - t0).toFixed(2)),
+    filesScanned: targets.length,
+    totalBytesScanned,
+    totalPrefixBytesInvalidated,
+    ok: findings.length === 0,
+    findings,
   };
 }

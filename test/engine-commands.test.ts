@@ -49,5 +49,4 @@ test('workflow check reads the scheduled canary and structural gates reject an o
 test('tool dispatch forwards AST arguments and preserves clock and isolation refusals', () => {
   assert.match(cli(0, 'ast-grep', '--version'), /ast-grep \d/);
   assert.match(cli(2, 'warp-test', 'unknown.test.ts'), /not there: unknown.test.ts/);
-  assert.match(cli(2, 'proved-worlds'), /<store> -- <command/);
 });

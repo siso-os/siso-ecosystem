@@ -77,5 +77,3 @@ export type {
   LocatorVerdict, MemberRef, TruthClaim, TruthCode, TruthEvidence, TruthFinding,
   TruthLevel, TruthVerdict, VerdictItem,
 } from './locator.ts';
-export { discoverKvLintTargets, formatKvCacheReport, lintKvPrefixContent, lintKvPrefixRepo } from './kv-cache-lint.ts';
-export type { KvCacheFinding, KvCacheLintOptions, KvCacheLintReport, KvKillerKind } from './kv-cache-lint.ts';

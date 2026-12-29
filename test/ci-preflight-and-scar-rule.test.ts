@@ -250,7 +250,6 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
   assert.equal(realPlan.deoptReason, null);
   assert.deepEqual(realPlan.workflows, [
     'bedrock-canary.yml',
-    'blood-next-bench.yml',
     'blood-tools.yml',
     'ci-queue-spawn-bench.yml',
     'ci-tools-image.yml',
@@ -260,7 +259,6 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
     'live-types.yml',
     'one-pass.yml',
     'proved-cores.yml',
-    'proved-skip-core.yml',
     'rust-crates-release.yml',
     'verify.yml',
   ]);

@@ -1227,13 +1227,15 @@
     "bin/siso-cache-lint.ts",
     "packages/cachelint/**",
     "test/siso-cache-lint.test.ts",
-    "test/siso-cache-lint-cli.test.ts"
+    "test/siso-cache-lint-cli.test.ts",
+    "packages/cachelint/kv-prefix.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "test/siso-cache-lint.test.ts",
-    "test/siso-cache-lint-cli.test.ts"
+    "test/siso-cache-lint-cli.test.ts",
+    "packages/cachelint/kv-prefix.test.ts"
    ],
    "planted": [
     {

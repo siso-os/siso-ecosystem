@@ -86,12 +86,6 @@
       "shipsToClients": true,
       "reason": "Wall-clock and token-weight budget ratchets run in verify."
     },
-    "packages/blood-next": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Experimental Blood SIMD and hot-swap engines not wired into shipping checks."
-    },
     "packages/blood-tools": {
       "bucket": "lab",
       "artifact": "none",
@@ -307,12 +301,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Fail-on-base, pass-on-head bug-fix proof runner with vacuous-run rejection."
-    },
-    "packages/proved-skip": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Cage-recorded deterministic skip prover converging into unified testloop cache."
     },
     "packages/race": {
       "bucket": "lab",
