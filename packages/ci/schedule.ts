@@ -186,15 +186,46 @@ function readCgroupMemory(
   return { limitBytes: bestLimit, currentBytes: bestLimit !== null ? bestCurrent : leafCurrent };
 }
 
-/** Detect effective CPU cores and RAM ceiling/headroom from OS + Linux cgroup v2 (`cpu.max`, `memory.max`, `memory.current`). */
+const minOf = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
+
+/** The folders of one cgroup v1 controller, leaf first. A container mounts its own group at the root, so the root counts too. */
+function v1Dirs(controller: string, readFile: (path: string) => string | null): string[] {
+  for (const line of (readFile('/proc/self/cgroup') ?? '').split('\n')) {
+    const [, names = '', path = ''] = /^\d+:([^:]+):(\/.*)$/.exec(line) ?? [];
+    if (!names.split(',').includes(controller)) continue;
+    const parts = path.split('/').filter((seg) => seg !== '');
+    return parts.map((_, i) => ['/sys/fs/cgroup', controller, ...parts.slice(0, parts.length - i)].join('/')).concat(`/sys/fs/cgroup/${controller}`);
+  }
+  return [];
+}
+
+/** CPU and RAM limits of cgroup v1 (`cpu.cfs_quota_us`, `memory.limit_in_bytes`). A quota of -1 is no limit. */
+function readCgroupV1(readFile: (path: string) => string | null) {
+  let cpus: number | null = null, limitBytes: number | null = null, currentBytes: number | null = null;
+  for (const dir of v1Dirs('cpu', readFile)) {
+    const quota = readFile(`${dir}/cpu.cfs_quota_us`), period = readFile(`${dir}/cpu.cfs_period_us`);
+    if (quota !== null && period !== null) cpus = minOf(cpus, cgroupCpus(`${quota.trim()} ${period.trim()}`));
+  }
+  for (const dir of v1Dirs('memory', readFile)) {
+    const limit = cgroupBytes(readFile(`${dir}/memory.limit_in_bytes`) ?? 'max');
+    if (limit === null || (limitBytes !== null && limit >= limitBytes)) continue;
+    limitBytes = limit;
+    currentBytes = cgroupCurrentBytes(readFile(`${dir}/memory.usage_in_bytes`) ?? '');
+  }
+  return { cpus, limitBytes, currentBytes };
+}
+
+/** Detect effective CPU cores and RAM ceiling/headroom from OS + Linux cgroup v2 (`cpu.max`, `memory.max`, `memory.current`) or v1. */
 export function detectHostResources(deps: HostProbeDeps = {}): HostResources {
   const readFile = deps.readFile ?? readFileOrNull;
   const osCpus = Math.max(1, (deps.availableParallelism ?? availableParallelism)());
   const osMem = Math.max(1, (deps.totalmem ?? totalmem)());
-  const parts = cgroupHierarchy(readFile);
-  if (parts === null) return { cpus: osCpus, memBytes: osMem };
-  const cgCpu = readCgroupCpuLimit(parts, readFile);
-  const cgMem = readCgroupMemory(parts, readFile);
+  const parts = cgroupHierarchy(readFile), v1 = readCgroupV1(readFile);
+  const cgCpu = minOf(parts === null ? null : readCgroupCpuLimit(parts, readFile), v1.cpus);
+  const v2 = parts === null ? { limitBytes: null, currentBytes: null } : readCgroupMemory(parts, readFile);
+  // v1 writes "no limit" as a number near 2^63, which the machine's own memory always undercuts.
+  const v1Mem = v1.limitBytes !== null && v1.limitBytes < osMem ? v1 : { limitBytes: null, currentBytes: null };
+  const cgMem = v2.limitBytes === null && v1Mem.limitBytes !== null ? v1Mem : v2;
   const cpus = Math.min(osCpus, cgCpu ?? osCpus);
   const memBytes = Math.min(osMem, cgMem.limitBytes ?? osMem);
   if (cgMem.limitBytes !== null && cgMem.currentBytes !== null) {

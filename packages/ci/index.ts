@@ -21,6 +21,16 @@ export { assertFresh, assertLocalFresh, listFilesAt, materializeMergeTree, merge
 export type { MergePair, MergeTreeResult } from './merge-tree.ts';
 export { closeOnce, decidePool, livePool, queryPoolLeases, warmDir, warmTypecheckEnv } from './warm.ts';
 export type { LivePool, PoolDecision, WarmPoolHandle } from './warm.ts';
+export { buildFastEnv, fitsShm, openFastEnv } from './fast-env.ts';
+export type { FastEnv, FastEnvFacts, FastEnvOptions, OpenFastEnv } from './fast-env.ts';
+export { decideLane, LANE_GATE_SCHEMA, readJobBlock } from './lane-gate.ts';
+export type { Lane, LaneDecision, LaneFacts, LaneReason } from './lane-gate.ts';
+export { digestLog, digestReceipt, DIGEST_SCHEMA, failureFingerprint, formatDigest } from './verify-digest.ts';
+export type { CiDigest, DigestOptions, Failure } from './verify-digest.ts';
+export { residencyFindings } from './residency.ts';
+export type { Residency, ResidencyFacts, ResidencyFinding } from './residency.ts';
+export { planInit } from './init.ts';
+export type { InitPlan, InitProfile } from './init.ts';
 export { evictWarm, touchWarmEntry, warmEvictMain } from './warm-evict.ts';
 export type { WarmEntry, WarmEvictOptions, WarmEvictReport, WarmFate } from './warm-evict.ts';
 export {

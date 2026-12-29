@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createPublicKey } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { KIT_ROOT, makeTmp, put, runTs } from '../../test-support/support.ts';
@@ -12,6 +12,7 @@ import { actionVerification } from '../teeth/index.ts';
 import { verifyEvidence } from '../truth/evidence-ledger/index.ts';
 import { RECOVERY_OBJECTS } from '../teeth/action-verification/index.ts';
 import { nativeTool } from './ci-fast-stages.ts';
+import { digestReceipt } from './verify-digest.ts';
 
 const profile = {
   schema: 'siso.bedrock-ci/1',
@@ -429,4 +430,92 @@ test('ci-fast runs cached ~/.cache/siso-ecosystem/bin binaries end-to-end for fa
   const file = join(repo, String(field(receipt, 'file')));
   const object = join(repo, '.out/ci/receipts', String(field(plan, 'runId')), 'objects', String(field(receipt, 'digest')));
   assert.deepEqual(readFileSync(object), readFileSync(file));
+});
+
+test('fast-gates runs the gates the contract names and never passes one it cannot run', t => {
+  const { repo, run } = consumer(t);
+  put(repo, { 'README.md': '[guide](./missing.md)' });
+  run({ 'fast-gates': { only: ['secrets'] } }).pass();
+  run({ 'fast-gates': { only: ['doc-links'] } }).fail('fast-gates');
+  const stubs = run({ 'fast-gates': { only: ['no-prod-stubs'] } });
+  if (nativeTool({ repo, kit: KIT_ROOT, env: process.env }, 'siso-fast-gates')) stubs.pass();
+  else assert.match(stubs.log, /install siso-fast-gates to run no-prod-stubs/);
+  for (const only of [[], ['made-up'], ['secrets', 'secrets'], 'some']) assert.match(run({ 'fast-gates': { only } }).log, /fast-gates\.only needs/);
+});
+
+test('sql-safety names the statement that would lose data, and a folder without SQL proves nothing', t => {
+  const { repo, run } = consumer(t);
+  const gates = { 'sql-safety': { migrations: 'migrations', staticOnly: true } };
+  put(repo, { 'migrations/001.sql': 'DROP TABLE accounts;' });
+  const red = run(gates);
+  red.fail('sql-safety');
+  assert.match(red.log, /CI digest: red in sql-safety[^]*migrations\/001\.sql/);
+  put(repo, { 'migrations/001.sql': 'CREATE TABLE items(id integer);' });
+  run(gates).pass();
+  put(repo, { 'empty/readme.txt': 'none' });
+  run({ 'sql-safety': { migrations: 'empty', staticOnly: true } }).fail('sql-safety');
+});
+
+test('doctor stops a machine without a needed tool, and warm-evict only reports outside a trusted push', t => {
+  const { repo, run } = consumer(t), warm = makeTmp(t, 'ci-warm');
+  run({ doctor: { tools: ['git'] } }).pass();
+  const red = run({ doctor: { tools: ['no-such-tool'], paths: ['absent'] } });
+  red.fail('doctor');
+  assert.match(red.log, /tool:no-such-tool/);
+  assert.doesNotMatch(red.log, /PASS suite/);
+  put(warm, { '.cache/siso-ci/warm/old/data': 'x'.repeat(4096) });
+  put(repo, { 'keep.txt': '1' });
+  const contract = { ...profile, gates: { static: true, 'warm-evict': { maxBytes: '1k', maxIdleHours: 0.0001 } } };
+  put(repo, { 'bedrock-ci.json': contract });
+  utimesSync(join(warm, '.cache/siso-ci/warm/old/data'), 1, 1);
+  utimesSync(join(warm, '.cache/siso-ci/warm/old'), 1, 1);
+  const result = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-ci.ts'), 'run', '--clock', 'pr'], {
+    cwd: repo, encoding: 'utf8', timeout: 60_000, env: { PATH: process.env['PATH'], HOME: warm },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /"stage":"warm-evict","ok":true,"applied":false/);
+  assert.ok(existsSync(join(warm, '.cache/siso-ci/warm/old/data')));
+});
+
+test('a long failure ends in a small digest, checks get the fast environment, and shards share the checks without publishing', t => {
+  const { repo } = consumer(t), output = join(makeTmp(t, 'ci-shard'), 'published');
+  const names = ['one', 'two', 'three'];
+  put(repo, {
+    'suite.ts': `
+      import assert from 'node:assert/strict';
+      const { TMPDIR, XDG_CACHE_HOME, CARGO_BUILD_JOBS, TZ } = process.env;
+      assert.match(TMPDIR, /siso-ci-/);
+      assert.ok(XDG_CACHE_HOME && Number(CARGO_BUILD_JOBS) >= 1);
+      assert.equal(TZ, 'UTC');`,
+    'loud.ts': "for (let i = 0; i < 5000; i++) console.log('ok ' + i + ' - fine'); console.log('not ok 5001 - the one that matters'); process.exitCode = 1;",
+    'bedrock-ci.json': { ...profile, gates: { static: true }, checks: [...names.map(name => ({ name, cmd: [process.execPath, 'suite.ts'] })),
+      { name: 'loud', cmd: [process.execPath, 'loud.ts'] }], clocks: { edit: ['loud'], pr: names, trunk: names } },
+  });
+  const run = (...args: string[]) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-ci.ts'), 'run', ...args], {
+      cwd: repo, encoding: 'utf8', timeout: 60_000,
+      env: { PATH: process.env['PATH'], HOME: process.env['HOME'], GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true',
+        GITHUB_WORKSPACE: repo, GITHUB_OUTPUT: output, SISO_CI_DEFAULT_BRANCH: 'main', SISO_CI_RUNS_ON: profile.runner.runsOn },
+    });
+    return { status, stdout, stderr };
+  };
+  const loud = run('--clock', 'edit');
+  assert.equal(loud.status, 1);
+  assert.ok(Buffer.byteLength(loud.stderr) < 4096);
+  assert.match(loud.stderr, /CI digest: red in static[^]*\[tap\] the one that matters[^]*fingerprint/);
+  const again = digestReceipt(loud.stdout, { exitCode: 1 });
+  assert.deepEqual([again.verdict, again.failures.map(one => one.name)], ['red', ['static']], again.problem);
+  const seen = ['1/2', '2/2'].flatMap(shard => {
+    const part = run('--clock', 'trunk', '--shard', shard);
+    assert.equal(part.status, 0, part.stdout + part.stderr);
+    return [...part.stdout.matchAll(/^PASS (one|two|three)\b/gm)].map(match => match[1] ?? '');
+  });
+  assert.deepEqual(seen.toSorted(), names.toSorted());
+  assert.equal(existsSync(output), false, 'a shard publishes nothing');
+  assert.equal(run('--clock', 'pr', '--shard', '4/4').status, 2);
+  assert.equal(run('--clock', 'pr', '--shard', '0/2').status, 2);
+  const whole = run('--clock', 'trunk');
+  assert.equal(whole.status, 0, whole.stdout + whole.stderr);
+  assert.equal(readFileSync(output, 'utf8'), 'publish=true\n');
+  assert.match(readFileSync(join(repo, '.out/ci/passport-slots.json'), 'utf8'), /"secretScanDigest":"[0-9a-f]{64}"/);
 });

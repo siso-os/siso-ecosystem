@@ -33,6 +33,42 @@ Each checkout learns costs in `.out/test-cache/test-costs.json`. Copy that table
 
 Use `siso-proof-passport --issue` or `--verify` with `--manifest FILE --signer-pub FILE --commit SHA --tree SHA --repo DIR` in addition to the passport arguments. This verifies the pinned `siso.ci-manifest/2` and current inputs, then binds its exact bytes to the `ciProofDigest` slot of `siso.proof-passport/1`. The issuer still supplies the other proof slots. Existing prototype check receipts remain readable. Pass the checkout root to the legacy verifier to add the configured lockout paths to its mandatory protections.
 
+## Set up a repository with one command
+
+```sh
+npx siso-ci init --dry-run   # show both files
+npx siso-ci init --write     # write bedrock-ci.json and .github/workflows/ci-fast.yml
+```
+
+It reads `package.json`, `pyproject.toml`, `Cargo.toml` and `go.mod`, and a mixed repository gets the checks of each. Force one with
+`--profile ts-node|python|rust|go`, or take `--profile local-only` for a self-hosted runner behind the data fence below. `--ref SHA`
+chooses the pinned commit. A file with other content is never replaced. The same package has these commands, which also run as `siso ci <name>`:
+
+| Command | What it answers |
+| --- | --- |
+| `lane-gate --base SHA --workflow FILE --job NAME --paths "ios/**"` | Can this job be skipped? One JSON line with `skip` and the reason. Add `--github-output` for a job output. |
+| `digest --log FILE --exit-code N` or `digest --receipt FILE` | What failed, in less than 4 KiB, without secrets or machine paths. Exit 0 green, 1 red, 2 proves nothing. |
+| `shard --shard 2/4 --files -` | Which files does machine 2 of 4 run? Each file lands on exactly one machine. |
+| `fast-env -- COMMAND` | Runs a command in the environment described below. |
+| `doctor` | Does this machine have the needed Node, Git and tools? |
+
+**Lane gate.** It compares the job's own block, so a pin bump in another job skips this one. It also compares the workflow's `env`,
+`defaults` and `permissions`, because the job inherits them, and the local actions the job uses. It runs the job when the base is
+missing, any file was deleted, the YAML has anchors or tabs, or the change touches the contract or `proofLockout`. Name lanes in the contract
+with `"lanes": [{ "id": "mac", "workflow": ".github/workflows/ci.yml", "job": "mac", "paths": ["ios/**"] }]` and ask with `--lane mac`.
+Fetch enough history for the merge base.
+
+**Fast environment.** `siso ci run` gives every check: temporary files in `/dev/shm` when 512 MiB are free (`SISO_CI_TMPFS=0` turns it off),
+its own cache and config folders, UTC, a Node compile cache, job counts that fit the container's CPU and memory limits, and lld for Rust
+when it is installed and neither the environment nor Cargo config chose flags. Go, uv, pip and Playwright keep their warm stores.
+
+**Failure digest.** A failed stage ends with the digest on stderr, as JSON on stdout and in the job summary. Output over 8 KiB goes to
+`.out/ci/logs/`, or into a closed group on Actions. `failureFingerprint` stays the same when only times, line numbers or order change.
+
+**Data fence.** `"residency": { "mode": "local_only", "forbiddenPaths": ["**/*.dump"] }` stops the run before any check when a `SISO_R2_*`
+setting is present, the runner is hosted by GitHub, a check would receive a secret, or a forbidden file exists, also one that Git ignores.
+Such a repository saves no cache and publishes no proof. `"syntheticOnly": true` states that all fixtures are made up and allows hosted runners.
+
 ## Run one contract on three clocks
 
 For the [reusable workflow](../../.github/workflows/ci-fast.yml), add the clock selections and policy to the same
@@ -73,6 +109,17 @@ Generate a baseline from a reviewed run with `siso-check --no-cache > checks.log
 as does a regression reported by speed-audit.
 
 ### Opt in to verification stages
+
+These gates need no extra tool unless stated:
+
+- `"fast-gates": true` runs `doc-links` and `secrets`. `{ "only": ["doc-links", "no-prod-stubs"] }` names others, `{ "only": "all" }` runs all nine.
+  The other seven need the native `siso-fast-gates` binary, and the stage fails without it.
+- `"sql-safety": { "migrations": "db/migrations", "additive": true, "requireRls": true, "protect": ["accounts"] }` checks migrations. It needs
+  pgfence and squawk, or `"staticOnly": true` for the built-in guard alone.
+- `"doctor": { "node": "24.22", "tools": ["cargo"], "paths": ["Cargo.lock"] }` stops on a machine that is not ready.
+- `"warm-evict": { "maxBytes": "8g", "maxIdleHours": 72 }` holds `~/.cache/siso-ci/warm` to a budget. Only a trusted trunk push removes anything.
+
+`run --shard i/N`, or the workflow input `shard`, runs one machine's share of the checks. The gates run on every machine. A shard never publishes.
 
 Add the stages you need to `gates`. They run on all three clocks. Omitting them preserves the original plan.
 This example checks a project whose mutation target contains `export const size = 1;`.
@@ -162,9 +209,11 @@ jobs:
 scheduled or repeated run. A pull request has a new commit and tree, so it runs in full. The job looks for an artifact
 `passport-<commit>` with `passport.json`, `passport.pub`, `manifest-trunk` and `signer.json`, and checks it with
 `siso-proof-passport --verify --strict`. Forks, a change to the checks themselves, a missing file and any error end in the full run.
-This workflow only reads passports. Publish one from your own push job after the same contract is green, with `siso ci prove-trunk`
-and `siso-proof-passport --issue`; without that nothing is skipped. A private repository also needs the secret `passport-token`,
-which may read Actions.
+To publish passports, give the workflow the secret `passport-signing-key`: an Ed25519 private key in PEM form, for example the
+`ci-signing-key.pem` that `siso ci proof keygen --out DIR` writes. After a green trunk push it runs the Node tests named by
+`testGlobs` once more under a trace, signs the result and uploads it as `passport-<commit>`. A pull request or fork never reaches
+that step. When a proof cannot be made the job warns and stays green, and the next run checks everything. Tests of other runners
+cannot be proven this way yet. A private repository also needs the secret `passport-token`, which may read Actions.
 
 The job restores a private copy under `.out/bedrock-trunk` beside the consumer checkout. `cacheDir` names a relative directory
 inside that copy. Local runs use `.out/ci/<clock>/<cacheDir>`. Checks can read `SISO_CI_TRUNK_CAS_DIR`,

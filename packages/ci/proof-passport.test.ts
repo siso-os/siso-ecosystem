@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -408,7 +408,14 @@ test('the reusable workflow reuses a passport only when asked, and never for a f
   assert.match(step, /event=push&branch=\$SISO_CI_DEFAULT_BRANCH&head_sha=\$commit&status=success/);
   assert.match(step, /--verify --strict/);
   assert.doesNotMatch(step, /bedrock-trunk|actions\/cache@|actions\/cache\//);
-  assert.doesNotMatch(text, /upload-artifact|--issue/, 'this workflow publishes no passport');
+  const sign = /- name: Sign the proof[^]*?(?=\n {6}- )/.exec(text)?.[0] ?? '', signGuard = /if: >-([^]*?)\n {8}\w/.exec(sign)?.[1] ?? '';
+  for (const need of ['success() &&', "inputs.clock == 'trunk' &&", "github.event_name == 'push' &&", "env.CAN_SIGN == 'true' &&",
+    "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&", "steps.gates.outputs.publish == 'true'"]) {
+    assert.ok(signGuard.includes(need), need);
+  }
+  assert.doesNotMatch(signGuard, /pull_request|\|\|/);
+  assert.equal(text.match(/secrets\.passport-signing-key \}\}/g)?.length, 1, 'one step sees the key');
+  assert.match(text, /if: success\(\) && steps\.sign\.outputs\.issued == 'true'\n {8}uses: actions\/upload-artifact@/);
   assert.ok(text.indexOf('id: passport') < text.indexOf('id: restore'), 'it decides before anything is restored');
   for (const id of ['id: restore', 'id: gates', 'Install locked npm dependencies', 'Check the consumer CI benchmark baseline']) {
     assert.match(text.slice(text.indexOf(id), text.indexOf(id) + 160), /if: steps\.passport\.outputs\.reused != 'true'/, id);
@@ -442,4 +449,51 @@ test('the reuse step falls back to the full run when GitHub, the artifact or the
   assert.equal(run('if [ "$1" = api ]; then echo 7; else exit 1; fi', 'exit 0'), '', 'no artifact');
   assert.equal(run(list, 'exit 1'), '', 'the passport is refused');
   assert.equal(run(list, 'exit 0'), 'reused=true\n');
+});
+
+test('the signing step publishes a passport that strict verification accepts, and a bad key only warns', t => {
+  const text = readFileSync(join(import.meta.dirname, '../../.github/workflows/ci-fast.yml'), 'utf8');
+  const step = /- name: Sign the proof[^]*?(?=\n {6}- )/.exec(text)?.[0] ?? '';
+  const script = (/run: \|\n([^]*)$/.exec(step)?.[1] ?? '').replaceAll(/^ {10}/gm, '');
+  const dir = mkdtempSync(join(tmpdir(), 'passport-sign-')), consumer = join(dir, 'consumer'), temp = join(dir, 'temp');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const path of [temp, join(consumer, '.out/ci')]) mkdirSync(path, { recursive: true });
+  symlinkSync(join(import.meta.dirname, '../..'), join(dir, 'bedrock'));
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', consumer, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  writeFileSync(join(consumer, '.gitignore'), '.out\n');
+  writeFileSync(join(consumer, 'package.json'), '{"type":"module"}');
+  writeFileSync(join(consumer, 'bedrock-ci.json'), '{"testGlobs":["*.test.ts"]}');
+  writeFileSync(join(consumer, 'sum.test.ts'), "import { test } from 'node:test'; import assert from 'node:assert/strict';"
+    + " test('sum', () => assert.equal(1 + 1, 2));\n");
+  git('add', '-A');
+  git('commit', '-qm', 'one');
+  const digest = 'a'.repeat(64);
+  writeFileSync(join(consumer, '.out/ci/passport-slots.json'), JSON.stringify({
+    ciProofDigest: digest, secretScanDigest: digest, formalCoresDigest: digest, edgDigest: digest, visualQaDigest: digest, scarCount: 0,
+  }));
+  const commit = git('rev-parse', 'HEAD'), output = join(dir, 'output'), out = join(temp, `passport-${commit}`);
+  const sign = (key: string) => {
+    writeFileSync(output, '');
+    const run = spawnSync('bash', ['-c', script], { cwd: consumer, encoding: 'utf8', timeout: 60_000, env: {
+      PATH: process.env['PATH'], HOME: process.env['HOME'], RUNNER_TEMP: temp, GITHUB_OUTPUT: output, SIGNING_KEY: key,
+      GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: commit,
+    } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(readdirSync(temp).filter(name => name.startsWith('sign.')), [], 'the key is gone');
+    return { log: run.stdout + run.stderr, issued: readFileSync(output, 'utf8') };
+  };
+  const bad = sign('not a key');
+  assert.match(bad.log, /::warning::No proof published/);
+  assert.equal(bad.issued, '');
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const good = sign(privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
+  assert.equal(good.issued, 'issued=true\n', good.log);
+  assert.deepEqual(readdirSync(out).toSorted(), ['manifest-trunk', 'passport.json', 'passport.pub', 'signer.json']);
+  let log = '';
+  const print = (s: string) => { log += s; };
+  assert.equal(proofPassportMain(['--verify', '--strict', '--repo', consumer, '--commit', commit, '--tree', git('rev-parse', 'HEAD^{tree}'),
+    '--changed-files', 'sum.test.ts', '--in', join(out, 'passport.json'), '--pub', join(out, 'passport.pub'),
+    '--manifest', join(out, 'manifest-trunk'), '--signer-pub', join(out, 'signer.json')], { stdout: print, stderr: print }), 0, log);
 });
