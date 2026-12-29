@@ -1,6 +1,6 @@
 # What the queue did not measure, because its pull request had (`plan` in verify.yml) or because it was a routine merge, is measured on
 # nightly schedule, release/* branches and workflow_dispatch (instead of firing a 350m job on every push to main). Nobody waits for it.
-# One machine at a time: it measures all that is still due.
+# One machine at a time: each run measures a bounded batch (newest first) and supersedes stale blocked runs instead of deadlocking.
 name: landed-mutants
 on:
   schedule:
@@ -12,11 +12,11 @@ permissions:
   contents: read
 concurrency:
   group: landed-mutants
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 60
     permissions:
       actions: read # which runs left the measuring out, and what the pull requests' own runs reported
       contents: read
@@ -76,8 +76,8 @@ jobs:
       - if: steps.list.outputs.due != '0'
         name: The tools of verify.yml
         run: bash .github/ci-tools.sh baseline && bash .github/ci-tools.sh integration
-      # No token here: the tests of what landed run in this step. The first landing starts at once, none after four hours, and what is left
-      # is due in the next run.
+      # No token here: the tests of what landed run in this step. Measure a bounded batch (newest first, up to 5 landings or 30 minutes)
+      # so each run finishes and publishes done.json instead of blocking newer runs for 4+ hours; what is left stays due for the next run.
       - if: steps.list.outputs.due != '0'
         name: Measure each landing on its own
         env:
@@ -85,10 +85,13 @@ jobs:
           NM_KEY: ${{ steps.nm_key.outputs.key }}
         run: |
           set -eu
-          work=$RUNNER_TEMP/landed packages=
+          work=$RUNNER_TEMP/landed packages= measured=0
+          max_batch=${MAX_BATCH:-5}
+          max_seconds=${MAX_SECONDS:-1800}
           if [ "$NM_CACHE_HIT" = true ]; then packages=$NM_KEY; fi
           while read -r sha; do
-            [ "$SECONDS" -lt 14400 ] || break
+            [ "$measured" -lt "$max_batch" ] && [ "$SECONDS" -lt "$max_seconds" ] || break
+            measured=$((measured + 1))
             git checkout -q --force --detach "$sha"
             lock=$(jq -cS 'del(.version, .packages[""].version)' package-lock.json | sha256sum | cut -d ' ' -f 1)
             if [ "$packages" != "$lock" ]; then
@@ -104,7 +107,7 @@ jobs:
             mkdir -p "$work/main/$sha"
             SISO_TIME_SCALE=$([ "${#opts[@]}" = 0 ] && echo 1 || echo 4) node bin/siso-diff-mutants.ts --base "$sha^1" --direct --json --shard 1/1 \
               "${opts[@]}" > "$RUNNER_TEMP/one.json" < /dev/null && mv "$RUNNER_TEMP/one.json" "$work/main/$sha/0.json" || echo "$sha could not be measured"
-          done < <(jq -r '.[].sha' "$work/landed.json")
+          done < <(jq -r 'reverse | .[].sha' "$work/landed.json")
           git checkout -q --force --detach "$GITHUB_SHA"
       - id: tell
         name: What main says beside what the pull requests saw

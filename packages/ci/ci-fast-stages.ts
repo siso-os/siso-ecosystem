@@ -6,6 +6,7 @@ import { field, parseJson } from '../contract/contract.api.ts';
 import { findPoolPgBin, PoolDaemon, sockFile } from '../db/index.ts';
 import { heal } from '../healer/index.ts';
 import { findSandboxBinary, probeSandbox, runSandboxed } from '../host/index.ts';
+import { resolveNativeBinary, type NativeTool } from '../host/native-bin.api.ts';
 import { loadRepoConfig, runGates } from '../gates/index.ts';
 import { narrowTsgolint } from '../lint/tsgolint/index.ts';
 import { runMutationGate } from '../teeth/mutation-gate/index.ts';
@@ -14,9 +15,12 @@ import { inputFile, type loadCiFastConfig } from './ci-fast-config.ts';
 type Gates = ReturnType<typeof loadCiFastConfig>['gates'];
 type Worker = { repo: string; kit: string; env: NodeJS.ProcessEnv };
 
-export function nativeTool({ kit, env }: Worker, name: string) {
+export function nativeTool({ kit, env }: Worker, name: NativeTool): string | undefined {
   const dirs = [join(kit, 'crates', name, 'target', 'release'), ...(env['PATH'] ?? '').split(delimiter).filter(Boolean)];
-  return dirs.map(dir => join(dir, name)).find(path => existsSync(path));
+  const direct = dirs.map(dir => join(dir, name)).find(path => existsSync(path));
+  if (direct) return direct;
+  const cacheDir = env['SISO_NATIVE_BIN_DIR'] ?? (env['HOME'] ? join(env['HOME'], '.cache', 'siso-ecosystem', 'bin') : undefined);
+  return resolveNativeBinary(name, { env, repoRoot: kit, ...(cacheDir ? { cacheDir } : {}) }) ?? undefined;
 }
 
 export async function structural(worker: Worker, binary: string | undefined) {
