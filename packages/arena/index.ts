@@ -31,3 +31,5 @@ export {
   runBedrockSelfSuite,
 } from './suites/bedrock-self.ts';
 export type { BedrockSelfOptions, RatchetSelfTestResult } from './suites/bedrock-self.ts';
+export { createSecretScanSuite } from './suites/secret-scan.ts';
+export type { CaseResult, SecretScanSuite } from './suites/secret-scan.ts';
