@@ -164,3 +164,9 @@ export function exportCiEval(report: CiBenchReport, baseline: string, output: st
   };
   appendFileSync(output, JSON.stringify(sample) + '\n');
 }
+
+/** The baseline file. ci-fast runs without Actions or probes, so it holds only thresholds that repeat, never local paths or traces. */
+export function baselineOf({ schema, thresholds }: CiBenchReport): string {
+  const limits = { ...thresholds, computeP50Sec: null, queueWaitP50Sec: null, coldP50Ms: null, warmP50Ms: null, flakeRatePct: null, powerScore: null };
+  return JSON.stringify({ schema, thresholds: limits }, null, 2) + '\n';
+}

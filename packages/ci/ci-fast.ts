@@ -15,7 +15,8 @@ import {
 import { workerEnv } from './engine.ts';
 import { openFastEnv, type OpenFastEnv } from './fast-env.ts';
 import { checkResidency } from './residency.ts';
-import { parseShard, shardOfItems } from './shard-cli.ts';
+import { parseShard, shardOfItems, type Shard } from './shard-cli.ts';
+import { runTestLane } from './test-lane.ts';
 import { digestLog, formatDigest } from './verify-digest.ts';
 
 type Config = ReturnType<typeof loadCiFastConfig>;
@@ -103,10 +104,11 @@ function compareSpeed(repo: string, baseline: ReturnType<typeof readBaseline>, l
 }
 
 const execute = promisify(execFile);
+const sisoTestOf = (kit: string): string => join(kit, kit.includes('/node_modules/') ? '.out/speed/siso-test.mjs' : 'bin/siso-test.ts');
 
 async function runWorker(repo: string, env: NodeJS.ProcessEnv, args: string[]) {
   try {
-    const { stdout, stderr } = await execute(process.execPath, args, { cwd: repo, env, timeout: 900_000 });
+    const { stdout, stderr } = await execute(process.execPath, args, { cwd: repo, env, timeout: 900_000, maxBuffer: 64 << 20 });
     return { ok: true, stdout, stderr };
   } catch (error) {
     if (!(error instanceof Error) || !('stdout' in error) || !('stderr' in error)) throw error;
@@ -144,12 +146,14 @@ export async function ciFastMain(args: readonly string[], repo: string, kit: str
   const path = values['config-path'];
   const config = loadCiFastConfig(repo, path);
   const shard = values.shard === undefined ? undefined : parseShard(values.shard);
-  const names = config.clocks[clock], checks = shard ? shardOfItems(names, shard) : names;
-  if (!checks.length) throw new Error('--shard has more machines than checks');
+  const names = config.clocks[clock], lane = config.tests && names.includes(config.tests.check) ? config.tests : undefined;
+  // The files of the test lane are shared out by themselves, so every machine runs that check.
+  const plain = names.filter(name => name !== lane?.check), checks = shard ? shardOfItems(plain, shard) : plain;
+  if (!checks.length && !lane) throw new Error('--shard has more machines than checks');
   if (shard && shard.count > 1 && config.gates.compare) throw new Error('--shard cannot be combined with speed-audit');
   const quick = openFastEnv(repo, env);
   try {
-    return await runClock({ repo, kit, env, out, err, clock, path, config, checks, whole: !shard || shard.count === 1, quick });
+    return await runClock({ repo, kit, env, out, err, clock, path, config, checks, lane, shard, whole: !shard || shard.count === 1, quick });
   } finally { quick.close(); }
 }
 
@@ -157,10 +161,10 @@ interface ClockRun {
   readonly repo: string; readonly kit: string; readonly env: NodeJS.ProcessEnv; readonly out: Print; readonly err: Print;
   readonly clock: Clock; readonly path: string; readonly config: Config;
   /** The checks of this clock, or this machine's share of them. */
-  readonly checks: readonly string[]; readonly whole: boolean; readonly quick: OpenFastEnv;
+  readonly checks: readonly string[]; readonly lane: Config['tests']; readonly shard: Shard | undefined; readonly whole: boolean; readonly quick: OpenFastEnv;
 }
 
-async function runClock({ repo, kit, env, out, err, clock, path, config, checks, whole, quick }: ClockRun): Promise<number> {
+async function runClock({ repo, kit, env, out, err, clock, path, config, checks, lane, shard, whole, quick }: ClockRun): Promise<number> {
   const { childEnv, publish, cache } = checkEnv(repo, clock, config, env, whole, quick);
   const { residency } = config, { sql, doctor, evict } = config.gates;
   const { wiring, compare, fast, lint, mutation, app, action, healer, sandbox, curator, costs } = config.gates;
@@ -287,21 +291,34 @@ async function runClock({ repo, kit, env, out, err, clock, path, config, checks,
     const before = signer?.seal('inputs', rows.length ? rows : [{ test: 'inputs', exitCode: 0, outputSha256: signer.inputsSha256 }]);
     const command = [script, '--config-path=' + path, '--only=' + checks.join(','), ...(baseline ? ['--no-cache'] : [])];
     stage = recycle ? 'pg-pool' : 'static';
-    const check = recycle ? await withPool(env, async socket => {
+    // The other checks first: they are quick, and a red one makes the tests pointless.
+    const work = async (extra: NodeJS.ProcessEnv) => {
+      const ran = checks.length ? await runWorker(repo, extra, command) : undefined;
+      if (!lane || ran?.ok === false) return { check: ran, tests: undefined };
+      // A trunk run proves the commit, so it takes no kept verdict.
+      return { check: ran, tests: await runTestLane(lane, { repo, env: extra, shard, sisoTest: sisoTestOf(kit), cached: clock !== 'trunk' && !baseline }) };
+    };
+    const { check, tests } = recycle ? await withPool(env, async socket => {
       record('pg-pool', { ok: true });
-      return runWorker(repo, { ...childEnv, SISO_PG_POOL_SOCK: socket }, command);
-    }) : await runWorker(repo, childEnv, command);
-    if (check.ok) { out(check.stdout); err(check.stderr); }
-    else showOutput(repo, `${clock}-static`, check.stdout + check.stderr, env, out);
-    record('static', { ok: check.ok }, check.stdout + '\n' + check.stderr);
+      return work({ ...childEnv, SISO_PG_POOL_SOCK: socket });
+    }) : await work(childEnv);
+    if (check?.ok) { out(check.stdout); err(check.stderr); }
+    else if (check) showOutput(repo, `${clock}-static`, check.stdout + check.stderr, env, out);
+    if (check) record('static', { ok: check.ok }, check.stdout + '\n' + check.stderr);
+    if (tests) {
+      const { log, ...result } = tests;
+      if (!result.ok) showOutput(repo, `${clock}-tests`, log + '\n', env, out);
+      record('tests', result, log);
+    }
     stage = 'evidence-ledger';
     if (before && !before.replay().ok) throw new Error('input ledger rejected');
     if (before) out(JSON.stringify({ stage, ok: true, digest: before.receipt.digest }) + '\n');
-    if (!check.ok) return finish();
+    if (check?.ok === false || tests?.ok === false) return finish();
     if (baseline) {
       stage = 'speed-audit';
-      const ok = compareSpeed(repo, baseline, check.stdout) === 0;
-      record(stage, { ok }, check.stdout);
+      const timings = [check?.stdout ?? '', ...(lane && tests ? [`PASS ${lane.check} ${String(tests.ms)} ms`] : [])].join('\n');
+      const ok = compareSpeed(repo, baseline, timings) === 0;
+      record(stage, { ok }, timings);
       if (!ok) return finish();
     }
     if (action && signer) {

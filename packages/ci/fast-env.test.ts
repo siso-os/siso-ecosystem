@@ -26,7 +26,8 @@ test('temporary files go to RAM only with 512 MiB free, a usable mount and room 
 
 test('the job gets its own temporary, cache and config folders, and tools keep their warm stores', () => {
   const { env } = build({}, { HOME: '/h', GOCACHE: '/warm/go' });
-  assert.deepEqual([env['TZ'], env['TMPDIR'], env['XDG_CACHE_HOME'], env['XDG_CONFIG_HOME']], ['UTC', '/job/tmp', '/job/cache', '/job/config']);
+  assert.deepEqual([env['TZ'], env['TMPDIR'], env['XDG_CACHE_HOME'], env['XDG_CONFIG_HOME'], env['XDG_STATE_HOME']],
+    ['UTC', '/job/tmp', '/job/cache', '/job/config', '/job/state']);
   assert.deepEqual([env['GOCACHE'], env['UV_CACHE_DIR'], env['NODE_COMPILE_CACHE']], ['/warm/go', '/h/.cache/uv', '/repo/compile']);
   assert.equal(build({ platform: 'darwin' }).env['GOCACHE'], undefined, 'macOS keeps the Go store elsewhere');
 });
@@ -58,7 +59,7 @@ test('a repository Cargo config is read, the folders exist while the job runs an
   const open = openFastEnv(repo, base, { ...facts, platform: process.platform });
   assert.equal(open.tmpfs, false);
   assert.ok(open.jobDir.startsWith(join(temp, 'siso-ci-')));
-  assert.ok(existsSync(must(open.env['TMPDIR'])) && existsSync(must(open.env['XDG_CONFIG_HOME'])));
+  assert.ok(existsSync(must(open.env['TMPDIR'])) && existsSync(must(open.env['XDG_CONFIG_HOME'])) && existsSync(must(open.env['XDG_STATE_HOME'])));
   open.close();
   assert.equal(existsSync(open.jobDir), false);
 });

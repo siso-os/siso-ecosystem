@@ -13,7 +13,7 @@ import { runFleetTrain } from '../fleet/index.ts';
 import { ciPhysicsFindings, evaluateLedgerFile, formatV2Finding } from '../gates/index.ts';
 import { ciSupplyMain } from '../teeth/index.ts';
 import { CI_SIGNER_SCHEMA, keygenCiSigner, proofStoreStatus, readCiSigner, verifyProofEnvelope } from './proof-store.ts';
-import { doctorMain } from './doctor.ts';
+import { doctorCli } from './ci-fast-config.ts';
 import { parallelMain } from './fast-gate.ts';
 import { barrelsMain } from './wildcard-barrel.ts';
 import { migrationsMain } from './migration-guard.ts';
@@ -136,7 +136,7 @@ export async function ciMain(argv: readonly string[], opts: CiCliOptions = {}): 
     return verb ? 0 : 2;
   }
   if (verb === 'local') return (await import('./local.ts')).localMain(rest, repo, out, err);
-  if (verb === 'doctor') return doctorMain(rest, out, err);
+  if (verb === 'doctor') return doctorCli(rest, repo, out, err);
   if (verb === 'parallel') return parallelMain(rest, repo, out);
   if (verb === 'early-red') return earlyRedMain(rest, repo, out, err);
   if (verb === 'barrels') return barrelsMain(rest, repo, out, err);

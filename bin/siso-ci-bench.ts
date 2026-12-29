@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
 import { mapBounded, writeFileWhole } from '../packages/contract/contract.api.ts';
 import {
-  ciBench, ciBenchHtml, ciBenchMarkdown, ciCoverage, compareCiBench, compareToOss, exportCiEval, fleetText, powerText,
+  baselineOf, ciBench, ciBenchHtml, ciBenchMarkdown, ciCoverage, compareCiBench, compareToOss, exportCiEval, fleetText, powerText,
 } from '../packages/bench/ci-bench.api.ts';
 import type { CiBenchOptions, CiBenchReport } from '../packages/bench/ci-bench.api.ts';
 
@@ -70,13 +70,10 @@ function inWorker(path: string, opts: CiBenchOptions) {
   });
 }
 
-function writeBaseline(path: string, { schema, thresholds }: CiBenchReport) {
+function writeBaseline(path: string, report: CiBenchReport) {
   const dir = resolve(path, '.github');
   if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Refusing linked .github directory');
-  // ci-fast runs without Actions or probes. Store only reproducible thresholds, never local paths or traces.
-  const limits = { ...thresholds, computeP50Sec: null, queueWaitP50Sec: null, coldP50Ms: null, warmP50Ms: null, flakeRatePct: null,
-    powerScore: null };
-  writeFileWhole(resolve(dir, 'ci-bench.baseline.json'), JSON.stringify({ schema, thresholds: limits }, null, 2) + '\n');
+  writeFileWhole(resolve(dir, 'ci-bench.baseline.json'), baselineOf(report));
 }
 
 export async function main(args: readonly string[]): Promise<number> {

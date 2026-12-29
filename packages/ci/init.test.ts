@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { checkWorkflowPhysics } from '../gates/index.ts';
 import { loadCiFastConfig } from './ci-fast-config.ts';
-import { CONTRACT_FILE, INIT_PROFILES, initMain, planInit, WORKFLOW_FILE, type InitProfile } from './init.ts';
+import { workflowEgress } from './residency.ts';
+import { BASELINE_FILE, CONTRACT_FILE, INIT_PROFILES, initMain, planInit, WORKFLOW_FILE, type InitProfile } from './init.ts';
 
 const REF = 'a'.repeat(40);
 const plan = (files: Record<string, string>, profile: InitProfile = 'auto') =>
@@ -30,11 +31,11 @@ test('every profile writes a ten-line contract the runner accepts and a workflow
     const { files } = plan({ 'package.json': '{}' }, profile);
     put(repo, files);
     const config = loadCiFastConfig(repo), text = files[WORKFLOW_FILE] ?? '';
-    assert.equal(config.residency?.mode, profile === 'local-only' ? 'local_only' : undefined);
+    assert.equal(config.residency?.mode, profile.startsWith('local-only') ? 'local_only' : undefined);
     assert.ok((files[CONTRACT_FILE] ?? '').trimEnd().split('\n').length <= 10, profile);
     assert.deepEqual(checkWorkflowPhysics(WORKFLOW_FILE, text), []);
     assert.equal(text.split(REF).length, 3);
-    assert.equal(/runs-on: self-hosted/.test(text), profile === 'local-only');
+    assert.equal(/runs-on: self-hosted/.test(text), profile.startsWith('local-only'));
   }
 });
 
@@ -54,4 +55,62 @@ test('nothing is written without --write, and another file is never replaced', t
   assert.match(log, /bedrock-ci\.json already there/);
   assert.equal(readFileSync(join(repo, CONTRACT_FILE), 'utf8'), 'mine');
   for (const bad of [['--profile', 'java'], ['--dry-run', '--write'], ['--ref', 'main']]) assert.throws(() => init(...bad));
+});
+
+const PACKAGE = (script: string) => ({ 'package.json': JSON.stringify({ scripts: { test: script } }) });
+test('the node profile hands a plain node --test to siso-test and leaves any other runner alone', t => {
+  const load = (files: Record<string, string>) => {
+    const repo = makeTmp(t, 'init-node'), { files: written, notes } = plan(files, 'node');
+    put(repo, written);
+    return { ...loadCiFastConfig(repo), notes, workflow: written[WORKFLOW_FILE] ?? '' };
+  };
+  assert.deepEqual(load(PACKAGE('node --test "src/**/*.test.ts"')).tests?.globs, ['src/**/*.test.ts']);
+  const plain = load({});
+  assert.deepEqual([plain.tests?.with, plain.tests?.cmd, plain.gates.doctor?.node, plain.notes], ['siso-test', ['node', '--test'], '24.22', []]);
+  assert.match(plain.workflow, /node-version: '24\.22\.3'/);
+  for (const script of ['vitest run', 'node --test --test-only', 'node --test && echo x', 'node --test $(ls)']) {
+    const other = load(PACKAGE(script));
+    assert.equal(other.tests, undefined, script);
+    assert.match(other.notes.join(''), /npm run test/);
+  }
+});
+
+test('the python profile shares pytest out by file unless the project picks its own tests', () => {
+  const lane = (files: Record<string, string>) => /"with": "file-shards"/.test(plan(files, 'python').files[CONTRACT_FILE] ?? '');
+  assert.equal(lane({ 'pyproject.toml': '[tool.pytest.ini_options]\nminversion = "8"\n' }), true);
+  assert.equal(lane({ 'pyproject.toml': '[tool.pytest.ini_options]\ntestpaths = ["t"]\n' }), false);
+  assert.equal(lane({ 'pytest.ini': '[pytest]\npython_files = check_*.py\n' }), false);
+  assert.equal(lane({ 'setup.py': '' }), false, 'unittest discovers for itself');
+});
+
+test('--shards makes a matrix, --passport signs, and both refuse what they cannot do', () => {
+  const make = (profile: InitProfile, more: { shards?: number; passport?: boolean }, files: Record<string, string> = { 'pytest.ini': '' }) =>
+    planInit(path => files[path] ?? null, { profile, ref: REF, branch: 'main', ...more }).files[WORKFLOW_FILE] ?? '';
+  const sharded = make('python', { shards: 3 });
+  assert.match(sharded, /shard: \['1\/3', '2\/3', '3\/3'\][^]*shard: \$\{\{ matrix\.shard \}\}/);
+  const signed = make('node', { passport: true });
+  assert.match(signed, /passport-reuse: true\n {4}secrets:\n {6}passport-signing-key: \$\{\{ secrets\.PASSPORT_SIGNING_KEY \}\}\n$/);
+  for (const text of [sharded, signed]) assert.deepEqual(checkWorkflowPhysics(WORKFLOW_FILE, text), []);
+  assert.throws(() => make('go', { shards: 2 }), /--shards needs/);
+  assert.throws(() => make('node', { shards: 2, passport: true }), /--passport needs/);
+  assert.throws(() => make('python', { passport: true }), /--passport needs/);
+});
+
+test('the pdpl profile writes a workflow that its own fence accepts', () => {
+  const { files } = plan({ 'package.json': '{}' }, 'local-only-pdpl');
+  assert.deepEqual(workflowEgress(WORKFLOW_FILE, files[WORKFLOW_FILE] ?? ''), []);
+  assert.match(files[CONTRACT_FILE] ?? '', /"noEgress": true[^]*"trunk": "read-only"/);
+});
+
+test('node and python also get a measured ratchet, and one that exists stays', async t => {
+  const repo = makeTmp(t, 'init-ratchet');
+  put(repo, { 'package.json': '{}' });
+  const init = async (...args: string[]) => initMain(['--ref', REF, '--profile', 'node', ...args], repo, null, () => {}, () => {});
+  assert.equal(await init(), 0);
+  assert.equal(existsSync(join(repo, BASELINE_FILE)), false);
+  assert.equal(await init('--write'), 0);
+  assert.match(readFileSync(join(repo, BASELINE_FILE), 'utf8'), /"smellCount": \d+/);
+  writeFileSync(join(repo, BASELINE_FILE), 'mine');
+  assert.equal(await init('--write'), 0);
+  assert.equal(readFileSync(join(repo, BASELINE_FILE), 'utf8'), 'mine');
 });

@@ -1,9 +1,10 @@
 // The three clocks select named checks from the same profile used by siso-check and siso-test.
 import { readFileSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { DEFAULT_GIT_MIN } from './doctor.ts';
+import { DEFAULT_GIT_MIN, doctorMain } from './doctor.ts';
 import { laneGlob, readLanes } from './lane-gate.ts';
 import { readResidency } from './residency.ts';
+import { readTestLane } from './test-lane.ts';
 import { parseBytes } from './warm-evict.ts';
 import { isRecord, parseBedrockCi, parseStrictJson, unknownKeys } from '../contract/contract.api.ts';
 
@@ -31,7 +32,7 @@ export function inputFile(repo: string, path: string): string {
 }
 
 function readRunner(value: unknown) {
-  const runner = object(value, 'runner', ['runsOn', 'cacheDir', 'pgPoolMode']);
+  const runner = object(value, 'runner', ['runsOn', 'cacheDir', 'pgPoolMode', 'tests']);
   const { runsOn, pgPoolMode } = runner;
   if (typeof runsOn !== 'string' || !/^[\w][\w.-]*$/.test(runsOn)) throw new Error('invalid runner.runsOn label');
   if (pgPoolMode !== 'off' && pgPoolMode !== 'auto' && pgPoolMode !== 'on' && pgPoolMode !== 'recycle') throw new Error('invalid runner.pgPoolMode');
@@ -208,7 +209,7 @@ export function loadCiFastConfig(repo: string, path = 'bedrock-ci.json') {
   const raw = object(parsed.value, 'bedrock-ci.json', ['schema', 'clocks', 'runner', 'gates', 'cachePolicy', 'checks', 'testGlobs', 'proofLockout',
     'residency', 'lanes']);
   if (raw['schema'] !== 'siso.bedrock-ci/1') throw new Error('expected siso.bedrock-ci/1');
-  const { steps } = parseBedrockCi(raw);
+  const { steps, testGlobs } = parseBedrockCi(raw);
   if (!steps.length) throw new Error('static gate needs checks');
   if (Array.isArray(raw['checks'])) for (const check of raw['checks']) object(check, 'check', ['name', 'cmd', 'cache']);
   const names = new Set(steps.map(s => s.name));
@@ -220,9 +221,20 @@ export function loadCiFastConfig(repo: string, path = 'bedrock-ci.json') {
     }
     return ids;
   };
+  const runner = readRunner(raw['runner']);
   return {
     clocks: { edit: select('edit'), pr: select('pr'), trunk: select('trunk') },
-    runner: readRunner(raw['runner']), gates: readGates(raw['gates']), cachePolicy: readPolicy(raw['cachePolicy']),
+    runner, tests: readTestLane(isRecord(raw['runner']) ? raw['runner']['tests'] : undefined, steps, testGlobs),
+    gates: readGates(raw['gates']), cachePolicy: readPolicy(raw['cachePolicy']),
     residency: readResidency(raw['residency']), lanes: readLanes(raw['lanes']),
   };
+}
+
+/** `siso ci doctor`: with `--config-path` it checks this device against the whole contract and what its `doctor` gate asks for. */
+export function doctorCli(args: readonly string[], repo: string, out: (s: string) => void, err: (s: string) => void): number {
+  const at = args.indexOf('--config-path');
+  if (at < 0) return doctorMain(args, out, err);
+  const { doctor } = loadCiFastConfig(repo, args[at + 1] ?? '').gates;
+  const { node, gitMin, tools, paths: needed } = doctor ?? doctorPlan({});
+  return doctorMain(args.toSpliced(at, 2), out, err, undefined, { node, gitMin, tools, paths: needed.map(path => join(repo, path)) });
 }
