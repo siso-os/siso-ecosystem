@@ -26,7 +26,7 @@ Bedrock — live counts from disk (`node bin/siso.ts frontdoor-counts --check`; 
 | Held | Count | Source |
 |---|---:|---|
 | [Packages](packages) | 63 | `packages/` |
-| [CLI commands](bin) | 64 | `bin/*.ts` (non-test) |
+| [CLI commands](bin) | 65 | `bin/*.ts` (non-test) |
 | [Proved cores](packages/formal/catalog.ts) & [gates](packages/gates/gates) | 15 cores, 10 gates | `packages/formal/*-core`, `packages/gates/gates/` |
 | [Scars](SCARS.json) & [rules](rules.json) | 45 scars, 27 rules | `SCARS.json`, `rules.json` |
 | [Mutants](mutants.json) | 311 | `mutants.json` (bugs tests must kill) |
@@ -115,6 +115,7 @@ npm ci --ignore-scripts && npm rebuild @ast-grep/cli
 npm run verify && npm run gates  # cached static checks and Trust Tier T3
 npm test                          # changed suites, or npm run test:cold for all
 node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html
+node bin/siso.ts ci-costs --repo . --shards 8 --write <test-logs...> # update test-costs.json & report LPT shard skew
 ```
 Full CI probes use Bubblewrap, GNU time, and timeout; optional checks use actionlint, shellcheck, gitleaks, PostgreSQL 16,
 Docker, restic, and sqlite3. See [the kit guide](packages/kit/README.md#the-crucible) to run the engine on a product.

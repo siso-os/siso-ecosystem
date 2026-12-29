@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The whole race on one machine, Linux or macOS: build, cases, random edits of two worktrees, planted mistakes.
-# `all.sh <empty folder> <seed> <edits> [all|cases|random]`
+# `all.sh <empty folder> <seed> <edits> [all|cases|random|random:0/4..random:3/4]`: a quarter of random is one of its four workers, with the same seed
+# and as many edits, and all of the processors.
 set -uo pipefail
 work=${1:?} seed=${2:-1} edits=${3:-200} part=${4:-all} here=$(cd "$(dirname "$0")" && pwd) top=$(git rev-parse --show-toplevel)
 mkdir -p "$work"
@@ -34,13 +35,19 @@ case "$part" in
     time shares race plants "$work/plants{}" "$grep" '{}/4'
     git worktree remove --force "$work/a4"; git worktree remove --force "$work/b4"
     ;;
+  random:[0-3]/4)
+    i=${part#random:} i=${i%/4}
+    git worktree add -q --detach "$work/a$i" HEAD && git worktree add -q --detach "$work/b$i" HEAD~12 || exit 3
+    time race random "$live" "$grep" "$work/a$i,$work/b$i" "$seed$i" "$((edits / 4))" || bad=1
+    git worktree remove --force "$work/a$i"; git worktree remove --force "$work/b$i"
+    ;;
   random)
     for i in 0 1 2 3; do git worktree add -q --detach "$work/a$i" HEAD && git worktree add -q --detach "$work/b$i" HEAD~12 || exit 3; done
     time shares race random "$live" "$grep" "$work/a{},$work/b{}" "$seed{}" "$((edits / 4))"
     for i in 0 1 2 3; do git worktree remove --force "$work/a$i"; git worktree remove --force "$work/b$i"; done
     ;;
   *)
-    echo "all.sh: unknown part '$part' (expected all, cases, or random)" >&2
+    echo "all.sh: unknown part '$part' (expected all, cases, random, or random:0/4 to random:3/4)" >&2
     exit 64
     ;;
 esac

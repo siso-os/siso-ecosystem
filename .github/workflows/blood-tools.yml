@@ -21,7 +21,7 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      max-parallel: 2 # landings wait for the same Linux machines; macOS builds beside them in build-macos
+      max-parallel: 2 # landings wait for the same machines
       matrix:
         include:
           - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a }
@@ -135,18 +135,63 @@ jobs:
             echo 'These lines are not in packages/blood-tools/SHA256SUMS. Put them there, with the wasm of the artifact beside it.'
             exit 1
           fi
+  # GitHub cancels a job that no Mac took within 15 minutes, before its first step and whatever its timeout, and Macs are scarce at night. The same
+  # sources on the same machine need one proof a week: a night asks only for the Macs that still owe it, so one that was not to be had is asked for
+  # again the next night, and stays red until then. A push, a release and a run by hand ask for all of them.
+  mac-plan:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TZ: UTC
+    outputs:
+      key: ${{ steps.inputs.outputs.key }}
+      include: ${{ steps.plan.outputs.include }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: What a proof is good for
+        id: inputs
+        env:
+          SOURCES: ${{ hashFiles('packages/blood-tools/**', 'packages/contract/**', 'packages/edg/**', '.github/workflows/blood-tools.yml') }}
+        run: echo "key=$(date -u +%G-%V)-$SOURCES" >> "$GITHUB_OUTPUT"
+      - name: Was darwin-arm64 proven this week
+        id: darwin-arm64
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/mac-proven
+          key: blood-tools-proven-darwin-arm64-${{ steps.inputs.outputs.key }}
+          lookup-only: true
+      - name: Was darwin-x64 proven this week
+        id: darwin-x64
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/mac-proven
+          key: blood-tools-proven-darwin-x64-${{ steps.inputs.outputs.key }}
+          lookup-only: true
+      - name: The Macs to ask for
+        id: plan
+        env:
+          NIGHT: ${{ github.event_name }}
+          DARWIN_ARM64: ${{ steps.darwin-arm64.outputs.cache-hit }}
+          DARWIN_X64: ${{ steps.darwin-x64.outputs.cache-hit }}
+        run: |
+          include=()
+          # Intel Macs: no Blood compiler runs there, so the arm64 one builds for them and Rosetta runs the build. Without full LTO Apple's
+          # assembler refuses the object files ("unsupported relocation with subtraction expression", anomalyco/blood#179).
+          [ "$NIGHT" = schedule ] && [ "$DARWIN_ARM64" = true ] || include+=('{"on":"macos-15","machine":"darwin-arm64","blood":"macos-arm64","sum":"f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355","node":"arm64"}')
+          [ "$NIGHT" = schedule ] && [ "$DARWIN_X64" = true ] || include+=('{"on":"macos-15","machine":"darwin-x64","blood":"macos-arm64","sum":"f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355","flags":"--target macos-x64 --lto full","node":"x64"}')
+          (IFS=,; echo "include=[${include[*]}]") | tee -a "$GITHUB_OUTPUT"
   # macOS uses its own runner pool and no longer waits behind Linux builds.
   build-macos:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
+    needs: mac-plan
+    if: needs.mac-plan.outputs.include != '[]'
     strategy:
       fail-fast: false
       max-parallel: 2 # landings wait for the same machines
       matrix:
-        include:
-          - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 }
-          # Intel Macs: no Blood compiler runs there, so the arm64 one builds for them and Rosetta runs the build. Without full LTO Apple's
-          # assembler refuses the object files ("unsupported relocation with subtraction expression", anomalyco/blood#179).
-          - { on: macos-15, machine: darwin-x64, blood: macos-arm64, sum: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355, flags: --target macos-x64 --lto full, node: x64 }
+        include: ${{ fromJSON(needs.mac-plan.outputs.include) }}
     runs-on: ${{ matrix.on }}
     timeout-minutes: 15
     env:
@@ -155,6 +200,7 @@ jobs:
       BLOOD: ${{ matrix.blood }}
       SUM: ${{ matrix.sum }}
       MACHINE: ${{ matrix.machine }}
+      FLAGS: ${{ matrix.flags }} # words, so it stands without quotes below
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -162,6 +208,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+          architecture: ${{ matrix.node }} # the build is asked by a Node of its own machine
       - name: Build with the pinned Blood
         run: |
           set -eu
@@ -175,9 +222,9 @@ jobs:
           if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
           cd "$GITHUB_WORKSPACE/packages/blood-tools"
           blood --db "$RUNNER_TEMP/db" check --all-errors
-          blood --db "$RUNNER_TEMP/db" build diet_fast.main -o "$RUNNER_TEMP/out/diet_fast-$MACHINE"
-          blood --db "$RUNNER_TEMP/db" build oss_gate_fast.main -o "$RUNNER_TEMP/out/oss_gate_fast-$MACHINE"
-          blood --db "$RUNNER_TEMP/db" build edg_prove_cli.main -o "$RUNNER_TEMP/out/edg_prove_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build diet_fast.main $FLAGS -o "$RUNNER_TEMP/out/diet_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build oss_gate_fast.main $FLAGS -o "$RUNNER_TEMP/out/oss_gate_fast-$MACHINE"
+          blood --db "$RUNNER_TEMP/db" build edg_prove_cli.main $FLAGS -o "$RUNNER_TEMP/out/edg_prove_fast-$MACHINE"
           # Apple's clang makes no wasm: there the one in the repo is asked, which both Linux machines have to build byte for byte.
           if [ -x /usr/lib/llvm-18/bin/wasm-ld ]; then
             BLOOD_WASM_LD=/usr/lib/llvm-18/bin/wasm-ld blood --db "$RUNNER_TEMP/db" build edg_prove_wasm.edg_prove \
@@ -201,3 +248,10 @@ jobs:
             echo 'These lines are not in packages/blood-tools/SHA256SUMS. Put them there, with the wasm of the artifact beside it.'
             exit 1
           fi
+      - name: Proven for this week
+        run: mkdir -p .out/mac-proven && echo "$GITHUB_SHA" > .out/mac-proven/commit
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        continue-on-error: true # a mark that is lost costs one more Mac, and says nothing of the build
+        with:
+          path: .out/mac-proven
+          key: blood-tools-proven-${{ matrix.machine }}-${{ needs.mac-plan.outputs.key }}

@@ -13,7 +13,7 @@ const TOOLS: ReadonlySet<string> = new Set([
 const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'
   + 'bench-matrix|edg-compile|ast-grep|proved-worlds|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
-  + 'compound|scar-promote|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|speed-audit|prove-fix|ci|'
+  + 'compound|scar-promote|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|ci-costs|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
   + 'vaccines|merkle|guard|fence|spell|trace-compile|trace-lock|types|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
@@ -185,6 +185,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'test-fast': return (await import('../packages/fleet/index.ts')).runFastTests(ROOT, rest);
     case 'hydrate-native': return (await import('./siso-hydrate-native.ts')).main(rest);
     case 'ci-bench': return (await import('./siso-ci-bench.ts')).main(rest);
+    case 'ci-costs': return (await import('./siso-ci-costs.ts')).main(rest);
     case 'speed-audit': return (await import('../packages/bench/index.ts')).speedAuditMain(rest, ROOT);
     case 'prove-fix': {
       // Keep the original FILE and -- CMD forms available to existing callers.

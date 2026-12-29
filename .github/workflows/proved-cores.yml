@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 2 # landings wait for the same machines
+      max-parallel: 8 # bounded below the 20 hosted public slots so landings still run alongside 15 cores
       matrix:
         include:
           - { core: egress-relay, crate: egress_relay }

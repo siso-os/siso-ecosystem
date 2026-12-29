@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { ciMain } from './cli.ts';
 import {
-  computeReaderDigest, globMatch, sameArgs, treeIndex,
+  auditedKitHeads, computeReaderDigest, globMatch, sameArgs, treeIndex,
   type ObservedSpec, type ScanSpec,
 } from './static-cache-observed.ts';
 import {
@@ -605,5 +605,50 @@ test('a consumer opts in exact commands without a kit and a changed input defeat
   for (const invalid of [[], [checks[0], checks[0]], [{ name: 'x', cmd: [] }], [{ name: 'x', cmd: ['test'], cache: 'true' }]]) {
     putFiles(root, { 'bedrock-ci.json': JSON.stringify({ checks: invalid }) });
     assert.throws(() => staticCacheExec(gate.exec, f.ctx), /checks|duplicate|array|cache flag/);
+  }
+});
+
+test("a reader pinned to 'kit.lock' follows a kit delivery with no edit, where a written commit misses for good", async (t) => {
+  const f = makeFixture(t);
+  putFiles(f.ctx.root, { 'tools/scanner.ts': '// scanner v1\n' });
+  let ctx = f.recommit('scanner');
+  const first = git(ctx.kit, 'rev-parse', 'HEAD');
+  const reader = computeReaderDigest(treeIndex(git(ctx.root, 'ls-tree', '-r', '-z', ctx.tree) + '\0'), ['tools/scanner.ts']);
+  assert.ok(reader !== null);
+  const args = ['tools/scanner.ts'];
+  let runs = 0, edits = 0;
+  /** Fresh or from the cache, after a change to a file that the scan does not read: only a narrowed receipt can answer. */
+  const ask = async (auditedKitHeads: readonly string[] | 'kit.lock'): Promise<string> => {
+    putFiles(ctx.root, { 'docs/README.md': `# edit ${String(++edits)}\n` });
+    ctx = f.recommit('docs');
+    const before = runs;
+    const policy: StaticCheckPolicy = {
+      checkId: () => 'custom-scan', treeOnlyChecks: new Set(['custom-scan']),
+      scanSpecs: new Map([['custom-scan', {
+        inputGlobs: ['src/**/*.ts'], reader: { readerGlobs: ['tools/scanner.ts'], auditedDigests: [reader], auditedKitHeads },
+      }]]),
+    };
+    const cached = staticCacheExec(async () => { runs++; return PASS; }, ctx, { probe: f.probe, stats: newStats(), policy });
+    const result = await cached(process.execPath, args, ctx.root, 5000);
+    assert.equal(result.code, 0);
+    return runs === before ? 'hit' : 'fresh';
+  };
+  assert.deepEqual([await ask('kit.lock'), await ask('kit.lock'), await ask([first])], ['fresh', 'hit', 'hit']);
+
+  // A kit delivery: the kit moves on, and kit.lock with it.
+  putFiles(ctx.kit, { 'sgconfig.yml': 'ruleDirs: [more]\n' });
+  commitAll(ctx.kit, 'kit-next');
+  const next = git(ctx.kit, 'rev-parse', 'HEAD');
+  assert.equal(await ask('kit.lock'), 'fresh', 'the kit is not the one that kit.lock names: nothing is replayed');
+  putFiles(ctx.root, { 'kit.lock': JSON.stringify({ bedrockRef: next }) });
+  assert.deepEqual([await ask([first]), await ask([first])], ['fresh', 'fresh'], 'the drift: a commit written by hand never hits again');
+  assert.deepEqual([await ask('kit.lock'), await ask('kit.lock')], ['fresh', 'hit'], 'one fresh run for the new kit, then hits');
+
+  // The pin itself fails closed.
+  const pin = { readerGlobs: [], auditedDigests: [], auditedKitHeads: 'kit.lock' } as const;
+  assert.deepEqual(auditedKitHeads(ctx.root, pin), [next]);
+  for (const lock of [null, 'no json', '{}', JSON.stringify({ bedrockRef: next.slice(0, 12) }), JSON.stringify({ bedrockRef: 7 })]) {
+    putFiles(ctx.root, { 'kit.lock': lock });
+    assert.deepEqual(auditedKitHeads(ctx.root, pin), [], String(lock));
   }
 });

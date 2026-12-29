@@ -641,6 +641,168 @@ test('fleet rejects out-of-range concurrency, worker failures and multi-repo bas
   assert.equal(cli('--repos', repo + ',' + join(repo, 'absent')).status, 2);
 });
 
+test('EC1 v3 detectors catch all 6 planted 10x CI smells and clear on clean fixes', async (t) => {
+  const cases: readonly (readonly [string, string, string])[] = [
+    [
+      'GHA_WHOLE_WORKFLOW_DIFF_GATE',
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: git diff --name-only "$BASE" HEAD -- src/ .github/workflows/check.yml`,
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: git diff --name-only "$BASE" HEAD -- src/ scripts/build.sh`,
+    ],
+    [
+      'GHA_RUNNER_TIER_POLLUTION',
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  heavy:
+    runs-on: \${{ vars.CHECKS_RUNS_ON || 'ubuntu-lite' }}
+    timeout-minutes: 25
+    steps:
+      - run: echo ok`,
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  heavy:
+    runs-on: \${{ vars.HEAVY_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    steps:
+      - run: echo ok`,
+    ],
+    [
+      'GHA_EPHEMERAL_CARGO_TARGET',
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_DIR: \${{ runner.temp }}/cargo-target
+    steps:
+      - run: cargo nextest run`,
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo nextest run`,
+    ],
+    [
+      'GHA_DEAD_CACHE_SAVE',
+      `on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+jobs:
+  heavy:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: .out/warm
+          key: warm-\${{ github.sha }}`,
+      `on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+jobs:
+  fast:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: .out/warm
+          key: warm-\${{ github.sha }}`,
+    ],
+    [
+      'GHA_LOW_MAX_PARALLEL',
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  cores:
+    runs-on: ubuntu-24.04
+    strategy:
+      max-parallel: 2
+      matrix:
+        include:
+          - { core: a }
+          - { core: b }
+          - { core: c }
+          - { core: d }
+    steps:
+      - run: echo ok`,
+      `on: pull_request
+concurrency:
+  cancel-in-progress: true
+jobs:
+  cores:
+    runs-on: ubuntu-24.04
+    strategy:
+      max-parallel: 8
+      matrix:
+        include:
+          - { core: a }
+          - { core: b }
+          - { core: c }
+          - { core: d }
+    steps:
+      - run: echo ok`,
+    ],
+  ];
+
+  for (const [id, bad, clean] of cases) {
+    const repo = fixture(t);
+    workflow(repo, bad);
+    const badReport = await ciBench(repo);
+    assert.ok(badReport.ec1.workflows.some((f) => f.id === id), `expected ${id} on planted workflow`);
+    assert.ok(badReport.cutPlan.some((c) => c.id === id && c.action.length > 10), `expected cutPlan remedy for ${id}`);
+    workflow(repo, clean);
+    const cleanReport = await ciBench(repo);
+    assert.ok(!cleanReport.ec1.workflows.some((f) => f.id === id), `expected ${id} cleared on fixed workflow`);
+  }
+
+  // 6th detector: GHA_STALE_AUDITED_KIT
+  const kitRepo = fixture(t);
+  mkdirSync(join(kitRepo, 'ops/ci'), { recursive: true });
+  writeFileSync(join(kitRepo, 'kit.lock'), JSON.stringify({ bedrockRef: 'deadbeef1234567890abcdef1234567890abcdef' }));
+  writeFileSync(join(kitRepo, 'ops/ci/cache.ts'), "export const AUDITED_KIT = '1111111111111111';\n");
+  const stale = await ciBench(kitRepo);
+  assert.ok(stale.ec1.workflows.some((f) => f.id === 'GHA_STALE_AUDITED_KIT' && f.file === 'ops/ci/cache.ts'));
+  const staleCut = stale.cutPlan.find((c) => c.id === 'GHA_STALE_AUDITED_KIT');
+  assert.ok(staleCut && staleCut.files?.includes('ops/ci/cache.ts'));
+  // Exact prefix match clears the smell.
+  writeFileSync(join(kitRepo, 'ops/ci/cache.ts'), "export const AUDITED_KIT = 'deadbeef1234';\n");
+  const fresh = await ciBench(kitRepo);
+  assert.ok(!fresh.ec1.workflows.some((f) => f.id === 'GHA_STALE_AUDITED_KIT'));
+});
+
 test('Bedrock stays within the committed fast CI benchmark baseline', async () => {
   const root = join(import.meta.dirname, '../..');
   const diff = compareCiBench(await ciBench(root), join(root, '.github/ci-bench.baseline.json'));
