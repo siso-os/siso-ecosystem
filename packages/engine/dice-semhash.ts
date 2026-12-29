@@ -14,7 +14,7 @@ import type * as TS from 'typescript';
 export type SemanticChange = 'none' | 'comment_only' | 'body_only' | 'interface' | 'side_effect';
 
 export interface SemanticHash {
-  /** Every token and its place in the tree, with the comments a tool obeys (`@ts-nocheck` and its like). */
+  /** Every token and its place in the tree, with the comments a tool obeys (a type-check directive, say). */
   readonly implHash: string;
   /** The exported surface together with what the module does while it loads. */
   readonly interfaceHash: string;
