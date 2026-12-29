@@ -59,7 +59,7 @@ test('a changed test, a helper that is one, and a test without a record always r
 test('ranges nest, other scripts are left out, and a program without a test counts for all of them', (t) => {
   const repo = makeTmp(t), url = (f: string): string => pathToFileURL(join(repo, f)).href;
   const range = (startOffset: number, endOffset: number, count: number) => ({ startOffset, endOffset, count });
-  const script = (at: string, ...ranges: object[]) => ({ url: at, functions: [{ functionName: '', ranges }] });
+  const script = (at: string, ...ranges: ReturnType<typeof range>[]) => ({ url: at, functions: [{ functionName: '', ranges }] });
   put(repo, {
     'cov/coverage-1-1-0.json': { result: [
       script(url('x.test.ts'), range(0, 9, 1)), script('node:fs', range(0, 9, 1)), script(url('node_modules/p/i.js'), range(0, 9, 1)),
