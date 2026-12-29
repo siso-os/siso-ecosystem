@@ -105,7 +105,7 @@ function fromPnpm(raw: string): Component[] {
       const one = packages.get(at) ?? { integrity: null, dev: null };
       packages.set(at, one);
       if (depth === 2 && key === 'resolution') one.integrity = /integrity:\s*([^,}\s]+)/.exec(value)?.[1] ?? null;
-      if (depth === 2 && key === 'dev') one.dev = value === 'true';
+      if (depth === 2 && key === 'dev') one.dev = one.dev === false ? false : value === 'true';
       if (depth === 3 && /^(?:dependencies|optionalDependencies)$/.test(third)) add(at, key, value);
     } else if (top === 'importers') {
       if (depth === 3) dep = key;
@@ -174,6 +174,16 @@ const PERMISSIVE: ReadonlySet<string> = new Set([
 const COPYLEFT = /^(?:AGPL|GPL|LGPL|MPL|EPL|EUPL|CDDL|OSL|CC-BY(?:-NC)?-SA)\b/i,
   SOURCE_ONLY = /^(?:SSPL|BUSL|FSL|Elastic|ELv2|PolyForm|CC-BY-NC|Commons-Clause|RSAL)/i;
 
+const PERMISSIVE_WITH: ReadonlySet<string> = new Set([
+  'LLVM-exception',
+  'Bison-exception-2.2',
+  'Classpath-exception-2.0',
+  'GCC-exception-3.1',
+  'Font-exception-2.0',
+  'Autoconf-exception-3.0',
+  'Libtool-exception',
+]);
+
 /** May this SPDX expression be used? With OR one good side is enough; with AND both have to be. Unreadable is no. */
 export function permissive(expression: string): boolean {
   const words = expression
@@ -189,7 +199,11 @@ export function permissive(expression: string): boolean {
       return inside;
     }
     const id = words[i++] ?? '';
-    if (words[i]?.toUpperCase() === 'WITH') i += 2; // an exception only ever allows more
+    if (words[i]?.toUpperCase() === 'WITH') {
+      const exc = words[i + 1] ?? '';
+      i += 2;
+      if (!PERMISSIVE_WITH.has(exc)) return false; // reject restrictive clauses like Commons-Clause
+    }
     return PERMISSIVE.has(id.replace(/\+$/, ''));
   };
   const both = (): boolean => {

@@ -26,7 +26,7 @@ export { readJsonOrNull } from './narrow-fs.ts';
 export { NATIVE_TSC, nativeTsc } from './compiler.ts';
 export { writeFileWhole } from './write-file.ts';
 export type { WriteFileOptions } from './write-file.ts';
-export { takePidLock, withPidLock } from './pid-lock.ts';
+export { isPidAlive, takePidLock, withPidLock } from './pid-lock.ts';
 export { inShard, lowFirst, mapBounded, parseShard, provedCore } from './bounded.ts';
 export type { Shard } from './bounded.ts';
 export { compileLock, diffLocks, parseSchema, readLock, renderLock } from './lockfile.ts';

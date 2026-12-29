@@ -16,10 +16,14 @@ function holderOf(path: string): number | null {
   }
 }
 
-function isAlive(pid: number): boolean {
+const defaultSignal = (p: number, s: 0): void => { process.kill(p, s); };
+
+export function isPidAlive(pid: number, signal: (p: number, s: 0) => void = defaultSignal): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (e) { return is(e, 'EPERM'); }
+  try { signal(pid, 0); return true; } catch (e) { return is(e, 'EPERM'); }
 }
+
+const isAlive = isPidAlive;
 
 /** True when nothing was at `path` and it now names this process. */
 function claim(path: string): boolean {

@@ -23,7 +23,10 @@ const REFUSES = new RegExp(
     String.raw`|\breject\s*\(|\bfail\w*\s*\(|\binvariant\s*\(|\bassert\w*\s*\(`,
   'i',
 );
-const GOES_ON = /\breturn\s+(?:true\b|(?:await\s+)?next\s*\(|\{\s*(?:ok|valid|verified|success)\s*:\s*true)|^\s*\{?\s*(?:return\s+)?next\s*\(\s*\)/;
+const GOES_ON = new RegExp(
+  String.raw`\breturn\s+(?:true\b|(?:await\s+)?(?:NextResponse\.)?next\s*\(|\{\s*(?:ok|valid|verified|success)\s*:\s*true)` +
+    String.raw`|^\s*\{?\s*(?:return\s+)?(?:NextResponse\.)?next\s*\(\s*\)`,
+);
 
 const nameOf = (m: RegExpMatchArray | RegExpExecArray): string => m[1] ?? m[2] ?? m[3] ?? '';
 
@@ -50,10 +53,13 @@ function defaults(src: Source, add: Add): number {
       } else if (value === '' && USES_KEY.test(callAround(src, m.index))) emptyKey(add, m.index, name);
       continue;
     }
-    // `Bearer ${process.env.CRON_SECRET}` is "Bearer undefined" while nobody has set it, and that is easy to send
+    // `Bearer ${process.env.CRON_SECRET}` is "Bearer undefined" while nobody has set it, and direct
+    // `header !== process.env.API_KEY` passes when both sides are undefined.
     const before = src.code.slice(Math.max(0, m.index - 60), m.index),
+      after = src.code.slice(end, end + 30),
       text = /\$\{\s*$/.test(before) || /\bString\(\s*$/.test(before);
-    if (text && /[!=]==?\s*(?:`[^`]*|String\(\s*)$/.test(before) && !askedFor(src, name)) emptyKey(add, m.index, name);
+    const directCmp = (/[!=]==?\s*$/.test(before) || /^\s*[!=]==?/.test(after)) && !/^\s*[!=]==?\s*(?:undefined|null|['"`]{2})\b/.test(after);
+    if ((text || directCmp) && !askedFor(src, name)) emptyKey(add, m.index, name);
     else if (text && USES_KEY.test(callAround(src, m.index)) && !askedFor(src, name)) emptyKey(add, m.index, name);
   }
   for (const m of src.said.matchAll(new RegExp(String.raw`\{([^{}]*)\}\s*=\s*${ENV}(?![\w$.\[])`, 'g'))) {

@@ -21,7 +21,7 @@ import {
 import { PgConn, findPgBin, quoteIdent as q } from './pg-wire.ts'
 import { cloneDir as cloneDirNative } from './pg-proxy-native.ts'
 import { resolveNativeBinary } from '../host/native-bin.api.ts'
-import { mapBounded, takePidLock, writeFileWhole } from '../contract/contract.api.ts'
+import { isPidAlive, mapBounded, takePidLock, writeFileWhole } from '../contract/contract.api.ts'
 const run = promisify(execFile)
 const PORT = 5432
 const PG_FLAGS: Readonly<Record<string, string>> = {
@@ -171,7 +171,7 @@ export const pgCtl = (bin: string, dataDir: string, ...args: string[]): Promise<
   run(join(bin, 'pg_ctl'), ['-D', dataDir, '-w', '-t', '60', '-l', join(dataDir, 'server.log'), ...args], { env: { ...process.env, LC_ALL: 'C' } })
 /** Seconds a shutdown gives the primary's fast stop before it falls back to an immediate one. */
 const FAST_STOP_S = 2
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+const alive = (pid: number): boolean => isPidAlive(pid)
 function onTmpfs(path: string): boolean {
   if (process.platform !== 'linux') return false
   const real = realpathSync(path)

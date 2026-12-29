@@ -283,6 +283,96 @@ const PLANTS: readonly Plant[] = [
     clean: { '.env.development': 'JWT_SECRET=one\n', '.env.production': 'JWT_SECRET=two\n' },
     planted: { '.env.development': 'JWT_SECRET=one\n', '.env.production': 'JWT_SECRET=one\n' },
   },
+  // Cross-family adversarial red-team bypass regressions (Wave 3B-2)
+  swap(
+    'unguarded-route',
+    'DELETE on /webhooks/:id has no body so neither unguarded-routes nor webhook-sig may drop it',
+    'src/hooks.ts',
+    "import { Hono } from 'hono';\nconst app = new Hono();\n" +
+      "app.delete('/webhooks/:id', requireSession, async (c) => c.json(await remove(c.req.param('id'))));\n",
+    ['requireSession, ', ''],
+  ),
+  swap(
+    'unguarded-route',
+    'CommonJS require() inside a handler does not count as auth enforcement',
+    'src/cjs.js',
+    "import { Hono } from 'hono';\nconst app = new Hono();\n" +
+      "app.post('/orders', requireSession, async (c) => {\n  const db = require('./db');\n  return c.json(await db.save());\n});\n",
+    ['requireSession, ', ''],
+  ),
+  {
+    rule: 'unguarded-route',
+    what: 'Next.js middleware scoped to /dashboard with catch-all matcher does not guard /api/orders',
+    clean: {
+      'middleware.ts':
+        'export function middleware(req: Request) {\n' +
+        "  if (new URL(req.url).pathname.startsWith('/dashboard') && !req.headers.get('cookie'))\n" +
+        "    return Response.redirect('/login');\n}\n" +
+        "export const config = { matcher: ['/((?!_next/static|favicon.ico).*)'] };\n",
+      'app/api/orders/route.ts': NEXT,
+    },
+    planted: {
+      'middleware.ts':
+        'export function middleware(req: Request) {\n' +
+        "  if (new URL(req.url).pathname.startsWith('/dashboard') && !req.headers.get('cookie'))\n" +
+        "    return Response.redirect('/login');\n}\n" +
+        "export const config = { matcher: ['/((?!_next/static|favicon.ico).*)'] };\n",
+      'app/api/orders/route.ts': NEXT.replace("  if (!session) return new Response('no', { status: 401 });\n", ''),
+    },
+  },
+  swap(
+    'webhook-signature-ignored',
+    'timingSafeEqual result assigned to an unused const is still ignored',
+    'src/hook.ts',
+    HOOK,
+    [
+      'if (want.length !== got.length || !timingSafeEqual(want, got)) return res.status(401).end();',
+      'const ok = want.length === got.length && timingSafeEqual(want, got);',
+    ],
+  ),
+  swap(
+    'cors-any-origin-with-credentials',
+    'reflecting req.headers.origin with credentials enabled',
+    'src/cors.ts',
+    "export const hdr = (req) => ({\n  'Access-Control-Allow-Origin': 'https://shop.example',\n" +
+      "  'Access-Control-Allow-Credentials': 'true',\n});\n",
+    ["'https://shop.example'", 'req.headers.origin'],
+  ),
+  swap('csp-script-open', 'script-src unsafe-inline without nonce or hash', 'src/csp.ts', CSP, [
+    "script-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+  ]),
+  swap('rule-of-two', 'input fenced with buildTurn but reply leaves without release()', 'src/agent.ts', AGENT, [
+    'release(reply.text, { nonce, system })',
+    'reply.text',
+  ]),
+  {
+    rule: 'pii-no-erasure',
+    what: 'non-deleting purgeCache(customers) does not satisfy table erasure',
+    clean: {
+      'db/1.sql': PEOPLE,
+      'src/cache.ts': 'export function purgeCache(customers) { return cache.delete(customers.length); }\n',
+    },
+    planted: {
+      'db/1.sql': PEOPLE.replace(',\n  retention_until timestamptz not null', ''),
+      'src/cache.ts': 'export function purgeCache(customers) { return cache.delete(customers.length); }\n',
+    },
+  },
+  swap(
+    'secret-unset-accepted',
+    'direct comparison against unset API_KEY passes when header is omitted',
+    'src/auth.ts',
+    'export function check(req, res, next) {\n' +
+      "  if (!process.env.API_KEY || req.headers['x-api-key'] !== process.env.API_KEY) return res.status(401).end();\n" +
+      '  next();\n}\n',
+    ['!process.env.API_KEY || ', ''],
+  ),
+  {
+    rule: 'license-refused',
+    what: 'Apache-2.0 WITH Commons-Clause restricts commercial use',
+    clean: { 'package-lock.json': npm({ 'node_modules/b': { version: '1.0.0', license: 'Apache-2.0' } }) },
+    planted: { 'package-lock.json': npm({ 'node_modules/b': { version: '1.0.0', license: 'Apache-2.0 WITH Commons-Clause' } }) },
+  },
 ];
 
 /** These need a list of known holes, or belong to a scanner with a test of its own. */
