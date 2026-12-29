@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { field, parseJson, strings } from '../../contract/contract.api.ts'
 import type { ArenaSuite } from '../schema.ts'
 
 const FILES = 120
@@ -78,13 +79,14 @@ const CHILD = fileURLToPath(import.meta.resolve('./secret-scan-child.ts'))
 const named = (paths: readonly string[]): string => [...new Set(paths.map((p) => basename(p)))].toSorted().join()
 
 export function scanWithBedrock(dir: string): string {
-  return named(JSON.parse(execFileSync(process.execPath, [CHILD, dir], { encoding: 'utf8' })) as string[])
+  return named(strings(parseJson(execFileSync(process.execPath, [CHILD, dir], { encoding: 'utf8' }))))
 }
 
 /** gitleaks with its default rules. It uses every core unless GOMAXPROCS says otherwise, as it does for anybody. */
-export function scanWithGitleaks(dir: string): string {
+function scanWithGitleaks(dir: string): string {
   const out = execFileSync('gitleaks', ['dir', dir, '--no-banner', '--exit-code', '0', '--report-format', 'json', '--report-path', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-  return named((JSON.parse(out || '[]') as { File: string }[]).map((hit) => hit.File))
+  const hits = parseJson(out || '[]')
+  return named(strings(Array.isArray(hits) ? hits.map((hit) => field(hit, 'File')) : []))
 }
 
 export interface CaseResult { readonly name: string; readonly bedrock: boolean; readonly gitleaks: boolean }

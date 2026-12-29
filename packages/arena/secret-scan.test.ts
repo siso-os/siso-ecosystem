@@ -22,7 +22,7 @@ test('the cases cover formats that Bedrock has no rule for, and clean look-alike
   assert.equal(SECRET_CASES.filter((c) => !c.secret).length, 3)
 })
 
-test('a real race against the installed gitleaks gives a sealed receipt that a changed verdict breaks', { skip: gitleaksVersion() === null && 'gitleaks is not installed' }, async () => {
+async function assertSealedRace(): Promise<void> {
   const race = createSecretScanSuite(1)
   try {
     const receipt = await runArenaSuite(race.suite)
@@ -33,4 +33,9 @@ test('a real race against the installed gitleaks gives a sealed receipt that a c
     const flipped = receipt.verdict === 'beats' ? 'loses' : 'beats'
     assert.equal(validateArenaReceipt({ ...receipt, verdict: flipped }).ok, false)
   } finally { race.close() }
+}
+
+test('a race against the installed gitleaks is sealed, and without gitleaks there is no race', async () => {
+  if (gitleaksVersion() === null) assert.throws(() => createSecretScanSuite(1), /needs the gitleaks binary/)
+  else await assertSealedRace()
 })
