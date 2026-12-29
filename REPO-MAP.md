@@ -18,137 +18,140 @@
 
 ## Packages — run `npm run ctx <pkg>` for full signatures
 
-- `packages/agent-kit/index.ts`: agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
-- `packages/app/index.ts`: The host owns transactions and business records. Hooks run synchronously inside its write bounda
-- `packages/app-checks/index.ts`: The door of app-checks: ten mistakes any business app can have, each as a check an app plugs its
+- `packages/agent-kit/index.ts`: agent-kit: homes for agents. spawn births one home from a template, stor
+- `packages/app/index.ts`: The host owns transactions and business records. Hooks run synchronously
+- `packages/app-checks/index.ts`: The door of app-checks: ten mistakes any business app can have, each as
 - `packages/approvals/index.ts`: 3 ts files
-- `packages/archive/index.ts`: archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
-- `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.
+- `packages/archive/index.ts`: archive: the release artifact format, a deterministic .tar.gz writer and
+- `packages/arena/index.ts`: Public door for the Competitor Killer Arena engine (siso.arena-receipt/1
+- `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out
 - `packages/blood-next/`: 0 ts files
-- `packages/blood-tools/index.ts`: The door of blood-tools: three small tools as native Blood, as wasm or in TypeScript.
-- `packages/boundary-contract/index.ts`: The door of boundary-contract: the server's alert kinds against what the screen says about them.
-- `packages/cachelint/index.ts`: The cache lint's door: everything bin/siso-cache-lint.ts and its tests import.
-- `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005), compact telemetry, wo
-- `packages/cockpit/index.ts`: Door for @siso/platform/cockpit — client-owned roles.json -> real stock T3 policy.json, Claude m
-- `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI signals, then render it as a
-- `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's through brc, TypeScript's
-- `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI (`runCli` returns code/
-- `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input into branded types, mone
-- `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG test harness, the PREPARE
-- `packages/deploy/index.ts`: The deploy door. Other packages import from here, never from the files behind it.
+- `packages/blood-tools/index.ts`: The door of blood-tools: three small tools as native Blood, as wasm or i
+- `packages/boundary-contract/index.ts`: The door of boundary-contract: the server's alert kinds against what the
+- `packages/cachelint/index.ts`: The cache lint's door: everything bin/siso-cache-lint.ts and its tests i
+- `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005
+- `packages/cockpit/index.ts`: Door for @siso/platform/cockpit — client-owned roles.json -> real stock
+- `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
+- `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
+- `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI
+- `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input
+- `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG t
+- `packages/deploy/index.ts`: The deploy door. Other packages import from here, never from the files b
 - `packages/docgc/index.ts`: The doc GC's door: everything bin/siso-doc-gc.ts and its tests import.
-- `packages/dst/index.ts`: The DST engine's front door: seeded RNG -> simulation clock -> chaotic network -> simulated sess
+- `packages/dst/index.ts`: The DST engine's front door: seeded RNG -> simulation clock -> chaotic n
 - `packages/edg/index.ts`: Public surface of the multi-entity EDG compiler.
-- `packages/engine/index.ts`: The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
+- `packages/engine/index.ts`: The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cach
 - `packages/equiv/index.ts`: 2 ts files
 - `packages/evolve/index.ts`: Goal ratchets and deflation.
-- `packages/fix/index.ts`: The autofix engine's door: the pure planner (packages/fix/autofix.core.ts) and the tree runner.
-- `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard, merge train, map-gen, p
-- `packages/flywheel/index.ts`: The flywheel package's front door: GQ-023 cost ledger and router exports.
-- `packages/formal/index.ts`: Front door for Rattle cores, contract comments proved for every input, and TLA models in TypeScr
+- `packages/fix/index.ts`: The autofix engine's door: the pure planner (packages/fix/autofix.core.t
+- `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard,
+- `packages/flywheel/index.ts`: The flywheel package's front door: GQ-023 cost ledger and router exports
+- `packages/formal/index.ts`: Front door for Rattle cores, contract comments proved for every input, a
 - `packages/formal-lean/index.ts`: Lean proof checks.
 - `packages/gates/index.ts`: The gate engine's front door.
-- `packages/god-questions/index.ts`: The god-questions door: the registry reader other packages use. Reach nothing else past it.
-- `packages/healer/index.ts`: The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h
+- `packages/god-questions/index.ts`: The god-questions door: the registry reader other packages use. Reach no
+- `packages/healer/index.ts`: The healer door: a deterministic, zero-LLM, single-file TypeScript auto-
 - `packages/hear-users/index.ts`: 3 ts files
-- `packages/host/index.ts`: The host door: read-only probes of the machine a check runs on. Tool lookup and version probes (
-- `packages/kb/index.ts`: The knowledge base's door: the names bin/siso-kb.ts and the tests import. Reach nothing else pas
-- `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, v
-- `packages/knowledge/index.ts`: SPDX-License-Identifier: MIT
-- `packages/labs-gen/labs-gen.api.ts`: SPDX-License-Identifier: MIT
+- `packages/host/index.ts`: The host door: read-only probes of the machine a check runs on. Tool loo
+- `packages/kb/index.ts`: The knowledge base's door: the names bin/siso-kb.ts and the tests import
+- `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold
+- `packages/knowledge/index.ts`: Public door for packages/knowledge — Layer-8 Compiled Knowledge Engine (
+- `packages/labs-gen/labs-gen.api.ts`: 1 ts files
 - `packages/lint/`: 4 ts files
-- `packages/live-types/index.ts`: The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It
-- `packages/llm-fence/index.ts`: Keep strangers' words from steering a model, and a model's answer from telling what it should no
+- `packages/live-types/index.ts`: The live-types door: TypeScript's checker kept in memory, asked by a com
+- `packages/llm-fence/index.ts`: Keep strangers' words from steering a model, and a model's answer from t
 - `packages/miner/index.ts`: Signed benchmark ratchets.
-- `packages/prove-fix/index.ts`: Proves a fix: runs one test on the commit before and the commit after, and wants it to fail firs
-- `packages/proved-skip/index.ts`: The door of the proved skip: what a run took from outside itself, whether that is still the same
-- `packages/race/index.ts`: Race today's code against a rewrite in any language: is it right, does it follow edits, how much
-- `packages/radar/license-deny.api.ts`: license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap
-- `packages/rewrite-gates/index.ts`: Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
-- `packages/scan/index.ts`: The scanner's front door: one walk, one read, one lex, every fact a gate needs.
-- `packages/scar-promote/index.ts`: The door of scar-promote: a scar one repo paid for becomes a guard every repo has.
-- `packages/screen-check/index.ts`: The door: the screen rules and the screenshot approval guard. The commands are `siso screen-rule
-- `packages/screen-map/index.ts`: Look at every screen of an app, and prove that the looking works. bin/siso-screen-map.ts runs ga
-- `packages/shadow/index.ts`: The shadow door: the 3-way wire diff for shadow cutovers (baseline A, baseline B, candidate C),
-- `packages/spells/index.ts`: Sealed spell manifests, native skill projections, realm prompts and evidence-driven review.
-- `packages/teeth/index.ts`: The teeth front door: the enforcement locks, the anti-forge proof and the strict test runner's c
-- `packages/testloop/index.ts`: The test loop's door: the names bin/siso-test.ts and the tests import. Reach nothing else past i
-- `packages/think/index.ts`: Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch Guard, Reasoning Protocol
-- `packages/trace-compile/index.ts`: Mine trace dependencies and compile fully determined workflows to sealed JavaScript.
-- `packages/truth/index.ts`: The truth package's door: the names other packages import. Reach nothing else past it.
-- `packages/ui-recipes/index.ts`: Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Organ UI Bank contract.
-- `packages/ui-verify/index.ts`: Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint,
+- `packages/prove-fix/index.ts`: Proves a fix: runs one test on the commit before and the commit after, a
+- `packages/proved-skip/index.ts`: The door of the proved skip: what a run took from outside itself, whethe
+- `packages/race/index.ts`: Race today's code against a rewrite in any language: is it right, does i
+- `packages/radar/license-deny.api.ts`: license-deny: the license and dead-package traps the industry-gold audit
+- `packages/rewrite-gates/index.ts`: Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak
+- `packages/scan/index.ts`: The scanner's front door: one walk, one read, one lex, every fact a gate
+- `packages/scar-promote/index.ts`: The door of scar-promote: a scar one repo paid for becomes a guard every
+- `packages/screen-check/index.ts`: The door: the screen rules and the screenshot approval guard. The comman
+- `packages/screen-map/index.ts`: Look at every screen of an app, and prove that the looking works. bin/si
+- `packages/shadow/index.ts`: The shadow door: the 3-way wire diff for shadow cutovers (baseline A, ba
+- `packages/spells/index.ts`: Sealed spell manifests, native skill projections, realm prompts and evid
+- `packages/teeth/index.ts`: The teeth front door: the enforcement locks, the anti-forge proof and th
+- `packages/testloop/index.ts`: The test loop's door: the names bin/siso-test.ts and the tests import. R
+- `packages/think/index.ts`: Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch G
+- `packages/trace-compile/index.ts`: Mine trace dependencies and compile fully determined workflows to sealed
+- `packages/truth/index.ts`: The truth package's door: the names other packages import. Reach nothing
+- `packages/ui-recipes/index.ts`: Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Orga
+- `packages/ui-verify/index.ts`: Front door for UI verification gates: dev-fuzz-guard (origin safety), Bo
 - `packages/vaccines/index.ts`: 8 ts files
-- `packages/vault/index.ts`: The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
-- `packages/wiring-gate/index.ts`: Validate shard evidence, check consumer pins and callers, and flag misplaced or duplicate files.
+- `packages/vault/index.ts`: The Immortal Vault's front door (Blueprint §3): check specs/, ingest aud
+- `packages/wiring-gate/index.ts`: Validate shard evidence, check consumer pins and callers, and flag mispl
 
 ## CLIs (`bin/`)
 
-- `bin/bedrock-bench.ts` — SPDX-License-Identifier: MIT
-- `bin/foundation.ts` — Build only from the checked-out release. No application ever executes this directory walk.
-- `bin/inspect-bedrock.ts` — SPDX-License-Identifier: MIT
-- `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
-- `bin/pack-public-clis.ts` — Follow static ESM imports from each public entry. Never ship workspace-only modules or execute T
+- `bin/bedrock-bench.ts` — bedrock-bench: ONE unified 7-dimension benchmark & scorecard CLI for any
+- `bin/foundation.ts` — Build only from the checked-out release. No application ever executes th
+- `bin/inspect-bedrock.ts` — Render from tracked files only. Each pass has its own tree so that the L
+- `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.age
+- `bin/pack-public-clis.ts` — Follow static ESM imports from each public entry. Never ship workspace-o
 - `bin/prepare-speed.ts` — Generate the installed CI entry points during npm prepare.
-- `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
-- `bin/siso-agent-kit.ts` — siso-agent-kit: birth agent homes (spawn), keep owner stores, check reasoning cards, pack and ch
-- `bin/siso-agents-md-congruence-lint.ts` — siso-agents-md-congruence-lint: thin CLI door over packages/agent-kit/congruence-lint.api.ts.
+- `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the 
+- `bin/siso-agent-kit.ts` — siso-agent-kit: birth agent homes (spawn), keep owner stores, check reas
+- `bin/siso-agents-md-congruence-lint.ts` — siso-agents-md-congruence-lint: thin CLI door over packages/agent-kit/co
+- `bin/siso-arena.ts` — Competitor Killer Arena CLI: runs interleaved ABAB suites, emits siso.ar
 - `bin/siso-audit.ts` — Offline gates for evidence collected by a client or CI.
-- `bin/siso-autoupdate.ts` — siso-autoupdate: root shim; the CLI lives in packages/kit/bin/siso-autoupdate.ts.
-- `bin/siso-basics.ts` — siso-basics: diff-scoped checks for any repository in any language (zero npm dependencies, Node 
-- `bin/siso-bedrock-mcp.ts` — One request per line. Only actions with an explicit dryRun: false can write.
-- `bin/siso-bench.ts` — siso-bench: root shim; the CLI lives in packages/bench/bin/siso-bench.ts.
+- `bin/siso-autoupdate.ts` — siso-autoupdate: root shim; the CLI lives in packages/kit/bin/siso-autou
+- `bin/siso-basics.ts` — siso-basics: diff-scoped checks for any repository in any language (zero
+- `bin/siso-bedrock-mcp.ts` — One request per line. Only actions with an explicit dryRun: false can wr
+- `bin/siso-bench.ts` — siso-bench: root shim; the CLI lives in packages/bench/bin/siso-bench.ts
 - `bin/siso-bugs.ts` — siso-bugs: the expected-failure registry (poteto-noodle `pnpm bugs`).
 - `bin/siso-cache-lint.ts`
-- `bin/siso-canary-trial.ts` — Try this checkout against trusted consumer checks and a staged real-consumer contract fixture.
-- `bin/siso-cap-box.ts` — siso-cap-box: run a command in the network-less bwrap sandbox whose only way out is the phantom-
-- `bin/siso-check.ts` — siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
+- `bin/siso-canary-trial.ts` — Try this checkout against trusted consumer checks and a staged real-cons
+- `bin/siso-cap-box.ts` — siso-cap-box: run a command in the network-less bwrap sandbox whose only
+- `bin/siso-check.ts` — siso-check: every static wall in one parallel run, skipped when nothing 
 - `bin/siso-ci-bench.ts`
-- `bin/siso-ci-costs.ts` — siso-ci-costs: parse CI test timing logs (siso-test, TAP, node --test, Vitest JSON, Python unitt
+- `bin/siso-ci-costs.ts` — siso-ci-costs: parse CI test timing logs (siso-test, TAP, node --test, V
 - `bin/siso-ci-preflight.ts` — siso-ci-preflight: thin CLI door over packages/ci/preflight.api.ts.
-- `bin/siso-ci.ts` — siso-ci: unified SISO CI entrypoint composing Bedrock's proof-store, physics gate, supply gate, 
-- `bin/siso-contract-lock.ts` — siso-contract-lock: compile a route+schema manifest into contract.lock.json, check a lock is cur
-- `bin/siso-ctx.ts` — siso-ctx <slice> [--repo DIR]: the least an agent must read before working in a slice, in one co
-- `bin/siso-diff-mutants.ts` — Mutation score of a change: one mutant per changed line, killed by its covering tests (packages/
-- `bin/siso-disk.ts` — siso-bedrock-disk: root shim; the CLI lives in packages/host/bin/siso-disk.ts.
-- `bin/siso-doc-gc.ts` — siso-doc-gc: DOC-GC-POLICY.json as a gate. Every check the policy names runs here:
-- `bin/siso-evolve.ts` — siso-evolve: Impossible-Goal ratchet CLI shim. Lives at bin/siso-evolve.ts; the logic is package
-- `bin/siso-flywheel-fresh.ts` — siso-flywheel-fresh: release certification planner, RUN record writer and artifact verifier.
-- `bin/siso-format-check.ts` — siso-format-check: two shape rules with a shrink-only baseline (shape-budget.json), the size gua
+- `bin/siso-ci.ts` — siso-ci: unified SISO CI entrypoint composing Bedrock's proof-store, phy
+- `bin/siso-contract-lock.ts` — siso-contract-lock: compile a route+schema manifest into contract.lock.j
+- `bin/siso-ctx.ts` — siso-ctx <slice> [--repo DIR]: the least an agent must read before worki
+- `bin/siso-diff-mutants.ts` — Mutation score of a change: one mutant per changed line, killed by its c
+- `bin/siso-disk.ts` — siso-bedrock-disk: root shim; the CLI lives in packages/host/bin/siso-di
+- `bin/siso-doc-gc.ts` — siso-doc-gc: DOC-GC-POLICY.json as a gate. Every check the policy names 
+- `bin/siso-evolve.ts` — siso-evolve: Impossible-Goal ratchet CLI shim. Lives at bin/siso-evolve.
+- `bin/siso-flywheel-fresh.ts` — siso-flywheel-fresh: release certification planner, RUN record writer an
+- `bin/siso-format-check.ts` — siso-format-check: two shape rules with a shrink-only baseline (shape-bu
 - `bin/siso-frontdoor-counts.ts` — Live README counts and relative-link gate.
-- `bin/siso-grade.ts` — siso-grade: the one canonical 100-signal, 7-layer zero-AI grader lives in packages/code-grader; 
-- `bin/siso-heal.ts` — siso-heal: the zero-LLM edit-time healer (packages/healer) on one or more TypeScript files.
-- `bin/siso-hydrate-native.ts` — Build or verify the platform-specific native tool cache and its SHA-256 manifest.
-- `bin/siso-kb.ts` — siso-kb: one door to what the stack already knows, hot (the repo's registries) and cold (the vau
-- `bin/siso-kit-sync-safe.ts` — siso-kit-sync-safe: a kit upgrade that can never break a client repo (any stamped repo). It wrap
-- `bin/siso-kit.ts` — siso-kit: stamp a repo that checks itself from commit #1, keep it in step with the kit, and chec
-- `bin/siso-log-extract.ts` — siso-log-extract: shrink a noisy CI / test / Bash log to its failure window, with no LLM.
-- `bin/siso-mistakes.ts` — siso-mistakes: does this project hold a mistake we have already paid for? Reads JavaScript, Type
-- `bin/siso-new.ts` — siso-new <client> --pack <industry> [--out-dir DIR] [--overlay FILE] [--daily-cap-cents N] [--mo
-- `bin/siso-one-pass.ts` — siso-one-pass: the pin of the one-pass binary (packages/engine/index.ts).
-- `bin/siso-oss-check.ts` — siso-oss-check: fail-closed (exit 1) OSS publish gate for git trees, history, and plain dirs.
-- `bin/siso-pin-proof.ts` — siso-pin-proof: a pinned program lands only when its own workflow built it from its source and e
-- `bin/siso-pre-push.ts` — siso-pre-push: git pre-push gate that scans commits being pushed for private deny-list terms
-- `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-promote-gate.ts.
-- `bin/siso-proof-passport.ts` — siso-proof-passport: compact (<) Ed25519-signed Proof Passport CLI (siso.proof-passport/1).
+- `bin/siso-grade.ts` — siso-grade: the one canonical 100-signal, 7-layer zero-AI grader lives i
+- `bin/siso-heal.ts` — siso-heal: the zero-LLM edit-time healer (packages/healer) on one or mor
+- `bin/siso-hydrate-native.ts` — Build or verify the platform-specific native tool cache and its SHA-256 
+- `bin/siso-kb.ts` — siso-kb: one door to what the stack already knows, hot (the repo's regis
+- `bin/siso-kit-sync-safe.ts` — siso-kit-sync-safe: a kit upgrade that can never break a client repo (an
+- `bin/siso-kit.ts` — siso-kit: stamp a repo that checks itself from commit #1, keep it in ste
+- `bin/siso-log-extract.ts` — siso-log-extract: shrink a noisy CI / test / Bash log to its failure win
+- `bin/siso-mistakes.ts` — siso-mistakes: does this project hold a mistake we have already paid for
+- `bin/siso-new.ts` — siso-new <client> --pack <industry> [--out-dir DIR] [--overlay FILE] [--
+- `bin/siso-one-pass.ts` — siso-one-pass: the pin of the one-pass binary (packages/engine/index.ts)
+- `bin/siso-organism-check.ts` — Inspect live machine-checked receipts on disk for the 4 Closed SISO Orga
+- `bin/siso-oss-check.ts` — siso-oss-check: fail-closed (exit 1) OSS publish gate for git trees, his
+- `bin/siso-pin-proof.ts` — siso-pin-proof: a pinned program lands only when its own workflow built 
+- `bin/siso-pre-push.ts` — siso-pre-push: git pre-push gate that scans commits being pushed for pri
+- `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-p
+- `bin/siso-proof-passport.ts` — siso-proof-passport: compact (<) Ed25519-signed Proof Passport CLI (siso
 - `bin/siso-prove-fix.ts`
-- `bin/siso-provenance.ts` — Check the listed public release files against a JSON object keyed by their paths.
-- `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on any machine, however bus
-- `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: stamps a vertical slice tha
-- `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/compound/scar-to-rule.api.ts.
-- `bin/siso-shadow-diff.ts` — siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/shadow). Noise is learned 
-- `bin/siso-spell.ts` — Validate, project and cast spells, then record evidence for dormant stewards.
-- `bin/siso-stack.ts` — siso-stack check | list | show <Dxx> (--file STACK-DECISIONS.json, --radar packages/radar/candid
-- `bin/siso-sync-meta.ts` — siso-sync-meta: regenerates BEDROCK-STATUS.json, corpus/corpus-index.json and REPO-MAP.md so non
-- `bin/siso-test.ts` — siso-test: verdict-cached test runner (packages/testloop). Exit: 0 green, 1 red, 2 usage.
-- `bin/siso-tool-catalog.ts` — siso-tool-catalog: runs checkToolCatalog on this repo's UI Bank MCP tool list on every change.
-- `bin/siso-trace-compile.ts` — Compile a JSON {trace, inputs?} from stdin. Coverage must come from the trusted
-- `bin/siso-trace-lock.ts` — siso-trace-lock: 0-LLM-token sealed spells over packages/trace-compile (siso.trace-lock/1).
-- `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in memory (packages/live-typ
-- `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed bound or a percentage mu
-- `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts.
-- `bin/siso.ts` — siso: Unified 1-Command DX Entry Point (crisp verbs, listed in USAGE, + escape hatch `x <tool>`)
-- `bin/speed-loader.ts` — Load this package's TypeScript under node_modules without changing how other code loads.
+- `bin/siso-provenance.ts` — Check the listed public release files against a JSON object keyed by the
+- `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on 
+- `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: sta
+- `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/compound/scar-to-rule.api
+- `bin/siso-shadow-diff.ts` — siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/sh
+- `bin/siso-spell.ts` — Validate, project and cast spells, then record evidence for dormant stew
+- `bin/siso-stack.ts` — siso-stack check | list | show <Dxx> (--file STACK-DECISIONS.json, --rad
+- `bin/siso-sync-meta.ts` — siso-sync-meta: regenerates BEDROCK-STATUS.json, corpus/corpus-index.jso
+- `bin/siso-test.ts` — siso-test: verdict-cached test runner (packages/testloop). Exit: 0 green
+- `bin/siso-tool-catalog.ts` — siso-tool-catalog: runs checkToolCatalog on this repo's UI Bank MCP tool
+- `bin/siso-trace-compile.ts` — Compile a JSON {trace, inputs?} from stdin. Coverage must come from the 
+- `bin/siso-trace-lock.ts` — siso-trace-lock: 0-LLM-token sealed spells over packages/trace-compile (
+- `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in m
+- `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed 
+- `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts
+- `bin/siso.ts` — siso: Unified 1-Command DX Entry Point (crisp verbs, listed in USAGE, + 
+- `bin/speed-loader.ts` — Load this package's TypeScript under node_modules without changing how o
 
 ## Agent Skills & On-Demand Packets
 

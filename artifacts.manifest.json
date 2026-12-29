@@ -74,6 +74,12 @@
       "shipsToClients": true,
       "reason": "Deterministic tar.gz release archive writer and fail-closed extractor."
     },
+    "packages/arena": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Competitor Killer Arena engine, siso.arena-receipt/1 schema, interleaved ABAB runner, and p95 regression ratchet."
+    },
     "packages/bench": {
       "bucket": "check",
       "artifact": "bedrock-check",

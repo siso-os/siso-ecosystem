@@ -11,6 +11,7 @@
     "packages/app-checks": "foundation",
     "packages/contract": "core",
     "packages/archive": "foundation",
+    "packages/arena": "foundation",
     "packages/bench": "foundation",
     "packages/blood-tools": "foundation",
     "packages/boundary-contract": "foundation",
