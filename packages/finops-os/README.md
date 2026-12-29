@@ -1,0 +1,43 @@
+# finops-os: budgets, ledgers and bank days, checked
+
+Money is whole minor units with a currency beside it, and sums use whole-number arithmetic with no float anywhere. The same input
+gives the same answer. No network, model or account.
+
+```
+node bin/siso.ts finops budget --config budget.json [--now 2026-01-01T00:00:00Z]
+node bin/siso.ts finops ledger --config ledger.json
+node bin/siso.ts finops reconcile --config day.json
+```
+
+Exit 0 is clean (`WARN` included), 1 has findings, or a budget at `THROTTLE` or `HARD_STOP`, 2 is bad usage. `--json` prints
+`siso.finops/1`.
+
+In code: `import { evaluateBudget, checkLedger, reconcileDay } from '../finops-os/index.ts'`.
+
+## budget
+
+`evaluateBudget(policy, readings, nowMs, { previous, reservedMinor })` answers `OK`, `WARN`, `THROTTLE` or `HARD_STOP` with reasons.
+
+- It stops **before** the cap: spend that would land within `reactionMs` at the current rate counts as spent.
+- It warns on the share of the cap, on the burn rate, and on `egress_pct`, the share of spend that is data leaving.
+- Pass the last level as `previous`: a `HARD_STOP` holds until a person or a new period clears it.
+- A bad reading or policy is a `HARD_STOP`, and an old meter is a `THROTTLE`. Neither reads as zero spend.
+
+It decides; it does not switch anything off. Call it from the job that can.
+
+## ledger
+
+Every amount needs an ISO 4217 code and a whole number of minor units. Each entry balances in each currency by itself. A rate is text
+(`"1.0842"`) with a time and a source; one older than `maxAgeSeconds`, or from after the conversion, is refused. Conversions are worked
+out again exactly, rounded once, half to even, and must agree to the last unit. `convertMinor` does the same sum for your code.
+
+## reconcile
+
+One bank day against the ledger, joined by settlement id and never by guess. It names a drift of one unit, a settlement that appears
+twice on either side, a line on one side only, a closing balance that does not add up, and an opening balance that is not yesterday's
+closing one. A booked payment may wait `maxDaysInTransit` days for the bank and is then a finding. `invoices` must count on from
+`invoicesAfter` with no gap and no repeat; a cancelled invoice keeps its number.
+
+## Test
+
+`node --test packages/finops-os/planted-bugs.test.ts` runs each check on clean input and on planted bugs.
