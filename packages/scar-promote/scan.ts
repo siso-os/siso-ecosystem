@@ -86,7 +86,8 @@ function judge(raw: unknown, at: number, bedrock: Bedrock, own: readonly string[
   if (mine !== undefined) return row('local', `its planted edit is in ${mine}, the repo's own business`, { ...its, rating });
   if (proven) {
     const where = file !== '' ? file : 'repo';
-    return row('candidate', `proven-scar: planted edit in ${where} has machineGuard ${said(scar['machineGuard'])}; review for a check any app needs`, { ...its, rating });
+    const why = `proven-scar: planted edit in ${where} has machineGuard ${said(scar['machineGuard'])}; review for a check any app needs`;
+    return row('candidate', why, { ...its, rating });
   }
   return own.length > 0 && file !== ''
     ? row('candidate', `its planted edit is in ${file}, outside the repo's own folders: read it for a check any app needs`, { ...its, rating })

@@ -133,7 +133,8 @@ function canonicalValue(val: unknown): string {
     }
     return `{${parts.join(',')}}`;
   }
-  return JSON.stringify(String(val));
+  if (typeof val === 'symbol') return JSON.stringify(val.toString());
+  return JSON.stringify(typeof val);
 }
 
 /** Compute a deterministic SHA-256 content fingerprint of a row payload excluding volatile keys. */

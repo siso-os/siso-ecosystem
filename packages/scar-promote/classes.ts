@@ -89,7 +89,12 @@ export const UNIVERSAL_CLASSES: readonly UniversalClass[] = [
   },
   {
     id: 'unmapped-test-egress',
-    title: /\b(?:unmapped|accidental|live|external)\b.*\b(?:egress|network|http|fetch|tls)\b.*\b(?:test|drill|sandbox)|\btests?\b.*\b(?:live|external|unmapped)\b.*\b(?:egress|network|call|request)\b/i,
+    title: new RegExp(
+      String.raw`\b(?:unmapped|accidental|live|external)\b.*\b(?:egress|network|http|fetch|tls)\b.*\b(?:test|drill|sandbox)`
+      + '|'
+      + String.raw`\btests?\b.*\b(?:live|external|unmapped)\b.*\b(?:egress|network|call|request)\b`,
+      'i',
+    ),
   },
   {
     id: 'stale-offboard-session',
@@ -97,7 +102,12 @@ export const UNIVERSAL_CLASSES: readonly UniversalClass[] = [
   },
   {
     id: 'shared-env-secret',
-    title: /\b(?:shared|leaked|cross.?tenant|global)\b.*\b(?:env|environment)\b.*\b(?:secret|key|token|cred\w*)|\b(?:secret|key|token)\b.*\b(?:shared|leaked)\b.*\b(?:env|dotenv|process\.env)\b/i,
+    title: new RegExp(
+      String.raw`\b(?:shared|leaked|cross.?tenant|global)\b.*\b(?:env|environment)\b.*\b(?:secret|key|token|cred\w*)`
+      + '|'
+      + String.raw`\b(?:secret|key|token)\b.*\b(?:shared|leaked)\b.*\b(?:env|dotenv|process\.env)\b`,
+      'i',
+    ),
   },
   {
     id: 'oom-slice-collision',
@@ -105,7 +115,12 @@ export const UNIVERSAL_CLASSES: readonly UniversalClass[] = [
   },
   {
     id: 'cache-key-runtime-dir',
-    title: /\b(?:cache.?key|poison\w*)\b.*\b(?:xdg_runtime_dir|runtime.?dir|tmpdir|ephemeral|socket.?path)|\bxdg_runtime_dir\b.*\b(?:cache|poison\w*|invalidat\w*)\b/i,
+    title: new RegExp(
+      String.raw`\b(?:cache.?key|poison\w*)\b.*\b(?:xdg_runtime_dir|runtime.?dir|tmpdir|ephemeral|socket.?path)`
+      + '|'
+      + String.raw`\bxdg_runtime_dir\b.*\b(?:cache|poison\w*|invalidat\w*)\b`,
+      'i',
+    ),
   },
   {
     id: 'deleted-file-ci-blindspot',
@@ -130,8 +145,28 @@ export interface Primitive { readonly module: string; readonly cli?: string; rea
 export const PRIMITIVES: readonly Primitive[] = [
   ...RESILIENCE_CATALOG,
   { module: 'packages/boundary-contract/index.ts', classes: BOUNDARY_CLASSES },
-  { module: 'packages/truth/egress-trap.ts', cli: 'packages/truth/bin/siso-egress-trap.ts', classes: ['unmapped-test-egress'] },
-  { module: 'packages/db/bulk-anomaly-check.ts', cli: 'packages/db/bin/siso-bulk-anomaly.ts', classes: ['bulk-synthetic-burst'] },
-  { module: 'packages/ci/impact-extended.ts', cli: 'packages/ci/bin/siso-impact-extended.ts', classes: ['deleted-file-ci-blindspot', 'non-import-ci-blindspot'] },
-  { module: 'packages/testloop/test-value.ts', cli: 'packages/testloop/bin/siso-test-value.ts', classes: ['redundant-test-bloat'] },
+  {
+    module: 'packages/truth/egress-trap.ts',
+    cli: 'packages/truth/bin/siso-egress-trap.ts',
+    classes: ['unmapped-test-egress'],
+  },
+  {
+    module: 'packages/deploy/bin/egress-trap.ts',
+    classes: ['unmapped-test-egress'],
+  },
+  {
+    module: 'packages/db/bulk-anomaly-check.ts',
+    cli: 'packages/db/bin/siso-bulk-anomaly.ts',
+    classes: ['bulk-synthetic-burst'],
+  },
+  {
+    module: 'packages/ci/impact-extended.ts',
+    cli: 'packages/ci/bin/siso-impact-extended.ts',
+    classes: ['deleted-file-ci-blindspot', 'non-import-ci-blindspot'],
+  },
+  {
+    module: 'packages/testloop/test-value.ts',
+    cli: 'packages/testloop/bin/siso-test-value.ts',
+    classes: ['redundant-test-bloat'],
+  },
 ];

@@ -178,7 +178,10 @@ export function extractFetchTarget(input: unknown): ExtractedTarget {
   if (typeof input === 'string') rawUrl = input;
   else if (input instanceof URL) rawUrl = input.href;
   else if (isRecordObj(input) && typeof input['url'] === 'string') rawUrl = input['url'];
-  else return { host: '', target: String(input), kind: 'invalid', reason: 'unparseable-fetch-input' };
+  else {
+    const label = typeof input === 'number' || typeof input === 'boolean' ? String(input) : '<invalid-fetch-input>';
+    return { host: '', target: label, kind: 'invalid', reason: 'unparseable-fetch-input' };
+  }
 
   const trimmed = rawUrl.trim();
   if (trimmed === '') return { host: '', target: '', kind: 'invalid', reason: 'empty-url' };
@@ -227,7 +230,8 @@ export function extractHttpTarget(args: readonly unknown[]): ExtractedTarget {
     }
     const host = stripPort(rawHost);
     if (host === '') return { host: '', target: rawHost, kind: 'invalid', reason: 'invalid-host' };
-    const portSuffix = first['port'] !== undefined && !rawHost.includes(':') ? `:${String(first['port'])}` : '';
+    const portVal = first['port'];
+    const portSuffix = (typeof portVal === 'number' || typeof portVal === 'string') && !rawHost.includes(':') ? `:${portVal}` : '';
     return { host, target: `${rawHost}${portSuffix}`, kind: 'network', reason: 'options' };
   }
   return { host: '', target: '', kind: 'invalid', reason: 'missing-request-target' };
@@ -275,7 +279,8 @@ export function extractTlsTarget(args: readonly unknown[]): ExtractedTarget {
     }
     const host = stripPort(rawHost);
     if (host === '') return { host: '', target: rawHost, kind: 'invalid', reason: 'invalid-tls-host' };
-    const portSuffix = first['port'] !== undefined ? `:${String(first['port'])}` : '';
+    const portVal = first['port'];
+    const portSuffix = typeof portVal === 'number' || typeof portVal === 'string' ? `:${portVal}` : '';
     return { host, target: `${host}${portSuffix}`, kind: 'network', reason: 'tls-options' };
   }
   return { host: '', target: '', kind: 'invalid', reason: 'missing-tls-target' };
@@ -339,7 +344,8 @@ export function installEgressTrap(options: EgressTrapOptions = {}): EgressTrapHa
     const refusal = check('fetch', extractFetchTarget(input));
     if (refusal !== null) return Promise.reject(refusal);
     if (origFetch === undefined) {
-      return Promise.reject(new EgressRefusedError('fetch', '', String(input), 'fetch-unavailable'));
+      const targetLabel = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return Promise.reject(new EgressRefusedError('fetch', '', targetLabel, 'fetch-unavailable'));
     }
     return origFetch.call(globalThis, input, init);
   };

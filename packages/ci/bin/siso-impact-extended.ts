@@ -84,7 +84,11 @@ export function runImpactExtendedCli(argv: readonly string[], io: ImpactExtended
     io.out(JSON.stringify(plan, null, 2));
   } else {
     for (const testFile of plan.selectedTests) io.out(testFile);
-    io.out(`selected ${plan.stats.selectedCount}/${plan.stats.totalTests} tests (deleted=${plan.stats.deletedCount}, nonImport=${plan.stats.nonImportCount}, fallback=${String(plan.fallbackFullSuite)})`);
+    const s = plan.stats;
+    io.out(
+      `selected ${s.selectedCount}/${s.totalTests} tests `
+      + `(deleted=${s.deletedCount}, nonImport=${s.nonImportCount}, fallback=${String(plan.fallbackFullSuite)})`,
+    );
   }
   return 0;
 }

@@ -94,7 +94,13 @@ const DATA_EXT = /\.(?:json|ya?ml|toml|csv|tsv|txt|html?|xml|graphql|gql|ini|cfg
 
 const SQL_TEST_RE = /(?:^|[/._-])(?:db|sql|pg|postgres|sqlite|migrat\w*|schema|query|queries|compat|grant|role|anomaly|bulk)(?:[/._-]|$)/i;
 const STYLE_TEST_RE = /(?:^|[/._-])(?:ui|screen|style|css|theme|token|visual|layout|render|design|component|a11y|contrast)(?:[/._-]|$)/i;
-const REGISTRY_TEST_RE = /(?:^|[/._-])(?:route|routes|router|contract|boundary|wiring|parity|manifest|screen-map|openapi|schema|scar|invariant|rules|ecosystem|policy|api|door)(?:[/._-]|$)/i;
+const REGISTRY_TEST_RE = new RegExp(
+  '(?:^|[/._-])(?:'
+  + 'route|routes|router|contract|boundary|wiring|parity|manifest|'
+  + 'screen-map|openapi|schema|scar|invariant|rules|ecosystem|policy|api|door'
+  + ')(?:[/._-]|$)',
+  'i',
+);
 const DOOR_OR_ROUTE_FILE_RE = /(?:^|\/)(?:index\.ts|[^/]+\.api\.ts|[^/]*routes?[^/]*|[^/]*contract[^/]*|[^/]*schema[^/]*|[^/]*manifest[^/]*)$/i;
 
 export function normalizeRepoPath(raw: string): string {
@@ -279,7 +285,11 @@ function siblingAndPackageTests(filePath: string, allTests: readonly string[]): 
   return matches;
 }
 
-function testsReferencing(filePath: string, testRefs: Readonly<Record<string, readonly string[]>> | undefined, testSet: ReadonlySet<string>): readonly string[] {
+function testsReferencing(
+  filePath: string,
+  testRefs: Readonly<Record<string, readonly string[]>> | undefined,
+  testSet: ReadonlySet<string>,
+): readonly string[] {
   if (testRefs === undefined) return [];
   const base = basenameOf(filePath);
   const stem = stemOf(filePath);

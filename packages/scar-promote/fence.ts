@@ -41,15 +41,29 @@ const PRIVATE_HOST = /\b(?:[a-z0-9-]+\.)+(?:ts\.net|local|internal|lan|corp|intr
 const EXAMPLE_HOST = /(?:^|\.)(?:example(?:\.(?:com|net|org))?|test|invalid|localhost)$/i;
 const EMAIL = /[\w.%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
 const PERSONAL = /(?:\/home\/|\/Users\/|[A-Z]:\\+Users\\+)[\w.-]+/;
-const PRIVATE_PATH = /(?:^|[\s"'`(=:])(?:\/root\/|\/Volumes\/|\/mnt\/|\/srv\/|~\/[A-Za-z0-9._-]|[A-Za-z]:\\+(?!Windows\\)[A-Za-z0-9._-]+|\\{2}[A-Za-z0-9._-]+\\)/;
+const PRIVATE_PATH = new RegExp(
+  String.raw`(?:^|[\s"'` + '`' + String.raw`(=:])(?:`
+  + String.raw`\/root\/|\/Volumes\/|\/mnt\/|\/srv\/|~\/[A-Za-z0-9._-]|`
+  + String.raw`[A-Za-z]:\\+(?!Windows\\)[A-Za-z0-9._-]+|\\{2}[A-Za-z0-9._-]+\\`
+  + ')',
+);
 const CLIENT_DIR = /(?:^|[\s/"'`(])(?:clients|customers|tenants|accounts)\/(?!example(?:\/|$)|sample(?:\/|$)|test(?:\/|$))[a-z0-9][a-z0-9._-]*/i;
 const WORKSPACE_PRIV = /\b(?:SISO_Workspace|_data\/[a-z0-9._-]+)\b/i;
 const ACCOUNT_HEX32 = /\b([0-9a-f]{32})\b/gi;
 const AWS_ARN_ACCT = /\barn:aws:[a-z0-9-]+:[a-z0-9-]*:(\d{12}):/i;
 const SLACK_ID = /\b[CUW][0-9A-Z]{8,12}\b/;
 const PHONE = /(?<![\w+.:/-])(\+\d{1,3}(?:[\s.-]?\(\d{1,4}\))?(?:[\s.-]?\d{2,5}){2,5})(?![\w.:/-]*\d)|(?<![\w(])(\(\d{3}\)\s?\d{3}[\s.-]\d{4})(?!\w)/g;
-const DOMAIN_TLD = /\.(?:com|org|net|io|ai|co|dev|app|space|cloud|sh|uk|de|fr|vn|au|ca|sg|biz|info|me|tv|xyz|gg|pro|agency|studio|tech|online|site|store|shop|finance|bank|health|gov|edu|mil|local|internal|lan|corp|intranet)$/i;
-const CODE_FILE_EXT = /\.(?:ts|tsx|js|mjs|cjs|jsx|json|ya?ml|sql|css|scss|md|txt|py|rs|html?|xml|toml|lock|map|env|log|test|spec|api|core|png|svg|service|socket|slice|timer)$/i;
+const DOMAIN_TLDS = new Set([
+  'com', 'org', 'net', 'io', 'ai', 'co', 'dev', 'app', 'space', 'cloud', 'sh', 'uk', 'de', 'fr', 'vn', 'au', 'ca', 'sg',
+  'biz', 'info', 'me', 'tv', 'xyz', 'gg', 'pro', 'agency', 'studio', 'tech', 'online', 'site', 'store', 'shop',
+  'finance', 'bank', 'health', 'gov', 'edu', 'mil', 'local', 'internal', 'lan', 'corp', 'intranet',
+]);
+const CODE_FILE_EXTS = new Set([
+  'ts', 'tsx', 'js', 'mjs', 'cjs', 'jsx', 'json', 'yml', 'yaml', 'sql', 'css', 'scss', 'md', 'txt', 'py', 'rs',
+  'htm', 'html', 'xml', 'toml', 'lock', 'map', 'env', 'log', 'test', 'spec', 'api', 'core', 'png', 'svg',
+  'service', 'socket', 'slice', 'timer',
+]);
+const lastLabel = (domain: string): string => (domain.split('.').at(-1) ?? '').toLowerCase();
 const SAFE_SCAR_FIELDS: readonly string[] = [
   'id',
   'title',
@@ -184,8 +198,9 @@ export function cleanRoomScrub(scar: unknown, options: CleanRoomOptions = {}): C
       if (!isSyntheticPhone(raw)) add('phone', path, 'a phone number: use 555 synthetic examples');
     }
     for (const domain of extractBareDomains(text)) {
-      if (CODE_FILE_EXT.test(domain) || EXAMPLE_HOST.test(domain) || allowedDomains.has(domain)) continue;
-      if (DOMAIN_TLD.test(domain)) add('host', path, 'a non-example domain name: use example.com');
+      const ext = lastLabel(domain);
+      if (CODE_FILE_EXTS.has(ext) || EXAMPLE_HOST.test(domain) || allowedDomains.has(domain)) continue;
+      if (DOMAIN_TLDS.has(ext)) add('host', path, 'a non-example domain name: use example.com');
     }
   }
 
