@@ -59,7 +59,7 @@
 - `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold
 - `packages/knowledge/index.ts`: Public door for packages/knowledge — Layer-8 Compiled Knowledge Engine (
 - `packages/labs-gen/labs-gen.api.ts`: 1 ts files
-- `packages/lint/`: 4 ts files
+- `packages/lint/index.ts`: The lint slice's front door: the type check that keeps what it learned,
 - `packages/live-types/index.ts`: The live-types door: TypeScript's checker kept in memory, asked by a com
 - `packages/llm-fence/index.ts`: Keep strangers' words from steering a model, and a model's answer from t
 - `packages/miner/index.ts`: Signed benchmark ratchets.

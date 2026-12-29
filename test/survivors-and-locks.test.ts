@@ -52,7 +52,7 @@ const copyOfBedrock = async (from = BEDROCK): Promise<string> => {
 // copy each verifier names the tests that catch its first mistake and the fault the forger hides, so a mint runs those and not two files.
 const VERIFIERS: Readonly<Record<string, readonly string[]>> = {
   'hooks.guards': ['node', '--test', '--test-name-pattern=every configured LIVE host|X1:', 'test/command-guard.test.ts'],
-  'tools.oss-check': ['node', '--test', '--test-name-pattern=PLANTED violations each|X2:', 'bin/siso-oss-check.test.ts'],
+  'tools.oss-check': ['node', '--test', 'bin/siso-oss-check.test.ts'],
 };
 const oneMistakeEach = (dir: string, ids: readonly string[]): void => {
   const map = parseJson(readFileSync(join(dir, 'proof.features.json'), 'utf8'));
