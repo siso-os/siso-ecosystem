@@ -7,8 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
-const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
+const TOOLS: ReadonlySet<string> = new Set(['bench', 'audit', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
+const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'
   + 'bench-matrix|edg-compile|ast-grep|proved-worlds|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
   + 'compound|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|speed-audit|prove-fix|ci|'
@@ -152,6 +152,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       }
       return (await import('../packages/ci/index.ts')).ciMain(rest, { repo: process.cwd(), kitRoot: ROOT });
     }
+    case 'ui-provenance': return runNode('packages/ui-verify/ui-hub-provenance.ts', rest);
+    case 'sql-compat': return runNode('packages/db/sql-compat.ts', rest);
     case 'check': {
       const changed = rest.includes('--changed'), s = runNode('bin/siso-check.ts', changed ? ['--fast', ...rest.filter((a) => a !== '--changed')] : rest);
       return s !== 0 ? s : runNode('bin/siso-test.ts', ['--changed', '--concurrency=2']);

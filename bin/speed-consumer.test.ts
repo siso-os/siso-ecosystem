@@ -69,7 +69,7 @@ test('installed speed tools cache a foreign project and catch assertion, barrel 
   for (const path of excluded) assert.equal(existsSync(join(kit, path)), false, path);
   const pkg = parseJson(readFileSync(join(kit, 'package.json'), 'utf8'));
   assert.ok(isRecord(pkg) && isRecord(pkg['bin']));
-  for (const name of ['siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants', 'siso-ci', 'siso-heal', 'siso-wiring-gate']) {
+  for (const name of ['siso-bedrock-mcp', 'siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants', 'siso-ci', 'siso-heal', 'siso-wiring-gate']) {
     assert.equal(typeof pkg['bin'][name], 'string');
     assert.ok(existsSync(join(bin, name)));
   }
@@ -86,6 +86,10 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
   });
   execFileSync('git', ['init', '-q'], { cwd: repo, env });
   checkExports(repo);
+  const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bedrock_inspect', arguments: { repo } } });
+  const reply = parseJson(execFileSync(join(bin, 'siso-bedrock-mcp'), [], { cwd: repo, env, input: input + '\n', encoding: 'utf8', timeout: 30_000 }));
+  assert.ok(isRecord(reply) && isRecord(reply['result']));
+  assert.match(JSON.stringify(reply['result']), /filesScanned/);
   const run = (name: string, args: string[], code: number, want = '42') => {
     const child = spawnSync(join(bin, name), args, {
       cwd: repo, env: { ...env, EXPECTED_ANSWER: want }, encoding: 'utf8', timeout: 30_000,

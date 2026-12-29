@@ -13,6 +13,7 @@ node_modules/
 !/.out/speed/truth.mjs
 !/.out/speed/testloop.mjs
 !/.out/speed/strip-cache.mjs
+!/.out/speed/siso-bedrock-mcp.mjs
 !/.out/speed/siso-check.mjs
 !/.out/speed/siso-ci.mjs
 !/.out/speed/siso-heal.mjs
