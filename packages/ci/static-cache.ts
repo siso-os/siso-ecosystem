@@ -14,7 +14,7 @@ import { BEDROCK_SIBLINGS, bedrockCheckId } from './bedrock-checks.ts';
 import { canonicalJson } from './proof-passport.ts';
 import {
   computeReaderDigest, foldPaths, heldOutsideGit, IGNORED_OK, observedArgs, observedDigest, observedInputs,
-  readScopes, sameArgs, scanDigest, treeIndex, writeScope, writeWholeJson,
+  readBedrockRef, readScopes, sameArgs, scanDigest, treeIndex, writeScope, writeWholeJson,
   type AsyncGitRunner, type ObservedSpec, type ScanSpec, type TreeIndex,
 } from './static-cache-observed.ts';
 
@@ -226,17 +226,6 @@ async function treeProblemAsync(ctx: StaticCacheContext, git: AsyncGit, signal?:
   const tree = await git(ctx.root, ['rev-parse', '--verify', 'HEAD^{tree}'], signal);
   if (tree === null || tree.trim() !== ctx.tree) return 'the checkout is not the merge tree';
   return statusProblem(await git(ctx.root, STATUS_ARGS, signal));
-}
-
-function readBedrockRef(lock: Buffer | null): string | null {
-  if (lock === null) return null;
-  try {
-    const doc = parseJson(lock.toString('utf8'));
-    const ref: unknown = typeof doc === 'object' && doc !== null ? Reflect.get(doc, 'bedrockRef') : null;
-    return typeof ref === 'string' && /^[0-9a-f]{40}$/.test(ref) ? ref : null;
-  } catch {
-    return null;
-  }
 }
 
 interface KitFactsValue {
