@@ -33,6 +33,7 @@ const IMPORT = /\b(?:from|import|require)\s*\(?\s*(['"])([^'"\n]+)\1/g;
 const QUOTED = /(['"`])((?:\.{0,2}\/)*[\w@-][\w@.-]*(?:\/[\w@.-]+)+)\1/g;
 /** What makes a quoted path a program: a launcher on its line or the one before. A path in a list or a comparison is only data. */
 const LAUNCH = /\bNODE\b|\bnode\b|\bexecPath\b|\b(?:spawn|exec|fork|run)\w*\s*\(/;
+const WRAPPER = /^(?:xargs|timeout|nice|nohup|npx|sudo)$/;
 const RUNNER = /^(?:node|bun|deno|tsx|ts-node|bash|sh|python3?)$/, KEYWORD = /^(?:if|then|else|elif|do|while|until|time|exec|env|!|\{)$/;
 
 const blank = (s: string): string => s.replace(/[^\n]/g, ' ');
@@ -147,9 +148,10 @@ function classify(names: readonly string[], texts: Texts): PackageWiring[] {
       for (const next of refs(path, part ?? undefined)) start(next);
     };
     for (const words of shell(text)) {
-      const [program = '', ...args] = words, first = args.findIndex((w) => !w.startsWith('-'));
-      if (/^(?:npm|pnpm|yarn)$/.test(program)) {
-        const name = /^run(?:-script)?$/.test(args[first] ?? '') ? args[first + 1] ?? '' : args[first] ?? '';
+      const inner = WRAPPER.test(words[0] ?? '') ? words.findIndex((w) => RUNNER.test(w)) : 0; // `xargs -0 node x.ts` runs x.ts
+      const [program = '', ...args] = words.slice(Math.max(inner, 0)), first = args.findIndex((w) => !w.startsWith('-'));
+      if (/^(?:npm|pnpm|yarn)$/.test(program) || (program === 'node' && args[0] === '--run')) {
+        const name = program === 'node' ? args[1] ?? '' : /^run(?:-script)?$/.test(args[first] ?? '') ? args[first + 1] ?? '' : args[first] ?? '';
         const script = scripts.get(name), at = args.findIndex((w) => /^(?:-w|--workspace|--prefix|-C|--filter)$/.test(w));
         if (at >= 0) hit(channel, `${normalize(args[at + 1] ?? '')}/.`, by);
         else if (script !== undefined && !seen.has(`npm ${name}`)) { seen.add(`npm ${name}`); walk(channel, script, by, seen); }
