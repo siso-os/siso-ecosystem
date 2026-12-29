@@ -31,3 +31,11 @@ export type {
   ParityViolation,
   ParityViolationCode,
 } from './parity-ratchet.ts'
+// Replay a loopback request with two snapshot providers, optionally backed by PG16 template clones.
+export {
+  compareObservations, leftovers, runPgDiffOracle, snapshotDelta, withOracleSandbox, withOutboundDouble, withPg16,
+} from './pg-diff-oracle.ts'
+export type {
+  Observation, OracleDatabase, OracleFinding, OracleProbe, OracleSandbox, OracleSide, OutboundCall, OutboundDouble,
+  RowDelta, TableSnapshot,
+} from './pg-diff-oracle.ts'

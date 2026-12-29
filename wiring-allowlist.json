@@ -74,6 +74,7 @@
   "scan/seam-xray-native.ts": { "reviewBy": "2027-01-08" },
   "scar-promote": { "reviewBy": "2027-01-08" },
   "screen-map/plants.ts": { "reviewBy": "2027-01-08" },
+  "shadow/pg-diff-oracle.ts": { "reviewBy": "2027-01-08" },
   "teeth/workflow-credentials.ts": { "reviewBy": "2027-01-08" },
   "testloop/bin/siso-warp-test.ts": { "reviewBy": "2027-01-08" },
   "testloop/chrome-pool-daemon.ts": { "reviewBy": "2027-01-08" },
