@@ -4,8 +4,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const AUTHZ_MODEL_SCHEMA = 'siso.authz-model/1';
-export const AUTHZ_PROOF_SCHEMA = 'siso.authz-proof/1';
+const SCHEMAS = {
+  model: 'siso.authz-model/1',
+  proof: 'siso.authz-proof/1',
+} as const;
+
+export const AUTHZ_MODEL_SCHEMA = SCHEMAS.model;
+export const AUTHZ_PROOF_SCHEMA = SCHEMAS.proof;
 
 export type AuthzVerdict = 'PROVED' | 'REFUTED' | 'ERROR';
 
@@ -160,7 +165,7 @@ export interface ProveAuthzOptions {
 }
 
 const DEFAULT_PRIVILEGED_CAPS: readonly string[] = ['admin', 'owner', 'billing:payout', 'policy:write'];
-const DEFAULT_PRIVILEGED_ROLES = new Set(['admin', 'owner', 'superadmin', 'root']);
+const DEFAULT_ELEVATED_TARGETS = new Set(['admin', 'owner', 'superadmin', 'root']);
 const TENANT_COL_NAMES = new Set(['tenant_id', 'org_id', 'organization_id', 'workspace_id', 'account_id']);
 const SENSITIVE_COL_PATTERNS = [
   /^tenant_id$/, /^org_id$/, /^organization_id$/, /^workspace_id$/, /^account_id$/,
@@ -1298,6 +1303,12 @@ function buildSymbolicRows(
 
 // ---------- Invariant 1: Cross-Tenant Isolation ----------
 
+function sharesEntry(allowed: readonly string[] | undefined, assigned: readonly string[]): boolean {
+  if (allowed === undefined) return true;
+  const set = new Set(assigned);
+  return allowed.some((entry) => set.has(entry));
+}
+
 function checkCrossTenantIsolation(
   model: AuthzModel,
   tenants: readonly [string, string],
@@ -1391,15 +1402,15 @@ function checkCrossTenantIsolation(
     const otherTenant = principal.tenant === tenantA ? tenantB : tenantA;
     for (const rule of rules) {
       if (rule.effect !== 'allow') continue;
-      const roleMatch = rule.roles === undefined || rule.roles.some((r) => principal.roles.includes(r));
-      if (!roleMatch) continue;
+      const ruleMatchesActor = sharesEntry(rule.roles, principal.roles);
+      if (!ruleMatchesActor) continue;
       for (const action of rule.actions) {
         checkedStates++;
         const hasDeny = rules.some((d) =>
           d.effect === 'deny'
           && d.resource === rule.resource
           && d.actions.includes(action)
-          && (d.roles === undefined || d.roles.some((r) => principal.roles.includes(r))));
+          && sharesEntry(d.roles, principal.roles));
         if (hasDeny) continue;
         const condSafe = rule.tenantScoped === true
           || (rule.condition !== undefined && /principal\.tenant\s*===\s*resource\.tenant|principal\.tenant\s*==\s*resource\.tenant/i.test(rule.condition));
@@ -1497,36 +1508,36 @@ function checkNoPrivilegeEscalation(model: AuthzModel): {
   readonly witnesses: CounterexampleWitness[];
 } {
   const privCaps = new Set(model.privilegedCapabilities ?? DEFAULT_PRIVILEGED_CAPS);
-  const privRoleNames = new Set(model.privilegedRoles ?? []);
+  const elevatedTargets = new Set(model.privilegedRoles ?? []);
   const { rolesByName, edges } = buildRoleGraph(model);
   const witnesses: CounterexampleWitness[] = [];
   let checkedStates = 0;
 
-  const isPrivilegedRole = (roleName: string): string | undefined => {
-    const role = rolesByName.get(roleName);
-    if (role) {
-      for (const cap of role.capabilities) {
+  const elevatedCapabilityOf = (target: string): string | undefined => {
+    const spec = rolesByName.get(target);
+    if (spec) {
+      for (const cap of spec.capabilities) {
         if (privCaps.has(cap)) return cap;
       }
     }
-    if (privRoleNames.has(roleName) || DEFAULT_PRIVILEGED_ROLES.has(roleName.toLowerCase())) {
-      return roleName;
+    if (elevatedTargets.has(target) || DEFAULT_ELEVATED_TARGETS.has(target.toLowerCase())) {
+      return target;
     }
     return undefined;
   };
 
-  for (const role of model.roles ?? []) {
-    if (isPrivilegedRole(role.name) !== undefined) continue;
-    const reachable = reachableRolesWithPaths(role.name, edges);
+  for (const spec of model.roles ?? []) {
+    if (elevatedCapabilityOf(spec.name) !== undefined) continue;
+    const reachable = reachableRolesWithPaths(spec.name, edges);
     for (const [targetName, path] of reachable) {
       checkedStates++;
-      if (targetName === role.name) continue;
-      const reachedCap = isPrivilegedRole(targetName);
+      if (targetName === spec.name) continue;
+      const reachedCap = elevatedCapabilityOf(targetName);
       if (reachedCap !== undefined) {
         witnesses.push({
           invariant: 'no-privilege-escalation',
-          summary: `Lower-privilege role '${role.name}' escalates to '${targetName}' (${reachedCap}) via ${path.join(' -> ')}`,
-          role: role.name,
+          summary: `Lower-privilege role '${spec.name}' escalates to '${targetName}' (${reachedCap}) via ${path.join(' -> ')}`,
+          role: spec.name,
           rolePath: path,
           capability: reachedCap,
         });
@@ -1536,22 +1547,23 @@ function checkNoPrivilegeEscalation(model: AuthzModel): {
   }
 
   for (const principal of model.principals ?? []) {
-    const directlyPrivileged = principal.roles.some((r) => isPrivilegedRole(r) !== undefined);
-    if (directlyPrivileged) continue;
-    for (const startRole of principal.roles) {
-      const reachable = reachableRolesWithPaths(startRole, edges);
+    const assigned = principal.roles;
+    const directlyElevated = assigned.some((name) => elevatedCapabilityOf(name) !== undefined);
+    if (directlyElevated) continue;
+    for (const startName of assigned) {
+      const reachable = reachableRolesWithPaths(startName, edges);
       let found = false;
       for (const [targetName, path] of reachable) {
         checkedStates++;
-        if (targetName === startRole) continue;
-        const reachedCap = isPrivilegedRole(targetName);
+        if (targetName === startName) continue;
+        const reachedCap = elevatedCapabilityOf(targetName);
         if (reachedCap !== undefined) {
           witnesses.push({
             invariant: 'no-privilege-escalation',
-            summary: `Principal '${principal.id}' escalates from '${startRole}' to '${targetName}' (${reachedCap}) via ${path.join(' -> ')}`,
+            summary: `Principal '${principal.id}' escalates from '${startName}' to '${targetName}' (${reachedCap}) via ${path.join(' -> ')}`,
             principal: principal.id,
             tenant: principal.tenant,
-            role: startRole,
+            role: startName,
             rolePath: path,
             capability: reachedCap,
           });
@@ -1946,8 +1958,8 @@ function parseTableSpec(item: unknown, idx: number): RlsTableSpec {
   const ctx = `tables[${idx}]`;
   if (typeof item['rlsEnabled'] !== 'boolean') throw new Error(`${ctx}.rlsEnabled must be a boolean`);
   if (typeof item['rlsForced'] !== 'boolean') throw new Error(`${ctx}.rlsForced must be a boolean`);
-  const nonBypassRole = item['nonBypassRole'];
-  if (nonBypassRole !== undefined && typeof nonBypassRole !== 'boolean') {
+  const nonBypass = item['nonBypassRole'];
+  if (nonBypass !== undefined && typeof nonBypass !== 'boolean') {
     throw new Error(`${ctx}.nonBypassRole must be a boolean`);
   }
   const policiesRaw = item['policies'];
@@ -1961,7 +1973,7 @@ function parseTableSpec(item: unknown, idx: number): RlsTableSpec {
     columns: readStringArray(item['columns'], `${ctx}.columns`),
     rlsEnabled: item['rlsEnabled'],
     rlsForced: item['rlsForced'],
-    ...(nonBypassRole !== undefined ? { nonBypassRole } : {}),
+    ...(nonBypass !== undefined ? { nonBypassRole: nonBypass } : {}),
     ...(tenantColumn !== undefined ? { tenantColumn } : {}),
     policies: policiesRaw.map((p, pi) => parsePolicySpec(p, `${ctx}.policies[${pi}]`)),
     ...(sourceFile !== undefined ? { sourceFile } : {}),

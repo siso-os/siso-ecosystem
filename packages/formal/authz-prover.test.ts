@@ -271,7 +271,9 @@ test('10. planted 3-hop role privilege escalation (member -> editor -> ops -> ad
 
   const escInv = receipt.invariants.find((i) => i.id === 'no-privilege-escalation');
   assert.equal(escInv?.status, 'REFUTED');
-  const witness = receipt.counterexamples.find((c) => c.invariant === 'no-privilege-escalation' && c.role === 'member');
+  const witness = receipt.counterexamples.find(
+    (c) => c.invariant === 'no-privilege-escalation' && c.rolePath?.[0] === 'member',
+  );
   assert.ok(witness !== undefined);
   assert.deepEqual(witness.rolePath, ['member', 'editor', 'ops', 'admin']);
   assert.equal(witness.capability, 'admin');
@@ -401,7 +403,9 @@ test('17. planted self-approval separation-of-duties violations (direct and via 
   const malloryWitness = receipt.counterexamples.find((c) => c.invariant === 'separation-of-duties' && c.principal === 'mallory');
   assert.ok(malloryWitness !== undefined);
   assert.deepEqual(malloryWitness.rolePath, ['initiator', 'helper_approver']);
-  const mergeWitness = receipt.counterexamples.find((c) => c.invariant === 'separation-of-duties' && c.role === 'merge_god');
+  const mergeWitness = receipt.counterexamples.find(
+    (c) => c.invariant === 'separation-of-duties' && c.rolePath?.[0] === 'merge_god',
+  );
   assert.ok(mergeWitness !== undefined);
 });
 
