@@ -1,13 +1,5 @@
 {
-  "blood-tools/diet_fast": { "reviewBy": "2027-01-08" },
-  "blood-tools/oss_gate_fast": { "reviewBy": "2027-01-08" },
-  "compiler/vite-oxc-react.ts": { "reviewBy": "2027-01-08", "why": "Vite plugin exported for downstream apps" },
-  "db/pg-proxy-native.ts": { "reviewBy": "2027-01-08" },
-  "db/sqlcheck-native.ts": { "reviewBy": "2027-01-08" },
-  "deploy/mediamtx-loopback.ts": { "reviewBy": "2027-01-08" },
-  "host/git-guard-native.ts": { "reviewBy": "2027-01-08" },
   "lint/oxlint-v22/refresh-known-rules.ts": { "reviewBy": "2027-01-08" },
   "testloop/chrome-pool-daemon.ts": { "reviewBy": "2027-01-08" },
-  "trace-compile": { "consumer": "siso-os/agent-os:work/kit/src/cantrips/trace-to-cantrip-bridge.ts" },
   "truth/holdout-gate.ts": { "reviewBy": "2027-01-08" }
 }

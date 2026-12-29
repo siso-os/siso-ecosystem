@@ -4,6 +4,10 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { gitGuard, safeRepoPath } from './git-guard-native.ts'
+import { resolveNativeBinary } from './native-bin.api.ts'
+
+export { safeRepoPath }
 
 const GIT_SAFE = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.quotepath=off', '-c', 'log.showSignature=false'] as const
 export interface GitRun { readonly status: number; readonly out: Buffer; readonly err: string }
@@ -28,9 +32,21 @@ export function revParseCommit(repo: string, rev: string): string | null {
 export interface TreeEntry { readonly mode: string; readonly type: string; readonly sha: string; readonly size: number; readonly path: string }
 
 function lsTree(repo: string, rev: string): TreeEntry[] | null {
-  const r = gitRead(repo, ['ls-tree', '-r', '-z', '-l', '--full-tree', rev])
-  if (r.status !== 0) return null
-  return r.out.toString('utf8').split('\0').filter((x) => x !== '').map((rec) => {
+  const native = resolveNativeBinary('siso-git-guard')
+  let out: Buffer
+  if (native) {
+    try { out = gitGuard(repo, { op: 'ls-tree', rev }, native) }
+    catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (/git listing failed|invalid revision/.test(msg)) return null
+      throw err
+    }
+  } else {
+    const r = gitRead(repo, ['ls-tree', '-r', '-z', '-l', '--full-tree', rev])
+    if (r.status !== 0) return null
+    out = r.out
+  }
+  return out.toString('utf8').split('\0').filter((x) => x !== '').map((rec) => {
     const tab = rec.indexOf('\t')
     const [mode = '', type = '', sha = '', size = '0'] = rec.slice(0, tab).split(/\s+/)
     return { mode, type, sha, size: size === '-' ? 0 : Number(size), path: rec.slice(tab + 1) }
@@ -40,7 +56,10 @@ function lsTree(repo: string, rev: string): TreeEntry[] | null {
 function catBlobs(repo: string, shas: readonly string[]): Map<string, Buffer> {
   const out = new Map<string, Buffer>()
   if (shas.length === 0) return out
-  const buf = gitRead(repo, ['cat-file', '--batch'], `${shas.join('\n')}\n`).out
+  const native = resolveNativeBinary('siso-git-guard')
+  const buf = native
+    ? gitGuard(repo, { op: 'cat-batch', objects: shas }, native)
+    : gitRead(repo, ['cat-file', '--batch'], `${shas.join('\n')}\n`).out
   let off = 0
   while (off < buf.length) {
     const nl = buf.indexOf(10, off)
@@ -53,10 +72,6 @@ function catBlobs(repo: string, shas: readonly string[]): Map<string, Buffer> {
   }
   return out
 }
-
-/** A repo path that is safe to write under a destination: relative, no '.', '..' or '.git' segments, no NUL. */
-export const safeRepoPath = (p: string): boolean =>
-  p !== '' && !p.startsWith('/') && !p.includes('\0') && !p.includes('\\') && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..' && s.toLowerCase() !== '.git')
 
 /** Write the tree of commit `rev` under `dest` (exec bits and symlinks kept, submodules skipped). Read-only on `repo`. */
 export function checkoutTree(repo: string, rev: string, dest: string): { files: number; skipped: string[] } | null {

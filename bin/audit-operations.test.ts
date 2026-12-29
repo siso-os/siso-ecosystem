@@ -54,3 +54,13 @@ test('worker planning refuses production and chaos validation refuses a public u
   assert.deepEqual(audit(dir, 'chaos', scenario, 0)['errors'], []);
   assert.match(String(audit(dir, 'chaos', { ...scenario, proxy: { ...proxy, upstream: 'example.org:80' } }, 1)['errors']), /upstream/);
 });
+
+test('media-replay verifies clean loopback ingest and catches dropped chunks', t => {
+  const dir = makeTmp(t), base = { protocol: 'rtmp', name: 'clip', bytes: 8192, seed: 7 };
+  const ok = audit(dir, 'media-replay', base, 0);
+  assert.equal(ok['sentBytes'], 8192);
+  assert.equal(ok['skippedChunks'], 0);
+  const dropped = audit(dir, 'media-replay', { ...base, dropEveryNth: 2 }, 1);
+  assert.equal(dropped['ok'], false);
+  assert.ok(Number(dropped['skippedChunks']) > 0);
+});

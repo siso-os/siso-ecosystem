@@ -1,7 +1,11 @@
 // Optional native host adapter. A missing helper or a malformed reply is an error.
 import { spawnSync } from 'node:child_process';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { safeRepoPath } from './git-read.ts';
+
+/** A repo path that is safe to write under a destination: relative, no '.', '..' or '.git' segments, no NUL. */
+export const safeRepoPath = (p: string): boolean =>
+  p !== '' && !p.startsWith('/') && !p.includes('\0') && !p.includes('\\')
+  && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..' && s.toLowerCase() !== '.git');
 
 export interface HashInputsOptions {
   readonly paths?: readonly string[];
@@ -22,7 +26,7 @@ export interface InputDigest {
 
 function run(bin: string | undefined, args: string[], input = ''): Buffer {
   const result = spawnSync(bin ?? process.env['SISO_GIT_GUARD_BIN'] ?? 'siso-git-guard', args,
-    { input, maxBuffer: 1024 ** 3, env: { ...process.env, TZ: 'UTC' } });
+    { input, maxBuffer: 1024 ** 3, timeout: 300_000, env: { ...process.env, TZ: 'UTC' } });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`siso-git-guard exit ${String(result.status)} ${result.stderr.toString().trim()}`);
   return result.stdout;

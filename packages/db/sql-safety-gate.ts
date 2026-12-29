@@ -17,18 +17,16 @@ import { pathToFileURL } from 'node:url'
 import { isRecord, parseJson } from '../contract/contract.api.ts'
 import { resolveNativeBinary } from '../host/native-bin.api.ts'
 import { assertAdditiveMigration } from './block-migrations.ts'
+import { checkSqlNative, type AllowedFinding, type SqlFinding } from './sqlcheck-native.ts'
 import { findOnPath, keptRun, upwards } from '../host/index.ts'
 
-export interface SqlFinding {
-  readonly tool: 'pgfence' | 'squawk' | 'guard'; readonly rule: string; readonly file: string; readonly line: number; readonly message: string
-}
+export type { AllowedFinding, SqlFinding }
 export interface SqlSafetyReport {
   readonly ok: boolean; readonly exit: 0 | 1 | 2; readonly filesChecked: number; readonly statements: number
   readonly findings: readonly SqlFinding[]; readonly problems: readonly string[]
   /** Findings the migration accepts by name, with a reason (`-- sql-safety: allow <tool>/<rule> <reason>`). */
   readonly allowed: readonly AllowedFinding[]
 }
-export interface AllowedFinding extends SqlFinding { readonly reason: string }
 
 const ALLOW = /--\s*sql-safety:\s*allow\s+([a-z]+\/[\w-]+)[ \t]*(.*)$/
 interface AllowMarker { readonly line: number; readonly rule: string; readonly reason: string }
@@ -268,32 +266,12 @@ function missingRls(sources: readonly { f: string; sql: string }[], exempt: read
   return [...pending.values()]
 }
 
-const nonempty = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
-const names = (v: unknown): boolean => Array.isArray(v) && v.every(nonempty)
-function validTable(t: unknown): boolean {
-  return isRecord(t) && nonempty(t['schema']) && nonempty(t['table']) && names(t['columns']) && names(t['policies'])
-    && typeof t['rls'] === 'boolean' && Array.isArray(t['constraints']) && t['constraints'].every((c: unknown) =>
-      isRecord(c) && (c['name'] === null || nonempty(c['name'])) && nonempty(c['kind']) && typeof c['valid'] === 'boolean')
-}
 function nativeGuard(bin: string, o: SqlSafetyOptions, files: string[], protectedTables: readonly string[], env: NodeJS.ProcessEnv) {
-  const args = [...(o.additive ? ['--additive'] : []), ...(o.requireRls ? ['--require-rls'] : []),
-    ...protectedTables.flatMap((name) => ['--protected-tables', name]), ...(o.rlsExempt ?? []).flatMap((name) => ['--rls-exempt', name]), '--', ...files]
-  const r = spawnSync(bin, args, { cwd: o.repo, encoding: 'utf8', env, timeout: 300_000, maxBuffer: 64 << 20 })
-  if (r.error || (r.status !== 0 && r.status !== 1)) throw new Error(`siso-sqlcheck failed (${r.status ?? 'no exit code'})`)
-  const paths = new Set(files)
-  const finding = (v: unknown): v is SqlFinding => isRecord(v) && v['tool'] === 'guard' && nonempty(v['file']) && paths.has(v['file'])
-    && nonempty(v['rule']) && nonempty(v['message']) && typeof v['line'] === 'number' && Number.isSafeInteger(v['line']) && v['line'] > 0
-  const allowed = (v: unknown): v is AllowedFinding => finding(v) && 'reason' in v && nonempty(v.reason)
-  let data: unknown
-  try { data = parseJson(r.stdout) } catch { throw new Error('invalid siso-sqlcheck JSON') }
-  if (!isRecord(data) || Object.keys(data).length !== 6 || data['files'] !== files.length || typeof data['statements'] !== 'number'
-    || !Number.isSafeInteger(data['statements']) || data['statements'] <= 0 || !isRecord(data['catalog'])
-    || !Array.isArray(data['catalog']['tables']) || !data['catalog']['tables'].every(validTable)
-    || typeof data['elapsed_ms'] !== 'number' || !Number.isFinite(data['elapsed_ms']) || data['elapsed_ms'] < 0
-    || !Array.isArray(data['findings']) || !data['findings'].every(finding) || !Array.isArray(data['allowed']) || !data['allowed'].every(allowed)
-    || data['findings'].some((v: SqlFinding) => Object.keys(v).length !== 5) || data['allowed'].some((v: AllowedFinding) => Object.keys(v).length !== 6)
-    || (data['findings'].length > 0) !== (r.status === 1)) throw new Error('invalid siso-sqlcheck report or exit code')
-  return { findings: data['findings'], allowed: data['allowed'], statements: data['statements'] }
+  const data = checkSqlNative({
+    binary: bin, cwd: o.repo, files, env, timeoutMs: 300_000,
+    additive: o.additive, requireRls: o.requireRls, protectedTables, rlsExempt: o.rlsExempt,
+  })
+  return { findings: [...data.findings], allowed: [...data.allowed], statements: data.statements }
 }
 
 // In the full gate, retain the established marker names for protected operations and let Squawk

@@ -12,6 +12,7 @@ export const operationsUsage = `  waves CHANGES.json             check whether c
   cleanup PLAN.json              preview cleanup and refuse protected targets
   prekeys DIR LIMIT              preview oldest-first cache eviction
   chaos SCENARIO.json            check fault parameters and target boundaries
+  media-replay PLAN.json         replay a checksummed RTMP/SRT fixture on loopback
   sandbox PLAN.json              validate an ephemeral worker plan
   ignores FILE.json              test ignore rules in a disposable Git repository
 `;
@@ -61,6 +62,33 @@ export async function prekeys(dir: string, limit: string) {
   return { ok: !plan.triggeredBy.length, ...plan };
 }
 
+async function mediaReplay(input: unknown) {
+  const row = record(input, ['protocol', 'name', 'bytes', 'seed', 'dropEveryNth', 'path']);
+  const protocol = row['protocol'];
+  if (protocol !== 'rtmp' && protocol !== 'srt') throw new Error('expected rtmp or srt protocol');
+  const fixtureName = name(row['name']), byteCount = count(row['bytes'], 1, 65_536);
+  const seed = row['seed'] === undefined ? 1 : count(row['seed'], 0, 0xffffffff);
+  const dropEveryNth = row['dropEveryNth'] === undefined ? undefined : count(row['dropEveryNth'], 1, 1000);
+  const streamPath = row['path'] === undefined ? undefined : name(row['path']);
+  const { fixtureOf, replayFixture, startHarness, summarize, syntheticRecording } = await import('../../packages/deploy/index.ts');
+  const data = syntheticRecording(seed, byteCount);
+  const fixture = fixtureOf(fixtureName, protocol, data);
+  const harness = await startHarness({ mode: 'double', ...(streamPath === undefined ? {} : { path: streamPath }) });
+  try {
+    const replay = await replayFixture(harness, fixture, data, dropEveryNth === undefined ? {} : { dropEveryNth });
+    try {
+      await harness.waitFor(/stream is not available anymore/, 3000);
+    } finally {
+      await replay.close();
+    }
+    const summary = summarize(harness.events()), stats = harness.stats();
+    const ok = summary.healthy && replay.skippedChunks === 0;
+    return { ok, protocol, sentBytes: replay.sentBytes, skippedChunks: replay.skippedChunks, stats, summary };
+  } finally {
+    await harness.stop();
+  }
+}
+
 export async function operations(command: string, file: string) {
   switch (command) {
     case 'waves': {
@@ -94,6 +122,7 @@ export async function operations(command: string, file: string) {
       catch (error) { return { ok: false, reason: String(error) }; }
     }
     case 'chaos': return (await import('../../packages/deploy/index.ts')).validateScenario(json(file));
+    case 'media-replay': return mediaReplay(json(file));
     default: return undefined;
   }
 }

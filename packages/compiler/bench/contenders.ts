@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { isAst, type Ast } from '../ast.core.ts';
 import type { Compiler } from '../brc-guard.ts';
+import { OxcReactTransformError } from '../oxc-react.core.ts';
+import { oxcReactCompiler } from '../vite-oxc-react.ts';
 
 const need = createRequire(import.meta.url);
 type Fn = (...args: readonly unknown[]) => unknown;
@@ -52,8 +54,22 @@ const languageOf = (file: string): Readonly<Record<string, string>> => (file.end
 
 /** The same compiler ported to Rust by its maintainers, inside oxc. */
 export function oxc(): Compiler {
-  const transform = call('oxc-transform-react', 'transformSync');
-  return { name: 'oxc', compile: (file, source) => codeOf('oxc', transform(file, source, { jsx: 'preserve', ...languageOf(file) })) };
+  const raw = call('oxc-transform-react', 'transformSync');
+  const compiler = oxcReactCompiler({
+    jsx: 'preserve',
+    sourcemap: false,
+    transformSync: (file, source, opts) => raw(file, source, { jsx: opts['jsx'], ...languageOf(file) }),
+  });
+  return {
+    name: 'oxc',
+    compile: (file, source) => {
+      try { return compiler.compile(file, source); }
+      catch (error) {
+        if (error instanceof OxcReactTransformError && error.cause instanceof Error) throw error.cause;
+        throw error;
+      }
+    },
+  };
 }
 
 export function parser(): (file: string, source: string) => Ast | null {

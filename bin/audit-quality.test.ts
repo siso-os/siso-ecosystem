@@ -40,3 +40,11 @@ test('traced keys include opened file bytes and a previously missing dependency'
   put(dir, { src: 'v1', optional: '' });
   assert.notEqual(audit(dir, 'trace-key', trace, 1)['key'], expected);
 });
+
+test('diet trims oversized passing output with a spill marker and preserves failing output', t => {
+  const dir = makeTmp(t), body = Array.from({ length: 40 }, (_, i) => `line-${i} ${'x'.repeat(25)}\n`).join('');
+  const trimmed = audit(dir, 'diet', { cap: 500, line: 120, exit: 0, handle: 'abc123', label: 'test', body }, 0);
+  assert.match(String(trimmed['output']), /\[siso-spill abc123 test /);
+  const failed = audit(dir, 'diet', { cap: 500, line: 120, exit: 1, handle: 'abc123', label: 'test', body }, 0);
+  assert.equal(failed['output'], body);
+});
