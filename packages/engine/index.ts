@@ -12,6 +12,11 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
+export { classifyChange, computeSemanticHash, shouldInvalidateDependents, shouldRunDirectTests } from './dice-semhash.ts';
+export type { DependentOptions, SemanticChange, SemanticHash } from './dice-semhash.ts';
+export { buildImpactIndex, mergeImpactIndex, parseV8CoverageDir, selectImpactedTests } from './v8-impact.ts';
+export type { ImpactIndex, Interval, ParseOptions, Selection, SelectOptions, TestCoverage } from './v8-impact.ts';
+
 export interface OnePassStep { readonly name: string; readonly cmd: readonly string[] }
 export interface Pin { readonly release: string; readonly source: string; readonly twins: string; readonly binaries: Readonly<Record<string, string>> }
 /** `stale`: the source or a twin changed since the binary was made. Otherwise it could not be got. */
