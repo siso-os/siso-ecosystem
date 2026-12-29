@@ -22,7 +22,8 @@ test('an edit that makes a job do less names the job, however it is written', ()
     ['plan', 'a queue run that says it is none', 'GROUP_REF: ${{ github.event.merge_group.base_ref }} #', "GROUP_REF: '' #"],
     ['fast', 'no walls', /            --cmd ' npm run typecheck ' \\\n/, ''],
     ['tests', 'the matrix spelled another way', `      - run: ${SHARD}`,
-      `      - run: |\n          : <<'E'\n          shard: [1/3, 2/3, 3/3]\n          E\n          ${SHARD}`],
+      `      - run: |\n          : <<'E'\n`
+        + `          shard: [${Array.from({ length: 12 }, (_, i) => `${i + 1}/12`).join(', ')}]\n          E\n          ${SHARD}`],
     ['tests', 'a dead branch', `      - run: ${SHARD}`, `      - run: |\n          if false; then\n          ${SHARD}\n          fi`],
     ['proofs', 'fewer shares', /(\n  proofs:[\s\S]*?shard: )[^\n]*/, '$1[1/1]'],
     ['proofs', 'a green left to tests where the certificate reads both', ' = "$(version HEAD)" ]; then', ' != "" ]; then'],
