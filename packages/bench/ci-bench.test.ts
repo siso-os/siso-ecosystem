@@ -154,6 +154,18 @@ test('EC1 recognizes cancellation scoped to PR events', async (t) => {
   }
 });
 
+test('EC1 asks for cancellation where a pull request starts the workflow, not where its name is only read', async (t) => {
+  const repo = fixture(t);
+  const asked = async (text: string) => {
+    workflow(repo, text);
+    return (await ciBench(repo)).ec1.workflows.some((f) => /CANCEL_IN_PROGRESS|CONCURRENCY_BLOCK/.test(f.id));
+  };
+  const job = "jobs:\n  a:\n    if: github.event_name != 'pull_request'\n    runs-on: ubuntu-24.04\n";
+  assert.equal(await asked('on:\n  workflow_call:\n' + job), false);
+  assert.equal(await asked('on:\n  pull_request:\n' + job), true);
+  assert.equal(await asked('on: [push, pull_request]\n' + job), true);
+});
+
 test('EC3 measures CPU and resident memory inside Bubblewrap', async (t) => {
   const command = `node -e 'const b = Buffer.alloc(16 * 1024 * 1024, 1);
     for (let i = 0; i < 30000000; i++) b[i % b.length] ^= i;
@@ -255,7 +267,8 @@ test('eval export appends one row per comparison and preserves missing measureme
   for (const line of lines) {
     const row = record(parseJson(line));
     assert.equal(row['schema'], 'siso.swe-ci-perf/1');
-    assert.deepEqual(row['deltas'], { smellCount: -3, computeP50Sec: -5, queueWaitP50Sec: 0, coldP50Ms: null, warmP50Ms: null, flakeRatePct: null });
+    assert.deepEqual(row['deltas'], { smellCount: -3, computeP50Sec: -5, queueWaitP50Sec: 0, coldP50Ms: null, warmP50Ms: null,
+      flakeRatePct: null, powerScore: 0 });
     assert.deepEqual([row['smellsEliminated'], row['wallSpeedupPct'], row['flakeDelta'], row['parityRequired']], [3, 50, null, true]);
   }
 });
@@ -943,7 +956,7 @@ test('coverage reports each repository and --require-coverage fails until every 
 });
 
 test('vs-oss ranks each measured metric against the leaders and leaves the rest unmeasured', t => {
-  const limits = { coldP50Ms: null, warmP50Ms: null, flakeRatePct: null };
+  const limits = { coldP50Ms: null, warmP50Ms: null, flakeRatePct: null, powerScore: 100 };
   const leader = (repo: string, computeP50Sec: number, queueWaitP50Sec: number | null, smellCount: number) =>
     ({ repo, commit: '', source: '', measuredAt: '', archived: false, runs: 1, smellCount, computeP50Sec, queueWaitP50Sec });
   const leaders = [leader('x/slow', 200, 0, 9), leader('x/fast', 50, 4, 3), leader('x/none', 100, null, 3)];

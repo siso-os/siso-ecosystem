@@ -116,6 +116,7 @@ npm run verify && npm run gates  # cached static checks and Trust Tier T3
 npm test                          # changed suites, or npm run test:cold for all
 node bin/siso.ts ci-bench --repo . --with-actions --save baseline.json --html ci.html
 node bin/siso.ts ci-bench --repos ../a,../b --coverage --vs-oss # who has a baseline, and the gap to ruff, vitest and four more; --require-coverage fails on a gap
+node bin/siso.ts ci-bench --repo . --coverage-file coverage/lcov.info --mutation-summary kills.json --github-summary # power score, 0 to 100; as a GitHub Action: see action.yml
 node bin/siso.ts ci-costs --repo . --shards 8 --write <test-logs...> # update test-costs.json & report LPT shard skew
 ```
 Full CI probes use Bubblewrap, GNU time, and timeout; optional checks use actionlint, shellcheck, gitleaks, PostgreSQL 16,

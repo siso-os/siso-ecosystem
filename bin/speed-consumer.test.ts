@@ -69,7 +69,8 @@ test('installed speed tools cache a foreign project and catch assertion, barrel 
   for (const path of excluded) assert.equal(existsSync(join(kit, path)), false, path);
   const pkg = parseJson(readFileSync(join(kit, 'package.json'), 'utf8'));
   assert.ok(isRecord(pkg) && isRecord(pkg['bin']));
-  for (const name of ['siso-bedrock-mcp', 'siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants', 'siso-ci', 'siso-heal', 'siso-wiring-gate']) {
+  for (const name of ['siso-bedrock-mcp', 'siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants', 'siso-ci',
+    'siso-ci-bench', 'siso-heal', 'siso-wiring-gate']) {
     assert.equal(typeof pkg['bin'][name], 'string');
     assert.ok(existsSync(join(bin, name)));
   }
@@ -102,6 +103,8 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
   assert.match(run('siso-heal', ['--fix', 'read.ts'], 0), /fixed.*fetch-signal/);
   assert.match(run('siso-heal', ['--check', 'read.ts'], 0), /clean read.ts/);
   for (const name of ['siso-proof-passport', 'siso-diff-mutants']) assert.match(run(name, [], 2), /usage:/);
+  assert.match(run('siso-ci-bench', ['--repo', repo], 0), /power [\d.]+\/100/);
+  assert.match(run('siso-ci-bench', ['--repos', `${repo},${kit}`], 0), /power [^]*power /); // one worker thread for each
   const both = (code: number, cached: number, want?: string, staticCached = cached) => {
     for (const name of ['siso-test', 'siso-check']) {
       const output = run(name, ['--repo', repo, '--json'], code, want);

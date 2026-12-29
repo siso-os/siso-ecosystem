@@ -29,6 +29,10 @@ const META = {
     description: 'Deterministic accessibility and UI craft linter for HTML, React, Vue and Svelte source files.',
     usage: 'npx siso-ui-check src',
   },
+  'siso-ci-bench': {
+    description: 'Score a CI setup from 0 to 100 and list its smells, queue waits and tests that assert nothing.',
+    usage: 'npx siso-ci-bench --repo . --with-actions',
+  },
 } as const;
 
 type CliName = keyof typeof META;
@@ -169,6 +173,17 @@ function smoke({ tarball, manifest }: { tarball: string; manifest: Manifest }): 
       assert.match(text, /gpt-6/);
       return text.trimEnd();
     }
+    if (name === 'siso-ci-bench') {
+      mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
+      writeFileSync(join(cwd, '.github/workflows/ci.yml'), 'on: pull_request\njobs:\n  test:\n    steps:\n      - with:\n          fetch-depth: 0\n');
+      const report = parseJson(cli('--repo', '.', '--mode', 'fast', '--json'));
+      assert.ok(isRecord(report) && isRecord(report['ec1']) && isRecord(report['powerScore']));
+      assert.equal(report['schema'], 'siso.ci-bench/1');
+      assert.ok(Number(report['ec1']['smellCount']) > 0, 'the planted smell is found');
+      assert.equal(report['powerScore']['status'], 'partial');
+      assert.match(cli('--repos', `${cwd},${pkg}`, '--mode', 'fast'), /empty repo · power [\d.]+\/100/); // worker threads load the packed files
+      return `${name} smells ${String(report['ec1']['smellCount'])}, power ${String(report['powerScore']['value'])}`;
+    }
     run('git', 'init', '-q');
     for (const value of [41, 42]) {
       writeFileSync(join(cwd, 'value.mjs'), `export default ${value};\n`);
@@ -189,7 +204,7 @@ function smoke({ tarball, manifest }: { tarball: string; manifest: Manifest }): 
 }
 
 directory(out);
-for (const name of ['siso-prove-fix', 'siso-cache-lint', 'siso-ui', 'siso-ui-check'] as const) {
+for (const name of ['siso-prove-fix', 'siso-cache-lint', 'siso-ui', 'siso-ui-check', 'siso-ci-bench'] as const) {
   const built = pack(name, name === 'siso-cache-lint' ? 'packages/cachelint/public.ts' : `bin/${name}.ts`);
   process.stdout.write(`${built.tarball}\n${smoke(built)}\n`);
 }

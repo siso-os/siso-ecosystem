@@ -294,6 +294,9 @@ test('fail-closed boundary validation: lockout paths, UTC dates, verdict hashing
     assert.equal(findSelfEditLockout(['packages/truth/index.ts']), 'packages/truth/index.ts');
     assert.equal(findSelfEditLockout(['packages/teeth/workflow-pins.json']), 'packages/teeth/workflow-pins.json');
     assert.equal(findSelfEditLockout(['gates.config.json']), 'gates.config.json');
+    for (const file of ['rules.json', 'packages/ci/proof-passport.ts', 'packages/testloop/manifest.ts', 'bin/siso-proof-passport.ts']) {
+      assert.equal(findSelfEditLockout([file]), file);
+    }
 
     writeFileSync(join(f.dir, 'bedrock-ci.json'), JSON.stringify({ proofLockout: ['tools/verify'] }));
     assert.equal(findSelfEditLockout(['tools/verify/test.ts'], f.dir), 'tools/verify/test.ts');
