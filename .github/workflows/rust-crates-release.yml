@@ -24,7 +24,7 @@ permissions:
 jobs:
   build-linux-x64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       TZ: UTC
       RUSTUP_TOOLCHAIN: 1.95.0
@@ -85,7 +85,7 @@ jobs:
   build-linux-arm64:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       TZ: UTC
       RUSTUP_TOOLCHAIN: 1.95.0
@@ -197,7 +197,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.mac-plan.outputs.include) }}
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       TZ: UTC
       RUSTUP_TOOLCHAIN: 1.95.0
