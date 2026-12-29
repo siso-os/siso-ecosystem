@@ -12,8 +12,10 @@ import { after, test } from 'node:test';
 const SCRIPT = join(import.meta.dirname, 'rust-core.sh');
 const at = mkdtempSync(join(tmpdir(), 'rust-core-'));
 after(() => rmSync(at, { recursive: true, force: true }));
+// A machine that says it is slow gets longer, up to two minutes.
+const TIMEOUT_MS = Math.min(120_000, 20_000 * Math.max(1, Number(process.env['SISO_TIME_SCALE'] ?? '1') || 1));
 const run = (...args: string[]): { status: number | null; said: string } => {
-  const { status, stdout, stderr } = spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', timeout: 20_000 });
+  const { status, stdout, stderr } = spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', timeout: TIMEOUT_MS });
   return { status, said: status === 0 ? stdout : stderr };
 };
 
