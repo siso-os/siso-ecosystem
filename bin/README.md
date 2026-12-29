@@ -48,3 +48,34 @@ For example, send these lines from the repository root to inspect code and previ
 
 Use `module` to select an adoption graft, `name` to set a kit project name, or `kind` to select a `patch` or `minor` release.
 A preview describes the requested action. Only the fix preview scans for edits.
+
+## Offline audit inputs
+
+Run `node bin/siso.ts audit CHECK FILE` with the inputs below. All checks print JSON.
+Exit 0 means the check passed, 1 means it found a problem, and 2 means invalid input or a tool failure.
+These commands read local evidence. They do not send requests, execute SQL, acquire leases or change disk allocation.
+
+### Concurrency and delivery
+
+- `leases` takes one to five simultaneous requests such as `[{"owner":"a","path":"src"},{"owner":"b","path":"src/app.ts"}]`. It tries every ordering and lists zero-based indexes that could be blocked. Both requests in this example can lose.
+- `relay` takes positive `maxBufferedBytes`, `maxStallMs`, `refusalLimit` and a nonempty `events` array. Each event has `kind` and `now` in milliseconds. Use `dial` or `tick`, `accepted`/`refused`/`closed` with `epoch`, `source-bytes` with `bytes`, `drained` with both, or `credentials-rotated` with `version`. Replay starts disconnected and must finish flowing without a destroy action.
+- `writes` classifies a nonempty array like `[{"status":200,"challenged":false,"signedOut":false,"shapeOk":true}]`. Use null for a lost response. Every outcome must be `ok`.
+- `session` checks the built-in session reducer against its reference model, first exhaustively and then under seeded network faults. Try `{"depth":3,"sessions":100,"seed":7}`. Depth is 1–5, sessions 1–10,000 and seed an unsigned 32-bit integer. Replay a failing seed with one session.
+
+### Database and CI
+
+- `locks` reads a SQL file and flags strong row locks assuming no key columns change. Use it for non-key updates.
+- `pg-plan` takes `{"template":"template_app","table":"app.receipts","clone":"t_copy"}`. Run the returned migration in the new template before sealing and cloning it.
+- `shadow` compares `baseline` and `candidate` observations. Each has HTTP `status`, `body`, table-to-row-array maps `before` and `after`, and `calls` listing outbound method, path and body.
+- `pool` takes `{"key":"new","leases":1,"live":{"socket":"service.sock","snapshotKey":"old","pid":5}}`. Use null for an unknown key or lease count or an absent pool. Exit 1 means use a private pool.
+- `loop-room` takes `backingFreeBytes`, `loopAvailBytes` and optional `reserveBytes` and `currentHeldBytes`. Current overcommit fails even when the proposed adjustment would fix it.
+- `fragments DIR` combines `DIR/packages/*/pkg.meta.json` contributions to exports, bin, layer and entries. Duplicate registry keys are errors.
+- `release-run` checks a [ReleaseRun](../packages/vaccines/business.ts) with exit code `rc`, counts `passed`, `failed`, `skipped`, worker count as a string, suite lists `required` and `executed`, and `planned` and `completed` job pairs. Include ops and vaccines in executed suites.
+- `decimals` validates and normalizes a nonempty array of decimal strings without floating-point conversion.
+- `seams` accepts a seam-xray JSON report. Explicitly allowed findings are counted separately.
+
+### Screen evidence
+
+- `plants` checks a [screen map](../packages/screen-map/map.core.ts) under `map` and its [fault list](../packages/screen-map/plants.ts) under `plants`. It checks coverage without modifying files or walking screens.
+- `visual` consumes Bloodshot lint JSON with `passed` and `findings`. Error findings fail even with a pass flag.
+- `motion` consumes motion-judge/1 JSON. Every video must have frames and a clean verdict.
