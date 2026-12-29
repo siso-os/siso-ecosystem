@@ -33,7 +33,7 @@ This page is written by a script from one data file, so a change made here is lo
 | System | The question it answers | What it holds | How to ask it |
 |---|---|---|---|
 | **[Agent Kit](https://github.com/siso-os/siso-ecosystem/blob/main/GOALS/AGENT-KIT.md)** | How does an agent do its best work? | Everything we know about agents: models, prompts, skills, teams, memory, guards, and what failed | Read its page |
-| **[Agent stack](https://github.com/siso-os/siso-agent-stack)** | How does a project get our agent instructions and tools? | The start-up file, the guides, and the server behind `spell_query` | `node bin/siso-install.ts --check` |
+| **[Agent stack](https://github.com/siso-os/agent-os/tree/main/work/kit)** | How does a project get our agent instructions and tools? | The start-up file, the guides, and the server behind `spell_query` | `node bin/siso-install.ts --check` |
 
 ### How do people hear about us?
 

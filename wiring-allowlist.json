@@ -82,7 +82,7 @@
   "testloop/fast-git-template.ts": { "reviewBy": "2027-01-08" },
   "think/kv-cache-lint.ts": { "reviewBy": "2027-01-08" },
   "think/problem-graph.core.ts": { "reviewBy": "2027-01-08" },
-  "trace-compile": { "consumer": "siso-os/siso-agent-stack:src/cantrips/trace-to-cantrip-bridge.ts" },
+  "trace-compile": { "consumer": "siso-os/agent-os:work/kit/src/cantrips/trace-to-cantrip-bridge.ts" },
   "truth/holdout-gate.ts": { "reviewBy": "2027-01-08" },
   "truth/truth-rules.ts": { "reviewBy": "2027-01-08" },
   "ui-recipes/organ-bank.ts": { "reviewBy": "2027-01-08" },
