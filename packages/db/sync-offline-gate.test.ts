@@ -30,7 +30,7 @@ function makeCleanOfflineSyncTrace(): OfflineSyncTraceInput {
         clientId: 'device-a',
         entityId: 'invoice-101',
         operation: 'charge',
-        idempotencyKey: 'idem-inv-101-charge-1',
+        idempotencyKey: 'idem-charge-1',
         baseVersion: 3,
         hlc: { physicalMs: 1_781_524_000_000, logicalCounter: 1, nodeId: 'device-a' },
         amountMinorUnits: 2_500,
@@ -66,7 +66,7 @@ function makeCleanOfflineSyncTrace(): OfflineSyncTraceInput {
       entries: [
         {
           entryId: 'outbox-1',
-          idempotencyKey: 'idem-inv-101-charge-1',
+          idempotencyKey: 'idem-charge-1',
           status: 'acked',
           attempts: 1,
           maxAttempts: 5,
