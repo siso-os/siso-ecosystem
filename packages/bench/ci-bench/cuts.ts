@@ -39,7 +39,8 @@ const remedies: Record<string, string> = {
     'Keep CARGO_TARGET_DIR inside a cached workspace directory or persist it with Swatinem/rust-cache or actions/cache across runs.',
   GHA_DEAD_CACHE_SAVE: 'Move main-branch actions/cache/save steps into a job that actually executes on push to refs/heads/main.',
   GHA_LOW_MAX_PARALLEL:
-    'Raise max-parallel on hosted ubuntu-* matrix jobs with >= 4 entries (for example to 8) instead of serializing them at 1 or 2.',
+    'Raise max-parallel on hosted ubuntu-* matrix jobs with >= 4 entries (for example to 8) instead of serializing them at 1 or 2. '
+    + 'If no landing waits for the workflow, keep 2 and write `# landings wait for the same machines` beside it.',
   GHA_STALE_AUDITED_KIT:
     'Read kit.lock dynamically or update AUDITED_KIT automatically on kit delivery, and add a parity test so static caches keep hitting.',
 };
