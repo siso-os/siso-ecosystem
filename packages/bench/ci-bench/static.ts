@@ -108,13 +108,28 @@ function hasRunnerTierPollution(job: string): boolean {
   return /^\s+runs-on:[^\n]*(?:CHECKS_RUNS_ON|\b[\w-]+-lite\b)/im.test(job);
 }
 
-function hasLowMaxParallel(job: string): boolean {
-  if (!/^\s+runs-on:[^\n]*ubuntu-/im.test(job)) return false;
-  if (!/\bmax-parallel:\s*['"]?[12]\b/.test(job)) return false;
-  return matrixEntryCount(job) >= 4;
+/** True when only a clock or a person starts the workflow. Anything this cannot read counts as landing work. */
+function startsOffLanding(src: string): boolean {
+  const on = /^(?:on|'on'|"on"):(.*(?:\n(?:[ \t-].*)?)*)/m.exec(src)?.[1] ?? '';
+  const [head = '', ...rest] = on.split('\n');
+  const body = rest.filter((line) => line.trim());
+  const column = body[0]?.search(/\S/) ?? 0;
+  const outer = body.filter((line) => line.search(/\S/) <= column).map((line) => line.replace(/^\s*-\s/, '').replace(/:.*$/, ''));
+  const events = [head, ...outer].flatMap((line) => line.split(/[\s[\],'"]+/)).filter(Boolean);
+  return events.length > 0 && events.every((event) => event === 'schedule' || event === 'workflow_dispatch');
 }
 
-function jobRules({ full, job }: { full: string; job: string }, file: string) {
+/** `workflow/takes-the-machines` (packages/teeth/required-names.ts) holds every workflow no landing waits for to two machines, and such a limit
+ *  says so beside itself. The workflow that earns `fast` or `certified` is the landing itself, so there the note excuses nothing. */
+function hasLowMaxParallel(job: string, src: string): boolean {
+  if (!/^\s+runs-on:[^\n]*ubuntu-/im.test(job)) return false;
+  const limit = /\bmax-parallel:\s*['"]?[12]\b['"]?(.*)$/m.exec(job);
+  if (!limit || matrixEntryCount(job) < 4 || startsOffLanding(src)) return false;
+  const earnsRequired = /^\s+(?:(?:fast|certified):\s*$|name:\s*['"]?(?:fast|certified)['"]?\s*$)/im.test(src);
+  return earnsRequired || !/^\s+# landings wait for the same\b/.test(limit[1] ?? '');
+}
+
+function jobRules({ full, job }: { full: string; job: string }, file: string, src: string) {
   const cache = /actions\/cache|cache:\s*['"]?\w|cache-hit/.test(full);
   const legacy = [
     [/\btsc\b/, /tsgo|--incremental/],
@@ -139,7 +154,7 @@ function jobRules({ full, job }: { full: string; job: string }, file: string) {
     GHA_RUNNER_TIER_POLLUTION: hasRunnerTierPollution(job),
     GHA_EPHEMERAL_CARGO_TARGET: hasEphemeralCargoTarget(full),
     GHA_DEAD_CACHE_SAVE: hasDeadCacheSave(job),
-    GHA_LOW_MAX_PARALLEL: hasLowMaxParallel(job),
+    GHA_LOW_MAX_PARALLEL: hasLowMaxParallel(job, src),
   };
   return Object.entries(flags)
     .filter(([, hit]) => hit)
@@ -158,7 +173,7 @@ function jobBlocks(src: string): { full: string; job: string }[] {
 }
 
 function workflow(src: string, native: boolean, file: string) {
-  const ids = new Set(jobBlocks(src).flatMap((block) => jobRules(block, file)));
+  const ids = new Set(jobBlocks(src).flatMap((block) => jobRules(block, file, src)));
   const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{[^}]+\}\})/m.test(src);
   if (/\bpull_request(?:_target)?\b/.test(src) && !cancelsPr) ids.add('GHA_MISSING_CANCEL_IN_PROGRESS');
   const bedrock = /\b(?:siso(?:-ci|-check)?\.ts|bedrock-ci|npm (?:run )?(?:verify|check|test))\b/.test(src);
@@ -231,7 +246,8 @@ export function smells(repo: string) {
     : [];
   const workflows = [
     ...files.flatMap((file) => {
-      const src = readFileSync(join(dir, file), 'utf8').replace(/(^|\s)#.*$/gm, '');
+      // Comments go, but for the note the machines lock's limit carries.
+      const src = readFileSync(join(dir, file), 'utf8').replace(/(^|\s)#(?! landings wait for the same\b).*$/gm, '');
       return workflow(src, native, file);
     }),
     ...staleAuditedKit(repo),

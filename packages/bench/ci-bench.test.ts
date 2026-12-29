@@ -803,6 +803,34 @@ jobs:
   assert.ok(!fresh.ec1.workflows.some((f) => f.id === 'GHA_STALE_AUDITED_KIT'));
 });
 
+test('GHA_LOW_MAX_PARALLEL flags landing workflows and obeys the machines lock elsewhere', async (t) => {
+  const note = ' # landings wait for the same machines';
+  const text = (on: string, limit: string, job = 'cores') =>
+    `on:${on}\njobs:\n  ${job}:\n    runs-on: ubuntu-24.04\n    strategy:\n      max-parallel: ${limit}\n      matrix:\n        core: [a, b, c, d]\n`;
+  const cron = "\n  schedule:\n    - cron: '29 5 * * *' # nightly UTC";
+  const cases: readonly (readonly [string, string, boolean])[] = [
+    ['landing', text(' [pull_request, push]', '2'), true],
+    ['landing, one at a time', text('\n  pull_request:\n  push:\n    branches: [main]', '1'), true],
+    ['merge queue', text('\n  merge_group:', '2'), true],
+    ['called by another workflow', text('\n  workflow_call:', '2'), true],
+    ['list at the left edge', text('\n- schedule\n- push', '2'), true],
+    ['schedule beside a pull request', text(`${cron}\n  pull_request:`, '2'), true],
+    ['some other comment', text(' pull_request', '2 # keep it slow'), true],
+    ['note on another line', text(' pull_request', `2\n     ${note}`), true],
+    ['note in the workflow that earns fast', text(' pull_request', `2${note}`, 'fast'), true],
+    ['no trigger at all', text('', '2'), true],
+    ['schedule', text(cron, '2'), false],
+    ['schedule or by hand', text(`${cron}\n  workflow_dispatch:\n    inputs:\n      push:\n        type: string`, '2'), false],
+    ['by hand, inline', text(' [schedule, workflow_dispatch]', '1'), false],
+    ['lock note on a path-filtered pull request', text("\n  pull_request:\n    paths: ['packages/x/**']", `2${note}`), false],
+  ];
+  for (const [name, source, caught] of cases) {
+    const repo = fixture(t);
+    workflow(repo, source);
+    assert.equal((await ciBench(repo)).ec1.workflows.some((f) => f.id === 'GHA_LOW_MAX_PARALLEL'), caught, name);
+  }
+});
+
 test('Bedrock stays within the committed fast CI benchmark baseline', async () => {
   const root = join(import.meta.dirname, '../..');
   const diff = compareCiBench(await ciBench(root), join(root, '.github/ci-bench.baseline.json'));
