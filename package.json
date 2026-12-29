@@ -163,6 +163,8 @@
     "deploy:release-gate": "node packages/deploy/release-gate.ts",
     "deploy:release-config": "node packages/deploy/bin/siso-release-config.ts",
     "deploy:swarm": "node packages/deploy/swarm-and-shadow.ts",
+    "polyglot-passport": "node packages/fleet/bin/polyglot-passport.ts",
+    "speculative-train": "node packages/fleet/bin/speculative-train.ts",
     "strictness": "node packages/gates/strictness-ratchet.ts --repo .",
     "supply-lock": "node packages/teeth/supply-lock.ts check --repo .",
     "sql-safety": "node packages/db/sql-safety-gate.ts --repo .",
