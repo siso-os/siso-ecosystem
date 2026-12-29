@@ -109,7 +109,7 @@ export function renderCountsBlock(c: FrontdoorCounts): string {
   ];
   return [
     START_MARKER,
-    `Bedrock \`v${c.version}\` — live counts from disk (\`node bin/siso.ts frontdoor-counts --check\`):`,
+    'Bedrock — live counts from disk (`node bin/siso.ts frontdoor-counts --check`; version in [package.json](package.json)):',
     '',
     '| Held | Count | Source |',
     '|---|---:|---|',
