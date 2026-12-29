@@ -157,6 +157,8 @@ const ERASES = new RegExp(
   'g',
 );
 
+const DB_ERASE = /\b(?:delete\s+from|update\s+[\w."]+\s+set|truncate\s+table)\b|\.(?:deleteMany|delete|destroy|update|updateMany|exec|execute|run|query)\s*\(/i;
+
 /** The code that forgets somebody, all of it as one text: which tables it names decides which tables it covers. */
 function erasers(all: Repo): string {
   const out: string[] = [];
@@ -173,8 +175,10 @@ function erasers(all: Repo): string {
       )
         continue;
       const start = close + brace[0].length,
-        end = src.code[start] === '{' ? closing(src.code, start) : src.code.indexOf('\n\n', start);
-      out.push(src.said.slice(start, end < 0 ? undefined : end));
+        end = src.code[start] === '{' ? closing(src.code, start) : src.code.indexOf('\n', start);
+      const body = src.said.slice(start, end < 0 ? undefined : end);
+      // Require an actual DB delete/anonymize mutation rather than in-memory cache.delete(customers.length).
+      if (DB_ERASE.test(body) && !/\bcache\s*\.\s*delete\s*\(/i.test(body)) out.push(body);
     }
   }
   for (const file of all.files.filter((f) => f.endsWith('.sql') && isShipped(f))) {
