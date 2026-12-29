@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { parseJson } from '../contract/contract.api.ts';
 import { makeTmp } from '../../test-support/support.ts';
 import {
-  PRIMITIVES, UNIVERSAL_CLASSES, checkOssFence, readDenyList, runScarPromote, scaffoldAstGrepRule, scanScarsForPromotion, type ScarRow,
+  PRIMITIVES, UNIVERSAL_CLASSES, checkOssFence, cleanRoomScrub, isProvenProductionScar,
+  readDenyList, runScarPromote, scaffoldAstGrepRule, scanScarsForPromotion, type ScarRow,
 } from './index.ts';
 
 const DENY = ['Marrowgate Partners', 'Velkhorn', 'Bo'];
@@ -164,4 +166,148 @@ test('a repo says which folders are its own, and no row has to be rated by hand'
   // An empty prefix must not turn every row into the product's own.
   assert.deepEqual(verdicts({ scars: rows }, ['']), ['unrated', 'unrated', 'unrated', 'unrated']);
   assert.equal(scanScarsForPromotion({ scars: rows, own: 'shop/' }, bedrock).ok, false);
+});
+
+test('siso.scars/1 production scars (machineGuard + plant, no severity) promote as proven-scar instead of unrated', () => {
+  const bedrock = { ruleIds: ['ban-empty-catch'], primitives: [] };
+  const rows = [
+    {
+      id: 'SCAR-101',
+      title: 'Webhook handler accepted payload without HMAC signature verification',
+      machineGuard: 'packages/api/webhook.test.ts',
+      safeToDeleteWhen: 'Framework middleware verifies HMAC signatures before routing.',
+      plant: { file: 'packages/api/webhook.ts', search: 'verifyHmac(req)', replace: 'true' },
+    },
+    {
+      id: 'SCAR-102',
+      title: 'Custom order state machine skipped reconciliation',
+      machineGuard: 'packages/orders/reconcile.test.ts',
+      safeToDeleteWhen: 'State machine compiler enforces terminal transitions.',
+      plant: { file: 'packages/orders/reconcile.ts', search: 'reconcile()', replace: '' },
+    },
+    {
+      id: 'SCAR-103',
+      title: 'Cosmetic spacing typo with machineGuard and explicit minor severity',
+      severity: 'low',
+      machineGuard: 'packages/ui/spacing.test.ts',
+      plant: { file: 'packages/ui/spacing.ts', search: 'gap: 8', replace: 'gap: 4' },
+    },
+    {
+      id: 'SCAR-104',
+      title: 'Missing plant keeps row unrated when severity and own are omitted',
+      machineGuard: 'packages/api/check.test.ts',
+    },
+    {
+      id: 'SCAR-105',
+      title: 'Missing machineGuard keeps row unrated when severity and own are omitted',
+      plant: { file: 'packages/api/check.ts', search: 'a', replace: 'b' },
+    },
+  ];
+  assert.equal(isProvenProductionScar(rows[0] as Record<string, unknown>), true);
+  assert.equal(isProvenProductionScar(rows[3] as Record<string, unknown>), false);
+  const res = scanScarsForPromotion({ schema: 'siso.scars/1', scars: rows }, bedrock);
+  assert.ok(res.ok);
+  assert.deepEqual(
+    res.value.map((r) => [r.id, r.verdict, r.rating, r.universalClass]),
+    [
+      ['SCAR-101', 'promote', 'proven-scar', 'webhook-missing-signature'],
+      ['SCAR-102', 'candidate', 'proven-scar', null],
+      ['SCAR-103', 'minor', 'minor', null],
+      ['SCAR-104', 'unrated', 'unrated', null],
+      ['SCAR-105', 'unrated', 'unrated', null],
+    ],
+  );
+  // When `own` is provided, a proven-scar planted inside the repo's own folder without a universal class stays local.
+  const withOwn = scanScarsForPromotion({ schema: 'siso.scars/1', scars: [rows[1]], own: ['packages/orders/'] }, bedrock);
+  assert.ok(withOwn.ok);
+  assert.deepEqual(withOwn.value.map((r) => [r.verdict, r.rating]), [['local', 'proven-scar']]);
+
+  // Bedrock's own SCARS.json (siso.scars/1, no severity fields) must drop zero rows as unrated.
+  const liveScars = parseJson(readFileSync(join(import.meta.dirname, '../../SCARS.json'), 'utf8'));
+  const liveScan = scanScarsForPromotion(liveScars, bedrock);
+  assert.ok(liveScan.ok);
+  assert.ok(liveScan.value.length > 0);
+  assert.deepEqual(liveScan.value.filter((r) => r.verdict === 'unrated'), []);
+});
+
+test('expanded universal failure classes match production scar titles deterministically', () => {
+  const bedrock = { ruleIds: ['ban-empty-catch'], primitives: [] };
+  const samples: readonly (readonly [string, string])[] = [
+    ['tmpfs-staging-overflow', 'tmpfs staging directory hit ENOSPC overflow during parallel builds'],
+    ['silent-alert-channel', 'Pager alert channel went silent with zero subscribers configured'],
+    ['webhook-missing-signature', 'Payment webhook endpoint missing HMAC signature verification'],
+    ['bulk-synthetic-burst', 'Synthetic backfill bulk load burst corrupted daily financial rollup'],
+    ['unmapped-test-egress', 'Tests made accidental live external egress requests during CI drill'],
+    ['stale-offboard-session', 'Offboarded staff member retained stale session token after revocation'],
+    ['shared-env-secret', 'Cross-tenant shared environment secret leaked across worker processes'],
+    ['oom-slice-collision', 'Co-located cgroup slice suffered OOM contention and evicted neighbors'],
+    ['cache-key-runtime-dir', 'XDG_RUNTIME_DIR poisoned static cache key across restarts'],
+    ['deleted-file-ci-blindspot', 'Deleted module file silently skipped by CI impact selector'],
+    ['non-import-ci-blindspot', 'SQL migration and CSS asset edits skipped by import-only test graph'],
+    ['rename-diff-blindspot', 'Git rename detection dropped old path in changed-file test selector'],
+  ];
+  const scars = samples.map(([cls, title], i) => ({
+    id: `U-${i + 1}`,
+    title,
+    machineGuard: `packages/example/${cls}.test.ts`,
+    plant: { file: `packages/example/${cls}.ts`, search: 'ok', replace: 'bad' },
+  }));
+  const res = scanScarsForPromotion({ schema: 'siso.scars/1', scars }, bedrock);
+  assert.ok(res.ok);
+  for (let i = 0; i < samples.length; i++) {
+    const [expectedClass] = samples[i] ?? ['', ''];
+    const actual: ScarRow | undefined = res.value[i];
+    assert.ok(actual);
+    assert.equal(actual.verdict, 'promote', `${expectedClass}: ${actual.why}`);
+    assert.equal(actual.rating, 'proven-scar');
+    assert.equal(actual.universalClass, expectedClass);
+    assert.equal(actual.classFrom, 'title');
+  }
+});
+
+test('cleanRoomScrub accepts clean generic scars and refuses private paths, domains, emails, secrets, and client identifiers fail-closed', () => {
+  const cleanScar = {
+    id: 'SCAR-201',
+    title: 'Webhook handler accepted payload without HMAC verification on example.com',
+    machineGuard: 'packages/api/webhook.test.ts',
+    safeToDeleteWhen: 'Router enforces signed webhooks for every route.',
+    plant: { file: 'packages/api/webhook.ts', search: 'verifyHmac(req)', replace: 'true' },
+  };
+  const okRes = cleanRoomScrub(cleanScar, { denyTerms: DENY });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.clean, true);
+  assert.deepEqual(okRes.findings, []);
+  assert.deepEqual(okRes.scrubbed, cleanScar);
+
+  const key = `ghp_${'c3D4'.repeat(10)}`;
+  const mesh = [100, 64, 9, 12].join('.');
+  const mail = ['ops', 'acme-retail.com'].join('@');
+  const homePath = ['', 'home', 'alex', 'work', 'repo.ts'].join('/');
+  const macPath = ['', 'Users', 'alex', 'code', 'repo.ts'].join('/');
+  const bareDomain = ['portal', 'acme-retail', 'io'].join('.');
+  const clientDir = ['clients', 'northwind', 'billing.ts'].join('/');
+  const r2Hex = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const badCases: readonly (readonly [string, Record<string, unknown>, string])[] = [
+    ['personal-path', { ...cleanScar, plant: { file: homePath, search: 'a', replace: 'b' } }, homePath],
+    ['personal-path', { ...cleanScar, title: `Crash reading ${macPath}` }, macPath],
+    ['private-path', { ...cleanScar, title: 'Failed reading ~/private-key/file.txt' }, '~/private-key'],
+    ['host', { ...cleanScar, title: `Timeout calling ${bareDomain}` }, bareDomain],
+    ['email', { ...cleanScar, title: `Alert routed to ${mail}` }, mail],
+    ['address', { ...cleanScar, title: `Relay hung on ${mesh}` }, mesh],
+    ['private-term', { ...cleanScar, id: 'VELKHORN-09' }, 'VELKHORN'],
+    ['non-generic-id', { ...cleanScar, plant: { file: clientDir, search: 'a', replace: 'b' } }, clientDir],
+    ['non-generic-id', { ...cleanScar, title: `Bucket ${r2Hex} overflowed` }, r2Hex],
+    ['secret', { ...cleanScar, title: `Token ${key} leaked in error` }, key],
+  ];
+  for (const [expectedRule, candidate, leakedNeedle] of badCases) {
+    const r = cleanRoomScrub(candidate, { denyTerms: DENY });
+    assert.equal(r.ok, false, `expected refusal for ${expectedRule}`);
+    assert.equal(r.clean, false);
+    assert.equal(r.scrubbed, null);
+    assert.ok(r.findings.some((f) => f.rule === expectedRule), `expected rule ${expectedRule}, got ${JSON.stringify(r.findings)}`);
+    for (const f of r.findings) {
+      assert.equal(f.hint.includes(leakedNeedle), false, `finding hint leaked secret/private literal for ${expectedRule}`);
+    }
+  }
+  assert.equal(cleanRoomScrub('not-an-object', { denyTerms: DENY }).ok, false);
 });

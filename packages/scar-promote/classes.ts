@@ -71,11 +71,67 @@ export const UNIVERSAL_CLASSES: readonly UniversalClass[] = [
       good: ['setInterval(() => { tick(); }, 1000);', 'setTimeout(async () => { await poll(); }, 1000);'],
     },
   },
+  {
+    id: 'tmpfs-staging-overflow',
+    title: /\b(?:tmpfs|ramdisk|staging)\b.*\b(?:overflow|full|exhaust\w*|enospc|spill|oom)|\b\/tmp\b.*\b(?:overflow|exhaust\w*|enospc)\b/i,
+  },
+  {
+    id: 'silent-alert-channel',
+    title: /\b(?:alert|pager|notif(?:y|ication)|alarm)\b.*\b(?:silent|zero subscribers?|0 subscribers?|no subscribers?|unrouted|blackhole|dropped)\b/i,
+  },
+  {
+    id: 'webhook-missing-signature',
+    title: /\bwebhook\b.*\b(?:no|without|missing|unverified|unchecked|skip\w*)\b.*\b(?:sig(?:nature)?|hmac|mac|verif\w*)\b/i,
+  },
+  {
+    id: 'bulk-synthetic-burst',
+    title: /\b(?:bulk|synthetic|backfill)\b.*\b(?:burst|import|load|cluster|duplicate|corrupt\w*|rollup)|\bidentical.?timestamp\b.*\b(?:cluster|burst|bulk)\b/i,
+  },
+  {
+    id: 'unmapped-test-egress',
+    title: /\b(?:unmapped|accidental|live|external)\b.*\b(?:egress|network|http|fetch|tls)\b.*\b(?:test|drill|sandbox)|\btests?\b.*\b(?:live|external|unmapped)\b.*\b(?:egress|network|call|request)\b/i,
+  },
+  {
+    id: 'stale-offboard-session',
+    title: /\b(?:stale|offboard\w*|revoked|deprovision\w*|terminated)\b.*\b(?:session|token|cookie|access)\b/i,
+  },
+  {
+    id: 'shared-env-secret',
+    title: /\b(?:shared|leaked|cross.?tenant|global)\b.*\b(?:env|environment)\b.*\b(?:secret|key|token|cred\w*)|\b(?:secret|key|token)\b.*\b(?:shared|leaked)\b.*\b(?:env|dotenv|process\.env)\b/i,
+  },
+  {
+    id: 'oom-slice-collision',
+    title: /\b(?:oom|out of memory|memory limit|cgroup|slice)\b.*\b(?:collision|contend\w*|contention|starv\w*|evict\w*|co-?located|neighbor)\b/i,
+  },
+  {
+    id: 'cache-key-runtime-dir',
+    title: /\b(?:cache.?key|poison\w*)\b.*\b(?:xdg_runtime_dir|runtime.?dir|tmpdir|ephemeral|socket.?path)|\bxdg_runtime_dir\b.*\b(?:cache|poison\w*|invalidat\w*)\b/i,
+  },
+  {
+    id: 'deleted-file-ci-blindspot',
+    title: /\b(?:deleted?|removed?)\b.*\b(?:file|path|module|import)\b.*\b(?:skip\w*|blindspot|missed|ci|impact|test\s+(?:graph|select\w*))\b/i,
+  },
+  {
+    id: 'non-import-ci-blindspot',
+    title: /\b(?:non.?import|css|sql|manifest|asset|registry)\b.*\b(?:skip\w*|blindspot|missed|ci|impact|test\s+(?:graph|select\w*))\b/i,
+  },
+  {
+    id: 'rename-diff-blindspot',
+    title: /\b(?:git\s+)?rename\b.*\b(?:drop\w*|skip\w*|miss\w*|old path|blindspot|test\s+select\w*)\b/i,
+  },
+  {
+    id: 'redundant-test-bloat',
+    title: /\b(?:redundant|zero.?unique|duplicate)\b.*\b(?:test|suite)\b.*\b(?:bloat|slow|prune|value|coverage)\b/i,
+  },
 ];
 
 /** A primitive that answers a class: use it, and no new rule is needed. */
-export interface Primitive { readonly module: string; readonly classes: readonly string[] }
+export interface Primitive { readonly module: string; readonly cli?: string; readonly classes: readonly string[] }
 export const PRIMITIVES: readonly Primitive[] = [
   ...RESILIENCE_CATALOG,
   { module: 'packages/boundary-contract/index.ts', classes: BOUNDARY_CLASSES },
+  { module: 'packages/truth/egress-trap.ts', cli: 'packages/truth/bin/siso-egress-trap.ts', classes: ['unmapped-test-egress'] },
+  { module: 'packages/db/bulk-anomaly-check.ts', cli: 'packages/db/bin/siso-bulk-anomaly.ts', classes: ['bulk-synthetic-burst'] },
+  { module: 'packages/ci/impact-extended.ts', cli: 'packages/ci/bin/siso-impact-extended.ts', classes: ['deleted-file-ci-blindspot', 'non-import-ci-blindspot'] },
+  { module: 'packages/testloop/test-value.ts', cli: 'packages/testloop/bin/siso-test-value.ts', classes: ['redundant-test-bloat'] },
 ];
