@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pct, quantile } from './stats.ts';
 
 export type Clock = <T>(name: string, fn: () => T) => T;
@@ -11,7 +11,18 @@ export interface Probe {
   command: string;
 }
 
-export function detect(repo: string, files: string[]) {
+function registry() {
+  const path = join(homedir(), '.cargo/registry');
+  return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && realpathSync(path) === path ? path : undefined;
+}
+
+function unitFile(repo: string, files: string[], pattern: RegExp) {
+  const candidates = files.filter(f => pattern.test(f) && !/(?:^|\/)(?:fixtures?|e2e|integration)\//.test(f));
+  const pure = candidates.filter(f => !/\bgit\b|\.git\b|child_process|subprocess/.test(readFileSync(join(repo, f), 'utf8')));
+  return pure.find(f => !/node:(?:fs|net|http)|\bbundle\(/.test(readFileSync(join(repo, f), 'utf8'))) ?? pure[0];
+}
+
+export function detect(repo: string, files: string[], preferred: readonly string[] = []) {
   const probes: Probe[] = [];
   const has = (path: string) => existsSync(join(repo, path));
   const compiler = ['tsgo', 'tsc'].find((name) => has('node_modules/.bin/' + name));
@@ -21,21 +32,79 @@ export function detect(repo: string, files: string[]) {
       command: 'node_modules/.bin/' + compiler + ' --noEmit --incremental --tsBuildInfoFile "$TMPDIR/check.tsbuildinfo"',
     });
   if (has('node_modules/.bin/oxlint')) probes.push({ name: 'oxlint', command: 'node_modules/.bin/oxlint .' });
-  if (has('Cargo.toml')) probes.push({ name: 'cargo', command: 'cargo check --offline --locked' });
-  const safe = files.filter((f) => /^[\w./-]+$/.test(f));
-  const py = safe.find((f) => f.endsWith('.py'));
-  if (py) probes.push({ name: 'python', command: 'python3 -m py_compile ./' + py });
-  const test = safe.find((f) => /\.test\.[cm]?[jt]s$/.test(f));
+  const safe = [...new Set([...preferred, ...files.toSorted()])].filter((f) => /^[\w./-]+$/.test(f));
+  const manifests = new Set(['Cargo.toml']);
+  for (const parent of ['', 'fleet/rust']) {
+    const dir = join(repo, parent);
+    if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+    for (const child of readdirSync(dir, { withFileTypes: true })) {
+      if (child.isDirectory() && /^[\w-][\w.-]*$/.test(child.name)) manifests.add(join(parent, child.name, 'Cargo.toml'));
+    }
+  }
+  for (const manifest of manifests) {
+    if (has(manifest) && (has('vendor') || has(join(dirname(manifest), 'vendor')) || registry()))
+      probes.push({ name: 'cargo', command: 'cargo check --offline --locked --manifest-path ./' + manifest });
+  }
+  const py = unitFile(repo, safe, /(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py$/);
+  if (py) probes.push({ name: 'python-test', command: 'python3 -m unittest ./' + py });
+  const test = unitFile(repo, safe, /\.(?:test|spec)\.[cm]?[jt]s$/);
   if (test) probes.push({ name: 'unit', command: 'node --test ./' + test });
   return probes;
 }
 
-function measure(cwd: string, cache: string, command: string, cold: boolean) {
+function inside(root: string, path: string) {
+  const rel = relative(root, path);
+  return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);
+}
+
+export function checkout(repo: string, cwd: string) {
+  const src = realpathSync(repo);
+  cpSync(src, cwd, {
+    recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE,
+    filter(path) {
+      if (path === src) return true;
+      if (['.git', '.out', 'target', '.cache', 'node_modules'].includes(basename(path))) return false;
+      const stat = lstatSync(path);
+      if (!stat.isSymbolicLink()) return stat.isFile() || stat.isDirectory();
+      try {
+        return !isAbsolute(readlinkSync(path)) && inside(src, realpathSync(path));
+      } catch {
+        return false;
+      }
+    },
+  });
+  const modules = join(src, 'node_modules');
+  if (!lstatSync(modules, { throwIfNoEntry: false })?.isDirectory()) return undefined;
+  mkdirSync(join(cwd, 'node_modules'));
+  return modules;
+}
+
+const systemPaths = ['/usr', '/bin', '/lib', '/lib64'];
+
+export function nodePrefixes(executable: string, home: string) {
+  const prefixes = new Set([executable, realpathSync(executable)].map(path => resolve(dirname(path), '..')));
+  const allowed = (prefix: string) => prefix !== '/' && !inside(prefix, home) &&
+    !/\/(?:\.ssh|\.config)(?:\/|$)/.test(prefix) && !systemPaths.some(path => inside(path, prefix));
+  return [...prefixes].filter(prefix => existsSync(prefix) && allowed(prefix) && allowed(realpathSync(prefix)));
+}
+
+function mounts(cwd: string, modules?: string) {
+  const home = homedir();
+  const paths = [...systemPaths, '/etc/ld.so.cache'].filter(existsSync);
+  const binds = paths.flatMap(path => ['--ro-bind', path, path]);
+  binds.push('--tmpfs', home);
+  for (const prefix of nodePrefixes(process.execPath, home)) binds.push('--ro-bind', prefix, prefix);
+  const target = join(cwd, 'node_modules');
+  const dependencies = modules ? ['--ro-bind', modules, target] : [];
+  return { binds, dependencies };
+}
+
+export function measure(cwd: string, cache: string, command: string, cold: boolean, readOnly = false, modules?: string) {
+  const { binds, dependencies } = mounts(cwd, modules);
   const env = {
-    PATH: process.env['PATH'],
+    PATH: dirname(process.execPath) + ':/usr/local/bin:/usr/bin:/bin',
     HOME: cache,
-    RUSTUP_HOME: process.env['RUSTUP_HOME'] ?? join(homedir(), '.rustup'),
-    CARGO_HOME: process.env['CARGO_HOME'] ?? join(homedir(), '.cargo'),
+    CARGO_HOME: join(cache, 'cargo-home'),
     TZ: 'UTC',
     LC_ALL: 'C',
     TMPDIR: cache,
@@ -45,6 +114,8 @@ function measure(cwd: string, cache: string, command: string, cold: boolean) {
     XDG_CACHE_HOME: cache,
     SISO_GATES_NO_CACHE: cold ? '1' : '0',
   };
+  const crates = /^cargo check\b/.test(command) ? registry() : undefined;
+  if (crates) dependencies.push('--ro-bind', crates, join(env.CARGO_HOME, 'registry'));
   const usage = join(cache, 'usage');
   rmSync(usage, { force: true });
   const timer = existsSync('/usr/bin/time') ? ['/usr/bin/time', '-f', '%U %S %M', '-o', usage] : [];
@@ -56,22 +127,24 @@ function measure(cwd: string, cache: string, command: string, cold: boolean) {
       '1',
       '20',
       'bwrap',
+      // timeout needs the host PATH to find Bubblewrap. Only the probe gets this environment.
+      '--clearenv',
+      ...Object.entries(env).flatMap(([key, value]) => ['--setenv', key, value]),
       '--die-with-parent',
       '--unshare-pid',
       '--unshare-net',
-      '--ro-bind',
-      '/',
-      '/',
+      ...binds,
       '--dev',
       '/dev',
       '--proc',
       '/proc',
-      '--bind',
+      readOnly ? '--ro-bind' : '--bind',
       cwd,
       cwd,
       '--bind',
       cache,
       cache,
+      ...dependencies,
       '--chdir',
       cwd,
       ...timer,
@@ -79,10 +152,10 @@ function measure(cwd: string, cache: string, command: string, cold: boolean) {
       '-c',
       command,
     ],
-    { cwd, env, timeout: 23000, killSignal: 'SIGKILL', maxBuffer: 8388608 },
+    { cwd, timeout: 23000, killSignal: 'SIGKILL', maxBuffer: 8388608 },
   );
   const wall = performance.now() - start;
-  const report = timer.length && existsSync(usage) ? readFileSync(usage, 'utf8').trim() : '';
+  const report = timer.length && lstatSync(usage, { throwIfNoEntry: false })?.isFile() ? readFileSync(usage, 'utf8').trim() : '';
   const line = report.split('\n').at(-1) ?? '';
   const [user, system, rss] = line.split(' ').map(Number);
   const valid = /^\d+(?:\.\d+)? \d+(?:\.\d+)? \d+$/.test(line);
@@ -109,13 +182,14 @@ function variance(samples: { wall: number; exit: number }[]) {
     cvPct,
     passCount,
     failCount: runs - passCount,
-    flakeRatePct: passCount ? pct(runs - passCount, runs) : 0,
+    brokenProbe: passCount === 0 && runs > 0,
+    flakeRatePct: passCount ? pct(runs - passCount, runs) : null,
     noisy: cvPct > 20,
   };
 }
 
 export function execute(repo: string, probes: Probe[], runs: number, clock: Clock) {
-  if (probes.length && spawnSync('bwrap', ['--ro-bind', '/', '/', '--unshare-net', '--unshare-pid', 'true']).status !== 0)
+  if (probes.length && spawnSync('bwrap', [...mounts(repo).binds, '--unshare-net', '--unshare-pid', 'true']).status !== 0)
     throw new Error('Full mode requires Bubblewrap with user namespaces');
   if (probes.length && !existsSync('/usr/bin/timeout')) throw new Error('Full mode requires GNU timeout');
   if (!probes.length)
@@ -125,18 +199,37 @@ export function execute(repo: string, probes: Probe[], runs: number, clock: Cloc
     };
   const root = mkdtempSync(join(tmpdir(), 'ci-bench-'));
   try {
-    const cwd = join(root, 'checkout');
-    cpSync(repo, cwd, {
-      recursive: true,
-      verbatimSymlinks: true,
-      filter: (path) => path === repo || !['.git', '.out', 'target', '.cache'].includes(basename(path)),
-    });
+    // Retain only the best repeat candidate, even in workspaces with many manifests.
+    let selected = -1;
+    let rank = -1;
+    let selectedModules: string | undefined;
+    const work = (i: number) => join(root, 'probe-' + i);
     const rows = clock('ec3', () =>
       probes.map(({ name, command }, i) => {
-        const cache = join(root, String(i));
+        const cwd = join(work(i), 'checkout');
+        const cache = join(work(i), 'cache');
+        const warmup = join(root, 'warmup');
+        const scratch = join(root, 'scratch');
+        mkdirSync(scratch);
+        measure(warmup, scratch, command, true, false, checkout(repo, warmup));
+        rmSync(warmup, { recursive: true, force: true });
+        rmSync(scratch, { recursive: true, force: true });
+        const modules = checkout(repo, cwd);
         mkdirSync(cache);
-        const cold = clock(name + '.cold', () => measure(cwd, cache, command, true));
-        const warm = clock(name + '.warm', () => measure(cwd, cache, command, false));
+        const cold = clock(name + '.cold', () => measure(cwd, cache, command, true, false, modules));
+        const samples = clock(name + '.warm', () =>
+          Array.from({ length: 3 }, () => measure(cwd, cache, command, false, false, modules)));
+        const warm = samples.toSorted((a, b) => a.wall - b.wall)[1];
+        if (!warm) throw new Error('Missing warm sample');
+        const warmExit = samples.find(sample => sample.exit)?.exit ?? 0;
+        const paired = !cold.exit && !warmExit;
+        const priority = paired ? (/test|unit|check/i.test(name) ? 2 : 1) : 0;
+        if (priority > rank) {
+          if (selected >= 0) rmSync(work(selected), { recursive: true, force: true });
+          selected = i;
+          selectedModules = modules;
+          rank = priority;
+        } else rmSync(work(i), { recursive: true, force: true });
         return {
           name,
           coldWallMs: cold.wall,
@@ -145,20 +238,19 @@ export function execute(repo: string, probes: Probe[], runs: number, clock: Cloc
           coldCpuMs: cold.cpu,
           warmCpuMs: warm.cpu,
           peakRssMiB: cold.rss === null ? warm.rss : Math.max(cold.rss, warm.rss ?? 0),
-          exitCode: cold.exit || warm.exit,
+          exitCode: cold.exit || warmExit,
           coldExit: cold.exit,
-          warmExit: warm.exit,
+          warmExit,
           outputBytes: cold.bytes + warm.bytes,
         };
       }),
     );
-    const fastest = rows.filter((p) => !p.coldExit || !p.warmExit).toSorted((a, b) => a.warmWallMs - b.warmWallMs)[0] ?? rows[0];
-    const index = rows.findIndex((p) => p === fastest),
-      probe = probes[index];
+    const probe = probes[selected];
+    const cwd = join(work(selected), 'checkout'), cache = join(work(selected), 'cache');
     const ec4 = clock('ec4', () => {
       if (!probe) return { status: 'skipped', noisy: null, failCount: null, flakeRatePct: null };
       const samples = Array.from({ length: runs }, (_, i) =>
-        clock(probe.name + '.repeat.' + i, () => measure(cwd, join(root, String(index)), probe.command, false)),
+        clock(probe.name + '.repeat.' + i, () => measure(cwd, cache, probe.command, false, false, selectedModules)),
       );
       return { status: 'measured', name: probe.name, ...variance(samples) };
     });

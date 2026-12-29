@@ -113,6 +113,7 @@
 - `bin/siso-format-check.ts` — siso-format-check: two shape rules with a shrink-only baseline (shape-budget.json), the size gua
 - `bin/siso-grade.ts` — siso-grade: the one canonical 100-signal, 7-layer zero-AI grader lives in packages/code-grader; 
 - `bin/siso-heal.ts` — siso-heal: the zero-LLM edit-time healer (packages/healer) on one or more TypeScript files.
+- `bin/siso-hydrate-native.ts` — Build or verify the platform-specific native tool cache and its SHA-256 manifest.
 - `bin/siso-kb.ts` — siso-kb: one door to what the stack already knows, hot (the repo's registries) and cold (the vau
 - `bin/siso-kit-sync-safe.ts` — siso-kit-sync-safe: a kit upgrade that can never break a client repo (any stamped repo). It wrap
 - `bin/siso-kit.ts` — siso-kit: stamp a repo that checks itself from commit #1, keep it in step with the kit, and chec

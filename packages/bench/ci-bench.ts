@@ -4,31 +4,47 @@ import { randomBytes } from 'node:crypto';
 import { telemetry, type ActionsOptions } from './ci-bench/actions.ts';
 import { detect, execute, type Clock, type Probe } from './ci-bench/probes.ts';
 import { history, smells, sources, testValue } from './ci-bench/static.ts';
-import { pct, quantile } from './ci-bench/stats.ts';
+import { auditTestValue } from './test-value.ts';
+import { pct } from './ci-bench/stats.ts';
 
 export interface CiBenchOptions extends ActionsOptions {
+  repoLabel?: string;
   mode?: 'fast' | 'full';
   runs?: number;
   commits?: number;
   commands?: Probe[];
+  auditTestValue?: boolean;
+  faults?: number;
+  testCmd?: string;
 }
+function median(values: number[]) {
+  if (!values.length) return null;
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const right = sorted[middle] ?? 0;
+  return sorted.length % 2 ? right : ((sorted[middle - 1] ?? right) + right) / 2;
+}
+
 async function collect(repo: string, opts: CiBenchOptions, clock: Clock, start: (id: string) => () => void) {
   const ec1 = clock('ec1', () => smells(repo));
   const finish = start('ec2');
   const ec2 = await telemetry(repo, opts);
   finish();
   const files = sources(repo);
-  const probes = opts.mode === 'full' ? (opts.commands ?? detect(repo, files)) : [];
+  const probes = opts.mode === 'full' ? (opts.commands ?? detect(repo, files, ec1.pureFastUnit)) : [];
   const { ec3, ec4 } = execute(repo, probes, opts.runs ?? 5, clock);
   const ec5 = clock('ec5', () => history(repo, opts.commits ?? 15));
   const ec6 = clock('ec6', () => testValue(repo, files));
-  return { ec1, ec2, ec3, ec4, ec5, ec6 };
+  const audit = opts.auditTestValue ? clock('test-value', () => auditTestValue({
+    repo, faults: opts.faults ?? 10, testCmd: opts.testCmd ?? 'node --test',
+  })) : undefined;
+  return { ec1, ec2, ec3, ec4, ec5, ec6, ...(audit && { testValue: audit }) };
 }
 
 function plan({ ec1, ec2, ec3, ec4, ec5, ec6 }: Awaited<ReturnType<typeof collect>>) {
   const paired = ec3.probes.filter((p) => !p.exitCode);
-  const warm = quantile(paired.map((p) => p.warmWallMs)),
-    cold = quantile(paired.map((p) => p.coldWallMs));
+  const warm = median(paired.map((p) => p.warmWallMs)),
+    cold = median(paired.map((p) => p.coldWallMs));
   const cache = cold && warm ? pct(Math.max(0, cold - warm), cold) : 0;
   const wait = ec2.waitSharePct ?? 0;
   const uncertain = ec4.noisy || ec4.failCount;
@@ -92,7 +108,7 @@ export async function ciBench(path: string, opts: CiBenchOptions = {}) {
     if (n !== undefined && (!Number.isSafeInteger(n) || n < 1)) throw new Error('Expected a positive integer');
   }
   const root = resolve(path),
-    repo = basename(root);
+    repo = opts.repoLabel ?? basename(root);
   const traceId = randomBytes(16).toString('hex'),
     spans: Record<string, unknown>[] = [];
   const epoch = BigInt(Date.now()) * 1000000n - process.hrtime.bigint();
@@ -122,8 +138,8 @@ export async function ciBench(path: string, opts: CiBenchOptions = {}) {
     smellCount: ec1.smellCount,
     computeP50Sec: ec2.computeP50Sec ?? null,
     queueWaitP50Sec: ec2.queueWaitP50Sec ?? null,
-    coldP50Ms: quantile(ec3.probes.filter((p) => !p.coldExit).map((p) => p.coldWallMs)),
-    warmP50Ms: quantile(ec3.probes.filter((p) => !p.warmExit).map((p) => p.warmWallMs)),
+    coldP50Ms: median(ec3.probes.filter((p) => !p.coldExit && !p.warmExit).map((p) => p.coldWallMs)),
+    warmP50Ms: median(ec3.probes.filter((p) => !p.coldExit && !p.warmExit).map((p) => p.warmWallMs)),
     flakeRatePct: ec4.flakeRatePct ?? null,
   };
   return { schema: 'siso.ci-bench/1', repo, ...data, ec7, thresholds, spans };

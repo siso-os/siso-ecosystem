@@ -38,4 +38,5 @@ export type { AgentFixItem, BenchBadges, BenchHit, BenchMode, CeilingHit, Dimens
 export type { DimensionScore, DimensionStatus, PartnerMetric, ShieldsBadge } from './unified.ts';
 export type { UnifiedBenchArgs, UnifiedBenchOptions, UnifiedBenchScorecard } from './unified.ts';
 export { ciBench, type CiBenchOptions, type CiBenchReport } from './ci-bench.ts';
-export { ciBenchHtml, compareCiBench } from './ci-bench/report.ts';
+export { ciBenchHtml, compareCiBench, exportCiEval } from './ci-bench/report.ts';
+export { auditTestValue, type TestValueOptions } from './test-value.ts';

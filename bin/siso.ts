@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
-  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|'
+  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|hydrate-native|'
   + 'compound|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
   + 'vaccines|merkle|guard|fence|spell|types|gq023|ship|release|'
@@ -158,6 +158,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'try': return (await import('../packages/fleet/index.ts')).runLocalTry(ROOT, rest);
     case 'deliver': return (await import('../packages/kit/index.ts')).deliverMain(rest);
     case 'test-fast': return (await import('../packages/fleet/index.ts')).runFastTests(ROOT, rest);
+    case 'hydrate-native': return (await import('./siso-hydrate-native.ts')).main(rest);
     case 'ci-bench': return (await import('./siso-ci-bench.ts')).main(rest);
     case 'speed-audit': return (await import('../packages/bench/index.ts')).speedAuditMain(rest, ROOT);
     case 'prove-fix': {

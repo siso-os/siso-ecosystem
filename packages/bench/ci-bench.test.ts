@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { fetchActionsAsync, record, rows } from './actions-timing/snapshot.ts';
+import { ciBenchHtml, compareCiBench } from './ci-bench/report.ts';
+import { detect, nodePrefixes } from './ci-bench/probes.ts';
 import { ciBench } from './ci-bench.ts';
 import { diagnoseText } from './speed-audit.ts';
 
@@ -70,6 +72,8 @@ if [ ! -f "$TMPDIR/cache" ]; then
 fi
 if [ ! -f warm ]; then touch warm; exit 0; fi
 if [ ! -f ready ]; then touch ready; exit 0; fi
+if [ ! -f sample2 ]; then touch sample2; exit 0; fi
+if [ ! -f sample3 ]; then touch sample3; exit 0; fi
 if [ -f toggle ]; then rm toggle; exit 1; fi
 touch toggle
 node -e 'for(let i=0;i<50000000;i++) Math.sqrt(i)'`;
@@ -118,8 +122,7 @@ test('compare and ratchet name regressions and accept tighter results', async (t
   baseline.thresholds.computeP50Sec = 1;
   writeFileSync(file, JSON.stringify(baseline));
   const ratchet = cli(...args, '--ratchet-from', file);
-  assert.equal(ratchet.status, 1);
-  assert.match(ratchet.stderr, /computeP50Sec/);
+  assert.equal(ratchet.status, 0, ratchet.stderr); // 9 seconds is inside the Actions noise floor.
 });
 
 test('fleet emits ranked JSON, standalone HTML and seven spans per repo', (t) => {
@@ -206,4 +209,323 @@ esac
       assert.equal(record(report?.['ec2'])['runCount'], limit ?? (fleet ? 15 : 30));
     }
   }
+});
+
+test('EC2 clamps a two-second inversion, omits queued jobs and degrades on excessive skew', async t => {
+  const repo = fixture(t);
+  const file = join(repo, 'snapshot.json');
+  const snapshot = record(parseJson(readFileSync(actionsJson, 'utf8')));
+  const run = rows(snapshot['runs'])[0];
+  assert.ok(run);
+  const job = rows(run['jobs'])[0];
+  assert.ok(job);
+  const sample = async (started_at: string) => {
+    const jobs = [
+      { ...job, created_at: '2026-01-01T00:01:42Z', started_at, completed_at: '2026-01-01T00:01:39Z' },
+      { ...job, id: 2, started_at: null, completed_at: null, status: 'queued' },
+    ];
+    writeFileSync(file, JSON.stringify({ ...snapshot, runs: [{ ...run, jobs }] }));
+    return (await ciBench(repo, { actionsJson: file })).ec2;
+  };
+  const measured = await sample('2026-01-01T00:01:40Z');
+  assert.ok('topJobs' in measured);
+  assert.deepEqual([measured.queueWaitP50Sec, measured.computeP50Sec, measured.topJobs[0]?.n, measured.complete], [0, 0, 1, false]);
+  assert.equal((await sample('2026-01-01T00:01:30Z')).status, 'unavailable');
+});
+
+test('eval export appends one row per comparison and preserves missing measurements', async t => {
+  const repo = fixture(t);
+  const baseline = join(repo, 'before.json');
+  const output = join(repo, 'pairs.jsonl');
+  const prev = await ciBench(repo, { actionsJson });
+  assert.ok('totalWallP50Sec' in prev.ec2 && prev.ec2.totalWallP50Sec);
+  prev.ec2.totalWallP50Sec *= 2;
+  prev.thresholds.smellCount += 3;
+  prev.thresholds.computeP50Sec = 15;
+  writeFileSync(baseline, JSON.stringify(prev));
+  for (let i = 0; i < 2; i++) {
+    const result = cli('--repo', repo, '--actions-json', actionsJson, '--compare', baseline, '--export-eval', output);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const lines = readFileSync(output, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 2);
+  for (const line of lines) {
+    const row = record(parseJson(line));
+    assert.equal(row['schema'], 'siso.swe-ci-perf/1');
+    assert.deepEqual(row['deltas'], { smellCount: -3, computeP50Sec: -5, queueWaitP50Sec: 0, coldP50Ms: null, warmP50Ms: null, flakeRatePct: null });
+    assert.deepEqual([row['smellsEliminated'], row['wallSpeedupPct'], row['flakeDelta'], row['parityRequired']], [3, 50, null, true]);
+  }
+});
+
+test('consumer ratchet passes without a baseline and blocks a planted workflow regression', t => {
+  const repo = fixture(t);
+  const root = join(import.meta.dirname, '../..');
+  const yaml = readFileSync(join(root, '.github/workflows/ci-fast.yml'), 'utf8');
+  const script = /Run the consumer contract[\s\S]*?run: \|\n([\s\S]*?)\n      - name: Save manifests/.exec(yaml)?.[1];
+  assert.ok(script);
+  const run = () => spawnSync('sh', ['-e', '-c', script.replace('../bedrock', '"$1"'), 'step', root], { cwd: repo });
+  assert.equal(run().status, 0);
+  mkdirSync(join(repo, '.siso'));
+  assert.equal(cli('--repo', repo, '--save', join(repo, '.siso/ci-bench.baseline.json')).status, 0);
+  workflow(repo, 'fetch-depth: 0');
+  assert.equal(run().status, 1);
+});
+
+test('CLI fault budget limits deterministic mutations and passes a single path to the runner', t => {
+  const repo = fixture(t);
+  writeFileSync(join(repo, 'flag.ts'), 'export const flag = (x: number) => x>0 === true');
+  writeFileSync(join(repo, 'flag.test.ts'), "import { flag } from './flag.ts'; if (!flag(1)) throw new Error()");
+  const result = cli('--repo', repo, '--audit-test-value', '--faults', '2', '--test-cmd', 'node --test', '--json');
+  assert.equal(result.status, 0, result.stderr);
+  const audit = record(record(parseJson(result.stdout))['testValue']);
+  assert.deepEqual([audit['injected'], audit['killed']], [2, 2]);
+});
+
+test('EC2 retains rerun job compute and distinguishes invalid evidence from transport errors', async t => {
+  const repo = fixture(t);
+  const file = join(repo, 'rerun.json');
+  const snapshot = record(parseJson(readFileSync(actionsJson, 'utf8')));
+  const run = rows(snapshot['runs'])[0];
+  assert.ok(run);
+  const job = rows(run['jobs'])[0];
+  assert.ok(job);
+  const sample = async (completed_at: string) => {
+    const jobs = [{ ...job, name: 'Check <unit> ⭐', created_at: '2026-01-01T00:45:40Z', completed_at }];
+    writeFileSync(file, JSON.stringify({ ...snapshot, runs: [{ ...run, run_attempt: 2, jobs }] }));
+    return (await ciBench(repo, { actionsJson: file })).ec2;
+  };
+  const result = await sample('2026-01-01T00:01:50Z');
+  assert.ok('topJobs' in result);
+  assert.deepEqual([result.topJobs[0]?.name, result.computeP50Sec, result.queueWaitP50Sec], ['Check unit', 10, 0]);
+  const invalid = await sample('2026-01-01T00:01:15Z');
+  assert.ok('reason' in invalid);
+  assert.match(invalid.reason, /invalid CI evidence: timestamps out of order/);
+});
+
+test('EC3 masks the host home, omits escaping links and mounts dependencies read-only', t => {
+  const repo = fixture(t), home = fixture(t);
+  mkdirSync(join(home, '.ssh'));
+  writeFileSync(join(home, '.ssh', 'marker'), 'synthetic');
+  symlinkSync('/etc/passwd', join(repo, 'outside'));
+  symlinkSync(join(home, '.ssh'), join(repo, 'private'));
+  mkdirSync(join(repo, 'node_modules'));
+  writeFileSync(join(repo, 'node_modules', 'marker'), 'available');
+  const command = `test ! -L outside && test ! -L private && ! cat "${home}/.ssh/marker" &&
+    ! cat "$HOME/.ssh/marker" && cat node_modules/marker && ! touch node_modules/changed`;
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, '../../bin/siso-ci-bench.ts'),
+    '--repo', repo, '--mode', 'full', '--runs', '1', '--cmd', 'security=' + command.replaceAll('\n', ' '), '--json'],
+    { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  assert.equal(result.status, 0, result.stderr);
+  const report = record(parseJson(result.stdout));
+  const probe = rows(record(report['ec3'])['probes'])[0];
+  assert.equal(probe?.['exitCode'], 0);
+  assert.equal(record(report['ec4'])['passCount'], 1);
+  assert.ok(!existsSync(join(repo, 'node_modules/changed')));
+});
+
+test('full comparisons ignore timing noise and reject a planted slowdown', t => {
+  const repo = fixture(t), file = join(repo, 'base.json');
+  const args = ['--repo', repo, '--mode', 'full', '--runs', '1', '--cmd'];
+  const compare = (cost: number) => cli(...args, 'check=sleep ' + cost, '--compare', file, '--fail-on-regression');
+  assert.equal(cli(...args, 'check=sleep 0.25', '--save', file).status, 0);
+  const stable = compare(0.25);
+  assert.equal(stable.status, 0, stable.stderr);
+  const slow = compare(0.45);
+  assert.equal(slow.status, 1);
+  assert.match(slow.stderr, /coldP50Ms|warmP50Ms/);
+});
+
+test('time limits require both relative and absolute increases while flake rate stays strict', async t => {
+  const repo = fixture(t), file = join(repo, 'base.json');
+  const report = await ciBench(repo);
+  Object.assign(report.thresholds, { warmP50Ms: 100, coldP50Ms: 500, computeP50Sec: 100, queueWaitP50Sec: 1, flakeRatePct: 0 });
+  writeFileSync(file, JSON.stringify(report));
+  Object.assign(report.thresholds, { warmP50Ms: 160, coldP50Ms: 625, computeP50Sec: 115, queueWaitP50Sec: 11, flakeRatePct: 0.01 });
+  const bad = () => compareCiBench(report, file).filter(d => d.status === 'regressed').map(d => d.metric);
+  assert.deepEqual(bad(), ['flakeRatePct']);
+  Object.assign(report.thresholds, { warmP50Ms: 161, coldP50Ms: 626, computeP50Sec: 116, queueWaitP50Sec: 12 });
+  assert.equal(bad().length, 5);
+});
+
+test('EC3 detects workspace checks and EC4 prefers passing tests and flags broken probes', async t => {
+  const repo = fixture(t);
+  for (const dir of ['app', 'fleet/rust/unit']) {
+    mkdirSync(join(repo, dir), { recursive: true });
+    writeFileSync(join(repo, dir, 'Cargo.toml'), '');
+  }
+  mkdirSync(join(repo, 'vendor'));
+  writeFileSync(join(repo, 'test_math.py'), 'assert True');
+  writeFileSync(join(repo, 'a.test.ts'), "import 'node:child_process'");
+  writeFileSync(join(repo, 'b.test.ts'), 'assert(true)');
+  assert.equal(detect(repo, ['a.test.ts', 'b.test.ts']).at(-1)?.command, 'node --test ./b.test.ts');
+  assert.deepEqual(detect(repo, ['tool.py']).map(p => p.name), ['cargo', 'cargo']);
+  assert.ok(detect(repo, ['test_math.py']).some(p => p.command.includes('unittest')));
+  const run = (commands: { name: string; command: string }[]) => ciBench(repo, { mode: 'full', runs: 1, commands });
+  const broken = await run([{ name: 'failed', command: 'false' }]);
+  assert.ok('brokenProbe' in broken.ec4 && broken.ec4.brokenProbe);
+  assert.equal(broken.ec4.flakeRatePct, null);
+  const healthy = await run([{ name: 'toy', command: 'true' }, { name: 'test-bad', command: 'test "$SISO_GATES_NO_CACHE" = 1' },
+    { name: 'unit', command: 'node -e "process.exit(0)"' }]);
+  assert.ok('name' in healthy.ec4 && healthy.ec4.name === 'unit');
+});
+
+test('fleet disambiguates matching names and escapes HTML and SVG values', async t => {
+  const root = fixture(t);
+  const paths = ['one/shared', 'two/shared'];
+  for (const path of paths) mkdirSync(join(root, path), { recursive: true });
+  const result = cli('--repos', paths.map(path => join(root, path)).join(','), '--json');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(rows(record(parseJson(result.stdout))['reports']).map(r => r['repo']), paths);
+  const report = await ciBench(root);
+  report.repo = '"\'<tag>';
+  report.ec7.reachableCutPct = Infinity;
+  const html = ciBenchHtml([report]);
+  assert.match(html, /&quot;&#39;&lt;tag&gt;/);
+  assert.doesNotMatch(html, /width="Infinity"/);
+});
+
+test('EC1 evaluates cache, fetch and native flags within each job', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'crates'));
+  workflow(repo, [
+    'on: pull_request',
+    'concurrency:',
+    "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
+    'jobs:',
+    '  build:',
+    '    steps:',
+    '      - uses: actions/cache@v4',
+    '      - run: docker build .',
+    '  lean:',
+    '    steps:',
+    '      - run: apt-get install lean',
+    '  verify:',
+    '    steps:',
+    '      - uses: actions/setup-node@v4',
+    '        with:',
+    '          cache: npm',
+    '      - run: node bin/siso.ts check',
+    ...['gitleaks git', 'git diff', 'git log'].flatMap((cmd, i) =>
+      ['  release' + i + ':', '    steps:', '      - uses: actions/checkout@v4', '        with:', '          fetch-depth: 0', '      - run: ' + cmd]),
+  ].join('\n'));
+  const { ec1 } = await ciBench(repo);
+  assert.deepEqual(ec1.workflows.map(f => f.id), ['GHA_UNCACHED_APT_OR_TOOL_INSTALL', 'GHA_UNACTIVATED_NATIVE_CRATES']);
+  workflow(repo, 'jobs:\n  check:\n    steps:\n      - run: git status\n        fetch-depth: 0');
+  assert.deepEqual((await ciBench(repo)).ec1.workflows.map(f => f.id), ['GHA_FULL_GIT_FETCH']);
+});
+
+test('EC5 ignores generated root inventory while retaining real configuration changes', async t => {
+  const repo = fixture(t);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo });
+  git('init', '-q');
+  const commit = () => {
+    git('add', '.');
+    git('-c', 'user.name=fixture', '-c', 'user.email=fixture', 'commit', '-qm', 'sample');
+  };
+  for (const name of ['ECOSYSTEM.json', 'site-facts.json', 'REPO-MAP.md']) writeFileSync(join(repo, name), '{}');
+  commit();
+  assert.equal((await ciBench(repo)).ec5.rootConfigTouchPct, 0);
+  mkdirSync(join(repo, 'src'));
+  writeFileSync(join(repo, 'src/a.ts'), 'export const a = 1');
+  writeFileSync(join(repo, 'ECOSYSTEM.json'), '[]');
+  commit();
+  assert.equal((await ciBench(repo)).ec5.estimatedSkipCeilingPct, 50);
+  writeFileSync(join(repo, 'tsconfig.json'), '{}');
+  commit();
+  assert.equal((await ciBench(repo)).ec5.rootConfigTouchPct, 33.33);
+});
+
+test('EC6 requires real assertion calls and catches self-comparisons', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'fixtures'));
+  mkdirSync(join(repo, 'tests'));
+  const samples = {
+    'fixtures/fake.test.ts': 'assert.ok(true)',
+    'mock-api.test.ts': 'assert.ok(true)',
+    'tests/helper.ts': 'assert.ok(true)',
+    'empty.test.ts': 'import assert from "node:assert"; // expect(true)\n/* assert.ok(true) */ "should assert(true)"',
+    'test_empty.py': '# self.assertEqual(x, x)\n"should assert 1 == 1"',
+    'equal.test.ts': 'assert.equal(1, 1); assert.strictEqual(x, x); assert.deepEqual(1, 1); expect(1).toBe(1)',
+    'test_equal.py': 'assert x == x\nassert 1 == 1\nself.assertEqual(x, x)\nself.assertTrue(True)',
+    'test_case.py': 'self.assertEqual(x, 1)',
+    'test_simple.py': 'assertEqual(x, 1)',
+    'ok.spec.ts': 'assert(x)',
+    'expect.test.ts': 'expect(x).toBe(1)',
+    'math_test.rs': 'assert!(x)',
+  };
+  for (const [path, body] of Object.entries(samples)) writeFileSync(join(repo, path), body);
+  const { ec6 } = await ciBench(repo);
+  assert.equal(ec6.testFiles, 9);
+  assert.deepEqual(ec6.zeroAssertions.toSorted(), ['empty.test.ts', 'test_empty.py']);
+  assert.equal(ec6.tautologies, 8);
+});
+
+test('EC1 reports each workflow finding once and excludes reusable and unrelated native jobs', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'crates'));
+  const jobs = 'jobs:\n  first:\n    run: node bin/siso.ts check\n  second:\n    run: node bin/siso.ts check';
+  workflow(repo, 'on: pull_request\n' + jobs);
+  const ids = (await ciBench(repo)).ec1.workflows.map(f => f.id);
+  assert.equal(ids.length, new Set(ids).size);
+  assert.ok(ids.includes('GHA_UNACTIVATED_NATIVE_CRATES') && ids.includes('GHA_MISSING_CANCEL_IN_PROGRESS'));
+  for (const src of ['on:\n  workflow_call:\n' + jobs, 'jobs:\n  package:\n    run: node build.js']) {
+    workflow(repo, src);
+    assert.ok(!(await ciBench(repo)).ec1.workflows.some(f => f.id === 'GHA_UNACTIVATED_NATIVE_CRATES'));
+  }
+});
+
+test('EC3 averages the two middle probes and rejects a single warm outlier from the median', async t => {
+  const commands = [
+    { name: 'check', command: 'if [ "$SISO_GATES_NO_CACHE" = 0 ] && [ ! -f spike ]; then touch spike; sleep 0.4; fi' },
+    { name: 'other', command: 'sleep 0.15' },
+  ];
+  const { ec3, thresholds } = await ciBench(fixture(t), { mode: 'full', runs: 1, commands });
+  const [a, b] = ec3.probes;
+  assert.ok(a && b && a.warmWallMs < b.warmWallMs);
+  assert.equal(thresholds.coldP50Ms, (a.coldWallMs + b.coldWallMs) / 2);
+  assert.equal(thresholds.warmP50Ms, (a.warmWallMs + b.warmWallMs) / 2);
+});
+
+test('EC3 runs Node from a hosted tool cache outside home and rejects private prefixes', t => {
+  const repo = fixture(t), tools = fixture(t), home = fixture(t);
+  const prefix = join(tools, 'opt/hostedtoolcache/node/24.22.3/x64');
+  const executable = join(prefix, 'bin/node');
+  mkdirSync(join(prefix, 'bin'), { recursive: true });
+  copyFileSync(process.execPath, executable);
+  const alias = join(tools, 'alias');
+  mkdirSync(join(alias, 'bin'), { recursive: true });
+  symlinkSync(executable, join(alias, 'bin/node'));
+  assert.deepEqual(nodePrefixes(join(alias, 'bin/node'), home), [alias, prefix]);
+  for (const path of [home, join(home, '.ssh'), join(home, '.config/tool')]) {
+    mkdirSync(join(path, 'bin'), { recursive: true });
+    const file = join(path, 'bin/node');
+    writeFileSync(file, 'fixture');
+    assert.deepEqual(nodePrefixes(file, home), []);
+  }
+  const command = 'unit=node -e "process.exit(process.execPath === process.argv[1] ? 0 : 1)" ' + executable;
+  const result = spawnSync(executable, [join(import.meta.dirname, '../../bin/siso-ci-bench.ts'),
+    '--repo', repo, '--mode', 'full', '--runs', '1', '--cmd', command, '--json'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const report = record(parseJson(result.stdout));
+  assert.equal(rows(record(report['ec3'])['probes'])[0]?.['exitCode'], 0);
+  assert.equal(record(report['ec4'])['passCount'], 1);
+});
+
+test('measure finds Bubblewrap on the host PATH and passes only the sandbox environment', t => {
+  const tools = fixture(t), cwd = fixture(t), cache = fixture(t);
+  const real = execFileSync('/bin/sh', ['-c', 'command -v bwrap'], { encoding: 'utf8' }).trim();
+  const wrapper = join(tools, 'bwrap');
+  writeFileSync(wrapper, '#!/bin/sh\n: > "$0.used"\nexec "$REAL_BWRAP" "$@"\n', { mode: 0o755 });
+  const script = `
+    import { measure } from './ci-bench/probes.ts';
+    process.exitCode = measure(process.argv[1], process.argv[2], process.argv[3], true).exit;
+  `;
+  const command = 'test "$TZ" = UTC && test -z "${SISO_TEST_SECRET_LEAK+x}" && test -z "${REAL_BWRAP+x}"';
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, cwd, cache, command], {
+    cwd: import.meta.dirname,
+    env: { ...process.env, PATH: tools, REAL_BWRAP: real, TZ: 'GMT', SISO_TEST_SECRET_LEAK: '1' },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(wrapper + '.used'), 'timeout must invoke the host PATH wrapper');
 });

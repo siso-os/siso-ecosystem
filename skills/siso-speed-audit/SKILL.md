@@ -6,7 +6,10 @@ reviewBy: "2027-03-09"
 
 # siso-speed-audit
 
-Speed is a structural design property, not a CI-runner billing problem. Rearranging what runs, when it runs, and how it executes cuts minutes into milliseconds without weakening a single assertion or gate.
+## Start with CI benchmarks
+Run `node "$FLEET/bin/siso.ts" ci-bench --repo "$PWD" --mode fast` and add `--save .siso/ci-bench.baseline.json` to opt into the consumer ratchet.
+Off-laptop, replace fast mode with `--mode full --with-actions` for paired timings and queue evidence.
+Repeat the same mode with `--compare previous.json --fail-on-regression` and optionally `--export-eval results.jsonl`.
 
 ## 0. Compute hygiene and zero-RAM static X-ray first
 
@@ -14,15 +17,12 @@ Never run a full cold suite, browser E2E, or heavy typecheck on a memory-constra
 
 ```sh
 FLEET="${FLEET:-$PWD}"
-# Static suite X-ray: classifies every test file, barrel-taint rescues, DB pool config, and compiler scripts
 node "$FLEET/bin/siso.ts" speed-audit --repo "$PWD" --scan-suite --save .out/suite-xray.json
 ```
 
 ## 1. Measure real timings (one command on any repo)
 
 ```sh
-FLEET="${FLEET:-$PWD}"
-# Audit any repo (ingests .out/test-cache/memory.json when present + probes tsgo/tsc, oxlint)
 node "$FLEET/bin/siso.ts" speed-audit --repo "$PWD" --save .out/speed-before.json
 
 # Time specific test files or build commands directly
