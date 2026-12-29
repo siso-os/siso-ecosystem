@@ -108,12 +108,24 @@ test('in doubt it is an interface: broken source, other files, scripts, types in
 });
 
 test('who has to run again', () => {
-  const rows: [SemanticChange, direct: boolean, covered: boolean, uncovered: boolean][] = [
-    ['none', false, false, false], ['comment_only', false, false, false], ['body_only', true, false, true],
-    ['interface', true, true, true], ['side_effect', true, true, true],
+  const rows: [SemanticChange, direct: boolean, typecheck: boolean, runtime: boolean, reader: boolean][] = [
+    ['none', false, false, false, true], ['comment_only', false, false, false, true], ['body_only', true, false, true, true],
+    ['interface', true, true, true, true], ['side_effect', true, true, true, true],
   ];
-  for (const [change, direct, covered, uncovered] of rows) {
-    assert.deepEqual([shouldRunDirectTests(change), shouldInvalidateDependents(change, true), shouldInvalidateDependents(change, false)],
-      [direct, covered, uncovered], change);
+  for (const [change, direct, typecheck, runtime, reader] of rows) {
+    assert.deepEqual([shouldRunDirectTests(change), shouldInvalidateDependents(change, 'typecheck'), shouldInvalidateDependents(change, 'runtime-test'),
+      shouldInvalidateDependents(change, 'runtime-test', { isSourceReadingMetaTest: true })], [direct, typecheck, runtime, reader], change);
   }
+});
+
+test('planted bug: a - b for a + b stops the type check of the dependents and never their tests', () => {
+  const typed = 'export function sum(a: number, b: number): number { return a + b; }\n', bug = edit('a + b', 'a - b', typed);
+  assert.equal(computeSemanticHash(typed, 'a.ts').interfaceHash, computeSemanticHash(bug, 'a.ts').interfaceHash);
+  const change = classifyChange(typed, bug, 'a.ts');
+  assert.equal(change, 'body_only');
+  assert.equal(shouldInvalidateDependents(change, 'typecheck'), false);
+  assert.equal(shouldInvalidateDependents(change, 'runtime-test'), true);
+  const inferred = classifyChange(typed.replace('): number', ')'), bug.replace('): number', ')'), 'a.ts');
+  assert.equal(inferred, 'interface', 'without a return type the body may decide the type');
+  assert.equal(shouldInvalidateDependents(inferred, 'typecheck'), true);
 });

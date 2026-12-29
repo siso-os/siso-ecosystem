@@ -13,7 +13,7 @@ import { basename, dirname, join } from 'node:path';
 import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
 export { classifyChange, computeSemanticHash, shouldInvalidateDependents, shouldRunDirectTests } from './dice-semhash.ts';
-export type { SemanticChange, SemanticHash } from './dice-semhash.ts';
+export type { DependentOptions, SemanticChange, SemanticHash } from './dice-semhash.ts';
 export { buildImpactIndex, mergeImpactIndex, parseV8CoverageDir, selectImpactedTests } from './v8-impact.ts';
 export type { ImpactIndex, Interval, ParseOptions, Selection, SelectOptions, TestCoverage } from './v8-impact.ts';
 

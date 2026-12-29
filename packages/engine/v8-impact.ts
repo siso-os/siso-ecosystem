@@ -2,9 +2,11 @@
 // and turns it round: for every source file, the tests that loaded it. What the record does not know is never skipped:
 //   - a changed file that no recorded test loaded (new, configuration, data, types only) goes to the caller's static answer;
 //   - a changed test runs, and so does a test that has no record yet (`allTestFiles`);
+//   - a file selects every test that loaded it, also those that never took the changed branch; with none it goes to the static answer;
+//   - a record made by another version of Node is not trusted alone: every changed file goes to the static answer too;
 //   - a program that a test started leaves a record without a test in it, which counts for every test of that folder. Give each test its own
 //     folder and name it (`testFile`) for an exact answer.
-// Not in the record: files a test reads without loading them. Keep such tests always on.
+// Not in the record: files a test reads without loading them. Name them (`sourceReadingTests`).
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +22,8 @@ export interface TestCoverage {
 }
 export interface ImpactIndex {
   readonly schema: 'siso.v8-impact/1';
+  /** The Node that made the record: another one may load other files. */
+  readonly nodeVersion: string;
   readonly tests: Readonly<Record<string, readonly string[]>>;
   readonly knownSourceFiles: readonly string[];
   readonly knownTestFiles: readonly string[];
@@ -128,58 +132,69 @@ export function parseV8CoverageDir(dir: string, repoRoot: string, options: Parse
   }));
 }
 
-function indexOf(edges: ReadonlyMap<string, readonly string[]>, knownTests: Iterable<string>): ImpactIndex {
+function indexOf(edges: ReadonlyMap<string, readonly string[]>, knownTests: Iterable<string>, nodeVersion: string): ImpactIndex {
   // A file that no test loads any more is not known: a change to it has to go to the static answer.
   const live = [...edges].filter(([, tests]) => tests.length > 0).toSorted(([a], [b]) => (a < b ? -1 : 1));
   return {
-    schema: 'siso.v8-impact/1', tests: Object.fromEntries(live.map(([file, tests]) => [file, sorted(tests)])),
+    schema: 'siso.v8-impact/1', nodeVersion, tests: Object.fromEntries(live.map(([file, tests]) => [file, sorted(tests)])),
     knownSourceFiles: live.map(([file]) => file), knownTestFiles: sorted(knownTests),
   };
 }
 
-export function buildImpactIndex(perTestCoverage: readonly TestCoverage[]): ImpactIndex {
+/** Give `nodeVersion` when the tests ran on another Node than this process. */
+export function buildImpactIndex(perTestCoverage: readonly TestCoverage[], nodeVersion = process.version): ImpactIndex {
   const edges = new Map<string, string[]>();
   for (const { testFile, sources } of perTestCoverage) {
     for (const file of Object.keys(sources)) edges.set(file, [...edges.get(file) ?? [], testFile]);
   }
-  return indexOf(edges, perTestCoverage.map((c) => c.testFile));
+  return indexOf(edges, perTestCoverage.map((c) => c.testFile), nodeVersion);
 }
 
-/** A test in `update` is known by its new record alone; the others keep theirs. */
+/** A test in `update` is known by its new record alone; the others keep theirs, unless another Node made it. */
 export function mergeImpactIndex(prev: ImpactIndex, update: ImpactIndex): ImpactIndex {
+  // What only the old Node saw is forgotten, so those tests have no record and run.
+  if (prev.nodeVersion !== update.nodeVersion) return update;
   const again = new Set(update.knownTestFiles);
   const edges = new Map(Object.entries(prev.tests).map(([file, tests]) => [file, tests.filter((t) => !again.has(t))]));
   for (const [file, tests] of Object.entries(update.tests)) edges.set(file, [...edges.get(file) ?? [], ...tests]);
-  return indexOf(edges, [...prev.knownTestFiles, ...update.knownTestFiles]);
+  return indexOf(edges, [...prev.knownTestFiles, ...update.knownTestFiles], update.nodeVersion);
 }
 
 export interface SelectOptions {
-  /** What happened to a file (classifyChange). A recorded source where only comments moved selects nothing. */
+  /** Every test in the repository now: one without a record runs whatever changed. */
+  readonly allTestFiles: readonly string[];
+  /** Tests that read source files as text. No record shows it, so they run on every change, a comment too. */
+  readonly sourceReadingTests?: readonly string[];
+  /** What happened to a file (classifyChange). A recorded source where only comments moved selects no other test. */
   readonly changeOf?: (file: string) => SemanticChange;
-  /** Every test there is now: one without a record runs whatever changed. */
-  readonly allTestFiles?: readonly string[];
   readonly isTestFile?: (file: string) => boolean;
 }
 export interface Selection {
   readonly tests: readonly string[];
-  /** Changed files the record does not know, answered by the static fallback. */
+  /** Changed files the record does not answer for, given to the static fallback. */
   readonly fallback: readonly string[];
   /** Changed files that need no test, because no token of them changed. */
   readonly cutOff: readonly string[];
 }
 
 export function selectImpactedTests(index: ImpactIndex, changedFiles: readonly string[],
-  staticFallbackFn: (file: string) => readonly string[], options: SelectOptions = {}): Selection {
+  staticFallbackFn: (file: string) => readonly string[], options: SelectOptions): Selection {
   const sources = new Set(index.knownSourceFiles), known = new Set(index.knownTestFiles);
   const isTest = options.isTestFile ?? ((f: string) => TEST.test(f));
-  const tests = new Set((options.allTestFiles ?? []).filter((t) => !known.has(t))), fallback: string[] = [], cutOff: string[] = [];
+  const tests = new Set(options.allTestFiles.filter((t) => !known.has(t))), fallback: string[] = [], cutOff: string[] = [];
+  const trusted = index.nodeVersion === process.version;
+  if (changedFiles.length > 0) for (const t of options.sourceReadingTests ?? []) tests.add(t);
   for (const file of new Set(changedFiles)) {
     const itself = known.has(file) || isTest(file);
     if (itself) tests.add(file);
-    if (sources.has(file)) {
-      if (options.changeOf && !shouldRunDirectTests(options.changeOf(file))) { if (!itself) cutOff.push(file); continue; }
-      for (const t of index.tests[file] ?? []) tests.add(t);
-    } else if (!known.has(file)) {
+    const recorded = sources.has(file), hits = recorded ? index.tests[file] ?? [] : [];
+    if (trusted && hits.length > 0 && options.changeOf && !shouldRunDirectTests(options.changeOf(file))) {
+      if (!itself) cutOff.push(file);
+      continue;
+    }
+    for (const t of hits) tests.add(t);
+    // A test that nothing else loads is its own whole answer.
+    if (!trusted || (hits.length === 0 && (recorded || !known.has(file)))) {
       fallback.push(file);
       for (const t of staticFallbackFn(file)) tests.add(t);
     }

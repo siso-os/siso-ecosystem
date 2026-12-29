@@ -1,12 +1,13 @@
 // Early cutoff: what a change to one TypeScript or JavaScript file can reach. Each file gets two SHA-256 digests. `implHash` covers every
 // token and how they nest, so comments and layout do not count. `interfaceHash` covers what another module can see: the exported surface,
-// and what the module does while it loads. When only the first one moves, nothing downstream has to be checked again.
+// and what the module does while it loads. When only the first one moves, nothing downstream has to be type-checked again.
+// Its tests do have to run: `a - b` for `a + b` has the same interface and gives every caller a wrong answer.
 //
 // An exported type that is inferred is part of the surface through the code it is inferred from: a function without a return type counts
 // with its body, and every top-level name the surface mentions counts too. In doubt a change is called wider than it is, never narrower:
 // a file that does not parse, is not TypeScript or JavaScript, or meets no parser on this machine is hashed by its bytes.
 //
-// The limit: a test that reads another file's text (or its line numbers) sees comments. No import graph shows that either.
+// The limit: a test that reads another file's text (or its line numbers) sees comments. No import graph shows that: the caller names it.
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type * as TS from 'typescript';
@@ -272,9 +273,15 @@ export function classifyChange(before: string, after: string, filename: string):
 /** Do the module's own tests, and those known to run it, have to run again? */
 export const shouldRunDirectTests = (change: SemanticChange): boolean => change !== 'none' && change !== 'comment_only';
 
-/** Do the modules that import this one have to be checked and tested again? A changed body stops here only when a test that covers it runs;
- *  with none, the dependents' tests are all there is to notice. */
-export function shouldInvalidateDependents(change: SemanticChange, hasDirectCoverage: boolean): boolean {
-  if (change === 'body_only') return !hasDirectCoverage;
-  return shouldRunDirectTests(change);
+export interface DependentOptions {
+  /** This test reads source files as text, so it sees comments. */
+  readonly isSourceReadingMetaTest?: boolean;
+}
+
+/** Does a module that imports this one, directly or through others, have to be type-checked or tested again?
+ *  `typecheck` stops at a changed body: `body_only` is only said when no exported type is inferred from what changed.
+ *  `runtime-test` never does, whatever the interface: only a record of what a test loaded can narrow that (selectImpactedTests). */
+export function shouldInvalidateDependents(change: SemanticChange, target: 'typecheck' | 'runtime-test', opts: DependentOptions = {}): boolean {
+  if (shouldRunDirectTests(change)) return target === 'runtime-test' || change !== 'body_only';
+  return target === 'runtime-test' && opts.isSourceReadingMetaTest === true;
 }
