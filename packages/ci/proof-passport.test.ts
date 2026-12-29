@@ -223,7 +223,8 @@ test('planted dummy: an all-zero digest in any slot is never issued and never ve
     // Signed by a tool that did not look: right in every other way.
     const payload = { ...good.passport.payload, proofs }, text = canonicalJson(payload);
     const signature = sign(null, Buffer.from(text), createPrivateKey(keys.privateKeyPem)).toString('base64');
-    const res = verifyPassport(JSON.stringify({ payload, payloadSha256: sha256(text), alg: 'ed25519', signature }), { publicKey: keys.publicKeyPem, nowMs: NOW_MS });
+    const raw = JSON.stringify({ payload, payloadSha256: sha256(text), alg: 'ed25519', signature });
+    const res = verifyPassport(raw, { publicKey: keys.publicKeyPem, nowMs: NOW_MS });
     assert.equal(res.ok, false);
     assert.equal(res.reason, 'MISSING_PROOF_SLOT');
   }

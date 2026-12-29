@@ -169,7 +169,8 @@ async function startSlot(bin: string, root: string, database: string): Promise<P
 
 // ---- postmaster plumbing --------------------------------------------------------------------------------------------
 export async function initCluster(bin: string, dataDir: string): Promise<void> {
-  await run(join(bin, 'initdb'), ['-D', dataDir, '-A', 'trust', '-U', 'postgres', '--no-sync', '--wal-segsize=1', '-E', 'UTF8', '--locale=C', '--no-instructions'])
+  await run(join(bin, 'initdb'), ['-D', dataDir, '-A', 'trust', '-U', 'postgres', '--no-sync', '--wal-segsize=1',
+    '-E', 'UTF8', '--locale=C', '--no-instructions'])
   const flags = Object.entries(PG_FLAGS).map(([k, v]) => `${k} = ${v}`).join('\n')
   appendFileSync(join(dataDir, 'postgresql.conf'), `\n# pg-pool\n${flags}\ninclude_if_exists = 'instance.conf'\n`)
 }

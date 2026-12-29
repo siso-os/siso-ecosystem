@@ -21,7 +21,8 @@ export interface Graph {
   readonly taken?: (file: string, by?: { readonly spec: string; readonly names: readonly string[] }) => ReadonlySet<string>;
 }
 type LexResult = ReturnType<typeof lexJs>;
-const IO = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite|net|https?|http2|tls|dns|dns\/promises|dgram|os)['"]/;
+const IO = new RegExp(/(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?/.source
+  + /(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite|net|https?|http2|tls|dns|dns\/promises|dgram|os)['"]/.source);
 const SPAWNS = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(child_process|worker_threads|cluster|module|sqlite)['"]/;
 export const GLOBAL_IO = /\bprocess\s*\.\s*getBuiltinModule\b|\bfetch\s*\(/;
 const COMPUTED = /\b(?:import|require)\s*\(\s*(?!['"])/;

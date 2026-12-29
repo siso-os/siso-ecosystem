@@ -53,8 +53,10 @@ export function isWarmJob(x: unknown): x is WarmJob {
 
 /** What Node, V8 or the C library reads at the start and then keeps (TZ with its tables of clock changes): a warm process has it for good.
  *  Null: this asks for a process of its own. */
+const AT_START = new RegExp('^(?:NODE_|LANG|LC_|LD_|DYLD_|UV_|OPENSSL_|SSL_|ICU_|MALLOC_|GLIBC_'
+  + '|TZ(?:DIR)?$|HTTPS?_PROXY$|NO_PROXY$|https?_proxy$|no_proxy$)');
 function startUp(env: Readonly<Record<string, string>>): string | null {
-  const read = Object.entries(env).filter(([name]) => /^(?:NODE_|LANG|LC_|LD_|DYLD_|UV_|OPENSSL_|SSL_|ICU_|MALLOC_|GLIBC_|TZ(?:DIR)?$|HTTPS?_PROXY$|NO_PROXY$|https?_proxy$|no_proxy$)/.test(name)
+  const read = Object.entries(env).filter(([name]) => AT_START.test(name)
     && !['NODE_ENV', 'NODE_TEST_CONTEXT', 'NODE_COMPILE_CACHE', 'NODE_COMPILE_CACHE_PORTABLE'].includes(name));
   return read.some(([name]) => name === 'NODE_OPTIONS' || name === 'NODE_V8_COVERAGE') ? null : read.map((entry) => entry.join('=')).toSorted().join('\n');
 }

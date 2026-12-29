@@ -110,7 +110,8 @@ test('planted network and host imports taint graph I/O, bare or with node:, dire
       assert.equal(makeGraph(root).closure('test.ts').io, `deep.ts:1 imports node:${name}`, code);
     }
   }
-  put(root, { 'deep.ts': "import { x } from './network.ts';\nimport { join } from 'node:path';\nexport const y = 'http';", 'network.ts': 'export const x = 1;' });
+  put(root, { 'deep.ts': "import { x } from './network.ts';\nimport { join } from 'node:path';\nexport const y = 'http';",
+    'network.ts': 'export const x = 1;' });
   assert.equal(makeGraph(root).closure('test.ts').io, null);
 });
 

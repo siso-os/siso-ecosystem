@@ -458,7 +458,8 @@ for (const on of [
 notice(Object.getPrototypeOf(soon) as { unref(): unknown }, 'unref', refuse);
 // What Node keeps where nobody can look, and the only ways to set it.
 for (const [on, names] of [
-  [fs, ['watch', 'watchFile']], [dns, ['setServers', 'setDefaultResultOrder']], [dns.promises, ['setServers', 'setDefaultResultOrder']], [http, ['setMaxIdleHTTPParsers']],
+  [fs, ['watch', 'watchFile']], [dns, ['setServers', 'setDefaultResultOrder']], [dns.promises, ['setServers', 'setDefaultResultOrder']],
+  [http, ['setMaxIdleHTTPParsers']],
   [net, ['setDefaultAutoSelectFamily', 'setDefaultAutoSelectFamilyAttemptTimeout']], [crypto, ['setEngine', 'setFips']],
   [nodeModule('node:tls') ?? {}, ['setDefaultCACertificates']], [nodeModule('node:diagnostics_channel') ?? {}, ['subscribe', 'channel', 'tracingChannel']],
 ] as readonly (readonly [Thing, readonly string[]])[]) for (const name of names) if (Object.hasOwn(on, name)) notice(on as Record<string, unknown>, name, last);

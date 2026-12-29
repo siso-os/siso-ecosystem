@@ -49,7 +49,8 @@ const NUMBER = /^(?=.*\d)(?:(?<![\w.])(?:0[xob][\da-f_]+|\d[\d_]*(?:\.\d+)?(?:e[
 const FIXED = new RegExp([
   /^(?:Number|Math)\s*\.\s*[A-Z][A-Z\d_]*[ \t]*(?:\n(?!\s*[-+*/%&|^?<>=.,([])|$)/,
   /^`[^`]*`$/,
-  /^(?:[-+]?[\d.][\w.]*(?:\s*[-+*/]\s*[\d.][\w.]*)*|(['"`])\s*\1|true|false|null|undefined|\/\s*\/[dimsuv]*)[ \t]*(?:as\s+[\w$.]+[ \t]*)?(?:\n(?!\s*[-+*/%&|^?<>=.,([])|$)/,
+  new RegExp(/^(?:[-+]?[\d.][\w.]*(?:\s*[-+*/]\s*[\d.][\w.]*)*|(['"`])\s*\1|true|false|null|undefined|\/\s*\/[dimsuv]*)/.source
+    + /[ \t]*(?:as\s+[\w$.]+[ \t]*)?(?:\n(?!\s*[-+*/%&|^?<>=.,([])|$)/.source),
   /^(?:Symbol|String|Number|BigInt)\s*\([^()]*\)[ \t]*(?:as\s+[\w$.]+[ \t]*)?(?:\n(?!\s*[-+*/%&|^?<>=.,([])|$)/,
   /^(?:async\s*)?(?:function\b|(?:<[^()]*>\s*)?\([^()]*\)\s*(?::[^=]*)?=>|[\w$]+\s*=>)/,
   /^Object\s*\.\s*freeze\s*\(/,
@@ -175,10 +176,13 @@ const MAKES: readonly RegExp[] = [
   /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([\w$]+)[^;(){}]*\{\s*\}\s*$/,
   /^(?:export\s+)?(?:declare\s+)?interface\s+([\w$]+)[^;(){}]*\{\s*\}\s*$/,
 ];
+/** Where one of these starts, and what an import or export says before its path. */
+const MADE = /(?<=^|[\n;}])[ \t]*(?=(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(?:function|class|interface)\b)/g;
+const CLAUSE = /(?<=^|[\n;])[ \t]*(?:import\b[^;'"`()]*?(?:\bfrom\b|(?=['"]))|export\s*(?:type\s*)?\{[^{}]*\})/g;
 /** The code that runs as this module loads, all else blank: its statements and values, and each function and class that these name. */
 function loadCode(code: string): string {
   const top = topLevel(code), made: { readonly name: string; readonly at: number; readonly end: number }[] = [];
-  for (const m of top.matchAll(/(?<=^|[\n;}])[ \t]*(?=(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(?:function|class|interface)\b)/g)) {
+  for (const m of top.matchAll(MADE)) {
     const at = m.index + m[0].length, end = at + (/\}[ \t]*(?=\n|$)/.exec(top.slice(at))?.index ?? -1) + 1, text = top.slice(at, end);
     const name = MAKES.map((made_) => made_.exec(text)?.[1]).find((x) => x !== undefined);
     // Static parts and computed names of a class are worked out when it is made.
@@ -188,9 +192,9 @@ function loadCode(code: string): string {
     const value = code.slice(eq + 1, end), stop = eq + 1 + (/\n(?=[^\s})\]])/.exec(top.slice(eq + 1, end))?.index ?? value.length);
     if (kind === 'const' && name !== '' && MAKER.test(value.trimStart()) && !/\}\s*\)?\s*\([^()]*\)\s*$/.test(value)) made.push({ name, at, end: stop });
   }
-  const text = [...code];
+  const text = code.split(''); // by place, as every other position here: an emoji takes two
   const blank = (at: number, end: number): void => { for (let i = at; i < end; i++) if (text[i] !== '\n') text[i] = ' '; };
-  for (const m of code.matchAll(/(?<=^|[\n;])[ \t]*(?:import\b[^;'"`()]*?(?:\bfrom\b|(?=['"]))|export\s*(?:type\s*)?\{[^{}]*\})/g)) blank(m.index, m.index + m[0].length);
+  for (const m of code.matchAll(CLAUSE)) blank(m.index, m.index + m[0].length);
   for (const { at, end } of made) blank(at, end);
   let left = made;
   for (let found = true; found;) {
@@ -230,7 +234,12 @@ function changesIn(raw: string, code: string, text: string, own: boolean): [numb
 const RUNS = /(?:(?<![\s\S])|;|(?<![=>+*/&|?:,<-]\s*)\n)\s*(?:await\s+)?[\w$]+(?:\s*\.\s*[\w$]+)*\s*\(/;
 /** How much of a file can run: all of it, all but for the objects it keeps (something calls it while it loads), or just what loading runs. */
 type Reach = 'whole' | 'called' | 'loaded';
-interface Scan { readonly reasons: readonly string[]; readonly sets: ReadonlyMap<string, number>; /** What loading it uses of other files. */ readonly calls: readonly Import[] }
+interface Scan {
+  readonly reasons: readonly string[];
+  readonly sets: ReadonlyMap<string, number>;
+  /** What loading it uses of other files. */
+  readonly calls: readonly Import[];
+}
 function scanFile(file: string, raw: string, { code }: Lexed, reach: Reach): Scan {
   const out: [number, string][] = [], sets = new Map<string, number>();
   // `Reflect.get(globalThis, 'X')` is X, and is judged as that name is.

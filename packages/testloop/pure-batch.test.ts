@@ -38,7 +38,8 @@ const PURE: Readonly<Record<string, string>> = {
   'patterns without a cursor': "export const A = /a[(]b/iu;\nconst WORD = 'x|y';\nexport const B = new RegExp(`^${WORD}(?:a, b)$`, 'im');\n"
       + "export const C = new RegExp('x' + WORD);\nexport const D = new RegExp([\n  'a',\n  WORD,\n].join('|'));\nexport const E = new RegExp(A, 'u');",
   'plain sets it only looks at': "const SEEN = new Set(['a', \"b\", 3]);\nexport const all = (): string[] => [...SEEN].map(String);\n"
-      + "export const more = (): number => { let n = 0; for (const s of SEEN) n += String(s).length; return n + new Set(SEEN).size; };\nconst LIST = ['a', 'b'];\nexport const list = (): string[] => [...LIST];\n"
+      + "export const more = (): number => { let n = 0; for (const s of SEEN) n += String(s).length; return n + new Set(SEEN).size; };\n"
+      + "const LIST = ['a', 'b'];\nexport const list = (): string[] => [...LIST];\n"
       + "export const typed = (): number => SEEN.size;",
   'reads of the environment and files': "import { readFileSync } from 'node:fs';\n"
       + "export const read = (f: string): string => readFileSync(f, 'utf8') + String(process.env['HOME']);",
@@ -76,7 +77,8 @@ const IMPURE: readonly (readonly [name: string, module: string, why: RegExp])[] 
   ['a builtin handed on', 'export const w = (f: (m: Math) => void): void => { f(Math); };', /hands out a builtin/],
   ['a timer', 'export const w = (): void => { setInterval(() => {}, 9); };', /starts timers/],
   ['a pattern with /g', 'export const WORD = /a/g;', /m\.ts:1 keeps an object in WORD/],
-  ['a pattern with /y', 'const WORD = /a/uy;\nexport const f = (s: string): boolean => (WORD.lastIndex = 0, WORD.exec(s) !== null);', /keeps an object in WORD/],
+  ['a pattern with /y',
+    'const WORD = /a/uy;\nexport const f = (s: string): boolean => (WORD.lastIndex = 0, WORD.exec(s) !== null);', /keeps an object in WORD/],
   ['a made pattern with g', "export const W = new RegExp('a, b', 'gi');", /keeps an object in W/],
   ['a made pattern with flags it cannot read', "const f = 'g';\nexport const W = new RegExp('a', f);", /keeps an object in W/],
   ['a pattern made of one with g', 'export const W = new RegExp(/a/g);', /keeps an object in W/],
@@ -126,7 +128,8 @@ test('planted barrel leak: a test is judged by the names it takes, and by everyt
     'pure.ts': 'export const pureHelper = (n: number): number => n + 1;\n',
     'io.ts': "import { spawn } from 'node:child_process';\n\nexport const spawnChild = (): unknown => spawn('ls');\n",
   };
-  const list = "export { pureHelper } from './pure.ts';\nexport { spawnChild } from './io.ts';\n", spawns = /^io\.ts:1 imports node:child_process, which it cannot follow$/m;
+  const list = "export { pureHelper } from './pure.ts';\nexport { spawnChild } from './io.ts';\n";
+  const spawns = /^io\.ts:1 imports node:child_process, which it cannot follow$/m;
   const kinds: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'names only': { 'index.ts': list },
     'names and code of its own': { 'index.ts': `${list}import { pureHelper as up } from './pure.ts';\nexport const two = (): number => up(1);\n` },
@@ -138,7 +141,8 @@ test('planted barrel leak: a test is judged by the names it takes, and by everyt
     assert.equal(why("import { pureHelper as $up } from './index.ts';", '$up(1)'), '', kind);
     for (const [how, use] of [
       ["import { spawnChild } from './index.ts';", 'spawnChild'], ["import { pureHelper, spawnChild as go } from './index.ts';", 'pureHelper(1) && go'],
-      ["import * as all from './index.ts';", 'all'], ["const all = await import('./index.ts');", 'all'], ["import 'node:path';\nexport * from './index.ts';", '1'],
+      ["import * as all from './index.ts';", 'all'], ["const all = await import('./index.ts');", 'all'],
+      ["import 'node:path';\nexport * from './index.ts';", '1'],
       ["import * as all from './index.ts';\nimport { pureHelper } from './index.ts';", 'pureHelper(all ? 1 : 2)'],
     ] as const) assert.match(why(how, use), spawns, `${kind}: ${how}`);
   }
@@ -155,8 +159,10 @@ test('planted barrel leak: a test is judged by the names it takes, and by everyt
 });
 
 test('planted load-time leak: a module the test takes nothing from still runs what loading it runs', (t) => {
-  const beside = (b: string, more = {}): string => whyNot(t, { 'index.ts': "export { a } from './a.ts';\nexport { b } from './b.ts';\n", 'a.ts': 'export const a = 1;\n',
-    'b.ts': b, 'reg.ts': 'export const reg = Object.freeze({});\nexport function hit(): void { process.chdir(\'/\'); }\nexport function calm(): number { return 1; }\n',
+  const beside = (b: string, more = {}): string => whyNot(t, {
+    'index.ts': "export { a } from './a.ts';\nexport { b } from './b.ts';\n", 'a.ts': 'export const a = 1;\n',
+    'b.ts': b, 'reg.ts': 'export const reg = Object.freeze({});\nexport function hit(): void { process.chdir(\'/\'); }\n'
+      + 'export function calm(): number { return 1; }\n',
     ...more, 'a.test.ts': uses("import { a } from './index.ts';", 'a') });
   for (const [code, why] of [
     ["export const b = (() => { process.chdir('/'); return 1; })();", /b\.ts:1 uses process/],
@@ -169,6 +175,7 @@ test('planted load-time leak: a module the test takes nothing from still runs wh
     ["import * as all from './reg.ts';\nexport const b = all.hit();", /reg\.ts:2 uses process/],
     ["import { reg } from './reg.ts';\nexport const b = Object.assign(reg, { n: 1 });", /b\.ts:2 changes reg/],
     ["import { mkdirSync } from 'node:fs';\nexport const b = mkdirSync('x');", /b\.ts:1 imports mkdirSync from node:fs/],
+    ["/* 😀😀😀😀😀😀 */ function go(): number { return process.chdir('/') ?? 1; }\nexport const b = go();", /b\.ts:1 uses process/],
     ["import 'left-pad';\nexport const b = 1;", /b\.ts:1 imports left-pad/],
     ["export const b = Reflect.get(globalThis, 'process').chdir('/');", /b\.ts:1 uses process/],
   ] as const) assert.match(beside(code), why, code);
@@ -181,13 +188,17 @@ test('planted load-time leak: a module the test takes nothing from still runs wh
 
 test('an exported plain set is only read when every file that loads it only reads it', (t) => {
   const why = (how: string, use: string, more = {}): string =>
-    whyNot(t, { 'm.ts': "export const KEYS = new Set(['a', 'b']);\nexport const known = (k: string): boolean => KEYS.has(k);\n", ...more, 'a.test.ts': uses(how, use) });
+    whyNot(t, { 'm.ts': "export const KEYS = new Set(['a', 'b']);\nexport const known = (k: string): boolean => KEYS.has(k);\n",
+      ...more, 'a.test.ts': uses(how, use) });
   assert.equal(why("import { known } from './m.ts';", "known('a')"), '');
   assert.equal(why("import { KEYS } from './m.ts';", "KEYS.has('a') && [...KEYS].length === KEYS.size"), '');
   for (const [how, use, more] of [
-    ["import { KEYS } from './m.ts';", "KEYS.add('c')"], ["import { KEYS } from './m.ts';", 'Object.is(KEYS, 1)'], ["import { KEYS as K } from './m.ts';", "K.has('a')"],
-    ["import * as m from './m.ts';", "Reflect.get(m, 'KEYS')"], ["import { known } from './n.ts';", "known('a')", { 'n.ts': "export { known } from './m.ts';\nexport * as all from './m.ts';\n" }],
-    ["import { drop } from './n.ts';", 'drop', { 'n.ts': "import { KEYS } from './m.ts';\nexport const drop = (f: (s: Set<string>) => void): void => { f(KEYS); };\n" }],
+    ["import { KEYS } from './m.ts';", "KEYS.add('c')"], ["import { KEYS } from './m.ts';", 'Object.is(KEYS, 1)'],
+    ["import { KEYS as K } from './m.ts';", "K.has('a')"],
+    ["import * as m from './m.ts';", "Reflect.get(m, 'KEYS')"],
+    ["import { known } from './n.ts';", "known('a')", { 'n.ts': "export { known } from './m.ts';\nexport * as all from './m.ts';\n" }],
+    ["import { drop } from './n.ts';", 'drop', { 'n.ts': "import { KEYS } from './m.ts';\n"
+      + "export const drop = (f: (s: Set<string>) => void): void => { f(KEYS); };\n" }],
   ] as const) assert.match(why(how, use, more), /m\.ts:1 keeps an object in KEYS/, `${how} ${use}`);
 });
 

@@ -371,7 +371,8 @@ function strictBinding(flags: BindingFlags, env: NodeJS.ProcessEnv): PassportBin
 function strictUnknown(payload: PassportBinding, want: PassportBinding): string | null {
   if (want.repo === undefined && payload.repo !== undefined) return `the passport is for ${payload.repo}; name this repository with --repo-id`;
   if (want.clock === undefined && payload.clock === 'pr') return 'the passport is from the pr clock';
-  if (want.ref === undefined && payload.ref !== undefined && !/^refs\/heads\/(?!gh-readonly-queue\/)/.test(payload.ref)) return `the passport is from ${payload.ref}`;
+  if (want.ref === undefined && payload.ref !== undefined && !/^refs\/heads\/(?!gh-readonly-queue\/)/.test(payload.ref))
+    return `the passport is from ${payload.ref}`;
   return null;
 }
 

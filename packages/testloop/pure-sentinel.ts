@@ -58,8 +58,9 @@ const FROM_NODE: ReadonlySet<PropertyKey> = new Set([Symbol.for('undici.globalDi
 
 /** Is this still what it was? Node replaces some getters by their value at the first look, and that is no change: the getter still gives it. */
 function sameProp(of: Holder, was: PropertyDescriptor, now: PropertyDescriptor): boolean {
-  if (was.get !== undefined && now.get === undefined && 'value' in now) return Object.is(Reflect.apply(was.get, of, []), now.value);
-  return was.get === now.get && was.set === now.set && Object.is(was.value, now.value);
+  const wasGet: unknown = Reflect.get(was, 'get'), nowGet: unknown = Reflect.get(now, 'get');
+  if (typeof wasGet === 'function' && nowGet === undefined && 'value' in now) return Object.is(Reflect.apply(wasGet, of, []), now.value);
+  return wasGet === nowGet && Reflect.get(was, 'set') === Reflect.get(now, 'set') && Object.is(was.value, now.value);
 }
 /** The properties of this object that were added, replaced or taken away. */
 const changedKeys = ({ of, props }: SharedObject, now: ReadonlyMap<PropertyKey, PropertyDescriptor>): PropertyKey[] => [
@@ -88,7 +89,8 @@ export function diffSnapshots(before: ProcessSnapshot, now: ProcessSnapshot): st
   if (before.cwd !== now.cwd) out.push('cwd');
   for (const [i, was] of before.shared.entries()) {
     const is = now.shared[i];
-    if (is !== undefined) for (const key of changedKeys(was, is.props)) out.push(was.name === '' ? `global ${String(key)}` : `builtin ${was.name}.${String(key)}`);
+    const holder = was.name === '' ? 'global ' : `builtin ${was.name}.`;
+    if (is !== undefined) for (const key of changedKeys(was, is.props)) out.push(`${holder}${String(key)}`);
   }
   return out.toSorted();
 }

@@ -259,7 +259,8 @@ test('a throwaway cluster has 1 MB of WAL and waits for no disk, and a copy of i
   // A `cp` that does not know the flag and fails half way: what it left must not end up in the copy, nor the copy inside of it.
   const old = join(dir, 'old'), said = join(dir, 'said')
   mkdirSync(old)
-  writeFileSync(join(old, 'cp'), `#!/bin/sh\necho "$2" >> '${said}'\ncase "$2" in --reflink*) mkdir "$4"; echo half > "$4/half"; exit 1;; esac\nPATH='${path}' exec cp "$@"\n`)
+  writeFileSync(join(old, 'cp'), `#!/bin/sh\necho "$2" >> '${said}'\ncase "$2" in --reflink*) mkdir "$4"; echo half > "$4/half"; exit 1;; esac\n`
+    + `PATH='${path}' exec cp "$@"\n`)
   chmodSync(join(old, 'cp'), 0o755)
   for (const [name, from] of [['new', path], ['fallback', `${old}:${path}`]] as const) {
     const copy = join(dir, name)
@@ -272,9 +273,11 @@ test('a throwaway cluster has 1 MB of WAL and waits for no disk, and a copy of i
     try {
       const conn = await PgConn.connect({ socketDir: dir, port: 5432, database: 'postgres' })
       const shown: Record<string, string | null | undefined> = {}
-      for (const what of ['wal_segment_size', 'fsync', 'synchronous_commit', 'full_page_writes', 'max_wal_size', 'min_wal_size']) shown[what] = (await conn.query(`SHOW ${what}`)).rows[0]?.[0]
+      for (const what of ['wal_segment_size', 'fsync', 'synchronous_commit', 'full_page_writes', 'max_wal_size', 'min_wal_size'])
+        shown[what] = (await conn.query(`SHOW ${what}`)).rows[0]?.[0]
       await conn.close()
-      assert.deepEqual(shown, { wal_segment_size: '1MB', fsync: 'off', synchronous_commit: 'off', full_page_writes: 'off', max_wal_size: '1GB', min_wal_size: '80MB' })
+      assert.deepEqual(shown, { wal_segment_size: '1MB', fsync: 'off', synchronous_commit: 'off', full_page_writes: 'off',
+        max_wal_size: '1GB', min_wal_size: '80MB' })
     } finally { await pgCtl(bin, copy, '-m', 'immediate', 'stop') }
   }
   assert.deepEqual(readFileSync(said, 'utf8').split('\n').slice(0, 2), ['--reflink=auto', base])
