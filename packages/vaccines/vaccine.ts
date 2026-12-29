@@ -18,7 +18,7 @@ export interface VaccineAuditRow {
 }
 
 export interface VaccineSuiteReport {
-  readonly schema: 'siso.vaccines/1';
+  readonly schema: 'bedrock.vaccines/1';
   readonly total: number;
   readonly selfTestsPassed: number;
   readonly targetPassed: number;
@@ -52,7 +52,7 @@ export function runVaccineSuite<TState>(vaccines: readonly ScarVaccine<TState>[]
   const selfTestsPassed = rows.filter((r) => r.selfTestPassed).length;
   const targetPassed = rows.filter((r) => r.targetPassed).length;
   return {
-    schema: 'siso.vaccines/1',
+    schema: 'bedrock.vaccines/1',
     total: rows.length,
     selfTestsPassed,
     targetPassed,

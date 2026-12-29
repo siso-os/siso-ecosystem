@@ -10,7 +10,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 test('runRepoVaccines executes real SCARS.json + built-in vaccines on live repo', () => {
   const res = runRepoVaccines(REPO_ROOT);
-  assert.equal(res.schema, 'siso.vaccines/1');
+  assert.equal(res.schema, 'bedrock.vaccines/1');
   assert.ok(res.total >= 7, `expected >= 7 repo vaccines, got ${res.total}`);
   assert.equal(res.selfTestsPassed, res.total);
   assert.equal(res.targetPassed, res.total);

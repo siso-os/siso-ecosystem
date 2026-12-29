@@ -564,7 +564,7 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
     const shellDir = join(fakeHome, '.t3', 'tools', 'chrome-headless-shell', 'x64');
     mkdirSync(join(shellDir, '128.0'), { recursive: true });
     mkdirSync(join(shellDir, '132.0'), { recursive: true });
-    assert.equal(findChromiumBinary({ SISO_CHROMIUM: '/opt/custom-chrome' }, fakeHome, () => false), '/opt/custom-chrome');
+    assert.equal(findChromiumBinary({ BEDROCK_CHROMIUM: '/opt/custom-chrome' }, fakeHome, () => false), '/opt/custom-chrome');
     for (const installed of [
       '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       '/Applications/Chromium.app/Contents/MacOS/Chromium',
@@ -578,6 +578,6 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
       findChromiumBinary({}, fakeHome, (p) => p.startsWith(fakeHome)),
       join(shellDir, '132.0', 'chrome-headless-shell'),
     );
-    assert.throws(() => findChromiumBinary({}, fakeHome, () => false), /set SISO_CHROMIUM/);
+    assert.throws(() => findChromiumBinary({}, fakeHome, () => false), /set BEDROCK_CHROMIUM/);
   });
 });

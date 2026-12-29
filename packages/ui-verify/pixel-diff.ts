@@ -2,7 +2,7 @@
 // Computes raw mismatch, YIQ perceptual mismatch with Vysniauskas anti-aliasing exclusion, diff bounding box,
 // and an RGBA heatmap. Refuses vacuous inputs (blank/single-colour screens, 1x1 stubs, mismatched sizes) BEFORE
 // any identical-image fast path so blank === blank can never silently pass.
-// Accelerates large frames (>= 65,536 px) via the in-repo zero-dep `siso-pixel-diff` Rust binary over framed
+// Accelerates large frames (>= 65,536 px) via the in-repo zero-dep `bedrock-pixel-diff` Rust binary over framed
 // binary IPC (`SPD1`), with an mtime staleness guard and bit-exact pure-TypeScript fallback.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
@@ -149,16 +149,16 @@ export function resetPixelDiffNativeCache(): void {
 }
 
 export function forceNativeEnabled(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
-  return env['SISO_PIXEL_DIFF_FORCE_NATIVE'] === '1';
+  return env['BEDROCK_PIXEL_DIFF_FORCE_NATIVE'] === '1';
 }
 
-/** Resolve the native `siso-pixel-diff` binary, refusing stale binaries older than any crate source file. */
+/** Resolve the native `bedrock-pixel-diff` binary, refusing stale binaries older than any crate source file. */
 export function resolvePixelDiffBinary(opts?: PixelDiffResolveOptions): string | null {
   const env = opts?.env ?? process.env;
-  if (env['SISO_PIXEL_DIFF_DISABLE_NATIVE'] === '1') return null;
+  if (env['BEDROCK_PIXEL_DIFF_DISABLE_NATIVE'] === '1') return null;
   const sourceFiles = opts?.sourceFiles ?? DEFAULT_SOURCE_FILES;
   const srcMtime = newestSourceMtimeMs(sourceFiles);
-  const override = env['SISO_PIXEL_DIFF_BIN'];
+  const override = env['BEDROCK_PIXEL_DIFF_BIN'];
   if (override !== undefined && override !== '') {
     return isFreshBinary(override, srcMtime) ? override : null;
   }
@@ -167,9 +167,9 @@ export function resolvePixelDiffBinary(opts?: PixelDiffResolveOptions): string |
 
   const cargoTarget = env['CARGO_TARGET_DIR'];
   const defaultCandidates = [
-    ...(cargoTarget ? [join(cargoTarget, 'release', 'siso-pixel-diff')] : []),
-    join(REPO_ROOT, '.out', 'rust-pixel-diff', 'release', 'siso-pixel-diff'),
-    join(PIXEL_DIFF_CRATE_DIR, 'target', 'release', 'siso-pixel-diff'),
+    ...(cargoTarget ? [join(cargoTarget, 'release', 'bedrock-pixel-diff')] : []),
+    join(REPO_ROOT, '.out', 'rust-pixel-diff', 'release', 'bedrock-pixel-diff'),
+    join(PIXEL_DIFF_CRATE_DIR, 'target', 'release', 'bedrock-pixel-diff'),
   ];
   const candidates = opts?.candidates ?? defaultCandidates;
   for (const cand of candidates) {
@@ -334,7 +334,7 @@ export function createPixelWorker(binPath?: string): PixelWorker | null {
   const chunks: Buffer[] = [];
   let buffered = 0;
   let closed = false;
-  let closeReason = 'siso-pixel-diff worker closed unexpectedly';
+  let closeReason = 'bedrock-pixel-diff worker closed unexpectedly';
   let pending: PendingFrame | null = null;
   let chain: Promise<void> = Promise.resolve();
 
@@ -350,18 +350,18 @@ export function createPixelWorker(binPath?: string): PixelWorker | null {
 
   const exited = new Promise<void>((done) => {
     child.once('error', (err) => {
-      failPending(`siso-pixel-diff worker error: ${err.message}`);
+      failPending(`bedrock-pixel-diff worker error: ${err.message}`);
       done();
     });
     child.once('close', (code, signal) => {
       const detail = signal !== null ? `signal ${signal}` : `exit ${String(code)}`;
-      failPending(`siso-pixel-diff worker closed unexpectedly (${detail})`);
+      failPending(`bedrock-pixel-diff worker closed unexpectedly (${detail})`);
       done();
     });
   });
 
   stdin.on('error', (err) => {
-    failPending(`siso-pixel-diff worker stdin error: ${err.message}`);
+    failPending(`bedrock-pixel-diff worker stdin error: ${err.message}`);
   });
 
   const takeBytes = (n: number): Buffer => {
@@ -412,7 +412,7 @@ export function createPixelWorker(binPath?: string): PixelWorker | null {
     tryDeliver();
   });
   stdout.once('end', () => {
-    if (pending !== null) failPending('siso-pixel-diff worker closed stdout before frame completed');
+    if (pending !== null) failPending('bedrock-pixel-diff worker closed stdout before frame completed');
   });
 
   const readFrame = (headerLen: number, totalLen: (head: Buffer) => number): Promise<Buffer> =>
@@ -445,7 +445,7 @@ export function createPixelWorker(binPath?: string): PixelWorker | null {
         if (!identical) stdin.write(candidate);
         const out = await framePromise;
         const decoded = decodeDiffFrame(out);
-        if (decoded === null) throw new Error('siso-pixel-diff worker returned malformed diff frame');
+        if (decoded === null) throw new Error('bedrock-pixel-diff worker returned malformed diff frame');
         return decoded;
       };
       const result = chain.then(run, run);

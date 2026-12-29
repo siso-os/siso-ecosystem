@@ -29,7 +29,7 @@
     {
       "kind": "simulation",
       "source": "flows/dst-report.json",
-      "runner": "node packages/dst/bin/siso-dst-explore.ts --runs 2000"
+      "runner": "node packages/dst/bin/dst-explore.ts --runs 2000"
     }
   ]
 }

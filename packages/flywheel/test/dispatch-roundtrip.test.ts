@@ -64,7 +64,7 @@ function receipts(f: Fixture, dir: string): void {
     'check.json': { tree: T, runs: [1, 2, 3].map(() => ({ exit: 0, steps })) }, 'pass-k.json': { tree: T, ok: true, runs: 3, quarantine: [] },
     'audit.json': { tree: T, tier: 'T3', hard: 0, soft: 0, findings: [], ratchet: { regressions: [] } }, 'every-test-runs.json': { tree: T, orphans: [] },
     'mutants-ledger.json': { tree: T, K: ['M-1', 'M-3'], error: [], mutants: f.muts.map(row) },
-    'seeds.json': { tree: T, schema: 'siso.seeds/1', freshRuns: 2000, failures: 0, failing: [] },
+    'seeds.json': { tree: T, schema: 'bedrock.seeds/1', freshRuns: 2000, failures: 0, failing: [] },
   };
   for (const [name, data] of Object.entries(all)) put(join(dir, name), `${JSON.stringify(data)}\n`);
 }

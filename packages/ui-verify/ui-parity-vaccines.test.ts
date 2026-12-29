@@ -23,7 +23,7 @@ test('UI_PARITY_VACCINES registers VAX-UI-01..06, delegates to ui-verify, and pa
 
   const clean = createCleanUiParityState();
   const report = runVaccineSuite(UI_PARITY_VACCINES, clean);
-  assert.equal(report.schema, 'siso.vaccines/1');
+  assert.equal(report.schema, 'bedrock.vaccines/1');
   assert.equal(report.total, 6);
   assert.equal(report.selfTestsPassed, 6);
   assert.equal(report.targetPassed, 6);

@@ -1,5 +1,5 @@
 [package]
-name = "siso-pixel-diff"
+name = "bedrock-pixel-diff"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
@@ -15,10 +15,10 @@ all = { level = "deny", priority = -1 }
 unwrap_used = "deny"
 
 [lib]
-name = "siso_pixel_diff"
+name = "bedrock_pixel_diff"
 
 [[bin]]
-name = "siso-pixel-diff"
+name = "bedrock-pixel-diff"
 path = "src/main.rs"
 
 [dependencies]

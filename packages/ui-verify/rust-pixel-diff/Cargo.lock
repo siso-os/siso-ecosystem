@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "siso-pixel-diff"
+name = "bedrock-pixel-diff"
 version = "0.1.0"

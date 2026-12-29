@@ -1,13 +1,13 @@
 {
-  "command": "node packages/dst/bin/siso-dst-explore.ts --runs 2000",
+  "command": "node packages/dst/bin/dst-explore.ts --runs 2000",
   "replayEnvironment": {
-    "SISO_DST_SEED": "1397365878"
+    "BEDROCK_DST_SEED": "1397365878"
   },
   "seeds": 2000,
   "passed": 2000,
   "failed": 0,
   "observation": {
-    "schema": "siso.seeds/1",
+    "schema": "bedrock.seeds/1",
     "tree": null,
     "base": 1397365878,
     "freshRuns": 2000,

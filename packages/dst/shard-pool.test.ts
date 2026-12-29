@@ -295,13 +295,13 @@ describe('DST parallel shard pool and order-independent digest merging', () => {
     }
   });
 
-  it('siso-dst-explore CLI produces identical receipt digest on --workers 1 vs --workers 4 --batch 13', () => {
+  it('dst-explore CLI produces identical receipt digest on --workers 1 vs --workers 4 --batch 13', () => {
     const dir = mkdtempSync(join(tmpdir(), 'siso-dst-cli-'));
     try {
-      const cli = fileURLToPath(new URL('./bin/siso-dst-explore.ts', import.meta.url));
+      const cli = fileURLToPath(new URL('./bin/dst-explore.ts', import.meta.url));
       const out1 = join(dir, 'one.json');
       const out4 = join(dir, 'four.json');
-      const env = { ...process.env, SISO_DST_SEED: '7777' };
+      const env = { ...process.env, BEDROCK_DST_SEED: '7777' };
 
       const r1 = spawnSync(
         process.execPath,

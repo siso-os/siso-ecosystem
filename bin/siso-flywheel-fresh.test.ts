@@ -55,7 +55,7 @@ function makeReceipts(certDir: string, tree: string, overrides: {
       schema: 'siso.mutants-ledger/2', tree, K: overrides.mutantK ?? ['M1', 'M2'],
       survived: overrides.survived ?? [], error: [],
     },
-    'seeds.json': { schema: 'siso.seeds/1', tree, freshRuns: 2000, failures: overrides.failures ?? 0, ops: 50000 },
+    'seeds.json': { schema: 'bedrock.seeds/1', tree, freshRuns: 2000, failures: overrides.failures ?? 0, ops: 50000 },
   };
   const inputs = RUN_INPUTS.map((name) => {
     const text = write(certDir, `receipts/${name}`, docs[name]);

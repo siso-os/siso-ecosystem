@@ -42,7 +42,7 @@ function fixture(over: Record<string, unknown> = {}, repoOver: Record<string, un
     'audit.json': { tree: T, tier: 'T3', hard: 0, soft: 0, findings: [], ratchet: { regressions: [] } },
     'every-test-runs.json': { tree: T, orphans: [] },
     'mutants-ledger.json': { tree: T, K: ['M-1', 'M-2', 'M-3'], error: [], mutants: ['M-1', 'M-2', 'M-3'].map((id) => mutant(id, 'KILLED')) },
-    'seeds.json': { tree: T, schema: 'siso.seeds/1', freshRuns: 2000, failures: 0, failing: [] },
+    'seeds.json': { tree: T, schema: 'bedrock.seeds/1', freshRuns: 2000, failures: 0, failing: [] },
     ...over,
   };
   for (const [name, data] of Object.entries(base)) if (data !== null) put(join(receipts, name), data);
@@ -146,7 +146,7 @@ describe('siso-next-work: classes, order and caps', () => {
   it('a missing required receipt is an R0 refresh naming its producer, never an empty all-clear', () => {
     const r = run(fixture({ 'seeds.json': null }));
     assert.equal(r.exit, 1);
-    assert.match(r.queue[0]?.verify ?? '', /siso-dst-explore/);
+    assert.match(r.queue[0]?.verify ?? '', /dst-explore/);
   });
   it('a red check, an expired loan, an orphan test and a mutant ERROR are R0', () => {
     const r = run(fixture({
@@ -167,7 +167,7 @@ describe('siso-next-work: classes, order and caps', () => {
     const r = run(fixture({ 'seeds.json': seeds, 'mutants-ledger.json': ledgerWith(mutant('M-9', 'SURVIVED')) }));
     assert.equal(r.queue[0]?.class, 'R1');
     assert.equal(r.queue[0]?.action, 'regress-seed');
-    assert.match(r.queue[0]?.verify ?? '', /^SISO_DST_SEED=\d+ /);
+    assert.match(r.queue[0]?.verify ?? '', /^BEDROCK_DST_SEED=\d+ /);
     assert.ok(seeds.failing.length >= 1);
     assert.deepEqual(r.queue.map((i) => i.class), [...seeds.failing.map(() => 'R1'), 'R3']);
   });

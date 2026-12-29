@@ -27,8 +27,8 @@ import { runCli, type CliDeps } from './siso-ui.ts';
 
 type Rgb = readonly [number, number, number];
 
-const CARGO_TARGET = process.env['CARGO_TARGET_DIR'] ?? join(tmpdir(), 'siso-pixel-diff-target');
-const BUILT_BIN = join(CARGO_TARGET, 'release', 'siso-pixel-diff');
+const CARGO_TARGET = process.env['CARGO_TARGET_DIR'] ?? join(tmpdir(), 'bedrock-pixel-diff-target');
+const BUILT_BIN = join(CARGO_TARGET, 'release', 'bedrock-pixel-diff');
 
 function ensureNativeBuilt(): string | null {
   resetPixelDiffNativeCache();
@@ -177,7 +177,7 @@ test('pure-TS PNG codec round-trips all filters, adaptive mode, foreign colour t
   assert.equal(crc32(Buffer.from('123456789', 'ascii')), 0xcbf43926);
   const img = makeRichImage(37, 23, 12345);
   for (const filter of PNG_FILTERS) {
-    const png = withEnv({ SISO_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => encodePng(img, filter));
+    const png = withEnv({ BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => encodePng(img, filter));
     assert.deepEqual(
       rowFilters(png, img.width, img.height),
       Array.from({ length: img.height }, () => filter),
@@ -185,7 +185,7 @@ test('pure-TS PNG codec round-trips all filters, adaptive mode, foreign colour t
     const back = decodePng(png);
     assert.equal(Buffer.compare(back.data, img.data), 0);
   }
-  const adaptive = withEnv({ SISO_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => encodePng(img, 'adaptive'));
+  const adaptive = withEnv({ BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => encodePng(img, 'adaptive'));
   assert.ok(new Set(rowFilters(adaptive, img.width, img.height)).size > 1);
   assert.equal(Buffer.compare(decodePng(adaptive).data, img.data), 0);
   assert.equal(Buffer.compare(encodePng(img, 'adaptive'), adaptive), 0);
@@ -243,7 +243,7 @@ test('pure-TS diffImages catches shifts, sub-threshold wobble, stubs, size misma
   assert.equal(dim.heatmap, null);
 });
 
-test('siso-pixel-diff native Rust matches pure TS byte-for-bit across AA edges, alpha, exact mode, vacuity, and PNG filters', () => {
+test('bedrock-pixel-diff native Rust matches pure TS byte-for-bit across AA edges, alpha, exact mode, vacuity, and PNG filters', () => {
   const bin = ensureNativeBuilt();
   if (bin === null) {
     // JS-only environments still exercise pure-TS vacuity and diff invariants with zero skips.
@@ -282,11 +282,11 @@ test('siso-pixel-diff native Rust matches pure TS byte-for-bit across AA edges, 
 
     for (const c of cases) {
       const js: DiffResult = withEnv(
-        { SISO_PIXEL_DIFF_DISABLE_NATIVE: '1', SISO_PIXEL_DIFF_FORCE_NATIVE: undefined },
+        { BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1', BEDROCK_PIXEL_DIFF_FORCE_NATIVE: undefined },
         () => diffImages(c.a, c.b, c.opts),
       );
       const rs: DiffResult = withEnv(
-        { SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined, SISO_PIXEL_DIFF_FORCE_NATIVE: '1', SISO_PIXEL_DIFF_BIN: bin },
+        { BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined, BEDROCK_PIXEL_DIFF_FORCE_NATIVE: '1', BEDROCK_PIXEL_DIFF_BIN: bin },
         () => diffImages(c.a, c.b, c.opts),
       );
       assert.deepEqual(rs.refusals, js.refusals, `${c.name}: refusals`);
@@ -303,37 +303,37 @@ test('siso-pixel-diff native Rust matches pure TS byte-for-bit across AA edges, 
 
     // Verify >= 65,536 px identical white still triggers VACUOUS_BLANK_SCREEN on automatic threshold dispatch.
     const autoBlank = withEnv(
-      { SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined, SISO_PIXEL_DIFF_FORCE_NATIVE: undefined, SISO_PIXEL_DIFF_BIN: bin },
+      { BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined, BEDROCK_PIXEL_DIFF_FORCE_NATIVE: undefined, BEDROCK_PIXEL_DIFF_BIN: bin },
       () => diffImages(largeBlank, largeBlank),
     );
     assert.deepEqual(autoBlank.refusals, ['VACUOUS_BLANK_SCREEN']);
 
     for (const img of [base, shifted, blank, speck]) {
-      const jsShare: number = withEnv({ SISO_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => dominantShare(img));
+      const jsShare: number = withEnv({ BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => dominantShare(img));
       const rsShare: number = withEnv(
-        { SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined, SISO_PIXEL_DIFF_FORCE_NATIVE: '1', SISO_PIXEL_DIFF_BIN: bin },
+        { BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined, BEDROCK_PIXEL_DIFF_FORCE_NATIVE: '1', BEDROCK_PIXEL_DIFF_BIN: bin },
         () => dominantShare(img),
       );
       assert.equal(rsShare, jsShare);
     }
 
     for (const filter of [...PNG_FILTERS, 'adaptive'] as const) {
-      const jsPng: Uint8Array = withEnv({ SISO_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => encodePng(base, filter));
+      const jsPng: Uint8Array = withEnv({ BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => encodePng(base, filter));
       const rsPng: Uint8Array = withEnv(
-        { SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined, SISO_PIXEL_DIFF_FORCE_NATIVE: '1', SISO_PIXEL_DIFF_BIN: bin },
+        { BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined, BEDROCK_PIXEL_DIFF_FORCE_NATIVE: '1', BEDROCK_PIXEL_DIFF_BIN: bin },
         () => encodePng(base, filter),
       );
       assert.equal(Buffer.compare(rsPng, jsPng), 0, `encodePng(${String(filter)}) byte-exact`);
       const rsDec: RgbaImage = withEnv(
-        { SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined, SISO_PIXEL_DIFF_FORCE_NATIVE: '1', SISO_PIXEL_DIFF_BIN: bin },
+        { BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined, BEDROCK_PIXEL_DIFF_FORCE_NATIVE: '1', BEDROCK_PIXEL_DIFF_BIN: bin },
         () => decodePng(rsPng),
       );
       assert.equal(Buffer.compare(rsDec.data, base.data), 0, `decodePng(${String(filter)}) byte-exact`);
     }
 
-    const jsCrc: number = withEnv({ SISO_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => crc32(base.data));
+    const jsCrc: number = withEnv({ BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => crc32(base.data));
     const rsCrc: number = withEnv(
-      { SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined, SISO_PIXEL_DIFF_FORCE_NATIVE: '1', SISO_PIXEL_DIFF_BIN: bin },
+      { BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined, BEDROCK_PIXEL_DIFF_FORCE_NATIVE: '1', BEDROCK_PIXEL_DIFF_BIN: bin },
       () => crc32(base.data),
     );
     assert.equal(rsCrc, jsCrc);
@@ -341,11 +341,11 @@ test('siso-pixel-diff native Rust matches pure TS byte-for-bit across AA edges, 
 });
 
 test('stale-mtime guard refuses outdated binaries and falls back transparently to pure TypeScript', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-pixel-stale-'));
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-pixel-stale-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
   const bin = ensureNativeBuilt();
-  const fakeBin = join(dir, 'siso-pixel-diff-stale');
+  const fakeBin = join(dir, 'bedrock-pixel-diff-stale');
   if (bin !== null) copyFileSync(bin, fakeBin);
   else writeFileSync(fakeBin, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 
@@ -356,13 +356,13 @@ test('stale-mtime guard refuses outdated binaries and falls back transparently t
 
   assert.equal(resolvePixelDiffBinary({ candidates: [fakeBin], env: {} }), null);
   assert.equal(
-    withEnv({ SISO_PIXEL_DIFF_BIN: fakeBin, SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined }, () => resolvePixelDiffBinary()),
+    withEnv({ BEDROCK_PIXEL_DIFF_BIN: fakeBin, BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined }, () => resolvePixelDiffBinary()),
     null,
   );
 
   // Even with a stale binary configured, diffImages falls back to TS and produces exact results.
   const fallback = withEnv(
-    { SISO_PIXEL_DIFF_BIN: fakeBin, SISO_PIXEL_DIFF_FORCE_NATIVE: '1', SISO_PIXEL_DIFF_DISABLE_NATIVE: undefined },
+    { BEDROCK_PIXEL_DIFF_BIN: fakeBin, BEDROCK_PIXEL_DIFF_FORCE_NATIVE: '1', BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: undefined },
     () => diffImages(makePage(0), makePage(1)),
   );
   assert.equal(fallback.perceptualMismatched, 40);
@@ -382,7 +382,7 @@ test('persistent --worker matches pure TS and rejects cleanly on SIGKILL without
   const bin = ensureNativeBuilt();
   const a = makeRichImage(320, 240, 777);
   if (bin === null) {
-    assert.equal(withEnv({ SISO_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => createPixelWorker()), null);
+    assert.equal(withEnv({ BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => createPixelWorker()), null);
     assert.equal(diffImages(a, a).rawMismatched, 0);
   } else {
     const b: RgbaImage = { width: 320, height: 240, data: new Uint8Array(a.data) };
@@ -396,7 +396,7 @@ test('persistent --worker matches pure TS and rejects cleanly on SIGKILL without
       }
     }
     const blank = new Uint8Array(320 * 240 * 4).fill(255);
-    const jsCh = withEnv({ SISO_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => diffImages(a, b));
+    const jsCh = withEnv({ BEDROCK_PIXEL_DIFF_DISABLE_NATIVE: '1' }, () => diffImages(a, b));
 
     const worker = createPixelWorker(bin);
     assert.ok(worker !== null);

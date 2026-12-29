@@ -39,10 +39,10 @@ function replay(commands: readonly string[], reducer: Reducer) {
 }
 
 describe('exploring DST: fresh seeds, shrinking, seeds.json', () => {
-  it('freshSeedBase rotates per run and SISO_DST_SEED pins it for replay', () => {
+  it('freshSeedBase rotates per run and BEDROCK_DST_SEED pins it for replay', () => {
     const seen = new Set(Array.from({ length: 8 }, () => freshSeedBase({})));
     assert.ok(seen.size >= 7, 'fresh bases collide');
-    assert.equal(freshSeedBase({ SISO_DST_SEED: '4242' }), 4242);
+    assert.equal(freshSeedBase({ BEDROCK_DST_SEED: '4242' }), 4242);
   });
 
   it('PROOF: the planted off-by-one is found and shrunk to the 3-command minimal reproducer on 20/20 fresh seeds', () => {
@@ -77,11 +77,11 @@ describe('exploring DST: fresh seeds, shrinking, seeds.json', () => {
     const base = freshSeedBase();
     const a = explore(300, base, PLANTED, 'tree-1');
     assert.deepEqual(a, explore(300, base, PLANTED, 'tree-1'));
-    assert.equal(a.schema, 'siso.seeds/1');
+    assert.equal(a.schema, 'bedrock.seeds/1');
     assert.equal(a.tree, 'tree-1');
     assert.equal(a.freshRuns, 300);
     assert.ok(a.failures >= a.failing.length && a.failing.length <= 3);
-    assert.match(a.failing[0]?.cmd ?? '', /^SISO_DST_SEED=\d+ node packages\/dst\/bin\/siso-dst-explore\.ts --runs 1$/);
+    assert.match(a.failing[0]?.cmd ?? '', /^BEDROCK_DST_SEED=\d+ node packages\/dst\/bin\/dst-explore\.ts --runs 1$/);
     const clean = explore(300, base, DEFAULT_SIM);
     assert.equal(clean.failures, 0);
     assert.deepEqual(clean.failing, []);
@@ -91,7 +91,7 @@ describe('exploring DST: fresh seeds, shrinking, seeds.json', () => {
     const dir = mkdtempSync(join(tmpdir(), 'siso-dst-'));
     try {
       const out = join(dir, '.siso/receipts/seeds.json');
-      const r = spawnSync(process.execPath, [fileURLToPath(new URL('bin/siso-dst-explore.ts', import.meta.url)), '--runs', '3', '--out', out], { encoding: 'utf8' });
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL('bin/dst-explore.ts', import.meta.url)), '--runs', '3', '--out', out], { encoding: 'utf8' });
       assert.equal(r.status, 0, r.stderr);
       assert.ok(existsSync(out), 'seeds.json written');
     } finally { rmSync(dir, { recursive: true, force: true }); }

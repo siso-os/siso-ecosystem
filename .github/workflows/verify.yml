@@ -934,7 +934,7 @@ jobs:
           mkdir -p .siso/receipts
           git diff --exit-code HEAD
           SISO_GATES_NO_CACHE=1 node packages/gates/bin/siso-gates.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/audit.json
-          node packages/dst/bin/siso-dst-explore.ts --runs 2000 --tree "$CERTIFY_TREE" --out .siso/receipts/seeds.json
+          node packages/dst/bin/dst-explore.ts --runs 2000 --tree "$CERTIFY_TREE" --out .siso/receipts/seeds.json
           node packages/truth/bin/siso-every-test-runs.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/every-test-runs.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -275,7 +275,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const selfTestsPassed = rows.filter((r) => r.selfTestPassed).length;
       const targetPassed = rows.filter((r) => r.targetPassed).length;
       const ok = repoRes.ok && uiRes.ok && hostRes.ok;
-      process.stdout.write(`${JSON.stringify({ schema: 'siso.vaccines/1', total, selfTestsPassed, targetPassed, ok, rows }, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify({ schema: 'bedrock.vaccines/1', total, selfTestsPassed, targetPassed, ok, rows }, null, 2)}\n`);
       return ok ? 0 : 1;
     }
     case 'merkle': return handleMerkle(rest);

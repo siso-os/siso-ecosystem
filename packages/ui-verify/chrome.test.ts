@@ -42,7 +42,7 @@ test('it starts hidden, on a pipe, with an empty profile, and keeps every frame 
   for (const f of ['--headless', '--remote-debugging-pipe', '--no-first-run', '--disable-background-networking', '--disable-site-isolation-trials']) {
     assert.ok(flags.includes(f), f);
   }
-  assert.match(String(flags.at(-1)), /^--user-data-dir=.*siso-ui-chrome-\w+$/);
+  assert.match(String(flags.at(-1)), /^--user-data-dir=.*bedrock-ui-chrome-\w+$/);
 });
 
 test('every request is asked about, and a refused one fails as a lost network does', async (t) => {
@@ -103,11 +103,11 @@ test('findChrome: the one that is named, an installed one, then the newest that 
   const home = mkdtempSync(join(tmpdir(), 'chrome-home-'));
   t.after(() => { rmSync(home, { recursive: true, force: true }); });
   const kept = join(home, '.t3/tools/chrome-headless-shell/some-cpu');
-  assert.throws(() => findChrome({}, home, () => false), /name one in SISO_CHROMIUM/);
+  assert.throws(() => findChrome({}, home, () => false), /name one in BEDROCK_CHROMIUM/);
   for (const v of ['99.0', '158.0', '157.9']) mkdirSync(join(kept, v), { recursive: true });
   assert.equal(findChrome({}, home, (p) => p.startsWith(home)), join(kept, '158.0/chrome-headless-shell'));
   const places = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'];
   for (const place of places) assert.equal(findChrome({}, home, (p) => p.startsWith(home) || p === place), place);
-  assert.equal(findChrome({ SISO_CHROMIUM: '/opt/mine' }, home, () => false), '/opt/mine');
+  assert.equal(findChrome({ BEDROCK_CHROMIUM: '/opt/mine' }, home, () => false), '/opt/mine');
 });

@@ -145,7 +145,7 @@
     "kit": "TZ=UTC node bin/siso-kit.ts",
     "docs": "node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs",
     "mutants": "node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json --out .siso/receipts/mutants-ledger.json",
-    "explore": "node packages/dst/bin/siso-dst-explore.ts --runs 2000 --out .siso/receipts/seeds.json",
+    "explore": "node packages/dst/bin/dst-explore.ts --runs 2000 --out .siso/receipts/seeds.json",
     "next": "node packages/flywheel/bin/siso-next-work.ts --repo . --tree $(git rev-parse HEAD^{tree})",
     "curator": "node packages/flywheel/bin/siso-curator-gate.ts",
     "shipped-hash": "node packages/flywheel/bin/siso-shipped-hash.ts",
