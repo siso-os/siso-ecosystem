@@ -19,6 +19,7 @@ const VERBS: Readonly<Record<string, (args: readonly string[]) => number | Promi
   shard: args => shardMain(args, out),
   doctor: args => doctorCli(args, cwd, out, err),
   run: async args => (await import('./packed-run.ts')).packedRunMain(args, cwd, process.env, out, err),
+  reason: async args => (await import('./first-principles.ts')).reasonMain(args, cwd, process.env, out),
 };
 
 const [verb = '', ...args] = process.argv.slice(2);

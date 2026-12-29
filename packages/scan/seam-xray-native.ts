@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { resolveNativeTool } from './native-accel.ts';
 
 export const SEAM_XRAY_SCHEMA = 'siso.seam-xray/1' as const;
 
@@ -165,7 +166,20 @@ export interface SeamXrayRunResult {
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const BIN_NAME = process.platform === 'win32' ? 'siso-seam-xray.exe' : 'siso-seam-xray';
 
-export function resolveSeamXrayBinary(override?: string, env: NodeJS.ProcessEnv = process.env): string | null {
+/** Where `$XDG_CACHE_HOME` keeps a hydrated binary, when it does. Without one, resolveNativeTool looks in `~/.cache` itself. */
+function xdgBinDir(env: NodeJS.ProcessEnv): string | undefined {
+  const base = env['XDG_CACHE_HOME'];
+  if (base === undefined || base === '') return undefined;
+  const dir = join(resolve(base), 'siso-ecosystem', 'bin');
+  const names = [`siso-seam-xray-${process.platform}-${process.arch}`, 'siso-seam-xray'];
+  return names.some((name) => existsSync(join(dir, name))) ? dir : undefined;
+}
+
+/**
+ * `override`, SISO_SEAM_XRAY_BIN, a build of this checkout, the hydrated cache, PATH; null when none has it. A cached or PATH binary is
+ * used only when its digest or version is proved (native-accel.ts), and one that is there and wrong throws. SISO_NATIVE_OFF=1 skips those two.
+ */
+export function resolveSeamXrayBinary(override?: string, env: NodeJS.ProcessEnv = process.env, repoRoot: string = REPO_ROOT): string | null {
   const candidates: string[] = [];
   if (override !== undefined && override !== '') candidates.push(resolve(override));
   const envBin = env['SISO_SEAM_XRAY_BIN'];
@@ -176,13 +190,18 @@ export function resolveSeamXrayBinary(override?: string, env: NodeJS.ProcessEnv 
     candidates.push(join(resolve(cargoTarget), 'debug', BIN_NAME));
   }
   candidates.push(
-    join(REPO_ROOT, '.out', 'bin', BIN_NAME),
-    join(REPO_ROOT, 'crates', 'siso-seam-xray', 'target', 'release', BIN_NAME),
+    join(repoRoot, '.out', 'bin', BIN_NAME),
+    join(repoRoot, 'crates', 'siso-seam-xray', 'target', 'release', BIN_NAME),
   );
   for (const c of candidates) {
     if (existsSync(c)) return c;
   }
-  return null;
+  // A named binary that is missing was passed over above, so the lookup below must not see its variable.
+  const { SISO_SEAM_XRAY_BIN: _named, ...rest } = env, binDir = env['SISO_NATIVE_BIN_DIR'] ?? xdgBinDir(env), home = env['HOME'];
+  const at = resolveNativeTool('siso-seam-xray', {
+    env: binDir === undefined ? rest : { ...rest, SISO_NATIVE_BIN_DIR: binDir }, repoRoot, ...(home === undefined ? {} : { home }),
+  });
+  return at.found ? at.path : null;
 }
 
 function asStr(obj: Record<string, unknown>, key: string): string {
@@ -402,13 +421,17 @@ export function buildSeamXrayArgs(options: SeamXrayOptions): string[] {
 
 export function runSeamXray(options: SeamXrayOptions): SeamXrayRunResult {
   const env = options.env ?? process.env;
-  const bin = resolveSeamXrayBinary(options.bin, env);
+  let bin: string | null;
+  try { bin = resolveSeamXrayBinary(options.bin, env); } catch (err: unknown) {
+    return { ok: false, exit: 2, report: null, error: err instanceof Error ? err.message : String(err) };
+  }
   if (bin === null) {
     return {
       ok: false,
       exit: 2,
       report: null,
-      error: 'siso-seam-xray binary not found (build crates/siso-seam-xray with cargo build --release or set SISO_SEAM_XRAY_BIN)',
+      error: 'siso-seam-xray binary not found (run node bin/siso-hydrate-native.ts, '
+        + 'build crates/siso-seam-xray with cargo build --release or set SISO_SEAM_XRAY_BIN)',
     };
   }
   const args = buildSeamXrayArgs(options);
