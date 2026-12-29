@@ -515,8 +515,9 @@ test('heavy retains both typecheck failure signals across the intervening build 
   const job = (name: string): string => workflow.split('\n  ' + name + ':\n')[1]?.split(/\n  [\w-]+:\n/)[0] ?? '';
   assert.match(job('heavy'), /- run: npm run typecheck\n[\s\S]*npm run foundation[\s\S]*- run: npm run verify:ci/);
   assert.equal(ciSteps(KIT_ROOT).filter(s => s.name === 'typecheck').length, 1);
-  assert.match(job('tests'), /shard: \[1\/8, 2\/8, 3\/8, 4\/8, 5\/8, 6\/8, 7\/8, 8\/8\][\s\S]*npm run test:cold/);
-  assert.match(job('certify-pass-k'), /run: \[1, 2, 3\][\s\S]*shard: \[1\/2, 2\/2\]/);
+  const s16 = '1/16, 2/16, 3/16, 4/16, 5/16, 6/16, 7/16, 8/16, 9/16, 10/16, 11/16, 12/16, 13/16, 14/16, 15/16, 16/16';
+  assert.match(job('tests'), new RegExp(`shard: \\[${s16.replaceAll('/', '\\/')}\\][\\s\\S]*npm run test:cold`));
+  assert.match(job('certify-pass-k'), /run: \[1, 2, 3\][\s\S]*shard: \[1\/8, 2\/8, 3\/8, 4\/8, 5\/8, 6\/8, 7\/8, 8\/8\]/);
   for (const name of ['tests', 'certify-pass-k']) // siso-oss-check never caches a shallow copy, so its native test goes red on one
     assert.match(job(name), /fetch-depth: 0\b/, `${name} runs the cold suite, which needs the whole history`);
   assert.match(job('tree-list'), /siso-tree-tests\.ts --all/);
