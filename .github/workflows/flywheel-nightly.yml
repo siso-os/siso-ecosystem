@@ -183,6 +183,46 @@ jobs:
           node packages/formal/bin/siso-formal.ts authz --model "$RUNNER_TEMP/authz-model.json" --sql-dir "$RUNNER_TEMP/authz-clean-sql" --strict --json > "$RUNNER_TEMP/authz-ok.json"
           grep -q '"verdict": "PROVED"' "$RUNNER_TEMP/authz-ok.json"
           if node packages/formal/bin/siso-formal.ts authz --sql-dir "$RUNNER_TEMP/authz-bad-sql" --strict --json; then echo "::error::formal authz proved a USING (true) leak"; exit 1; fi
+      - name: data-resilience, failover drill, data-quality contracts and split-brain/truncation refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          printf '%s' '{"clusterId":"prod-pg-01","engine":"postgres","evaluatedAt":"2026-12-29T12:00:00Z","replicationLagSeconds":1,"walLsnGapBytes":4096,"unarchivedWalSegments":0,"promoteSeconds":8,"reconnectSeconds":4,"writablePrimaryCount":1,"fencing":{"method":"stonith","fencingToken":"fence-2026-12-29","primaryDemotedBeforePromote":true,"stonithOrDemotionVerified":true,"previousEpoch":4,"promotedEpoch":5},"restoreReceipt":{"receiptId":"rcpt-01","completedAt":"2026-12-20T04:00:00Z","backupLocation":"s3://backups-eu-central/pg-01","offsite":true,"restoreDurationSeconds":180,"expectedSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","actualSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tableParity":[{"table":"invoices","expectedRows":1200,"restoredRows":1200}]}}' > "$RUNNER_TEMP/failover-ok.json"
+          printf '%s' '{"clusterId":"prod-pg-01","engine":"postgres","evaluatedAt":"2026-12-29T12:00:00Z","replicationLagSeconds":1,"unarchivedWalSegments":0,"promoteSeconds":8,"reconnectSeconds":4,"writablePrimaryCount":2}' > "$RUNNER_TEMP/failover-bad.json"
+          node packages/db/bin/siso-data-resilience.ts failover --input "$RUNNER_TEMP/failover-ok.json" --json > "$RUNNER_TEMP/failover-report.json"
+          grep -q '"ok": true' "$RUNNER_TEMP/failover-report.json"
+          if node packages/db/bin/siso-data-resilience.ts failover --input "$RUNNER_TEMP/failover-bad.json" --json; then echo "::error::data-resilience passed split-brain"; exit 1; fi
+          printf '%s' '{"contract":{"table":"orders","freshness":{"timestampColumn":"created_at","maxStaleSeconds":3600},"volume":{"minRows":1,"maxRows":1000},"primaryKey":["id"],"nullRateCeilings":[{"column":"id","maxNullRate":0}]},"dataset":{"mode":"rows","evaluatedAt":"2026-12-29T12:00:00Z","rows":[{"id":"ord-1","created_at":"2026-12-29T11:55:00Z","amount_minor":2500}]}}' > "$RUNNER_TEMP/quality-ok.json"
+          printf '%s' '{"contract":{"table":"orders","volume":{"minRows":1}},"dataset":{"mode":"rows","evaluatedAt":"2026-12-29T12:00:00Z","rows":[]}}' > "$RUNNER_TEMP/quality-bad.json"
+          node packages/db/bin/siso-data-resilience.ts quality --input "$RUNNER_TEMP/quality-ok.json" --json > "$RUNNER_TEMP/quality-report.json"
+          grep -q '"ok": true' "$RUNNER_TEMP/quality-report.json"
+          if node packages/db/bin/siso-data-resilience.ts quality --input "$RUNNER_TEMP/quality-bad.json" --json; then echo "::error::data-resilience passed empty table truncation"; exit 1; fi
+      - name: release-lifecycle, repo EOL self-check and stale feature-flag refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          node bin/siso-kit.ts lifecycle --repo . --now 2026-12-29 --json > "$RUNNER_TEMP/lifecycle-ok.json"
+          grep -q '"verdict": "ALLOW"' "$RUNNER_TEMP/lifecycle-ok.json"
+          printf '%s' '{"flags":[{"name":"legacy_checkout","kind":"release","defaultValue":false,"owner":"team-core","createdAt":"2025-01-01","removeBy":"2025-06-01"}]}' > "$RUNNER_TEMP/flags-bad.json"
+          if node bin/siso-kit.ts lifecycle --flags "$RUNNER_TEMP/flags-bad.json" --now 2026-12-29 --json; then echo "::error::release-lifecycle passed a stale feature flag"; exit 1; fi
+      - name: fault-injection, deterministic chaos gate and non-atomic ledger refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          printf '%s' '{"mode":"atomic"}' > "$RUNNER_TEMP/chaos-ok.json"
+          printf '%s' '{"mode":"non-atomic","profiles":["partial-write-crash"]}' > "$RUNNER_TEMP/chaos-bad.json"
+          node bin/siso.ts audit fault-injection "$RUNNER_TEMP/chaos-ok.json" > "$RUNNER_TEMP/chaos-report.json"
+          grep -q '"profilesPassed":6' "$RUNNER_TEMP/chaos-report.json"
+          if node bin/siso.ts audit fault-injection "$RUNNER_TEMP/chaos-bad.json"; then echo "::error::fault-injection passed a non-atomic ledger"; exit 1; fi
+      - name: product-integrity, 4-domain product gate and PII/drip-pricing refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          printf '%s' '{"contentDistribution":{"siteOrigin":"https://shop.example.com","pages":[{"path":"/","title":"Example Store — Fresh Coffee","description":"Direct-trade roasted coffee beans delivered fresh.","canonicalUrl":"https://shop.example.com/","openGraph":{"title":"Example Store","description":"Direct-trade roasted coffee.","image":"https://shop.example.com/og.png"}}],"knownAssets":["/og.png"],"robotsTxt":"User-agent: *\nAllow: /\nSitemap: https://shop.example.com/sitemap.xml\n","sitemapXml":"<urlset><url><loc>https://shop.example.com/</loc></url></urlset>"},"analytics":{"schemas":[{"name":"cart.viewed","version":1,"properties":{"itemCount":{"type":"integer","required":true}}}],"events":[{"eventName":"cart.viewed","eventVersion":1,"timestampUtc":"2026-12-29T10:00:00Z","properties":{"itemCount":2}}]},"localization":{"referenceLocale":"en","dictionaries":{"en":{"cta":"Buy {count}"},"es":{"cta":"Comprar {count}"}}},"regulatedTrades":{"items":[{"id":"bag-1","name":"Coffee 250g","vertical":"consumer-goods","pricing":{"currency":"EUR","advertisedTotalMinor":1500,"finalTotalMinor":1500,"taxDisclosed":true,"unitPriceDisclosed":true,"unitLabel":"per 250g","lines":[{"label":"Coffee","amountMinor":1250,"kind":"base","disclosedUpfront":true},{"label":"VAT","amountMinor":250,"kind":"tax","disclosedUpfront":true}]},"cancellationPolicyUrl":"https://shop.example.com/cancel","refundPolicyUrl":"https://shop.example.com/refund","statutoryDisclaimers":["Includes 14-day statutory consumer rights return guarantee."]}]}}' > "$RUNNER_TEMP/product-ok.json"
+          printf '%s' '{"analytics":{"schemas":[{"name":"cart.viewed","version":1,"properties":{"itemCount":{"type":"integer","required":true}}}],"events":[{"eventName":"cart.viewed","eventVersion":1,"timestampUtc":"2026-12-29T10:00:00Z","properties":{"itemCount":1,"email":"leak@example.com"}}]}}' > "$RUNNER_TEMP/product-bad.json"
+          node bin/siso.ts audit product "$RUNNER_TEMP/product-ok.json" > "$RUNNER_TEMP/product-report.json"
+          grep -q '"verdict":"ALLOW"' "$RUNNER_TEMP/product-report.json"
+          if node bin/siso.ts audit product "$RUNNER_TEMP/product-bad.json"; then echo "::error::product-integrity passed analytics PII leak"; exit 1; fi
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -205,3 +245,4 @@ jobs:
           node packages/teeth/strict-test-assert.ts --
           packages/{vaccines,scar-promote,boundary-contract,healer,hear-users,screen-map,llm-fence,shadow,compound,evolve,radar,security-os,compliance-os,identity-os,finops-os,comms-gate}/*.test.ts
           packages/{vaccines,screen-map,llm-fence}/bin/*.test.ts packages/radar/test/*.test.ts packages/wiring-gate/unwired-ferraris.test.ts packages/formal/authz-prover.test.ts
+          packages/db/replication-failover.test.ts packages/db/data-quality-contracts.test.ts packages/kit/release-lifecycle.test.ts packages/truth/fault-injection.test.ts packages/truth/product-integrity.test.ts

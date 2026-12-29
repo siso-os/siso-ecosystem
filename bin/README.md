@@ -98,6 +98,7 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `duty` takes `{"nowMs":...,"timeZone":"Europe/Paris","start":"09:00","end":"17:00"}` for [duty hours](../packages/host/duty-hours.ts).
 - `incident` scrubs and packs an [incident packet](../packages/host/incident-packet.ts), failing on redacted id/service or extra fields.
 - `fault-injection` runs the [chaos gate](../packages/truth/fault-injection.ts) across 6 fault profiles and 4 invariants (`siso.chaos-report/1`).
+- `product` runs the [product-integrity gate](../packages/truth/product-integrity.ts) across content-distribution, analytics, localization and regulated-trades (`siso.product-integrity/1`).
 
 ### Release, access and recovery
 
