@@ -55,6 +55,7 @@
     "caddy",
     "cargo-rattle",
     "gcc",
+    "gitleaks",
     "systemd-run",
     "t3",
     "unshare"
