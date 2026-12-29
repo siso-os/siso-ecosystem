@@ -16,6 +16,8 @@ const reads = {
   bedrock_verify: 'Check repository laws without executing project tests.',
   bedrock_check: 'Check repository laws without executing project tests.',
   bedrock_inspect: 'Scan code and recommend adoption modules.',
+  bedrock_frontdoor_counts: 'Verify README live frontdoor counts and relative links.',
+  bedrock_wiring_audit: 'Run strict wiring-audit on a repository.',
 };
 const actions = {
   bedrock_adopt: 'Add a graft module, or upgrade existing grafts when module is omitted.',
@@ -55,7 +57,25 @@ function result(value: unknown, isError = false) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], isError };
 }
 
+function runScriptJson(relScript: string, args: readonly string[], cwd: string, timeout = 30_000) {
+  const script = join(ROOT, relScript);
+  const child = spawnSync(process.execPath, [script, ...args], {
+    cwd, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
+  });
+  const ok = child.status === 0 && !child.error;
+  const parsed = child.stdout.trim() ? parseStrictJson(child.stdout) : null;
+  if (parsed?.ok) return result({ ok, exit: child.status, data: parsed.value }, !ok);
+  const detail = (child.error?.message ?? child.stderr ?? child.stdout ?? `exit ${String(child.status)}`).trim().slice(0, 1024);
+  return result({ ok: false, exit: child.status, error: detail }, true);
+}
+
 async function inspect(name: string, repo: string) {
+  if (name === 'bedrock_frontdoor_counts') {
+    return runScriptJson('bin/siso-frontdoor-counts.ts', ['--check', '--repo', repo, '--json'], repo);
+  }
+  if (name === 'bedrock_wiring_audit') {
+    return runScriptJson('packages/fleet/bin/wiring-audit.ts', ['--strict-wiring', repo], repo);
+  }
   const config = join(repo, 'wiring-gate.config.json');
   if (name === 'bedrock_wiring') {
     const report = (await import('../packages/wiring-gate/index.ts')).audit(config);

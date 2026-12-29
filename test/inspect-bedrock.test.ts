@@ -119,6 +119,7 @@ test('the Git-mode digest covers the facts the inventory reads and no other byte
   assert.equal(facts['inventorySha256'], sha256(canonicalJson(info) + '\n'));
   assert.equal(facts['version'], '1.2.3');
   assert.equal(facts['license'], 'MIT');
+  assert.equal(facts['siteUrl'], 'https://bedrock.sisolabs.space');
   assert.equal(facts['docsUrl'], 'https://github.com/siso-os/siso-ecosystem#readme');
   assert.deepEqual(rows(facts['results'])[0], { id: 'readiness', status: 'unavailable', value: null, unit: 'score',
     receipt: null, sha256: null, measuredInputsSha256: null, measuredAt: null, evidence: { path: 'bin/bedrock-bench.ts', line: 1, pointer: null } });
@@ -336,4 +337,32 @@ test('two branches that each add a new module merge cleanly one after the other 
   inspect(root, 'check');
   assert.ok(readFileSync(join(root, ecosystem), 'utf8').includes('packages/aa-first'));
   assert.ok(readFileSync(join(root, ecosystem), 'utf8').includes('packages/zz-last'));
+});
+
+test('bin/siso.ts CLI verbs and bin/siso-bedrock-mcp.ts populate capabilities.cli and capabilities.mcp without body-edit churn', () => {
+  const root = fixture();
+  put(root, 'bin/siso.ts', [
+    "const TOOLS = new Set(['bench', 'canary-trial']);",
+    'export function main(verb: string) {',
+    "  switch (verb) { case 'check': return 0; case 'ship': return 0; default: return 2; }",
+    '}',
+    '',
+  ].join('\n'));
+  put(root, 'bin/siso-bedrock-mcp.ts', '#!/usr/bin/env node\n');
+  git(root, 'add', 'bin/siso.ts', 'bin/siso-bedrock-mcp.ts');
+  const first = render(root);
+  const info = inventory(first[ecosystem]);
+  const counts = record(info['counts']);
+  assert.equal(counts['capabilities.cli'], 4);
+  assert.equal(counts['capabilities.mcp'], 1);
+  assert.equal(counts['capabilities'], 9);
+  const facts = record(parseJson(first['site-facts.json']));
+  assert.equal(facts['siteUrl'], 'https://bedrock.sisolabs.space');
+  const factCounts = Object.fromEntries(rows(facts['counts']).map((r) => [r['id'], r['value']]));
+  assert.equal(factCounts['capabilities.cli'], 4);
+  assert.equal(factCounts['capabilities.mcp'], 1);
+
+  // Editing an implementation comment without adding/removing verbs leaves inputsSha256 stable.
+  put(root, 'bin/siso.ts', readFileSync(join(root, 'bin/siso.ts'), 'utf8') + '// harmless comment\n');
+  assert.equal(inventory(render(root)[ecosystem])['inputsSha256'], info['inputsSha256']);
 });

@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { field, isRecord, parseJson, sha256 } from '../packages/contract/contract.api.ts';
 import { gitRead, safeRepoPath } from '../packages/host/index.ts';
-import { encode, objectAt, outputs, project } from './inspect-bedrock/inventory.ts';
+import { cliCommandsOf, encode, objectAt, outputs, project } from './inspect-bedrock/inventory.ts';
 
 const template = 'bin/inspect-bedrock/agents.in.md';
 const ecosystem = 'ECOSYSTEM.json';
 const required = [template, ecosystem, 'layers.json', 'artifacts.manifest.json', 'package.json',
   'bin/inspect-bedrock.ts', 'bin/inspect-bedrock/inventory.ts', 'bin/bedrock-bench.ts'];
+const optional = new Set(['bin/siso.ts', 'bin/siso-bedrock-mcp.ts']);
 type Render = ReturnType<typeof project>;
 
 function git(root: string, args: string[]): Buffer {
@@ -31,14 +32,16 @@ function snapshot(root: string, tree: string) {
     const path = match?.[2];
     if (!path || !safeRepoPath(path) || paths.has(path.toLowerCase())) throw new Error('unsafe or duplicate Git path');
     paths.add(path.toLowerCase());
-    if (!required.includes(path) && !path.startsWith('packages/') && !path.endsWith('.gitignore')) continue;
+    if (!required.includes(path) && !optional.has(path) && !path.startsWith('packages/') && !path.endsWith('.gitignore')) continue;
     const file = join(root, path);
     if (!lstatSync(file).isFile() || realpathSync(file) !== file) throw new Error('unsafe input ' + path);
     const bytes = readFileSync(file);
     const target = join(tree, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, bytes);
-    if (required.includes(path)) inputs.set(path, path + '\0' + match?.[1] + '\0' + sha256(factsOf(path, tree, bytes)) + '\n');
+    if (required.includes(path) || optional.has(path)) {
+      inputs.set(path, path + '\0' + match?.[1] + '\0' + sha256(factsOf(path, tree, bytes)) + '\n');
+    }
   }
   for (const path of required) if (!inputs.has(path)) throw new Error('missing tracked input ' + path);
   return [...inputs.values()].join('');
@@ -48,7 +51,8 @@ function snapshot(root: string, tree: string) {
  * the version is site-facts.json's own field, and of the bench only the path is cited. Source files count through their imports. */
 function factsOf(path: string, tree: string, bytes: Buffer): string | Buffer {
   if (path === ecosystem) return encode(policyAt(tree));
-  if (path === 'bin/bedrock-bench.ts') return '';
+  if (path === 'bin/bedrock-bench.ts' || path === 'bin/siso-bedrock-mcp.ts') return '';
+  if (path === 'bin/siso.ts') return encode(cliCommandsOf(bytes.toString('utf8')).map((c) => c.verb));
   if (path !== 'package.json') return bytes;
   const pkg = objectAt(tree, path);
   return encode({ license: pkg['license'] ?? null, verify: field(pkg['scripts'], 'verify') ?? null });

@@ -102,3 +102,30 @@ test('reads report missing locks, invalid wiring and repository law failures wit
   assert.ok(isRecord(checked));
   assert.deepEqual(checked['findings'], []);
 });
+
+test('siso bedrock-mcp subcommand exposes read-only frontdoor-counts and wiring-audit tools over stdio', () => {
+  const root = join(import.meta.dirname, '..');
+  const lines = [
+    JSON.stringify({ ...rpc('initialize', { protocolVersion: '2025-11-25' }), id: 1 }),
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+    JSON.stringify({ ...rpc('tools/list'), id: 2 }),
+    JSON.stringify({ ...call('bedrock_frontdoor_counts', { repo: root }), id: 3 }),
+    JSON.stringify({ ...call('bedrock_wiring_audit', { repo: root }), id: 4 }),
+  ];
+  const child = runTs('bin/siso.ts', ['bedrock-mcp'], { input: lines.join('\n') + '\n' });
+  assert.equal(child.status, 0, child.stderr);
+  const rows = child.stdout.trim().split('\n').map(parseJson);
+  assert.equal(rows.length, 4);
+  const listed = field(field(rows[1], 'result'), 'tools');
+  assert.ok(Array.isArray(listed));
+  const names = new Set(listed.map((t) => String(field(t, 'name'))));
+  for (const required of ['bedrock_doctor', 'bedrock_check', 'bedrock_frontdoor_counts', 'bedrock_wiring_audit']) {
+    assert.ok(names.has(required), `missing tool ${required}`);
+  }
+  const frontdoor = content(rows[2]);
+  assert.equal(field(frontdoor, 'ok'), true);
+  assert.equal(field(field(frontdoor, 'data'), 'schema'), 'siso.frontdoor-counts/1');
+  const wiring = content(rows[3]);
+  assert.equal(field(wiring, 'ok'), true);
+  assert.deepEqual(field(wiring, 'data'), []);
+});
