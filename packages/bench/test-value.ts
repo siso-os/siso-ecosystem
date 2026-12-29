@@ -20,7 +20,9 @@ function* mutations(cwd: string, files: string[]) {
     const path = join(cwd, file);
     const source = readFileSync(path, 'utf8');
     // Ignore comments and quoted literals. Only replace one token per trial.
-    const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:true|false)\b|[!=]==|(?<=[\w)\]\s])[<>](?=[\w(\s])|(?<![.\w])\d+(?![.\w])|\breturn(?=\s+[^;\s])/g;
+    const literals = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/;
+    const operators = /\b(?:true|false)\b|[!=]==|(?<=[\w)\]\s])[<>](?=[\w(\s])|(?<![.\w])\d+(?![.\w])|\breturn(?=\s+[^;\s])/;
+    const tokens = new RegExp(literals.source + '|' + operators.source, 'g');
     for (const match of source.matchAll(tokens)) {
       const token = match[0];
       if (/^['"`/]/.test(token)) continue;

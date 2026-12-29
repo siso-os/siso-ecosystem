@@ -12,10 +12,12 @@ export function compareCiBench(report: CiBenchReport, path: string) {
   return Object.entries(report.thresholds).map(([metric, current]) => {
     const prior = limits[metric];
     expect(prior === null || (typeof prior === 'number' && prior >= 0), 'invalid threshold ' + metric);
-    const floor = metric.endsWith('Ms') ? 25 : metric.endsWith('Sec') ? 10 : 0;
+    const wall = metric.endsWith('Ms');
+    const floor = wall ? 60 : metric.endsWith('Sec') ? 10 : 0;
+    const tolerance = wall ? 0.25 : floor ? 0.15 : 0;
     let status = 'unmeasured';
     if (prior !== null) {
-      if (current === null || (current - prior > prior * (floor ? 0.15 : 0) && current - prior > floor)) status = 'regressed';
+      if (current === null || (current - prior > prior * tolerance && current - prior > floor)) status = 'regressed';
       else status = current < prior ? 'improved' : 'steady';
     }
     return { metric, prior, current, status, delta: prior === null || current === null ? null : current - prior };

@@ -72,6 +72,8 @@ if [ ! -f "$TMPDIR/cache" ]; then
 fi
 if [ ! -f warm ]; then touch warm; exit 0; fi
 if [ ! -f ready ]; then touch ready; exit 0; fi
+if [ ! -f sample2 ]; then touch sample2; exit 0; fi
+if [ ! -f sample3 ]; then touch sample3; exit 0; fi
 if [ -f toggle ]; then rm toggle; exit 1; fi
 touch toggle
 node -e 'for(let i=0;i<50000000;i++) Math.sqrt(i)'`;
@@ -338,10 +340,10 @@ test('time limits require both relative and absolute increases while flake rate 
   const report = await ciBench(repo);
   Object.assign(report.thresholds, { warmP50Ms: 100, coldP50Ms: 500, computeP50Sec: 100, queueWaitP50Sec: 1, flakeRatePct: 0 });
   writeFileSync(file, JSON.stringify(report));
-  Object.assign(report.thresholds, { warmP50Ms: 125, coldP50Ms: 560, computeP50Sec: 115, queueWaitP50Sec: 11, flakeRatePct: 0.01 });
+  Object.assign(report.thresholds, { warmP50Ms: 160, coldP50Ms: 625, computeP50Sec: 115, queueWaitP50Sec: 11, flakeRatePct: 0.01 });
   const bad = () => compareCiBench(report, file).filter(d => d.status === 'regressed').map(d => d.metric);
   assert.deepEqual(bad(), ['flakeRatePct']);
-  Object.assign(report.thresholds, { warmP50Ms: 126, coldP50Ms: 600, computeP50Sec: 116, queueWaitP50Sec: 12 });
+  Object.assign(report.thresholds, { warmP50Ms: 161, coldP50Ms: 626, computeP50Sec: 116, queueWaitP50Sec: 12 });
   assert.equal(bad().length, 5);
 });
 
@@ -351,6 +353,11 @@ test('EC3 detects workspace checks and EC4 prefers passing tests and flags broke
     mkdirSync(join(repo, dir), { recursive: true });
     writeFileSync(join(repo, dir, 'Cargo.toml'), '');
   }
+  mkdirSync(join(repo, 'vendor'));
+  writeFileSync(join(repo, 'test_math.py'), 'assert True');
+  writeFileSync(join(repo, 'a.test.ts'), "import 'node:child_process'");
+  writeFileSync(join(repo, 'b.test.ts'), 'assert(true)');
+  assert.equal(detect(repo, ['a.test.ts', 'b.test.ts']).at(-1)?.command, 'node --test ./b.test.ts');
   assert.deepEqual(detect(repo, ['tool.py']).map(p => p.name), ['cargo', 'cargo']);
   assert.ok(detect(repo, ['test_math.py']).some(p => p.command.includes('unittest')));
   const run = (commands: { name: string; command: string }[]) => ciBench(repo, { mode: 'full', runs: 1, commands });
@@ -397,7 +404,7 @@ test('EC1 evaluates cache, fetch and native flags within each job', async t => {
     '      - uses: actions/setup-node@v4',
     '        with:',
     '          cache: npm',
-    '      - run: node --test x.test.ts',
+    '      - run: node bin/siso.ts check',
     ...['gitleaks git', 'git diff', 'git log'].flatMap((cmd, i) =>
       ['  release' + i + ':', '    steps:', '      - uses: actions/checkout@v4', '        with:', '          fetch-depth: 0', '      - run: ' + cmd]),
   ].join('\n'));
@@ -418,9 +425,14 @@ test('EC5 ignores generated root inventory while retaining real configuration ch
   for (const name of ['ECOSYSTEM.json', 'site-facts.json', 'REPO-MAP.md']) writeFileSync(join(repo, name), '{}');
   commit();
   assert.equal((await ciBench(repo)).ec5.rootConfigTouchPct, 0);
+  mkdirSync(join(repo, 'src'));
+  writeFileSync(join(repo, 'src/a.ts'), 'export const a = 1');
+  writeFileSync(join(repo, 'ECOSYSTEM.json'), '[]');
+  commit();
+  assert.equal((await ciBench(repo)).ec5.estimatedSkipCeilingPct, 50);
   writeFileSync(join(repo, 'tsconfig.json'), '{}');
   commit();
-  assert.equal((await ciBench(repo)).ec5.rootConfigTouchPct, 50);
+  assert.equal((await ciBench(repo)).ec5.rootConfigTouchPct, 33.33);
 });
 
 test('EC6 requires real assertion calls and catches self-comparisons', async t => {
@@ -433,8 +445,8 @@ test('EC6 requires real assertion calls and catches self-comparisons', async t =
     'tests/helper.ts': 'assert.ok(true)',
     'empty.test.ts': 'import assert from "node:assert"; // expect(true)\n/* assert.ok(true) */ "should assert(true)"',
     'test_empty.py': '# self.assertEqual(x, x)\n"should assert 1 == 1"',
-    'equal.test.ts': 'assert.equal(1, 1); assert.strictEqual(x, x)',
-    'test_equal.py': 'assert x == x\nassert 1 == 1',
+    'equal.test.ts': 'assert.equal(1, 1); assert.strictEqual(x, x); assert.deepEqual(1, 1); expect(1).toBe(1)',
+    'test_equal.py': 'assert x == x\nassert 1 == 1\nself.assertEqual(x, x)\nself.assertTrue(True)',
     'test_case.py': 'self.assertEqual(x, 1)',
     'test_simple.py': 'assertEqual(x, 1)',
     'ok.spec.ts': 'assert(x)',
@@ -445,5 +457,31 @@ test('EC6 requires real assertion calls and catches self-comparisons', async t =
   const { ec6 } = await ciBench(repo);
   assert.equal(ec6.testFiles, 9);
   assert.deepEqual(ec6.zeroAssertions.toSorted(), ['empty.test.ts', 'test_empty.py']);
-  assert.equal(ec6.tautologies, 4);
+  assert.equal(ec6.tautologies, 8);
+});
+
+test('EC1 reports each workflow finding once and excludes reusable and unrelated native jobs', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'crates'));
+  const jobs = 'jobs:\n  first:\n    run: node bin/siso.ts check\n  second:\n    run: node bin/siso.ts check';
+  workflow(repo, 'on: pull_request\n' + jobs);
+  const ids = (await ciBench(repo)).ec1.workflows.map(f => f.id);
+  assert.equal(ids.length, new Set(ids).size);
+  assert.ok(ids.includes('GHA_UNACTIVATED_NATIVE_CRATES') && ids.includes('GHA_MISSING_CANCEL_IN_PROGRESS'));
+  for (const src of ['on:\n  workflow_call:\n' + jobs, 'jobs:\n  package:\n    run: node build.js']) {
+    workflow(repo, src);
+    assert.ok(!(await ciBench(repo)).ec1.workflows.some(f => f.id === 'GHA_UNACTIVATED_NATIVE_CRATES'));
+  }
+});
+
+test('EC3 averages the two middle probes and rejects a single warm outlier from the median', async t => {
+  const commands = [
+    { name: 'check', command: 'if [ "$SISO_GATES_NO_CACHE" = 0 ] && [ ! -f spike ]; then touch spike; sleep 0.4; fi' },
+    { name: 'other', command: 'sleep 0.15' },
+  ];
+  const { ec3, thresholds } = await ciBench(fixture(t), { mode: 'full', runs: 1, commands });
+  const [a, b] = ec3.probes;
+  assert.ok(a && b && a.warmWallMs < b.warmWallMs);
+  assert.equal(thresholds.coldP50Ms, (a.coldWallMs + b.coldWallMs) / 2);
+  assert.equal(thresholds.warmP50Ms, (a.warmWallMs + b.warmWallMs) / 2);
 });

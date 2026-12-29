@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
-  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|'
-  + 'compound|every-input|race|fix|evolve|knowledge|try|deliver|test-fast|hydrate-native|ci-bench|speed-audit|prove-fix|ci|connected|connected-check|screen-calls|ui-laws|'
+  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|hydrate-native|'
+  + 'compound|every-input|race|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|speed-audit|prove-fix|ci|connected|connected-check|screen-calls|ui-laws|'
   + 'screen-rules|screen-bless|wiring-gate|health-board|take-out|'
   + 'vaccines|merkle|guard|fence|spell|types|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;

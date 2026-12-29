@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pct, quantile } from './stats.ts';
 
 export type Clock = <T>(name: string, fn: () => T) => T;
@@ -11,7 +11,18 @@ export interface Probe {
   command: string;
 }
 
-export function detect(repo: string, files: string[]) {
+function registry() {
+  const path = join(homedir(), '.cargo/registry');
+  return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && realpathSync(path) === path ? path : undefined;
+}
+
+function unitFile(repo: string, files: string[], pattern: RegExp) {
+  const candidates = files.filter(f => pattern.test(f) && !/(?:^|\/)(?:fixtures?|e2e|integration)\//.test(f));
+  const pure = candidates.filter(f => !/\bgit\b|\.git\b|child_process|subprocess/.test(readFileSync(join(repo, f), 'utf8')));
+  return pure.find(f => !/node:(?:fs|net|http)|\bbundle\(/.test(readFileSync(join(repo, f), 'utf8'))) ?? pure[0];
+}
+
+export function detect(repo: string, files: string[], preferred: readonly string[] = []) {
   const probes: Probe[] = [];
   const has = (path: string) => existsSync(join(repo, path));
   const compiler = ['tsgo', 'tsc'].find((name) => has('node_modules/.bin/' + name));
@@ -21,7 +32,7 @@ export function detect(repo: string, files: string[]) {
       command: 'node_modules/.bin/' + compiler + ' --noEmit --incremental --tsBuildInfoFile "$TMPDIR/check.tsbuildinfo"',
     });
   if (has('node_modules/.bin/oxlint')) probes.push({ name: 'oxlint', command: 'node_modules/.bin/oxlint .' });
-  const safe = files.filter((f) => /^[\w./-]+$/.test(f)).toSorted();
+  const safe = [...new Set([...preferred, ...files.toSorted()])].filter((f) => /^[\w./-]+$/.test(f));
   const manifests = new Set(['Cargo.toml']);
   for (const parent of ['', 'fleet/rust']) {
     const dir = join(repo, parent);
@@ -31,11 +42,12 @@ export function detect(repo: string, files: string[]) {
     }
   }
   for (const manifest of manifests) {
-    if (has(manifest)) probes.push({ name: 'cargo', command: 'cargo check --offline --locked --manifest-path ./' + manifest });
+    if (has(manifest) && (has('vendor') || has(join(dirname(manifest), 'vendor')) || registry()))
+      probes.push({ name: 'cargo', command: 'cargo check --offline --locked --manifest-path ./' + manifest });
   }
-  const py = safe.find(f => /(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f));
+  const py = unitFile(repo, safe, /(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py$/);
   if (py) probes.push({ name: 'python-test', command: 'python3 -m unittest ./' + py });
-  const test = safe.find((f) => /\.(?:test|spec)\.[cm]?[jt]s$/.test(f));
+  const test = unitFile(repo, safe, /\.(?:test|spec)\.[cm]?[jt]s$/);
   if (test) probes.push({ name: 'unit', command: 'node --test ./' + test });
   return probes;
 }
@@ -69,12 +81,12 @@ export function checkout(repo: string, cwd: string) {
 
 function mounts(cwd: string, modules?: string) {
   const home = homedir();
-  const bin = dirname(process.execPath);
+  const prefix = resolve(dirname(process.execPath), '..');
   const paths = ['/usr', '/bin', '/lib', '/lib64', '/etc/ld.so.cache'].filter(existsSync);
   const binds = paths.flatMap(path => ['--ro-bind', path, path]);
   binds.push('--tmpfs', home);
-  if (inside(home, bin) && bin !== home && !/\/(?:\.ssh|\.config)(?:\/|$)/.test(bin)) {
-    binds.push('--ro-bind', bin, bin);
+  if (inside(home, prefix) && prefix !== home && !/\/(?:\.ssh|\.config)(?:\/|$)/.test(prefix)) {
+    binds.push('--ro-bind', prefix, prefix);
   }
   const target = join(cwd, 'node_modules');
   const dependencies = modules ? ['--ro-bind', modules, target] : [];
@@ -96,6 +108,8 @@ export function measure(cwd: string, cache: string, command: string, cold: boole
     XDG_CACHE_HOME: cache,
     SISO_GATES_NO_CACHE: cold ? '1' : '0',
   };
+  const crates = /^cargo check\b/.test(command) ? registry() : undefined;
+  if (crates) dependencies.push('--ro-bind', crates, join(env.CARGO_HOME, 'registry'));
   const usage = join(cache, 'usage');
   rmSync(usage, { force: true });
   const timer = existsSync('/usr/bin/time') ? ['/usr/bin/time', '-f', '%U %S %M', '-o', usage] : [];
@@ -194,8 +208,12 @@ export function execute(repo: string, probes: Probe[], runs: number, clock: Cloc
         const modules = checkout(repo, cwd);
         mkdirSync(cache);
         const cold = clock(name + '.cold', () => measure(cwd, cache, command, true, false, modules));
-        const warm = clock(name + '.warm', () => measure(cwd, cache, command, false, false, modules));
-        const paired = !cold.exit && !warm.exit;
+        const samples = clock(name + '.warm', () =>
+          Array.from({ length: 3 }, () => measure(cwd, cache, command, false, false, modules)));
+        const warm = samples.toSorted((a, b) => a.wall - b.wall)[1];
+        if (!warm) throw new Error('Missing warm sample');
+        const warmExit = samples.find(sample => sample.exit)?.exit ?? 0;
+        const paired = !cold.exit && !warmExit;
         const priority = paired ? (/test|unit|check/i.test(name) ? 2 : 1) : 0;
         if (priority > rank) {
           if (selected >= 0) rmSync(work(selected), { recursive: true, force: true });
@@ -211,9 +229,9 @@ export function execute(repo: string, probes: Probe[], runs: number, clock: Cloc
           coldCpuMs: cold.cpu,
           warmCpuMs: warm.cpu,
           peakRssMiB: cold.rss === null ? warm.rss : Math.max(cold.rss, warm.rss ?? 0),
-          exitCode: cold.exit || warm.exit,
+          exitCode: cold.exit || warmExit,
           coldExit: cold.exit,
-          warmExit: warm.exit,
+          warmExit,
           outputBytes: cold.bytes + warm.bytes,
         };
       }),

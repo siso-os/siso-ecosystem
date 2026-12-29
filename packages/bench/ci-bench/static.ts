@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { scanSuite } from '../scan-suite.ts';
 import { git, pct, quantile } from './stats.ts';
 
-function workflow(src: string, native: boolean) {
+function jobRules(src: string) {
   const cache = /actions\/cache|cache:\s*['"]?\w|cache-hit/.test(src);
   const legacy = [
     [/\btsc\b/, /tsgo|--incremental/],
@@ -13,20 +13,17 @@ function workflow(src: string, native: boolean) {
     [/\b(?:flake8|black)\b/, /\bruff\b/],
     [/cargo test/, /nextest/],
   ] as const;
-  const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{[^}]+\}\})/m.test(src);
   const nodeCheck = /\b(?:node\s+|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?(?:test|check|lint|verify|ci)\b|siso-ci|bedrock-ci)/.test(src);
   const flags = {
     GHA_UNCACHED_APT_OR_TOOL_INSTALL: !cache && /apt(?:-get)?\s+(?:-\w+\s+)*install|curl[^|\n]*\|\s*(?:tar|bash|sh)\b/.test(src),
     GHA_FULL_GIT_FETCH: /fetch-depth:\s*['"]?0\b/.test(src) && !/\b(?:gitleaks git|git (?:log|diff))\b/.test(src),
     GHA_CONCURRENCY_CAP: /max-parallel:\s*['"]?[12]\b/.test(src),
-    GHA_MISSING_CANCEL_IN_PROGRESS: /\bpull_request(?:_target)?\b/.test(src) && !cancelsPr,
     GHA_NO_CACHE_ENV:
       /SISO_GATES_NO_CACHE\s*[:=]\s*['"]?1\b/.test(src) ||
       (nodeCheck && !cache && !/NODE_COMPILE_CACHE/.test(src)),
     GHA_SERIAL_TEST_LOOP: /for\s+\w+\s+in[^;\n]+[;\n]\s*do\s+(?:cargo|npm) test|npm test[^&\n]*&&\s*npm test/.test(src),
     GHA_LEGACY_TOOLCHAIN: legacy.some(([old, replacement]) => old.test(src) && !replacement.test(src)),
     GHA_TIMEOUT_BLOAT: /timeout-minutes:\s*['"]?(?:[3-9]\d|\d{3,})\b/.test(src),
-    GHA_UNACTIVATED_NATIVE_CRATES: native && nodeCheck && !/hydrate-native|rust-cache|cargo install --locked|target\/release|cache.*cargo/.test(src),
   };
   return Object.entries(flags)
     .filter(([, hit]) => hit)
@@ -44,8 +41,19 @@ function jobBlocks(src: string) {
   return blocks.map(job => shared + '\n' + job);
 }
 
+function workflow(src: string, native: boolean, file: string) {
+  const ids = new Set(jobBlocks(src).flatMap(jobRules));
+  const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{[^}]+\}\})/m.test(src);
+  if (/\bpull_request(?:_target)?\b/.test(src) && !cancelsPr) ids.add('GHA_MISSING_CANCEL_IN_PROGRESS');
+  const bedrock = /\b(?:siso(?:-ci|-check)?\.ts|bedrock-ci|npm (?:run )?(?:verify|check|test))\b/.test(src);
+  const reusable = /^ci-fast\.ya?ml$/.test(file) || /\bworkflow_call:/.test(src);
+  if (native && bedrock && !reusable && !/hydrate-native|rust-cache|cargo install --locked|target\/release|cache.*cargo/.test(src))
+    ids.add('GHA_UNACTIVATED_NATIVE_CRATES');
+  return [...ids].map(id => ({ file, id }));
+}
+
 export function smells(repo: string) {
-  const { buckets, findings, defaultTestFiles } = scanSuite(repo);
+  const { buckets, findings, defaultTestFiles, samples } = scanSuite(repo);
   const dir = join(repo, '.github/workflows');
   const native = ['crates', 'Cargo.toml'].some((path) => existsSync(join(repo, path)));
   const files = existsSync(dir)
@@ -56,10 +64,11 @@ export function smells(repo: string) {
     : [];
   const workflows = files.flatMap((file) => {
     const src = readFileSync(join(dir, file), 'utf8').replace(/(^|\s)#.*$/gm, '');
-    return jobBlocks(src).flatMap(job => workflow(job, native).map(id => ({ file, id })));
+    return workflow(src, native, file);
   });
   return {
     defaultTestFiles,
+    pureFastUnit: samples.pureFastUnit,
     buckets,
     findings: findings.map(({ id, count }) => ({ id, count })),
     workflows,
@@ -78,15 +87,16 @@ export function history(repo: string, limit: number) {
         .split('\n')
         .flatMap((line) => line.split('\t')[2] ?? []),
     );
-  const global = (file: string) => !['ECOSYSTEM.json', 'site-facts.json', 'REPO-MAP.md'].includes(file) &&
-    /^(?:\.github\/|[^/]*(?:lock|config|\.toml|\.json|\.ya?ml|\.mod|Makefile))/.test(file);
-  const local = paths.filter(
-    (files) => !files.some(global) && files.every((f) => f.includes('/')) && new Set(files.map((f) => f.split('/')[0])).size === 1,
+  const generated = new Set(['ECOSYSTEM.json', 'site-facts.json', 'REPO-MAP.md']);
+  const relevant = paths.map(files => files.filter(file => !generated.has(file)));
+  const global = (file: string) => /^(?:\.github\/|[^/]*(?:lock|config|\.toml|\.json|\.ya?ml|\.mod|Makefile))/.test(file);
+  const local = relevant.filter(
+    (files) => files.length > 0 && !files.some(global) && files.every((f) => f.includes('/')) && new Set(files.map((f) => f.split('/')[0])).size === 1,
   );
   return {
     commitsSampled: paths.length,
     medianFilesTouched: quantile(paths.map((files) => files.length)),
-    rootConfigTouchPct: pct(paths.filter((files) => files.some(global)).length, paths.length),
+    rootConfigTouchPct: pct(relevant.filter((files) => files.some(global)).length, paths.length),
     estimatedSkipCeilingPct: pct(local.length, paths.length),
   };
 }
@@ -120,9 +130,13 @@ export function testValue(repo: string, files: string[]) {
     const call = /\b(?:assert(?:\.[\w.]+|[A-Z]\w*|!)?|expect|self\.assert\w*|require\.\w+|t\.(?:Error|Fatal)\w*)\s*\(/;
     if (!call.test(src) && !(file.endsWith('.py') && /\bassert[ \t]+\S/.test(src))) zeroAssertions.push(file);
     focusedOrSkipped += [...src.matchAll(/\.(?:skip|only|todo)\b/g)].length;
-    tautologies += [...src.matchAll(
-      /expect\(\s*true\s*\)\.toBe\(\s*true\s*\)|assert\.ok\(\s*true\s*\)|assert True\b|\bassert\.(?:strictEqual|equal)\(\s*([\w.]+)\s*,\s*\1\s*[,)]|\bassert\s+([\w.]+)\s*==\s*\2(?=\s*(?:$|,|;))/gm,
-    )].length;
+    const patterns = [
+      /\bexpect\(\s*([\w.]+)\s*\)\.toBe\(\s*\1\s*\)/g,
+      /\bassert\.ok\(\s*true\s*\)|\bassert True\b|\bself\.assertTrue\(\s*True\s*\)/g,
+      /\b(?:assert\.(?:strictEqual|deepEqual|equal)|self\.assertEqual)\(\s*([\w.]+)\s*,\s*\1\s*[,)]/g,
+      /\bassert\s+([\w.]+)\s*==\s*\1(?=\s*(?:$|,|;))/gm,
+    ];
+    for (const pattern of patterns) tautologies += [...src.matchAll(pattern)].length;
     sleeps += [...src.matchAll(/\b(?:setTimeout|time\.sleep)\s*\(/g)].length;
   }
   return {
