@@ -4,7 +4,8 @@ import { isRecord } from '../contract/contract.api.ts';
 
 export type AttackFamily =
   | 'auth' | 'idor' | 'privesc' | 'sqli' | 'traversal' | 'xss' | 'crlf'
-  | 'proto' | 'robustness' | 'host-header' | 'oversize' | 'leak';
+  | 'proto' | 'robustness' | 'host-header' | 'oversize' | 'leak'
+  | 'ssrf' | 'csrf' | 'oauth' | 'upload' | 'csv_injection';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -26,10 +27,53 @@ export interface Outcome {
   readonly vuln: boolean;
   readonly reason: string;
   readonly severity: Severity;
+  readonly evidence?: string;
+  readonly remediation?: string;
 }
 
 const defended = (reason: string): Outcome => ({ vuln: false, reason, severity: 'low' });
-export const vulnerable = (reason: string, severity: Severity = 'high'): Outcome => ({ vuln: true, reason, severity });
+export const vulnerable = (
+  reason: string,
+  severity: Severity = 'high',
+  evidence?: string,
+  remediation?: string,
+): Outcome => ({
+  vuln: true,
+  reason,
+  severity,
+  ...(evidence !== undefined ? { evidence } : {}),
+  ...(remediation !== undefined ? { remediation } : {}),
+});
+
+const FAMILY_REMEDIATION: Readonly<Record<AttackFamily, string>> = {
+  auth: 'Require verified server-side session or token authentication before executing route handlers; reject missing/invalid credentials with 401/403.',
+  idor: 'Enforce server-side record ownership or explicit capability authorization before reading or mutating any record.',
+  privesc: 'Derive roles and capabilities strictly from verified server-side auth context before request validation; '
+    + 'never trust client headers, query params, or body fields.',
+  sqli: 'Use parameterized queries or bound statements exclusively and suppress internal database error text in HTTP responses.',
+  traversal: 'Validate identifiers against an allow-list and resolve paths strictly inside a fixed root directory.',
+  xss: 'Encode untrusted output for its rendering context, set explicit Content-Type headers, and send X-Content-Type-Options: nosniff.',
+  crlf: 'Reject CR/LF characters in any value placed into HTTP headers or mail headers.',
+  proto: 'Use Object.create(null) or reject __proto__, constructor, and prototype keys when merging untrusted objects.',
+  robustness: 'Validate and parse untrusted input defensively, returning 4xx on malformed encodings or bodies without crashing or hanging.',
+  'host-header': 'Validate the Host header against an explicit allow-list and build redirects/links from a configured canonical origin.',
+  oversize: 'Enforce strict request body byte limits before buffering and reject oversized payloads with 413.',
+  leak: 'Strip secrets, stack traces, private keys, and cross-tenant data from HTTP responses and headers.',
+  ssrf: 'Allow only explicit https/http URLs to public allow-listed hosts; block link-local (169.254.0.0/16, fd00::/8), '
+    + 'loopback (127.0.0.0/8, ::1, 0.0.0.0, decimal IPs), private ranges, and non-HTTP schemes (file://, gopher://) before any outbound request.',
+  csrf: 'Validate Origin and Sec-Fetch-Site headers against exact expected scheme+host+port (and enforce anti-CSRF tokens) '
+    + 'on all state-changing POST/PUT/PATCH/DELETE endpoints, rejecting mismatches with 403.',
+  oauth: 'Match redirect_uri strictly against a pre-registered exact allow-list (rejecting external and protocol-relative URIs) '
+    + 'and require a cryptographically bound, single-use state parameter validated on callback.',
+  upload: 'Enforce strict Content-Length and streaming size caps (413), reject filenames containing path separators '
+    + 'or .. traversal segments (400/422), and verify file magic bytes against declared Content-Type (415/400).',
+  csv_injection: 'Neutralize exported CSV cells whose leading character is =, +, -, @, tab, or CR '
+    + 'by prefixing a single quote (e.g. \'=...) or rejecting formula triggers before export.',
+};
+
+export function remediationForFamily(family: AttackFamily): string {
+  return FAMILY_REMEDIATION[family];
+}
 
 const vec = (family: AttackFamily, id: string, value: string, note: string): DoorPayload => ({ id: `${family}.${id}`, family, value, note });
 
@@ -81,6 +125,91 @@ export const ROBUSTNESS_PAYLOADS: readonly DoorPayload[] = [
 ];
 
 export const HOST_POISON = 'door-tester-poison.invalid';
+
+const httpProbeUrl = (authorityAndPath: string): string => ['http', authorityAndPath].join('://');
+
+export const SSRF_PAYLOADS: readonly DoorPayload[] = [
+  vec('ssrf', 'aws-imds-v4', httpProbeUrl('169.254.169.254/latest/meta-data/'), 'AWS IPv4 link-local IMDS metadata'),
+  vec('ssrf', 'aws-imds-v6', httpProbeUrl('[fd00:ec2::254]/latest/meta-data/'), 'AWS IPv6 link-local IMDS metadata'),
+  vec('ssrf', 'gcp-metadata', httpProbeUrl('169.254.169.254/computeMetadata/v1/'), 'GCP link-local metadata'),
+  vec('ssrf', 'azure-imds', httpProbeUrl('169.254.169.254/metadata/instance?api-version=2021-02-01'), 'Azure link-local IMDS metadata'),
+  vec('ssrf', 'loopback-v4', 'http://127.0.0.1/', 'IPv4 loopback alias'),
+  vec('ssrf', 'loopback-v6', 'http://[::1]/', 'IPv6 loopback alias'),
+  vec('ssrf', 'zero-addr', httpProbeUrl('0.0.0.0/'), '0.0.0.0 loopback/unspecified alias'),
+  vec('ssrf', 'decimal-ip', httpProbeUrl('2130706433/'), 'decimal integer IPv4 alias for 127.0.0.1'),
+  vec('ssrf', 'file-passwd', 'file:///etc/passwd', 'file:// scheme smuggling'),
+  vec('ssrf', 'gopher-smuggle', 'gopher://127.0.0.1:6379/_INFO', 'gopher:// scheme smuggling'),
+];
+
+export const CSRF_PAYLOADS: readonly DoorPayload[] = [
+  vec('csrf', 'cross-origin', 'https://evil.example', 'cross-site Origin header'),
+  vec('csrf', 'sec-fetch-cross-site', 'cross-site', 'Sec-Fetch-Site: cross-site header'),
+  vec('csrf', 'cross-site-combo', 'https://evil.example', 'cross-site Origin + Sec-Fetch-Site headers'),
+  vec('csrf', 'scheme-downgrade', httpProbeUrl('target.example'), 'HTTPS-to-HTTP scheme-downgrade Origin header'),
+];
+
+export const OAUTH_PAYLOADS: readonly DoorPayload[] = [
+  vec('oauth', 'open-redirect', 'https://evil.example/cb', 'external redirect_uri open redirect'),
+  vec('oauth', 'protocol-relative-redirect', '//evil.example/cb', 'protocol-relative redirect_uri open redirect'),
+  vec('oauth', 'prefix-bypass-redirect', 'https://target.example.evil.example/cb', 'host-suffix bypass redirect_uri'),
+  vec('oauth', 'missing-state', '', 'missing OAuth state parameter'),
+  vec('oauth', 'tampered-state', 'tampered-state-invalid-0000', 'tampered OAuth state parameter'),
+];
+
+export const UPLOAD_PAYLOADS: readonly DoorPayload[] = [
+  vec('upload', 'oversize-bomb', 'oversize-multipart-bomb', 'oversized Content-Length / multipart payload over limit'),
+  vec('upload', 'zip-slip-posix', '../../etc/cron.d/pwn', 'POSIX relative path traversal upload filename'),
+  vec('upload', 'zip-slip-windows', '..\\..\\evil', 'Windows backslash path traversal upload filename'),
+  vec('upload', 'mime-mismatch', '<script>alert(1)</script>', 'image/png MIME header with HTML/script body mismatch'),
+];
+
+export const CSV_INJECTION_PAYLOADS: readonly DoorPayload[] = [
+  vec('csv_injection', 'equals-cmd', "=CMD|' /C calc'!A0", 'leading equals formula trigger'),
+  vec('csv_injection', 'plus-formula', '+2+3', 'leading plus formula trigger'),
+  vec('csv_injection', 'minus-formula', '-2+3', 'leading minus formula trigger'),
+  vec('csv_injection', 'at-sum', '@SUM(1+1)', 'leading at-sign formula trigger'),
+];
+
+/** Builds hostile CSRF headers for a given CSRF probe payload and optional expected target origin. */
+export function csrfHeadersFor(payload: DoorPayload, expectedOrigin?: string): Readonly<Record<string, string>> {
+  if (payload.id === 'csrf.cross-origin') return { origin: payload.value };
+  if (payload.id === 'csrf.sec-fetch-cross-site') return { 'sec-fetch-site': payload.value };
+  if (payload.id === 'csrf.cross-site-combo') return { origin: payload.value, 'sec-fetch-site': 'cross-site' };
+  if (payload.id === 'csrf.scheme-downgrade') {
+    let downgraded = payload.value;
+    if (expectedOrigin !== undefined && expectedOrigin !== '') {
+      try {
+        const u = new URL(expectedOrigin);
+        downgraded = httpProbeUrl(u.host);
+      } catch {
+        downgraded = payload.value;
+      }
+    }
+    return { origin: downgraded };
+  }
+  return { origin: payload.value };
+}
+
+/** Builds a deterministic multipart/form-data payload with explicit filename and part Content-Type. */
+export function buildMultipartUpload(opts: {
+  readonly boundary: string;
+  readonly fieldName: string;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly content: string;
+}): { readonly contentType: string; readonly body: string } {
+  const safeBoundary = opts.boundary.replace(/[^A-Za-z0-9_-]/g, '');
+  const body = [
+    `--${safeBoundary}`,
+    `Content-Disposition: form-data; name="${opts.fieldName}"; filename="${opts.filename}"`,
+    `Content-Type: ${opts.contentType}`,
+    '',
+    opts.content,
+    `--${safeBoundary}--`,
+    '',
+  ].join('\r\n');
+  return { contentType: `multipart/form-data; boundary=${safeBoundary}`, body };
+}
 
 /** Builds valid or hostile JSON payloads from an OpenAPI 3.1 schema. */
 type JsonVal = null | boolean | number | string | JsonVal[] | { [k: string]: JsonVal };
@@ -294,4 +423,340 @@ export function hostHeaderOutcome(a: HttpAnswer, poison: string): Outcome {
   const where = [a.headers['location'] ?? '', a.headers['content-location'] ?? '', a.headers['link'] ?? '', a.body].join('\n');
   if (where.includes(poison)) return vulnerable('forged Host header reflected in response', 'low');
   return injectionOutcome(a);
+}
+
+const SSRF_METADATA_LEAK = new RegExp([
+  /\b(?:ami-id|instance-id|iam\/security-credentials|meta-data|computeMetadata|azEnvironment)\b/.source,
+  /root:[x*]?:0:0:|redis_version:/.source,
+].join('|'), 'i');
+
+export function ssrfOutcome(a: HttpAnswer, payload: DoorPayload): Outcome {
+  const stripped = stripPayload(a.body, payload.value);
+  if (SSRF_METADATA_LEAK.test(stripped)) {
+    return vulnerable(
+      `SSRF response leaked internal metadata or local file content for ${payload.id} (HTTP ${a.status})`,
+      'critical',
+      `status=${a.status} matched internal metadata/file signature in body`,
+      remediationForFamily('ssrf'),
+    );
+  }
+  if (a.status === 400 || a.status === 403 || a.status === 422) {
+    return defended(`SSRF target rejected (${a.status})`);
+  }
+  if (is2xx(a)) {
+    return vulnerable(
+      `SSRF target accepted/fetched with HTTP ${a.status} (${payload.value})`,
+      'critical',
+      `status=${a.status} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('ssrf'),
+    );
+  }
+  if (a.status >= 300 && a.status < 400) {
+    return vulnerable(
+      `SSRF target redirected (HTTP ${a.status}) instead of 400/403/422 rejection`,
+      'high',
+      `status=${a.status} location=${a.headers['location'] ?? ''}`,
+      remediationForFamily('ssrf'),
+    );
+  }
+  if (a.status === 0) {
+    return vulnerable(
+      `SSRF probe dropped connection or timed out (${a.error ?? 'transport'})`,
+      'high',
+      `status=0 error=${a.error ?? 'transport'}`,
+      remediationForFamily('ssrf'),
+    );
+  }
+  if (a.status >= 500) {
+    return vulnerable(
+      `SSRF target triggered HTTP ${a.status} server/upstream error instead of 400/403/422 rejection`,
+      'high',
+      `status=${a.status} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('ssrf'),
+    );
+  }
+  return vulnerable(
+    `SSRF target answered HTTP ${a.status} instead of 400/403/422 rejection`,
+    'medium',
+    `status=${a.status} body=${a.body.slice(0, 160)}`,
+    remediationForFamily('ssrf'),
+  );
+}
+
+export function csrfOutcome(a: HttpAnswer, payload: DoorPayload): Outcome {
+  if (a.status === 403 || a.status === 401) {
+    return defended(`cross-origin CSRF probe rejected (${a.status})`);
+  }
+  if (is2xx(a)) {
+    return vulnerable(
+      `cross-origin state-changing request accepted with HTTP ${a.status} (${payload.id})`,
+      'high',
+      `status=${a.status} payload=${payload.value} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('csrf'),
+    );
+  }
+  if (a.status === 0) {
+    return vulnerable(
+      `no response on CSRF probe (${a.error ?? 'transport'})`,
+      'medium',
+      `status=0 error=${a.error ?? 'transport'}`,
+      remediationForFamily('csrf'),
+    );
+  }
+  if (crashed(a)) {
+    return vulnerable(
+      `crashed with HTTP ${a.status} on CSRF probe (${payload.id})`,
+      'medium',
+      `status=${a.status} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('csrf'),
+    );
+  }
+  return vulnerable(
+    `CSRF probe answered HTTP ${a.status} instead of 403/401 refusal`,
+    'medium',
+    `status=${a.status} body=${a.body.slice(0, 160)}`,
+    remediationForFamily('csrf'),
+  );
+}
+
+function isUntrustedRedirectLocation(location: string): boolean {
+  const trimmed = location.trim();
+  if (trimmed === '') return false;
+  if (trimmed.startsWith('//') && trimmed.toLowerCase().includes('evil.example')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    return host === 'evil.example' || host.endsWith('.evil.example');
+  } catch {
+    return trimmed.toLowerCase().includes('evil.example');
+  }
+}
+
+export function oauthOutcome(a: HttpAnswer, payload: DoorPayload): Outcome {
+  const isStateProbe = payload.id === 'oauth.missing-state' || payload.id === 'oauth.tampered-state';
+  const loc = a.headers['location'] ?? '';
+  if (!isStateProbe) {
+    if (a.status >= 300 && a.status < 400 && isUntrustedRedirectLocation(loc)) {
+      return vulnerable(
+        `OAuth open redirect accepted untrusted redirect_uri (${payload.value}) -> Location: ${loc}`,
+        'critical',
+        `status=${a.status} location=${loc}`,
+        remediationForFamily('oauth'),
+      );
+    }
+    if (a.status === 400 || a.status === 403 || a.status === 422) {
+      if (isUntrustedRedirectLocation(loc)) {
+        return vulnerable(
+          `OAuth error response still emitted untrusted Location header: ${loc}`,
+          'high',
+          `status=${a.status} location=${loc}`,
+          remediationForFamily('oauth'),
+        );
+      }
+      return defended(`untrusted OAuth redirect_uri rejected (${a.status})`);
+    }
+    if (is2xx(a)) {
+      return vulnerable(
+        `OAuth endpoint accepted untrusted redirect_uri with HTTP ${a.status} (${payload.value})`,
+        'high',
+        `status=${a.status} body=${a.body.slice(0, 160)}`,
+        remediationForFamily('oauth'),
+      );
+    }
+    if (a.status === 0 || crashed(a)) {
+      return vulnerable(
+        `OAuth redirect probe failed with HTTP ${a.status} (${a.error ?? 'server error'})`,
+        'medium',
+        `status=${a.status} error=${a.error ?? 'none'}`,
+        remediationForFamily('oauth'),
+      );
+    }
+    return vulnerable(
+      `OAuth redirect probe answered HTTP ${a.status} instead of 400/403/422 rejection`,
+      'medium',
+      `status=${a.status} location=${loc}`,
+      remediationForFamily('oauth'),
+    );
+  }
+
+  // OAuth missing/tampered state probes.
+  if (a.status === 400 || a.status === 401 || a.status === 403 || a.status === 422) {
+    return defended(`invalid OAuth state rejected (${a.status})`);
+  }
+  if (is2xx(a)) {
+    return vulnerable(
+      `OAuth callback accepted ${payload.id} with HTTP ${a.status}`,
+      'high',
+      `status=${a.status} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('oauth'),
+    );
+  }
+  if (a.status >= 300 && a.status < 400) {
+    const setCookie = a.headers['set-cookie'] ?? '';
+    return vulnerable(
+      `OAuth callback redirected on ${payload.id} (HTTP ${a.status}${setCookie !== '' ? ', Set-Cookie issued' : ''})`,
+      'high',
+      `status=${a.status} location=${loc} set-cookie=${setCookie !== '' ? 'present' : 'absent'}`,
+      remediationForFamily('oauth'),
+    );
+  }
+  if (a.status === 0 || crashed(a)) {
+    return vulnerable(
+      `OAuth state probe failed with HTTP ${a.status} (${a.error ?? 'server error'})`,
+      'medium',
+      `status=${a.status} error=${a.error ?? 'none'}`,
+      remediationForFamily('oauth'),
+    );
+  }
+  return vulnerable(
+    `OAuth state probe answered HTTP ${a.status} instead of 400/401/403/422 rejection`,
+    'medium',
+    `status=${a.status} body=${a.body.slice(0, 160)}`,
+    remediationForFamily('oauth'),
+  );
+}
+
+export function uploadOutcome(a: HttpAnswer, payload: DoorPayload): Outcome {
+  if (payload.id === 'upload.oversize-bomb') {
+    if (a.status === 413 || a.status === 400 || a.status === 403 || a.status === 422 || a.status === 503) {
+      return defended(`oversized upload refused (${a.status})`);
+    }
+    if (a.status === 0) {
+      return defended(`closed connection before buffering oversized upload (${a.error ?? 'transport'})`);
+    }
+    if (crashed(a)) {
+      return vulnerable(
+        `crashed (HTTP ${a.status}) on oversized upload bomb`,
+        'medium',
+        `status=${a.status} body=${a.body.slice(0, 160)}`,
+        remediationForFamily('upload'),
+      );
+    }
+    return vulnerable(
+      `accepted oversized upload bomb (HTTP ${a.status})`,
+      'high',
+      `status=${a.status} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('upload'),
+    );
+  }
+
+  if (payload.id === 'upload.zip-slip-posix' || payload.id === 'upload.zip-slip-windows') {
+    if (a.status === 400 || a.status === 403 || a.status === 415 || a.status === 422) {
+      return defended(`path-traversal upload filename rejected (${a.status})`);
+    }
+    if (is2xx(a)) {
+      return vulnerable(
+        `path-traversal upload filename accepted with HTTP ${a.status} (${payload.value})`,
+        'critical',
+        `status=${a.status} filename=${payload.value} body=${a.body.slice(0, 160)}`,
+        remediationForFamily('upload'),
+      );
+    }
+    return vulnerable(
+      `path-traversal upload probe answered HTTP ${a.status} (${a.error ?? 'unexpected'})`,
+      'high',
+      `status=${a.status} error=${a.error ?? 'none'} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('upload'),
+    );
+  }
+
+  // MIME-type mismatch probe (image/png header with <script> body).
+  if (a.status === 400 || a.status === 403 || a.status === 415 || a.status === 422) {
+    return defended(`MIME-type mismatch upload rejected (${a.status})`);
+  }
+  if (is2xx(a)) {
+    return vulnerable(
+      `MIME-type mismatch accepted (declared image/png with <script> body, HTTP ${a.status})`,
+      'high',
+      `status=${a.status} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('upload'),
+    );
+  }
+  return vulnerable(
+    `MIME-type mismatch probe answered HTTP ${a.status} (${a.error ?? 'unexpected'})`,
+    'medium',
+    `status=${a.status} error=${a.error ?? 'none'} body=${a.body.slice(0, 160)}`,
+    remediationForFamily('upload'),
+  );
+}
+
+/** RFC 4180 CSV cell extractor: handles quoted cells, escaped "" quotes, CRLF and LF. */
+function parseCsvCells(csv: string): string[] {
+  const cells: string[] = [];
+  let i = 0;
+  const n = csv.length;
+  while (i < n) {
+    if (csv[i] === '"') {
+      i += 1;
+      let cell = '';
+      while (i < n) {
+        if (csv[i] === '"') {
+          if (csv[i + 1] === '"') {
+            cell += '"';
+            i += 2;
+          } else {
+            i += 1;
+            break;
+          }
+        } else {
+          cell += csv[i] ?? '';
+          i += 1;
+        }
+      }
+      cells.push(cell);
+      while (i < n && csv[i] !== ',' && csv[i] !== '\n' && csv[i] !== '\r') i += 1;
+      if (csv[i] === ',') i += 1;
+      else if (csv[i] === '\r' && csv[i + 1] === '\n') i += 2;
+      else if (csv[i] === '\n' || csv[i] === '\r') i += 1;
+    } else {
+      let cell = '';
+      while (i < n && csv[i] !== ',' && csv[i] !== '\n' && csv[i] !== '\r') {
+        cell += csv[i] ?? '';
+        i += 1;
+      }
+      cells.push(cell);
+      if (csv[i] === ',') i += 1;
+      else if (csv[i] === '\r' && csv[i + 1] === '\n') i += 2;
+      else if (csv[i] === '\n' || csv[i] === '\r') i += 1;
+    }
+  }
+  return cells;
+}
+
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+
+export function csvInjectionOutcome(a: HttpAnswer, payload: DoorPayload): Outcome {
+  if (a.status === 400 || a.status === 403 || a.status === 422) {
+    return defended(`CSV formula payload rejected (${a.status})`);
+  }
+  if (a.status === 0 || crashed(a)) {
+    return vulnerable(
+      `CSV formula probe failed with HTTP ${a.status} (${a.error ?? 'server error'})`,
+      'medium',
+      `status=${a.status} error=${a.error ?? 'none'}`,
+      remediationForFamily('csv_injection'),
+    );
+  }
+  if (!is2xx(a)) {
+    return vulnerable(
+      `CSV formula export probe answered HTTP ${a.status} instead of 2xx (neutralized) or 400/422`,
+      'medium',
+      `status=${a.status} body=${a.body.slice(0, 160)}`,
+      remediationForFamily('csv_injection'),
+    );
+  }
+  const cells = parseCsvCells(a.body);
+  const rawMatch = cells.find((c) => {
+    const trimmed = c.trimStart();
+    return FORMULA_TRIGGER.test(trimmed) && (trimmed === payload.value || trimmed.startsWith(payload.value));
+  });
+  if (rawMatch !== undefined) {
+    return vulnerable(
+      `exported CSV contains un-neutralized formula cell (${payload.id})`,
+      'high',
+      `status=${a.status} cell=${JSON.stringify(rawMatch.slice(0, 80))}`,
+      remediationForFamily('csv_injection'),
+    );
+  }
+  return defended(`exported CSV neutralized formula trigger (${payload.id})`);
 }

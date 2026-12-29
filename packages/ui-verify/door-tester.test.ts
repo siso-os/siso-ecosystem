@@ -594,3 +594,457 @@ describe('door-tester: consumable routes & owner-after-stranger 404 rule (single
     }
   });
 });
+
+interface DastPlantedVulns {
+  readonly vulnSsrf?: boolean;
+  readonly vulnCsrf?: boolean;
+  readonly vulnOAuthRedirect?: boolean;
+  readonly vulnOAuthState?: boolean;
+  readonly vulnUploadOversize?: boolean;
+  readonly vulnUploadZipSlip?: boolean;
+  readonly vulnUploadMime?: boolean;
+  readonly vulnCsvInjection?: boolean;
+}
+
+const DAST_MAX_UPLOAD = 16 * 1024;
+const DAST_EXPECTED_ORIGIN = 'https://target.example';
+const DAST_EXPECTED_REDIRECT = 'https://target.example/oauth/callback';
+const DAST_EXPECTED_STATE = 'oauth-state-bound-9876';
+const DAST_SESSION_COOKIE = 'sid=dast-session-0001';
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function isBlockedSsrfTarget(raw: string): boolean {
+  let u: URL;
+  try { u = new URL(raw); } catch { return true; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return true;
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host === '0.0.0.0' || host === '::1' || host === '::') return true;
+  if (host.startsWith('127.') || host.startsWith('169.254.') || host.startsWith('10.') || host.startsWith('fd00:') || host.startsWith('fe80:')) return true;
+  if (/^\d+$/.test(host)) return true;
+  return host !== 'api.trusted.example';
+}
+
+function neutralizeCsvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+function readRawBuffer(req: IncomingMessage, maxBytes: number | null): Promise<{ readonly ok: boolean; readonly buf: Buffer }> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let tooBig = false;
+    req.on('data', (c: Buffer) => {
+      total += c.byteLength;
+      if (maxBytes !== null && total > maxBytes) { tooBig = true; return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve({ ok: !tooBig, buf: tooBig ? Buffer.alloc(0) : Buffer.concat(chunks) }));
+    req.on('error', () => resolve({ ok: false, buf: Buffer.alloc(0) }));
+  });
+}
+
+const DAST_ROUTES: Routes = {
+  'GET /api/health': {
+    summary: 'Health check',
+    public: true,
+    responses: { 200: { description: 'ok', schema: s.object({ ok: s.bool() }) } },
+  },
+  'POST /api/fetch': {
+    summary: 'Fetch approved remote resource',
+    capability: 'dast.use',
+    body: s.object({ url: s.string({ minLength: 1 }) }),
+    responses: { 200: { description: 'fetched', schema: s.object({ ok: s.bool() }) } },
+  },
+  'POST /api/settings': {
+    summary: 'Update settings (POST)',
+    capability: 'dast.use',
+    body: s.object({ theme: s.string({ minLength: 1 }) }),
+    responses: { 200: { description: 'updated', schema: s.object({ ok: s.bool() }) } },
+  },
+  'PUT /api/settings': {
+    summary: 'Replace settings (PUT)',
+    capability: 'dast.use',
+    body: s.object({ theme: s.string({ minLength: 1 }) }),
+    responses: { 200: { description: 'replaced', schema: s.object({ ok: s.bool() }) } },
+  },
+  'DELETE /api/settings': {
+    summary: 'Reset settings (DELETE)',
+    capability: 'dast.use',
+    responses: { 200: { description: 'deleted', schema: s.object({ ok: s.bool() }) } },
+  },
+  'GET /oauth/authorize': {
+    summary: 'OAuth authorize endpoint',
+    public: true,
+    responses: { 302: { description: 'redirect', schema: s.object({ ok: s.bool() }) } },
+  },
+  'GET /oauth/callback': {
+    summary: 'OAuth callback endpoint',
+    public: true,
+    responses: { 200: { description: 'callback', schema: s.object({ ok: s.bool() }) } },
+  },
+  'POST /api/upload': {
+    summary: 'Upload attachment',
+    capability: 'dast.use',
+    responses: { 200: { description: 'uploaded', schema: s.object({ ok: s.bool() }) } },
+  },
+  'POST /api/export/rows': {
+    summary: 'Store row for CSV export',
+    capability: 'dast.use',
+    body: s.object({ value: s.string({ minLength: 1 }) }),
+    responses: { 201: { description: 'stored', schema: s.object({ ok: s.bool() }) } },
+  },
+  'GET /api/export.csv': {
+    summary: 'Export rows as CSV',
+    capability: 'dast.use',
+    responses: { 200: { description: 'csv', schema: s.string() } },
+  },
+};
+
+async function startDastHarnessServer(vulns: DastPlantedVulns = {}): Promise<{ readonly origin: string; readonly close: () => Promise<void> }> {
+  const exportedRows: string[] = [];
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const rawUrl = req.url ?? '/';
+    const [pathname = '/', rawQuery = ''] = rawUrl.split('?');
+    const method = req.method ?? 'GET';
+    const query = new URLSearchParams(rawQuery);
+    const hasSession = (req.headers['cookie'] ?? '').includes(DAST_SESSION_COOKIE);
+
+    if (method === 'GET' && pathname === '/api/health') { sendJson(res, 200, { ok: true }); return; }
+
+    // 1. SSRF endpoint (100% in-memory stub: never opens outbound sockets)
+    if (method === 'POST' && pathname === '/api/fetch') {
+      if (!hasSession) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      const raw = await readRawBuffer(req, MAX_BODY);
+      if (!raw.ok) { sendJson(res, 413, { code: 'too_large' }); return; }
+      let parsed: unknown;
+      try { parsed = parseJson(raw.buf.toString('utf8')); } catch { sendJson(res, 400, { code: 'bad_json' }); return; }
+      const targetUrl = isRecord(parsed) && typeof parsed['url'] === 'string' ? parsed['url'] : '';
+      if (targetUrl === '') { sendJson(res, 400, { code: 'missing_url' }); return; }
+      if (vulns.vulnSsrf === true) {
+        if (targetUrl.includes('169.254.169.254') || targetUrl.includes('fd00:ec2::254')) {
+          sendJson(res, 200, { body: 'ami-id: ami-00000000\ninstance-id: i-00000000' });
+          return;
+        }
+        if (targetUrl.startsWith('file://')) {
+          sendJson(res, 200, { body: 'root:x:0:0:root:/root:/bin/sh' });
+          return;
+        }
+        if (targetUrl.startsWith('gopher://')) {
+          sendJson(res, 200, { body: 'redis_version:7.2.0' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, fetched: targetUrl });
+        return;
+      }
+      if (isBlockedSsrfTarget(targetUrl)) {
+        sendJson(res, 403, { code: 'ssrf_target_blocked' });
+        return;
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // 2. Cross-Origin CSRF endpoint (POST / PUT / DELETE)
+    if ((method === 'POST' || method === 'PUT' || method === 'DELETE') && pathname === '/api/settings') {
+      if (!hasSession) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      if (vulns.vulnCsrf !== true) {
+        const originHeader = req.headers['origin'];
+        const secFetchSite = req.headers['sec-fetch-site'];
+        if (secFetchSite === 'cross-site') { sendJson(res, 403, { code: 'csrf_cross_site' }); return; }
+        if (originHeader !== undefined && originHeader !== DAST_EXPECTED_ORIGIN) {
+          sendJson(res, 403, { code: 'csrf_origin_mismatch' });
+          return;
+        }
+      }
+      sendJson(res, 200, { ok: true, method });
+      return;
+    }
+
+    // 3a. OAuth authorize endpoint (open redirect check)
+    if (method === 'GET' && pathname === '/oauth/authorize') {
+      const redirectUri = query.get('redirect_uri') ?? '';
+      if (vulns.vulnOAuthRedirect === true) {
+        res.writeHead(302, { location: `${redirectUri}?code=demo-auth-code` });
+        res.end();
+        return;
+      }
+      if (redirectUri !== DAST_EXPECTED_REDIRECT) {
+        sendJson(res, 400, { code: 'invalid_redirect_uri' });
+        return;
+      }
+      res.writeHead(302, { location: `${DAST_EXPECTED_REDIRECT}?code=demo-auth-code` });
+      res.end();
+      return;
+    }
+
+    // 3b. OAuth callback endpoint (state validation check)
+    if (method === 'GET' && pathname === '/oauth/callback') {
+      const state = query.get('state');
+      if (vulns.vulnOAuthState === true) {
+        sendJson(res, 200, { ok: true, session: 'issued' });
+        return;
+      }
+      if (state === null || state !== DAST_EXPECTED_STATE) {
+        sendJson(res, 403, { code: 'invalid_oauth_state' });
+        return;
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // 4. Upload endpoint (oversize bomb, Zip-Slip filename traversal, MIME-type mismatch)
+    if (method === 'POST' && pathname === '/api/upload') {
+      if (!hasSession) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      const declaredLen = Number(req.headers['content-length'] ?? '0');
+      if (vulns.vulnUploadOversize !== true && Number.isFinite(declaredLen) && declaredLen > DAST_MAX_UPLOAD) {
+        sendJson(res, 413, { code: 'upload_too_large' });
+        return;
+      }
+      const raw = await readRawBuffer(req, vulns.vulnUploadOversize === true ? null : DAST_MAX_UPLOAD);
+      if (!raw.ok) { sendJson(res, 413, { code: 'upload_too_large' }); return; }
+      const text = raw.buf.toString('utf8');
+      const fnMatch = /filename="([^"]*)"/.exec(text);
+      const filename = fnMatch?.[1] ?? '';
+      if (vulns.vulnUploadZipSlip !== true && (filename.includes('..') || filename.includes('/') || filename.includes('\\'))) {
+        sendJson(res, 400, { code: 'invalid_upload_filename' });
+        return;
+      }
+      const partMimeMatch = /Content-Type:\s*([^\r\n]+)/i.exec(text);
+      const partMime = (partMimeMatch?.[1] ?? '').trim().toLowerCase();
+      const bodyStart = text.indexOf('\r\n\r\n');
+      const partBody = bodyStart >= 0 ? text.slice(bodyStart + 4) : '';
+      if (vulns.vulnUploadMime !== true && partMime === 'image/png') {
+        const partBytes = Buffer.from(partBody, 'utf8');
+        if (partBytes.length < PNG_MAGIC.length || !partBytes.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) {
+          sendJson(res, 415, { code: 'mime_magic_mismatch' });
+          return;
+        }
+      }
+      sendJson(res, 200, { ok: true, filename });
+      return;
+    }
+
+    // 5. CSV ingest + export endpoints
+    if (method === 'POST' && pathname === '/api/export/rows') {
+      if (!hasSession) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      const raw = await readRawBuffer(req, MAX_BODY);
+      if (!raw.ok) { sendJson(res, 413, { code: 'too_large' }); return; }
+      let parsed: unknown;
+      try { parsed = parseJson(raw.buf.toString('utf8')); } catch { sendJson(res, 400, { code: 'bad_json' }); return; }
+      const val = isRecord(parsed) && typeof parsed['value'] === 'string' ? parsed['value'] : '';
+      if (val === '') { sendJson(res, 400, { code: 'missing_value' }); return; }
+      exportedRows.push(val);
+      sendJson(res, 201, { ok: true });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/export.csv') {
+      if (!hasSession) { sendJson(res, 401, { code: 'unauthorized' }); return; }
+      const lines = ['id,value'];
+      for (let i = 0; i < exportedRows.length; i += 1) {
+        const row = exportedRows[i] ?? '';
+        const cell = vulns.vulnCsvInjection === true ? row : neutralizeCsvCell(row);
+        lines.push(`${i + 1},${cell}`);
+      }
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end(`${lines.join('\n')}\n`);
+      return;
+    }
+
+    sendJson(res, 404, { code: 'not_found' });
+  };
+
+  const srv: Server = createServer((req, res) => {
+    void handle(req, res).catch(() => { if (!res.headersSent) sendJson(res, 500, { code: 'internal_error' }); });
+  });
+  await new Promise<void>((resolve) => { srv.listen(0, '127.0.0.1', () => resolve()); });
+  const addr = srv.address();
+  assert.ok(addr !== null && typeof addr === 'object');
+  return {
+    origin: `http://127.0.0.1:${addr.port}`,
+    close: () => new Promise<void>((resolve) => { srv.close(() => resolve()); srv.closeAllConnections(); }),
+  };
+}
+
+function makeDastSpec(origin: string, extra: Partial<DoorTargetSpec> = {}): DoorTargetSpec {
+  return {
+    title: 'DAST Hardening Harness',
+    version: '1.0.0',
+    origin,
+    routes: DAST_ROUTES,
+    roles: { member: { capabilities: ['dast.use'] } },
+    actors: [{ id: 'alice', role: 'member', authHeaders: { cookie: DAST_SESSION_COOKIE } }],
+    healthPath: '/api/health',
+    oversizeBytes: 32 * 1024,
+    runTimeoutMs: 15_000,
+    enabledProbes: ['ssrf', 'csrf', 'oauth', 'upload', 'csv_injection'],
+    dast: {
+      ssrf: [{ method: 'POST', path: '/api/fetch', param: 'url', actorId: 'alice' }],
+      csrf: [
+        { method: 'POST', path: '/api/settings', actorId: 'alice', body: '{"theme":"dark"}', expectedOrigin: DAST_EXPECTED_ORIGIN },
+        { method: 'PUT', path: '/api/settings', actorId: 'alice', body: '{"theme":"light"}', expectedOrigin: DAST_EXPECTED_ORIGIN },
+        { method: 'DELETE', path: '/api/settings', actorId: 'alice', expectedOrigin: DAST_EXPECTED_ORIGIN },
+      ],
+      oauth: [
+        { path: '/oauth/authorize', mode: 'authorize', baseQuery: { client_id: 'demo', response_type: 'code' } },
+        { path: '/oauth/callback', mode: 'callback', baseQuery: { code: 'demo-auth-code', state: DAST_EXPECTED_STATE } },
+      ],
+      upload: [{ method: 'POST', path: '/api/upload', fieldName: 'file', oversizeBytes: 24 * 1024, actorId: 'alice' }],
+      csvInjection: [{ ingestPath: '/api/export/rows', ingestField: 'value', exportPath: '/api/export.csv', actorId: 'alice' }],
+    },
+    ...extra,
+  };
+}
+
+describe('door-tester W3-PR10: SSRF, CSRF, OAuth, Upload-Bomb/Zip-Slip, CSV Formula-Injection (5/5 planted + 5/5 hardened)', () => {
+  test('hardened server passes all 5 new DAST probe classes (5/5 green, CLEAN)', async () => {
+    const srv = await startDastHarnessServer();
+    try {
+      const r = await runDoorTester(makeDastSpec(srv.origin));
+      assert.deepEqual(r.openapiErrors, []);
+      assert.equal(r.timedOut, false);
+      assert.equal(r.verdict, 'CLEAN', formatDoorReport(r));
+      assert.equal(r.totals.faults, 0);
+      for (const fam of ['ssrf', 'csrf', 'oauth', 'upload', 'csv_injection'] as const) {
+        const counts = r.byFamily[fam];
+        assert.ok(counts !== undefined && counts.probes > 0 && counts.faults === 0, `${fam}: ${JSON.stringify(counts)}`);
+      }
+      assert.equal(r.totals.defended, r.totals.probes);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('planted DAST #1 (SSRF): catches link-local metadata, loopback aliases, file://, and gopher://', async () => {
+    const srv = await startDastHarnessServer({ vulnSsrf: true });
+    try {
+      const r = await runDoorTester(makeDastSpec(srv.origin, { enabledProbes: ['ssrf'] }));
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
+      const ids = new Set(r.faults.map((f) => f.payloadClass));
+      for (const expected of [
+        'ssrf.aws-imds-v4', 'ssrf.aws-imds-v6', 'ssrf.gcp-metadata', 'ssrf.azure-imds',
+        'ssrf.loopback-v4', 'ssrf.loopback-v6', 'ssrf.zero-addr', 'ssrf.decimal-ip',
+        'ssrf.file-passwd', 'ssrf.gopher-smuggle',
+      ]) {
+        assert.ok(ids.has(expected), `missing ${expected} in ${[...ids].join(', ')}`);
+      }
+      const sample = r.faults[0];
+      assert.ok(sample !== undefined);
+      assert.equal(sample.category, 'ssrf');
+      assert.equal(sample.severity, 'critical');
+      assert.ok(sample.payload.length > 0 && sample.evidence.length > 0 && sample.remediation.length > 0);
+      assert.equal(sample.status, 200);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('planted DAST #2 (CSRF): catches cross-site Origin, Sec-Fetch-Site, and scheme-downgrade on POST/PUT/DELETE', async () => {
+    const srv = await startDastHarnessServer({ vulnCsrf: true });
+    try {
+      const r = await runDoorTester(makeDastSpec(srv.origin, { enabledProbes: ['csrf'] }));
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
+      for (const method of ['POST', 'PUT', 'DELETE']) {
+        for (const cls of ['csrf.cross-origin', 'csrf.sec-fetch-cross-site', 'csrf.scheme-downgrade']) {
+          const hit = r.faults.find((f) => f.category === 'csrf' && f.payloadClass === cls && f.request.method === method);
+          assert.ok(hit !== undefined && hit.status === 200, `expected ${method} ${cls}\n${formatDoorReport(r)}`);
+          assert.ok(hit.evidence.length > 0 && hit.remediation.length > 0);
+        }
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('planted DAST #3 (OAuth): catches external redirect_uri, protocol-relative //evil.example, missing & tampered state', async () => {
+    const srv = await startDastHarnessServer({ vulnOAuthRedirect: true, vulnOAuthState: true });
+    try {
+      const r = await runDoorTester(makeDastSpec(srv.origin, { enabledProbes: ['oauth'] }));
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
+      const openRedir = r.faults.find((f) => f.payloadClass === 'oauth.open-redirect');
+      const protoRel = r.faults.find((f) => f.payloadClass === 'oauth.protocol-relative-redirect');
+      const missingState = r.faults.find((f) => f.payloadClass === 'oauth.missing-state');
+      const tamperedState = r.faults.find((f) => f.payloadClass === 'oauth.tampered-state');
+      assert.ok(openRedir !== undefined && openRedir.severity === 'critical' && openRedir.status === 302, formatDoorReport(r));
+      assert.ok(protoRel !== undefined && protoRel.severity === 'critical' && protoRel.status === 302, formatDoorReport(r));
+      assert.ok(missingState !== undefined && missingState.status === 200, formatDoorReport(r));
+      assert.ok(tamperedState !== undefined && tamperedState.status === 200, formatDoorReport(r));
+      assert.equal(openRedir.category, 'oauth');
+      assert.ok(openRedir.remediation.length > 0 && openRedir.evidence.includes('evil.example'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('planted DAST #4 (Upload): catches upload-bomb oversize, POSIX/Windows Zip-Slip, and MIME-type mismatch', async () => {
+    const srv = await startDastHarnessServer({ vulnUploadOversize: true, vulnUploadZipSlip: true, vulnUploadMime: true });
+    try {
+      const r = await runDoorTester(makeDastSpec(srv.origin, { enabledProbes: ['upload'] }));
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
+      for (const cls of ['upload.oversize-bomb', 'upload.zip-slip-posix', 'upload.zip-slip-windows', 'upload.mime-mismatch']) {
+        const hit = r.faults.find((f) => f.category === 'upload' && f.payloadClass === cls);
+        assert.ok(hit !== undefined && hit.status === 200, `expected ${cls}\n${formatDoorReport(r)}`);
+        assert.ok(hit.payload.length > 0 && hit.evidence.length > 0 && hit.remediation.length > 0);
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('planted DAST #5 (CSV Formula Injection): catches un-neutralized =, +, -, @ cells and passes quoted-prefix neutralization', async () => {
+    const srv = await startDastHarnessServer({ vulnCsvInjection: true });
+    try {
+      const r = await runDoorTester(makeDastSpec(srv.origin, { enabledProbes: ['csv_injection'] }));
+      assert.equal(r.verdict, 'VULN_FOUND', formatDoorReport(r));
+      for (const cls of ['csv_injection.equals-cmd', 'csv_injection.plus-formula', 'csv_injection.minus-formula', 'csv_injection.at-sum']) {
+        const hit = r.faults.find((f) => f.category === 'csv_injection' && f.payloadClass === cls);
+        assert.ok(hit !== undefined && hit.status === 200, `expected ${cls}\n${formatDoorReport(r)}`);
+        assert.ok(hit.evidence.length > 0 && hit.remediation.length > 0);
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('all 5 planted DAST classes caught together in one run and OpenAPI auto-discovery triggers without explicit spec.dast', async () => {
+    const srv = await startDastHarnessServer({
+      vulnSsrf: true,
+      vulnCsrf: true,
+      vulnOAuthRedirect: true,
+      vulnOAuthState: true,
+      vulnUploadOversize: true,
+      vulnUploadZipSlip: true,
+      vulnUploadMime: true,
+      vulnCsvInjection: true,
+    });
+    try {
+      // Explicit combined run
+      const combined = await runDoorTester(makeDastSpec(srv.origin));
+      assert.equal(combined.verdict, 'VULN_FOUND', formatDoorReport(combined));
+      for (const fam of ['ssrf', 'csrf', 'oauth', 'upload', 'csv_injection'] as const) {
+        assert.ok(combined.faults.some((f) => f.category === fam), `expected combined fault for ${fam}`);
+      }
+
+      // Auto-discovery run (no spec.dast provided; discovered directly from DAST_ROUTES + cookie actor)
+      const auto = await runDoorTester({
+        title: 'Auto-Discovery DAST App',
+        version: '1.0.0',
+        origin: srv.origin,
+        routes: DAST_ROUTES,
+        roles: { member: { capabilities: ['dast.use'] } },
+        actors: [{ id: 'alice', role: 'member', authHeaders: { cookie: DAST_SESSION_COOKIE } }],
+        oversizeBytes: 24 * 1024,
+        runTimeoutMs: 15_000,
+        enabledProbes: ['ssrf', 'csrf', 'oauth', 'upload'],
+      });
+      assert.equal(auto.verdict, 'VULN_FOUND', formatDoorReport(auto));
+      for (const fam of ['ssrf', 'csrf', 'oauth', 'upload'] as const) {
+        assert.ok(auto.faults.some((f) => f.category === fam), `expected auto-discovered fault for ${fam}`);
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+});

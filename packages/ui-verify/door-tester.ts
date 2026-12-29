@@ -9,9 +9,11 @@ import { request } from 'node:http';
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
 import { assertLoopbackOrigin } from './dev-fuzz-guard.ts';
 import {
-  CRLF_PAYLOADS, HOST_POISON, LeakScanner, PROTO_PAYLOADS, ROBUSTNESS_PAYLOADS, SQLI_PAYLOADS, TRAVERSAL_PAYLOADS,
-  XSS_PAYLOADS, accessDeniedOutcome, bodyForSchema, bodySchemasFromOpenApi, crlfOutcome, hostHeaderOutcome,
-  injectionOutcome, oversizeOutcome, traversalOutcome, valueForSchema, vulnerable, xssOutcome,
+  CRLF_PAYLOADS, CSRF_PAYLOADS, CSV_INJECTION_PAYLOADS, HOST_POISON, LeakScanner, OAUTH_PAYLOADS, PROTO_PAYLOADS,
+  ROBUSTNESS_PAYLOADS, SQLI_PAYLOADS, SSRF_PAYLOADS, TRAVERSAL_PAYLOADS, UPLOAD_PAYLOADS, XSS_PAYLOADS,
+  accessDeniedOutcome, bodyForSchema, bodySchemasFromOpenApi, buildMultipartUpload, crlfOutcome, csrfHeadersFor,
+  csrfOutcome, csvInjectionOutcome, hostHeaderOutcome, injectionOutcome, oauthOutcome, oversizeOutcome,
+  remediationForFamily, ssrfOutcome, traversalOutcome, uploadOutcome, valueForSchema, vulnerable, xssOutcome,
 } from './door-payloads.ts';
 import type { AttackFamily, DoorPayload, HttpAnswer, Outcome, Severity } from './door-payloads.ts';
 import { exportOpenApi, validateOpenApi } from './openapi-export.ts';
@@ -44,6 +46,57 @@ export interface DoorSpoiledAuth {
   readonly headers: Readonly<Record<string, string>>;
 }
 
+export interface SsrfProbeTarget {
+  readonly method?: 'GET' | 'POST' | 'PUT';
+  readonly path: string;
+  readonly param?: string;
+  readonly actorId?: string;
+  readonly extraBody?: Readonly<Record<string, unknown>>;
+}
+
+export interface CsrfProbeTarget {
+  readonly method: 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+  readonly path: string;
+  readonly actorId?: string;
+  readonly body?: string;
+  readonly expectedOrigin?: string;
+}
+
+export interface OAuthProbeTarget {
+  readonly path: string;
+  readonly mode?: 'authorize' | 'callback' | 'both';
+  readonly redirectParam?: string;
+  readonly stateParam?: string;
+  readonly baseQuery?: Readonly<Record<string, string>>;
+  readonly actorId?: string;
+}
+
+export interface UploadProbeTarget {
+  readonly method?: 'POST' | 'PUT';
+  readonly path: string;
+  readonly fieldName?: string;
+  readonly oversizeBytes?: number;
+  readonly actorId?: string;
+}
+
+export interface CsvInjectionProbeTarget {
+  readonly ingestPath?: string;
+  readonly ingestMethod?: 'POST' | 'PUT';
+  readonly ingestField?: string;
+  readonly ingestExtraBody?: Readonly<Record<string, unknown>>;
+  readonly exportPath: string;
+  readonly exportQueryParam?: string;
+  readonly actorId?: string;
+}
+
+export interface DoorDastTargets {
+  readonly ssrf?: readonly SsrfProbeTarget[];
+  readonly csrf?: readonly CsrfProbeTarget[];
+  readonly oauth?: readonly OAuthProbeTarget[];
+  readonly upload?: readonly UploadProbeTarget[];
+  readonly csvInjection?: readonly CsvInjectionProbeTarget[];
+}
+
 export interface DoorTargetSpec {
   readonly title?: string;
   readonly version?: string;
@@ -63,6 +116,10 @@ export interface DoorTargetSpec {
   readonly timeoutMs?: number;
   /** Whole-run time limit in ms (default 60000); exceeding it aborts immediately and fails the run. */
   readonly runTimeoutMs?: number;
+  /** Optional probe family allow-list; defaults to all core probes plus configured/auto-discovered DAST probes. */
+  readonly enabledProbes?: readonly AttackFamily[];
+  /** Optional explicit DAST probe targets for SSRF, CSRF, OAuth, upload-bomb/zip-slip, and CSV formula injection. */
+  readonly dast?: DoorDastTargets;
 }
 
 export interface ExactRequest {
@@ -75,12 +132,16 @@ export interface ExactRequest {
 export interface DoorFault {
   readonly route: string;
   readonly family: AttackFamily;
+  readonly category: AttackFamily;
   readonly payloadClass: string;
+  readonly payload: string;
   readonly actor: string;
   readonly request: ExactRequest;
   readonly status: number;
   readonly severity: Severity;
   readonly reason: string;
+  readonly evidence: string;
+  readonly remediation: string;
 }
 
 export interface NotMeasuredRoute {
@@ -282,13 +343,29 @@ class RunState {
     a: HttpAnswer,
     o: Outcome,
     countDefended = true,
+    payloadValue?: string,
   ): void {
     this.probes += 1;
     const entry = this.byFamily.get(family) ?? { probes: 0, faults: 0 };
     entry.probes += 1;
     if (o.vuln) {
       entry.faults += 1;
-      this.faults.push({ route, family, payloadClass, actor, request: req, status: a.status, severity: o.severity, reason: o.reason });
+      const evidence = o.evidence ?? `status=${a.status}${a.error !== null ? ` error=${a.error}` : ''} ${o.reason}`;
+      const remediation = o.remediation ?? remediationForFamily(family);
+      this.faults.push({
+        route,
+        family,
+        category: family,
+        payloadClass,
+        payload: payloadValue ?? payloadClass,
+        actor,
+        request: req,
+        status: a.status,
+        severity: o.severity,
+        reason: o.reason,
+        evidence,
+        remediation,
+      });
     } else if (countDefended) {
       this.defended += 1;
     }
@@ -306,9 +383,19 @@ interface Ctx {
   readonly state: RunState;
   readonly capsByRole: ReadonlyMap<string, ReadonlySet<string>>;
   readonly allowByActor: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly enabledProbes: ReadonlySet<AttackFamily> | null;
   readonly concurrency: number;
   readonly timeoutMs: number;
   readonly runSignal: AbortSignal;
+}
+
+function isProbeEnabled(ctx: Ctx, family: AttackFamily): boolean {
+  return ctx.enabledProbes === null || ctx.enabledProbes.has(family);
+}
+
+function resolveActor(ctx: Ctx, actorId?: string): DoorActorSpec | undefined {
+  if (actorId !== undefined) return ctx.spec.actors.find((a) => a.id === actorId);
+  return ctx.spec.actors[0];
 }
 
 function buildReq(
@@ -358,12 +445,13 @@ async function fire(
   allow: ReadonlySet<string>,
   req: ExactRequest,
   judge: (a: HttpAnswer) => Outcome,
+  payloadValue?: string,
 ): Promise<HttpAnswer | null> {
   if (ctx.runSignal.aborted) return null;
   const a = await sendLoopback(ctx.spec.origin, req, ctx.timeoutMs, ctx.runSignal);
   if (ctx.runSignal.aborted) return null;
   recordLeaks(ctx, routeLabel, actorId, allow, req, a);
-  ctx.state.record(routeLabel, family, payloadClass, actorId, req, a, judge(a));
+  ctx.state.record(routeLabel, family, payloadClass, actorId, req, a, judge(a), true, payloadValue);
   return a;
 }
 
@@ -621,7 +709,7 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
     ...SQLI_PAYLOADS, ...TRAVERSAL_PAYLOADS, ...XSS_PAYLOADS,
     ...CRLF_PAYLOADS.filter((v) => v.id === 'crlf.encoded'),
     ...ROBUSTNESS_PAYLOADS.filter((v) => v.id !== 'robustness.bad-json'),
-  ];
+  ].filter((p) => isProbeEnabled(ctx, p.family));
   for (const p of pathVectors) {
     if (ctx.runSignal.aborted) return;
     const raw = p.family === 'traversal' || p.id === 'robustness.bad-percent' || p.id === 'crlf.encoded';
@@ -630,19 +718,20 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
       const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
       const vals = Object.fromEntries(r.params.map((k) => [k, p.value]));
       const req = buildReq(ctx, 'GET', fillPath(r.path, vals, p.value, raw), actor?.authHeaders ?? {});
-      await fire(ctx, `${r.method} ${r.path}`, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => outcomeForPayload(p, a));
+      await fire(ctx, `${r.method} ${r.path}`, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => outcomeForPayload(p, a), p.value);
     });
   }
 
   const plainGets = ctx.routes.filter((r) => r.method === 'GET' && r.params.length === 0);
-  for (const p of [...SQLI_PAYLOADS, ...XSS_PAYLOADS.slice(0, 1)]) {
+  const queryVectors = [...SQLI_PAYLOADS, ...XSS_PAYLOADS.slice(0, 1)].filter((p) => isProbeEnabled(ctx, p.family));
+  for (const p of queryVectors) {
     if (ctx.runSignal.aborted) return;
     const qs = QUERY_KEYS.map((k) => `${k}=${encodeURIComponent(p.value)}`).join('&');
     await mapBounded(plainGets, ctx.concurrency, async (r) => {
       const actor = actorWithCap(ctx, r.capability);
       const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
       const req = buildReq(ctx, 'GET', `${r.path}?${qs}`, actor?.authHeaders ?? {});
-      await fire(ctx, `${r.method} ${r.path}`, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => outcomeForPayload(p, a));
+      await fire(ctx, `${r.method} ${r.path}`, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => outcomeForPayload(p, a), p.value);
     });
   }
 
@@ -652,7 +741,11 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
     ...CRLF_PAYLOADS.filter((v) => v.id === 'crlf.bcc' || v.id === 'crlf.lf-only'),
     ...XSS_PAYLOADS.slice(0, 1),
     ...ROBUSTNESS_PAYLOADS.filter((v) => v.id === 'robustness.nul-byte'),
-  ];
+  ].filter((p) => isProbeEnabled(ctx, p.family));
+  const rawWriteVectors = [
+    ...ROBUSTNESS_PAYLOADS.filter((v) => v.id === 'robustness.bad-json'),
+    ...PROTO_PAYLOADS,
+  ].filter((p) => isProbeEnabled(ctx, p.family));
   for (const r of writes) {
     if (ctx.runSignal.aborted) return;
     const label = `${r.method} ${r.path}`;
@@ -665,34 +758,39 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
         if (ctx.runSignal.aborted) return;
         const body = bodyForSchema(schema, { payload: p.value, uuid: NIL_ID }, ctx.components);
         const req = buildReq(ctx, r.method, path, actor?.authHeaders ?? {}, {}, body, r.keyed);
-        await fire(ctx, label, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => outcomeForPayload(p, a));
+        await fire(ctx, label, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => outcomeForPayload(p, a), p.value);
       }
     }
-    for (const p of [...ROBUSTNESS_PAYLOADS.filter((v) => v.id === 'robustness.bad-json'), ...PROTO_PAYLOADS]) {
+    for (const p of rawWriteVectors) {
       if (ctx.runSignal.aborted) return;
       const req = buildReq(ctx, r.method, path, actor?.authHeaders ?? {}, {}, p.value, r.keyed);
-      await fire(ctx, label, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => injectionOutcome(a));
+      await fire(ctx, label, p.family, p.id, actor?.id ?? 'anonymous', allow, req, (a) => injectionOutcome(a), p.value);
     }
   }
 
-  for (const r of plainGets) {
-    if (ctx.runSignal.aborted) return;
-    const actor = actorWithCap(ctx, r.capability);
-    const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
-    const req = buildReq(ctx, 'GET', r.path, actor?.authHeaders ?? {}, { host: HOST_POISON });
-    await fire(ctx, `${r.method} ${r.path}`, 'host-header', 'host-header.poison', actor?.id ?? 'anonymous', allow, req,
-      (a) => hostHeaderOutcome(a, HOST_POISON));
+  if (isProbeEnabled(ctx, 'host-header')) {
+    for (const r of plainGets) {
+      if (ctx.runSignal.aborted) return;
+      const actor = actorWithCap(ctx, r.capability);
+      const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
+      const req = buildReq(ctx, 'GET', r.path, actor?.authHeaders ?? {}, { host: HOST_POISON });
+      await fire(ctx, `${r.method} ${r.path}`, 'host-header', 'host-header.poison', actor?.id ?? 'anonymous', allow, req,
+        (a) => hostHeaderOutcome(a, HOST_POISON), HOST_POISON);
+    }
   }
 
   const oversizeBytes = ctx.spec.oversizeBytes ?? 2 * 1024 * 1024;
-  if (oversizeBytes > 0 && writes.length > 0 && !ctx.runSignal.aborted) {
+  if (isProbeEnabled(ctx, 'oversize') && oversizeBytes > 0 && writes.length > 0 && !ctx.runSignal.aborted) {
     const big = `{"pad":"${'A'.repeat(oversizeBytes)}"}`;
     const target = writes.find((r) => ctx.schemas.has(`${r.method} ${r.path}`)) ?? writes[0];
     if (target !== undefined) {
       const actor = actorWithCap(ctx, target.capability);
       const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
       const req = buildReq(ctx, target.method, fillPath(target.path, actor?.ownParams ?? {}), actor?.authHeaders ?? {}, {}, big, target.keyed);
-      await fire(ctx, `${target.method} ${target.path}`, 'oversize', 'oversize.json-body', actor?.id ?? 'anonymous', allow, req, oversizeOutcome);
+      await fire(
+        ctx, `${target.method} ${target.path}`, 'oversize', 'oversize.json-body',
+        actor?.id ?? 'anonymous', allow, req, oversizeOutcome, `${oversizeBytes}B`,
+      );
     }
     if (ctx.spec.healthPath !== undefined && !ctx.runSignal.aborted) {
       const req = buildReq(ctx, 'GET', ctx.spec.healthPath, {});
@@ -701,6 +799,256 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
           ? { vuln: false, reason: `serving (${a.status})`, severity: 'low' }
           : vulnerable(`unhealthy after oversize (${a.status})`, 'high')
       ));
+    }
+  }
+}
+
+const URL_PARAM_NAMES = new Set(['url', 'uri', 'webhookUrl', 'webhook_url', 'callbackUrl', 'callback_url', 'fetchUrl', 'fetch_url', 'targetUrl', 'target_url']);
+const UPLOAD_BOUNDARY = '----SisoDoorUploadBoundary7f3a9c';
+
+function discoverSsrfTargets(ctx: Ctx): SsrfProbeTarget[] {
+  if (ctx.spec.dast?.ssrf !== undefined) return [...ctx.spec.dast.ssrf];
+  const discovered: SsrfProbeTarget[] = [];
+  for (const r of ctx.routes) {
+    const label = `${r.method} ${r.path}`;
+    if (r.method === 'GET') {
+      const q = r.queryParams.find((qp) => URL_PARAM_NAMES.has(qp.name) || qp.schema['format'] === 'uri' || qp.schema['format'] === 'url');
+      if (q !== undefined) discovered.push({ method: 'GET', path: fillPath(r.path, {}), param: q.name });
+    } else if (r.method === 'POST' || r.method === 'PUT') {
+      const schema = ctx.schemas.get(label);
+      const props = isRecord(schema) && isRecord(schema['properties']) ? schema['properties'] : null;
+      if (props === null) continue;
+      for (const [k, v] of Object.entries(props)) {
+        const isUrlFmt = isRecord(v) && (v['format'] === 'uri' || v['format'] === 'url');
+        if (isUrlFmt || URL_PARAM_NAMES.has(k)) {
+          discovered.push({ method: r.method, path: fillPath(r.path, {}), param: k });
+          break;
+        }
+      }
+    }
+  }
+  return discovered;
+}
+
+async function sweepSsrf(ctx: Ctx): Promise<void> {
+  const targets = discoverSsrfTargets(ctx);
+  for (const target of targets) {
+    if (ctx.runSignal.aborted) return;
+    const method = target.method ?? 'POST';
+    const param = target.param ?? 'url';
+    const actor = resolveActor(ctx, target.actorId);
+    const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
+    const label = `${method} ${target.path}`;
+    await mapBounded(SSRF_PAYLOADS, ctx.concurrency, async (p) => {
+      if (ctx.runSignal.aborted) return;
+      const getPath = `${target.path}${target.path.includes('?') ? '&' : '?'}${encodeURIComponent(param)}=${encodeURIComponent(p.value)}`;
+      const req = method === 'GET'
+        ? buildReq(ctx, 'GET', getPath, actor?.authHeaders ?? {})
+        : buildReq(ctx, method, target.path, actor?.authHeaders ?? {}, {}, JSON.stringify({ ...target.extraBody, [param]: p.value }));
+      await fire(ctx, label, 'ssrf', p.id, actor?.id ?? 'anonymous', allow, req, (a) => ssrfOutcome(a, p), p.value);
+    });
+  }
+}
+
+function discoverCsrfTargets(ctx: Ctx): CsrfProbeTarget[] {
+  if (ctx.spec.dast?.csrf !== undefined) return [...ctx.spec.dast.csrf];
+  const hasCookieActor = ctx.spec.actors.some((a) => Object.keys(a.authHeaders).some((k) => k.toLowerCase() === 'cookie'));
+  const explicitlyEnabled = ctx.enabledProbes?.has('csrf') === true;
+  if (!hasCookieActor && !explicitlyEnabled) return [];
+  const discovered: CsrfProbeTarget[] = [];
+  for (const plan of ctx.plans) {
+    const m = plan.route.method;
+    if (m === 'POST' || m === 'PUT' || m === 'DELETE' || m === 'PATCH') {
+      discovered.push({
+        method: m,
+        path: plan.basePath,
+        ...(plan.allowedActor !== undefined ? { actorId: plan.allowedActor.id } : {}),
+        ...(plan.validBody !== undefined ? { body: plan.validBody } : {}),
+      });
+    }
+  }
+  return discovered;
+}
+
+async function sweepCsrf(ctx: Ctx): Promise<void> {
+  const targets = discoverCsrfTargets(ctx);
+  for (const target of targets) {
+    if (ctx.runSignal.aborted) return;
+    const actor = resolveActor(ctx, target.actorId);
+    const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
+    const label = `${target.method} ${target.path}`;
+    await mapBounded(CSRF_PAYLOADS, ctx.concurrency, async (p) => {
+      if (ctx.runSignal.aborted) return;
+      const hostileHeaders = csrfHeadersFor(p, target.expectedOrigin);
+      const req = buildReq(ctx, target.method, target.path, actor?.authHeaders ?? {}, hostileHeaders, target.body ?? '{}');
+      const payloadSummary = Object.entries(hostileHeaders).map(([k, v]) => `${k}: ${v}`).join('; ');
+      await fire(ctx, label, 'csrf', p.id, actor?.id ?? 'anonymous', allow, req, (a) => csrfOutcome(a, p), payloadSummary);
+    });
+  }
+}
+
+function discoverOAuthTargets(ctx: Ctx): OAuthProbeTarget[] {
+  if (ctx.spec.dast?.oauth !== undefined) return [...ctx.spec.dast.oauth];
+  const discovered: OAuthProbeTarget[] = [];
+  for (const r of ctx.routes) {
+    if (r.method !== 'GET') continue;
+    const hasOAuthParam = r.queryParams.some((qp) => qp.name === 'redirect_uri' || qp.name === 'state');
+    const looksOAuthPath = /(?:^|\/)(?:oauth|authorize|callback)(?:\/|$)/i.test(r.path);
+    if (!hasOAuthParam && !looksOAuthPath) continue;
+    const mode: 'authorize' | 'callback' | 'both' = /callback/i.test(r.path)
+      ? 'callback'
+      : /authorize/i.test(r.path)
+        ? 'authorize'
+        : 'both';
+    discovered.push({ path: fillPath(r.path, {}), mode });
+  }
+  return discovered;
+}
+
+async function sweepOAuth(ctx: Ctx): Promise<void> {
+  const targets = discoverOAuthTargets(ctx);
+  for (const target of targets) {
+    if (ctx.runSignal.aborted) return;
+    const mode = target.mode ?? 'both';
+    const redirectParam = target.redirectParam ?? 'redirect_uri';
+    const stateParam = target.stateParam ?? 'state';
+    const actor = target.actorId !== undefined ? resolveActor(ctx, target.actorId) : undefined;
+    const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
+    const label = `GET ${target.path}`;
+    const payloads = OAUTH_PAYLOADS.filter((p) => {
+      const isState = p.id === 'oauth.missing-state' || p.id === 'oauth.tampered-state';
+      if (mode === 'authorize') return !isState;
+      if (mode === 'callback') return isState;
+      return true;
+    });
+    await mapBounded(payloads, ctx.concurrency, async (p) => {
+      if (ctx.runSignal.aborted) return;
+      const params = new URLSearchParams(target.baseQuery ?? {});
+      if (p.id === 'oauth.missing-state') {
+        params.delete(stateParam);
+      } else if (p.id === 'oauth.tampered-state') {
+        params.set(stateParam, p.value);
+      } else {
+        params.set(redirectParam, p.value);
+      }
+      const qs = params.toString();
+      const fullPath = qs === '' ? target.path : `${target.path}${target.path.includes('?') ? '&' : '?'}${qs}`;
+      const req = buildReq(ctx, 'GET', fullPath, actor?.authHeaders ?? {});
+      const payloadDisplay = p.id === 'oauth.missing-state' ? `${stateParam}=<omitted>` : p.value;
+      await fire(ctx, label, 'oauth', p.id, actor?.id ?? 'anonymous', allow, req, (a) => oauthOutcome(a, p), payloadDisplay);
+    });
+  }
+}
+
+function discoverUploadTargets(ctx: Ctx): UploadProbeTarget[] {
+  if (ctx.spec.dast?.upload !== undefined) return [...ctx.spec.dast.upload];
+  const discovered: UploadProbeTarget[] = [];
+  for (const r of ctx.routes) {
+    if (r.method !== 'POST' && r.method !== 'PUT') continue;
+    if (/(?:^|\/)(?:upload|uploads|files|attachments)(?:\/|$)/i.test(r.path)) {
+      discovered.push({ method: r.method, path: fillPath(r.path, {}) });
+    }
+  }
+  return discovered;
+}
+
+async function sweepUpload(ctx: Ctx): Promise<void> {
+  const targets = discoverUploadTargets(ctx);
+  for (const target of targets) {
+    if (ctx.runSignal.aborted) return;
+    const method = target.method ?? 'POST';
+    const fieldName = target.fieldName ?? 'file';
+    const oversizeBytes = target.oversizeBytes ?? ctx.spec.oversizeBytes ?? 2 * 1024 * 1024;
+    const actor = resolveActor(ctx, target.actorId);
+    const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
+    const label = `${method} ${target.path}`;
+    for (const p of UPLOAD_PAYLOADS) {
+      if (ctx.runSignal.aborted) return;
+      const mp = p.id === 'upload.oversize-bomb'
+        ? buildMultipartUpload({
+            boundary: UPLOAD_BOUNDARY,
+            fieldName,
+            filename: 'oversize.bin',
+            contentType: 'application/octet-stream',
+            content: 'A'.repeat(oversizeBytes),
+          })
+        : p.id === 'upload.mime-mismatch'
+          ? buildMultipartUpload({
+              boundary: UPLOAD_BOUNDARY,
+              fieldName,
+              filename: 'probe.png',
+              contentType: 'image/png',
+              content: p.value,
+            })
+          : buildMultipartUpload({
+              boundary: UPLOAD_BOUNDARY,
+              fieldName,
+              filename: p.value,
+              contentType: 'application/octet-stream',
+              content: 'door-tester-zip-slip-probe',
+            });
+      const req = buildReq(ctx, method, target.path, actor?.authHeaders ?? {}, { 'content-type': mp.contentType }, mp.body);
+      const payloadDisplay = p.id === 'upload.oversize-bomb' ? `multipart:${oversizeBytes}B` : p.value;
+      await fire(ctx, label, 'upload', p.id, actor?.id ?? 'anonymous', allow, req, (a) => uploadOutcome(a, p), payloadDisplay);
+    }
+  }
+}
+
+function discoverCsvTargets(ctx: Ctx): CsvInjectionProbeTarget[] {
+  if (ctx.spec.dast?.csvInjection !== undefined) return [...ctx.spec.dast.csvInjection];
+  const discovered: CsvInjectionProbeTarget[] = [];
+  for (const r of ctx.routes) {
+    if (r.method === 'GET' && (r.path.endsWith('.csv') || /(?:^|\/)export(?:-csv|\/csv)(?:\/|$)/i.test(r.path))) {
+      discovered.push({ exportPath: fillPath(r.path, {}) });
+    }
+  }
+  return discovered;
+}
+
+async function sweepCsvInjection(ctx: Ctx): Promise<void> {
+  const targets = discoverCsvTargets(ctx);
+  for (const target of targets) {
+    if (ctx.runSignal.aborted) return;
+    const actor = resolveActor(ctx, target.actorId);
+    const allow = actor !== undefined ? (ctx.allowByActor.get(actor.id) ?? new Set<string>()) : new Set<string>();
+    const label = `GET ${target.exportPath}`;
+    for (const p of CSV_INJECTION_PAYLOADS) {
+      if (ctx.runSignal.aborted) return;
+      if (target.ingestPath !== undefined) {
+        const ingestMethod = target.ingestMethod ?? 'POST';
+        const ingestField = target.ingestField ?? 'value';
+        const ingestReq = buildReq(
+          ctx,
+          ingestMethod,
+          target.ingestPath,
+          actor?.authHeaders ?? {},
+          {},
+          JSON.stringify({ ...target.ingestExtraBody, [ingestField]: p.value }),
+        );
+        const ingestAns = await sendLoopback(ctx.spec.origin, ingestReq, ctx.timeoutMs, ctx.runSignal);
+        if (ctx.runSignal.aborted) return;
+        recordLeaks(ctx, `${ingestMethod} ${target.ingestPath}`, actor?.id ?? 'anonymous', allow, ingestReq, ingestAns);
+        if (ingestAns.status === 400 || ingestAns.status === 403 || ingestAns.status === 422) {
+          ctx.state.record(label, 'csv_injection', p.id, actor?.id ?? 'anonymous', ingestReq, ingestAns,
+            { vuln: false, reason: `CSV formula payload rejected at ingest (${ingestAns.status})`, severity: 'low' }, true, p.value);
+          continue;
+        }
+        if (ingestAns.status < 200 || ingestAns.status >= 300) {
+          ctx.state.record(label, 'csv_injection', p.id, actor?.id ?? 'anonymous', ingestReq, ingestAns,
+            vulnerable(`CSV formula ingest failed with HTTP ${ingestAns.status}`, 'medium',
+              `status=${ingestAns.status} error=${ingestAns.error ?? 'none'}`, remediationForFamily('csv_injection')),
+            true, p.value);
+          continue;
+        }
+        const exportReq = buildReq(ctx, 'GET', target.exportPath, actor?.authHeaders ?? {}, { accept: 'text/csv' });
+        await fire(ctx, label, 'csv_injection', p.id, actor?.id ?? 'anonymous', allow, exportReq, (a) => csvInjectionOutcome(a, p), p.value);
+      } else {
+        const qp = target.exportQueryParam ?? 'value';
+        const sep = target.exportPath.includes('?') ? '&' : '?';
+        const exportPath = `${target.exportPath}${sep}${encodeURIComponent(qp)}=${encodeURIComponent(p.value)}`;
+        const exportReq = buildReq(ctx, 'GET', exportPath, actor?.authHeaders ?? {}, { accept: 'text/csv' });
+        await fire(ctx, label, 'csv_injection', p.id, actor?.id ?? 'anonymous', allow, exportReq, (a) => csvInjectionOutcome(a, p), p.value);
+      }
     }
   }
 }
@@ -750,15 +1098,23 @@ export async function runDoorTester(spec: DoorTargetSpec): Promise<DoorReport> {
   const plans = buildRoutePlans(spec, routes, byRoute, components, capsByRole);
   const ctx: Ctx = {
     spec, routes, plans, schemas: byRoute, components, scanner, state, capsByRole, allowByActor,
+    enabledProbes: spec.enabledProbes === undefined ? null : new Set(spec.enabledProbes),
     concurrency: spec.concurrency ?? 8, timeoutMs: spec.timeoutMs ?? 10_000, runSignal: runAbort.signal,
   };
 
   try {
-    await sweepAuth(ctx);
-    await sweepPrivesc(ctx);
-    await sweepRecordDoors(ctx);
-    await verifyNonRecordBaselines(ctx);
+    if (isProbeEnabled(ctx, 'auth')) await sweepAuth(ctx);
+    if (isProbeEnabled(ctx, 'privesc')) await sweepPrivesc(ctx);
+    if (isProbeEnabled(ctx, 'idor')) await sweepRecordDoors(ctx);
+    if (ctx.enabledProbes === null || isProbeEnabled(ctx, 'auth') || isProbeEnabled(ctx, 'privesc') || isProbeEnabled(ctx, 'idor')) {
+      await verifyNonRecordBaselines(ctx);
+    }
     await sweepInputs(ctx);
+    if (isProbeEnabled(ctx, 'ssrf')) await sweepSsrf(ctx);
+    if (isProbeEnabled(ctx, 'csrf')) await sweepCsrf(ctx);
+    if (isProbeEnabled(ctx, 'oauth')) await sweepOAuth(ctx);
+    if (isProbeEnabled(ctx, 'upload')) await sweepUpload(ctx);
+    if (isProbeEnabled(ctx, 'csv_injection')) await sweepCsvInjection(ctx);
   } finally {
     clearTimeout(timer);
   }
@@ -818,6 +1174,7 @@ export function formatDoorReport(r: DoorReport): string {
     const bodyNote = f.request.body !== undefined ? ` body=${f.request.body.slice(0, 120)}` : '';
     lines.push(`FAULT [${f.severity}] ${f.payloadClass} (${f.route}) actor=${f.actor} status=${f.status}: ${f.reason}`);
     lines.push(`  request: ${f.request.method} ${f.request.path} headers={${hdrs}}${bodyNote}`);
+    lines.push(`  remediation: ${f.remediation}`);
   }
   return `${lines.join('\n')}\n`;
 }
