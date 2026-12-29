@@ -730,7 +730,7 @@
         "bin/siso-cache-lint.ts",
         "packages/cachelint/**"
       ],
-      "verifier": "node --test test/siso-cache-lint.test.ts test/siso-cache-lint-cli.test.ts",
+      "verifier": "node --test test/siso-cache-lint.test.ts test/siso-cache-lint-cli.test.ts packages/cachelint/kv-prefix.test.ts",
       "planted": [
         "M-T05"
       ]

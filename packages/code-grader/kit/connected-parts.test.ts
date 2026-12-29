@@ -337,15 +337,15 @@ describe('connected-parts: non-TS parts (NOT MEASURED) and verified calledBy dec
     assert.ok(typeof parsedCfg !== 'string');
   });
 
-  test('Bedrock non-TS parts (six Rust crates + packages/blood-next) report NOT MEASURED, and real calledBy declarations verify', () => {
+  test('Bedrock non-TS parts (seven Rust crates) report NOT MEASURED, and real calledBy declarations verify', () => {
     const nonTsParts = [
+      'crates/siso-fast-gates',
       'crates/siso-git-guard',
       'crates/siso-leak-scan',
       'crates/siso-pg-proxy',
       'crates/siso-sandbox',
       'crates/siso-seam-xray',
       'crates/siso-sqlcheck',
-      'packages/blood-next',
     ];
     const unmeasured = checkConnectedPartsAt(REPO_ROOT, {
       entrypoints: ['bin/siso.ts'],
@@ -358,7 +358,7 @@ describe('connected-parts: non-TS parts (NOT MEASURED) and verified calledBy dec
     const declared = checkConnectedPartsAt(REPO_ROOT, {
       entrypoints: ['bin/siso.ts'],
       parts: [
-        { path: 'packages/blood-next', calledBy: ['.github/workflows/blood-next-bench.yml'] },
+        { path: 'crates/siso-fast-gates', calledBy: ['packages/ci/ci-fast.ts'] },
         { path: 'crates/siso-leak-scan', calledBy: ['bin/siso-oss-check.ts'] },
         { path: 'crates/siso-pg-proxy', calledBy: ['packages/db/pg-pool-daemon.ts'] },
         'crates/siso-git-guard',

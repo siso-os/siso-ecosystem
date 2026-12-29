@@ -1,5 +1,5 @@
 /-
-  Kernel-checked Lean 4.16 universal equivalence proof for Blood's SIMD mutation kernel:
+  Kernel-checked Lean 4.16 universal equivalence proof for Blood's SIMD mutation kernel (deleted since; read it at commit e32d695):
     - Scalar reference: `packages/blood-next/simd-mutants/lexer.blood` (`cond`, `lex_step`)
     - SIMD bit-parallel step: `packages/blood-next/simd-mutants/kernel.blood:78-136` (`plan_of`, `gate`, `gate_or`, `step_bits`)
 

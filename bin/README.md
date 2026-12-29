@@ -20,7 +20,7 @@ Run these through `node bin/siso.ts` from a full checkout. Each forwards its arg
 - `screen-matrix --trace receipt.json --json` checks viewport coverage. `structure-lock verify --json` checks the screen structure fixture.
 - `structural-gates --repo . --config gates.json --json` checks configured migration, schema, service and route rules. `workflow-credentials .` checks workflow permissions.
 - `bench-matrix --mode scan --out-dir .out` lists benchmarks. `radar-harvest --plan --limit 5` plans an offline review.
-- `ast-grep scan --config sgconfig.yml` runs syntax rules. `warp-test FILE` runs a declared clock test. `proved-worlds STORE -- COMMAND` checks whether a passing command can be cached.
+- `ast-grep scan --config sgconfig.yml` runs syntax rules. `warp-test FILE` runs a declared clock test.
 - `trace-compile` compiles a JSON `{trace, inputs?}` workflow from stdin into sealed JavaScript. `trace-lock` locks, verifies and replays sealed trace spells.
 
 ## Inspect a repository

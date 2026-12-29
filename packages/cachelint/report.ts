@@ -1,6 +1,6 @@
 // What a person or an agent reads: each finding as `file:line: [code] message` then `  fix: <hint>`, one summary line,
 // and with --cost-report the boot prefix's bytes, tokens and per-model price of a miss, a 5m write and a hit.
-import type { PrefixCost, CacheLintReport } from './run.ts';
+import type { PrefixCost, CacheLintReport, KvCacheLintReport } from './run.ts';
 
 export interface Rendered { readonly out: string; readonly err: string }
 
@@ -30,4 +30,18 @@ export function render(r: CacheLintReport): Rendered {
   else if (r.exit === 1) err.push(`siso-cache-lint: ${r.findings.length} finding(s); ${scanned}`);
   const out = [...(r.exit === 0 ? [`siso-cache-lint: ok, ${scanned}, no finding`] : []), ...(r.cost ? costLines(r.cost) : [])];
   return { out: lines(out), err: lines(err) };
+}
+
+export function formatKvCacheReport(report: KvCacheLintReport): string {
+  if (report.ok) {
+    return `KV-CACHE PASS ${report.filesScanned} files (${report.totalBytesScanned}B, 0 killers) ${report.elapsedMs}ms\n`;
+  }
+  const rows = [
+    `KV-CACHE FAIL ${report.findings.length} killer(s) across ${report.filesScanned} files `
+      + `(${report.totalPrefixBytesInvalidated}/${report.totalBytesScanned}B invalidated) ${report.elapsedMs}ms`,
+  ];
+  for (const f of report.findings) {
+    rows.push(`  ${f.location} [${f.kind}] invalidates ${f.prefixBytesInvalidated}B (${Math.round(f.offsetRatio * 100)}%) — ${f.fix}`);
+  }
+  return `${rows.join('\n')}\n`;
 }

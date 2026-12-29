@@ -1,6 +1,6 @@
 /-
   Kernel-checked Lean 4.16 formal soundness proofs for Blood's SWAR & nibble-sieve leak scanner:
-    `packages/blood-next/leaks-simd/scan.blood:27-68, 141-216`
+    `packages/blood-next/leaks-simd/scan.blood:27-68, 141-216` (deleted since; read it at commit e32d695)
 
   Universally proves (for ALL 8-bit bytes, ALL 32-bit masks, and ALL 64-bit masks):
     1. Exact SWAR `lowest_full` (`(x - 0x01010101) & ~x & 0x80808080` where `x = ~m`) soundness

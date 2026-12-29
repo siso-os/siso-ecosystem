@@ -38,7 +38,6 @@
     "./llm-fence": "./packages/llm-fence/index.ts",
     "./prove-fix": "./packages/prove-fix/index.ts",
     "./miner": "./packages/miner/index.ts",
-    "./proved-skip": "./packages/proved-skip/index.ts",
     "./packs": "./packs/business-starter/packs/index.ts",
     "./resilience": "./packages/contract/resilience/index.ts",
     "./rewrite-gates": "./packages/rewrite-gates/index.ts",
