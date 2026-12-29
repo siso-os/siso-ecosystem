@@ -67,7 +67,8 @@ test('a test, a comment, a string, a list and another orphan are no callers', (t
 
 test('CI is followed through npm scripts, folded steps, files in bin/ and one verb of a dispatcher', (t) => {
   const root = repo(t, {
-    'package.json': '{"scripts":{"verify":"TZ=UTC node bin/check.ts","go":"node packages/s/main.ts","idle":"node packages/i/main.ts","r":"node packages/r/main.ts"}}',
+    'package.json': '{"scripts":{"verify":"TZ=UTC node bin/check.ts","go":"node packages/s/main.ts",'
+      + '"idle":"node packages/i/main.ts","r":"node packages/r/main.ts"}}',
     'bin/check.ts': "const TOOL = 'packages/k/main.ts';\nconst steps = [[NODE, TOOL]];\n",
     'bin/x.ts': "switch (verb) {\n  case 'one': return runNode('packages/v1/main.ts');\n  case 'two': return runNode('packages/v2/main.ts');\n}\n",
     [FLOW]: step('npm run go', 'node --run r', 'git ls-files | xargs -0 node packages/w/main.ts --check', 'node bin/x.ts one',
