@@ -4,6 +4,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { parseJson } from '../../contract/contract.api.ts';
 import { expect, record } from '../actions-timing/snapshot.ts';
 import type { CiBenchReport } from '../ci-bench.ts';
+import { COVERAGE_HEAD, coverageCells, coverageSummary, type Coverage } from './coverage.ts';
+import { LEADER_HEAD, leaderCells, OSS_HEAD, ossCells, type VsOss } from './vs-oss.ts';
 
 export function compareCiBench(report: CiBenchReport, path: string) {
   const prev = record(parseJson(readFileSync(path, 'utf8')));
@@ -31,7 +33,37 @@ function bar(input: number) {
   return `<svg width="90" height="8" viewBox="0 0 100 8" aria-hidden="true">
 <rect width="100" height="8" fill="currentColor" opacity=".15"/><rect width="${value}" height="8" fill="var(--ink)"/></svg> ${value}%`;
 }
-export function ciBenchHtml(reports: CiBenchReport[]) {
+export interface FleetSections {
+  coverage?: Coverage;
+  vsOss?: VsOss;
+}
+
+function tables({ coverage, vsOss }: FleetSections) {
+  return [
+    ...(coverage ? [{ title: 'Coverage', head: COVERAGE_HEAD, cells: coverageCells(coverage), note: coverageSummary(coverage) }] : []),
+    ...(vsOss ? [
+      { title: 'Against open source', head: OSS_HEAD, cells: ossCells(vsOss), note: 'Lower is better. ' + vsOss.method },
+      { title: 'Open source baselines', head: LEADER_HEAD, cells: leaderCells(vsOss), note: '' },
+    ] : []),
+  ];
+}
+
+export function fleetText(sections: FleetSections): string {
+  return tables(sections).map(({ title, head, cells, note }) => {
+    const widths = head.map((name, i) => Math.max(name.length, ...cells.map((row) => row[i]?.length ?? 0)));
+    const lines = [head, ...cells].map((row) => row.map((cell, i) => cell.padEnd(widths[i] ?? 0)).join('  ').trimEnd());
+    return ['', title, ...lines, ...(note ? [note] : [])].join('\n') + '\n';
+  }).join('');
+}
+
+function fleetHtml(sections: FleetSections): string {
+  return tables(sections).map(({ title, head, cells, note }) =>
+    `<h2>${title}</h2><div><table><thead><tr>${head.map((name) => `<th>${name}</th>`).join('')}</tr></thead><tbody>` +
+    cells.map((row) => `<tr>${row.map((cell, i) => (i ? `<td>${escape(cell)}</td>` : `<th>${escape(cell)}</th>`)).join('')}</tr>`).join('') +
+    `</tbody></table></div>${note ? `<p>${escape(note)}</p>` : ''}`).join('');
+}
+
+export function ciBenchHtml(reports: CiBenchReport[], extra: FleetSections = {}) {
   const rows = reports.map(
     (r) => `<tr><th>${escape(r.repo)}</th><td>${r.ec1.smellCount}</td><td>${r.ec2.queueWaitP50Sec ?? '—'}</td>
 <td>${r.thresholds.warmP50Ms?.toFixed(1) ?? '—'}</td><td>${r.ec4.flakeRatePct ?? '—'}</td><td>${bar(r.ec7.reachableCutPct)}</td></tr>`,
@@ -69,7 +101,7 @@ body{font:16px/1.55 system-ui;margin:auto;padding:16px;max-width:960px}div{overf
 th,td,summary{padding:12px;text-align:left;border-bottom:1px solid var(--line)}summary{cursor:pointer}summary:hover,h2{color:var(--ink)}
 li{margin-bottom:1em}li,pre{overflow-wrap:anywhere}pre{white-space:pre-wrap}</style><main><h1>CI benchmark</h1><div><table><thead><tr><th>Repository</th>
 <th>Smells</th><th>Wait p50 · s</th><th>Warm p50 · ms</th><th>Flake %</th><th>Potential cut</th></tr></thead>
-<tbody>${rows.join('')}</tbody></table></div><p>Potential cuts are scenarios. A dash means no measurement.</p>${sections.join('')}</main></html>`;
+<tbody>${rows.join('')}</tbody></table></div><p>Potential cuts are scenarios. A dash means no measurement.</p>${fleetHtml(extra)}${sections.join('')}</main></html>`;
 }
 
 function speedup(prior: unknown, current: number | null) {

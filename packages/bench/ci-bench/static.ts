@@ -5,6 +5,7 @@ import { maskCode } from '../../cachelint/index.ts';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { lexJs } from '../../scan/index.ts';
 import { scanSuite } from '../scan-suite.ts';
+import { hasSlowRustLinker } from './rust-linker.ts';
 import { git, pct, quantile } from './stats.ts';
 
 function escapeRx(text: string) {
@@ -108,28 +109,37 @@ function hasRunnerTierPollution(job: string): boolean {
   return /^\s+runs-on:[^\n]*(?:CHECKS_RUNS_ON|\b[\w-]+-lite\b)/im.test(job);
 }
 
-/** True when only a clock or a person starts the workflow. Anything this cannot read counts as landing work. */
-function startsOffLanding(src: string): boolean {
+/** The events that start a workflow, or none where `on:` cannot be read. */
+function triggers(src: string): string[] {
   const on = /^(?:on|'on'|"on"):(.*(?:\n(?:[ \t-].*)?)*)/m.exec(src)?.[1] ?? '';
   const [head = '', ...rest] = on.split('\n');
   const body = rest.filter((line) => line.trim());
   const column = body[0]?.search(/\S/) ?? 0;
   const outer = body.filter((line) => line.search(/\S/) <= column).map((line) => line.replace(/^\s*-\s/, '').replace(/:.*$/, ''));
-  const events = [head, ...outer].flatMap((line) => line.split(/[\s[\],'"]+/)).filter(Boolean);
+  return [head, ...outer].flatMap((line) => line.split(/[\s[\],'"]+/)).filter(Boolean);
+}
+
+/** True when only a clock or a person starts the workflow. Anything this cannot read counts as landing work. */
+function startsOffLanding(src: string): boolean {
+  const events = triggers(src);
   return events.length > 0 && events.every((event) => event === 'schedule' || event === 'workflow_dispatch');
 }
 
 /** `workflow/takes-the-machines` (packages/teeth/required-names.ts) holds every workflow no landing waits for to two machines, and such a limit
- *  says so beside itself. The workflow that earns `fast` or `certified` is the landing itself, so there the note excuses nothing. */
-function hasLowMaxParallel(job: string, src: string): boolean {
-  if (!/^\s+runs-on:[^\n]*ubuntu-/im.test(job)) return false;
-  const limit = /\bmax-parallel:\s*['"]?[12]\b['"]?(.*)$/m.exec(job);
-  if (!limit || matrixEntryCount(job) < 4 || startsOffLanding(src)) return false;
+ *  says so beside itself. The workflow that earns `fast` or `certified` is the landing itself, so there the note excuses nothing.
+ *  Counts the low limits that have no such excuse. */
+function unexcusedLimits(text: string, src: string): number {
+  if (startsOffLanding(src)) return 0;
   const earnsRequired = /^\s+(?:(?:fast|certified):\s*$|name:\s*['"]?(?:fast|certified)['"]?\s*$)/im.test(src);
-  return earnsRequired || !/^\s+# landings wait for the same\b/.test(limit[1] ?? '');
+  return [...text.matchAll(/\bmax-parallel:\s*['"]?[12]\b['"]?(.*)$/gm)]
+    .filter((limit) => earnsRequired || !/^\s+# landings wait for the same\b/.test(limit[1] ?? '')).length;
 }
 
-function jobRules({ full, job }: { full: string; job: string }, file: string, src: string) {
+function hasLowMaxParallel(job: string, src: string): boolean {
+  return /^\s+runs-on:[^\n]*ubuntu-/im.test(job) && matrixEntryCount(job) >= 4 && unexcusedLimits(job, src) > 0;
+}
+
+function jobRules({ full, job }: { full: string; job: string }, file: string, src: string, repo: string) {
   const cache = /actions\/cache|cache:\s*['"]?\w|cache-hit/.test(full);
   const legacy = [
     [/\btsc\b/, /tsgo|--incremental/],
@@ -143,7 +153,7 @@ function jobRules({ full, job }: { full: string; job: string }, file: string, sr
     GHA_UNCACHED_APT_OR_TOOL_INSTALL: !cache && /apt(?:-get)?\s+(?:-\w+\s+)*install|curl[^|\n]*\|\s*(?:tar|bash|sh)\b/.test(full),
     GHA_FULL_GIT_FETCH: /fetch-depth:\s*['"]?0\b/.test(full) &&
       !/\b(?:gitleaks git|git (?:log|diff)|siso-basics\.ts["']?\s+(?:\\\s*)?--repo\s+\S+\s+(?:\\\s*)?--base)\b/.test(full),
-    GHA_CONCURRENCY_CAP: /max-parallel:\s*['"]?[12]\b/.test(full),
+    GHA_CONCURRENCY_CAP: unexcusedLimits(full, src) > 0,
     GHA_NO_CACHE_ENV:
       /SISO_GATES_NO_CACHE\s*[:=]\s*['"]?1\b/.test(full) ||
       (nodeCheck && !cache && !/NODE_COMPILE_CACHE/.test(full)),
@@ -155,6 +165,7 @@ function jobRules({ full, job }: { full: string; job: string }, file: string, sr
     GHA_EPHEMERAL_CARGO_TARGET: hasEphemeralCargoTarget(full),
     GHA_DEAD_CACHE_SAVE: hasDeadCacheSave(job),
     GHA_LOW_MAX_PARALLEL: hasLowMaxParallel(job, src),
+    GHA_RUST_SLOW_LINKER: hasSlowRustLinker(repo, full, job),
   };
   return Object.entries(flags)
     .filter(([, hit]) => hit)
@@ -172,10 +183,13 @@ function jobBlocks(src: string): { full: string; job: string }[] {
   return blocks.map((job) => ({ full: shared + '\n' + job, job }));
 }
 
-function workflow(src: string, native: boolean, file: string) {
-  const ids = new Set(jobBlocks(src).flatMap((block) => jobRules(block, file, src)));
+function workflow(src: string, native: boolean, file: string, repo: string) {
+  const ids = new Set(jobBlocks(src).flatMap((block) => jobRules(block, file, src, repo)));
   const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{[^}]+\}\})/m.test(src);
-  if (/\bpull_request(?:_target)?\b/.test(src) && !cancelsPr) ids.add('GHA_MISSING_CANCEL_IN_PROGRESS');
+  // One defect, one finding: a file with no group at all is told to add one, not also to switch on a field of it.
+  const ungrouped = triggers(src).some((event) => /^pull_request(?:_target)?$/.test(event)) && !/^(['"]?)concurrency\1:/m.test(src);
+  if (/\bpull_request(?:_target)?\b/.test(src) && !cancelsPr)
+    ids.add(ungrouped ? 'GHA_MISSING_CONCURRENCY_BLOCK' : 'GHA_MISSING_CANCEL_IN_PROGRESS');
   const bedrock = /\b(?:siso(?:-ci|-check)?\.ts|bedrock-ci|npm (?:run )?(?:verify|check|test))\b/.test(src);
   const reusable = /^ci-fast\.ya?ml$/.test(file) || /\bworkflow_call:/.test(src);
   if (native && bedrock && !reusable && !/hydrate-native|rust-cache|cargo install --locked|target\/release|cache.*cargo/.test(src))
@@ -248,7 +262,7 @@ export function smells(repo: string) {
     ...files.flatMap((file) => {
       // Comments go, but for the note the machines lock's limit carries.
       const src = readFileSync(join(dir, file), 'utf8').replace(/(^|\s)#(?! landings wait for the same\b).*$/gm, '');
-      return workflow(src, native, file);
+      return workflow(src, native, file, repo);
     }),
     ...staleAuditedKit(repo),
   ];

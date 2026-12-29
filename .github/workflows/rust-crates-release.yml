@@ -46,13 +46,13 @@ jobs:
           built=0
           for manifest in "${manifests[@]}"; do
             crate_dir="$(dirname "$manifest")"
-            crate_name="$(basename "$crate_dir")"
             lock_flag=""
             if [ -f "$crate_dir/Cargo.lock" ]; then
               lock_flag="--locked"
             fi
             cargo test --release --manifest-path "$manifest" $lock_flag
-            RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target "$TARGET" --manifest-path "$manifest" $lock_flag
+            # rust-lld ships inside the pinned toolchain, so linking static musl needs no install
+            RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld -C linker-flavor=ld.lld" cargo build --release --target "$TARGET" --manifest-path "$manifest" $lock_flag
             target_dir="$crate_dir/target/$TARGET/release"
             for bin in "$target_dir"/*; do
               if [ -f "$bin" ] && [ -x "$bin" ]; then
@@ -112,7 +112,8 @@ jobs:
               lock_flag="--locked"
             fi
             cargo test --release --manifest-path "$manifest" $lock_flag
-            RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target "$TARGET" --manifest-path "$manifest" $lock_flag
+            # rust-lld ships inside the pinned toolchain, so linking static musl needs no install
+            RUSTFLAGS="-C target-feature=+crt-static -C linker=rust-lld -C linker-flavor=ld.lld" cargo build --release --target "$TARGET" --manifest-path "$manifest" $lock_flag
             target_dir="$crate_dir/target/$TARGET/release"
             for bin in "$target_dir"/*; do
               if [ -f "$bin" ] && [ -x "$bin" ]; then
