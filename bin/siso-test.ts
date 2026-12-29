@@ -14,7 +14,7 @@ import { dirname } from 'node:path';
 const USAGE = 'usage: siso-test.ts [--mode=cached|cold] [--isolation=none|process] [--concurrency=N] [--changed [--base REF]]'
   + ' [--select=graph|symbol] [--shard I/N]'
   + ' [--trace=auto|on|off] [--ftrace-src FILE] [--ftrace-dir DIR] [--timeout-ms N] [--repo DIR] [--json] [--compact] [--telemetry]'
-  + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [--greens FILE] [file...]';
+  + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [--greens FILE] [--no-warm] [file...]';
 
 function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean; allowLocalHeavy: boolean; greens?: string } {
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
@@ -25,7 +25,7 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
     repo: { type: 'string', default: '.' }, json: { type: 'boolean', default: false }, compact: { type: 'boolean', default: false },
     telemetry: { type: 'boolean', default: false }, 'allow-local-heavy': { type: 'boolean', default: false },
     'service-daemon': { type: 'string' }, 'service-env': { type: 'string' }, 'service-digest': { type: 'string' },
-    greens: { type: 'string' },
+    greens: { type: 'string' }, 'no-warm': { type: 'boolean', default: false },
   } });
   const pick = <T extends string>(name: string, value: string, allowed: readonly T[]): T => {
     const hit = allowed.find((a) => a === value);
@@ -50,7 +50,7 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
     ...(v['ftrace-src'] ? { ftraceSrc: v['ftrace-src'] } : {}), ...(v['ftrace-dir'] ? { ftraceDir: v['ftrace-dir'] } : {}),
     ...(v['service-digest'] ? { serviceDigest: v['service-digest'] } : {}),
     ...(v['service-daemon'] ? { serviceDaemon: v['service-daemon'] } : {}), ...(v['service-env'] ? { serviceEnv: v['service-env'] } : {}),
-    ...(positionals.length ? { files: positionals } : {}), json: v.json, telemetry: v.telemetry,
+    ...(positionals.length ? { files: positionals } : {}), warm: !v['no-warm'], json: v.json, telemetry: v.telemetry,
     compact: isCompactMode(v.compact), allowLocalHeavy: v['allow-local-heavy'], ...(v.greens === undefined ? {} : { greens: v.greens }),
   };
 }

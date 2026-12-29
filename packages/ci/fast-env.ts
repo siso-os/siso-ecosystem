@@ -1,4 +1,4 @@
-// One environment for fast, repeatable checks in any language: temporary files in RAM, a private cache and config home,
+// One environment for fast, repeatable checks in any language: temporary files in RAM, a private cache, config and state home,
 // job counts that fit the container, UTC, a Node compile cache and a fast Rust linker.
 // `buildFastEnv` decides from facts alone. `openFastEnv` reads the facts, makes the folders and removes them again.
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs';
@@ -86,6 +86,7 @@ export function buildFastEnv(options: FastEnvOptions): FastEnv {
     env: {
       TZ: 'UTC',
       TMPDIR: join(jobDir, 'tmp'), XDG_CACHE_HOME: join(jobDir, 'cache'), XDG_CONFIG_HOME: join(jobDir, 'config'),
+      XDG_STATE_HOME: join(jobDir, 'state'),
       ...toolStores(options),
       NODE_COMPILE_CACHE: base['NODE_COMPILE_CACHE'] || compileCache,
       CARGO_BUILD_JOBS: jobs('CARGO_BUILD_JOBS', Math.min(cpus, room / (2 * GIB))),
@@ -146,7 +147,7 @@ export function openFastEnv(repo: string, base: NodeJS.ProcessEnv, facts = readF
   const tmpfs = jobDir !== undefined;
   const dir = jobDir ?? make(disk);
   const fast = buildFastEnv({ base, facts, jobDir: dir, compileCache: join(repo, '.out', 'node-compile-cache') });
-  for (const key of ['TMPDIR', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME']) mkdirSync(fast.env[key] ?? dir, { recursive: true, mode: 0o700 });
+  for (const key of ['TMPDIR', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME']) mkdirSync(fast.env[key] ?? dir, { recursive: true, mode: 0o700 });
   return { ...fast, tmpfs, jobDir: dir, close: () => { rmSync(dir, { recursive: true, force: true }); } };
 }
 

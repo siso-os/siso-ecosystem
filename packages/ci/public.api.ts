@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The part of siso-ci that needs no installed package, published as `npx siso-ci`. bin/pack-public-clis.ts packs what these files
-// import, so keep the list small. `siso-ci run` needs the whole kit.
-import { doctorMain } from './doctor.ts';
+// import, so keep the list small. A verb that needs much is loaded when it is asked for, so `lane-gate` starts fast.
+import { doctorCli } from './ci-fast-config.ts';
 import { fastEnvMain } from './fast-env.ts';
 import { initMain } from './init.ts';
 import { laneGateMain } from './lane-gate.ts';
@@ -17,7 +17,8 @@ const VERBS: Readonly<Record<string, (args: readonly string[]) => number | Promi
   digest: args => digestMain(args, cwd, out),
   'fast-env': args => fastEnvMain(args, cwd, process.env, out),
   shard: args => shardMain(args, out),
-  doctor: args => doctorMain(args, out, err),
+  doctor: args => doctorCli(args, cwd, out, err),
+  run: async args => (await import('./packed-run.ts')).packedRunMain(args, cwd, process.env, out, err),
 };
 
 const [verb = '', ...args] = process.argv.slice(2);

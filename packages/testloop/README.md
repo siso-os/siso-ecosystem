@@ -71,5 +71,12 @@ or timer under the name of the file that leaked it.
 `node_modules` stay shared. `require()` of a repo module cannot be copied, so it fails with the name
 of the file that asked. Changes inside a builtin, such as `Math.random = ...`, are not detected.
 
+**In `siso-test`.** Files that must run alone get warm workers by default when nothing traces them, as in `--trace=off` and `npm run test:cold`.
+`--no-warm` or `SISO_TEST_WARM=0` starts `node --test` for each instead. Traced runs and runs with a service always do. The exit code,
+exit hooks, late errors and stray rejections of a worker count as they do under `node --test`, and the file sees the same arguments, flags and
+globals. Do not expect a faster suite: all
+708 files took 994 s warm and 1,000 s cold (Node 24.22.3, two cores), with the same verdict and counts for each. 16 short files used
+8.9 s of processor time against 9.6 s (medians of ten, Node 22). A worker saves waiting for Node to start, which is little when every core already has work.
+
 **Warm pool.** A worker runs one file and ends, so a crash, an early exit or a blocked thread costs
 that file only. `timeoutMs` (30 s by default) limits each test. A blocked worker is killed 5 s later.

@@ -30,7 +30,7 @@ const META = {
     usage: 'npx siso-ui-check src',
   },
   'siso-ci': {
-    description: 'Fast CI for any repository: set it up, skip untouched jobs, shard, check a machine and shrink a failed log to 4 KiB.',
+    description: 'Fast CI for any repository: set it up, run it, skip untouched jobs, shard, check a machine and shrink a failed log to 4 KiB.',
     usage: 'npx siso-ci init --dry-run',
   },
   'siso-ci-bench': {
@@ -104,6 +104,11 @@ function pack(name: CliName, entry: string): { tarball: string; manifest: Manife
       compile(join(dirname(path), spec.text));
       js = js.slice(0, spec.getStart(ast)) + JSON.stringify(output(spec.text)) + js.slice(spec.end);
     }
+    // `import('./x.ts')` keeps a verb out of the start of the others. Its module ships as well.
+    js = js.replace(/\bimport\('(\.{1,2}\/[\w./-]+\.ts)'\)/g, (_, text: string) => {
+      compile(join(dirname(path), text));
+      return `import(${JSON.stringify(output(text))})`;
+    });
     writeFileSync(dest, js, { flag: 'wx' });
   }
   compile(entry);
@@ -189,6 +194,15 @@ function smoke({ tarball, manifest }: { tarball: string; manifest: Manifest }): 
       assert.match(cli('fast-env'), /^TZ=UTC\nTMPDIR=/);
       writeFileSync(join(cwd, 'ci.log'), 'not ok 1 - adds\n');
       assert.throws(() => cli('digest', '--log', 'ci.log'), error => isRecord(error) && error['status'] === 1 && /\[tap\] adds/.test(String(error['stdout'])));
+      const contract = {
+        schema: 'siso.bedrock-ci/1', checks: [{ name: 'node', cmd: ['node', '--version'] }], clocks: { edit: ['node'], pr: ['node'], trunk: ['node'] },
+        runner: { runsOn: 'x', cacheDir: 'build', pgPoolMode: 'off' }, gates: { static: true, 'fast-gates': true },
+        cachePolicy: { edit: 'read-only', pr: 'read-only', trunk: 'read-only' },
+      };
+      writeFileSync(join(cwd, 'bedrock-ci.json'), JSON.stringify(contract));
+      const gated = (error: unknown): boolean => isRecord(error) && error['status'] === 2 && /nothing ran: fast-gates/.test(String(error['stderr']));
+      assert.throws(() => cli('run', '--clock', 'pr'), gated);
+      assert.match(cli('run', '--clock', 'pr', '--without', 'fast-gates'), /PASS node [^]*"ok":true,"engine":"packed".*"notRun":\["fast-gates"\]/);
       return text.trimEnd().split('\n').at(-1) ?? '';
     }
     if (name === 'siso-ci-bench') {

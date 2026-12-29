@@ -80,7 +80,9 @@ export async function withPool<T>(env: NodeJS.ProcessEnv, run: (socket: string) 
   const pgBin = findPoolPgBin(env);
   const stateDir = mkdtempSync(join(tmpdir(), 'ci-pg-'));
   try {
-    const daemon = await PoolDaemon.start({ stateDir, pgBin, idleMs: 900_000, ringSize: 1, maxClusters: 1, useNativeProxy: false });
+    // The daemon keeps its own bridge unless it is told. Ask for siso-pg-proxy only where it is installed: asked for and absent, it stops.
+    const useNativeProxy = env['SISO_PG_PROXY_MODE'] !== 'off' && resolveNativeBinary('siso-pg-proxy') !== null;
+    const daemon = await PoolDaemon.start({ stateDir, pgBin, idleMs: 900_000, ringSize: 1, maxClusters: 1, useNativeProxy });
     try {
       await daemon.listen();
       return await run(sockFile(stateDir));

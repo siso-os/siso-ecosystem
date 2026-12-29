@@ -15,6 +15,7 @@ export interface WarmPoolOptions {
   readonly root: string;
   /** Workers kept ready, and files run at once. */ readonly size?: number;
   readonly timeoutMs?: number;
+  /** How many files will come in all, so that no worker boots for nothing. */ readonly files?: number;
 }
 export interface WarmPool {
   /** Resolves when every waiting worker has booted. */ readonly ready: () => Promise<void>;
@@ -27,27 +28,49 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /** The worker's whole program, sent as text. It loads no repo module by its plain address, so a test never meets a stale one.
  *  node:test ends its run when nothing is left to wait for, which would also end the process: `linger` keeps it up until the
- *  events are read and sent. The worker then waits to be killed, because a message can lose a race with its sender's exit. */
+ *  events are read and sent. The worker then ends itself once the pool has them, because a message can lose a race with its
+ *  sender's exit: its exit hooks and exit code count, as they do under `node --test`. An error outside every test, which node only
+ *  notes in this mode, is sent as a failure. */
 const program = (reporter: string): string => `
-const { run } = require('node:test');
-require('node:assert/strict');
+import { run } from 'node:test';
+import 'node:assert/strict';
 import(${JSON.stringify(`${reporter}?warm.ts`)}).then(({ eventLine }) => {
   process.once('message', ({ id, file, timeoutMs }) => {
     const send = process.send.bind(process), linger = () => { setTimeout(() => {}, 10_000); };
-    let events = '';
+    let events = '', stray = '';
+    const note = (e) => { stray ||= String(e instanceof Error ? e.message : e); };
+    process.on('uncaughtException', note).on('unhandledRejection', note);
     process.once('beforeExit', linger);
-    run({ files: [file], isolation: 'none', timeout: timeoutMs })
+    // What a file can see of its process is what node --test shows it, so a child it starts with its own flags is no second worker.
+    process.execArgv = ['--test-timeout=' + timeoutMs];
+    process.argv = [process.argv[0], file];
+    delete process.send; // the pool's line, not the file's
+    const tests = run({ files: [file], isolation: 'none', timeout: timeoutMs });
+    process.env.NODE_TEST_CONTEXT = 'child-v8'; // run() refuses to start with it, and the file loads after this line
+    tests
       .on('data', (event) => { events += eventLine(event); })
-      .on('end', () => { process.once('disconnect', () => process.exit()); linger(); send({ id, events }); });
+      .on('end', () => {
+        if (stray && !events.includes('"t":"fail"')) {
+          events += JSON.stringify({ t: 'fail', file, name: 'error outside a test', nesting: 0, msg: stray.slice(0, 2000) }) + '\\n';
+        }
+        process.once('disconnect', () => process.exit()).once('message', () => {
+          for (const name of ['uncaughtException', 'unhandledRejection']) process.removeAllListeners(name); // a throwing exit hook must end it
+          process.exit();
+        });
+        linger();
+        send({ id, events });
+      });
   });
   process.send('ready');
 });`;
 
 function boot(root: string): Worker {
-  const args = [...LOADER_ARGS, '-e', program(pathToFileURL(join(import.meta.dirname, 'reporter.ts')).href)];
-  const child = spawn(process.execPath, args, { cwd: root, env: childEnv(process.env), detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  const text = program(pathToFileURL(join(import.meta.dirname, 'reporter.ts')).href);
+  // Not -e: util.parseArgs asks node itself whether that started it, and then reads a file's arguments one place off.
+  const args = [...LOADER_ARGS, '--import', `data:text/javascript,${encodeURIComponent(text)}`, '/dev/null'];
+  const child = spawn(process.execPath, args, { cwd: root, env: childEnv(process.env), detached: true, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
   let tail = '';
-  const add = (b: Buffer): void => { tail = (tail + b.toString('utf8')).slice(-2000); };
+  const add = (b: Buffer): void => { tail = (tail + b.toString('utf8')).slice(-64_000); };
   child.stdout?.on('data', add);
   child.stderr?.on('data', add);
   const booted = new Promise<boolean>((done) => {
@@ -55,23 +78,26 @@ function boot(root: string): Worker {
     child.once('error', () => { done(false); });
     child.once('exit', () => { done(false); });
   });
-  return { child, booted, tail: () => tail.trim() };
+  return { child, booted, tail: () => tail.replaceAll(/data:text\/javascript,\S+/g, 'warm worker').slice(-2000).trim() };
 }
 /** The worker and whatever its test started. */
 function kill({ child }: Worker): void {
   try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
 }
-/** Sends one file and waits for its events, the worker's end or the deadline, whichever is first. */
+/** Sends one file, takes its events, and waits for the worker's own end or the deadline, whichever is first. */
 function execute({ child }: Worker, file: string, timeoutMs: number, capMs: number): Promise<{ readonly events: string; readonly exit: Exit }> {
   return new Promise((done) => {
     const id = randomUUID();
-    const finish = (events: string, exit: Exit): void => { clearTimeout(timer); done({ events, exit }); };
-    const timer = setTimeout(() => { finish('', { code: null, signal: 'SIGKILL', timedOut: true }); }, capMs);
+    let events: string | undefined;
+    const finish = (exit: Exit): void => { clearTimeout(timer); done({ events: events ?? '', exit }); };
+    const timer = setTimeout(() => { finish({ code: null, signal: 'SIGKILL', timedOut: true }); }, capMs);
     child.on('message', (m: unknown) => {
-      if (isRecord(m) && m['id'] === id && typeof m['events'] === 'string') finish(m['events'], { code: 0, signal: null, timedOut: false });
+      if (!isRecord(m) || m['id'] !== id || typeof m['events'] !== 'string' || events !== undefined) return;
+      events = m['events'];
+      child.send('end', () => { /* a worker that is already gone has its exit below */ });
     });
-    child.once('exit', (code, signal) => { finish('', { code, signal, timedOut: false, open: [file] }); });
-    child.send({ id, file, timeoutMs }, (e) => { if (e) finish('', { code: null, signal: e.message, timedOut: false }); });
+    child.once('exit', (code, signal) => { finish({ code, signal, timedOut: false, ...(events === undefined ? { open: [file] } : {}) }); });
+    child.send({ id, file, timeoutMs }, (e) => { if (e) finish({ code: null, signal: e.message, timedOut: false }); });
   });
 }
 
@@ -79,11 +105,15 @@ function execute({ child }: Worker, file: string, timeoutMs: number, capMs: numb
 export function warmPool(o: WarmPoolOptions): WarmPool {
   const root = resolve(o.root), size = Math.max(1, o.size ?? availableParallelism()), timeoutMs = o.timeoutMs ?? 30_000;
   const idle: Worker[] = [], busy = new Set<Worker>();
-  let closed = false;
-  const fill = (): void => { if (!closed) while (idle.length < size) idle.push(boot(root)); };
+  let closed = false, left = o.files ?? Infinity;
+  const next = (): Worker => { left -= 1; return boot(root); };
+  const fill = (): void => {
+    const missing = closed ? 0 : Math.min(size - idle.length, left);
+    for (let i = 0; i < missing; i++) idle.push(next());
+  };
   const run = async (file: string): Promise<FileResult> => {
     if (closed) throw new Error('the warm pool is closed');
-    const worker = idle.shift() ?? boot(root);
+    const worker = idle.shift() ?? next();
     busy.add(worker);
     fill();
     const t0 = performance.now();

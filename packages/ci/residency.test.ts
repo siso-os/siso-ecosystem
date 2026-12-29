@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { ciMain } from './cli.ts';
-import { checkoutFiles, readResidency, residencyFindings, type Residency } from './residency.ts';
+import { checkoutFiles, readResidency, residencyFindings, type Residency, workflowEgress } from './residency.ts';
 
 const local: Residency = { mode: 'local_only', syntheticOnly: false, forbiddenPaths: [] };
 const rules = (policy: Residency, env: NodeJS.ProcessEnv, workerEnv: NodeJS.ProcessEnv = {}, runsOn = 'self-hosted', files: string[] = []) =>
@@ -61,4 +61,33 @@ test('siso ci run stops before any check when the fence is broken, and names no 
   assert.doesNotMatch(red.log(), /private-name|PASS suite/);
   const green = await run({});
   assert.equal(green.code, 0, green.log());
+});
+
+test('noEgress names each hosted runner, upload and shared cache in the workflows, and remote caches in the environment', () => {
+  const rules = (text: string): string[] => workflowEgress('w.yml', text).map(({ rule, name }) => `${rule} ${name}`);
+  const clean = 'jobs:\n  a:\n    runs-on: [self-hosted, linux]\n    steps:\n      - uses: actions/checkout@v4 # upload later\n      - run: make\n';
+  assert.deepEqual(rules(clean), []);
+  assert.deepEqual(rules('jobs:\n  a:\n    runs-on:\n      - self-hosted\n    steps: []\n'), []);
+  for (const [text, want] of [
+    ['jobs:\n  a:\n    runs-on: ubuntu-24.04\n', 'hosted-runner w.yml:3'],
+    ['jobs:\n  a:\n    runs-on: ${{ matrix.os }}\n', 'hosted-runner w.yml:3'],
+    ["jobs:\n  a:\n    runs-on: ${{ inputs.big && 'ubuntu-24.04' || 'self-hosted' }}\n", 'hosted-runner w.yml:3'],
+    ['jobs:\n  a:\n    runs-on: not-self-hosted\n', 'hosted-runner w.yml:3'],
+    ['jobs:\n  a:\n    runs-on:\n      group: big\n    name: self-hosted\n', 'hosted-runner w.yml:3'],
+    ['jobs:\n  a:\n    uses: o/r/.github/workflows/x.yml@v1\n    with:\n      clock: pr\n  b:\n    runs-on: self-hosted\n', 'hosted-runner w.yml:3'],
+    ['steps:\n  - uses: actions/upload-artifact@v4\n', 'artifact-upload w.yml:2'],
+    ['steps:\n  - { uses: "codecov/codecov-action@v5" }\n', 'artifact-upload w.yml:2'],
+    ['steps:\n  - uses: actions/cache/save@v4\n', 'remote-cache w.yml:2'],
+    ['with:\n  cache: npm\n', 'remote-cache w.yml:2'],
+    ['with:\n  cache-to: type=gha,mode=max\n', 'remote-cache w.yml:2'],
+  ] as const) assert.deepEqual(rules(text), [want], text);
+  const strict = readResidency({ mode: 'local_only', noEgress: true });
+  assert.ok(strict);
+  const found = residencyFindings(strict, { env: { TURBO_API: 'x' }, workerEnv: {}, runsOn: 'self-hosted', files: [], workflows: { 'w.yml': 'cache: pip' } });
+  assert.deepEqual(found.map(({ rule, name }) => [rule, name]), [['remote-cache', 'TURBO_API'], ['remote-cache', 'w.yml:1']]);
+  for (const bad of [
+    { mode: 'cloud_ok', noEgress: true }, { mode: 'local_only', noEgress: 'yes' }, { mode: 'local_only', noEgress: true, syntheticOnly: true },
+  ]) {
+    assert.throws(() => readResidency(bad), /noEgress/);
+  }
 });

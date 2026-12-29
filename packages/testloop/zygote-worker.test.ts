@@ -42,6 +42,10 @@ for (const [name, body, why] of [
   ['throws while loading', "throw new Error('broken file');", /broken file/],
   ['has no test', '', /no test registered|no result reported/],
   ['skips', "test.skip('x', () => {});", /1 skipped/],
+  ['sets a failing exit code', "test('x', () => {}); process.exitCode = 3;", /exited 3/],
+  ['throws in an exit hook', "test('x', () => {}); process.on('exit', () => { throw new Error('leak'); });", /exited 1[^]*leak/],
+  ['throws after its tests', "test('x', () => {}); setTimeout(() => { throw new Error('late'); }, 20);", /outside a test: late/],
+  ['leaves a rejection', "test('x', () => {}); void Promise.reject(new Error('stray'));", /outside a test: stray/],
   ['answers for the runner', "process.send?.({ id: '1', events: '' }); test('x', () => { assert.fail('real'); });", /real/],
 ] as const) {
   test(`a file that ${name} is red, and the next file runs`, async (t) => {

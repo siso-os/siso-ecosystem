@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
+import { field, parseJson, readBedrockCi } from '../contract/contract.api.ts';
 import { checkWorkflowPhysics } from '../gates/index.ts';
-import { loadCiFastConfig } from './ci-fast-config.ts';
+import { doctorCli, loadCiFastConfig } from './ci-fast-config.ts';
 import { ciMain } from './cli.ts';
 
 const file = 'bedrock-ci.json';
@@ -160,4 +162,63 @@ test('reusable workflow has one independently guarded cache writer and pinned ac
   for (const guard of ["success()", "inputs.clock == 'trunk'", "github.event_name == 'push'", 'github.event.repository.default_branch',
     "steps.gates.outputs.publish == 'true'"]) assert.notEqual(save.indexOf(guard), -1, guard);
   for (const action of workflow.matchAll(/uses: (\S+)/g)) assert.match(action[1] ?? '', /@[0-9a-f]{40}$/);
+});
+
+test('the test lane runs every file through siso-test, shares files out by machine and keeps the other checks', async t => {
+  const { repo, run } = consumer(t);
+  const body = (ok: boolean) => `import { test } from 'node:test';\ntest('counts', () => { if (!${String(ok)}) throw new Error('off by one'); });\n`;
+  put(repo, {
+    'a.test.ts': body(true), 'b.test.ts': body(true),
+    [file]: { ...plan, checks: [...plan.checks, { name: 'test', cmd: ['node', '--test'] }], testGlobs: ['**/*.test.ts'],
+      clocks: { ...plan.clocks, pr: ['all', 'test'] }, runner: { ...plan.runner, tests: { check: 'test', with: 'siso-test' } } },
+  });
+  assert.equal(spawnSync('git', ['init', '-q', repo]).status, 0);
+  const green = await run('pr');
+  assert.equal(green.code, 0, green.log);
+  assert.match(green.log, /PASS all[^]*"stage":"tests","ok":true,"files":2/);
+  assert.doesNotMatch(green.log, /PASS test /, 'it did not also run as a plain check');
+  assert.doesNotMatch((await run('edit')).log, /"stage":"tests"/);
+  const shards = await Promise.all(['1/2', '2/2'].map(async shard => {
+    let log = '';
+    const print = (s: string) => { log += s; };
+    const code = await ciMain(['run', '--clock', 'pr', '--shard', shard], {
+      repo, env: { PATH: process.env['PATH'], HOME: repo }, stdout: print, stderr: print,
+    });
+    return { code, log, files: Number(/"stage":"tests","ok":true,"files":(\d+)/.exec(log)?.[1] ?? 0) };
+  }));
+  assert.equal(shards.reduce((sum, { files }) => sum + files, 0), 2, shards.map(({ log }) => log).join('\n'));
+  put(repo, { 'b.test.ts': body(false) });
+  const red = await run('pr');
+  assert.equal(red.code, 1);
+  assert.match(red.log, /FAIL tests[^]*b\.test\.ts > counts[^]*off by one/);
+  put(repo, { 'check.ts': 'process.exitCode = 1;' });
+  assert.doesNotMatch((await run('pr')).log, /"stage":"tests"/, 'a red check ends the run before the tests');
+});
+
+test('doctor reads what the contract asks for, and a broken contract is not ready', t => {
+  const { repo } = consumer(t);
+  const doctor = (...args: string[]) => {
+    let log = '';
+    const code = doctorCli(args, repo, s => { log += s; }, s => { log += s; });
+    return { code, log };
+  };
+  assert.equal(doctor('--config-path', file).code, 0, 'without a doctor gate any Node that got this far is right');
+  put(repo, { [file]: { ...plan, gates: { static: true, doctor: { node: '18.0', paths: ['not-there'] } } } });
+  const red = doctor('--config-path', file);
+  assert.equal(red.code, 1);
+  assert.match(red.log, /MISSING node:[^]*not-there does not exist/);
+  put(repo, { [file]: { ...plan, clocks: {} } });
+  assert.throws(() => doctor('--config-path', file), /clocks\.edit/);
+  assert.throws(() => doctor('--config-path'), /relative path/);
+});
+
+test("Bedrock's own contract loads, and changes neither its checks nor which tests it finds", () => {
+  const { clocks, tests } = loadCiFastConfig(KIT_ROOT), own = readBedrockCi(KIT_ROOT);
+  assert.deepEqual([own?.testGlobs, tests], [[], undefined], 'test discovery stays with package.json');
+  const scripts = field(parseJson(readFileSync(join(KIT_ROOT, 'package.json'), 'utf8')), 'scripts');
+  for (const { cmd } of own?.steps ?? []) if (cmd[0] === 'npm') assert.equal(typeof field(scripts, cmd.at(-1) ?? ''), 'string', cmd.join(' '));
+  assert.ok(clocks.pr.includes('walls') && clocks.pr.includes('tests'));
+  const check = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-check.ts'), '--only', 'no-such-step'], { cwd: KIT_ROOT, encoding: 'utf8' });
+  assert.equal(check.status, 2);
+  assert.match(check.stderr, /known: typecheck, oxlint, oxlint-typeaware, knip,[^]*old-bugs[^]*gold-suites/, 'siso-check keeps its own walls');
 });

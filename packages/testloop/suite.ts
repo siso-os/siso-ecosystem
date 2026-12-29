@@ -28,6 +28,7 @@ import { shardFiles, testCosts } from './shard.ts';
 import { settle } from './settle.ts';
 import type { Settled } from './settle.ts';
 import { covers, openHashes, sha256 } from './state.ts';
+import { warmPool, type WarmPool } from './zygote-worker.ts';
 import { findFtraceSource, nestedTracer, parseTrace, prepareTracer, traceEffects } from './trace.ts';
 export interface SuiteOptions {
   readonly root: string; readonly mode: 'cached' | 'cold'; readonly isolation: Isolation; readonly concurrency: number;
@@ -46,6 +47,8 @@ export interface SuiteOptions {
   readonly writeOnly?: boolean;
   /** Read cached hits without writing or dropping any local/remote cache receipts. Conflicts with writeOnly. */
   readonly readOnly?: boolean;
+  /** false: start a cold `node --test` for each isolated file, as SISO_TEST_WARM=0 does. */
+  readonly warm?: boolean;
 }
 export type Status = 'cached' | 'pass' | 'fail' | 'unaffected';
 export interface FileReport {
@@ -210,6 +213,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const results = new Map<string, { result: FileResult; settled: Settled }>();
   let svc: ServiceHandle | null = null;
   let svcClean = true;
+  let warm: WarmPool | null = null;
   try {
     if (toRun.length > 0 && o.serviceDaemon) svc = await startService(root, o.serviceDaemon, o.serviceEnv);
     if (toRun.length && o.trace !== 'off') {
@@ -237,7 +241,16 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       })),
     ].toSorted((a, b) => cost(b) - cost(a));
     const base = { root, envTrace: Boolean(o.collectTrace), reporter: REPORTER, timeoutMs: o.timeoutMs, scratch, ...(svc ? { extraEnv: svc.env } : {}) };
+    // A warm worker runs before its file is known, so nothing can watch it from its start or give it a service's environment.
+    const alone = tracer || jsTrace || o.collectTrace || svc || o.warm === false || process.env['SISO_TEST_WARM'] === '0' ? 0
+      : jobs.filter((j) => j.inv.isolation === 'process').length;
+    if (alone > 0) warm = warmPool({ root, size: Math.min(alone, Math.max(1, o.concurrency)), timeoutMs: o.timeoutMs, files: alone });
     const runJob = async (job: Job): Promise<Ran> => {
+      const [file = ''] = job.inv.files;
+      if (warm && job.inv.isolation === 'process') {
+        const startedAt = Date.now(), res = await warm.run(file);
+        return { run: { results: [res], startedAt, wallMs: res.ms, trace: null, tail: '' }, traced: null, nested: null };
+      }
       if (!job.traced) return { run: await invoke(job.inv, { ...base, tracer: null }), traced: null, nested: null };
       if (job.traced === 'js') {
         return { run: await invoke(job.inv, { ...base, tracer: null, jsTraceHook: jsTrace }), traced: 'js', nested: null };
@@ -317,6 +330,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       }
     }
   } finally {
+    warm?.close();
     if (svc) svcClean = await svc.stop();
     rmSync(scratch, { recursive: true, force: true });
   }

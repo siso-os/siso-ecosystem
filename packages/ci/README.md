@@ -41,8 +41,16 @@ npx siso-ci init --write     # write bedrock-ci.json and .github/workflows/ci-fa
 ```
 
 It reads `package.json`, `pyproject.toml`, `Cargo.toml` and `go.mod`, and a mixed repository gets the checks of each. Force one with
-`--profile ts-node|python|rust|go`, or take `--profile local-only` for a self-hosted runner behind the data fence below. `--ref SHA`
-chooses the pinned commit. A file with other content is never replaced. The same package has these commands, which also run as `siso ci <name>`:
+`--profile ts-node|node|python|rust|go`, or take `local-only` or `local-only-pdpl` for a self-hosted runner behind the data fence below.
+
+| Profile | What it adds |
+| --- | --- |
+| `node` | Node 24.22 in the workflow and in a `doctor` gate, and the tests through `siso-test` when the script is a plain `node --test`. `--passport` also signs a green trunk push and skips a commit that has the proof. |
+| `python` | A `doctor` gate for `python3` or `uv`, and pytest shared out by file over four processes, unless the project sets its own `testpaths`, `python_files`, `norecursedirs` or `addopts`. |
+| `local-only-pdpl` | For personal data that may not leave your machines: the fence with `noEgress` and a list of files that carry data or keys. |
+
+`node` and `python` also measure `.github/ci-bench.baseline.json`, which the workflow lets only improve. `--shards N` spreads their test files
+over N machines. A profile says so when it cannot set a part up. `--ref SHA` chooses the pinned commit. A file with other content is never replaced. The same package has these commands, which also run as `siso ci <name>`:
 
 | Command | What it answers |
 | --- | --- |
@@ -50,7 +58,12 @@ chooses the pinned commit. A file with other content is never replaced. The same
 | `digest --log FILE --exit-code N` or `digest --receipt FILE` | What failed, in less than 4 KiB, without secrets or machine paths. Exit 0 green, 1 red, 2 proves nothing. |
 | `shard --shard 2/4 --files -` | Which files does machine 2 of 4 run? Each file lands on exactly one machine. |
 | `fast-env -- COMMAND` | Runs a command in the environment described below. |
-| `doctor` | Does this machine have the needed Node, Git and tools? |
+| `doctor` | Does this machine have the needed Node, Git and tools? With `--config-path bedrock-ci.json` it checks the contract and what its `doctor` gate asks for. |
+| `run --clock edit\|pr` | Runs the contract without the kit: checks, tests, `doctor` and the data fence. |
+
+**`run` without the kit.** `fast-gates` and the other gates need the whole kit, so the published `run` stops before any check when the contract
+has one. `--without fast-gates` runs the rest and names it under `notRun`. Tests of a `siso-test` lane run with `node --test` on the same files.
+The trunk clock needs the kit.
 
 **Lane gate.** It compares the job's own block, so a pin bump in another job skips this one. It also compares the workflow's `env`,
 `defaults` and `permissions`, because the job inherits them, and the local actions the job uses. It runs the job when the base is
@@ -59,7 +72,7 @@ with `"lanes": [{ "id": "mac", "workflow": ".github/workflows/ci.yml", "job": "m
 Fetch enough history for the merge base.
 
 **Fast environment.** `siso ci run` gives every check: temporary files in `/dev/shm` when 512 MiB are free (`SISO_CI_TMPFS=0` turns it off),
-its own cache and config folders, UTC, a Node compile cache, job counts that fit the container's CPU and memory limits, and lld for Rust
+its own cache, config and state folders, UTC, a Node compile cache, job counts that fit the container's CPU and memory limits, and lld for Rust
 when it is installed and neither the environment nor Cargo config chose flags. Go, uv, pip and Playwright keep their warm stores.
 
 **Failure digest.** A failed stage ends with the digest on stderr, as JSON on stdout and in the job summary. Output over 8 KiB goes to
@@ -67,7 +80,10 @@ when it is installed and neither the environment nor Cargo config chose flags. G
 
 **Data fence.** `"residency": { "mode": "local_only", "forbiddenPaths": ["**/*.dump"] }` stops the run before any check when a `SISO_R2_*`
 setting is present, the runner is hosted by GitHub, a check would receive a secret, or a forbidden file exists, also one that Git ignores.
-Such a repository saves no cache and publishes no proof. `"syntheticOnly": true` states that all fixtures are made up and allows hosted runners.
+Such a repository saves no cache and publishes no proof. `"noEgress": true` also refuses a workflow or local action that names a runner other than
+`self-hosted`, an upload, codecov or coveralls action, a cache action or a `cache:` setting, and settings of Turborepo, Nx, Bazel or sccache for
+a remote cache. It reads names, so a script that uploads by itself is not seen. The
+reusable workflow still asks GitHub's cache for a trunk snapshot, which such a repository never saves. `"syntheticOnly": true` states that all fixtures are made up and allows hosted runners.
 
 ## Run one contract on three clocks
 
@@ -107,6 +123,28 @@ Add either or both of these gates to run them on PRs and trunk.
 Generate a baseline from a reviewed run with `siso-check --no-cache > checks.log` followed by
 `siso-ci audit --ci-log checks.log --save ci/baseline.json`. A missing, malformed or unrelated baseline fails the job,
 as does a regression reported by speed-audit.
+
+### Share the tests out by file
+
+`runner.tests` names one check whose test files `run` gives out itself. The check stays a plain command, so it also works without `run`.
+
+```json
+"runner": { "runsOn": "ubuntu-24.04", "cacheDir": "build", "pgPoolMode": "off", "tests": { "check": "test", "with": "siso-test" } }
+```
+
+- `"with": "siso-test"` replaces a plain `node --test`. Files that share safely run together and the rest get warm workers
+  ([testloop](../testloop/README.md)). `edit` and `pr` serve verdicts of unchanged files, `trunk` runs all. It needs `testGlobs`, and stops when
+  `node --test` would also find a file that they leave out.
+- `"with": "file-shards", "globs": ["**/test_*.py"], "processes": 4` appends the files to the command and runs it in that many processes, each
+  with its own temporary, cache and state folder. Use it for tests that do not share a port or database.
+
+The other checks run first, and a red one ends the run. With `--shard i/N` each machine gets its own test files.
+
+### Bedrock's own contract
+
+[bedrock-ci.json](../../bedrock-ci.json) states Bedrock's checks for the doctor, the coverage report and proof lockout. `siso-check` in this checkout
+keeps its own list and refuses to take one from a contract, so `siso ci run` does not run on Bedrock itself. The file names no `testGlobs`,
+so the tests are still found through `package.json`.
 
 ### Opt in to verification stages
 

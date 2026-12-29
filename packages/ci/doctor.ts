@@ -220,17 +220,19 @@ export function doctorMain(
   out: (s: string) => void,
   err: (s: string) => void,
   deps: DoctorDeps = realDoctorDeps(),
+  /** What the contract asks for. A flag on the command line wins. */
+  asked: Partial<Pick<DoctorSpec, 'node' | 'gitMin' | 'tools' | 'paths'>> = {},
 ): number {
   const t0 = performance.now();
-  const tools: string[] = [...DEFAULT_TOOLS], paths: string[] = [];
-  let node = DEFAULT_NODE_MAJOR_MINOR, gitMin = DEFAULT_GIT_MIN;
+  const tools: string[] = [...asked.tools ?? DEFAULT_TOOLS], paths: string[] = [...asked.paths ?? []];
+  let node = asked.node ?? DEFAULT_NODE_MAJOR_MINOR, gitMin = asked.gitMin ?? DEFAULT_GIT_MIN;
   let bedrockDir: string | null = null, bedrockRef: string | null = null, expect: string | null = null, json = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] ?? '', v = argv[i + 1];
     if (a === '--json') { json = true; continue; }
     if (a === '--help' || a === '-h') {
       out(
-        'usage: siso ci doctor [--node M.m] [--git-min M.m] [--tool NAME]... ' +
+        'usage: siso ci doctor [--config-path bedrock-ci.json] [--node M.m] [--git-min M.m] [--tool NAME]... ' +
         '[--bedrock DIR [--bedrock-ref SHA]] [--require-path P]... [--expect HASH] [--json]\n',
       );
       return 0;

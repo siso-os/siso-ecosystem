@@ -1,0 +1,24 @@
+{
+  "schema": "siso.bedrock-ci/1",
+  "checks": [
+    { "name": "typecheck", "cmd": ["npm", "run", "--silent", "typecheck"] },
+    { "name": "lint", "cmd": ["npm", "run", "--silent", "lint"] },
+    { "name": "locks", "cmd": ["npm", "run", "--silent", "locks"] },
+    { "name": "gates", "cmd": ["npm", "run", "--silent", "gates"] },
+    { "name": "walls", "cmd": ["node", "bin/siso-check.ts", "--pr"] },
+    { "name": "tests", "cmd": ["npm", "run", "--silent", "test"] }
+  ],
+  "clocks": {
+    "edit": ["typecheck", "lint"],
+    "pr": ["typecheck", "lint", "locks", "gates", "walls", "tests"],
+    "trunk": ["typecheck", "lint", "locks", "gates", "walls", "tests"]
+  },
+  "runner": { "runsOn": "ubuntu-24.04", "cacheDir": "build", "pgPoolMode": "off" },
+  "gates": {
+    "static": true,
+    "fast-gates": true,
+    "doctor": { "tools": ["npm"], "paths": ["package-lock.json", "rules.json", "node_modules/.bin/oxlint"] }
+  },
+  "cachePolicy": { "edit": "read-only", "pr": "read-only", "trunk": "read-only" },
+  "proofLockout": [".github/workflows", "packages/gates", "packages/teeth", "rules.json"]
+}
