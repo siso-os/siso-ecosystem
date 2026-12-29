@@ -38,7 +38,7 @@ function command(spec: string) {
   if (!match?.[1] || !match[2]) throw new Error('Expected --cmd name=command');
   return { name: match[1], command: match[2] };
 }
-export function main(args: readonly string[]): number {
+export async function main(args: readonly string[]): Promise<number> {
   try {
     const { values: v } = parseArgs({ args: [...args], options });
     if (v.help) {
@@ -62,22 +62,22 @@ export function main(args: readonly string[]): number {
       (v['fail-on-regression'] && !baseline)
     )
       throw new Error('Incompatible benchmark options');
-    const reports = paths
-      .map((path, i) => {
-        const actionsRepo = names?.[i] ?? v['actions-repo'];
-        return ciBench(path, {
-          mode,
-          runs: count(v.runs, 5),
-          commits: count(v.commits, 15),
-          actionsLimit: count(v['actions-limit'], 30),
-          runnerSlots: count(v['runner-slots'], 1),
-          withActions: Boolean(v['with-actions']),
-          ...(actionsRepo && { actionsRepo }),
-          ...(v['actions-json'] && { actionsJson: v['actions-json'] }),
-          ...(v.cmd && { commands: v.cmd.map(command) }),
-        });
-      })
-      .toSorted((a, b) => b.ec7.reachableCutPct - a.ec7.reachableCutPct || b.ec1.smellCount - a.ec1.smellCount);
+    const collected = [];
+    for (const [i, path] of paths.entries()) {
+      const actionsRepo = names?.[i] ?? v['actions-repo'];
+      collected.push(await ciBench(path, {
+        mode,
+        runs: count(v.runs, 5),
+        commits: count(v.commits, 15),
+        actionsLimit: count(v['actions-limit'], v.repos ? 15 : 30),
+        runnerSlots: count(v['runner-slots'], 1),
+        withActions: Boolean(v['with-actions']),
+        ...(actionsRepo && { actionsRepo }),
+        ...(v['actions-json'] && { actionsJson: v['actions-json'] }),
+        ...(v.cmd && { commands: v.cmd.map(command) }),
+      }));
+    }
+    const reports = collected.toSorted((a, b) => b.ec7.reachableCutPct - a.ec7.reachableCutPct || b.ec1.smellCount - a.ec1.smellCount);
     const first = reports[0];
     if (!first) throw new Error('Missing repo');
     const diff = baseline ? compareCiBench(first, baseline) : [];
@@ -107,4 +107,4 @@ export function main(args: readonly string[]): number {
     return 2;
   }
 }
-if (import.meta.main) process.exitCode = main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

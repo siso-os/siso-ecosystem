@@ -12,9 +12,11 @@ export interface CiBenchOptions extends ActionsOptions {
   commits?: number;
   commands?: Probe[];
 }
-function collect(repo: string, opts: CiBenchOptions, clock: Clock) {
+async function collect(repo: string, opts: CiBenchOptions, clock: Clock, start: (id: string) => () => void) {
   const ec1 = clock('ec1', () => smells(repo));
-  const ec2 = clock('ec2', () => telemetry(repo, opts));
+  const finish = start('ec2');
+  const ec2 = await telemetry(repo, opts);
+  finish();
   const files = sources(repo);
   const probes = opts.mode === 'full' ? (opts.commands ?? detect(repo, files)) : [];
   const { ec3, ec4 } = execute(repo, probes, opts.runs ?? 5, clock);
@@ -23,7 +25,7 @@ function collect(repo: string, opts: CiBenchOptions, clock: Clock) {
   return { ec1, ec2, ec3, ec4, ec5, ec6 };
 }
 
-function plan({ ec1, ec2, ec3, ec4, ec5, ec6 }: ReturnType<typeof collect>) {
+function plan({ ec1, ec2, ec3, ec4, ec5, ec6 }: Awaited<ReturnType<typeof collect>>) {
   const paired = ec3.probes.filter((p) => !p.exitCode);
   const warm = quantile(paired.map((p) => p.warmWallMs)),
     cold = quantile(paired.map((p) => p.coldWallMs));
@@ -85,7 +87,7 @@ function plan({ ec1, ec2, ec3, ec4, ec5, ec6 }: ReturnType<typeof collect>) {
   };
 }
 
-export function ciBench(path: string, opts: CiBenchOptions = {}) {
+export async function ciBench(path: string, opts: CiBenchOptions = {}) {
   for (const n of [opts.runs, opts.commits, opts.runnerSlots, opts.actionsLimit]) {
     if (n !== undefined && (!Number.isSafeInteger(n) || n < 1)) throw new Error('Expected a positive integer');
   }
@@ -95,10 +97,9 @@ export function ciBench(path: string, opts: CiBenchOptions = {}) {
     spans: Record<string, unknown>[] = [];
   const epoch = BigInt(Date.now()) * 1000000n - process.hrtime.bigint();
   const now = () => String(epoch + process.hrtime.bigint());
-  const clock: Clock = (id, fn) => {
+  const start = (id: string) => {
     const startTimeUnixNano = now();
-    const result = fn();
-    spans.push({
+    return () => spans.push({
       traceId,
       spanId: randomBytes(8).toString('hex'),
       name: (/^ec\d$/.test(id) ? 'cicd.pipeline.' : 'ci_bench.') + id,
@@ -107,9 +108,14 @@ export function ciBench(path: string, opts: CiBenchOptions = {}) {
       endTimeUnixNano: now(),
       attributes: [{ key: 'ci_bench.repo', value: { stringValue: repo } }],
     });
+  };
+  const clock: Clock = (id, fn) => {
+    const finish = start(id);
+    const result = fn();
+    finish();
     return result;
   };
-  const data = collect(root, opts, clock);
+  const data = await collect(root, opts, clock, start);
   const ec7 = clock('ec7', () => plan(data));
   const { ec1, ec2, ec3, ec4 } = data;
   const thresholds = {
@@ -122,4 +128,4 @@ export function ciBench(path: string, opts: CiBenchOptions = {}) {
   };
   return { schema: 'siso.ci-bench/1', repo, ...data, ec7, thresholds, spans };
 }
-export type CiBenchReport = ReturnType<typeof ciBench>;
+export type CiBenchReport = Awaited<ReturnType<typeof ciBench>>;

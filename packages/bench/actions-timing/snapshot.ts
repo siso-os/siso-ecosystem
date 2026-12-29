@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Offline envelope: repository, revision, as_of and runs (Actions REST fields + inline jobs).
 // One row per attempt. runner_hosts optionally maps runner IDs to numeric physical host IDs.
-import { spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { execFile, spawnSync } from 'node:child_process';
 import { field, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
 
 export function expect(valid: unknown, message: string): asserts valid {
@@ -55,16 +56,21 @@ function get(endpoint: string): unknown {
   return parseJson(result.stdout);
 }
 
+function append(out: Record<string, unknown>[], response: unknown, key: string) {
+  const batch = rows(field(response, key));
+  const count = field(response, 'total_count');
+  expect(typeof count === 'number' && Number.isSafeInteger(count) && count >= 0, 'invalid page size');
+  out.push(...batch);
+  if (out.length >= count) return true;
+  expect(batch.length, 'incomplete Actions pagination');
+  return false;
+}
+
 function pages(read: Page, path: string, key: string, limit = Infinity): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (let page = 1; out.length < limit; page++) {
     const response = read(`${path}per_page=100&page=${page}`);
-    const batch = rows(field(response, key));
-    const count = field(response, 'total_count');
-    expect(typeof count === 'number' && Number.isSafeInteger(count) && count >= 0, 'invalid page size');
-    out.push(...batch);
-    if (out.length >= count) break;
-    expect(batch.length, 'incomplete Actions pagination');
+    if (append(out, response, key)) break;
   }
   return out.slice(0, limit);
 }
@@ -83,4 +89,62 @@ export function fetchActions(name: string, asOf: string, limit: number, read: Pa
   });
   const head = latest[0]?.['head_sha'] ?? field(read(`repos/${name}/commits/HEAD`), 'sha');
   return { repository: name, revision: revision(head), as_of: asOf, runs };
+}
+
+type AsyncPage = (endpoint: string) => Promise<unknown>;
+const runGh = promisify(execFile);
+async function getAsync(endpoint: string) {
+  const { stdout } = await runGh('gh', ['api', '--method', 'GET', endpoint], {
+    timeout: 20000, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024,
+  });
+  return parseJson(stdout);
+}
+
+// Only fixed messages may enter reports. A gh error can include the full command and local paths.
+export function actionsFailure(error: unknown) {
+  if (isRecord(error) && error['killed']) return 'gh timeout';
+  const detail = isRecord(error) && typeof error['stderr'] === 'string' && error['stderr'] ? error['stderr'] : String(error);
+  if (/rate.limit|\b429\b/i.test(detail)) return 'GitHub rate limit';
+  if (/\b404\b|not found/i.test(detail)) return 'GitHub 404. Check repository and access';
+  if (/\b40[13]\b|auth|credential|token|log in/i.test(detail)) return 'Check gh authentication and permissions';
+  if (/timeout|timed out/i.test(detail)) return 'gh timeout';
+  if (/ENOENT/.test(detail)) return 'Install gh';
+  return 'Check gh, network and Actions data or supply --actions-json';
+}
+
+async function pagesAsync(read: AsyncPage, path: string, key: string, limit = Infinity) {
+  const out: Record<string, unknown>[] = [];
+  for (let page = 1; out.length < limit; page++) {
+    if (append(out, await read(`${path}per_page=100&page=${page}`), key)) break;
+  }
+  return out.slice(0, limit);
+}
+
+export async function fetchActionsAsync(name: string, asOf: string, limit: number, { concurrency = 6, read = getAsync }: {
+  concurrency?: number;
+  read?: AsyncPage;
+} = {}) {
+  const root = `repos/${repository(name)}/actions/runs`;
+  const until = encodeURIComponent(`<=${asOf}`);
+  const latest = await pagesAsync(read, `${root}?created=${until}&`, 'workflow_runs', positive(limit));
+  const head = latest[0]?.['head_sha'] ?? field(await read(`repos/${name}/commits/HEAD`), 'sha');
+  const runs = latest.flatMap((run) => {
+    const id = positive(run['id']);
+    return Array.from({ length: positive(run['run_attempt']) }, (_, index) => ({
+      ...run, id, run_attempt: index + 1, jobs: new Array<Record<string, unknown>>(),
+    }));
+  });
+  const failures: string[] = [];
+  const queue = runs.values();
+  async function worker() {
+    for (const run of queue) {
+      try {
+        run.jobs = await pagesAsync(read, `${root}/${run.id}/attempts/${run.run_attempt}/jobs?`, 'jobs');
+      } catch (error) {
+        failures.push(actionsFailure(error));
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(positive(concurrency), runs.length) }, worker));
+  return { repository: name, revision: revision(head), as_of: asOf, runs, failures };
 }
