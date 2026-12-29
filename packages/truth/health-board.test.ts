@@ -52,3 +52,23 @@ test('a board with no checks proves nothing, and bad settings are refused', () =
   assert.equal(board([]).code, 2);
   assert.match(board([{ name: 'x' }]).out, /needs a "name" and a "run" line/);
 });
+
+test('a custom count cannot override an empty suite, zero assertions or malformed evidence', () => {
+  const r = board([
+    COUNTED,
+    { ...COUNTED, name: 'empty', run: 'echo "12 files checked"; echo "# tests 0"' },
+    { ...COUNTED, name: 'assertions', run: 'echo "12 files checked"; echo "# assertions 0"' },
+    { ...COUNTED, name: 'malformed', saw: '(files) checked' },
+    { ...COUNTED, name: 'skip', run: 'echo "12 files checked"; echo "# tests 2"; echo "# skipped 2"' },
+  ]);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /UNPROVEN, 1 of 5/);
+  assert.equal(board([{ ...COUNTED, limitMs: 2147483648 }]).code, 2);
+});
+
+test('a timed-out command has its own verdict and the next check still finishes', () => {
+  const r = board([{ name: 'stuck', run: 'node -e "for (;;) {}"', limitMs: 150 }, COUNTED]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /timed-out +stuck/);
+  assert.match(r.out, /RED, 1 of 2/);
+});

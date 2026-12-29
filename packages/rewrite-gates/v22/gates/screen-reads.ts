@@ -1,5 +1,6 @@
 // What the route gate reads in an app that wraps its requests and routes by hand: calls of the app's own helpers
 // (`get<T>('/x')`), and server routes written as comparisons (`path === '/x'`, `is('GET', '/x')`, a pattern's `exec`).
+import { extractStrings } from './ts-strings.ts';
 import { normalizePath } from './route-path.ts';
 import type { Route } from './route-path.ts';
 
@@ -24,15 +25,11 @@ const GENERIC = String.raw`(?:<(?:[^<>()]|<(?:[^<>]|<[^<>]*>)*>|\([^()]*\))*>)?`
 /** Every call of a named helper, with the offset of the first thing inside its brackets. */
 export function helperSites(src: string, names: readonly string[]): { readonly name: string; readonly open: number; readonly arg: number }[] {
   if (names.length === 0) return [];
-  const re = new RegExp(String.raw`(?<![\w.$])(${names.join('|')})\s*${GENERIC}\s*\(\s*`, 'g');
+  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(String.raw`(?<![\w.$])(${escaped.join('|')})\s*${GENERIC}\s*\(\s*`, 'g');
   return [...src.matchAll(re)]
     .filter((m) => !/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index)))
     .map((m) => ({ name: m[1] ?? '', open: m.index + m[0].lastIndexOf('('), arg: m.index + m[0].length }));
-}
-
-/** Helper calls whose address is built elsewhere, so nothing here says which route they reach. */
-export function unfollowedCalls(src: string, helpers: Readonly<Record<string, string>>): number {
-  return helperSites(src, Object.keys(helpers)).filter((s) => !/^['"`]/.test(src.slice(s.arg, s.arg + 1))).length;
 }
 
 /** `/^\/steps\/([^/]+)$/` as a path pattern, or null when it says more than a path can. */
@@ -43,9 +40,12 @@ function regexPath(source: string): string | null {
 
 /** Routes a hand-written server makes by comparing the address itself. */
 export function comparedRoutes(src: string, variables: readonly string[], matchers: readonly string[] = []): Route[] {
+  if (!variables.length && !matchers.length) return [];
+  const mask = src.split('');
+  extractStrings(src, mask);
   const asked = matchers.length === 0 ? [] : [...src.matchAll(new RegExp(
     String.raw`(?<![\w.$])(?:${matchers.join('|')})\(\s*['"](\w+)['"]\s*,\s*['"](\/[^'"]*)['"]`, 'g',
-  ))].map((m) => ({ method: (m[1] ?? '').toUpperCase(), path: normalizePath(m[2] ?? '') }));
+  ))].filter((m) => mask[m.index] !== ' ').map((m) => ({ method: (m[1] ?? '').toUpperCase(), path: normalizePath(m[2] ?? '') }));
   if (variables.length === 0) return asked;
   const names = `(?:${variables.join('|')})`;
   const out: Route[] = [...asked];
@@ -62,13 +62,14 @@ export function comparedRoutes(src: string, variables: readonly string[], matche
   };
   const add = (at: number, path: string): void => { for (const method of methodsAt(at)) out.push({ method, path }); };
   for (const m of src.matchAll(new RegExp(String.raw`\b${names}\s*===?\s*['"\x60](\/[^'"\x60]*)['"\x60]`, 'g'))) {
-    add(m.index, normalizePath((m[1] ?? '').replace(/\$\{[^}]*\}/g, ':p')));
+    if (mask[m.index] !== ' ') add(m.index, normalizePath((m[1] ?? '').replace(/\$\{[^}]*\}/g, ':p')));
   }
   for (const m of src.matchAll(new RegExp(String.raw`\b${names}\.startsWith\(\s*['"](\/[^'"]*)['"]`, 'g'))) {
-    add(m.index, `${normalizePath(m[1] ?? '').replace(/\/$/, '')}/**`);
+    if (mask[m.index] !== ' ') add(m.index, `${normalizePath(m[1] ?? '').replace(/\/$/, '')}/**`);
   }
   const literal = String.raw`\/\^((?:\\.|\[(?:\\.|[^\]])*\]|[^\/\n\\[])+)\$\/[a-z]*`;
   for (const m of src.matchAll(new RegExp(String.raw`${literal}\.(?:exec|test)\(\s*${names}\b`, 'g'))) {
+    if (mask[m.index + m[0].lastIndexOf('.')] !== '.') continue;
     const written = m[1] ?? '';
     // `(\/try)?` is two routes: one with the part and one without it.
     const optional = /\(((?:\\.|[^()\\])*)\)\?/;

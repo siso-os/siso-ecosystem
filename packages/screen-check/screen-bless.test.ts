@@ -129,3 +129,20 @@ test('paired ARIA guard rejects blank/duplicate ARIA snapshots and stays compati
   const reqCheck = checkApprovals([pngOnlyShot], pngOnly.approvals, { requireAria: true });
   assert.match(reqCheck[0] ?? '', /home\.png: ARIA snapshot is required/);
 });
+
+test('a replacement needs the reviewed transition, even with a signed reason', () => {
+  const { run, put } = folder();
+  put('card.png', png(true));
+  assert.equal(run('approve', ...SIGNED).code, 0);
+  put('card.png', png(true, 10));
+  const review = (): string => /review ([0-9a-f]{64})/.exec(run('check').out)?.[1] ?? '';
+  const first = review();
+  assert.match(first, /^[0-9a-f]{64}$/);
+  assert.equal(run('approve', ...SIGNED).code, 1);
+  put('card.png', png(true, 20));
+  assert.equal(run('approve', ...SIGNED, '--review', first).code, 1);
+  assert.equal(run('approve', ...SIGNED, '--review', review()).code, 0);
+  assert.equal(run('check').code, 0);
+  put('card.png', png(true, 10));
+  assert.equal(run('approve', ...SIGNED, '--review', first).code, 1);
+});

@@ -10,14 +10,17 @@ after(() => { for (const d of made) rmSync(d, { recursive: true, force: true });
 
 const COMMAND = join(import.meta.dirname, 'bin/run-ui-laws.ts');
 
-function run(files: Readonly<Record<string, string>>): { readonly code: number | null; readonly out: string } {
+function run(files: Readonly<Record<string, string>>, config?: unknown): { readonly code: number | null; readonly out: string } {
   const root = mkdtempSync(join(tmpdir(), 'ui-laws-'));
   made.push(root);
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   }
-  const r = spawnSync(process.execPath, [COMMAND, '--repo', root], { encoding: 'utf8' });
+  const settings = join(root, 'config.json');
+  if (config !== undefined) writeFileSync(settings, JSON.stringify(config));
+  const args = config === undefined ? [] : ['--config', settings];
+  const r = spawnSync(process.execPath, [COMMAND, '--repo', root, ...args], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout };
 }
 
@@ -48,4 +51,16 @@ test('a folder in the settings that is not there is not measured, not a crash', 
   const r = spawnSync(process.execPath, [COMMAND, '--repo', root, '--config', join(root, 'ui.json')], { encoding: 'utf8' });
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stdout, /^NOT MEASURED: no folder nowhere/);
+});
+
+test('configured alert kinds reject a second error parser on a screen', () => {
+  const config = { alerts: { kinds: ['busy'], owners: ['src/parse.ts'] } };
+  const guess = 'export const busy = (error: Error) => error.message.includes("busy");';
+  const app = { ...CLEAN, 'src/parse.ts': guess };
+  assert.equal(run(app, config).code, 0);
+  const planted = run({ ...app, 'src/view.tsx': guess }, config);
+  assert.equal(planted.code, 1);
+  assert.match(planted.out, /src\/view.tsx:1 \[shadow-parser\]/);
+  assert.equal(run(app, { alerts: { kinds: [] } }).code, 1);
+  assert.equal(run(app, { alerts: {} }).code, 2);
 });

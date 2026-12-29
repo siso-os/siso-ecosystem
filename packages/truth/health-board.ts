@@ -1,10 +1,11 @@
 // The health board: run each of a project's checks under its own time limit and say green only for what was seen.
 // A check that exits 0 without saying how much it looked at, or that looked at nothing, is NOT MEASURED, never a pass.
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
+import { harnessVerdict, pinTap } from './lib/harness.ts';
 import { runCmd, type RunResult } from './lib/run.ts';
 
 export interface Check { readonly name: string; readonly run: string; readonly limitMs: number; readonly saw: RegExp | null }
-export type Verdict = 'pass' | 'fail' | 'not-measured';
+export type Verdict = 'timed-out' | 'pass' | 'fail' | 'not-measured';
 export interface Row { readonly name: string; readonly verdict: Verdict; readonly why: string; readonly ms: number }
 export type BoardStatus = 'GREEN' | 'RED' | 'UNPROVEN';
 
@@ -18,7 +19,9 @@ export function readChecks(settings: unknown): readonly Check[] | string {
   for (const row of rows) {
     if (!isRecord(row) || typeof row['name'] !== 'string' || typeof row['run'] !== 'string') return 'every check needs a "name" and a "run" line';
     const { name, run, limitMs = DEFAULT_LIMIT_MS, saw } = row;
-    if (typeof limitMs !== 'number' || limitMs <= 0) return `${name}: "limitMs" must be a number above 0`;
+    if (typeof limitMs !== 'number' || !Number.isInteger(limitMs) || limitMs <= 0 || limitMs > 2_147_483_647) {
+      return `${name}: "limitMs" must be a positive integer up to 2147483647`;
+    }
     if (saw !== undefined && typeof saw !== 'string') return `${name}: "saw" must be a pattern whose first group is the count`;
     checks.push({ name, run, limitMs, saw: saw === undefined ? null : new RegExp(saw, 'gm') });
   }
@@ -27,39 +30,35 @@ export function readChecks(settings: unknown): readonly Check[] | string {
 
 const last = (out: string, pattern: RegExp): number | null => {
   const found = [...out.matchAll(pattern)].at(-1)?.[1];
-  return found === undefined ? null : Number(found.replaceAll(',', ''));
+  return found === undefined || !/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(found) ? null : Number(found.replaceAll(',', ''));
 };
-/** A line of the test runner's own summary. */
-const tap = (out: string, key: string): number | null => last(out, new RegExp(`^(?:#|ℹ) ${key} (\\d+)$`, 'gm'));
-
 function judge(check: Check, r: RunResult): Row {
   const row = (verdict: Verdict, why: string): Row => ({ name: check.name, verdict, why, ms: r.durationMs });
-  if (r.timedOut) return row('fail', `over its limit of ${check.limitMs} ms`);
+  if (r.timedOut) return row('timed-out', `over its limit of ${check.limitMs} ms`);
   if (r.error !== null || r.status === 127) return row('not-measured', `it did not start: ${r.error ?? 'command not found'}`);
   const admits = /^NOT MEASURED/m.test(r.out);
   if (r.status === 2 && admits) return row('not-measured', 'it says it measured nothing');
   if (r.status !== 0) return row('fail', `exit ${r.status ?? r.signal}: ${r.out.trim().split('\n').at(-1)?.slice(0, 200) ?? ''}`);
-  const left = ['skipped', 'todo', 'cancelled'].reduce((n, key) => n + (tap(r.out, key) ?? 0), 0);
-  if (left > 0) return row('not-measured', `${left} tests were skipped, left to do or cancelled`);
-  const ended = /^# files ended (\d+) of (\d+)/m.exec(r.out);
-  if (ended !== null && Number(ended[1]) < Number(ended[2])) return row('not-measured', `${Number(ended[2]) - Number(ended[1])} test files never ended`);
-  const count = check.saw === null ? tap(r.out, 'tests') : last(r.out, check.saw);
+  if (/^(?:#|ℹ) (?:skipped|todo|cancelled) [1-9]/m.test(r.out)) return row('not-measured', 'some tests were left out');
+  const suite = harnessVerdict(pinTap(check.run), r.out);
+  if (!suite.ok) return row('not-measured', suite.reason);
+  const count = check.saw === null ? suite.counts?.tests ?? null : last(r.out, check.saw);
   if (count === null) return row('not-measured', 'it did not say how much it looked at (name the count with "saw")');
-  if (count === 0) return row('not-measured', 'it looked at nothing');
+  if (!Number.isSafeInteger(count) || count < 1) return row('not-measured', 'it looked at nothing');
   return row('pass', `saw ${count}${admits ? ', with parts it says it did not measure' : ''}`);
 }
 
 export async function runBoard(checks: readonly Check[], cwd: string, jobs: number): Promise<Row[]> {
-  return mapBounded(checks, jobs, async (check) => judge(check, await runCmd(check.run, { cwd, timeoutMs: check.limitMs })));
+  return mapBounded(checks, jobs, async (check) => judge(check, await runCmd(pinTap(check.run), { cwd, timeoutMs: check.limitMs })));
 }
 
 export function boardStatus(rows: readonly Row[]): BoardStatus {
-  if (rows.some((r) => r.verdict === 'fail')) return 'RED';
+  if (rows.some((r) => r.verdict === 'fail' || r.verdict === 'timed-out')) return 'RED';
   return rows.length === 0 || rows.some((r) => r.verdict === 'not-measured') ? 'UNPROVEN' : 'GREEN';
 }
 
 const escape = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const COLOUR = { pass: '#176b2c', fail: '#a4161a', 'not-measured': '#7a5200' } as const;
+const COLOUR = { 'timed-out': '#a4161a', pass: '#176b2c', fail: '#a4161a', 'not-measured': '#7a5200' } as const;
 
 export function boardHtml(rows: readonly Row[], at: string): string {
   const body = rows.map((r) => `<tr><td>${escape(r.name)}</td><td style="color:${COLOUR[r.verdict]}"><b>${r.verdict}</b></td>`

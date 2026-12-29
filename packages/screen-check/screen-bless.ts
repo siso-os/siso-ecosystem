@@ -8,6 +8,7 @@ import { checkBlankGuard } from '../ui-verify/index.ts';
 export interface Approval {
   readonly file: string;
   readonly sha256: string;
+  readonly review?: string;
   readonly by: string;
   readonly why: string;
   readonly ariaPath?: string;
@@ -22,6 +23,8 @@ export interface Shot {
 export interface BlessOptions {
   /** Require every screenshot to carry a paired ARIA/AX snapshot hash. */
   readonly requireAria?: boolean;
+  /** Exact changes acknowledged after inspecting the check report. */
+  readonly reviewed?: readonly string[];
 }
 
 const MIN_REASON = 20;
@@ -62,6 +65,7 @@ export function readApprovals(ledger: unknown): Approval[] {
   return rows.filter(isRecord).map((r) => ({
     file: text(r['file']),
     sha256: text(r['sha256']),
+    ...(typeof r['review'] === 'string' ? { review: r['review'] } : {}),
     by: text(r['by']),
     why: text(r['why']),
     ...(typeof r['ariaPath'] === 'string' ? { ariaPath: r['ariaPath'] } : {}),
@@ -111,6 +115,17 @@ function checkAriaPairing(shot: Shot, approval: Approval, requireAria: boolean):
   return problems;
 }
 
+/** Bind a review to the path and both versions, including paired accessibility evidence. */
+function changeId(a: Approval, s: Shot): string {
+  return sha(JSON.stringify([a.file, a.sha256, sha(s.bytes), a.ariaPath, s.ariaPath?.trim(),
+    a.ariaSha256, s.ariaBytes === undefined ? null : sha(s.ariaBytes)]));
+}
+
+function changed(a: Approval, s: Shot): boolean {
+  return a.sha256 !== sha(s.bytes) || a.ariaPath !== s.ariaPath?.trim()
+    || a.ariaSha256 !== (s.ariaBytes === undefined ? undefined : sha(s.ariaBytes));
+}
+
 /** Everything wrong between the screenshots on disk and the ledger. */
 export function checkApprovals(
   shots: readonly Shot[],
@@ -154,8 +169,11 @@ export function checkApprovals(
     } else if (a === undefined) {
       problems.push(`${shot.file}: nobody approved it`);
     } else {
-      if (a.sha256 !== sha(shot.bytes)) problems.push(`${shot.file}: changed since ${a.by} approved it`);
-      problems.push(...checkAriaPairing(shot, a, requireAria));
+      if (a.sha256 !== sha(shot.bytes)) {
+        problems.push(`${shot.file}: changed since ${a.by} approved it (${a.sha256} -> ${sha(shot.bytes)}), review ${changeId(a, shot)}`);
+      }
+      const aria = checkAriaPairing(shot, a, requireAria);
+      problems.push(...aria.map((reason) => changed(a, shot) ? `${reason}, review ${changeId(a, shot)}` : reason));
       const bad = unsigned(a.by, a.why);
       if (bad !== null) problems.push(`${shot.file}: ${bad}`);
     }
@@ -174,10 +192,18 @@ export function approve(
   const requireAria = options?.requireAria === true;
   const bad = unsigned(who.by, who.why);
   const refused: string[] = [];
+  const previous = new Map(approvals.map((a) => [a.file, a]));
+  if (previous.size !== approvals.length) refused.push('duplicate approval entry');
+  if (shots.length === 0) refused.push('no screenshots selected');
   if (bad !== null) {
     refused.push(bad);
   } else {
     for (const s of shots) {
+      const old = previous.get(s.file);
+      if (old && changed(old, s)) {
+        if (!options?.reviewed?.includes(changeId(old, s))) refused.push(`${s.file}: review the change with check before replacing it`);
+        if (old.ariaSha256 !== undefined && s.ariaBytes === undefined) refused.push(`${s.file}: cannot drop an approved ARIA snapshot`);
+      }
       const why = unusable(s);
       if (why !== null) refused.push(`${s.file}: ${why}`);
       const ariaWhy = unusableAria(s, requireAria);
@@ -185,10 +211,13 @@ export function approve(
     }
   }
   if (refused.length > 0) return { approvals, refused };
-  const next = new Map(approvals.map((a) => [a.file, a]));
+  const next = previous;
   for (const s of shots) {
     const ariaPath = s.ariaPath?.trim();
+    const old = previous.get(s.file);
+    if (old && !changed(old, s)) continue;
     next.set(s.file, {
+      ...(old ? { review: changeId(old, s) } : {}),
       file: s.file,
       sha256: sha(s.bytes),
       by: who.by.trim(),

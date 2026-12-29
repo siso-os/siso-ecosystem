@@ -139,7 +139,13 @@ export function runCmd(
     };
     child.stdout?.on('data', add);
     child.stderr?.on('data', add);
-    const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup();
+      // A descendant that started a new session may still hold the pipes after the group died.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, timeoutMs);
     child.on('error', (e: NodeJS.ErrnoException) => { clearTimeout(timer); finish({ error: e.code ?? e.message }); });
     child.on('close', (status, signal) => {
       clearTimeout(timer);

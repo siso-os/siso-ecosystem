@@ -1,4 +1,4 @@
-// Zero-dependency lexical UI law linter catching these UI laws (seven here, seven more in ui-law-app.ts):
+// Zero-dependency lexical UI law linter catching UI laws alongside ui-law-app.ts and ui-law-markup.ts:
 //   1. NO_USE_EFFECT_FETCH — data fetching inside useEffect callbacks
 //   2. NO_BARE_FETCH — bare fetch() calls outside transport directories
 //   3. NO_RAW_HEX_COLOR — raw hex colour literals outside token files (skips href="#..." & comments)
@@ -9,10 +9,12 @@
 
 import { APP_LAW_RULES, appLawHits } from './ui-law-app.ts';
 import type { AppLawOptions, AppLawRuleId } from './ui-law-app.ts';
+import { MARKUP_RULES, markupHits } from './ui-law-markup.ts';
 import { isMoneyMath } from './money-math.core.ts';
 
 export type UiLawRuleId =
   | AppLawRuleId
+  | typeof MARKUP_RULES[number]
   | 'NO_USE_EFFECT_FETCH'
   | 'NO_BARE_FETCH'
   | 'NO_RAW_HEX_COLOR'
@@ -30,6 +32,7 @@ export const UI_LAW_RULES: readonly UiLawRuleId[] = [
   'NO_DOM_LIB_REFERENCE',
   'NO_RAW_INNER_HTML',
   ...APP_LAW_RULES,
+  ...MARKUP_RULES,
 ];
 
 export interface UiLawFile {
@@ -260,7 +263,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
   const doorPattern = options.doorFilePattern ?? DEFAULT_DOOR_PATTERN;
 
   const isCss = /\.(?:css|scss)$/i.test(file.path);
-  const isTsx = /\.tsx$/i.test(file.path);
+  const isTsx = /\.[jt]sx$/i.test(file.path);
   const isPlainTs = /\.ts$/i.test(file.path) && !isTsx;
   const raw = file.content;
   const starts = buildLineStarts(raw);
@@ -305,7 +308,8 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
     }
   }
 
-  for (const hit of appLawHits({ path: normPath(file.path), raw, noComments, codeOnly, tool: pathHasSegment(file.path, toolDirs) }, options)) {
+  const source = { path: normPath(file.path), raw, noComments, codeOnly, tool: pathHasSegment(file.path, toolDirs) };
+  for (const hit of [...appLawHits(source, options), ...markupHits(source, isTokenFile(file.path, tokenPatterns))]) {
     findings.push(makeFinding(hit.rule, file.path, raw, starts, hit.offset, hit.message));
   }
   if (isCss) return findings;
@@ -356,6 +360,9 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
 
   // Law 4: .toFixed(2) or / 100 float money math in .tsx
   if (isTsx) {
+    for (const m of codeOnly.matchAll(/\b(?:price|cost|amount|total|balance|fee|money)\s*[:=]\s*-?\d+\.\d+\b/gi)) {
+      findings.push(makeFinding('NO_FLOAT_MONEY_MATH', file.path, raw, starts, m.index, 'use integer minor units for money literals'));
+    }
     for (const m of codeOnly.matchAll(/\.toFixed\s*\(\s*2\s*\)/g)) {
       if (!isMoneyMath(codeOnly, raw, m.index)) continue;
       findings.push(
@@ -369,7 +376,7 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
         ),
       );
     }
-    for (const m of codeOnly.matchAll(/(?<![/\w])\/\s*100(?:\.0+)?\b/g)) {
+    for (const m of codeOnly.matchAll(/(?<![/])\/\s*100(?:\.0+)?\b/g)) {
       if (!isMoneyMath(codeOnly, raw, m.index)) continue;
       findings.push(
         makeFinding(
@@ -403,6 +410,10 @@ export function lintUiLawFile(file: UiLawFile, options: UiLawOptions = {}): read
         ),
       );
     }
+  }
+
+  for (const m of codeOnly.matchAll(/\bdangerouslySetInnerHTML\s*[:=]/g)) {
+    findings.push(makeFinding('NO_RAW_INNER_HTML', file.path, raw, starts, m.index, 'render text instead of injecting raw HTML'));
   }
 
   // Law 7: raw innerHTML / outerHTML / insertAdjacentHTML writes bypassing escaped html`...`
