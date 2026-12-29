@@ -133,7 +133,7 @@ The root JSON files are the ledgers. [`AGENTS.md`](AGENTS.md) is the agent's fir
 
 `node bin/siso-kit.ts init ../my-app --name my-app` stamps a new repo with the checks, the hooks and the agent files.
 Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/README.md).
-Any repository can use [the basics workflow](packages/ci/README.md#basics-for-any-repository).
+Any repository can use [the basics workflow](packages/ci/README.md#basics-for-any-repository). See [consumer checks](bin/README.md) for `siso-canary-trial` and `verify-routes`.
 
 Before a public release, map each path in `provenance.json` to `public-clean`, `client-derived` or `internal-ops`.
 Ask your app about ten common mistakes with `@siso/ecosystem/app-checks` ([what each takes](packages/app-checks/index.ts)); list a

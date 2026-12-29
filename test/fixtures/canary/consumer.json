@@ -1,0 +1,10 @@
+{
+  "consumers": [{
+    "name": "sample-app",
+    "cwd": "app",
+    "checks": [{
+      "name": "graph-contract",
+      "command": ["node", "{bedrock}/bin/siso.ts", "edg-compile", "graph.edg.json", "--check"]
+    }]
+  }]
+}

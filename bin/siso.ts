@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
-  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|hydrate-native|'
+  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'
+  + 'bench-matrix|edg-compile|ast-grep|proved-worlds|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
   + 'compound|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
   + 'vaccines|merkle|guard|fence|spell|types|gq023|ship|release|'
@@ -190,6 +191,17 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'drills': return runNode('packages/truth/bin/siso-drills.ts', rest);
     case 'repeat-drill': return runNode('packages/truth/bin/siso-repeat-drill.ts', rest);
     case 'sign-in-drill': return runNode('packages/truth/bin/siso-sign-in-drill.ts', rest);
+    case 'bench-matrix': return runNode('packages/bench/bin/siso-bench-matrix.ts', rest);
+    case 'edg-compile': return runNode('packages/edg/bin/edg-compile.ts', rest);
+    case 'ast-grep': return runNode('packages/gates/bin/siso-ast-grep.ts', rest);
+    case 'proved-worlds': return runNode('packages/proved-skip/bin/siso-proved-worlds.ts', rest);
+    case 'radar-harvest': return runNode('packages/radar/bin/siso-radar-harvest.ts', rest);
+    case 'structural-gates': return runNode('packages/rewrite-gates/v22/bin/run-gates.ts', rest);
+    case 'workflow-credentials': return runNode('packages/teeth/workflow-credentials.ts', rest);
+    case 'warp-test': return runNode('packages/testloop/bin/siso-warp-test.ts', rest);
+    case 'screen-matrix': return runNode('packages/ui-verify/bin/run-screen-matrix.ts', rest);
+    case 'structure-lock': return runNode('packages/ui-verify/bin/run-structure-lock.ts', rest);
+    case 'verify-routes': return runNode('packages/ui-verify/bin/siso-door-tester.ts', ['--contracts', ...rest]);
     case 'door-tester': return runNode('packages/ui-verify/bin/siso-door-tester.ts', rest);
     case 'compound': return runNode('packages/compound/bin/siso-compound.ts', rest);
     case 'heal': return runNode('bin/siso-heal.ts', rest);
