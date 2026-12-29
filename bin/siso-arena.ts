@@ -12,15 +12,17 @@ import {
   DEFAULT_MAX_REGRESSION_FACTOR,
   checkRatchet,
   createBedrockSelfSuite,
+  createSecretScanSuite,
   isPermissiveLicence,
   runArenaSuite,
   runBedrockRatchetSelfTest,
   validateArenaReceipt,
   type ArenaReceipt,
+  type SecretScanSuite,
 } from '../packages/arena/index.ts';
 
 const USAGE = [
-  'usage: siso arena [--suite bedrock-self] [--rounds N] [--warmup N]',
+  'usage: siso arena [--suite bedrock-self|secret-scan] [--rounds N] [--warmup N]',
   '  [--out FILE] [--baseline FILE] [--max-regression N] [--self-test-ratchet] [--json]',
 ].join(' ') + '\n';
 
@@ -46,6 +48,7 @@ function readBaseline(filePath: string): ArenaReceipt {
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
+  let race: SecretScanSuite | null = null;
   try {
     const { values } = parseArgs({
       args: [...argv],
@@ -83,12 +86,14 @@ export async function main(argv: readonly string[]): Promise<number> {
       return selfTest.ok ? 0 : 1;
     }
 
-    if (values.suite !== 'bedrock-self') {
-      process.stderr.write(`siso arena: unknown suite "${values.suite}" (available: bedrock-self)\n`);
+    if (values.suite !== 'bedrock-self' && values.suite !== 'secret-scan') {
+      process.stderr.write(`siso arena: unknown suite "${values.suite}" (available: bedrock-self, secret-scan)\n`);
       return 2;
     }
 
-    const suite = createBedrockSelfSuite({ warmupRounds: warmup, measuredRounds: rounds });
+    // secret-scan always warms up on one pass over its cases, and --rounds counts passes.
+    if (values.suite === 'secret-scan') race = createSecretScanSuite(parsePositiveInt(values.rounds, 3, '--rounds'));
+    const suite = race === null ? createBedrockSelfSuite({ warmupRounds: warmup, measuredRounds: rounds }) : race.suite;
     for (const c of suite.contenders) {
       if (!isPermissiveLicence(c.licence)) {
         process.stderr.write(`siso arena: disallowed contender licence "${c.licence}"\n`);
@@ -97,6 +102,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
 
     const receipt = await runArenaSuite(suite);
+    const lost = race?.cases().filter((c) => !c.bedrock || !c.gitleaks) ?? [];
+    for (const c of lost) process.stderr.write(`${c.name}: bedrock ${c.bedrock ? 'right' : 'WRONG'}, gitleaks ${c.gitleaks ? 'right' : 'WRONG'}\n`);
     if (values.out) {
       const target = resolve(values.out);
       mkdirSync(dirname(target), { recursive: true });
@@ -122,6 +129,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   } catch (err) {
     process.stderr.write(`siso arena: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
+  } finally {
+    race?.close();
   }
 }
 
