@@ -46,3 +46,9 @@ export { cloneFixture as cloneFixtureNative, gitGuard as gitGuardNative, hashInp
 export type { GitQuery, HashInputsOptions, InputDigest } from './git-guard-native.ts';
 export { findSandboxBinary, probeSandbox, runSandboxed } from './sandbox-native.ts';
 export type { SandboxPolicy, SandboxResult } from './sandbox-native.ts';
+export { DEFAULT_BURN_RULES, evaluateSlo, SloInputError } from './slo-engine.ts';
+export type { BurnRule, BurnVerdict, SloSample, SloSeverity, SloSpec, SloVerdict } from './slo-engine.ts';
+export { DutySpecError, isWithinDutyHours } from './duty-hours.ts';
+export type { DutySpec, Weekday } from './duty-hours.ts';
+export { buildIncidentPacket, INCIDENT_PACKET_SCHEMA, redactIncidentText } from './incident-packet.ts';
+export type { IncidentInput, IncidentPacket, IncidentSeverity } from './incident-packet.ts';

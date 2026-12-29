@@ -48,3 +48,9 @@ export type {
   CeilingRatchetOptions, LogicalLocFailure, LogicalLocFile, LogicalLocOptions, LogicalLocReport,
   PgLocksFinding, PgLocksOptions, PgLocksReport, TightenCeilingsResult,
 } from './gates/logical-loc.ts';
+export { describeLeaks, LeakScanner } from './runtime-fences.ts';
+export type {
+  Canary, LeakAllowance, LeakForm, LeakHit, LeakScannerOptions, LeakSurface, ScannedResponse,
+} from './runtime-fences.ts';
+export { EgressBlockedError, installLoopbackFence, isLoopbackHost, LOOPBACK_FENCE_PRELOAD } from './loopback-fence.ts';
+export type { LoopbackFence, LoopbackFenceOptions } from './loopback-fence.ts';

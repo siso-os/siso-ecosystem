@@ -22,3 +22,8 @@ export type {
   A11ySnapshot,
   RgbaColor,
 } from './a11y-check.ts';
+export { assertPageSettled, SettleError, settlePage } from './settle.ts';
+export type { SettleDriver, SettleOptions, SettleResult } from './settle.ts';
+export { BUILD_SETTLE_SCRIPT, buildSettleScript, cdpSettleDriver, FREEZE_CSS } from './cdp-settle.ts';
+export { evaluateBackdropContrast, HIDE_GLYPHS_CSS, MARK_GLYPHS_CSS, sampleGlyphBackdrop } from './backdrop-contrast.ts';
+export type { BackdropSample, BackdropVerdict, PixelBox } from './backdrop-contrast.ts';
