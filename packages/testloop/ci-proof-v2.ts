@@ -102,11 +102,12 @@ const SIG_B64 = /^[A-Za-z0-9+/]{86}==$/;
 /** Paths whose modification forces a cold CI run; a cached/pre-signed receipt is NEVER trusted when any matches. */
 const SELF_EDIT_LOCKOUT_RE: readonly RegExp[] = [
   /^\.github\/workflows\//,
-  /^packages\/testloop\/(?:proof-|ci-proof-)/,
-  /^bin\/siso-ci-proof-/,
+  /^packages\/testloop\/(?:proof-|ci-proof-|manifest\b)/,
+  /^packages\/ci\/proof-/,
+  /^bin\/siso-(?:ci-proof-|proof-passport)/,
   /^packages\/truth\//,
   /^packages\/teeth\/workflow-pins(?:\.json|\.ts)$/,
-  /^(?:mutants|INVARIANTS|gates\.config)\.json$/,
+  /^(?:mutants|rules|INVARIANTS|gates\.config)\.json$/,
   /^kit\.lock$/,
   /^bedrock-ci\.json$/,
 ];

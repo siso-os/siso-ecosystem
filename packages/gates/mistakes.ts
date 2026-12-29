@@ -8,7 +8,7 @@ import { lintMigration, statements } from './gates/migrations-forward.ts';
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
     | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins' | 'never-starts'
-    | 'two-hold-the-lock' | 'missing-setting-default' | 'weak-signature-check' | 'cache-without-ttl';
+    | 'two-hold-the-lock' | 'missing-setting-default' | 'weak-signature-check' | 'cache-without-ttl' | 'says-sent';
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -39,6 +39,18 @@ function args(code: string, open: number): { readonly list: readonly string[]; r
 function unlimited([, options, more]: readonly string[]): boolean {
   if (more !== undefined || options === undefined) return more === undefined;
   return options.startsWith('{') && !args(options, 0).list.some((one) => /^(?:signal\b|\.\.\.|\[)/.test(one));
+}
+
+const NODE_HTTP = /\bfrom\s*(['"])(?:node:)?https?\1|\b(?:require|import)\s*\(\s*(['"])(?:node:)?https?\2\s*\)/;
+/** A limit set somewhere else in the file: on the socket, or a timer that ends the request. */
+const LIMITED_LATER = /\.setTimeout\s*\(|(?<![\w$.])setTimeout\s*\([^]{0,200}?\.(?:destroy|abort)\b/;
+
+/** `https.request(url, { method }, done)` with everything written out and no limit in it. Options held in a variable may have one. */
+function waitsForEver(list: readonly string[]): boolean {
+  const given = list.filter((one) => !/^(?:async\b|function\b)|=>/.test(one)), objects = given.filter((one) => one.startsWith('{'));
+  const plain = (one: string): boolean => one.startsWith('{') || /^['"`]|^new\s+URL\b/.test(one);
+  if (!given.every((one, i) => plain(one) || (i === 0 && objects.length > 0))) return false;
+  return given.length > 0 && !objects.some((one) => args(one, 0).list.some((field) => /^(?:signal\b|timeout\b|agent\b|\.\.\.|\[)/.test(field)));
 }
 
 /** `list.map(...)` where nothing says how long the list may be. Written out item by item, or cut to a number, it has a length. */
@@ -309,6 +321,36 @@ function twoHoldTheLock(code: string, said: string): readonly (readonly [number,
   });
 }
 
+/** The name says that it reaches people, and does not say that it only pretends to. */
+const REACHES = /mail|email|sms|notify|sender|messaging/i;
+const PRETENDS = /(?<![a-z])(?:dev|fake|mock|stub|dummy|noop|dry-?run|sandbox|preview|local|demo|examples?|console|memory|types?|schema)(?![a-z])/i;
+const CLAIMS = /\b(?:sent|delivered)\s*:\s*true\b/g;
+const ON_DISK = /(?<![\w$])(?:writeFile|appendFile)(?:Sync)?\s*\(|\bconsole\.(?:log|info)\s*\(/;
+/** Anything that could carry a message away from this computer: a request, a socket, a program, a queue, a database, a client handed in. */
+const CARRIES = new RegExp('\\b(?:fetch|axios|got|undici|WebSocket|spawn(?:Sync)?|exec(?:File)?(?:Sync)?|sendmail|createConnection|createTransport)\\b'
+  + '|\\.\\s*(?:send\\w*|deliver\\w*|post|put|request|publish|enqueue|push\\w*|add|insert\\w*|query|run|execute|emit|notify|dispatch|connect|call|create)'
+  + '\\s*(?:<[^>()]*>)?\\s*\\(|\\w*(?:transport|client|provider|gateway|queue|outbox)\\w*', 'i');
+/** What an import may bring without bringing a way out. Anything else may do the sending. */
+const HARMLESS = new RegExp('^(?:node:)?(?:fs|path|os|url|util|crypto|assert|events|timers|process|perf_hooks|buffer)(?:/promises)?$'
+  + '|(?:^|[/.-])(?:log|logger|config|env|types?|schema|format|templates?|constants?|errors?)(?:\\.\\w+)?$', 'i');
+
+/** `return { sent: true }` in a file that has written the message to disk or to the log and has no way to send it. */
+function saysSent(file: string, code: string, said: string): readonly number[] {
+  const name = file.split('/').at(-1) ?? '';
+  if (!REACHES.test(name) || PRETENDS.test(file) || !ON_DISK.test(code) || CARRIES.test(code)) return [];
+  const used = said.replaceAll(/\bimport\s+type\b[^;'"]*(['"])[^'"\n]*\1/g, '');
+  const from = [...used.matchAll(/\b(?:from|import|require\s*\(|import\s*\()\s*(['"])([^'"\n]+)\1/g)].map((m) => m[2] ?? '');
+  if (!from.every((one) => HARMLESS.test(one))) return [];
+  return [...code.matchAll(CLAIMS)].map((m) => m.index).filter((at) => {
+    let open = at - 1;
+    for (let depth = 0; open >= 0; open--) {
+      if (')]}'.includes(code[open] ?? '')) depth++;
+      else if ('([{'.includes(code[open] ?? '') && depth-- === 0) break;
+    }
+    return /(?:\breturn|=>\s*\(|\bresolve\s*\(|\bjson\s*\()\s*$/.test(code.slice(Math.max(0, open - 40), Math.max(0, open))); // an answer, not a type
+  });
+}
+
 function inCode(file: string, text: string): Mistake[] {
   const { code, comments } = lexJs(text, file.endsWith('x')), starts = lineStarts(text), found: Mistake[] = [];
   const said = without(text, comments);
@@ -321,6 +363,16 @@ function inCode(file: string, text: string): Mistake[] {
     if (list.length === 0 || handler || !unlimited(list)) continue;
     add('no-time-limit', m.index, close, 'this request has no time limit: when the other side goes silent, the caller waits for ever',
       'Pass `signal: AbortSignal.timeout(5_000)`, or a time that suits the caller, and handle the error it throws.');
+  }
+  for (const m of NODE_HTTP.test(said) && !LIMITED_LATER.test(code) ? code.matchAll(/(?<![\w$.])https?\.(?:request|get)\s*\(/g) : []) {
+    const open = m.index + m[0].length - 1, { close } = args(code, open);
+    if (!waitsForEver(args(said, open).list)) continue;
+    add('no-time-limit', m.index, close, 'this request has no time limit: when the other side goes silent, the caller waits for ever',
+      'Pass `signal: AbortSignal.timeout(15_000)` in the options, and handle the error it gives. `timeout` alone only tells you: destroy the request then.');
+  }
+  for (const at of saysSent(file, code, said)) {
+    add('says-sent', at, at, 'this says the message was sent, and all it did was write it to a file or a log',
+      'Send it, and say so when the other side took it. Until then answer `sent: false` with the reason, or put `dev` or `fake` in the name of the file.');
   }
   for (const m of code.matchAll(/\bPromise\.(?:all|allSettled)\s*(?:<[^>()]*>)?\s*\(/g)) {
     const { list, close } = args(code, m.index + m[0].length - 1);

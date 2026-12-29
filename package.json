@@ -69,6 +69,7 @@
     "siso-cap-box": "./bin/siso-cap-box.ts",
     "siso-check": "./.out/speed/siso-check.mjs",
     "siso-ci": "./.out/speed/siso-ci.mjs",
+    "siso-ci-bench": "./.out/speed/siso-ci-bench.mjs",
     "siso-contract-lock": "./bin/siso-contract-lock.ts",
     "siso-diff-mutants": "./.out/speed/siso-diff-mutants.mjs",
     "siso-disk": "./bin/siso-disk.ts",

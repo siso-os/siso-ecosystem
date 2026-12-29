@@ -332,6 +332,16 @@
      "from": "packs/business-starter/store/whatsapp-inbox-adapter.ts"
     },
     {
+     "says": "Never answer sent when the message only went to a file or a log. The says-sent check warns about a mailer that does, in any repo.",
+     "sure": "shown",
+     "from": "packages/gates/mistakes.ts"
+    },
+    {
+     "says": "The check is tried on mailers that only claim to send, and on ones that send, tell the truth or pretend by name.",
+     "sure": "shown",
+     "from": "packages/gates/mistakes.test.ts"
+    },
+    {
      "says": "Check that it arrives where the customer reads it. That the code said sent proves nothing.",
      "sure": "said",
      "from": "corpus/strata/20-paid-for-once.json#S20-010"

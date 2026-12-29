@@ -910,6 +910,16 @@
      "says": "Study real incident corpora like Dan Luu's post-mortems archive (250+ public outages): bad config pushes, missing timeouts, unbounded retries and disk/DNS exhaustion dominate.",
      "sure": "said",
      "from": "https://github.com/danluu/post-mortems"
+    },
+    {
+     "says": "Give every request a time limit: `signal: AbortSignal.timeout(15_000)`. The no-time-limit check warns about a new fetch, http.request or https.get without one.",
+     "sure": "shown",
+     "from": "packages/gates/mistakes.ts"
+    },
+    {
+     "says": "The check is tried on requests with and without a limit, and on calls that only look like one.",
+     "sure": "shown",
+     "from": "packages/gates/mistakes.test.ts"
     }
    ],
    "gap": "Lessons from public outages are still remembered informally rather than checked automatically on every deploy config.",

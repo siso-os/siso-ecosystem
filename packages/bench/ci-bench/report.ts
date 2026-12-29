@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: MIT
 import { git, pct } from './stats.ts';
 import { appendFileSync, readFileSync } from 'node:fs';
-import { parseJson } from '../../contract/contract.api.ts';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { expect, record } from '../actions-timing/snapshot.ts';
 import type { CiBenchReport } from '../ci-bench.ts';
 import { COVERAGE_HEAD, coverageCells, coverageSummary, type Coverage } from './coverage.ts';
+import type { PowerPart, PowerScore } from './power-score.ts';
 import { LEADER_HEAD, leaderCells, OSS_HEAD, ossCells, type VsOss } from './vs-oss.ts';
+
+/** Higher is better here, and only here. One point of slack, because the wait in Actions differs from day to day. */
+function comparePower(now: PowerScore, prior: number | null, before: unknown) {
+  if (prior === null) return 'unmeasured';
+  const lacked: unknown[] = isRecord(before) && Array.isArray(before['missing']) ? before['missing'] : now.missing.slice();
+  if (now.missing.some((part) => !lacked.includes(part))) return 'regressed'; // what was measured no longer is
+  if (lacked.length > now.missing.length) return 'unmeasured'; // more is measured than before, so the two do not compare
+  if (now.value < prior - 1) return 'regressed';
+  return now.value > prior ? 'improved' : 'steady';
+}
 
 export function compareCiBench(report: CiBenchReport, path: string) {
   const prev = record(parseJson(readFileSync(path, 'utf8')));
   expect(prev['schema'] === report.schema, 'expected single CI benchmark');
   const limits = record(prev['thresholds']);
   return Object.entries(report.thresholds).map(([metric, current]) => {
-    const prior = limits[metric];
+    const power = metric === 'powerScore';
+    const prior = power ? limits[metric] ?? null : limits[metric]; // a baseline from before the score has none
     expect(prior === null || (typeof prior === 'number' && prior >= 0), 'invalid threshold ' + metric);
     const wall = metric.endsWith('Ms');
     const floor = wall ? 60 : metric.endsWith('Sec') ? 10 : 0;
@@ -22,6 +34,7 @@ export function compareCiBench(report: CiBenchReport, path: string) {
       if (current === null || (current - prior > prior * tolerance && current - prior > floor)) status = 'regressed';
       else status = current < prior ? 'improved' : 'steady';
     }
+    if (power) status = comparePower(report.powerScore, prior, prev['powerScore']);
     return { metric, prior, current, status, delta: prior === null || current === null ? null : current - prior };
   });
 }
@@ -36,6 +49,28 @@ function bar(input: number) {
 export interface FleetSections {
   coverage?: Coverage;
   vsOss?: VsOss;
+}
+
+const NAMES: Readonly<Record<PowerPart, string>> = {
+  mutationKillRate: 'mutation kill rate', coveragePct: 'coverage', leadTimeMin: 'lead time', hygiene: 'hygiene',
+};
+const unmeasured = ({ missing }: PowerScore) => missing.map((part) => NAMES[part]).join(', ');
+export const powerText = (power: PowerScore) => `${power.value}/100${power.missing.length ? ` (partial, not measured: ${unmeasured(power)})` : ''}`;
+
+/** For the page GitHub shows on a run. */
+export function ciBenchMarkdown(reports: readonly CiBenchReport[], diff: ReturnType<typeof compareCiBench> = []): string {
+  const cell = (text: string | number | null | undefined) => String(text ?? '—').replaceAll(/[\r\n]+/g, ' ').replaceAll('|', '\\|').replaceAll('<', '&lt;');
+  const table = (head: readonly string[], cells: readonly (readonly (string | number | null | undefined)[])[]) =>
+    [head, head.map(() => '---'), ...cells].map((row) => `| ${row.map(cell).join(' | ')} |`).join('\n');
+  const moved = diff.filter((d) => d.status !== 'unmeasured');
+  return [
+    '## CI benchmark',
+    table(['Repository', 'Power', 'Not measured', 'Smells', 'Wait p50 s', 'Wall p50 s', 'Flake %'], reports.map((r) => [
+      r.repo, `${r.powerScore.value}/100`, unmeasured(r.powerScore) || 'nothing', r.ec1.smellCount, r.ec2.queueWaitP50Sec,
+      'totalWallP50Sec' in r.ec2 ? r.ec2.totalWallP50Sec : null, r.ec4.flakeRatePct,
+    ])),
+    ...(moved.length ? [table(['Metric', 'Before', 'Now', 'Result'], moved.map((d) => [d.metric, d.prior, d.current, d.status]))] : []),
+  ].join('\n\n') + '\n';
 }
 
 function tables({ coverage, vsOss }: FleetSections) {
@@ -65,7 +100,8 @@ function fleetHtml(sections: FleetSections): string {
 
 export function ciBenchHtml(reports: CiBenchReport[], extra: FleetSections = {}) {
   const rows = reports.map(
-    (r) => `<tr><th>${escape(r.repo)}</th><td>${r.ec1.smellCount}</td><td>${r.ec2.queueWaitP50Sec ?? '—'}</td>
+    (r) => `<tr><th>${escape(r.repo)}</th><td>${r.powerScore.value}${r.powerScore.missing.length ? '*' : ''}</td>
+<td>${r.ec1.smellCount}</td><td>${r.ec2.queueWaitP50Sec ?? '—'}</td>
 <td>${r.thresholds.warmP50Ms?.toFixed(1) ?? '—'}</td><td>${r.ec4.flakeRatePct ?? '—'}</td><td>${bar(r.ec7.reachableCutPct)}</td></tr>`,
   );
   const sections = reports.map((r) => {
@@ -86,7 +122,7 @@ export function ciBenchHtml(reports: CiBenchReport[], extra: FleetSections = {})
     }).join('');
     const plan = actions ? '<ol>' + actions + '</ol>' : '<p>No targeted cuts identified from this sample.</p>';
     return (
-      `<h2>${escape(r.repo)}</h2><h3>Ranked cut plan</h3>${plan}` +
+      `<h2>${escape(r.repo)}</h2><p>Power ${escape(powerText(r.powerScore))}</p><h3>Ranked cut plan</h3>${plan}` +
       cases
         .map(
           (item, i) => `<details><summary>EC${i + 1} · ${titles[i]}</summary>
@@ -100,8 +136,8 @@ export function ciBenchHtml(reports: CiBenchReport[], extra: FleetSections = {})
 body{font:16px/1.55 system-ui;margin:auto;padding:16px;max-width:960px}div{overflow:auto}table{width:100%;white-space:nowrap;border-collapse:collapse}
 th,td,summary{padding:12px;text-align:left;border-bottom:1px solid var(--line)}summary{cursor:pointer}summary:hover,h2{color:var(--ink)}
 li{margin-bottom:1em}li,pre{overflow-wrap:anywhere}pre{white-space:pre-wrap}</style><main><h1>CI benchmark</h1><div><table><thead><tr><th>Repository</th>
-<th>Smells</th><th>Wait p50 · s</th><th>Warm p50 · ms</th><th>Flake %</th><th>Potential cut</th></tr></thead>
-<tbody>${rows.join('')}</tbody></table></div><p>Potential cuts are scenarios. A dash means no measurement.</p>
+<th>Power</th><th>Smells</th><th>Wait p50 · s</th><th>Warm p50 · ms</th><th>Flake %</th><th>Potential cut</th></tr></thead>
+<tbody>${rows.join('')}</tbody></table></div><p>Potential cuts are scenarios. A dash means no measurement. A star marks a power score that lacks a part.</p>
 ${fleetHtml(extra)}${sections.join('')}</main></html>`;
 }
 

@@ -1,8 +1,9 @@
 // siso proof-passport (siso.proof-passport/1): compact (<4 KB) Ed25519-signed JSON Proof Passport
 // binding a commit SHA + tree digest to all verified check digests with fail-closed verification.
+import { spawnSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { inputDigester, manifestContext, readCiSigner, verifyManifestV2 } from '../testloop/manifest.api.ts';
+import { findSelfEditLockout, inputDigester, manifestContext, readCiSigner, verifyManifestV2 } from '../testloop/manifest.api.ts';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
 
@@ -254,7 +255,36 @@ export interface ProofPassportCliDeps {
 }
 
 const USAGE = 'usage: siso-proof-passport.ts --issue|--verify --in FILE [--key PEM] [--pub PEM] [--commit SHA] [--tree SHA] [--out FILE]'
-  + ' [--manifest FILE --signer-pub FILE --repo DIR] [--json]\n';
+  + ' [--manifest FILE --signer-pub FILE --repo DIR] [--json]\n'
+  + '       --verify --strict also needs --pub, --commit, --tree, --manifest, --signer-pub, --repo and --changed-base SHA or --changed-files PATH...\n';
+
+const DAY_MS = 86_400_000;
+const STRICT_NEEDS = ['pub', 'commit', 'tree', 'manifest', 'signer-pub', 'repo'] as const;
+
+interface StrictArgs {
+  readonly repo: string; readonly commit: string; readonly tree: string;
+  readonly changedBase: string | undefined; readonly changedFiles: readonly string[];
+}
+
+/** Why the checkout at hand may not lean on a passport, or null. A question git cannot answer is a reason too. */
+function strictRefusal(args: StrictArgs): string | null {
+  const git = (...argv: string[]): string | null => {
+    const r = spawnSync('git', ['--no-optional-locks', '-C', args.repo, ...argv], { encoding: 'utf8', timeout: 30_000, maxBuffer: 64 << 20 });
+    return r.status === 0 ? r.stdout : null;
+  };
+  if (git('rev-parse', '--verify', 'HEAD^{commit}')?.trim() !== args.commit) return 'the checkout is not at --commit';
+  if (git('rev-parse', '--verify', 'HEAD^{tree}')?.trim() !== args.tree) return '--tree is not the tree of --commit';
+  if (git('status', '--porcelain', '--untracked-files=no') !== '') return 'the checkout differs from --commit';
+  const changed = [...args.changedFiles];
+  if (args.changedBase !== undefined) {
+    if (!GIT_SHA_RE.test(args.changedBase)) return '--changed-base must be a full commit SHA';
+    const diff = git('diff', '--name-only', '--no-renames', '-z', args.changedBase, args.commit, '--');
+    if (diff === null) return 'cannot list what changed since --changed-base';
+    changed.push(...diff.split('\0').filter(Boolean));
+  }
+  const locked = findSelfEditLockout(changed, args.repo);
+  return locked === null ? null : `${locked} decides how checks run, so a change to it needs a cold run`;
+}
 
 /** CLI entrypoint for bin/siso-proof-passport.ts. */
 export function proofPassportMain(argv: readonly string[], deps: ProofPassportCliDeps = {}): number {
@@ -266,7 +296,8 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
       allowPositionals: false,
       options: {
         issue: { type: 'boolean', default: false }, verify: { type: 'boolean', default: false },
-        json: { type: 'boolean', default: false }, in: { type: 'string' }, out: { type: 'string' },
+        json: { type: 'boolean', default: false }, strict: { type: 'boolean', default: false },
+        'changed-base': { type: 'string' }, 'changed-files': { type: 'string', multiple: true, default: [] }, in: { type: 'string' }, out: { type: 'string' },
         key: { type: 'string' }, pub: { type: 'string' }, commit: { type: 'string' },
         manifest: { type: 'string' }, 'signer-pub': { type: 'string' }, repo: { type: 'string' },
         'manifest-id': { type: 'string' }, 'service-digest': { type: 'string' },
@@ -277,6 +308,17 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
     if (v.issue === v.verify || v.in === undefined) {
       err(USAGE);
       return 2;
+    }
+    if (!v.strict && (v['changed-base'] !== undefined || v['changed-files'].length > 0)) { err(USAGE); return 2; }
+    if (v.strict) {
+      const { repo, commit, tree } = v, missing = STRICT_NEEDS.filter((name) => !v[name]);
+      if (v.issue || missing.length > 0 || !repo || !commit || !tree || (!v['changed-base'] && v['changed-files'].length === 0)) {
+        if (missing.length > 0) err(`--strict needs ${missing.map((name) => `--${name}`).join(', ')}\n`);
+        err(USAGE);
+        return 2;
+      }
+      const refusal = strictRefusal({ repo, commit, tree, changedBase: v['changed-base'], changedFiles: v['changed-files'] });
+      if (refusal !== null) { err(`siso-proof-passport: cold run: ${refusal}\n`); return 1; }
     }
     const nowMs = v.now !== undefined ? Date.parse(v.now) : undefined;
     let manifestDigest: string | undefined;
@@ -329,6 +371,13 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
     if (manifestDigest && res.ok && res.payload.proofs.ciProofDigest !== manifestDigest) {
       err('CI manifest differs from the passport\n');
       return 1;
+    }
+    if (v.strict && res.ok) {
+      const issued = Date.parse(res.payload.issuedAt);
+      if (issued > (nowMs ?? Date.now()) || Date.parse(res.payload.expiresAt) - issued > DAY_MS) {
+        err('siso-proof-passport: cold run: the passport is from the future or lasts longer than a day\n');
+        return 1;
+      }
     }
     if (v.json) out(`${JSON.stringify(res)}\n`);
     else if (res.ok) out(`siso-proof-passport: verified ${res.bytes} B (${res.payloadSha256})\n`);
