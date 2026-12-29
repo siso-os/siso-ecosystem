@@ -531,7 +531,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
       [`leave ${job} until after landing`, `  ${job}:\n${queueOnly}`, `  ${job}:\n${queueOnly.replace("'push'", "'merge_group'")}`, 'workflow/job-disabled'],
       [`land a red ${job}`, `"${job}:$${job.toUpperCase()}_RESULT"`, '', 'workflow/certify-gate'],
     ]),
-    ['skip the walls on a draft', `  fast:\n    if: ${either}\n`, `  fast:\n${notDraft}`, 'workflow/job-disabled'],
+    ['skip the walls on a draft', `  fast:\n    if: ${either} || github.event_name == 'push'\n`, `  fast:\n${notDraft}`, 'workflow/job-disabled'],
     ['never look again when a draft is ready', ', ready_for_review]', ']',
       'workflow/job-disabled workflow/job-disabled workflow/job-disabled workflow/job-disabled'],
     ['leave the mutants out of the queue', queueMutants, queueMutants.replace("== 'merge_group'", "== 'push'"), 'workflow/job-disabled'],

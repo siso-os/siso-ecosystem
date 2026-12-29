@@ -139,8 +139,13 @@ one() {
   else echo "NOT REFUSED $1: no promise named, no answer wrong"; fi
 }
 export LIMIT=${LIMIT:-240} verdicts="" prover=""
-if [ -n "${KEPT:-}" ] && [ "$(dirname "$(command -v cargo-rattle)")" = "$tools" ]; then
-  verdicts="$KEPT/verdicts"; mkdir -p "$verdicts"; prover="$rattle $crate $(sha256sum < "$here/prove-core.sh")"
+rattle_bin="$(command -v cargo-rattle || true)"
+rattle_bin_sha=""
+if [ -n "$rattle_bin" ] && [ -r "$rattle_bin" ]; then
+  rattle_bin_sha="$(sha256sum < "$rattle_bin" | cut -c1-64)"
+fi
+if [ -n "${KEPT:-}" ] && [ -n "$rattle_bin_sha" ]; then
+  verdicts="$KEPT/verdicts"; mkdir -p "$verdicts"; prover="$rattle_bin_sha $rattle $crate $(sha256sum < "$here/prove-core.sh")"
 fi
 : > "$at/took"; : > "$at/remembered"
 export at core crate; export -f one named owner program green

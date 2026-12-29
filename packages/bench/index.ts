@@ -40,3 +40,20 @@ export type { UnifiedBenchArgs, UnifiedBenchOptions, UnifiedBenchScorecard } fro
 export { ciBench, type CiBenchOptions, type CiBenchReport } from './ci-bench.ts';
 export { ciBenchHtml, compareCiBench, exportCiEval } from './ci-bench/report.ts';
 export { auditTestValue, type TestValueOptions } from './test-value.ts';
+export {
+  DEFAULT_COST_TABLE,
+  DEFAULT_UNKNOWN_MS,
+  discoverRepoTests,
+  loadCostTable,
+  mergeCosts,
+  normalizeTestPath,
+  parseTimings,
+  predictLptSkew,
+  resolveCostTablePath,
+  updateCostsTable,
+  type MergeCostsOptions,
+  type MergeMode,
+  type ShardSkewReport,
+  type UpdateCostsOptions,
+  type UpdateCostsResult,
+} from './ci-costs.ts';
