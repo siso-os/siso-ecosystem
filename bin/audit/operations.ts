@@ -15,6 +15,10 @@ export const operationsUsage = `  waves CHANGES.json             check whether c
   media-replay PLAN.json         replay a checksummed RTMP/SRT fixture on loopback
   sandbox PLAN.json              validate an ephemeral worker plan
   ignores FILE.json              test ignore rules in a disposable Git repository
+  slo SPEC.json                  evaluate multi-window SLO burn rates
+  duty SPEC.json                 check whether a timestamp falls within IANA duty hours
+  incident INPUT.json            scrub and pack an incident report
+  fault-injection PLAN.json      run deterministic chaos fault-injection gate
 `;
 
 function files(input: unknown) {
@@ -123,6 +127,92 @@ export async function operations(command: string, file: string) {
     }
     case 'chaos': return (await import('../../packages/deploy/index.ts')).validateScenario(json(file));
     case 'media-replay': return mediaReplay(json(file));
+    case 'slo': return slo(json(file));
+    case 'duty': return duty(json(file));
+    case 'incident': return incident(json(file));
+    case 'fault-injection': return faultInjection(json(file));
     default: return undefined;
   }
+}
+
+async function slo(input: unknown) {
+  const row = record(input, ['spec', 'samples', 'nowMs']);
+  const specRow = record(row['spec'], ['id', 'objective', 'rules', 'minEvents']);
+  const objective = specRow['objective'];
+  if (typeof objective !== 'number' || !Number.isFinite(objective)) throw new Error('expected numeric objective');
+  const rules = specRow['rules'] === undefined ? undefined : rows(specRow['rules']).map(item => {
+    const r = record(item, ['id', 'shortMs', 'longMs', 'factor', 'severity']);
+    const sev = r['severity'];
+    if (sev !== 'page' && sev !== 'ticket') throw new Error('expected page or ticket severity');
+    if (typeof r['factor'] !== 'number' || !Number.isFinite(r['factor'])) throw new Error('expected numeric factor');
+    return { id: name(r['id']), shortMs: count(r['shortMs'], 1), longMs: count(r['longMs'], 1), factor: r['factor'], severity: sev } as const;
+  });
+  const samples = Array.isArray(row['samples']) ? row['samples'].map(item => {
+    const s = record(item, ['atMs', 'total', 'bad']);
+    return { atMs: count(s['atMs']), total: count(s['total']), bad: count(s['bad']) };
+  }) : (() => { throw new Error('expected samples array'); })();
+  const { evaluateSlo } = await import('../../packages/host/index.ts');
+  const verdict = evaluateSlo({
+    id: name(specRow['id']), objective,
+    ...(rules === undefined ? {} : { rules }),
+    ...(specRow['minEvents'] === undefined ? {} : { minEvents: count(specRow['minEvents'], 1) }),
+  }, samples, count(row['nowMs']));
+  return { ok: verdict.status === 'ok', ...verdict };
+}
+
+async function duty(input: unknown) {
+  const row = record(input, ['nowMs', 'timeZone', 'start', 'end', 'days']);
+  const days = row['days'] === undefined ? undefined : rows(row['days']).map(d => {
+    const day = count(d, 0, 6);
+    return day as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  });
+  const { isWithinDutyHours } = await import('../../packages/host/index.ts');
+  const onDuty = isWithinDutyHours(count(row['nowMs']), {
+    timeZone: name(row['timeZone']), start: name(row['start']), end: name(row['end']),
+    ...(days === undefined ? {} : { days }),
+  });
+  return { ok: onDuty, onDuty, timeZone: name(row['timeZone']) };
+}
+
+async function incident(input: unknown) {
+  const row = record(input);
+  const sev = row['severity'];
+  if (sev !== 'critical' && sev !== 'warning' && sev !== 'info') throw new Error('expected critical, warning or info severity');
+  const release = row['release'] === undefined ? undefined : name(row['release']);
+  const evidence = row['evidence'] === undefined ? undefined : names(row['evidence']);
+  const { buildIncidentPacket } = await import('../../packages/host/index.ts');
+  const packet = buildIncidentPacket({
+    ...row,
+    id: name(row['id']), service: name(row['service']), severity: sev,
+    startedAtMs: count(row['startedAtMs']), summary: name(row['summary']),
+    ...(release === undefined ? {} : { release }),
+    ...(evidence === undefined ? {} : { evidence }),
+  });
+  return { ok: packet.id !== '[redacted]' && packet.service !== '[redacted]' && packet.omitted.fields === 0, packet };
+}
+
+async function faultInjection(input: unknown) {
+  const row = record(input, ['mode', 'profiles', 'maxSteps', 'latencyMs', 'deadlineMs', 'skewMs']);
+  const modes = ['atomic', 'non-atomic', 'swallow-error', 'leak-handle', 'unbounded-retry', 'clock-naive', 'non-idempotent', 'hung'] as const;
+  const mode = modes.find(m => m === (row['mode'] ?? 'atomic'));
+  if (!mode) throw new Error('unknown ledger mode');
+  const { createLedgerChaosTarget, FAULT_PROFILES, runChaosGate } = await import('../../packages/truth/index.ts');
+  const profiles = row['profiles'] === undefined ? FAULT_PROFILES : rows(row['profiles']).map(p => {
+    const found = FAULT_PROFILES.find(fp => fp === p);
+    if (!found) throw new Error(`unknown fault profile: ${String(p)}`);
+    return found;
+  });
+  const skewMs = row['skewMs'] === undefined ? undefined : (() => {
+    if (typeof row['skewMs'] !== 'number' || !Number.isSafeInteger(row['skewMs'])) throw new Error('expected integer skewMs');
+    return row['skewMs'];
+  })();
+  return runChaosGate(createLedgerChaosTarget(mode), {
+    profiles,
+    config: {
+      ...(row['maxSteps'] === undefined ? {} : { maxSteps: count(row['maxSteps'], 1, 1000) }),
+      ...(row['latencyMs'] === undefined ? {} : { latencyMs: count(row['latencyMs'], 1) }),
+      ...(row['deadlineMs'] === undefined ? {} : { deadlineMs: count(row['deadlineMs'], 1) }),
+      ...(skewMs === undefined ? {} : { skewMs }),
+    },
+  });
 }
