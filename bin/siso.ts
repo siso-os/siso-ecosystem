@@ -15,7 +15,7 @@ const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx
   + 'bench-matrix|edg-compile|ast-grep|proved-worlds|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
   + 'compound|scar-promote|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
-  + 'vaccines|merkle|guard|fence|spell|types|gq023|ship|release|'
+  + 'vaccines|merkle|guard|fence|spell|trace-compile|trace-lock|types|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
 function runNode(relScript: string, args: readonly string[]): number {
@@ -145,6 +145,21 @@ async function handleMerkle(rest: readonly string[]): Promise<number> {
     return diff.equal ? 0 : 1;
   } catch (err) { process.stderr.write(`siso merkle: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
 }
+async function handleReality(rest: readonly string[]): Promise<number> {
+  const repoIdx = rest.indexOf('--repo'), targetRepo = resolve(repoIdx >= 0 ? (rest[repoIdx + 1] ?? '.') : process.cwd());
+  const entries = rest.flatMap((a, i) => (a === '--entry' && rest[i + 1] ? [rest[i + 1] ?? ''] : []));
+  const tests = rest.flatMap((a, i) => (a === '--test' && rest[i + 1] ? [rest[i + 1] ?? ''] : []));
+  if (!entries.length && !tests.length) { process.stderr.write('usage: siso reality [--repo DIR] --entry <relpath>... [--test <relpath>...]\n'); return 2; }
+  const [{ checkReachabilityAt }, { classifyTestTiers, scanProdStubs }] = await Promise.all([
+    import('../packages/rewrite-gates/index.ts'), import('../packages/truth/index.ts')]);
+  const entryFindings = entries.length > 0 ? scanProdStubs(targetRepo, entries) : [];
+  const reachability = entries.length > 0 ? checkReachabilityAt(targetRepo, { roots: entries }) : null;
+  const reachHard = reachability ? reachability.findings.filter((f) => f.severity === 'hard') : [];
+  const tierReport = tests.length > 0 ? classifyTestTiers(targetRepo, tests) : null;
+  const allFindings = [...entryFindings, ...reachHard, ...(tierReport?.findings ?? [])];
+  process.stdout.write(`${JSON.stringify({ ok: allFindings.length === 0, repo: targetRepo, entryFindings, reachability, tierReport }, null, 2)}\n`);
+  return allFindings.length === 0 ? 0 : 1;
+}
 export async function main(argv: readonly string[]): Promise<number> {
   const [verb, ...rest] = argv;
   if (!verb || verb === '--help' || verb === '-h') { process.stdout.write(USAGE); return verb ? 0 : 2; }
@@ -240,22 +255,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'cockpit': return handleCockpit(rest);
     case 'agent-kit': return runNode('bin/siso-agent-kit.ts', rest);
     case 'adopt': return handleAdopt(rest);
-    case 'reality': {
-      const repoIdx = rest.indexOf('--repo'), targetRepo = resolve(repoIdx >= 0 ? (rest[repoIdx + 1] ?? '.') : process.cwd());
-      const entries = rest.flatMap((a, i) => (a === '--entry' && rest[i + 1] ? [rest[i + 1] ?? ''] : []));
-      const tests = rest.flatMap((a, i) => (a === '--test' && rest[i + 1] ? [rest[i + 1] ?? ''] : []));
-      if (!entries.length && !tests.length) { process.stderr.write('usage: siso reality [--repo DIR] --entry <relpath>... [--test <relpath>...]\n'); return 2; }
-      const [{ checkReachabilityAt }, { classifyTestTiers, scanProdStubs }] = await Promise.all([
-        import('../packages/rewrite-gates/index.ts'), import('../packages/truth/index.ts')]);
-      const entryFindings = entries.length > 0 ? scanProdStubs(targetRepo, entries) : [];
-      const reachability = entries.length > 0 ? checkReachabilityAt(targetRepo, { roots: entries }) : null;
-      const reachHard = reachability ? reachability.findings.filter((f) => f.severity === 'hard') : [];
-      const tierReport = tests.length > 0 ? classifyTestTiers(targetRepo, tests) : null;
-      const allFindings = [...entryFindings, ...reachHard, ...(tierReport?.findings ?? [])];
-      process.stdout.write(`${JSON.stringify({ ok: allFindings.length === 0, repo: targetRepo, entryFindings, reachability, tierReport }, null, 2)}\n`);
-      return allFindings.length === 0 ? 0 : 1;
-    }
+    case 'reality': return handleReality(rest);
     case 'spell': return (await import('./siso-spell.ts')).spellCli(rest);
+    case 'trace-compile': return runNode('bin/siso-trace-compile.ts', rest);
+    case 'trace-lock': return runNode('bin/siso-trace-lock.ts', rest);
     case 'types': return (await import('./siso-types.ts')).typesCli(rest);
     case 'gq023': return (await import('../packages/think/index.ts')).gq023Cli(rest);
     case 'guard': return (await import('../packages/think/index.ts')).promptGuardCli(rest);

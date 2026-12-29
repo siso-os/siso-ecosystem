@@ -19,8 +19,9 @@ import {
   captureSlotBaseline, cleanSlotStamp, prepareSlotTables, resetSlotContents, restoreRoleSettings, roleSettings, type SlotBaseline,
 } from './pg-slot-recycle.ts'
 import { PgConn, findPgBin, quoteIdent as q } from './pg-wire.ts'
+import { cloneDir as cloneDirNative } from './pg-proxy-native.ts'
 import { resolveNativeBinary } from '../host/native-bin.api.ts'
-import { isRecord, mapBounded, parseJson, takePidLock, writeFileWhole } from '../contract/contract.api.ts'
+import { mapBounded, takePidLock, writeFileWhole } from '../contract/contract.api.ts'
 const run = promisify(execFile)
 const PORT = 5432
 const PG_FLAGS: Readonly<Record<string, string>> = {
@@ -47,12 +48,12 @@ async function cloneDir(o: DaemonOptions, src: string, dest: string): Promise<vo
   // Directory cloning is independent of the optional savepoint connection proxy.
   const bin = proxyBin(o)
   if (!bin) { await run('cp', ['-a', src, dest]); return }
-  const result = await run(bin, ['clone-dir', src, dest], { timeout: 300_000 })
-  const data = parseJson(result.stdout)
-  const positive = (n: unknown): boolean => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
-  if (!isRecord(data) || !['clonefile', 'reflink', 'copy'].some((mode) => mode === data['mode'])
-    || !positive(data['files']) || !positive(data['bytes']) || !existsSync(join(dest, 'PG_VERSION'))
-    || typeof data['elapsed_ms'] !== 'number' || !Number.isFinite(data['elapsed_ms']) || data['elapsed_ms'] < 0) {
+  let data
+  try { data = await cloneDirNative(bin, src, dest, 300_000) } catch {
+    throw new Error('invalid siso-pg-proxy clone-dir report')
+  }
+  const positive = (n: number): boolean => Number.isSafeInteger(n) && n > 0
+  if (!positive(data.files) || !positive(data.bytes) || !existsSync(join(dest, 'PG_VERSION'))) {
     throw new Error('invalid siso-pg-proxy clone-dir report')
   }
 }

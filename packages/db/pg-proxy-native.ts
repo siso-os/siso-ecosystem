@@ -37,8 +37,8 @@ function value(obj: unknown, key: string): number {
   return n
 }
 
-export async function cloneDir(binary: string, src: string, dst: string): Promise<CloneResult> {
-  const { stdout } = await promisify(execFile)(binary, ['clone-dir', src, dst])
+export async function cloneDir(binary: string, src: string, dst: string, timeoutMs = 300_000): Promise<CloneResult> {
+  const { stdout } = await promisify(execFile)(binary, ['clone-dir', src, dst], { timeout: timeoutMs })
   const data = parseJson(stdout), mode = field(data, 'mode')
   if (mode !== 'copy' && mode !== 'reflink' && mode !== 'clonefile') throw new Error('pg-proxy: invalid clone mode')
   return { mode, files: value(data, 'files'), bytes: value(data, 'bytes'), elapsed_ms: value(data, 'elapsed_ms') }

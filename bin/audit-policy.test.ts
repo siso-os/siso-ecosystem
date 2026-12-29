@@ -59,3 +59,10 @@ test('scar promotion flags a high-severity universal class with no shipped guard
   assert.partialDeepStrictEqual(scan('low', 0), { scars: [{ verdict: 'minor' }] });
   assert.partialDeepStrictEqual(scan('high', 1), { scars: [{ verdict: 'promote', universalClass: 'queue-overflow' }] });
 });
+
+test('oss-fast scans text for private terms and known tokens', t => {
+  const dir = makeTmp(t);
+  assert.deepEqual(audit(dir, 'oss-fast', { denyTerms: ['secretword'], text: 'public release notes\n' }, 0)['findings'], []);
+  const bad = audit(dir, 'oss-fast', { denyTerms: ['secretword'], text: 'leaked S E C R E T W O R D\n' }, 1);
+  assert.partialDeepStrictEqual(bad, { ok: false, findings: [{ line: 1, rule: 'private-term', tag: 'term#1' }] });
+});

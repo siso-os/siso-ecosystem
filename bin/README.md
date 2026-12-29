@@ -21,6 +21,7 @@ Run these through `node bin/siso.ts` from a full checkout. Each forwards its arg
 - `structural-gates --repo . --config gates.json --json` checks configured migration, schema, service and route rules. `workflow-credentials .` checks workflow permissions.
 - `bench-matrix --mode scan --out-dir .out` lists benchmarks. `radar-harvest --plan --limit 5` plans an offline review.
 - `ast-grep scan --config sgconfig.yml` runs syntax rules. `warp-test FILE` runs a declared clock test. `proved-worlds STORE -- COMMAND` checks whether a passing command can be cached.
+- `trace-compile` compiles a JSON `{trace, inputs?}` workflow from stdin into sealed JavaScript. `trace-lock` locks, verifies and replays sealed trace spells.
 
 ## Inspect a repository
 
@@ -90,6 +91,7 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `ignores` takes `{"rules":"out/*\n!out/keep","ignored":["out/log"],"tracked":["out/keep"]}`. Git checks both lists against those rules in an isolated temporary repository. Requires Git on Linux or macOS.
 - `sandbox` previews a worker, for example `{"project":"demo-lab","name":"worker","size":"8g","subnet":"default"}`. Sizes are 8g, 16g and 32g. Production project names fail.
 - `chaos` validates a [fault scenario](../packages/deploy/toxiproxy-chaos.ts) and its target addresses without applying it.
+- `media-replay` takes `{"protocol":"rtmp","name":"clip","bytes":4096}` (optional `seed`, `dropEveryNth`, `path`) and replays a checksummed synthetic recording over the loopback-only MediaMTX double.
 
 ### Release, access and recovery
 
@@ -98,6 +100,7 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `redelivery` models a FIFO key store with `{"deliveries":[{"id":"A","key":"a"},{"id":"B","key":"b"}],"capacity":2,"seed":7,"runs":30}`. Each ID denotes one logical effect. The batch replays after a stop, lost answer or refusal at each write. Seeded properties and guided search try other delivery orders. Set capacity to 1 to reproduce a duplicate effect and see the reduced trace. Limits are 64 deliveries, 1–1000 runs and an unsigned 32-bit seed.
 - `access` takes recorded responses like `[{"decision":"deny","status":403,"headers":{},"body":"","forbiddenCanaries":["TEST_MARKER"]}]`. Decisions are allow or deny. Header values are strings. Findings identify row indexes and codes without printing response data.
 - `copy` takes `{"fields":{"title":"Published"},"denyTerms":["draft"],"allowDomains":[]}`. Every field is public.
+- `oss-fast` takes `{"denyTerms":["draft"],"text":"Published"}` and runs the Blood/TS `oss_gate_fast` pre-publish scan for private terms, keys and tokens.
 - `slots` merges capability extensions into a base table. Try `{"base":{},"extensions":{"export":{"cap":"reports.export","description":"Export reports","defaultRoles":["analyst"]}}}`. Replacing a base capability requires an explicit override.
 - `actions` checks structural transitions such as `[{"from":"proposed","event":"confirm"}]` against the [action graph](../packages/llm-fence/actions.core.ts). It does not evaluate time windows or run actions.
 
@@ -107,6 +110,7 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `graph` takes a UTC day `asOf` and a nonempty `nodes` array for the [problem graph](../packages/think/problem-graph.core.ts). It reports cycles, missing targets, expired reviews and stored verdicts.
 - `brief INDEX.json PLAN.json` tests a compiled knowledge index with `{"question":"replay","bytes":512}`. At least one whole answer with its citation must fit.
 - `organ` takes [baseline metrics](../packages/evolve/deflate.ts) under `baseline` and an [organ evaluation](../packages/ui-recipes/organ-bank.ts) under `candidate`. Both accessibility and measured improvement must pass.
+- `diet` takes `{"cap":600,"line":120,"exit":0,"handle":"abc123","label":"log","body":"..."}` and trims oversized passing output through `diet_fast` while keeping failing output intact.
 
 For regression promotion run `node bin/siso.ts scar-promote --repo DIR --check --json`. It compares the repository’s SCARS.json with shipped guards and exits 1 for a universal regression awaiting promotion.
 

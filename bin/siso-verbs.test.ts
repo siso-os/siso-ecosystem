@@ -217,3 +217,19 @@ test('a repair to a file other repos hold a copy of makes a release due: they fo
   land('packages/teeth/rule.ts', '1');
   assert.equal(await due(), true, 'and a change to a check, as before');
 });
+
+test('siso trace-compile and trace-lock front-door verbs forward to their CLIs', () => {
+  const doc = JSON.stringify({ trace: [{ step: 0, tool: 'read', args: { id: '1' }, output: { ok: true }, sideEffect: 'none' }] });
+  const ok = spawnSync(process.execPath, [CLI, 'trace-compile'], {
+    cwd: REPO_ROOT, input: doc, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout: 15_000,
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(parseObj(ok.stdout)['ok'], true);
+  const bad = spawnSync(process.execPath, [CLI, 'trace-compile'], {
+    cwd: REPO_ROOT, input: 'not-json', encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout: 15_000,
+  });
+  assert.equal(bad.status, 2);
+  const lockUsage = runSiso(['trace-lock']);
+  assert.equal(lockUsage.status, 2);
+  assert.match(lockUsage.stderr, /usage:/i);
+});
