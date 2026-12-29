@@ -7,12 +7,13 @@ gives the same answer. No network, model or account.
 node bin/siso.ts finops budget --config budget.json [--now 2026-01-01T00:00:00Z]
 node bin/siso.ts finops ledger --config ledger.json
 node bin/siso.ts finops reconcile --config day.json
+node bin/siso.ts finops harness --config harness.json
 ```
 
 Exit 0 is clean (`WARN` included), 1 has findings, or a budget at `THROTTLE` or `HARD_STOP`, 2 is bad usage. `--json` prints
-`siso.finops/1`.
+`siso.finops/1` (or `siso.money-harness/1` for `harness`).
 
-In code: `import { evaluateBudget, checkLedger, reconcileDay } from '../finops-os/index.ts'`.
+In code: `import { evaluateBudget, checkLedger, reconcileDay, runAdversarialMoneyHarness, evaluateIdiotIndex } from '../finops-os/index.ts'`.
 
 ## budget
 
