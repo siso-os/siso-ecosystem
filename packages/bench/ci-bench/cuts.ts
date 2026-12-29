@@ -21,7 +21,7 @@ interface Cut {
   command?: string;
 }
 
-const remedies: Record<string, string> = {
+export const remedies: Record<string, string> = {
   GHA_UNCACHED_APT_OR_TOOL_INSTALL: 'Cache verified tool downloads by OS, architecture and pinned version.',
   GHA_FULL_GIT_FETCH: 'Use fetch-depth: 1 only after checking that no step needs older commits.',
   GHA_CONCURRENCY_CAP: 'Measure spare runner slots before raising max-parallel.',
@@ -41,6 +41,13 @@ const remedies: Record<string, string> = {
   GHA_LOW_MAX_PARALLEL:
     'Raise max-parallel on hosted ubuntu-* matrix jobs with >= 4 entries (for example to 8) instead of serializing them at 1 or 2. '
     + 'If no landing waits for the workflow, keep 2 and write `# landings wait for the same machines` beside it.',
+  GHA_RUST_SLOW_LINKER:
+    'Link with lld or mold (RUSTFLAGS="-C link-arg=-fuse-ld=lld" or .cargo/config.toml), or pin Rust 1.90+ on x86_64-unknown-linux-gnu, which uses lld '
+    + 'by default. Add sccache and cargo-nextest, then compare link and test time on the same commit.',
+  GHA_MISSING_CONCURRENCY_BLOCK:
+    'Add a top-level concurrency block grouped by workflow and PR number with cancel-in-progress, so a new push replaces the run it supersedes.',
+  GHA_MISSING_BASELINE_RATCHET:
+    'Run siso ci-bench --repo . --write-baseline and commit .github/ci-bench.baseline.json, so a new smell fails the pull request that adds it.',
   GHA_STALE_AUDITED_KIT:
     'Read kit.lock dynamically or update AUDITED_KIT automatically on kit delivery, and add a parity test so static caches keep hitting.',
 };

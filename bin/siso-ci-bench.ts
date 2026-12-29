@@ -4,7 +4,8 @@ import { lstatSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
 import { mapBounded, writeFileWhole } from '../packages/contract/contract.api.ts';
-import { exportCiEval, ciBench, ciBenchHtml, compareCiBench, type CiBenchOptions, type CiBenchReport } from '../packages/bench/index.ts';
+import { ciBench, ciBenchHtml, ciCoverage, compareCiBench, compareToOss, exportCiEval, fleetText } from '../packages/bench/index.ts';
+import type { CiBenchOptions, CiBenchReport } from '../packages/bench/index.ts';
 
 const str = { type: 'string' } as const,
   bool = { type: 'boolean' } as const;
@@ -33,6 +34,9 @@ const options = {
   'test-cmd': str,
   'ratchet-from': str,
   'fail-on-regression': bool,
+  coverage: bool,
+  'require-coverage': bool,
+  'vs-oss': bool,
   json: bool,
   help: bool,
 } as const;
@@ -120,11 +124,15 @@ export async function main(args: readonly string[]): Promise<number> {
     const diff = baseline ? compareCiBench(first, baseline) : [];
     if (v.compare && v['export-eval']) exportCiEval(first, v.compare, v['export-eval'], paths[0] ?? '.', diff);
     const failures = diff.filter((d) => d.status === 'regressed').map((d) => d.metric);
-    const report = v.repos ? { schema: 'siso.ci-bench-fleet/1', reports } : { ...first, diff };
-    const json = JSON.stringify(report, null, 2) + '\n';
+    // Written first, so a run that adds the baseline also counts it.
     if (v['write-baseline']) writeBaseline(v.repo ?? '.', first);
+    const coverage = v.coverage || v['require-coverage']
+      ? ciCoverage(collected.map((r, i) => ({ path: resolve(paths[i] ?? '.'), report: r }))) : undefined;
+    const extra = { ...(coverage && { coverage }), ...(v['vs-oss'] && { vsOss: compareToOss(reports) }) };
+    const report = v.repos ? { schema: 'siso.ci-bench-fleet/1', reports, ...extra } : { ...first, diff, ...extra };
+    const json = JSON.stringify(report, null, 2) + '\n';
     if (v.save) writeFileSync(v.save, json);
-    if (v.html) writeFileSync(v.html, ciBenchHtml(reports));
+    if (v.html) writeFileSync(v.html, ciBenchHtml(reports, extra));
     if (v['otel-out']) writeFileSync(v['otel-out'], reports.flatMap((r) => r.spans.map((s) => JSON.stringify(s))).join('\n') + '\n');
     if (v.json) process.stdout.write(json);
     else {
@@ -136,12 +144,15 @@ export async function main(args: readonly string[]): Promise<number> {
         process.stdout.write(JSON.stringify(r.thresholds) + '\n');
       }
       for (const d of diff) process.stdout.write(`${d.metric} ${d.prior} → ${d.current} (${d.status})\n`);
+      process.stdout.write(fleetText(extra));
     }
+    const uncovered = v['require-coverage'] ? (coverage?.repos ?? []).filter((r) => !r.hasBaseline).map((r) => r.repo) : [];
+    if (uncovered.length) process.stderr.write('No ci-bench baseline: ' + uncovered.join(', ') + '\n');
     if (failures.length && (v['fail-on-regression'] || v['ratchet-from'])) {
       process.stderr.write('Regressed metrics: ' + failures.join(', ') + '\n');
       return 1;
     }
-    return 0;
+    return uncovered.length ? 1 : 0;
   } catch (error) {
     process.stderr.write(String(error) + '\n');
     return 2;

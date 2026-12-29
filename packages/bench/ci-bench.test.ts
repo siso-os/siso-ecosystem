@@ -4,12 +4,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { fetchActionsAsync, record, rows } from './actions-timing/snapshot.ts';
 import { ciBenchHtml, compareCiBench } from './ci-bench/report.ts';
 import { cutPlan } from './ci-bench/cuts.ts';
+import { OSS_BASELINES } from './ci-bench/oss-baselines.ts';
+import { compareToOss } from './ci-bench/vs-oss.ts';
 import { detect, nodePrefixes, scratchBase } from './ci-bench/probes.ts';
 import { ciBench } from './ci-bench.ts';
 import { diagnoseText } from './speed-audit.ts';
@@ -145,8 +147,8 @@ test('fleet emits ranked JSON, standalone HTML and seven spans per repo', (t) =>
 
 test('EC1 recognizes cancellation scoped to PR events', async (t) => {
   const repo = fixture(t);
-  for (const value of ["${{ github.event_name == 'pull_request' }}", 'false', '']) {
-    workflow(repo, 'on: pull_request\n' + (value && 'cancel-in-progress: ' + value));
+  for (const value of ["${{ github.event_name == 'pull_request' }}", 'false']) {
+    workflow(repo, 'on: pull_request\nconcurrency:\n  cancel-in-progress: ' + value);
     const { ec1 } = await ciBench(repo);
     assert.equal(ec1.workflows.some((f) => f.id === 'GHA_MISSING_CANCEL_IN_PROGRESS'), !value.startsWith('$'));
   }
@@ -480,7 +482,7 @@ test('EC1 reports each workflow finding once and excludes reusable and unrelated
   workflow(repo, 'on: pull_request\n' + jobs);
   const ids = (await ciBench(repo)).ec1.workflows.map(f => f.id);
   assert.equal(ids.length, new Set(ids).size);
-  assert.ok(ids.includes('GHA_UNACTIVATED_NATIVE_CRATES') && ids.includes('GHA_MISSING_CANCEL_IN_PROGRESS'));
+  assert.ok(ids.includes('GHA_UNACTIVATED_NATIVE_CRATES') && ids.includes('GHA_MISSING_CONCURRENCY_BLOCK'));
   for (const src of ['on:\n  workflow_call:\n' + jobs, 'jobs:\n  package:\n    run: node build.js']) {
     workflow(repo, src);
     assert.ok(!(await ciBench(repo)).ec1.workflows.some(f => f.id === 'GHA_UNACTIVATED_NATIVE_CRATES'));
@@ -606,7 +608,7 @@ test('ranked cuts separate the top waiter from the slowest job and group exact w
   writeFileSync(join(repo, 'empty.test.js'), 'test("empty", () => {})');
   const report = await ciBench(repo, { actionsJson: file });
   const [wait, compute, group, audit] = report.cutPlan;
-  assert.deepEqual(report.cutPlan.map(c => c.id), ['queue', 'compute', 'GHA_MISSING_CANCEL_IN_PROGRESS', 'test-value']);
+  assert.deepEqual(report.cutPlan.map(c => c.id), ['queue', 'compute', 'GHA_MISSING_CONCURRENCY_BLOCK', 'test-value']);
   assert.match(wait?.evidence ?? '', /p50 .*queue \(60s total\)/);
   assert.match(compute?.evidence ?? '', /compile .*60s/);
   assert.ok((wait?.estimatedCutPct ?? 0) > (compute?.estimatedCutPct ?? 0));
@@ -827,7 +829,150 @@ test('GHA_LOW_MAX_PARALLEL flags landing workflows and obeys the machines lock e
   for (const [name, source, caught] of cases) {
     const repo = fixture(t);
     workflow(repo, source);
-    assert.equal((await ciBench(repo)).ec1.workflows.some((f) => f.id === 'GHA_LOW_MAX_PARALLEL'), caught, name);
+    const ids = new Set((await ciBench(repo)).ec1.workflows.map((f) => f.id));
+    for (const id of ['GHA_LOW_MAX_PARALLEL', 'GHA_CONCURRENCY_CAP']) assert.equal(ids.has(id), caught, `${id}: ${name}`);
+  }
+});
+
+test('EC1 still reports a cap beside an excused one, and a cap in a matrix of any size', async t => {
+  const repo = fixture(t);
+  const jobs = (second: string) => 'on: pull_request\njobs:\n  a:\n    strategy:\n      max-parallel: 2 # landings wait for the same machines\n' +
+    `  b:\n    strategy:\n      max-parallel: ${second}\n`;
+  for (const [second, caught] of [['1 # scarce macs', true], ['2 # landings wait for the same machines', false], ['8', false]] as const) {
+    workflow(repo, jobs(second));
+    assert.equal((await ciBench(repo)).ec1.workflows.some((f) => f.id === 'GHA_CONCURRENCY_CAP'), caught, second);
+  }
+});
+
+test('EC1 catches a slow Rust linker and accepts every way of setting a fast one', async t => {
+  const job = (steps: string, runner = 'ubuntu-24.04', env = '') =>
+    `on: push\njobs:\n  rust:\n    runs-on: ${runner}\n${env}    steps:\n      - run: ${steps}\n`;
+  const env = (line: string) => `    env:\n      ${line}\n`;
+  const windows = '[target.x86_64-pc-windows-msvc]\nlinker = "rust-lld"\n';
+  const linux = '[target.x86_64-unknown-linux-gnu]\nrustflags = ["-C", "link-arg=-fuse-ld=mold"]\n';
+  const cases: [name: string, source: string, caught: boolean, files?: Record<string, string>][] = [
+    ['plain build', job('cargo build --release'), true],
+    ['plain test', job('cargo test --locked'), true],
+    ['nextest', job('cargo nextest run'), true],
+    ['runner from a matrix', job('cargo test\n    strategy:\n      matrix:\n        os: [ubuntu-24.04]', '${{ matrix.os }}'), true],
+    ['flags that set no linker', job('RUSTFLAGS="-C target-feature=+crt-static" cargo build'), true],
+    ['Rust before 1.90', job('cargo test', 'ubuntu-24.04', env('RUSTUP_TOOLCHAIN: 1.89.0')), true],
+    ['new Rust, musl target', job('cargo build --target x86_64-unknown-linux-musl', 'ubuntu-24.04', env('RUSTUP_TOOLCHAIN: 1.95.0')), true],
+    ['new Rust, Arm runner', job('cargo test', 'ubuntu-24.04-arm', env('RUSTUP_TOOLCHAIN: 1.95.0')), true],
+    ['one old Rust beside a new one', job('cargo +1.80.0 test && cargo +1.95.0 test'), true],
+    ['a linker for Windows only', job('cargo test'), true, { '.cargo/config.toml': windows }],
+    ['a script that sets none', job('bash ci/setup.sh && cargo test'), true, { 'ci/setup.sh': '# lld would help: -fuse-ld=lld\necho ok' }],
+    ['macOS', job('cargo test', 'macos-15'), false],
+    ['no build or test', job('cargo fmt --check'), false],
+    ['lld', job('cargo build', 'ubuntu-24.04', env('RUSTFLAGS: -C link-arg=-fuse-ld=lld')), false],
+    ['mold', job('cargo test', 'ubuntu-24.04', env('RUSTFLAGS: "-Clink-arg=-fuse-ld=mold"')), false],
+    ['linker variable', job('cargo test', 'ubuntu-24.04', env('CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld')), false],
+    ['bundled rust-lld', job('RUSTFLAGS="-C linker=rust-lld -C linker-flavor=ld.lld" cargo build --target x86_64-unknown-linux-musl'), false],
+    ['mold action', job('cargo test\n      - uses: rui314/setup-mold@v1'), false],
+    ['Rust 1.90 on x64 has lld already', job('cargo test', 'ubuntu-24.04', env('RUSTUP_TOOLCHAIN: 1.90.0')), false],
+    ['toolchain file', job('cargo test'), false, { 'rust-toolchain.toml': '[toolchain]\nchannel = "1.95.0"\n' }],
+    ['cargo config', job('cargo test'), false, { '.cargo/config.toml': windows + linux }],
+    ['repository script', job('bash ci/setup.sh && cargo test'), false, { 'ci/setup.sh': 'echo "RUSTFLAGS=-Clink-arg=-fuse-ld=lld" >> "$GITHUB_ENV"' }],
+  ];
+  for (const [name, source, caught, files] of cases) {
+    const repo = fixture(t);
+    for (const [path, body] of Object.entries(files ?? {})) {
+      mkdirSync(join(repo, path, '..'), { recursive: true });
+      writeFileSync(join(repo, path), body);
+    }
+    workflow(repo, source);
+    const report = await ciBench(repo);
+    assert.equal(report.ec1.workflows.some((f) => f.id === 'GHA_RUST_SLOW_LINKER'), caught, name);
+    if (caught) assert.match(report.cutPlan.find((c) => c.id === 'GHA_RUST_SLOW_LINKER')?.action ?? '', /lld or mold/);
+  }
+});
+
+test('EC1 asks a pull request workflow for a concurrency block, once', async t => {
+  const block = 'GHA_MISSING_CONCURRENCY_BLOCK', field = 'GHA_MISSING_CANCEL_IN_PROGRESS';
+  const jobs = 'jobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo ok\n';
+  const cases: [name: string, source: string, ids: string[]][] = [
+    ['no block', 'on: pull_request\n' + jobs, [block]],
+    ['no block, path filters', "on:\n  pull_request:\n    paths: ['x/**']\n  push:\n" + jobs, [block]],
+    ['block that never cancels', 'on: pull_request\nconcurrency:\n  group: x\n  cancel-in-progress: false\n' + jobs, [field]],
+    ['block that cancels', 'on: pull_request\nconcurrency:\n  group: x\n  cancel-in-progress: true\n' + jobs, []],
+    ['job that cancels', 'on: pull_request\n' + jobs + '    concurrency:\n      group: x\n      cancel-in-progress: true\n', []],
+    ['push only', 'on: push\n' + jobs, []],
+  ];
+  for (const [name, source, ids] of cases) {
+    const repo = fixture(t);
+    workflow(repo, source);
+    assert.deepEqual((await ciBench(repo)).ec1.workflows.map((f) => f.id), ids, name);
+  }
+});
+
+test('coverage reports each repository and --require-coverage fails until every one has a baseline', t => {
+  const bare = fixture(t), full = fixture(t);
+  const sha = 'a'.repeat(40);
+  workflow(bare, 'on: push');
+  writeFileSync(join(bare, '.github/workflows/basics.yml'), 'jobs:\n  basics:\n    uses: someone/copy/.github/workflows/basics.yml@v1\n');
+  writeFileSync(join(full, '.github/workflows/basics.yml'),
+    `jobs:\n  basics:\n    uses: siso-os/siso-ecosystem/.github/workflows/basics.yml@${sha} # v1\n`);
+  writeFileSync(join(full, 'kit.lock'), JSON.stringify({ kitVersion: '3.1.4' }));
+  writeFileSync(join(full, 'bedrock-ci.json'), '{}');
+  assert.equal(cli('--repo', full, '--write-baseline').status, 0);
+
+  const html = join(bare, 'out.html');
+  const failed = cli('--repos', [bare, full].join(','), '--require-coverage', '--json', '--html', html);
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, new RegExp('No ci-bench baseline: ' + basename(bare) + '\\n'));
+  const coverage = record(record(parseJson(failed.stdout))['coverage']);
+  const { repos, ...shares } = coverage;
+  assert.deepEqual(shares, { baselineCoveragePct: 50, contractCoveragePct: 50, kitCoveragePct: 50, basicsPinnedPct: 50, zeroSmellPct: 100 });
+  const [a, b] = rows(repos);
+  assert.deepEqual([a?.['repo'], a?.['hasBaseline'], a?.['hasKitLock'], a?.['basics']], [basename(bare), false, false, 'fork']);
+  assert.deepEqual(rows(a?.['findings']).map((f) => f['id']), ['GHA_MISSING_BASELINE_RATCHET']);
+  assert.deepEqual(b, {
+    repo: basename(full), hasKitLock: true, kitVersion: '3.1.4', hasBedrockCi: true, hasBaseline: true,
+    baselinePath: '.github/ci-bench.baseline.json', hasBasics: true, basics: 'pinned', basicsRef: sha,
+    smellCount: 0, queueWaitP50Sec: null, computeP50Sec: null, findings: [],
+  });
+  assert.match(readFileSync(html, 'utf8'), /<h2>Coverage<\/h2>[\s\S]*Baseline 50%/);
+
+  const passed = cli('--repo', full, '--require-coverage');
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stdout, /Coverage\nRepository +Kit[\s\S]*3\.1\.4[\s\S]*Baseline 100%/);
+  // The missing ratchet is a coverage row, never a smell, so no existing baseline moves.
+  const plain = cli('--repo', bare, '--json');
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.doesNotMatch(plain.stdout, /MISSING_BASELINE_RATCHET|"coverage"/);
+});
+
+test('vs-oss ranks each measured metric against the leaders and leaves the rest unmeasured', t => {
+  const limits = { coldP50Ms: null, warmP50Ms: null, flakeRatePct: null };
+  const leader = (repo: string, computeP50Sec: number, queueWaitP50Sec: number | null, smellCount: number) =>
+    ({ repo, commit: '', source: '', measuredAt: '', archived: false, runs: 1, smellCount, computeP50Sec, queueWaitP50Sec });
+  const leaders = [leader('x/slow', 200, 0, 9), leader('x/fast', 50, 4, 3), leader('x/none', 100, null, 3)];
+  const thresholds = { ...limits, computeP50Sec: 100, queueWaitP50Sec: 2, smellCount: 0 };
+  const [compute, wait, smells] = compareToOss([{ repo: 'mine', thresholds }], leaders).repos[0]?.standings ?? [];
+  assert.deepEqual(compute, {
+    metric: 'computeP50Sec', current: 100, rank: 2, of: 4, percentile: 66.67, leader: { repo: 'x/fast', value: 50 }, gapToFirst: 50,
+    against: [
+      { repo: 'x/fast', value: 50, ratio: 2, verdict: 'worse' },
+      { repo: 'x/none', value: 100, ratio: 1, verdict: 'tied' },
+      { repo: 'x/slow', value: 200, ratio: 0.5, verdict: 'better' },
+    ],
+  });
+  assert.deepEqual([wait?.of, wait?.rank, wait?.gapToFirst, wait?.against[0]?.ratio], [3, 2, 2, null]);
+  assert.deepEqual([smells?.rank, smells?.percentile, smells?.gapToFirst, smells?.leader.repo], [1, 100, -3, 'x/fast']);
+  const [unmeasured] = compareToOss([{ repo: 'mine', thresholds: { ...thresholds, computeP50Sec: null } }], leaders).repos[0]?.standings ?? [];
+  assert.deepEqual([unmeasured?.current, unmeasured?.rank, unmeasured?.gapToFirst, unmeasured?.against], [null, null, null, []]);
+
+  const repo = fixture(t), html = join(repo, 'out.html');
+  const once = () => cli('--repo', repo, '--vs-oss', '--actions-json', actionsJson, '--html', html);
+  const shown = once();
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.equal(shown.stdout, once().stdout);
+  assert.match(shown.stdout, /Against open source\n[\s\S]*smellCount +0 +1 of 7 +100%/);
+  assert.match(readFileSync(html, 'utf8'), /<h2>Open source baselines<\/h2>[\s\S]*sharkdp\/hyperfine/);
+  for (const row of OSS_BASELINES) {
+    assert.equal(row.source, `https://api.github.com/repos/${row.repo}/actions/runs`);
+    assert.match(row.commit, /^[0-9a-f]{40}$/);
+    assert.match(row.measuredAt, /^\d{4}-\d{2}-\d{2}T[\d:]+Z$/);
   }
 });
 
