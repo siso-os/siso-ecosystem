@@ -447,7 +447,7 @@ impl<'a> Cursor<'a> {
             self.end()?;
             return Ok(Statement::Policy(name, policy));
         }
-        self.phrase(&["or", "replace"]);
+        let replaced = self.phrase(&["or", "replace"]);
         let kind = self.ident()?;
         self.present()?;
         match kind.as_str() {
@@ -461,6 +461,10 @@ impl<'a> Cursor<'a> {
                 {
                     return Err("expected quoted routine body");
                 }
+            }
+            "constraint" if !replaced => {
+                self.need("trigger")?;
+                self.present()?;
             }
             "trigger" | "extension" | "schema" | "type" | "view" | "sequence" | "materialized"
             | "domain" | "role" | "database" => {}
@@ -927,5 +931,19 @@ mod tests {
             stmt("DELETE FROM t USING (SELECT x FROM y WHERE z) q"),
             Ok(Statement::Delete(_, false))
         ));
+    }
+    #[test]
+    fn create_constraint_trigger() {
+        assert!(matches!(
+            stmt("CREATE CONSTRAINT TRIGGER t_check AFTER INSERT ON app.events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION app.fn_check()"),
+            Ok(Statement::Other)
+        ));
+        for bad in [
+            "CREATE CONSTRAINT TRIGGER",
+            "CREATE CONSTRAINT bogus x",
+            "CREATE OR REPLACE CONSTRAINT TRIGGER t_check AFTER INSERT ON app.events FOR EACH ROW EXECUTE FUNCTION app.fn_check()",
+        ] {
+            assert!(stmt(bad).is_err(), "{bad}");
+        }
     }
 }
