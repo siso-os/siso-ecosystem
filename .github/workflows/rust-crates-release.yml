@@ -35,20 +35,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      # What Cargo built of other people's crates. Not the finished programs, which lie one folder up: a crate that is gone must not ship again.
-      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            crates/*/target/release/deps
-            crates/*/target/release/build
-            crates/*/target/release/.fingerprint
-            crates/*/target/*/release/deps
-            crates/*/target/*/release/build
-            crates/*/target/*/release/.fingerprint
-          key: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('crates/*/Cargo.lock', 'crates/*/Cargo.toml') }}
-          restore-keys: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Discover, test, build static release binaries and generate SHA-256 manifest
         run: |
           set -eu
@@ -110,20 +96,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      # What Cargo built of other people's crates. Not the finished programs, which lie one folder up: a crate that is gone must not ship again.
-      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            crates/*/target/release/deps
-            crates/*/target/release/build
-            crates/*/target/release/.fingerprint
-            crates/*/target/*/release/deps
-            crates/*/target/*/release/build
-            crates/*/target/*/release/.fingerprint
-          key: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('crates/*/Cargo.lock', 'crates/*/Cargo.toml') }}
-          restore-keys: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Discover, test, build static release binaries and generate SHA-256 manifest
         run: |
           set -eu
@@ -221,6 +193,7 @@ jobs:
     if: needs.mac-plan.outputs.include != '[]'
     strategy:
       fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
       matrix:
         include: ${{ fromJSON(needs.mac-plan.outputs.include) }}
     runs-on: ${{ matrix.on }}
@@ -235,20 +208,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      # What Cargo built of other people's crates. Not the finished programs, which lie one folder up: a crate that is gone must not ship again.
-      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            crates/*/target/release/deps
-            crates/*/target/release/build
-            crates/*/target/release/.fingerprint
-            crates/*/target/*/release/deps
-            crates/*/target/*/release/build
-            crates/*/target/*/release/.fingerprint
-          key: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('crates/*/Cargo.lock', 'crates/*/Cargo.toml') }}
-          restore-keys: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Discover, test, build release binaries and generate SHA-256 manifest
         run: |
           set -eu

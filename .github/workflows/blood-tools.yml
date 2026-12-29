@@ -21,6 +21,7 @@ jobs:
   build:
     strategy:
       fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
       matrix:
         include:
           - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a }
@@ -39,16 +40,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: The pinned Blood # from the cache or from its release, its sum is checked below
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ${{ runner.temp }}/blood.tgz
-          key: blood-0.0.23-${{ env.BLOOD }}-${{ env.SUM }}
       - name: Build with the pinned Blood
         run: |
           set -eu
           cd "$RUNNER_TEMP"
-          [ -f blood.tgz ] || curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$BLOOD.tar.gz"
+          curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$BLOOD.tar.gz"
           echo "$SUM  blood.tgz" | shasum -a 256 -c -
           mkdir blood out
           tar -xzf blood.tgz -C blood
@@ -101,16 +97,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: The pinned Blood # from the cache or from its release, its sum is checked below
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ${{ runner.temp }}/blood.tgz
-          key: blood-0.0.23-${{ env.BLOOD }}-${{ env.SUM }}
       - name: Build with the pinned Blood
         run: |
           set -eu
           cd "$RUNNER_TEMP"
-          [ -f blood.tgz ] || curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$BLOOD.tar.gz"
+          curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$BLOOD.tar.gz"
           echo "$SUM  blood.tgz" | shasum -a 256 -c -
           mkdir blood out
           tar -xzf blood.tgz -C blood
@@ -198,6 +189,7 @@ jobs:
     if: needs.mac-plan.outputs.include != '[]'
     strategy:
       fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
       matrix:
         include: ${{ fromJSON(needs.mac-plan.outputs.include) }}
     runs-on: ${{ matrix.on }}
@@ -217,16 +209,11 @@ jobs:
         with:
           node-version: 24.22.3
           architecture: ${{ matrix.node }} # the build is asked by a Node of its own machine
-      - name: The pinned Blood # from the cache or from its release, its sum is checked below
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ${{ runner.temp }}/blood.tgz
-          key: blood-0.0.23-${{ env.BLOOD }}-${{ env.SUM }}
       - name: Build with the pinned Blood
         run: |
           set -eu
           cd "$RUNNER_TEMP"
-          [ -f blood.tgz ] || curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$BLOOD.tar.gz"
+          curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$BLOOD.tar.gz"
           echo "$SUM  blood.tgz" | shasum -a 256 -c -
           mkdir blood out
           tar -xzf blood.tgz -C blood

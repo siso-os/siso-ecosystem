@@ -57,12 +57,13 @@ jobs:
         run: |
           set -o pipefail
           node --test --test-reporter=tap packages/ci/warm-spawn.test.ts packages/ci/warm-spawn-bench.test.ts | tee "$RUNNER_TEMP/warm-spawn.tap"
-  # A share of the list for each of four machines: every command line is still run in turns, as often as before, and both ways on one machine.
+  # Half of the list for each of two machines: every command line is still run in turns, as often as before, and both ways on one machine.
   spawn:
     strategy:
       fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
       matrix:
-        share: [0, 1, 2, 3]
+        share: [0, 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -72,13 +73,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: A quarter of the 50 command lines, real and warm in turns # red: one byte that differs, or one old answer
+      - name: Half of the 50 command lines, real and warm in turns # red: one byte that differs, or one old answer
         env:
           ROUNDS: ${{ inputs.rounds || '30' }}
           SHARE: ${{ matrix.share }}
         run: |
           set -o pipefail
-          node packages/ci/warm-spawn-bench.ts packages/ci/warm-spawn-commands.txt --rounds "$ROUNDS" --share "$SHARE/4" \
+          node packages/ci/warm-spawn-bench.ts packages/ci/warm-spawn-commands.txt --rounds "$ROUNDS" --share "$SHARE/2" \
             --out "$RUNNER_TEMP/warm-spawn-$SHARE.json" | tee "$RUNNER_TEMP/warm-spawn-$SHARE.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -107,7 +108,7 @@ jobs:
           echo '### Warm Node processes' >> "$GITHUB_STEP_SUMMARY"
           cd "$RUNNER_TEMP/shares"
           node "$GITHUB_WORKSPACE/packages/ci/warm-spawn-bench.ts" "$GITHUB_WORKSPACE/packages/ci/warm-spawn-commands.txt" --floor 1.5 \
-            --join warm-spawn-0.json --join warm-spawn-1.json --join warm-spawn-2.json --join warm-spawn-3.json \
+            --join warm-spawn-0.json --join warm-spawn-1.json \
             --out "$RUNNER_TEMP/warm-spawn.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
