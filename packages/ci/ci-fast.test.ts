@@ -4,7 +4,7 @@ import { createPublicKey } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
+import { KIT_ROOT, makeTmp, put, runTs } from '../../test-support/support.ts';
 import { field, parseJson, sha256 } from '../contract/contract.api.ts';
 import { findPoolPgBin } from '../db/index.ts';
 import { actionVerification } from '../teeth/index.ts';
@@ -19,7 +19,7 @@ const profile = {
   cachePolicy: { edit: 'read-only', pr: 'read-only', trunk: 'on-success' },
 };
 
-function consumer(t: TestContext) {
+function consumer(t: TestContext, sandboxBin?: string) {
   const repo = makeTmp(t, 'ci-consumer');
   const output = join(makeTmp(t, 'ci-output'), 'published');
   put(repo, { 'suite.ts': 'process.exitCode = 0;' });
@@ -27,7 +27,7 @@ function consumer(t: TestContext) {
     put(repo, { 'bedrock-ci.json': { ...profile, gates: { static: true, ...gates }, runner: { ...profile.runner, pgPoolMode: mode } } });
     const result = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-ci.ts'), 'run', '--clock', clock], {
       cwd: repo, encoding: 'utf8', timeout: 60_000,
-      env: { PATH: process.env['PATH'], HOME: process.env['HOME'], TZ: 'UTC', PG_BIN: process.env['PG_BIN'],
+      env: { SISO_SANDBOX_BIN: sandboxBin, PATH: process.env['PATH'], HOME: process.env['HOME'], TZ: 'UTC', PG_BIN: process.env['PG_BIN'],
         GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: repo,
         GITHUB_OUTPUT: output, SISO_CI_DEFAULT_BRANCH: 'main', SISO_CI_RUNS_ON: profile.runner.runsOn },
     });
@@ -225,4 +225,94 @@ test('PG16 recycle exposes a warm clone with the same OID and no old rows, then 
   });
   run({}, 'recycle').pass();
   assert.equal(existsSync(readFileSync(join(repo, '.out/socket'), 'utf8')), false);
+});
+
+test('healer refuses a missing timeout on edit without changing the file, then accepts the CLI repair', t => {
+  const { repo, run } = consumer(t);
+  const gates = { healer: { targets: ['read.ts'] } };
+  const original = 'export const read = (url: string) => fetch(url)\n';
+  put(repo, { 'read.ts': original });
+  const red = run(gates, 'off', 'edit');
+  red.fail('healer');
+  assert.match(red.log, /"status":"fixable","applied":\["fetch-signal"\]/);
+  assert.doesNotMatch(red.log, /PASS suite/);
+  assert.equal(readFileSync(join(repo, 'read.ts'), 'utf8'), original);
+  const fix = runTs('bin/siso.ts', ['heal', '--fix', 'read.ts'], { cwd: repo });
+  assert.equal(fix.status, 0, fix.stderr);
+  assert.match(readFileSync(join(repo, 'read.ts'), 'utf8'), /AbortSignal.timeout/);
+  const green = run(gates, 'off', 'edit');
+  green.pass();
+  assert.match(green.log, /"tests":\["healer","static"\]/);
+});
+
+test('sandbox records missing capability, never executes unconfined and fails if required', t => {
+  const { repo, run } = consumer(t, join(makeTmp(t), 'absent'));
+  put(repo, { 'probe.ts': "import { writeFileSync } from 'node:fs'; writeFileSync('escaped', 'bad');" });
+  const optional = run({ sandbox: { entry: 'probe.ts' } });
+  optional.pass();
+  assert.match(optional.log, /"sandbox":"fallback","ran":false/);
+  run({ sandbox: { entry: 'probe.ts', required: true } }).fail('sandbox');
+  assert.equal(existsSync(join(repo, 'escaped')), false);
+});
+
+if (process.platform === 'linux') {
+  test('Landlock rejects a write in the checkout and admits a read through the same CI stage', t => {
+    const target = makeTmp(t, 'ci-landlock');
+    const manifest = join(KIT_ROOT, 'crates/siso-sandbox/Cargo.toml');
+    const build = spawnSync('cargo', ['build', '--locked', '--offline', '--manifest-path', manifest, '--target-dir', target],
+      { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(build.status, 0, build.error?.message ?? build.stderr);
+    const { repo, run } = consumer(t, join(target, 'debug/siso-sandbox'));
+    const gates = { sandbox: { entry: 'probe.ts', required: true } };
+    put(repo, { 'probe.ts': `
+      import { writeFileSync } from 'node:fs';
+      try { writeFileSync('escaped', 'bad'); }
+      catch (error) { process.exitCode = error.code === 'EACCES' ? 42 : 1; }` });
+    const red = run(gates);
+    red.fail('sandbox');
+    assert.match(red.log, /"sandbox":"landlock","abi":\d+,"status":42/);
+    assert.equal(existsSync(join(repo, 'escaped')), false);
+    put(repo, { 'probe.ts': "import { readFileSync } from 'node:fs'; readFileSync('suite.ts');" });
+    const green = run(gates);
+    green.pass();
+    assert.match(green.log, /"sandbox":"landlock","abi":\d+,"status":0/);
+  });
+}
+
+test('curator-gate blocks a protected change and admits a shorter implementation on trunk', t => {
+  const { repo, run, output } = consumer(t);
+  const gates = { 'curator-gate': { base: 'base', head: 'head', item: 'item.json' } };
+  const config = { protected: ['locked.ts'], check: 'node --test --test-reporter=tap check.ts' };
+  const check = "import { test } from 'node:test'; import assert from 'node:assert/strict';\n"
+    + "import { value } from './value.ts'; test('value', () => assert.equal(value, 1));";
+  put(repo, {
+    'item.json': { id: 'shorten', action: 'simplify', paths: ['*.ts'], moves: 'L', merge: 'curate' },
+    'base/.siso/gate.json': config, 'head/.siso/gate.json': config, 'base/check.ts': check, 'head/check.ts': check,
+    'base/locked.ts': 'export const limit = 1;', 'head/locked.ts': 'export const limit = 2;',
+    'base/value.ts': 'const one = 1;\nexport const value = one;', 'head/value.ts': 'export const value = 1;',
+  });
+  const red = run(gates, 'off', 'trunk');
+  red.fail('curator-gate');
+  assert.match(red.log, /"verdict":"REJECT","failed":\["I"\]/);
+  assert.equal(existsSync(output), false);
+  put(repo, { 'head/locked.ts': 'export const limit = 1;' });
+  const green = run(gates, 'off', 'trunk');
+  green.pass();
+  assert.match(green.log, /"verdict":"ACCEPT"/);
+  assert.equal(readFileSync(output, 'utf8'), 'publish=true\n');
+});
+
+test('cost-ledger rejects combined spend above the cap and accepts the exact limit', t => {
+  const { repo, run } = consumer(t);
+  const gates = { 'cost-ledger': { input: 'cost.json' } };
+  const event = { clientSlug: 'sample', route: 'local', cashCents: 0, shadowListCents: 5,
+    acceptedChanges: 1, slotCapacityUnits: 2, slotUsedUnits: 1 };
+  const setCap = (sample: number) => put(repo, { 'cost.json': { events: [event, event], clientCapsCents: { sample } } });
+  setCap(9);
+  const red = run(gates);
+  red.fail('cost-ledger');
+  assert.match(red.log, /"exceeded":1/);
+  assert.doesNotMatch(red.log, /sample/);
+  setCap(10);
+  run(gates).pass();
 });

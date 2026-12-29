@@ -48,6 +48,11 @@ test('strict consumer profile refuses typos, missing or empty clocks, unsafe inp
     { checks: [] }, { checks: [...plan.checks, ...plan.checks] }, { checks: [{ name: 'quick', cmd: 'echo' }] },
     { checks: plan.checks.map(check => ({ ...check, typo: true })) }, { gates: { static: false } },
     { gates: { static: true, 'speed-audit': { compare: '/outside' } } }, { gates: { static: true, 'wiring-gate': {} } },
+    { gates: { static: true, healer: { targets: [] } } }, { gates: { static: true, healer: { targets: ['file.txt'] } } },
+    { gates: { static: true, healer: { targets: ['input.ts'], write: true } } },
+    { gates: { static: true, sandbox: { entry: '../run.ts' } } }, { gates: { static: true, sandbox: { entry: 'run.ts', required: 0 } } },
+    { gates: { static: true, 'curator-gate': { base: 'base', head: '/tmp', item: 'item.json' } } },
+    { gates: { static: true, 'cost-ledger': { input: '../costs.json' } } },
     { cachePolicy: { ...plan.cachePolicy, trunk: 'always' } }, { cachePolicy: { ...plan.cachePolicy, edit: 'on-success' } },
     { cachePolicy: { ...plan.cachePolicy, prWrite: true } }, { cachePolicy: undefined }, { testGlobs: [3] },
   ]) {

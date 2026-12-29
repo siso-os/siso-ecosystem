@@ -8,12 +8,14 @@ node_modules/
 !/.out/speed/ci.mjs
 !/.out/speed/wiring-gate.mjs
 !/.out/speed/engine.mjs
+!/.out/speed/healer.mjs
 !/.out/speed/live-types.mjs
 !/.out/speed/truth.mjs
 !/.out/speed/testloop.mjs
 !/.out/speed/strip-cache.mjs
 !/.out/speed/siso-check.mjs
 !/.out/speed/siso-ci.mjs
+!/.out/speed/siso-heal.mjs
 !/.out/speed/siso-wiring-gate.mjs
 !/.out/speed/siso-test.mjs
 !/.out/speed/siso-diff-mutants.mjs
