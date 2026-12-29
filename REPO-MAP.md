@@ -68,6 +68,7 @@
 - `packages/scar-promote/index.ts`: The door of scar-promote: a scar one repo paid for becomes a guard every
 - `packages/screen-check/index.ts`: The door: the screen rules and the screenshot approval guard. The comman
 - `packages/screen-map/index.ts`: Look at every screen of an app, and prove that the looking works. bin/si
+- `packages/security-os/index.ts`: Security OS: seven checks that read a repo without a model, and one scor
 - `packages/shadow/index.ts`: The shadow door: the 3-way wire diff for shadow cutovers (baseline A, ba
 - `packages/spells/index.ts`: Sealed spell manifests, native skill projections, realm prompts and evid
 - `packages/teeth/index.ts`: The teeth front door: the enforcement locks, the anti-forge proof and th

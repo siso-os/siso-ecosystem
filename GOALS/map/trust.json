@@ -147,9 +147,14 @@
      "says": "Being allowed to do something is not being allowed to do it to every record. Check whose record it is as well.",
      "sure": "said",
      "from": "https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/"
+    },
+    {
+     "says": "A route written by hand that forgot to ask who is calling is found in the code: on the route, on its router, where the router is mounted, or in the handler, something has to refuse.",
+     "sure": "held",
+     "from": "packages/security-os/unguarded-routes.ts"
     }
    ],
-   "gap": "Our check sees code that asks for a job title. It does not see a route written by hand that forgot to ask at all.",
+   "gap": "We find a route that never asks who is calling. We do not see one that asks, and then forgets to look whose record it is.",
    "failed": [
     "Letting a program use its own power for whoever asks. It cannot tell its two masters apart: http://cap-lore.com/CapTheory/ConfusedDeputy.html"
    ],
@@ -287,13 +292,18 @@
      "says": "Let a person see and confirm data before it leaves.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=o4scJaQgnFA&t=948s"
+    },
+    {
+     "says": "Never let one turn hold text from strangers, private data and a way out all at once. `node bin/siso.ts security` follows the names through each function that calls a model, and fails when the three meet with no fence, gate or approval between. `createTurn` refuses the same thing while the program runs.",
+     "sure": "held",
+     "from": "packages/security-os/prompt-taint-fence.ts"
     }
    ],
-   "gap": "No known method separates orders from information inside a model with certainty.",
+   "gap": "No known method separates orders from information inside a model with certainty. Our check follows names inside one function: what travels through a queue, a database or another file is not seen, so the program has to keep the rule while it runs too.",
    "failed": [
     "Telling the model to ignore bad instructions, and relying on that. With one sentence of warning 2 of 14 runs were still fooled, without it 7 of 14: corpus/strata/19-agents-at-work.json#S19-052"
    ],
-   "next": "Never let one task hold all three at once: private data, text from strangers, and a way to send things out. Then send the same inbox to our own products that answer customers."
+   "next": "Send the same inbox to our own products that answer customers, with `createTurn` in front of every action, and count what still gets out."
   },
   {
    "id": "trust/secrets",
@@ -337,6 +347,11 @@
      "says": "Prefer keys that live for minutes and open one door.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=FZoMSupg37E&t=215s"
+    },
+    {
+     "says": "A key that falls back on a word in the code, a check that lets everybody in while its key is missing, and one key for both DEV and PROD are found here.",
+     "sure": "held",
+     "from": "packages/security-os/secret-hygiene.ts"
     }
    ],
    "gap": "Our check knows what common keys look like. An ordinary password in a sentence gets past it.",
@@ -387,6 +402,11 @@
      "says": "Look into small oddities. The back door in xz was found because logging in had become a little slow.",
      "sure": "shown",
      "from": "https://www.openwall.com/lists/oss-security/2024/03/29/4"
+    },
+    {
+     "says": "`node bin/siso.ts security sbom` writes down every package from the lockfile, as CycloneDX 1.5, and the same lockfile always gives the same list.",
+     "sure": "held",
+     "from": "packages/security-os/sbom-sca.ts"
     }
    ],
    "gap": "We know which version we have. We do not know that anybody honest has read it.",
@@ -488,9 +508,14 @@
      "says": "Keep personal data out of code, logs and test data. A publish that holds an email address is refused.",
      "sure": "held",
      "from": "rules.json#publish-ready"
+    },
+    {
+     "says": "A log line that writes a mail address, a phone number or a salary as it is, is found in the code. So is a table with such a column that has no end date and that no function which forgets a person names.",
+     "sure": "held",
+     "from": "packages/security-os/pii-erasure-wall.ts"
     }
    ],
-   "gap": "Nothing here can list everything that a product holds about one person, or prove that it is gone.",
+   "gap": "We can see that a table has a way to be erased. Nothing here can list everything that a product holds about one person, or prove that it is gone.",
    "next": "Invent a person, use a product as them for a day, ask it to forget them, and then search every table, log and backup for the name."
   },
   {
@@ -702,13 +727,18 @@
      "says": "Nor without a licence of its own.",
      "sure": "held",
      "from": "rules.json#publish-ready"
+    },
+    {
+     "says": "In what ships to a client, only licences on our list of permissive ones pass. Every other one stops, and so does a package that names none.",
+     "sure": "held",
+     "from": "packages/security-os/sbom-sca.ts"
     }
    ],
-   "gap": "The refused list holds traps we already know. A licence nobody has looked at still gets through.",
+   "gap": "We believe the licence that a package gives itself. Nobody compares it with the files inside.",
    "failed": [
     "Taking a public snippet as free to use. Being allowed to see it is not being allowed to use it: https://choosealicense.com/no-permission/"
    ],
-   "next": "Turn it around: list the licences we accept, and stop on every other one until a person has looked."
+   "next": "Read the licence files inside every package that ships, and compare them with what its lockfile says."
   },
   {
    "id": "trust/taking-a-payment",
@@ -883,12 +913,17 @@
      "from": "corpus/strata/19-agents-at-work.json#S19-045"
     },
     {
-     "says": "Our mistake scanner flags keys that fail open when unset, signature parsers that keep only the last `v1` part, HMACs computed over re-serialized JSON, and non-constant-time signature comparisons; routes that never verify a caller at all are not yet caught.",
+     "says": "Our mistake scanner flags keys that fail open when unset, signature parsers that keep only the last `v1` part, HMACs computed over re-serialized JSON, and non-constant-time signature comparisons.",
      "sure": "held",
      "from": "packages/gates/mistakes.ts"
+    },
+    {
+     "says": "An address for webhooks that reads a message and never checks its signature is found in the code, and so is one that compares with `===`, ignores the answer, or takes an old message again.",
+     "sure": "held",
+     "from": "packages/security-os/webhook-sig.ts"
     }
    ],
-   "gap": "A check now finds an address that is open until its key is set. Nothing finds one that never asks who is calling.",
+   "gap": "Our checks read the code of a route that is declared as one. They do not send a forged message to the running address.",
    "failed": [
     "Keeping a list of the signatures that were used. The same message came through four times out of five, because its signature was written another way each time: corpus/strata/20-paid-for-once.json#S20-011",
     "Asking agents in the project's rules to think about who else could use what they built. It changed nothing in six addresses of six: corpus/strata/19-agents-at-work.json#S19-044"
@@ -918,10 +953,15 @@
      "says": "Use OSV.dev bulk ecosystem dumps (npm, PyPI, Cargo, Go) for offline, zero-rate-limit advisory checks.",
      "sure": "said",
      "from": "https://osv.dev/"
+    },
+    {
+     "says": "Give `node bin/siso.ts security --advisories` a file of OSV records and CISA's list, and it matches them with the lockfile without going online. What attackers use now always fails, and so does a list that cannot be read.",
+     "sure": "held",
+     "from": "packages/security-os/sbom-sca.ts"
     }
    ],
-   "gap": "Standard audit tools drown teams in low-severity noise while failing to hard-block actively exploited KEV advisories offline.",
-   "next": "Add a cached OSV + CISA KEV lockfile gate with a planted vulnerable-lockfile regression test."
+   "gap": "The match works offline, but nothing here fetches the lists yet, so an old copy misses what came out today. The check does not know how old its copy is.",
+   "next": "Fetch the npm records of OSV and the CISA list once a day, keep the date with them, and fail when they are more than two days old."
   },
   {
    "id": "trust/asvs-baseline",

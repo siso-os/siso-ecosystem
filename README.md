@@ -25,7 +25,7 @@ Bedrock — live counts from disk (`node bin/siso.ts frontdoor-counts --check`; 
 
 | Held | Count | Source |
 |---|---:|---|
-| [Packages](packages) | 62 | `packages/` |
+| [Packages](packages) | 63 | `packages/` |
 | [CLI commands](bin) | 67 | `bin/*.ts` (non-test) |
 | [Proved cores](packages/formal/catalog.ts) & [gates](packages/gates/gates) | 15 cores, 10 gates | `packages/formal/*-core`, `packages/gates/gates/` |
 | [Scars](SCARS.json) & [rules](rules.json) | 45 scars, 27 rules | `SCARS.json`, `rules.json` |
@@ -52,6 +52,7 @@ Requires Git and [Node.js 22.18+](package.json). Replace `../your-project` with 
 git clone https://github.com/siso-os/siso-ecosystem.git bedrock && cd bedrock
 node bin/siso.ts ask "how do I stop charging a customer twice"
 node bin/siso.ts drills ../your-project
+node bin/siso.ts security ../your-project # what is unsafe in its code, keys and packages; no model, no network
 ```
 
 `ask` returns evidence-linked guidance. `drills` runs sign-in and payment probes against your app; add it to your test
