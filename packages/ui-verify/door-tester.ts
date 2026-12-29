@@ -533,10 +533,10 @@ async function sweepInputs(ctx: Ctx): Promise<void> {
 
 async function sweepDast(ctx: Ctx): Promise<void> {
   if (isProbeEnabled(ctx, 'ssrf')) {
-    const ssrfTargets: SsrfProbeTarget[] = ctx.spec.dast?.ssrf !== undefined ? [...ctx.spec.dast.ssrf] : ctx.routes.flatMap((r) => {
+    const ssrfTargets: SsrfProbeTarget[] = ctx.spec.dast?.ssrf !== undefined ? [...ctx.spec.dast.ssrf] : ctx.routes.flatMap<SsrfProbeTarget>((r) => {
       if (r.method === 'GET') {
         const q = r.queryParams.find((qp) => URL_PARAMS.has(qp.name) || qp.schema['format'] === 'uri' || qp.schema['format'] === 'url');
-        return q !== undefined ? [{ method: 'GET' as const, path: fillPath(r.path, {}), param: q.name }] : [];
+        return q !== undefined ? [{ method: 'GET', path: fillPath(r.path, {}), param: q.name }] : [];
       }
       if (r.method !== 'POST' && r.method !== 'PUT') return [];
       const schema = ctx.schemas.get(`${r.method} ${r.path}`);
