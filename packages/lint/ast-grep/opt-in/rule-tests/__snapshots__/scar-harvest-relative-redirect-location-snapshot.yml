@@ -1,0 +1,20 @@
+id: scar-harvest-relative-redirect-location
+snapshots:
+  const next = new URL(res.headers.get('location') ?? '');:
+    labels:
+    - source: new URL(res.headers.get('location') ?? '')
+      style: primary
+      start: 13
+      end: 55
+  const next = new URL(res.headers.get('location'));:
+    labels:
+    - source: new URL(res.headers.get('location'))
+      style: primary
+      start: 13
+      end: 49
+  const next = new URL(response.headers.get('Location')!);:
+    labels:
+    - source: new URL(response.headers.get('Location')!)
+      style: primary
+      start: 13
+      end: 55

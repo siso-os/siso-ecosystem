@@ -1,0 +1,9 @@
+id: scar-harvest-timestamp-as-key
+valid:
+  - "pending.set(crypto.randomUUID(), { at: Date.now(), job });"
+  - "lastSeen.set(user.id, Date.now());"
+  - "clock.set(Date.now());"
+invalid:
+  - "pending.set(Date.now(), job);"
+  - "pending.set(String(Date.now()), job);"
+  - "history[Date.now()] = snapshot;"

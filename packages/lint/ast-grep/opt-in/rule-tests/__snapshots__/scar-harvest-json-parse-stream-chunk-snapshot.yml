@@ -1,0 +1,34 @@
+id: scar-harvest-json-parse-stream-chunk
+snapshots:
+  "child.stdout.on('data', (data) => handle(JSON.parse(String(data))));":
+    labels:
+    - source: JSON.parse(String(data))
+      style: primary
+      start: 41
+      end: 65
+    - source: child.stdout.on('data', (data) => handle(JSON.parse(String(data))))
+      style: secondary
+      start: 0
+      end: 67
+  "socket.on('data', (chunk) => { handle(JSON.parse(chunk.toString())); });":
+    labels:
+    - source: JSON.parse(chunk.toString())
+      style: primary
+      start: 38
+      end: 66
+    - source: socket.on('data', (chunk) => { handle(JSON.parse(chunk.toString())); })
+      style: secondary
+      start: 0
+      end: 71
+  "stream.on('data', (part) => { const event = JSON.parse(part.toString('utf8')); emit(event); });":
+    labels:
+    - source: JSON.parse(part.toString('utf8'))
+      style: primary
+      start: 44
+      end: 77
+    - source: >-
+        stream.on('data', (part) => { const event = JSON.parse(part.toString('utf8'));
+        emit(event); })
+      style: secondary
+      start: 0
+      end: 94

@@ -1,0 +1,56 @@
+id: scar-harvest-double-url-encode
+snapshots:
+  "const body = new URLSearchParams({ q: encodeURIComponent(term) });":
+    labels:
+    - source: encodeURIComponent(term)
+      style: primary
+      start: 38
+      end: 62
+    - source: URLSearchParams
+      style: secondary
+      start: 17
+      end: 32
+    - source: "new URLSearchParams({ q: encodeURIComponent(term) })"
+      style: secondary
+      start: 13
+      end: 65
+    - source: "({ q: encodeURIComponent(term) })"
+      style: secondary
+      start: 32
+      end: 65
+    - source: "{ q: encodeURIComponent(term) }"
+      style: secondary
+      start: 33
+      end: 64
+    - source: "q: encodeURIComponent(term)"
+      style: secondary
+      start: 35
+      end: 62
+  "next.searchParams.append('tag', encodeURIComponent(tag));":
+    labels:
+    - source: next.searchParams.append('tag', encodeURIComponent(tag))
+      style: primary
+      start: 0
+      end: 56
+    - source: next.searchParams
+      style: secondary
+      start: 0
+      end: 17
+    - source: next.searchParams
+      style: secondary
+      start: 0
+      end: 17
+  "url.searchParams.set('q', encodeURIComponent(term));":
+    labels:
+    - source: url.searchParams.set('q', encodeURIComponent(term))
+      style: primary
+      start: 0
+      end: 51
+    - source: url.searchParams
+      style: secondary
+      start: 0
+      end: 16
+    - source: url.searchParams
+      style: secondary
+      start: 0
+      end: 16

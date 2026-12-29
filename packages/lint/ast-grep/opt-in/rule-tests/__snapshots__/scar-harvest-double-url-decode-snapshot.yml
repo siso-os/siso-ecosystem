@@ -1,0 +1,20 @@
+id: scar-harvest-double-url-decode
+snapshots:
+  const next = decodeURIComponent(searchParams.get('next') || '/');:
+    labels:
+    - source: decodeURIComponent(searchParams.get('next') || '/')
+      style: primary
+      start: 13
+      end: 64
+  const q = decodeURIComponent(url.searchParams.get('q') ?? '');:
+    labels:
+    - source: decodeURIComponent(url.searchParams.get('q') ?? '')
+      style: primary
+      start: 10
+      end: 61
+  const q = decodeURIComponent(url.searchParams.get('q'));:
+    labels:
+    - source: decodeURIComponent(url.searchParams.get('q'))
+      style: primary
+      start: 10
+      end: 55

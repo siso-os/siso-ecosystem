@@ -1,0 +1,10 @@
+id: scar-harvest-currency-fallback
+valid:
+  - "const shown = fields.find((field) => field.currency !== null)?.currency ?? 'USD';"
+  - "if (row.currency === undefined) throw new Error('row has no currency');"
+  - "const label = row.currency ?? 'unknown currency';"
+  - "const currency = invoice.currency ?? account.currency;"
+invalid:
+  - "const currency = invoice.currency ?? 'USD';"
+  - "total.add(money(row.amountMinor, row.currency || 'EUR'));"
+  - "const code = payload.currencyCode ?? 'usd';"

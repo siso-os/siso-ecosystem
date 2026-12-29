@@ -1,0 +1,76 @@
+id: scar-harvest-network-call-in-transaction
+snapshots:
+  "await db.transaction(async (tx) => { await tx.insert(row); await fetch(url, { signal }); });":
+    labels:
+    - source: fetch(url, { signal })
+      style: primary
+      start: 65
+      end: 87
+    - source: db.transaction
+      style: secondary
+      start: 6
+      end: 20
+    - source: >-
+        db.transaction(async (tx) => { await tx.insert(row); await fetch(url, { signal
+        }); })
+      style: secondary
+      start: 6
+      end: 91
+    - source: (async (tx) => { await tx.insert(row); await fetch(url, { signal }); })
+      style: secondary
+      start: 20
+      end: 91
+    - source: async (tx) => { await tx.insert(row); await fetch(url, { signal }); }
+      style: secondary
+      start: 21
+      end: 90
+  "await prisma.$transaction(async (tx) => { const res = await fetch(url, { signal }); await tx.order.create(res); });":
+    labels:
+    - source: fetch(url, { signal })
+      style: primary
+      start: 60
+      end: 82
+    - source: prisma.$transaction
+      style: secondary
+      start: 6
+      end: 25
+    - source: >-
+        prisma.$transaction(async (tx) => { const res = await fetch(url, { signal });
+        await tx.order.create(res); })
+      style: secondary
+      start: 6
+      end: 114
+    - source: >-
+        (async (tx) => { const res = await fetch(url, { signal }); await
+        tx.order.create(res); })
+      style: secondary
+      start: 25
+      end: 114
+    - source: >-
+        async (tx) => { const res = await fetch(url, { signal }); await
+        tx.order.create(res); }
+      style: secondary
+      start: 26
+      end: 113
+  "await withTransaction(async function (tx) { await fetch(url, { signal }); });":
+    labels:
+    - source: fetch(url, { signal })
+      style: primary
+      start: 50
+      end: 72
+    - source: withTransaction
+      style: secondary
+      start: 6
+      end: 21
+    - source: withTransaction(async function (tx) { await fetch(url, { signal }); })
+      style: secondary
+      start: 6
+      end: 76
+    - source: (async function (tx) { await fetch(url, { signal }); })
+      style: secondary
+      start: 21
+      end: 76
+    - source: async function (tx) { await fetch(url, { signal }); }
+      style: secondary
+      start: 22
+      end: 75

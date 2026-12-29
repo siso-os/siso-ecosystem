@@ -1,0 +1,22 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-env-number-nan-limit
+language: typescript
+severity: error
+message: "An unset or mistyped variable makes Number(...) NaN, and every comparison with NaN is false, so this limit silently never applies."
+note: "Fix: read it once at start-up, check Number.isFinite, and stop with a clear error or use a named default."
+rule:
+  all:
+    - kind: binary_expression
+    - has: { field: operator, regex: '^[<>]=?$' }
+    - any:
+        - has: { field: left, matches: envNumber }
+        - has: { field: right, matches: envNumber }
+    # Number(process.env.X) > 0 ? ... : fallback sends NaN to the fallback, which is right.
+    - not: { inside: { kind: ternary_expression, field: condition } }
+utils:
+  envNumber:
+    any:
+      - pattern: Number(process.env.$NAME)
+      - pattern: Number(process.env[$NAME])
+      - pattern: parseInt(process.env.$NAME, $RADIX)
+      - pattern: Number.parseInt(process.env.$NAME, $RADIX)

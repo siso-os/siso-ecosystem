@@ -1,0 +1,9 @@
+id: scar-harvest-double-url-decode
+valid:
+  - "const q = url.searchParams.get('q') ?? '';"
+  - "const name = decodeURIComponent(url.pathname.slice(1));"
+  - "const raw = decodeURIComponent(cookies.get('draft') ?? '');"
+invalid:
+  - "const q = decodeURIComponent(url.searchParams.get('q'));"
+  - "const q = decodeURIComponent(url.searchParams.get('q') ?? '');"
+  - "const next = decodeURIComponent(searchParams.get('next') || '/');"

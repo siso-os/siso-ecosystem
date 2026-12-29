@@ -1,0 +1,10 @@
+id: scar-harvest-outage-read-as-denied
+valid:
+  - "if (res.status === 401 || res.status === 403) return signOut();"
+  - "if ([502, 503, 504].includes(res.status)) return retryLater();"
+  - "const refused = [400, 401, 403, 413, 422, 503].includes(res.status);"
+  - "if (a.status === 413 || a.status === 403 || a.status === 503) return refused(a);"
+invalid:
+  - "if ([401, 403, 503].includes(res.status)) return signOut();"
+  - "if (res.status === 401 || res.status === 403 || res.status === 503) return signOut();"
+  - "const denied = res.status === 403 || res.status === 500;"

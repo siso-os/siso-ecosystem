@@ -1,0 +1,11 @@
+id: scar-harvest-double-url-encode
+valid:
+  - "url.searchParams.set('q', term);"
+  - "const href = `/search?q=${encodeURIComponent(term)}`;"
+  - "const body = new URLSearchParams({ q: term, page: '2' });"
+  - "headers.set('x-file-name', encodeURIComponent(name));"
+  - "const path = '/files/' + encodeURIComponent(name);"
+invalid:
+  - "url.searchParams.set('q', encodeURIComponent(term));"
+  - "next.searchParams.append('tag', encodeURIComponent(tag));"
+  - "const body = new URLSearchParams({ q: encodeURIComponent(term) });"

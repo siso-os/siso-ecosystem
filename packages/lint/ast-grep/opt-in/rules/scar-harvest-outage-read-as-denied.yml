@@ -1,0 +1,25 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-outage-read-as-denied
+language: typescript
+severity: error
+message: "A server failure (5xx) is grouped with 401/403, so an outage signs people out or shows them 'no access' instead of being retried."
+note: "Fix: treat only 401 and 403 as refused. Handle 5xx on its own: keep the session, retry with a limit, then say the service is down."
+rule:
+  any:
+    - all:
+        - pattern: $LIST.includes($STATUS)
+        - has:
+            field: function
+            has:
+              field: object
+              all:
+                - kind: array
+                - regex: '^\[\s*(?:(?:401|403|50[0234])\s*,?\s*)+\]$'
+                - regex: '40[13]'
+                - regex: '50[0234]'
+    - all:
+        - kind: binary_expression
+        - regex: '^(?:[\w$.?]+\s*===?\s*(?:401|403|50[0234])\s*(?:\|\|\s*|$))+$'
+        - regex: '40[13]'
+        - regex: '50[0234]'
+        - not: { inside: { kind: binary_expression } }

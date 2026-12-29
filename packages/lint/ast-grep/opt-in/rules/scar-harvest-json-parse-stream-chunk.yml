@@ -1,0 +1,20 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-json-parse-stream-chunk
+language: typescript
+severity: error
+message: "A 'data' event carries whatever bytes arrived, not one message: JSON.parse fails when a message is split over two chunks or two share one."
+note: "Fix: buffer the chunks and parse complete lines (readline, or split on the newline and keep the rest), or parse once on 'end'."
+rule:
+  all:
+    - any:
+        # The bare form is last: any keeps its first match, and $C would take in the whole call.
+        - pattern: JSON.parse($C.toString())
+        - pattern: JSON.parse($C.toString($ENC))
+        - pattern: JSON.parse(String($C))
+        - pattern: JSON.parse($C)
+    - inside:
+        stopBy: end
+        any:
+          - pattern: $S.on('data', ($C) => $BODY)
+          - pattern: $S.on('data', async ($C) => $BODY)
+          - pattern: $S.on('data', function ($C) { $$$STMTS })

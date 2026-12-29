@@ -1,0 +1,18 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-check-then-set-claim
+language: typescript
+severity: error
+message: "The key is read, then written in a second step: two workers can both see it missing and both do the work."
+note: "Fix: claim it in one atomic write, such as SET key value NX or INSERT ... ON CONFLICT DO NOTHING, and act only when that write won."
+rule:
+  all:
+    - any:
+        - pattern: if (!(await $STORE.get($K))) { $$$BODY }
+        - pattern: if (!(await $STORE.has($K))) { $$$BODY }
+        - pattern: if (!(await $STORE.exists($K))) { $$$BODY }
+        - pattern: if ((await $STORE.get($K)) === null) { $$$BODY }
+        - pattern: if ((await $STORE.get($K)) === undefined) { $$$BODY }
+    - has: { field: consequence, has: { stopBy: end, pattern: '$STORE.set($K, $$$ARGS)' } }
+constraints:
+  # Filling a cache twice is harmless.
+  STORE: { not: { regex: '[cC]ache' } }

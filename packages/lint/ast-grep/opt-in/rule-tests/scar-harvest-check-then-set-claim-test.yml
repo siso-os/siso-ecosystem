@@ -1,0 +1,9 @@
+id: scar-harvest-check-then-set-claim
+valid:
+  - "if (await store.setIfAbsent(key, owner)) { await send(message); }"
+  - "if (!(await pageCache.get(key))) { await pageCache.set(key, await render()); }"
+  - "if (!(await store.get(key))) { throw new Error('unknown key'); }"
+invalid:
+  - "if (!(await store.get(key))) { await store.set(key, '1'); await send(message); }"
+  - "if (!(await locks.exists(name))) { await locks.set(name, owner, { ttl: 60 }); await run(); }"
+  - "if ((await store.get(eventId)) === null) { await charge(order); await store.set(eventId, 'done'); }"

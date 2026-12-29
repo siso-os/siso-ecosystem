@@ -1,0 +1,9 @@
+id: scar-harvest-network-call-in-transaction
+valid:
+  - "const rate = await fetch(url, { signal }); await db.transaction(async (tx) => { await tx.insert(row); });"
+  - "await db.transaction(async (tx) => { await tx.insert(outbox).values(message); });"
+  - "const tx = idb.transaction('drafts', 'readwrite'); await fetch(url, { signal });"
+invalid:
+  - "await db.transaction(async (tx) => { await tx.insert(row); await fetch(url, { signal }); });"
+  - "await prisma.$transaction(async (tx) => { const res = await fetch(url, { signal }); await tx.order.create(res); });"
+  - "await withTransaction(async function (tx) { await fetch(url, { signal }); });"

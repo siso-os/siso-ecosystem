@@ -1,0 +1,9 @@
+id: scar-harvest-check-not-failure-is-pass
+valid:
+  - "const green = runs.every((run) => run.conclusion === 'success');"
+  - "for (const run of runs) { if (run.conclusion !== 'failure') continue; report(run); }"
+  - "const failed = runs.filter((run) => run.conclusion === 'failure');"
+invalid:
+  - "const green = runs.every((run) => run.conclusion !== 'failure');"
+  - "const passed = run.conclusion !== 'failure';"
+  - "if (checks.every(({ conclusion }) => conclusion !== 'failure')) merge();"

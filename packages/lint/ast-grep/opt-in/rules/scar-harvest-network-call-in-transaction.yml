@@ -1,0 +1,17 @@
+# Opt-in: ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml --filter '^scar-harvest-' <dir>
+id: scar-harvest-network-call-in-transaction
+language: typescript
+severity: error
+message: "A network call runs inside a database transaction: a slow peer holds the locks and the connection, and a rollback cannot undo the request."
+note: "Fix: call before the transaction starts, or write an outbox row inside it and send after the commit."
+rule:
+  all:
+    - pattern: fetch($$$ARGS)
+    - inside:
+        stopBy: end
+        any: [{ kind: arrow_function }, { kind: function_expression }]
+        inside:
+          kind: arguments
+          inside:
+            kind: call_expression
+            has: { field: function, regex: '(?:^|\.)(?:\$?transaction|withTransaction|runInTransaction)$' }
