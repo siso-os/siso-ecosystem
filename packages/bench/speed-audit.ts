@@ -8,8 +8,8 @@ import { parseArgs } from 'node:util';
 import { isRecord, nativeTsc, parseJson } from '../contract/contract.api.ts';
 import { formatSuiteScan, scanSuite } from './scan-suite.ts';
 import { ciAudit, ciFlags } from './ci-detectors.ts';
-import { CI_BUDGET_SCHEMA, SPEED_AUDIT_SCHEMA, diagnoseItem, formatAudit, parseTimingLog,
-  type AuditedItem, type BudgetBreach, type CiBudgetSpec, type RatchetViolation, type RawTiming, type SpeedAuditReport, type SpeedDiffRow,
+import { CI_BUDGET_SCHEMA, SPEED_AUDIT_SCHEMA, diagnoseItem as baseItem, diagnoseText as baseText, formatAudit, parseTimingLog,
+  type CauseFinding, type AuditedItem, type BudgetBreach, type CiBudgetSpec, type RatchetViolation, type RawTiming, type SpeedAuditReport, type SpeedDiffRow,
 } from './ci-detectors/timing-rules.ts';
 export * from './ci-detectors/timing-rules.ts';
 function repoMeta(repo: string): { version: string; sha: string } {
@@ -233,4 +233,27 @@ function measure(v: Options, repo: string, kitRoot: string, warnMs: number, hotM
   const overBudget = (budgetBreaches?.length ?? 0) > 0;
   const loosened = (ratchetViolations?.length ?? 0) > 0;
   return failedTest || overCap || regressed || overBudget || loosened ? 1 : 0;
+}
+
+const RULES = [
+  { id: 'TYPES_STRIPPED_EVERY_PROCESS', rx: /\bnode\s+(?:--[\w=-]+\s+)*(?:[^\n;]*?\.[cm]?ts\b|--experimental-strip-types\b)/,
+    fix: 'Precompile typed entry points once and reuse the emitted modules across test processes.' },
+  { id: 'PROMISES_TRACKED_BY_TEST_RUNNER', rx: /\bfor\s*(?:await\s*)?\([^)]*\)\s*\{?[^}]*\bawait\b/,
+    fix: 'Profile async_hooks and isolate promise-heavy simulations in a worker with assertions on the result.' },
+] as const;
+function extraRules(text: string, ms: number): CauseFinding[] {
+  return RULES.flatMap(({ id, rx, fix }) => {
+    if (id === 'PROMISES_TRACKED_BY_TEST_RUNNER' && (!/node:test|\btest\s*\(/.test(text) || /worker_threads|new Worker/.test(text))) return [];
+    const hit = rx.exec(text);
+    return hit ? [{ id, evidence: hit[0].slice(0, 48), fix, estFloorMs: Math.min(ms, 80) }] : [];
+  });
+}
+export function diagnoseText(text: string, ms: number): CauseFinding[] {
+  return [...baseText(text, ms), ...extraRules(text, ms)];
+}
+export function diagnoseItem(repo: string, item: RawTiming, warnMs: number): CauseFinding[] {
+  if (item.ms < warnMs) return [];
+  const path = join(repo, item.id);
+  const found = diagnoseText([item.id, item.cmdText, existsSync(path) ? readFileSync(path, 'utf8') : ''].join('\n'), item.ms);
+  return found.length ? found : baseItem(repo, item, warnMs);
 }
