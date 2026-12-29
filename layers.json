@@ -53,6 +53,7 @@
     "packages/llm-fence": "engine",
     "packages/screen-check": "engine",
     "packages/screen-map": "engine",
+    "packages/security-os": "engine",
     "packages/teeth": "engine",
     "packages/ui-recipes": "engine",
     "packages/ui-verify": "engine",

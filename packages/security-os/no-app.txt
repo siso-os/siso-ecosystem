@@ -1,0 +1,1 @@
+Runs over a repository on a developer's machine or in CI, not inside an app.

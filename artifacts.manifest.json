@@ -350,6 +350,12 @@
       "shipsToClients": true,
       "reason": "Deterministic headless browser screen walker."
     },
+    "packages/security-os": {
+      "bucket": "check",
+      "artifact": "bedrock-check",
+      "shipsToClients": true,
+      "reason": "Seven static security checks and one scorecard over twelve areas; reads a repo without a model."
+    },
     "packages/shadow": {
       "bucket": "ship",
       "artifact": "bedrock-check",

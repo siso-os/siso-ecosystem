@@ -16,7 +16,7 @@ const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx
   + 'bench-matrix|edg-compile|ast-grep|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
   + 'compound|scar-promote|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|ci-costs|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
-  + 'vaccines|merkle|guard|fence|spell|trace-compile|trace-lock|types|gq023|ship|release|'
+  + 'security|vaccines|merkle|guard|fence|spell|trace-compile|trace-lock|types|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
 function runNode(relScript: string, args: readonly string[]): number {
@@ -284,6 +284,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(`${JSON.stringify({ schema: 'bedrock.vaccines/1', total, selfTestsPassed, targetPassed, ok, rows }, null, 2)}\n`);
       return ok ? 0 : 1;
     }
+    case 'security': return runNode('packages/security-os/bin/siso-security.ts', rest);
     case 'merkle': return handleMerkle(rest);
     case 'every-input': return (await import('../packages/formal/index.ts')).everyInputMain(rest);
     case 'ship': return (await import('../packages/fleet/index.ts')).runShip(ROOT);
