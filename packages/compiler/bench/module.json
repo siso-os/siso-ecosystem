@@ -1,7 +1,0 @@
-{
-  "id": "siso.ecosystem.compiler-bench",
-  "kind": "package",
-  "summary": "Pinned compiler contenders that packages/compiler benchmarks against, installed only by the compiler-bench workflow",
-  "owner": "siso-ecosystem",
-  "status": "active"
-}
