@@ -534,6 +534,11 @@
    ],
    "today": [
     {
+     "says": "Run `siso screen-rules` (backed by `packages/screen-check/a11y-check.ts` and its planted-bug regression suite `packages/screen-check/a11y-check.test.ts`) to fail automatically on WCAG 2.1 contrast violations (including alpha-composited colours and large-text/UI thresholds), missing accessible labels on interactive controls and images, and keyboard traps (positive tabindex, clickable non-interactive elements, dialogs lacking a focusable close control, and nested interactive controls).",
+     "sure": "held",
+     "from": "packages/screen-check/a11y-check.ts"
+    },
+    {
      "says": "Run Deque's axe-core ruleset against every rendered screen in CI to catch missing labels, contrast failures, landmark errors and ARIA misuse automatically.",
      "sure": "said",
      "from": "https://github.com/dequelabs/axe-core"
@@ -544,8 +549,8 @@
      "from": "https://www.w3.org/WAI/standards-guidelines/wcag/"
     }
    ],
-   "gap": "Automated axe-core checks are not yet wired as a default blocking check on every generated business UI.",
-   "next": "Add an axe-core pass to the UI verification runner with a planted low-contrast/missing-label regression fixture."
+   "gap": "Deterministic contrast, accessible-label and structural keyboard-trap checks run automatically via `siso screen-rules`, while live Tab/Shift+Tab focus-ring traversal across runtime JS handlers and full screen-reader journeys still require interactive browser playback.",
+   "next": "Add an interactive Tab/Shift+Tab keyboard focus-traversal pass to `siso screen-rules` so runtime JavaScript focus loops and invisible focus rings fail alongside static structural checks."
   }
  ]
 }
