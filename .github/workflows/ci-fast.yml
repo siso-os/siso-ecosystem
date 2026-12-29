@@ -51,7 +51,6 @@ jobs:
       CONFIG_PATH: ${{ inputs.config-path }}
       BEDROCK_SHA: ${{ inputs.ref }}
       SHARD: ${{ inputs.shard }}
-      CAN_SIGN: ${{ secrets.passport-signing-key != '' }}
     steps:
       - name: Check the clock and pin before checkout
         shell: bash
@@ -143,14 +142,23 @@ jobs:
           if [ -e "$baseline" ]; then
             node ../bedrock/bin/siso-ci-bench.ts --repo . --mode fast --ratchet-from "$baseline" --fail-on-regression
           fi
-      # Only a green push to the default branch, in a repository that holds the key, gets here: never a pull request or a fork.
+      - name: Save manifests, TypeScript build info and PG snapshots
+        if: >-
+          success() && inputs.clock == 'trunk' && github.event_name == 'push' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          steps.gates.outputs.publish == 'true' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/bedrock-trunk
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+      # Only a green push to the default branch gets here, never a pull request or a fork. Without the key it does nothing.
       # No proof is no failure. The next run just checks everything.
       - name: Sign the proof of this commit
         id: sign
         if: >-
           success() && inputs.clock == 'trunk' && github.event_name == 'push' &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-          env.CAN_SIGN == 'true' && steps.gates.outputs.publish == 'true'
+          steps.gates.outputs.publish == 'true'
         shell: bash
         working-directory: consumer
         env:
@@ -158,6 +166,8 @@ jobs:
         run: |
           set -uo pipefail
           umask 077
+          # Without the key there is nothing to do. Only this step may see the secret, so only it can tell.
+          [[ -n "$SIGNING_KEY" ]] || exit 0
           none() { echo "::warning::No proof published: $1"; exit 0; }
           work=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXXXX") || none 'no temporary folder'
           trap 'rm -rf "$work"' EXIT
@@ -183,12 +193,3 @@ jobs:
           if-no-files-found: error
           retention-days: 2
           overwrite: true
-      - name: Save manifests, TypeScript build info and PG snapshots
-        if: >-
-          success() && inputs.clock == 'trunk' && github.event_name == 'push' &&
-          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-          steps.gates.outputs.publish == 'true' && steps.restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: .out/bedrock-trunk
-          key: ${{ steps.restore.outputs.cache-primary-key }}

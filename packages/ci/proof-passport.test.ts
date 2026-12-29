@@ -409,12 +409,13 @@ test('the reusable workflow reuses a passport only when asked, and never for a f
   assert.match(step, /--verify --strict/);
   assert.doesNotMatch(step, /bedrock-trunk|actions\/cache@|actions\/cache\//);
   const sign = /- name: Sign the proof[^]*?(?=\n {6}- )/.exec(text)?.[0] ?? '', signGuard = /if: >-([^]*?)\n {8}\w/.exec(sign)?.[1] ?? '';
-  for (const need of ['success() &&', "inputs.clock == 'trunk' &&", "github.event_name == 'push' &&", "env.CAN_SIGN == 'true' &&",
+  for (const need of ['success() &&', "inputs.clock == 'trunk' &&", "github.event_name == 'push' &&",
     "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&", "steps.gates.outputs.publish == 'true'"]) {
     assert.ok(signGuard.includes(need), need);
   }
   assert.doesNotMatch(signGuard, /pull_request|\|\|/);
   assert.equal(text.match(/secrets\.passport-signing-key \}\}/g)?.length, 1, 'one step sees the key');
+  assert.ok(sign.includes('SIGNING_KEY: ${{ secrets.passport-signing-key }}'), 'the signing step holds it');
   assert.match(text, /if: success\(\) && steps\.sign\.outputs\.issued == 'true'\n {8}uses: actions\/upload-artifact@/);
   assert.ok(text.indexOf('id: passport') < text.indexOf('id: restore'), 'it decides before anything is restored');
   for (const id of ['id: restore', 'id: gates', 'Install locked npm dependencies', 'Check the consumer CI benchmark baseline']) {
@@ -484,6 +485,8 @@ test('the signing step publishes a passport that strict verification accepts, an
     assert.deepEqual(readdirSync(temp).filter(name => name.startsWith('sign.')), [], 'the key is gone');
     return { log: run.stdout + run.stderr, issued: readFileSync(output, 'utf8') };
   };
+  const none = sign('');
+  assert.deepEqual([none.log, none.issued], ['', ''], 'a repository without a key signs nothing and hears nothing');
   const bad = sign('not a key');
   assert.match(bad.log, /::warning::No proof published/);
   assert.equal(bad.issued, '');
