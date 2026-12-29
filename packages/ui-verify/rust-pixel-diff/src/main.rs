@@ -2,7 +2,7 @@ use std::io::{self, BufReader, BufWriter, ErrorKind, Read, Write};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use siso_pixel_diff::{crc32, diff_images, dominant_share, filter_rgba, unfilter_to_rgba};
+use bedrock_pixel_diff::{crc32, diff_images, dominant_share, filter_rgba, unfilter_to_rgba};
 
 const MAGIC: &[u8; 4] = b"SPD1";
 const OP_DOMINANT_SHARE: u8 = 1;
@@ -250,7 +250,7 @@ fn main() -> ExitCode {
             Ok(true) if worker => continue,
             Ok(_) => return ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("siso-pixel-diff: {e}");
+                eprintln!("bedrock-pixel-diff: {e}");
                 return ExitCode::from(2);
             }
         }

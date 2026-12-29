@@ -89,7 +89,7 @@
       "bedrockHook": "packages/dst (differential model, swarm magnitude exploration) + packages/contract/reliability.api.ts (retry budget, write guard, generation fence)",
       "standardizedPackRole": "Standardized pack state machines ship with deterministic simulation harnesses and bounded retry/write budgets out of the box.",
       "licenseFence": "Public engineering standards; clean-room implementation.",
-      "falsifier": "packages/dst/bin/siso-dst-explore.ts runs 2,000 fresh seeds with 0 failures; differential oracle kills 12/12 planted core mutants.",
+      "falsifier": "packages/dst/bin/dst-explore.ts runs 2,000 fresh seeds with 0 failures; differential oracle kills 12/12 planted core mutants.",
       "claim": "Every loop, queue, batch, retry, and timeout carries an explicit upper bound; paired assertions and deterministic virtual-clock fault simulation find multi-step races that unit tests never reach."
     },
     {

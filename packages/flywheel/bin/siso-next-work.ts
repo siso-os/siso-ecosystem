@@ -37,7 +37,7 @@ const SOURCES = [
   { name: 'audit.json', req: true, producer: 'node packages/gates/bin/siso-gates.ts --repo . --tree $TREE --out .siso/receipts/audit.json' },
   { name: 'every-test-runs.json', req: true, producer: 'node packages/truth/bin/siso-every-test-runs.ts --repo . --tree $TREE --out .siso/receipts/every-test-runs.json' },
   { name: 'mutants-ledger.json', req: true, producer: 'node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json --tree $TREE --out .siso/receipts/mutants-ledger.json' },
-  { name: 'seeds.json', req: true, producer: 'node packages/dst/bin/siso-dst-explore.ts --runs 2000 --tree $TREE --out .siso/receipts/seeds.json' },
+  { name: 'seeds.json', req: true, producer: 'node packages/dst/bin/dst-explore.ts --runs 2000 --tree $TREE --out .siso/receipts/seeds.json' },
   { name: 'knip.json', req: false, producer: 'knip --reporter json (optional; not a bedrock dependency)' },
   { name: 'radar.json', req: false, producer: 'node packages/radar/bin/siso-radar-bench.ts --queue > .siso/receipts/radar.json' },
   { name: 'release.json', req: false, producer: 'release sensor: commits from LIVE to trunk' },

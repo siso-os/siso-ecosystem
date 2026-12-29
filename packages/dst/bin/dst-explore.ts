@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// siso-dst-explore: run N sessions from a fresh base seed (optionally sharded across worker threads),
+// dst-explore: run N sessions from a fresh base seed (optionally sharded across worker threads),
 // algebraically minimize failures, and write the seeds.json receipt.
-//   siso-dst-explore.ts [--runs 2000] [--workers 1|N|auto] [--batch N] [--out seeds.json] [--tree SHA]
-//   replay: SISO_DST_SEED=<base> node packages/dst/bin/siso-dst-explore.ts --runs 1
+//   dst-explore.ts [--runs 2000] [--workers 1|N|auto] [--batch N] [--out seeds.json] [--tree SHA]
+//   replay: BEDROCK_DST_SEED=<base> node packages/dst/bin/dst-explore.ts --runs 1
 // --out's directory is created first: on a fresh checkout .siso/receipts does not exist yet.
 // Prints the base seed first, so any run can be replayed exactly. Exit 0 = no failure, 1 = failures, 2 = usage.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -78,7 +78,7 @@ function shrinkFailure(seed: number, config: SimConfig): Failing | null {
     property,
     seed,
     original: config.commands,
-    cmd: `SISO_DST_SEED=${seed} node packages/dst/bin/siso-dst-explore.ts --runs 1`,
+    cmd: `BEDROCK_DST_SEED=${seed} node packages/dst/bin/dst-explore.ts --runs 1`,
     shrunk: {
       faults: calm ? 'calm' : 'chaos',
       partition: basePlan.cut !== null,
@@ -99,31 +99,31 @@ try {
     },
   }).values;
 } catch (e) {
-  console.error(`siso-dst-explore: ${String(e)}`);
+  console.error(`dst-explore: ${String(e)}`);
   process.exit(2);
 }
 
 const runs = Number(values.runs);
 if (!Number.isSafeInteger(runs) || runs < 1) {
-  console.error('siso-dst-explore: --runs must be a positive integer');
+  console.error('dst-explore: --runs must be a positive integer');
   process.exit(2);
 }
 
 const rawWorkers = values.workers ?? '1';
 const workers = rawWorkers === 'auto' ? Math.max(1, availableParallelism()) : Number(rawWorkers);
 if (!Number.isSafeInteger(workers) || workers < 1) {
-  console.error('siso-dst-explore: --workers must be a positive integer or "auto"');
+  console.error('dst-explore: --workers must be a positive integer or "auto"');
   process.exit(2);
 }
 
 const batchSize = values.batch !== undefined ? Number(values.batch) : undefined;
 if (batchSize !== undefined && (!Number.isSafeInteger(batchSize) || batchSize < 1)) {
-  console.error('siso-dst-explore: --batch must be a positive integer');
+  console.error('dst-explore: --batch must be a positive integer');
   process.exit(2);
 }
 
 const base = freshSeedBase();
-console.log(`dst: seed base ${base} (replay: SISO_DST_SEED=${base})`);
+console.log(`dst: seed base ${base} (replay: BEDROCK_DST_SEED=${base})`);
 
 const campaign = await runShardPool({
   startSeed: base,
@@ -139,7 +139,7 @@ for (const hit of campaign.failures.slice(0, 3)) {
 }
 
 const receipt: SeedsReceipt & { readonly digest: string; readonly workers: number } = {
-  schema: 'siso.seeds/1',
+  schema: 'bedrock.seeds/1',
   tree: values.tree ?? null,
   base,
   freshRuns: campaign.seeds,

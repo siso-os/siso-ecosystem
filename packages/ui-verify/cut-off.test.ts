@@ -180,13 +180,13 @@ test('ten pages are open at most, and the browser is closed at the end', async (
 });
 
 test('mayVisit: loopback, dev and our own named sites; a live host is refused whatever names it', async () => {
-  const env = { SISO_OWN_SITES: 'shop.example.org, app.example.org', SISO_LIVE_HOSTS: 'app.example.org' };
+  const env = { BEDROCK_OWN_SITES: 'shop.example.org, app.example.org', SISO_LIVE_HOSTS: 'app.example.org' };
   assert.equal(mayVisit(`${HERE}/x`, {}), null);
   assert.equal(mayVisit('https://shop.example.org/list', env), null);
-  assert.match(mayVisit('https://shop.example.org/', {}) ?? '', /SISO_OWN_SITES/);
+  assert.match(mayVisit('https://shop.example.org/', {}) ?? '', /BEDROCK_OWN_SITES/);
   assert.match(mayVisit('https://app.example.org/', env) ?? '', /LIVE is forbidden/);
   assert.match(mayVisit('https://me:pw@shop.example.org/', env) ?? '', /credentials/);
-  assert.match(mayVisit('not an address', { SISO_OWN_SITES: '' }) ?? '', /not an absolute URL/);
+  assert.match(mayVisit('not an address', { BEDROCK_OWN_SITES: '' }) ?? '', /not an absolute URL/);
   const f = fake({ asks: [DATA], shows: () => WORDS });
   await assert.rejects(runCutOff({ openBrowser: f.openBrowser, urls: [`${HERE}/`, 'https://shop.example.org/'], env: {} }), /REFUSED https:\/\/shop/);
   assert.deepEqual(f.looks, [], 'refused before the first page opens');

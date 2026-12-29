@@ -4,7 +4,7 @@ import { CALM, DEFAULT_SIM, SeededRng, SimulationClock, freshSeedBase, simulateM
 
 // Fresh seeds every run (FABLE-1 blind spot 4): a pinned base searches the same 10,000 points forever.
 const BASE = freshSeedBase();
-console.log(`dst.test: seed base ${BASE} (replay: SISO_DST_SEED=${BASE})`);
+console.log(`dst.test: seed base ${BASE} (replay: BEDROCK_DST_SEED=${BASE})`);
 // Cost is an op count, never wall time: 24 commands need >= 26 clock events per session (one transmit each plus
 // cut and heal); measured mean is 49.0 over 4 bases x 10,000 sessions; 56 is the budget a retry storm breaks.
 const MIN_OPS = 26;
@@ -63,7 +63,7 @@ describe('SimulationClock', () => {
 describe('deterministic simulation of the session core', () => {
   it('runs 10,000 chaotic fresh-seed sessions inside a deterministic op budget with zero invariant violations', () => {
     const batch = simulateMany(10_000, BASE);
-    assert.deepEqual(batch.failingSeeds, [], `replay: SISO_DST_SEED=${BASE}`);
+    assert.deepEqual(batch.failingSeeds, [], `replay: BEDROCK_DST_SEED=${BASE}`);
     assert.ok(batch.applied > 10_000, `only ${batch.applied} commands applied`);
     assert.ok(batch.ops >= 10_000 * MIN_OPS, `only ${batch.ops} ops: sessions did not run`);
     assert.ok(batch.ops <= 10_000 * OPS_BUDGET, `${batch.ops} ops exceeds the budget ${10_000 * OPS_BUDGET}`);

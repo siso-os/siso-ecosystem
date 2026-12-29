@@ -1,5 +1,5 @@
 // Chrome over its own pipe: no package to install, and no port that anything else on the machine could reach.
-//   SISO_CHROMIUM=<path> names the browser. Without it: an installed one, then the newest one T3 Code keeps under ~/.t3.
+//   BEDROCK_CHROMIUM=<path> names the browser. Without it: an installed one, then the newest one T3 Code keeps under ~/.t3.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -41,13 +41,13 @@ const INSTALLED = [
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ];
 export function findChrome(env: NodeJS.ProcessEnv = process.env, home = homedir(), there: (p: string) => boolean = existsSync): string {
-  const named = env['SISO_CHROMIUM'] ?? '';
+  const named = env['BEDROCK_CHROMIUM'] ?? '';
   if (named !== '') return named;
   const shells = join(home, '.t3/tools/chrome-headless-shell');
   const kept = existsSync(shells) ? readdirSync(shells).flatMap((cpu) => readdirSync(join(shells, cpu)).map((v) => ({ cpu, v }))) : [];
   const newest = kept.toSorted((a, b) => b.v.localeCompare(a.v, 'en', { numeric: true })).map((k) => join(shells, k.cpu, k.v, 'chrome-headless-shell'));
   const found = [...INSTALLED, ...newest].find(there);
-  if (found === undefined) throw new Error('no Chrome or Chromium found: name one in SISO_CHROMIUM');
+  if (found === undefined) throw new Error('no Chrome or Chromium found: name one in BEDROCK_CHROMIUM');
   return found;
 }
 
@@ -200,7 +200,7 @@ export async function openChrome(
   limitMs = 30_000,
   extraFlags: readonly string[] = [],
 ): Promise<Browser> {
-  const profile = mkdtempSync(join(tmpdir(), 'siso-ui-chrome-'));
+  const profile = mkdtempSync(join(tmpdir(), 'bedrock-ui-chrome-'));
   const child = spawn(path, [...FLAGS, ...extraFlags, `--user-data-dir=${profile}`], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const [, , , write, read] = child.stdio;
   if (!(write instanceof Writable && read instanceof Readable)) throw new Error('Chrome has no pipe');

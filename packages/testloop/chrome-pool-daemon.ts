@@ -185,13 +185,13 @@ const CHROME_INSTALLED = [
   '/usr/bin/chromium-browser',
 ];
 
-/** Discovers a Chromium binary via SISO_CHROMIUM, installed locations, or headless-shell cache. */
+/** Discovers a Chromium binary via BEDROCK_CHROMIUM, installed locations, or headless-shell cache. */
 export function findChromiumBinary(
   env: Readonly<Record<string, string | undefined>> = process.env,
   home: string = homedir(),
   there: (p: string) => boolean = existsSync,
 ): string {
-  const named = env['SISO_CHROMIUM']?.trim() ?? '';
+  const named = env['BEDROCK_CHROMIUM']?.trim() ?? '';
   if (named !== '') return named;
   const shells = join(home, '.t3', 'tools', 'chrome-headless-shell');
   const kept = existsSync(shells)
@@ -202,7 +202,7 @@ export function findChromiumBinary(
     .map((k) => join(shells, k.cpu, k.v, 'chrome-headless-shell'));
   const found = [...CHROME_INSTALLED, ...newest].find(there);
   if (found === undefined) {
-    throw new Error('chrome-pool: no Chrome or Chromium found; set SISO_CHROMIUM');
+    throw new Error('chrome-pool: no Chrome or Chromium found; set BEDROCK_CHROMIUM');
   }
   return found;
 }

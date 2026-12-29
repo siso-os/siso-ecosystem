@@ -1,10 +1,10 @@
 // cut-off: open a page as a visitor, open it again with its requests refused, and say what the second one told them.
-//   siso-ui.ts cut-off --url <page> [--routes /a,/b] [<another page>...] [--aside <css>] [--json]
+//   bedrock-ui cut-off --url <page> [--routes /a,/b] [<another page>...] [--aside <css>] [--json]
 // Two cuts: `data` refuses every fetch, `others` refuses every other company's server, scripts included.
 // `--aside` names parts that are not the page's own, such as a footer many sites share that falls back to an older copy: they are
 // not read, so a page is judged by its own words, and one that keeps nothing but its footer is blank.
 // It only reads: any request that is not GET or HEAD is refused in every opening. It opens loopback, dev.* and the hosts
-// named in SISO_OWN_SITES (our public sites); a host in SISO_LIVE_HOSTS is refused whatever else names it.
+// named in BEDROCK_OWN_SITES (our public sites); a host in SISO_LIVE_HOSTS is refused whatever else names it.
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
 import { openChrome, type Browser, type Page } from './chrome.ts';
 import { isWaiting, judgeCut, type CutResult, type Seen } from './cut-off.core.ts';
@@ -18,8 +18,8 @@ export interface CutReport { readonly ok: boolean; readonly checked: number; rea
 export function mayVisit(url: string, env: NodeJS.ProcessEnv = process.env): string | null {
   const v = classifyOrigin(url, env);
   if (v.allowed) return null;
-  const own = (env['SISO_OWN_SITES'] ?? '').split(',').map((h) => h.trim().toLowerCase());
-  return v.kind === 'other' && v.host !== '' && own.includes(v.host) ? null : `${v.reason}; name our own public sites in SISO_OWN_SITES`;
+  const own = (env['BEDROCK_OWN_SITES'] ?? '').split(',').map((h) => h.trim().toLowerCase());
+  return v.kind === 'other' && v.host !== '' && own.includes(v.host) ? null : `${v.reason}; name our own public sites in BEDROCK_OWN_SITES`;
 }
 
 const script = (aside: string): string => `(() => {
@@ -99,7 +99,7 @@ export async function runCutOff(
 ): Promise<CutReport> {
   for (const url of o.urls) {
     const no = mayVisit(url, o.env);
-    if (no !== null) throw new Error(`siso-ui cut-off: REFUSED ${url}: ${no}`);
+    if (no !== null) throw new Error(`bedrock-ui cut-off: REFUSED ${url}: ${no}`);
   }
   const browser = await (o.openBrowser ?? openChrome)();
   try {
