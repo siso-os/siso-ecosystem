@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+// Door for Supply-Chain Release Lifecycle Gate (`siso-kit lifecycle`: feature flags, fork upkeep, runtime EOL).
+export { runCli as runLifecycleCli } from './bin/siso-lifecycle-gate.ts';
+export {
+  DEFAULT_EOL_CALENDAR,
+  DEFAULT_HIGH_RISK_DOMAINS,
+  DEFAULT_MAX_COMMITS_BEHIND,
+  DEFAULT_MAX_DAYS_STALE,
+  DEFAULT_MAX_FLAG_AGE_DAYS,
+  DEFAULT_WARN_DAYS,
+  PERMISSIVE_SPDX_LICENSES,
+  RELEASE_LIFECYCLE_SCHEMA,
+  auditFeatureFlags,
+  auditForkUpkeep,
+  auditReleaseLifecycle,
+  auditRuntimeEol,
+  extractFlagReferencesFromSource,
+  extractRuntimeObservationsFromFiles,
+  parseForkManifest,
+} from './release-lifecycle.ts';
+export type {
+  EolCalendarEntry,
+  FeatureFlagDomain,
+  FeatureFlagKind,
+  FeatureFlagReference,
+  FeatureFlagRisk,
+  FeatureFlagSpec,
+  FeatureFlagsInput,
+  ForkSpec,
+  ForkUpkeepInput,
+  LifecycleDomain,
+  LifecycleDomainResult,
+  LifecycleFinding,
+  LifecycleFindingCode,
+  LifecycleSeverity,
+  ReleaseLifecycleInput,
+  ReleaseLifecycleReport,
+  RepoConfigFile,
+  RuntimeEolInput,
+  RuntimeObservation,
+} from './release-lifecycle.ts';
