@@ -41,14 +41,15 @@ const ENFORCES = new RegExp(
     String.raw`|tenant|secret|owner)\w*|authori[sz]e\w*|authenticate\w*|protect(?:ed)?(?:Route)?` +
     String.raw`|(?:auth|jwt|session|tenant|admin|access|role|permission|capability)_?(?:guard|required|middleware|gate` +
     String.raw`|only)|(?:is|ensure)_?(?:authenticated|authori[sz]ed|admin|logged_?in|signed_?in)` +
-    String.raw`|(?:bearer|basic)_?auth|jwt|requires?|guard|can)$`,
+    String.raw`|(?:bearer|basic)_?auth|jwt|guard|can)$`,
   'i',
 );
-const NO_GUARD = /exists|input|schema|body|payload|params|optional|maybe|unauth|noauth|skip|csrf|authors?(?![iI])|limit|email$/i;
-const STRONG_NO = /\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|access.?denied|not.?allowed|\bredirect\s*\([^)]*(?:login|sign-?in)/i;
+const NO_GUARD = /^(?:require)$|exists|input|schema|body|payload|params|optional|maybe|unauth|noauth|skip|csrf|authors?(?![iI])|limit|email$/i;
+const STRONG_NO = /\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|access.?denied|\bredirect\s*\([^)]*(?:login|sign-?in)/i;
 const WEAK_NO = /\bthrow\b|\breturn\s+(?:false|null)\b|\bnotFound\s*\(|\bredirect\s*\(|\breject\s*\(|\bfail\s*\(/;
 const WIDE = new RegExp(
-  String.raw`(?:${SUBJECT}|authorization|cookie|\b(?:me|who|caller|viewer)\b|claims|can|allowed|key|!\s*(?:await\s+)?[\w.]+\(\s*(?:c|ctx|req|request)\b)`,
+  String.raw`(?:\b(?:${SUBJECT}|authorization|cookie|me|who|caller|viewer|claims|can|allowed|key)\b` +
+    String.raw`|!\s*(?:await\s+)?[\w.]+\(\s*(?:c|ctx|req|request)\b)`,
   'i',
 );
 const ASKED = new RegExp(
@@ -304,6 +305,9 @@ function guardedByNext(all: Repo, route: Route): boolean {
   return ['middleware.ts', 'src/middleware.ts', 'proxy.ts', 'src/proxy.ts', 'middleware.js'].some((name) => {
     const src = all.source(app + name);
     if (!src || !refusesStrangers(all, src, { from: 0, to: src.code.length })) return false;
+    // If middleware branches on explicit pathname prefixes (e.g. pathname.startsWith('/dashboard')), only those prefixes are guarded.
+    const scoped = [...src.said.matchAll(/\bpathname\s*(?:\.\s*startsWith\s*\(\s*|===?\s*)(['"`])(\/[^'"`\n]*)\1/g)].map((m) => m[2] ?? '');
+    if (scoped.length > 0 && !scoped.some((prefix) => covers(prefix, route.path))) return false;
     const open = /\bmatcher\s*:\s*/.exec(src.code);
     if (!open) return true;
     const from = open.index + open[0].length,
@@ -332,7 +336,12 @@ export function checkUnguardedRoutes(all: Repo, routes: readonly Route[] = findR
     const { src, method, path, handler } = route,
       changes = CHANGES.test(method);
     if (!changes && !segments(path).some((s) => PRIVATE.test(s))) continue;
-    if (changes && WEBHOOK_PATH.test(path)) continue; // webhook-sig asks these for a signature
+    // Only defer inbound POST/PUT webhook handlers that actually read a body to webhook-sig;
+    // DELETE/PATCH management routes (e.g. DELETE /webhooks/:id) and non-body handlers still need auth here.
+    const found = handlerOf(all, src, handler);
+    const handlerCode = found ? found.src.code.slice(found.range.from, found.range.to) : src.code.slice(handler.from, handler.to);
+    const readsBody = /\b(?:body|rawBody|readBody|getRawBody|bodyText|json|text|arrayBuffer|formData|parseBody|payload)\b/.test(handlerCode);
+    if ((method === 'POST' || method === 'PUT') && WEBHOOK_PATH.test(path) && readsBody) continue;
     seen++;
     if (isPublicPath(path) || isNoted(route) || mounted.some((z) => holds(z, src.path, route.at, route.on) && covers(z.prefix, path))) continue;
     if (!changes && /\bsendFile\b|\bserveStatic\b/.test(src.code.slice(handler.from, handler.to))) continue; // the shell of a page
@@ -341,7 +350,6 @@ export function checkUnguardedRoutes(all: Repo, routes: readonly Route[] = findR
     const written = src.code.slice(handler.from, handler.to),
       wrapper = /^((?:[\w$]+\.)*[\w$]+)\s*(?:<[^()]*>)?\(/.exec(written)?.[1];
     if (wrapper !== undefined && wrapper !== 'async' && wrapper !== 'function' && keepsOut(all, src, wrapper, 3)) continue; // withAuth(async (req) => …)
-    const found = handlerOf(all, src, handler);
     if (found && refusesStrangers(all, found.src, found.range)) continue;
     findings.push({
       rule: 'unguarded-route',

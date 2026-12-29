@@ -1,11 +1,11 @@
 // Catches: sibling git worktrees of one clone computing separate warm cache dirs and cold-building tsgo/compile caches.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { warmDir } from './warm.ts';
+import { livePool, warmDir } from './warm.ts';
 
 const GIT_ENV: NodeJS.ProcessEnv = {
   PATH: process.env['PATH'],
@@ -66,4 +66,19 @@ test('sibling worktrees of one clone share one warmDir; unrelated repos and non-
     else process.env['GIT_DIR'] = prevGitDir;
   });
   assert.equal(warmDir(mainRepo, cache), mainWarm, 'ambient GIT_DIR must not override target repo identity');
+});
+
+test('livePool keeps a pool whose holder pid returns EPERM (alive under another uid)', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'siso-warm-eperm-')));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const sock = join(dir, 'pool.sock');
+  writeFileSync(sock, '');
+  writeFileSync(join(dir, 'pool.json'), JSON.stringify({ socket: sock, snapshotKey: 'snap-1', pid: 1 }));
+  const origKill = process.kill;
+  process.kill = ((pid: number, sig?: string | number) => {
+    if (pid === 1 && sig === 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+    return origKill.call(process, pid, sig as never);
+  }) as typeof process.kill;
+  t.after(() => { process.kill = origKill; });
+  assert.deepEqual(livePool(dir), { socket: sock, snapshotKey: 'snap-1', pid: 1 });
 });

@@ -60,8 +60,13 @@ function cors(src: Source, add: Add): number {
     else if (origin === 'true' || /^\(?\s*(\w+)\s*(?:,\s*\w+\s*)?\)?\s*=>\s*\1$/.test(origin))
       tell(m.index, 'every site (its own name is sent back to it)');
   }
-  // The same, header by header: both in one block
-  for (const m of src.said.matchAll(/(['"`])access-control-allow-origin\1\s*[,:]\s*(['"`])\*\2/gi)) {
+  // The same, header by header: `*` or reflecting `req.headers.origin` / `c.req.header('origin')` with credentials
+  const CORS_ORIGIN_HDR = new RegExp(
+    String.raw`(['"\`])access-control-allow-origin\1\s*[,:]\s*(?:(['"\`])\*\2` +
+      String.raw`|(?:req|request|c\.req)\.(?:headers(?:\[['"\`]origin['"\`]\]|\.origin)|header\(\s*['"\`]origin['"\`]\s*\)))`,
+    'gi',
+  );
+  for (const m of src.said.matchAll(CORS_ORIGIN_HDR)) {
     if (src.code[m.index] !== m[1]) continue;
     seen++;
     let depth = 0,
@@ -76,7 +81,8 @@ function cors(src: Source, add: Add): number {
         break;
       }
     }
-    if (/(['"`])access-control-allow-credentials\1\s*[,:]\s*(?:(['"`])true\2|true\b)/i.test(src.said.slice(from, to))) tell(m.index, 'every site');
+    if (/(['"`])access-control-allow-credentials\1\s*[,:]\s*(?:(['"`])true\2|true\b)/i.test(src.said.slice(from, to)))
+      tell(m.index, m[2] ? 'every site' : 'every site (its own Origin header is reflected back)');
   }
   return seen;
 }
@@ -195,12 +201,15 @@ const literalName = (src: Source, open: number): string => {
   return (range ? literal(src, range) : null) ?? 'connect.sid';
 };
 
-const ANY_HOST = /^(?:\*|https?:|https?:\/\/\*|data:|blob:\*)$/;
+const ANY_HOST = /^(?:\*|https?:|https?:\/\/\*|data:|blob:(?:\*)?)$/;
+const HAS_NONCE_OR_HASH = /^'(?:nonce-|sha(?:256|384|512)-)/;
 
 /** What is wrong with the sources of a script. `strict-dynamic` makes browsers ignore the hosts beside it. */
 function scriptFaults(sources: readonly string[]): readonly string[] {
-  const free = sources.includes("'strict-dynamic'");
-  return sources.filter((s) => s === "'unsafe-eval'" || (!free && ANY_HOST.test(s)));
+  const lower = sources.map((s) => s.toLowerCase()),
+    free = lower.includes("'strict-dynamic'"),
+    pinned = free || lower.some((s) => HAS_NONCE_OR_HASH.test(s));
+  return lower.filter((s) => s === "'unsafe-eval'" || (s === "'unsafe-inline'" && !pinned) || (!free && ANY_HOST.test(s)));
 }
 
 function policies(src: Source, add: Add): number {
