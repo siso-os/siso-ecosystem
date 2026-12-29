@@ -10,7 +10,7 @@ import { SECRET_CASES, createSecretScanSuite, gitleaksVersion, scanWithBedrock }
 test('the Bedrock side names exactly the files that hold a credential', () => {
   const dir = mkdtempSync(join(tmpdir(), 'arena-child-'))
   try {
-    writeFileSync(join(dir, 'a.ts'), `const t = "${'gh'}p_${'aB3dE5gH7jK9'.repeat(3)}"\n`)
+    writeFileSync(join(dir, 'a.ts'), `const t = "${['gh', 'p_'].join('')}${'aB3dE5gH7jK9'.repeat(3)}"\n`)
     writeFileSync(join(dir, 'b.ts'), 'const t = readToken()\n')
     assert.equal(scanWithBedrock(dir), 'a.ts')
   } finally { rmSync(dir, { recursive: true }) }
