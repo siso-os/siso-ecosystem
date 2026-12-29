@@ -13,3 +13,7 @@ export { checkSupplyChain, compareVersions, cvss3, LOCKFILE, matchFeed, permissi
 export type { Advisory, Component, Feed, Hole, Severity, SupplyOptions } from './sbom-sca.ts';
 export { checkPiiErasure } from './pii-erasure-wall.ts';
 export { checkSecretHygiene } from './secret-hygiene.ts';
+export { CRUCIBLE_FAMILIES, runSecurityCrucible, SECURITY_CRUCIBLE_SCHEMA } from './crucible.ts';
+export type {
+  CrucibleFamily, CrucibleFinding, CrucibleReport, CrucibleRoute, CrucibleSeverity, CrucibleSlot, CrucibleSpec, OptionalFamily,
+} from './crucible.ts';
