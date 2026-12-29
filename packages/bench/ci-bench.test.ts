@@ -258,18 +258,26 @@ test('eval export appends one row per comparison and preserves missing measureme
   }
 });
 
-test('consumer ratchet passes without a baseline and blocks a planted workflow regression', t => {
+test('consumer ratchet prefers .github, falls back to .siso and blocks a planted workflow regression', t => {
   const repo = fixture(t);
   const root = join(import.meta.dirname, '../..');
   const yaml = readFileSync(join(root, '.github/workflows/ci-fast.yml'), 'utf8');
   const script = /Run the consumer contract[\s\S]*?run: \|\n([\s\S]*?)\n      - name: Save manifests/.exec(yaml)?.[1];
   assert.ok(script);
   const run = () => spawnSync('sh', ['-e', '-c', script.replace('../bedrock', '"$1"'), 'step', root], { cwd: repo });
+  const baseline = join(repo, '.github/ci-bench.baseline.json');
   assert.equal(run().status, 0);
   assert.equal(cli('--repo', repo, '--write-baseline').status, 0);
+  assert.ok(existsSync(baseline) && !existsSync(join(repo, '.siso')));
   assert.equal(run().status, 0);
   workflow(repo, 'fetch-depth: 0');
   assert.equal(run().status, 1);
+  mkdirSync(join(repo, '.siso'));
+  copyFileSync(baseline, join(repo, '.siso/ci-bench.baseline.json'));
+  assert.equal(cli('--repo', repo, '--write-baseline').status, 0);
+  assert.equal(run().status, 0, 'the new baseline takes precedence');
+  rmSync(baseline);
+  assert.equal(run().status, 1, 'the legacy baseline still catches the regression');
 });
 
 test('CLI fault budget limits deterministic mutations and passes a single path to the runner', t => {
@@ -629,12 +637,12 @@ test('fleet rejects out-of-range concurrency, worker failures and multi-repo bas
   const repo = fixture(t);
   for (const n of ['0', '9', '2.5']) assert.equal(cli('--repos', repo, '--concurrency', n).status, 2);
   assert.equal(cli('--repos', repo, '--write-baseline').status, 2);
-  assert.ok(!existsSync(join(repo, '.siso')));
+  assert.ok(!existsSync(join(repo, '.github/ci-bench.baseline.json')));
   assert.equal(cli('--repos', repo + ',' + join(repo, 'absent')).status, 2);
 });
 
 test('Bedrock stays within the committed fast CI benchmark baseline', async () => {
   const root = join(import.meta.dirname, '../..');
-  const diff = compareCiBench(await ciBench(root), join(root, '.siso/ci-bench.baseline.json'));
+  const diff = compareCiBench(await ciBench(root), join(root, '.github/ci-bench.baseline.json'));
   assert.deepEqual(diff.filter(d => d.status === 'regressed'), []);
 });

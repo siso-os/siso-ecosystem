@@ -4,8 +4,7 @@ scratch/
 *.log
 .DS_Store
 coverage/
-**/.siso/*
-!/.siso/ci-bench.baseline.json
+.siso/
 
 # Made by `siso-one-pass.ts ready` before a build
 packages/engine/blood/version.blood
