@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -172,15 +172,28 @@ test('separate resources have independent epochs and mismatched keys fail closed
   assert.throws(() => new OwnershipLedger(dir, { ...keys, legacy: keys.target }), /distinct/);
 });
 
+test('publishing each epoch leaves just the current record with owner-only access', t => {
+  const { directory, ledger, move } = fixture(t);
+  ledger.move(initial);
+  const dir = directory();
+  assert.deepEqual(readdirSync(dir), ['1.json']);
+  assert.equal(statSync(join(dir, '1.json')).mode & 0o777, 0o600);
+  move(1, 'draining-legacy');
+  assert.deepEqual(readdirSync(dir), ['2.json']);
+  assert.equal(statSync(join(dir, '2.json')).mode & 0o777, 0o600);
+});
+
 test('an interrupted write or held lock blocks an otherwise valid owner', t => {
   const { directory, ledger, move, owner } = fixture(t);
   ledger.move(initial);
   const dir = directory();
   owner(1, 'legacy');
-  writeFileSync(join(dir, 'pending'), '{');
-  owner(1, null);
-  assert.throws(() => move(1, 'draining-legacy'), /ambiguous/);
-  unlinkSync(join(dir, 'pending'));
+  for (const partial of ['pending', '.2.json.0123456789ab.tmp']) {
+    writeFileSync(join(dir, partial), '{');
+    owner(1, null);
+    assert.throws(() => move(1, 'draining-legacy'), /ambiguous/);
+    unlinkSync(join(dir, partial));
+  }
   mkdirSync(`${dir}.lock`);
   owner(1, null);
   assert.throws(() => move(1, 'draining-legacy'), /EEXIST/);

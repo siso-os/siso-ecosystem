@@ -2,9 +2,9 @@
 // One durable directory per resource. Writers never reclaim a lock by age.
 // Only the draining side signs completion. Sign after all work at that epoch has stopped.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { isRecord, parseJson, sha256, writeFileWhole } from '../contract/contract.api.ts';
 
 export type CutoverSide = 'legacy' | 'target';
 export type CutoverState = 'legacy-owned' | 'draining-legacy' | 'both-disabled' | 'target-owned' | 'draining-target';
@@ -170,14 +170,7 @@ function syncDirectory(dir: string): void {
 }
 
 function publish(dir: string, record: OwnershipRecord): void {
-  const tmp = join(dir, 'pending');
-  const fd = openSync(tmp, 'wx', 0o600);
-  try {
-    writeFileSync(fd, JSON.stringify(record));
-    fsyncSync(fd);
-  } finally { closeSync(fd); }
-  renameSync(tmp, join(dir, `${record.epoch}.json`));
-  syncDirectory(dir);
+  writeFileWhole(join(dir, `${record.epoch}.json`), JSON.stringify(record), { mode: 0o600, fsync: true });
   // Keep only the current epoch. Losing it must never expose a previous owner.
   if (record.epoch > 1) {
     unlinkSync(join(dir, `${record.epoch - 1}.json`));
