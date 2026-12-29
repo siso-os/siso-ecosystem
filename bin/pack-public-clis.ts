@@ -29,6 +29,10 @@ const META = {
     description: 'Deterministic accessibility and UI craft linter for HTML, React, Vue and Svelte source files.',
     usage: 'npx siso-ui-check src',
   },
+  'siso-ci': {
+    description: 'Fast CI for any repository: set it up, skip untouched jobs, shard, check a machine and shrink a failed log to 4 KiB.',
+    usage: 'npx siso-ci init --dry-run',
+  },
   'siso-ci-bench': {
     description: 'Score a CI setup from 0 to 100 and list its smells, queue waits and tests that assert nothing.',
     usage: 'npx siso-ci-bench --repo . --with-actions',
@@ -36,6 +40,8 @@ const META = {
 } as const;
 
 type CliName = keyof typeof META;
+/** Tools whose public part is smaller than the one in this repository. */
+const PUBLIC_ENTRY: Partial<Record<CliName, string>> = { 'siso-cache-lint': 'packages/cachelint/public.ts', 'siso-ci': 'packages/ci/public.api.ts' };
 interface Manifest {
   readonly name: CliName;
   readonly version: string;
@@ -173,6 +179,18 @@ function smoke({ tarball, manifest }: { tarball: string; manifest: Manifest }): 
       assert.match(text, /gpt-6/);
       return text.trimEnd();
     }
+    if (name === 'siso-ci') {
+      writeFileSync(join(cwd, 'go.mod'), 'module sample\n');
+      const text = cli('init', '--dry-run');
+      assert.match(text, /"cmd": \["go","test","\.\/\.\.\."\][^]*ci-fast\.yml@[^]*found go; nothing written/);
+      assert.deepEqual(readdirSync(cwd), ['go.mod']);
+      assert.match(cli('lane-gate', '--help'), /^usage: siso ci lane-gate/);
+      assert.equal(cli('shard', '--shard', '1/1', '--files', 'b,a'), 'a\nb\n');
+      assert.match(cli('fast-env'), /^TZ=UTC\nTMPDIR=/);
+      writeFileSync(join(cwd, 'ci.log'), 'not ok 1 - adds\n');
+      assert.throws(() => cli('digest', '--log', 'ci.log'), error => isRecord(error) && error['status'] === 1 && /\[tap\] adds/.test(String(error['stdout'])));
+      return text.trimEnd().split('\n').at(-1) ?? '';
+    }
     if (name === 'siso-ci-bench') {
       mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
       writeFileSync(join(cwd, '.github/workflows/ci.yml'), 'on: pull_request\njobs:\n  test:\n    steps:\n      - with:\n          fetch-depth: 0\n');
@@ -204,7 +222,7 @@ function smoke({ tarball, manifest }: { tarball: string; manifest: Manifest }): 
 }
 
 directory(out);
-for (const name of ['siso-prove-fix', 'siso-cache-lint', 'siso-ui', 'siso-ui-check', 'siso-ci-bench'] as const) {
-  const built = pack(name, name === 'siso-cache-lint' ? 'packages/cachelint/public.ts' : `bin/${name}.ts`);
+for (const name of ['siso-prove-fix', 'siso-cache-lint', 'siso-ui', 'siso-ui-check', 'siso-ci', 'siso-ci-bench'] as const) {
+  const built = pack(name, PUBLIC_ENTRY[name] ?? `bin/${name}.ts`);
   process.stdout.write(`${built.tarball}\n${smoke(built)}\n`);
 }

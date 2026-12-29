@@ -1,6 +1,10 @@
 // The three clocks select named checks from the same profile used by siso-check and siso-test.
 import { readFileSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { DEFAULT_GIT_MIN } from './doctor.ts';
+import { laneGlob, readLanes } from './lane-gate.ts';
+import { readResidency } from './residency.ts';
+import { parseBytes } from './warm-evict.ts';
 import { isRecord, parseBedrockCi, parseStrictJson, unknownKeys } from '../contract/contract.api.ts';
 
 export type Clock = 'edit' | 'pr' | 'trunk';
@@ -114,24 +118,84 @@ function curatorPlan(value: unknown) {
   };
 }
 
+const FAST_GATES = ['doc-links', 'secrets', 'migration-collisions', 'wildcard-barrels', 'no-prod-stubs', 'live-host-wall', 'doc-gc',
+  'unsourced-numbers', 'conformance-lock'] as const;
+export type FastGate = (typeof FAST_GATES)[number];
+
+/** `true` runs the two gates that need no configuration and no native binary. `only` names the gates to run, or "all". */
+function fastPlan(value: unknown): readonly FastGate[] {
+  if (value === true) return ['doc-links', 'secrets'];
+  const only = object(value, 'fast-gates', ['only'])['only'];
+  if (only === 'all') return FAST_GATES;
+  const known = Array.isArray(only) ? FAST_GATES.filter(gate => only.includes(gate)) : [];
+  if (!Array.isArray(only) || !only.length || known.length !== only.length) throw new Error('fast-gates.only needs distinct known gates or "all"');
+  return known;
+}
+
+function flag(value: unknown, key: string): boolean {
+  if (value !== undefined && typeof value !== 'boolean') throw new Error(key + ' must be boolean');
+  return value === true;
+}
+
+function sqlPlan(value: unknown) {
+  const plan = object(value, 'sql-safety', ['migrations', 'protect', 'additive', 'requireRls', 'staticOnly']);
+  const { protect = [] } = plan;
+  if (!Array.isArray(protect) || !protect.every(name => typeof name === 'string' && /^[\w.]+$/.test(name)))
+    throw new Error('sql-safety.protect needs table names');
+  return {
+    migrations: pathName(plan['migrations'], 'sql-safety.migrations'), protect: protect.map(String),
+    additive: flag(plan['additive'], 'sql-safety.additive'), requireRls: flag(plan['requireRls'], 'sql-safety.requireRls'),
+    staticOnly: flag(plan['staticOnly'], 'sql-safety.staticOnly'),
+  };
+}
+
+function version(value: unknown, key: string): string | undefined {
+  if (value !== undefined && (typeof value !== 'string' || !/^\d+\.\d+$/.test(value))) throw new Error(key + ' must be M.m');
+  return value;
+}
+
+function doctorPlan(value: unknown) {
+  const plan = object(value, 'doctor', ['node', 'gitMin', 'tools', 'paths']);
+  return {
+    // Without a pin any Node that got this far is right.
+    node: version(plan['node'], 'doctor.node') ?? process.versions.node.split('.').slice(0, 2).join('.'),
+    gitMin: version(plan['gitMin'], 'doctor.gitMin') ?? DEFAULT_GIT_MIN,
+    tools: ['git', 'node', ...plan['tools'] === undefined ? [] : paths(plan['tools'], 'doctor.tools')],
+    paths: plan['paths'] === undefined ? [] : paths(plan['paths'], 'doctor.paths'),
+  };
+}
+
+function evictPlan(value: unknown) {
+  const plan = object(value, 'warm-evict', ['maxBytes', 'maxIdleHours', 'entries']);
+  const { maxBytes, maxIdleHours, entries } = plan;
+  if (typeof maxBytes !== 'string') throw new Error('warm-evict.maxBytes needs a size like "8g"');
+  if (maxIdleHours !== undefined && (typeof maxIdleHours !== 'number' || !(maxIdleHours > 0))) throw new Error('warm-evict.maxIdleHours must be positive');
+  return {
+    maxBytes: parseBytes(maxBytes), entries: entries === undefined ? '*' : laneGlob(entries, 'warm-evict.entries'),
+    ...(typeof maxIdleHours === 'number' ? { maxIdleMs: maxIdleHours * 3_600_000 } : {}),
+  };
+}
+
 function readGates(value: unknown) {
   const gates = object(value, 'gates', [
-    'healer', 'sandbox', 'curator-gate', 'cost-ledger',
+    'healer', 'sandbox', 'curator-gate', 'cost-ledger', 'sql-safety', 'doctor', 'warm-evict',
     'static', 'wiring-gate', 'speed-audit', 'fast-gates', 'narrowTsgolint', 'mutation-gate', 'evidence-ledger', 'action-verification', 'app-checks',
   ]);
   if (gates['static'] !== true) throw new Error('gates.static must be true');
   const optional = (name: string, key: string) => gates[name] === undefined ? undefined
     : pathName(object(gates[name], name, [key])[key], name + '.' + key);
-  for (const key of ['fast-gates', 'evidence-ledger']) {
-    if (gates[key] !== undefined && gates[key] !== true) throw new Error(key + ' must be true when present');
-  }
+  if (gates['evidence-ledger'] !== undefined && gates['evidence-ledger'] !== true) throw new Error('evidence-ledger must be true when present');
   return {
     healer: gates['healer'] === undefined ? undefined : healerPlan(gates['healer']),
     sandbox: gates['sandbox'] === undefined ? undefined : sandboxPlan(gates['sandbox']),
     curator: gates['curator-gate'] === undefined ? undefined : curatorPlan(gates['curator-gate']),
     costs: optional('cost-ledger', 'input'),
     wiring: optional('wiring-gate', 'config'), compare: optional('speed-audit', 'compare'),
-    fast: gates['fast-gates'] === true, evidence: gates['evidence-ledger'] === true, app: optional('app-checks', 'adapter'),
+    fast: gates['fast-gates'] === undefined ? undefined : fastPlan(gates['fast-gates']),
+    evidence: gates['evidence-ledger'] === true, app: optional('app-checks', 'adapter'),
+    sql: gates['sql-safety'] === undefined ? undefined : sqlPlan(gates['sql-safety']),
+    doctor: gates['doctor'] === undefined ? undefined : doctorPlan(gates['doctor']),
+    evict: gates['warm-evict'] === undefined ? undefined : evictPlan(gates['warm-evict']),
     lint: gates['narrowTsgolint'] === undefined ? undefined : lintPlan(gates['narrowTsgolint']),
     mutation: gates['mutation-gate'] === undefined ? undefined : mutationPlan(gates['mutation-gate']),
     action: gates['action-verification'] === undefined ? undefined : actionPlan(gates['action-verification']),
@@ -141,7 +205,8 @@ function readGates(value: unknown) {
 export function loadCiFastConfig(repo: string, path = 'bedrock-ci.json') {
   const parsed = parseStrictJson(readFileSync(inputFile(repo, path), 'utf8'));
   if (!parsed.ok) throw new Error(parsed.error);
-  const raw = object(parsed.value, 'bedrock-ci.json', ['schema', 'clocks', 'runner', 'gates', 'cachePolicy', 'checks', 'testGlobs', 'proofLockout']);
+  const raw = object(parsed.value, 'bedrock-ci.json', ['schema', 'clocks', 'runner', 'gates', 'cachePolicy', 'checks', 'testGlobs', 'proofLockout',
+    'residency', 'lanes']);
   if (raw['schema'] !== 'siso.bedrock-ci/1') throw new Error('expected siso.bedrock-ci/1');
   const { steps } = parseBedrockCi(raw);
   if (!steps.length) throw new Error('static gate needs checks');
@@ -158,5 +223,6 @@ export function loadCiFastConfig(repo: string, path = 'bedrock-ci.json') {
   return {
     clocks: { edit: select('edit'), pr: select('pr'), trunk: select('trunk') },
     runner: readRunner(raw['runner']), gates: readGates(raw['gates']), cachePolicy: readPolicy(raw['cachePolicy']),
+    residency: readResidency(raw['residency']), lanes: readLanes(raw['lanes']),
   };
 }

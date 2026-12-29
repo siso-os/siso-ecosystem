@@ -155,7 +155,8 @@ test('reusable workflow has one independently guarded cache writer and pinned ac
   assert.doesNotMatch(workflow, /actions\/cache@|persist-credentials: true/);
   assert.equal(workflow.match(/actions\/cache\/save@/g)?.length, 1);
   assert.equal(workflow.match(/path: \.out\/bedrock-trunk$/gm)?.length, 2);
-  const save = workflow.slice(workflow.lastIndexOf('- name:'));
+  const save = /- name: Save manifests[^]*?(?=\n {6}- |$)/.exec(workflow)?.[0] ?? '';
+  assert.match(save, /actions\/cache\/save@/);
   for (const guard of ["success()", "inputs.clock == 'trunk'", "github.event_name == 'push'", 'github.event.repository.default_branch',
     "steps.gates.outputs.publish == 'true'"]) assert.notEqual(save.indexOf(guard), -1, guard);
   for (const action of workflow.matchAll(/uses: (\S+)/g)) assert.match(action[1] ?? '', /@[0-9a-f]{40}$/);

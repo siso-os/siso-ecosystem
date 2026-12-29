@@ -25,9 +25,16 @@ on:
         description: Skip the checks of a commit that a green push to the default branch already proved
         type: boolean
         default: false
+      shard:
+        description: i/N runs one machine's share of the checks. A sharded trunk run saves and publishes nothing.
+        type: string
+        default: ''
     secrets:
       passport-token:
         description: Reads Actions artifacts of this repository. Needed only by passport-reuse in a private repository.
+        required: false
+      passport-signing-key:
+        description: Ed25519 private key (PEM). With it, a green push to the default branch publishes the proof that passport-reuse reads.
         required: false
 permissions:
   contents: read
@@ -43,6 +50,7 @@ jobs:
       CLOCK: ${{ inputs.clock }}
       CONFIG_PATH: ${{ inputs.config-path }}
       BEDROCK_SHA: ${{ inputs.ref }}
+      SHARD: ${{ inputs.shard }}
     steps:
       - name: Check the clock and pin before checkout
         shell: bash
@@ -124,7 +132,7 @@ jobs:
         id: gates
         if: steps.passport.outputs.reused != 'true'
         working-directory: consumer
-        run: node ../bedrock/bin/siso-ci.ts run --clock "$CLOCK" --config-path "$CONFIG_PATH"
+        run: node ../bedrock/bin/siso-ci.ts run --clock "$CLOCK" --config-path "$CONFIG_PATH" ${SHARD:+--shard "$SHARD"}
       - name: Check the consumer CI benchmark baseline
         if: steps.passport.outputs.reused != 'true'
         working-directory: consumer
@@ -143,3 +151,45 @@ jobs:
         with:
           path: .out/bedrock-trunk
           key: ${{ steps.restore.outputs.cache-primary-key }}
+      # Only a green push to the default branch gets here, never a pull request or a fork. Without the key it does nothing.
+      # No proof is no failure. The next run just checks everything.
+      - name: Sign the proof of this commit
+        id: sign
+        if: >-
+          success() && inputs.clock == 'trunk' && github.event_name == 'push' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          steps.gates.outputs.publish == 'true'
+        shell: bash
+        working-directory: consumer
+        env:
+          SIGNING_KEY: ${{ secrets.passport-signing-key }}
+        run: |
+          set -uo pipefail
+          umask 077
+          # Without the key there is nothing to do. Only this step may see the secret, so only it can tell.
+          [[ -n "$SIGNING_KEY" ]] || exit 0
+          none() { echo "::warning::No proof published: $1"; exit 0; }
+          work=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXXXX") || none 'no temporary folder'
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$work/key.pem"
+          unset SIGNING_KEY
+          commit=$(git rev-parse HEAD) || none 'no commit'
+          tree=$(git rev-parse 'HEAD^{tree}') || none 'no tree'
+          dir="$RUNNER_TEMP/passport-$commit"
+          rm -rf "$dir"
+          node ../bedrock/bin/siso-ci.ts proof signer --key "$work/key.pem" --out "$dir" || none 'the key is not usable'
+          timeout 300 node ../bedrock/bin/siso-ci.ts prove-trunk --manifest "$dir/manifest-trunk" --signing-key-file "$work/key.pem" \
+            --kid ci-1 || none 'the tests cannot be proven'
+          node ../bedrock/bin/siso-proof-passport.ts --issue --repo . --commit "$commit" --tree "$tree" --ttl 86400 \
+            --in .out/ci/passport-slots.json --key "$work/key.pem" --manifest "$dir/manifest-trunk" \
+            --signer-pub "$dir/signer.json" --out "$dir/passport.json" || none 'the passport was refused'
+          echo "issued=true" >> "$GITHUB_OUTPUT"
+      - name: Publish the proof
+        if: success() && steps.sign.outputs.issued == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: passport-${{ github.sha }}
+          path: ${{ runner.temp }}/passport-${{ github.sha }}/
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true

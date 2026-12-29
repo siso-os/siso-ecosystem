@@ -1,5 +1,6 @@
 // Unified SISO CI command router (`siso ci <verb>` and `node .agents/siso-kit.ts ci <verb>`).
 import { spawnSync } from 'node:child_process';
+import { createPublicKey } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,7 @@ import { benchMatrixMain, speedAuditMain } from '../bench/index.ts';
 import { runFleetTrain } from '../fleet/index.ts';
 import { ciPhysicsFindings, evaluateLedgerFile, formatV2Finding } from '../gates/index.ts';
 import { ciSupplyMain } from '../teeth/index.ts';
-import { keygenCiSigner, proofStoreStatus, readCiSigner, verifyProofEnvelope } from './proof-store.ts';
+import { CI_SIGNER_SCHEMA, keygenCiSigner, proofStoreStatus, readCiSigner, verifyProofEnvelope } from './proof-store.ts';
 import { doctorMain } from './doctor.ts';
 import { parallelMain } from './fast-gate.ts';
 import { barrelsMain } from './wildcard-barrel.ts';
@@ -20,11 +21,17 @@ import { landMain } from './land.ts';
 import { earlyRedMain } from './early-red.ts';
 import { staticCacheMain } from './static-cache.ts';
 import { scheduleMain } from './schedule.ts';
+import { fastEnvMain } from './fast-env.ts';
+import { initMain } from './init.ts';
+import { laneGateMain } from './lane-gate.ts';
+import { shardMain } from './shard-cli.ts';
+import { digestMain } from './verify-digest.ts';
 import { warmEvictMain } from './warm-evict.ts';
 
 export const CI_VERBS = ['physics', 'supply', 'audit', 'proof', 'status', 'check', 'test', 'mutants', 'train',
   'pr-bench', 'matrix', 'bench', 'hygiene', 'preflight', 'local', 'prove-trunk', 'verify',
-  'doctor', 'parallel', 'early-red', 'barrels', 'migrations', 'land', 'static-cache', 'schedule', 'warm-evict', 'run'] as const;
+  'doctor', 'parallel', 'early-red', 'barrels', 'migrations', 'land', 'static-cache', 'schedule', 'warm-evict', 'run',
+  'init', 'lane-gate', 'digest', 'fast-env', 'shard'] as const;
 export type CiVerb = (typeof CI_VERBS)[number];
 
 export interface CiCliOptions {
@@ -81,7 +88,18 @@ function handleProof(rest: readonly string[], env: NodeJS.ProcessEnv, out: (s: s
     out(`${JSON.stringify(res.ok ? { ok: true, kid: res.envelope.kid, trunkSha: res.envelope.trunkSha } : res)}\n`);
     return res.ok ? 0 : 1;
   }
-  err('usage: siso ci proof <status|keygen|verify> [args...]\n');
+  if (sub === 'signer') {
+    const keyFile = flagVal(args, '--key'), outDir = flagVal(args, '--out'), kid = flagVal(args, '--kid') || 'ci-1';
+    if (!existsSync(keyFile) || !outDir) { err('usage: siso ci proof signer --key FILE --out DIR [--kid ID]\n'); return 2; }
+    const publicKey = createPublicKey(readFileSync(keyFile));
+    if (publicKey.asymmetricKeyType !== 'ed25519') { err('the signing key is not Ed25519\n'); return 2; }
+    mkdirSync(outDir, { recursive: true });
+    const der = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+    writeFileSync(join(outDir, 'signer.json'), JSON.stringify({ schema: CI_SIGNER_SCHEMA, alg: 'ed25519', kid, publicKey: der }) + '\n');
+    writeFileSync(join(outDir, 'passport.pub'), publicKey.export({ format: 'pem', type: 'spki' }));
+    return 0;
+  }
+  err('usage: siso ci proof <status|keygen|signer|verify> [args...]\n');
   return 2;
 }
 
@@ -135,6 +153,11 @@ export async function ciMain(argv: readonly string[], opts: CiCliOptions = {}): 
     if (verb === 'prove-trunk' || verb === 'verify') return await manifestMain(verb, rest, repo, env, out);
     if (verb === 'matrix') return benchMatrixMain(['--repo', repo, ...rest]);
     if (verb === 'hygiene') return hygiene(rest, repo, out);
+    if (verb === 'init') return initMain(rest, repo, kitRoot, out, err);
+    if (verb === 'lane-gate') return laneGateMain(rest, repo, env, out);
+    if (verb === 'digest') return digestMain(rest, repo, out);
+    if (verb === 'fast-env') return await fastEnvMain(rest, repo, env, out);
+    if (verb === 'shard') return shardMain(rest, out);
   } catch (e) {
     err(`${verb}: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;

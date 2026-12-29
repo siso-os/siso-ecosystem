@@ -13,7 +13,7 @@ import { hostname } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { field, parseJson } from '../contract/contract.api.ts';
-import { globMatch } from './static-cache-observed.ts';
+import { globMatch } from './glob.ts';
 
 const USED = '.last-used', LEAVING = '.evict-';
 const LOCK = /(?:^lock|\.lock|\.pid)$/;

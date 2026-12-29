@@ -1,16 +1,18 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { field, parseJson } from '../contract/contract.api.ts';
-import { findPoolPgBin, PoolDaemon, sockFile } from '../db/index.ts';
+import { checkSqlSafety, findPoolPgBin, PoolDaemon, sockFile } from '../db/index.ts';
 import { heal } from '../healer/index.ts';
 import { findSandboxBinary, probeSandbox, runSandboxed } from '../host/index.ts';
 import { resolveNativeBinary, type NativeTool } from '../host/native-bin.api.ts';
 import { loadRepoConfig, runGates } from '../gates/index.ts';
 import { narrowTsgolint } from '../lint/tsgolint/index.ts';
 import { runMutationGate } from '../teeth/mutation-gate/index.ts';
-import { inputFile, type loadCiFastConfig } from './ci-fast-config.ts';
+import { inputFile, type FastGate, type loadCiFastConfig } from './ci-fast-config.ts';
+import { checkDevice, defaultDoctorSpec, probeDevice, realDoctorDeps } from './doctor.ts';
+import { evictWarm } from './warm-evict.ts';
 
 type Gates = ReturnType<typeof loadCiFastConfig>['gates'];
 type Worker = { repo: string; kit: string; env: NodeJS.ProcessEnv };
@@ -23,10 +25,12 @@ export function nativeTool({ kit, env }: Worker, name: NativeTool): string | und
   return resolveNativeBinary(name, { env, repoRoot: kit, ...(cacheDir ? { cacheDir } : {}) }) ?? undefined;
 }
 
-export async function structural(worker: Worker, binary: string | undefined) {
+/** The gates that also exist in TypeScript, for a machine without the native binary. */
+const PORTABLE: Partial<Record<FastGate, string>> = { 'doc-links': 'doc-links', secrets: 'secret-scan' };
+
+export async function structural(worker: Worker, binary: string | undefined, ids: readonly FastGate[]) {
   const { repo, env } = worker;
   if (binary) {
-    const ids = ['doc-links', 'secrets'];
     const run = spawnSync(binary, ['--repo', repo, '--json', '--only', ids.join(',')], { env, encoding: 'utf8', timeout: 120_000 });
     if (run.error || run.status === null) throw new Error('native gate execution failed');
     const report = parseJson(run.stdout);
@@ -36,8 +40,10 @@ export async function structural(worker: Worker, binary: string | undefined) {
     const failed = gates.filter(row => field(row, 'ok') !== true).map(row => field(row, 'id'));
     return { ok: !failed.length && run.status === 0 && field(report, 'ok') === true, engine: 'rust', failed };
   }
+  const native = ids.filter(id => PORTABLE[id] === undefined);
+  if (native.length) throw new Error('install siso-fast-gates to run ' + native.join(', '));
   const result = await runGates(repo, loadRepoConfig(repo), {
-    only: ['doc-links', 'secret-scan'], today: new Date().toISOString().slice(0, 10),
+    only: ids.flatMap(id => PORTABLE[id] ?? []), today: new Date().toISOString().slice(0, 10),
   });
   const failed = result.findings.filter(f => f.severity === 'error').map(f => f.rule);
   return { ok: !failed.length, engine: 'ts', failed };
@@ -104,4 +110,28 @@ export function checkSandbox(worker: Worker, plan: NonNullable<Gates['sandbox']>
     chdir: worker.repo, ro, denyNet: true, envClear: true, env: { TZ: 'UTC' }, timeoutMs: 60_000,
   }, binary);
   return { ok: result.status === 0, sandbox: 'landlock', abi: probe.landlock_abi, status: result.status };
+}
+
+/** Migrations through the SQL walls. A missing linter fails the stage unless the contract asks for the static guard alone. */
+export function checkSql({ repo, env }: Worker, plan: NonNullable<Gates['sql']>) {
+  inputFile(repo, plan.migrations);
+  const { ok, filesChecked, statements, findings, problems } = checkSqlSafety({ ...plan, repo, env });
+  const log = [...problems.map(text => 'FAIL sql-safety: ' + text),
+    ...findings.map(f => `FAIL ${f.rule}: ${f.file}:${String(f.line)} ${f.message}`)].join('\n');
+  return { result: { ok, files: filesChecked, statements, findings: findings.length, problems }, log };
+}
+
+/** Node, Git, tools and paths this device must have before any work starts. */
+export function preflight({ repo, env }: Worker, plan: NonNullable<Gates['doctor']>) {
+  const spec = defaultDoctorSpec({ ...plan, paths: plan.paths.map(path => join(repo, path)) });
+  const { ok, hash, missing } = checkDevice(spec, probeDevice(spec, realDoctorDeps(env)));
+  return { ok, hash, missing: missing.map(({ component, fix }) => ({ component: component.replace(repo + '/', ''), fix: fix.replace(repo + '/', '') })) };
+}
+
+/** Hold the warm folders of this machine to their budget. Only a trusted push removes anything, any other run reports. */
+export function warmBudget(plan: NonNullable<Gates['evict']>, env: NodeJS.ProcessEnv, apply: boolean) {
+  const root = env['SISO_CI_WARM_ROOT'] || join(env['HOME'] || homedir(), '.cache', 'siso-ci', 'warm');
+  if (!existsSync(root)) return { ok: true, applied: false, bytesBefore: 0, bytesAfter: 0 };
+  const { withinBudget, bytesBefore, bytesAfter, entries } = evictWarm({ ...plan, root, apply, now: Date.now() });
+  return { ok: withinBudget && !entries.some(({ fate }) => fate === 'failed'), applied: apply, bytesBefore, bytesAfter };
 }
