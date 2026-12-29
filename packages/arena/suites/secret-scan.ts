@@ -41,7 +41,10 @@ export const SECRET_CASES: readonly SecretCase[] = [
   { name: 'npm', secret: true, line: (r) => `//registry.npmjs.org/:_authToken=${['np', 'm_'].join('')}${r(LETTERS, 36)}` },
   {
     name: 'private-key', secret: true,
-    line: (r) => [`-----BEGIN ${['PRI', 'VATE'].join('')} KEY-----`, r(LETTERS, 64), r(LETTERS, 64), r(LETTERS, 40), `-----END ${['PRI', 'VATE'].join('')} KEY-----`].join('\n'),
+    line: (r) => [
+      `-----BEGIN ${['PRI', 'VATE'].join('')} KEY-----`, r(LETTERS, 64), r(LETTERS, 64), r(LETTERS, 40),
+      `-----END ${['PRI', 'VATE'].join('')} KEY-----`,
+    ].join('\n'),
   },
   { name: 'gitlab', secret: true, line: (r) => `GITLAB_PAT=${['gl', 'pat-'].join('')}${r(LETTERS, 20)}` },
   { name: 'sendgrid', secret: true, line: (r) => `mail.setApiKey('${['S', 'G.'].join('')}${r(LETTERS, 22)}.${r(LETTERS, 43)}')` },
