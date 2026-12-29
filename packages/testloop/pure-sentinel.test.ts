@@ -1,7 +1,7 @@
 // Catches: shared-process test leaks (process.env, process.chdir, globalThis) passing undetected or leaking secret values in errors.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -179,4 +179,52 @@ test('module-scope mutation is caught on load and clean self-restoring files pas
 
   const cleanRun = runTestFiles(dir, [selfClean]);
   assert.equal(cleanRun.status, 0, `clean self-restoring test must pass:\n${cleanRun.output}`);
+});
+
+test('planted in-place changes of builtins, symbol keys and prototypes are named, and the next file gets the real ones back', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pure-sentinel-builtin-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const clean = join(dir, '02-clean.test.ts');
+  writeFileSync(clean, [
+    "import assert from 'node:assert/strict';", "import { test } from 'node:test';", "test('sees the real builtins', () => {",
+    "  assert.ok(Date.now() > 1e12); assert.ok(Math.random() < 1); assert.match(String(fetch), /fetch/); assert.equal(typeof structuredClone, 'function');",
+    "  assert.equal(Reflect.get(globalThis, Symbol.for('leak')), undefined); assert.equal(Reflect.get([], 'leak'), undefined);",
+    "  assert.equal(new Date(0).getTime(), 0); assert.match(String(setTimeout), /TIMEOUT_MAX|function setTimeout/);", '});', '',
+  ].join('\n'));
+  const PLANTED: Readonly<Record<string, readonly [code: string, name: RegExp]>> = {
+    'Date.now': ['Date.now = () => 0;', /leaked builtin Date\.now into/],
+    'Math.random': ['Math.random = () => 7;', /leaked builtin Math\.random into/],
+    fetch: ['globalThis.fetch = async () => new Response();', /leaked global fetch into/],
+    'a timer function': ['Reflect.set(globalThis, "setTimeout", () => 0);', /leaked global setTimeout into/],
+    'a symbol': ["Reflect.set(globalThis, Symbol.for('leak'), 1);", /leaked global Symbol\(leak\) into/],
+    'a prototype': ['Object.assign(Array.prototype, { leak: 1 });', /leaked builtin Array\.prototype\.leak into/],
+    'a method of a prototype': ['Date.prototype.getTime = () => 5;', /leaked builtin Date\.prototype\.getTime into/],
+    'a removed global': ["Reflect.deleteProperty(globalThis, 'structuredClone');", /leaked global structuredClone into/],
+  };
+  for (const [what, [code, name]] of Object.entries(PLANTED)) {
+    const leaker = join(dir, '01-leak.test.ts');
+    writeFileSync(leaker, `import { test } from 'node:test';\ntest('leaks', () => { ${code} });\n`);
+    const { status, output } = runTestFiles(dir, [leaker, clean]);
+    assert.notEqual(status, 0, what);
+    assert.match(output, name, what);
+  }
+  // At the boundary the culprit is told and all is put back, so a third file is clean.
+  const leaker = join(dir, '01-leak.test.ts'), third = join(dir, '03-clean.test.ts');
+  writeFileSync(leaker, `import { test } from 'node:test';\ntest('leaks', () => { ${Object.values(PLANTED).map(([code]) => code).join(' ')} });\n`);
+  writeFileSync(third, readFileSync(clean, 'utf8').replace('sees the real', 'also sees the real'));
+  assert.match(runTestFiles(dir, [leaker, clean, third]).output, /ok \d+ - also sees the real builtins/);
+});
+
+test('what Node itself puts off until it is used, and a mock that its test takes back, are no leaks', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pure-sentinel-lazy-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const file = join(dir, '01-lazy.test.ts'), next = join(dir, '02-next.test.ts');
+  writeFileSync(file, [
+    "import { test } from 'node:test';", "test('looks at every global', async (t) => {",
+    "  for (const key of Reflect.ownKeys(globalThis)) if (!/Storage$/.test(String(key))) Reflect.get(globalThis, key);",
+    "  await (await fetch('data:,ok')).text();", "  t.mock.method(Date, 'now', () => 0); t.mock.timers.enable({ apis: ['setTimeout'] });", '});', '',
+  ].join('\n'));
+  writeFileSync(next, "import { test } from 'node:test';\ntest('next', () => {});\n");
+  const { status, output } = runTestFiles(dir, [file, next]);
+  assert.equal(status, 0, output);
 });

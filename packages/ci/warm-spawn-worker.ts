@@ -7,7 +7,8 @@
 //   anything odd what a next call could notice (a changed built-in or global, a listener, a timer without a claim on the process, a pid that was read)
 //                is not repaired: this process then ends as any other would, and the pool starts a new one.
 // What it cannot do as a new process would it says before anything has run (`cold`), and the caller starts a real one.
-// Known limits: what Node keeps only inside itself (which DNS servers to ask) is not seen. At the bottom of a stack, where a real process has lines about
+// Known limits: what Node keeps only inside itself is seen where it is set through a function (DNS servers, FIPS, address families), not beyond that, and
+// performance.now() and process.uptime() count from the start of this process. At the bottom of a stack, where a real process has lines about
 // Node's own files, there are lines about this one. After process.exit(), a `finally` or `catch` on the way out runs with its output closed and its
 // imported built-ins dead; a built-in that was copied to a variable before still works there. An `await` that nothing answers ends with 13 as it should,
 // but without Node's warning that says where it stands.
@@ -15,18 +16,23 @@
 // Start: node --experimental-vm-modules --experimental-import-meta-resolve warm-spawn-worker.ts <folder with the pipes `jobs` and `said`>
 import asyncHooks from 'node:async_hooks';
 import { ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import crypto, { createHash } from 'node:crypto';
+import dgram from 'node:dgram';
+import dns from 'node:dns';
 import { EventEmitter } from 'node:events';
-import { closeSync, constants, existsSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import fs, {
+  closeSync, constants, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync, writeSync,
+} from 'node:fs';
+import http from 'node:http';
 import loader, { isBuiltin } from 'node:module';
-import { Server, Socket } from 'node:net';
+import net, { Server, Socket } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
 import v8, { deserialize, serialize } from 'node:v8';
 import vm, { type Module, type SourceTextModule as TextModule } from 'node:vm';
-import { Worker } from 'node:worker_threads';
+import { MessagePort, Worker } from 'node:worker_threads';
 import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 import { isWarmJob, type WarmJob } from './warm-spawn.ts';
 
@@ -98,7 +104,8 @@ function builtin(specifier: string): Module {
   const real = new Map<string, unknown>([...names.map((name): [string, unknown] => [name, Reflect.get(all, name)]), ['default', all]]);
   const module = new SyntheticModule([...real.keys()], () => { set(real); }, { identifier: id });
   const set = (values: Exports): void => { for (const [name, value] of values) module.setExport(name, value); };
-  watched.push(snapshot(all));
+  if (id !== 'node:process' && id !== 'node:module') watchInside(all); // the first is watched by itself, and the second fills its tables as it works
+  watched.push(snapshot(all)); // after the look inside: some getters give way to their value at the first one
   builtins.set(id, { module, real, set });
   return module;
 }
@@ -263,6 +270,7 @@ let odd = '';
 /** Whatever has properties of its own. */
 type Thing = Parameters<typeof Reflect.ownKeys>[0];
 const things = new Set<Thing>();
+const isThing = (x: unknown): x is Thing => (typeof x === 'object' && x !== null) || typeof x === 'function';
 interface Snapshot { readonly of: Thing; readonly keys: readonly PropertyKey[]; readonly were: readonly (PropertyDescriptor | undefined)[] }
 let watched: Snapshot[] = [];
 const CHANGES = new Set<PropertyKey>(['argv', 'execArgv', 'exitCode', '_exiting', '_events', '_eventsCount', 'domain', 'ppid']);
@@ -271,8 +279,30 @@ function snapshot(of: Thing): Snapshot {
   const keys = keysOf(of);
   return { of, keys, were: keys.map((key) => Object.getOwnPropertyDescriptor(of, key)) };
 }
+/** What stands behind a getter that also can be set, such as http.globalAgent: the getter stays the same when it is. */
+const behind: { readonly of: Thing; readonly key: PropertyKey; readonly was: unknown }[] = [];
+const inside = new Set<Thing>();
+/** The parts of a built-in module that have parts themselves: fs.promises, http.globalAgent with its lists, the prototype of every class. */
+function watchInside(of: Thing, depth = 2): void {
+  for (const key of Object.keys(of)) { // a hidden getter may be one that warns, or that changes by this very look
+    const value: unknown = Reflect.get(of, key);
+    if (Object.getOwnPropertyDescriptor(of, key)?.set !== undefined) behind.push({ of, key, was: value });
+    const part: unknown = typeof value === 'function' ? Reflect.get(value, 'prototype') : value;
+    if (!isThing(part) || ArrayBuffer.isView(part) || things.has(part) || inside.has(part)) continue;
+    inside.add(part);
+    if (depth > 1 && typeof value !== 'function') watchInside(part, depth - 1);
+    watched.push(snapshot(part));
+    if (typeof value === 'function') continue;
+    if (part instanceof EventEmitter) { // `CHANGES` leaves out who listens
+      const heard: unknown = Reflect.get(part, '_events');
+      if (isThing(heard)) watched.push(snapshot(heard));
+    }
+  }
+}
 /** The name of the first thing that is not as it was. */
 function touched(): string {
+  const other = behind.find(({ of, key, was }) => !Object.is(Reflect.get(of, key), was));
+  if (other !== undefined) return `changed ${String(other.key)}`;
   for (const { of, keys, were } of watched) {
     const now = keysOf(of);
     if (now.length > keys.length) return `new ${now.filter((key) => !keys.includes(key)).map(String).join()}`;
@@ -284,12 +314,11 @@ function touched(): string {
   }
   return '';
 }
-/** The few things about the process itself. The lowest free file number tells of a file that was left open. */
+/** The few things about the process itself. All open file numbers, not just the lowest free one: a file may be left open above a gap. */
 function state(): string {
-  const free = openSync('/dev/null', 'r');
-  closeSync(free);
+  const open = readdirSync('/dev/fd').toSorted().join();
   const heard = [process, ...outputs].map((x) => x.eventNames().map((name) => `${String(name)} ${String(x.listenerCount(name))}`).join());
-  return [String(free), String(process.umask()), process.title, String(EventEmitter.defaultMaxListeners), ...heard].join(';');
+  return [open, String(crypto.getFips()), String(process.umask()), process.title, String(EventEmitter.defaultMaxListeners), ...heard].join(';');
 }
 /** See to it that `seen` hears when this is used, be it a function or a value. */
 function notice<T extends Thing>(on: T, name: keyof T & string, seen: (name: string) => void): void {
@@ -309,7 +338,7 @@ const refuse = (name: string): never => {
 };
 
 // ---- One call after the other.
-let over = false, left: number | null = null;
+let over = false, left: number | null = null, zone: string | undefined;
 // To open a pipe for reading waits for a writer. The pool may be gone by now, so for that moment this process is one itself.
 const writer = openSync(join(folder, 'jobs'), constants.O_RDWR), jobs = openSync(join(folder, 'jobs'), constants.O_RDONLY);
 closeSync(writer);
@@ -343,6 +372,7 @@ function start({ job: { file, args, env, ppid }, call, root }: Prepared): void {
   aim(1, join(folder, 'out'));
   aim(2, join(folder, 'err'));
   setEnvironment(env);
+  zone = env['TZ'];
   process.argv = [process.execPath, file, ...args];
   process.exitCode = undefined;
   Object.defineProperty(process, 'ppid', { configurable: true, enumerable: true, value: ppid });
@@ -402,7 +432,7 @@ function end(): void {
   if (!over) process.exitCode = 13; // an `await` at the top that nothing will ever answer
   if (left !== null) for (const { real, set } of builtins.values()) set(real);
   const now = state();
-  odd ||= !over ? 'unanswered await' : now !== quiet ? `${quiet} -> ${now}` : touched();
+  odd ||= !over ? 'unanswered await' : now !== quiet ? `${quiet} -> ${now}` : process.env['TZ'] !== zone ? 'changed TZ' : touched();
   const { heapUsed, external } = process.memoryUsage();
   if (heapUsed + external > MAX_BYTES) odd ||= 'too much memory';
   if (odd !== '') return; // and Node ends this process
@@ -412,16 +442,26 @@ function end(): void {
   next();
 }
 
-const timer = setTimeout(() => undefined);
+const timer = setTimeout(() => undefined), soon = setImmediate(() => undefined);
 clearTimeout(timer);
+clearImmediate(soon);
 for (const name of ['pid', 'stdin', 'getBuiltinModule', 'setUncaughtExceptionCaptureCallback'] as const) notice(process, name, last);
 notice(AbortSignal, 'timeout', last);
 notice(v8, 'setFlagsFromString', last);
 notice(asyncHooks, 'createHook', last);
 notice(loader, 'createRequire', last);
 for (const name of ['registerHooks', 'register'] as const) notice(loader, name, refuse);
-for (const kind of [Socket, Server, ChildProcess, Worker]) notice(kind.prototype as { unref(): unknown }, 'unref', last);
-notice(Object.getPrototypeOf(timer) as { unref(): unknown }, 'unref', last);
+for (const on of [
+  ...[Socket, Server, ChildProcess, Worker, dgram.Socket, MessagePort].map((kind) => kind.prototype), Object.getPrototypeOf(timer),
+] as { unref(): unknown }[]) if (Object.hasOwn(on, 'unref')) notice(on, 'unref', last);
+// Such an immediate runs only if something else keeps Node going, and here something does (see `start`).
+notice(Object.getPrototypeOf(soon) as { unref(): unknown }, 'unref', refuse);
+// What Node keeps where nobody can look, and the only ways to set it.
+for (const [on, names] of [
+  [fs, ['watch', 'watchFile']], [dns, ['setServers', 'setDefaultResultOrder']], [dns.promises, ['setServers', 'setDefaultResultOrder']], [http, ['setMaxIdleHTTPParsers']],
+  [net, ['setDefaultAutoSelectFamily', 'setDefaultAutoSelectFamilyAttemptTimeout']], [crypto, ['setEngine', 'setFips']],
+  [nodeModule('node:tls') ?? {}, ['setDefaultCACertificates']], [nodeModule('node:diagnostics_channel') ?? {}, ['subscribe', 'channel', 'tracingChannel']],
+] as readonly (readonly [Thing, readonly string[]])[]) for (const name of names) if (Object.hasOwn(on, name)) notice(on as Record<string, unknown>, name, last);
 // Node warns only once, and this file has used it: said here for the program, which would hear it in a new process.
 notice(loader, 'stripTypeScriptTypes', (name) => {
   if (odd !== name) process.emitWarning(`${name} is an experimental feature and might change at any time`, 'ExperimentalWarning');
@@ -436,8 +476,16 @@ await new Promise<void>((closed) => { new Socket({ fd: openSync(join(folder, 'sa
 process.on('beforeExit', end);
 notice(loader, 'syncBuiltinESMExports', refuse);
 for (const one of [
-  globalThis, process, console, Buffer, EventEmitter, Readable, inspect.defaultOptions, Math, JSON, Reflect, Object, Function, Array, String, Number, Boolean,
-  Symbol, BigInt, Promise, RegExp, Date, Error, TypeError, Map, Set, WeakMap, WeakSet, ArrayBuffer, Uint8Array, URL, URLSearchParams, Intl, ...outputs,
+  globalThis, process, console, Buffer, EventEmitter, Readable, inspect.defaultOptions, ...outputs,
+  // Every global with a value; one that Node loads at the first look changes by that look, and that is seen on globalThis.
+  ...Reflect.ownKeys(globalThis).map((key): unknown => Object.getOwnPropertyDescriptor(globalThis, key)?.value).filter(isThing),
+  ...Object.getOwnPropertyNames(Intl).map((name): unknown => Reflect.get(Intl, name)).filter(isThing),
+  // What no global leads to: the class behind Uint8Array and its kin, and what iterators and async functions are made of.
+  Object.getPrototypeOf(Uint8Array) as Thing, ...[[].values(), new Map().keys(), new Set().keys(), ''.matchAll(/./g), (function* () { /* none */ })(),
+    (async function* () { /* none */ })(), async () => undefined].flatMap((x) => {
+    const near = Object.getPrototypeOf(x) as Thing;
+    return [near, Object.getPrototypeOf(near) as Thing];
+  }),
 ]) {
   things.add(one);
   if ('prototype' in one && typeof one.prototype === 'object' && one.prototype !== null) things.add(one.prototype);

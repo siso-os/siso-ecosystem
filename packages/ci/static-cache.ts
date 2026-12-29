@@ -11,6 +11,7 @@ import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseJson, readBedrockCi, sha256, type CiCheck } from '../contract/contract.api.ts';
 import { BEDROCK_SIBLINGS, bedrockCheckId } from './bedrock-checks.ts';
+import { nativeTools, resolveNativeBinary } from '../host/native-bin.api.ts';
 import { canonicalJson } from './proof-passport.ts';
 import {
   computeReaderDigest, foldPaths, heldOutsideGit, IGNORED_OK, observedArgs, observedDigest, observedInputs,
@@ -43,11 +44,14 @@ export const DEFAULT_VOLATILE_ENV: ReadonlySet<string> = new Set([
   'SISO_PG_POOL_SHARDS',
 ]);
 
-/** Host/PATH tools that static checks may invoke; first match on PATH (realpath:size:mtimeMs) enters the key. */
+/** Host tools that static checks may invoke. The first on PATH (realpath:size:mtimeMs) enters the key; of our own `siso-*` binaries
+ *  also the bytes of the one that checks really start, which is seldom on PATH. One that is not installed is null. */
 export const DEFAULT_PATH_TOOLS: readonly string[] = [
   'git', 'sh', 'bash', 'python3', 'actionlint', 'zizmor', 'dotenv-linter', 'betterleaks',
   'gitleaks', 'osv-scanner', 'squawk', 'pgfence', 'semgrep', 'sqlfluff', 'shellcheck',
   'hadolint', 'typos', 'trivy', 'oxlint', 'tsgo', 'tsgolint', 'ast-grep', 'knip', 'tsc',
+  'siso-fast-gates', 'siso-fast-cas', 'siso-sqlcheck', 'siso-seam-xray', 'siso-pg-proxy', 'siso-git-guard', 'siso-leak-scan',
+  'siso-oss-check-native',
 ];
 
 
@@ -235,10 +239,34 @@ interface KitFactsValue {
 }
 type KitFactsResult = { readonly facts: KitFactsValue } | { readonly why: string };
 
+const digests = new Map<string, { readonly stamp: string; readonly digest: string }>();
+function bytesOf(path: string): string {
+  const real = realpathSync(path), s = statSync(real, { bigint: true });
+  const stamp = [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':'), hit = digests.get(real);
+  if (hit?.stamp === stamp) return hit.digest;
+  const digest = sha256(readFileSync(real));
+  digests.set(real, { stamp, digest });
+  return digest;
+}
+/** The native binary a check would start, by its bytes: from its override, the shared folder or the crate's own build. */
+function nativeStamp(name: string, env: NodeJS.ProcessEnv): string | null {
+  const tool = nativeTools.find((t) => t === name);
+  if (tool === undefined) return null;
+  try {
+    const path = resolveNativeBinary(tool, { env });
+    return path === null ? null : `${path}:${bytesOf(path)}`;
+  } catch (error) { // there, and refused: the check fails on it too, and its key must not be that of a machine without it
+    return `refused: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 function pathToolStamps(probe: StaticProbe, tools: readonly string[]): readonly (readonly [string, string | null])[] {
   const env = probe.env();
   const dirs = (env['PATH'] ?? '').split(delimiter).filter(Boolean);
-  return tools.map((t) => [t, dirs.map((d) => probe.stamp(join(d, t))).find((s) => s !== null) ?? null]);
+  return tools.map((t) => {
+    const found = [dirs.map((d) => probe.stamp(join(d, t))).find((s) => s !== null) ?? null, nativeStamp(t, env)].filter((s) => s !== null);
+    return [t, found.length === 0 ? null : found.join('|')];
+  });
 }
 
 function finishKitFacts(

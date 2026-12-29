@@ -19,6 +19,27 @@ export const REQUIRED_PROOF_SLOTS = [
 
 const GIT_SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
+/** What a slot holds when nobody filled it in: the shape of a digest, and proof of nothing. */
+const DUMMY_RE = /^0+$/;
+
+export type PassportClock = 'pr' | 'trunk';
+/** Where and with what the checks ran. Signed with the rest, so a passport of another repository, branch or clock does not fit here. */
+export interface PassportBinding {
+  /** `owner/name`. */
+  readonly repo?: string;
+  /** The full name: `refs/heads/main`, `refs/pull/7/merge`. */
+  readonly ref?: string;
+  readonly clock?: PassportClock;
+  /** See `toolchainDigest()`. */
+  readonly toolchainDigest?: string;
+}
+const BINDINGS = {
+  repo: { good: /^[\w.-]+\/[\w.-]+$/, reason: 'REPO_MISMATCH' },
+  ref: { good: /^refs\/[\x21-\x7e]+$/, reason: 'REF_MISMATCH' },
+  clock: { good: /^(?:pr|trunk)$/, reason: 'CLOCK_MISMATCH' },
+  toolchainDigest: { good: SHA256_RE, reason: 'TOOLCHAIN_MISMATCH' },
+} as const;
+const BOUND = ['repo', 'ref', 'clock', 'toolchainDigest'] as const;
 
 export interface ProofSlots {
   readonly ciProofDigest: string;
@@ -29,7 +50,7 @@ export interface ProofSlots {
   readonly scarCount: number;
 }
 
-export interface ProofPassportPayload {
+export interface ProofPassportPayload extends PassportBinding {
   readonly schema: typeof PROOF_PASSPORT_SCHEMA;
   readonly commitSha: string;
   readonly treeDigest: string;
@@ -52,7 +73,7 @@ export interface PassportKeypair {
   readonly privateKeyPem: string;
 }
 
-export interface IssuePassportInput {
+export interface IssuePassportInput extends PassportBinding {
   readonly commitSha: string;
   readonly treeDigest: string;
   readonly keyId: string;
@@ -73,6 +94,8 @@ export interface VerifyPassportOptions {
   readonly expectedCommitSha?: string;
   readonly expectedTreeDigest?: string;
   readonly expectedKeyId?: string;
+  /** Each part named here must be in the passport and be the same. One that is not bound at all is refused too. */
+  readonly expectedBinding?: PassportBinding;
   readonly nowMs?: number;
 }
 
@@ -85,6 +108,10 @@ export type PassportFailReason =
   | 'KEY_MISMATCH'
   | 'COMMIT_MISMATCH'
   | 'TREE_MISMATCH'
+  | 'REPO_MISMATCH'
+  | 'REF_MISMATCH'
+  | 'CLOCK_MISMATCH'
+  | 'TOOLCHAIN_MISMATCH'
   | 'EXPIRED';
 
 export type VerifyPassportResult =
@@ -132,6 +159,7 @@ function validateProofSlots(raw: unknown): { readonly ok: true; readonly slots: 
     if (typeof val !== 'string' || !SHA256_RE.test(val)) {
       return { ok: false, detail: `missing or invalid required proof slot: ${slot}` };
     }
+    if (DUMMY_RE.test(val)) return { ok: false, detail: `all-zero dummy digest in required proof slot: ${slot}` };
   }
   const scarCount = raw['scarCount'];
   if (typeof scarCount !== 'number' || !Number.isSafeInteger(scarCount) || scarCount < 0) {
@@ -150,6 +178,22 @@ function validateProofSlots(raw: unknown): { readonly ok: true; readonly slots: 
   };
 }
 
+/** What decides how a check runs besides the tree: the Node and the machine kind. The kit itself is pinned by the tree's kit.lock. */
+export const toolchainDigest = (): string =>
+  sha256(canonicalJson({ node: process.version, v8: process.versions.v8, platform: process.platform, arch: process.arch }));
+
+/** The bound parts that are there, or the name of the first that is not what it should be. */
+function readBinding(raw: Readonly<Record<string, unknown>>): PassportBinding | string {
+  const out: Record<string, string> = {};
+  for (const name of BOUND) {
+    const value = raw[name];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || !BINDINGS[name].good.test(value)) return name;
+    out[name] = value;
+  }
+  return out;
+}
+
 /** Issue a compact (<4 KB) Ed25519-signed siso.proof-passport/1 bundle. */
 export function issuePassport(input: IssuePassportInput): IssuedPassport {
   if (!GIT_SHA_RE.test(input.commitSha)) throw new TypeError('commitSha must be a 40- or 64-char lowercase hex SHA');
@@ -160,6 +204,9 @@ export function issuePassport(input: IssuePassportInput): IssuedPassport {
   }
   const checkedSlots = validateProofSlots(input.proofs);
   if (!checkedSlots.ok) throw new TypeError(checkedSlots.detail);
+  const { repo, ref, clock, toolchainDigest: toolchain } = input;
+  const binding = readBinding({ repo, ref, clock, toolchainDigest: toolchain });
+  if (typeof binding === 'string') throw new TypeError(`invalid ${binding}`);
   const privKey = toEd25519PrivateKey(input.privateKey);
   const nowMs = input.nowMs ?? Date.now();
   const payload: ProofPassportPayload = {
@@ -170,6 +217,7 @@ export function issuePassport(input: IssuePassportInput): IssuedPassport {
     expiresAt: new Date(nowMs + input.ttlSeconds * 1000).toISOString(),
     keyId: input.keyId.trim(),
     proofs: checkedSlots.slots,
+    ...binding,
   };
   const canonicalPayload = canonicalJson(payload);
   const payloadSha256 = sha256(canonicalPayload);
@@ -211,6 +259,8 @@ export function verifyPassport(rawOrObj: string | ProofPassport, options: Verify
   if (!validHeader) return { ok: false, reason: 'INVALID_SCHEMA', detail: 'payload missing valid commitSha, treeDigest, timestamps, or keyId' };
   const checkedSlots = validateProofSlots(rawPayload['proofs']);
   if (!checkedSlots.ok) return { ok: false, reason: 'MISSING_PROOF_SLOT', detail: checkedSlots.detail };
+  const binding = readBinding(rawPayload);
+  if (typeof binding === 'string') return { ok: false, reason: 'INVALID_SCHEMA', detail: `payload has an invalid ${binding}` };
   const payload: ProofPassportPayload = {
     schema: PROOF_PASSPORT_SCHEMA,
     commitSha,
@@ -219,6 +269,7 @@ export function verifyPassport(rawOrObj: string | ProofPassport, options: Verify
     expiresAt,
     keyId,
     proofs: checkedSlots.slots,
+    ...binding, // left out of the digest they could be changed at will
   };
   const canonicalPayload = canonicalJson(payload);
   const expectedDigest = sha256(canonicalPayload);
@@ -240,6 +291,12 @@ export function verifyPassport(rawOrObj: string | ProofPassport, options: Verify
   if (options.expectedTreeDigest !== undefined && payload.treeDigest !== options.expectedTreeDigest) {
     return { ok: false, reason: 'TREE_MISMATCH', detail: `treeDigest ${payload.treeDigest} !== expected ${options.expectedTreeDigest}` };
   }
+  for (const name of BOUND) {
+    const want = options.expectedBinding?.[name], have = payload[name];
+    if (want !== undefined && have !== want) {
+      return { ok: false, reason: BINDINGS[name].reason, detail: `${name} ${have ?? '(not bound)'} !== expected ${want}` };
+    }
+  }
   const issuedMs = Date.parse(payload.issuedAt);
   const expiresMs = Date.parse(payload.expiresAt);
   const nowMs = options.nowMs ?? Date.now();
@@ -252,10 +309,13 @@ export function verifyPassport(rawOrObj: string | ProofPassport, options: Verify
 export interface ProofPassportCliDeps {
   readonly stdout?: (text: string) => void;
   readonly stderr?: (text: string) => void;
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 const USAGE = 'usage: siso-proof-passport.ts --issue|--verify --in FILE [--key PEM] [--pub PEM] [--commit SHA] [--tree SHA] [--out FILE]'
   + ' [--manifest FILE --signer-pub FILE --repo DIR] [--json]\n'
+  + '       [--repo-id OWNER/NAME] [--ref REF] [--clock pr|trunk] [--toolchain-digest SHA256]: signed by --issue, required by --verify.'
+  + ' On GitHub Actions --issue and --strict take them from the run\n'
   + '       --verify --strict also needs --pub, --commit, --tree, --manifest, --signer-pub, --repo and --changed-base SHA or --changed-files PATH...\n';
 
 const DAY_MS = 86_400_000;
@@ -286,6 +346,35 @@ function strictRefusal(args: StrictArgs): string | null {
   return locked === null ? null : `${locked} decides how checks run, so a change to it needs a cold run`;
 }
 
+type BindingFlags = Readonly<Partial<Record<'repo-id' | 'ref' | 'clock' | 'toolchain-digest', string | undefined>>>;
+/** The flags; for what is not named, `known`. */
+function bindingOf(flags: BindingFlags, known: Readonly<Partial<Record<keyof PassportBinding, string | undefined>>> = {}): PassportBinding {
+  const read = readBinding({
+    repo: flags['repo-id'] ?? known.repo, ref: flags.ref ?? known.ref, clock: flags.clock ?? known.clock,
+    toolchainDigest: flags['toolchain-digest'] ?? known.toolchainDigest,
+  });
+  if (typeof read === 'string') throw new TypeError(`invalid ${read}`);
+  return read;
+}
+/** Only a push to the default branch is the trunk clock; every other run on GitHub Actions is the pr one. */
+function runOf(env: NodeJS.ProcessEnv): Partial<Record<keyof PassportBinding, string | undefined>> {
+  const { GITHUB_REPOSITORY: repo, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, SISO_CI_DEFAULT_BRANCH: branch } = env;
+  const trunk = event === 'push' && (branch ? ref === `refs/heads/${branch}` : ref?.startsWith('refs/heads/') === true);
+  return { repo: repo || undefined, ref: ref || undefined, clock: event ? (trunk ? 'trunk' : 'pr') : undefined, toolchainDigest: toolchainDigest() };
+}
+/** What --strict asks for: a proof of this repository, by this toolchain, from the trunk clock on the default branch. */
+function strictBinding(flags: BindingFlags, env: NodeJS.ProcessEnv): PassportBinding {
+  const run = runOf(env), branch = env['SISO_CI_DEFAULT_BRANCH'];
+  return bindingOf(flags, { ...run, ref: branch ? `refs/heads/${branch}` : undefined, clock: run.clock && 'trunk' });
+}
+/** Off GitHub Actions some of it is not known. What the passport says must then still be no pull request and no repository it cannot tell. */
+function strictUnknown(payload: PassportBinding, want: PassportBinding): string | null {
+  if (want.repo === undefined && payload.repo !== undefined) return `the passport is for ${payload.repo}; name this repository with --repo-id`;
+  if (want.clock === undefined && payload.clock === 'pr') return 'the passport is from the pr clock';
+  if (want.ref === undefined && payload.ref !== undefined && !/^refs\/heads\/(?!gh-readonly-queue\/)/.test(payload.ref)) return `the passport is from ${payload.ref}`;
+  return null;
+}
+
 /** CLI entrypoint for bin/siso-proof-passport.ts. */
 export function proofPassportMain(argv: readonly string[], deps: ProofPassportCliDeps = {}): number {
   const out = deps.stdout ?? ((s: string) => { process.stdout.write(s); });
@@ -301,6 +390,7 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
         key: { type: 'string' }, pub: { type: 'string' }, commit: { type: 'string' },
         manifest: { type: 'string' }, 'signer-pub': { type: 'string' }, repo: { type: 'string' },
         'manifest-id': { type: 'string' }, 'service-digest': { type: 'string' },
+        'repo-id': { type: 'string' }, ref: { type: 'string' }, clock: { type: 'string' }, 'toolchain-digest': { type: 'string' },
         tree: { type: 'string' }, 'key-id': { type: 'string' }, ttl: { type: 'string' }, now: { type: 'string' },
       },
     });
@@ -348,6 +438,7 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
         ttlSeconds,
         proofs: slots.slots,
         privateKey: readFileSync(v.key, 'utf8'),
+        ...bindingOf(v, runOf(deps.env ?? process.env)),
         ...(nowMs !== undefined ? { nowMs } : {}),
       });
       if (v.out !== undefined) writeFileSync(v.out, `${issued.json}\n`);
@@ -361,8 +452,10 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
       return 2;
     }
     const rawPassport = readFileSync(v.in, 'utf8');
+    const expectedBinding = v.strict ? strictBinding(v, deps.env ?? process.env) : bindingOf(v);
     const res = verifyPassport(rawPassport, {
       publicKey: readFileSync(v.pub, 'utf8'),
+      expectedBinding,
       ...(v.commit !== undefined ? { expectedCommitSha: v.commit } : {}),
       ...(v.tree !== undefined ? { expectedTreeDigest: v.tree } : {}),
       ...(v['key-id'] !== undefined ? { expectedKeyId: v['key-id'] } : {}),
@@ -378,6 +471,8 @@ export function proofPassportMain(argv: readonly string[], deps: ProofPassportCl
         err('siso-proof-passport: cold run: the passport is from the future or lasts longer than a day\n');
         return 1;
       }
+      const unknown = strictUnknown(res.payload, expectedBinding);
+      if (unknown !== null) { err(`siso-proof-passport: cold run: ${unknown}\n`); return 1; }
     }
     if (v.json) out(`${JSON.stringify(res)}\n`);
     else if (res.ok) out(`siso-proof-passport: verified ${res.bytes} B (${res.payloadSha256})\n`);

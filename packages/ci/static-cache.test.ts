@@ -14,7 +14,7 @@ import {
   type ObservedSpec, type ScanSpec,
 } from './static-cache-observed.ts';
 import {
-  cacheKey, DEFAULT_TREE_ONLY_CHECKS, defaultStaticCheckId, inputState, isTreeOnlyCheck,
+  cacheKey, DEFAULT_PATH_TOOLS, DEFAULT_TREE_ONLY_CHECKS, defaultStaticCheckId, inputState, isTreeOnlyCheck, localStaticKey,
   pruneReceipts, readReceipt, realStaticProbe, STATIC_CACHE_SCHEMA, staticCacheExec, writeReceipt,
   type StaticCacheContext, type StaticCacheStats, type StaticCheckPolicy, type StaticExecFn, type StaticProbe,
 } from './static-cache.ts';
@@ -155,6 +155,37 @@ test('defaultStaticCheckId classifies read-only static checks and rejects mutati
   assert.equal(defaultStaticCheckId(process.execPath, ['.agents/siso-kit.ts', 'sync', '.']), null);
   assert.equal(defaultStaticCheckId(process.execPath, ['--test', 'packages/ci/ci.test.ts']), null);
   assert.equal(defaultStaticCheckId('/bin/sh', ['-c', 'true']), null);
+});
+
+test('planted fix in a native binary: the same tree gets a new key, wherever the binary is, and an absent one is no error', (t) => {
+  const top = mkdtempSync(join(tmpdir(), 'siso-native-key-')), bins = join(top, 'bins'), path = join(top, 'path'), own = join(top, 'own');
+  t.after(() => { rmSync(top, { recursive: true, force: true }); });
+  for (const dir of [bins, path, own]) mkdirSync(dir);
+  const env = { PATH: path, SISO_NATIVE_BIN_DIR: bins };
+  const key = (more = {}): string => localStaticKey(top, 'tree', { ...env, ...more }, 'runner')('structural-gates', ['node', 'check.ts']);
+  const date = new Date('2026-01-01T00:00:00Z');
+  // The two versions have one size and one date, so only the bytes tell them apart.
+  const install = (file: string, version: 'a' | 'b'): void => { writeFileSync(file, version, { mode: 0o755 }); utimesSync(file, date, date); };
+  const none = key(), seen = new Set([none]);
+  assert.equal(key(), none);
+  const tools = DEFAULT_PATH_TOOLS.filter((name) => name.startsWith('siso-'));
+  assert.equal(tools.length, 8);
+  for (const tool of tools) {
+    if (tool !== 'siso-oss-check-native') {
+      const shared = join(bins, `${tool}-${process.platform}-${process.arch}`), set = { SISO_FAST_GATES_BIN: join(own, tool) };
+      for (const version of ['a', 'b'] as const) { install(shared, version); seen.add(key()); }
+      if (tool === 'siso-fast-gates') for (const version of ['a', 'b'] as const) { install(join(own, tool), version); seen.add(key(set)); }
+      rmSync(shared);
+    }
+    writeFileSync(join(path, tool), 'on PATH', { mode: 0o755 });
+    seen.add(key());
+    rmSync(join(path, tool));
+    assert.equal(key(), none, `${tool} is gone again`);
+  }
+  assert.equal(seen.size, 1 + 7 * 2 + 2 + 8, 'every binary and every version has a key of its own');
+  install(join(bins, `siso-sqlcheck-${process.platform}-${process.arch}`), 'a');
+  writeFileSync(join(bins, 'checksums.sha256'), `${'1'.repeat(64)}  siso-sqlcheck-${process.platform}-${process.arch}\n`);
+  assert.ok(!seen.has(key()), 'one that is refused is not one that is absent');
 });
 
 test('whole-tree cache replays identical clean trees, folds paths, and fails closed on dirty/corrupt/failed runs', async (t) => {

@@ -18,7 +18,7 @@ export interface Graph {
   readonly lex?: (file: string) => ReturnType<typeof lexJs>;
 }
 type LexResult = ReturnType<typeof lexJs>;
-const IO = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite)['"]/;
+const IO = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite|net|https?|http2|tls|dns|dns\/promises|dgram|os)['"]/;
 const SPAWNS = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(child_process|worker_threads|cluster|module|sqlite)['"]/;
 export const GLOBAL_IO = /\bprocess\s*\.\s*getBuiltinModule\b|\bfetch\s*\(/;
 const COMPUTED = /\b(?:import|require)\s*\(\s*(?!['"])/;
