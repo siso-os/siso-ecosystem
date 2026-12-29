@@ -1,0 +1,13 @@
+{
+  "about": "Copied unchanged from the Agent OS kit. Change them there, release, then copy the new files and this pin together.",
+  "release": "https://github.com/siso-os/agent-os/releases/download/kit-v1.3.0/agent-os-kit-v1.3.0.tar.gz",
+  "sha256": "d1d6512925c47b72d2c8853d93eba7d54d1afc8b529bdacdf6395e3a39de8f07",
+  "commit": "a762185ecdc166ef4ee6bbc4abc8c11c84bc5ddd",
+  "from": "work/kit/src",
+  "files": {
+    "cockpit.ts": "eb4aded24cdbc5024a6c9e487eb3d9f848ed0c48449826a5d6e79ab96e91f3a9",
+    "exit-drill.ts": "2fddcfe869d1d465af762c15772d00f74c104b244e595f438330270aa1557163",
+    "leak.ts": "94e85ab4d1a4ef98e252c30c695fb5ccb4439dfbd8b7b6e378404a7a135b360d",
+    "parse-json.ts": "76f731802e3a6f0633c168930a778b51e24abd528e50bd7df9d4ca7299311823"
+  }
+}

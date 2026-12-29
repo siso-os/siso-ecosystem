@@ -114,7 +114,7 @@
       "bucket": "extract-agent-os",
       "artifact": "none",
       "shipsToClients": false,
-      "reason": "Thin re-export shim to packs/agent-stack cockpit policy compiler."
+      "reason": "Re-export the pinned Agent OS cockpit compiler and Exit Drill packaged with the runtime."
     },
     "packages/code-grader": {
       "bucket": "check",
@@ -427,12 +427,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Offline checks for shard evidence, pin drift, package callers and placement."
-    },
-    "packs/agent-stack": {
-      "bucket": "extract-agent-os",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Agent Kit stack extracts to Agent OS."
     },
     "packs/business-starter": {
       "bucket": "archive",
