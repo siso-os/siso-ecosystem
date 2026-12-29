@@ -1,12 +1,12 @@
 // Killing tests for the warm PG16 pool daemon against a real PostgreSQL 16 (no mocks).
 // Run: TZ=UTC node --test --test-concurrency=2 pg-pool.test.ts
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { isPidAlive } from '../contract/contract.api.ts'
-import { initCluster, pgCtl, setInstance } from './pg-pool-daemon.ts'
+import { copyData, initCluster, pgCtl, setInstance } from './pg-pool-daemon.ts'
 import { PgPoolClient, readStamp, restartCluster } from './pg-pool-client.ts'
 import type { LeaseInfo } from './pg-pool-protocol.ts'
 import { PgConn, findPgBin } from './pg-wire.ts'
@@ -250,4 +250,35 @@ test('a client that finds a live process holding the spawn lock starts no second
   await assert.rejects(PgPoolClient.open({ stateDir, startTimeoutMs: 300, idleMs: 1_000 }), /pg-pool: daemon did not answer/)
   assert.equal(existsSync(join(stateDir, 'daemon.log')), false, 'it waited for the holder instead of spawning')
   assert.equal(readFileSync(join(stateDir, 'spawn.lock'), 'utf8'), `${process.pid}\n`, 'and left its lock alone')
+})
+
+test('a throwaway cluster has 1 MB of WAL and waits for no disk, and a copy of it is whole with and without --reflink', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pgpool-copy-')), bin = findPgBin(), base = join(dir, 'base'), path = process.env['PATH'] ?? ''
+  t.after(() => { process.env['PATH'] = path; rmSync(dir, { recursive: true, force: true }) })
+  await initCluster(bin, base)
+  // A `cp` that does not know the flag and fails half way: what it left must not end up in the copy, nor the copy inside of it.
+  const old = join(dir, 'old'), said = join(dir, 'said')
+  mkdirSync(old)
+  writeFileSync(join(old, 'cp'), `#!/bin/sh\necho "$2" >> '${said}'\ncase "$2" in --reflink*) mkdir "$4"; echo half > "$4/half"; exit 1;; esac\n`
+    + `PATH='${path}' exec cp "$@"\n`)
+  chmodSync(join(old, 'cp'), 0o755)
+  for (const [name, from] of [['new', path], ['fallback', `${old}:${path}`]] as const) {
+    const copy = join(dir, name)
+    process.env['PATH'] = from
+    await copyData(base, copy, true)
+    process.env['PATH'] = path
+    assert.deepEqual(readdirSync(copy).toSorted(), readdirSync(base).toSorted())
+    setInstance(copy, dir, 5432)
+    await pgCtl(bin, copy, 'start')
+    try {
+      const conn = await PgConn.connect({ socketDir: dir, port: 5432, database: 'postgres' })
+      const shown: Record<string, string | null | undefined> = {}
+      for (const what of ['wal_segment_size', 'fsync', 'synchronous_commit', 'full_page_writes', 'max_wal_size', 'min_wal_size'])
+        shown[what] = (await conn.query(`SHOW ${what}`)).rows[0]?.[0]
+      await conn.close()
+      assert.deepEqual(shown, { wal_segment_size: '1MB', fsync: 'off', synchronous_commit: 'off', full_page_writes: 'off',
+        max_wal_size: '1GB', min_wal_size: '80MB' })
+    } finally { await pgCtl(bin, copy, '-m', 'immediate', 'stop') }
+  }
+  assert.deepEqual(readFileSync(said, 'utf8').split('\n').slice(0, 2), ['--reflink=auto', base])
 })

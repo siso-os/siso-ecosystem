@@ -4,8 +4,10 @@
 //           count 0 in V8 block coverage, so their lines belong to no test.
 //   select  maps changed old-side line hunks onto those ranges and returns only the tests that executed a changed line.
 // Fail-closed: falls back to all known tests on new/deleted/untracked/binary files, manifests/configs, test edits,
-// files no recorded test executed (data/fixtures/prose), or changed code files that fail to parse. Any test whose own
-// recording or executed source blob differs from base, or that exited non-zero during build, is always forced in.
+// files no recorded test executed (data/fixtures/prose), changed lines no recorded test executed (an untaken branch, an
+// error path), changed code files that fail to parse, or a map recorded by another Node version. Any test whose own
+// recording or executed source blob differs from base, that exited non-zero during build, or that the map has never
+// seen is always forced in.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -386,7 +388,7 @@ export interface SymbolSelection {
   /** Why the run went full; empty in symbol mode. */
   readonly reasons: readonly string[];
   readonly tests: readonly string[];
-  /** Tests forced in because their recording is stale or exited non-zero at build time. */
+  /** Tests forced in because their recording is stale, exited non-zero at build time or does not exist. */
   readonly forced: readonly string[];
   readonly known: number;
   /** changed file -> tests that executed one of its changed lines. */
@@ -425,13 +427,27 @@ export interface SelectInput {
   readonly baseSha: (file: string) => string | null;
   /** Current text of a changed file, or null when missing. */
   readonly currentText: (file: string) => string | null;
+  /** Every test file of the repository (`repoTests`): the ones the map has never seen always run. */
+  readonly repoTests?: readonly string[];
+  /** The Node version that will run the tests; this process's own by default. */
+  readonly node?: string;
+}
+
+/** Test files in the work tree, tracked or not, ignored ones left out. */
+export function repoTests(root: string): string[] {
+  const listed = git(root, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']).split('\0');
+  return [...new Set(listed)].filter((f) => isTestFile(f) && existsSync(join(root, f))).toSorted();
 }
 
 /** Minimal tests for a change set, or every known test (fail-closed) with explicit reasons. */
 export function selectSymbolTests(input: SelectInput): SymbolSelection {
   const { map, changes } = input;
   const known = Object.keys(map.tests).toSorted();
+  const unseen = (input.repoTests ?? []).filter((t) => map.tests[t] === undefined);
+  const node = input.node ?? process.version;
   const reasons: string[] = [];
+  // Another V8 counts blocks in its own way, and another Node may take other branches.
+  if (map.node !== node) reasons.push(`the map was recorded by Node ${map.node}, and this is ${node}: rebuild it`);
   const changedTests = new Set<string>();
   for (const c of changes) {
     if (c.status !== 'modified') reasons.push(`${c.file}: ${c.status} file, so its reach is unknown`);
@@ -447,16 +463,15 @@ export function selectSymbolTests(input: SelectInput): SymbolSelection {
     }
     if (isTestFile(c.file) && c.status !== 'deleted' && input.currentText(c.file) !== null) changedTests.add(c.file);
   }
-  if (changes.length === 0) {
-    return { mode: 'symbol', reasons: [], tests: [], forced: [], known: known.length, byFile: {} };
+  if (changes.length === 0 && reasons.length === 0) {
+    return { mode: 'symbol', reasons: [], tests: unseen.toSorted(), forced: unseen.toSorted(), known: known.length, byFile: {} };
   }
-  if (reasons.length > 0) {
-    return {
-      mode: 'full', reasons, tests: [...new Set([...known, ...changedTests])].toSorted(),
-      forced: [], known: known.length, byFile: {},
-    };
-  }
-  const forced = new Set<string>();
+  const full = (): SymbolSelection => ({
+    mode: 'full', reasons, tests: [...new Set([...known, ...changedTests, ...unseen])].toSorted(),
+    forced: [], known: known.length, byFile: {},
+  });
+  if (reasons.length > 0) return full();
+  const forced = new Set<string>(unseen);
   for (const [t, e] of Object.entries(map.tests)) if (e.exit !== 0 || input.baseSha(t) !== e.h) forced.add(t);
   for (const [src, byTest] of Object.entries(map.cover)) {
     const h = input.baseSha(src);
@@ -465,15 +480,20 @@ export function selectSymbolTests(input: SelectInput): SymbolSelection {
   const byFile: Record<string, string[]> = {};
   const picked = new Set<string>(forced);
   for (const c of changes) {
-    const hits: string[] = [];
-    for (const [t, e] of Object.entries(map.cover[c.file] ?? {})) {
-      if (c.lines === 'all' || overlaps(e.r, c.lines.toSorted((a, b) => a[0] - b[0]))) {
-        hits.push(t);
-        picked.add(t);
+    const hits = new Set<string>(), rows = Object.entries(map.cover[c.file] ?? {});
+    // Hunk by hunk: a second edit that tests do reach says nothing about the one that none does.
+    for (const hunk of c.lines === 'all' ? ['all' as const] : c.lines) {
+      const reached = rows.filter(([, e]) => hunk === 'all' || overlaps(e.r, [hunk])).map(([t]) => t);
+      for (const t of reached) { hits.add(t); picked.add(t); }
+      if (reached.length === 0) {
+        const where = hunk === 'all' ? c.file : `${c.file}:${hunk[0]}-${hunk[1]}`;
+        reasons.push(`${where}: no recorded test executed these lines (an untaken branch or an uncalled function)`);
       }
     }
-    byFile[c.file] = hits.toSorted();
+    if (hits.size === 0 && c.lines !== 'all' && c.lines.length === 0) reasons.push(`${c.file}: changed, but no line says where`);
+    byFile[c.file] = [...hits].toSorted();
   }
+  if (reasons.length > 0) return full();
   return {
     mode: 'symbol', reasons: [], tests: [...picked].toSorted(),
     forced: [...forced].toSorted(), known: known.length, byFile,
@@ -567,7 +587,7 @@ function main(argv: readonly string[]): Promise<number> | number {
       const shas = gitBaseShas(root, base);
       baseSha = (f) => shas.get(f) ?? null;
     }
-    const sel = selectSymbolTests({ map, changes, baseSha, currentText: (f) => readText(root, f) });
+    const sel = selectSymbolTests({ map, changes, baseSha, currentText: (f) => readText(root, f), repoTests: repoTests(root) });
     const ms = Math.round((performance.now() - t0) * 100) / 100;
     if (values.json === true) {
       process.stdout.write(`${JSON.stringify({ ...sel, ms })}\n`);
@@ -579,7 +599,7 @@ function main(argv: readonly string[]): Promise<number> | number {
             + `${sel.reasons.map((r) => `  ${r}`).join('\n')}\n`,
         );
       } else {
-        const forcedNote = sel.forced.length > 0 ? ` (${sel.forced.length} forced: stale or red recording)` : '';
+        const forcedNote = sel.forced.length > 0 ? ` (${sel.forced.length} forced: stale, red or missing recording)` : '';
         process.stderr.write(
           `symbol-select: ${sel.tests.length}/${sel.known} test(s) for ${changes.length} changed file(s)`
             + ` in ${ms} ms${forcedNote}\n`,

@@ -61,7 +61,7 @@ test('arguments, folder, environment, input, both outputs, exit code, and a prog
     spawnSync('sh', ['-c', 'echo from the shell; pwd; echo "$MINE" >&2; cat'], { stdio: 'inherit' });
     process.exitCode = Number(process.argv[2]);`);
   const other = realpathSync(mkdtempSync(join(home, 'other-')));
-  await stays(file, ['3', 'two words', 'ü'], { input: 'line\n', env: { ...env, MINE: 'yes', TZ: 'Asia/Tokyo' } });
+  await stays(file, ['3', 'two words', 'ü'], { input: 'line\n', env: { ...env, MINE: 'yes', ZONE: 'Asia/Tokyo' } });
   const said = await stays(file, ['0'], { cwd: other });
   assert.doesNotMatch(String(said.stdout), /MINE|Tokyo|line/);
 });
@@ -128,6 +128,28 @@ const LEFTOVERS: Readonly<Record<string, readonly [code: string, why: string | R
   'a mask': [`process.umask(0o77);`, CHANGED_STATE],
   'a title': [`process.title = 'mine';`, CHANGED_STATE],
   'a lot of memory': [`export const all = new Uint8Array(750_000_000);`, 'too much memory'],
+  'a file left open above a gap': [`import { closeSync, openSync } from 'node:fs'; const low = openSync('/dev/null'); openSync('/dev/null'); closeSync(low);`,
+    CHANGED_STATE],
+  'a changed fs.promises': [`import fs from 'node:fs'; fs.promises.readFile = async () => 'mine';`, 'changed readFile'],
+  'a changed fs/promises': [`import fs from 'node:fs/promises'; fs.readFile = async () => 'mine';`, 'changed readFile'],
+  'a setting of the shared agent': [`import http from 'node:http'; http.globalAgent.maxSockets = 1;`, 'changed maxSockets'],
+  'a default of the shared agent': [`import https from 'node:https'; https.globalAgent.options.rejectUnauthorized = false;`, 'new rejectUnauthorized'],
+  'a listener on the shared agent': [`import http from 'node:http'; http.globalAgent.on('mine', () => {});`, 'new mine'],
+  'another shared agent': [`import http from 'node:http'; http.globalAgent = new http.Agent();`, 'changed globalAgent'],
+  'a method of a built-in class': [`import http from 'node:http'; http.Server.prototype.listen = () => {};`, 'new listen'],
+  'the DNS servers': [`import dns from 'node:dns'; dns.setServers(['127.0.0.1']);`, 'setServers'],
+  'the DNS servers by promises': [`import { setServers } from 'node:dns/promises'; setServers(['127.0.0.1']);`, 'setServers'],
+  'the DNS order': [`import { setDefaultResultOrder } from 'node:dns'; setDefaultResultOrder('ipv6first');`, 'setDefaultResultOrder'],
+  'the lowest TLS version': [`import tls from 'node:tls'; tls.DEFAULT_MIN_VERSION = 'TLSv1.3';`, 'changed DEFAULT_MIN_VERSION'],
+  'a singleton by Symbol.for()': [`globalThis[Symbol.for('mine')] = 1;`, 'new Symbol(mine)'],
+  'a singleton in a part of Node': [`import fs from 'node:fs'; fs.promises[Symbol.for('mine')] = 1;`, 'new Symbol(mine)'],
+  'a method of all typed arrays': [`Object.getPrototypeOf(Uint8Array.prototype).mine = 1;`, 'new mine'],
+  'a method of all iterators': [`Object.getPrototypeOf(Object.getPrototypeOf([].values())).mine = 1;`, 'new mine'],
+  'a changed RangeError': [`RangeError.prototype.name = 'mine';`, 'changed name'],
+  'a changed date format': [`Intl.DateTimeFormat.prototype.mine = 1;`, 'new mine'],
+  'another time zone': [`process.env.TZ = 'Asia/Tokyo'; console.log(new Date(0).getHours());`, 'changed TZ'],
+  'a watcher without a claim': [`import { watch } from 'node:fs'; watch('.').unref();`, 'watch'],
+  'a datagram socket without a claim': [`import { createSocket } from 'node:dgram'; createSocket('udp4').unref();`, 'unref'],
   // What Node keeps, or what a next call would share.
   'its number': [`console.log(process.pid > 1);`, 'pid'],
   'standard input as a stream': [`let all = ''; for await (const part of process.stdin) all += String(part); console.log(all.toUpperCase());`, 'stdin'],
@@ -329,6 +351,7 @@ test('what only a process of its own can do, after the program has begun: an err
   for (const [asked, code] of Object.entries({
     registerHooks: `import { registerHooks } from 'node:module'; if (Date.now() > 0) { registerHooks({}); }`,
     syncBuiltinESMExports: `import { syncBuiltinESMExports as sync } from 'node:module'; if (Date.now() > 0) { sync(); }`,
+    unref: `setImmediate(() => { console.log('a real process never says this'); }).unref();`,
     'import\\(./hooks.ts\\)': `await import('./hooks.ts');`, 'import\\(./named.ts\\)': `await import('./named.ts');`,
   })) {
     assert.ok(await pool.ready(20_000));
@@ -368,6 +391,9 @@ test('nobody free, and an environment that Node reads at its start: a real proce
   assert.ok(await pool.ready(20_000));
   assert.equal(runWarm(pool.folder, PROBE, [], { cwd: home, env: { ...env, NODE_OPTIONS: '--no-warnings' } }).how, 'other environment');
   assert.equal(runWarm(pool.folder, PROBE, [], { cwd: home, env: { ...env, LANG: 'de_DE.UTF-8' } }).how, 'other environment');
+  const clock = put('clock.ts', `console.log(new Date(0).getHours(), Intl.DateTimeFormat().resolvedOptions().timeZone, process.env['TZ']);`);
+  const zoned = runWarm(pool.folder, clock, [], { cwd: home, env: { ...env, TZ: 'Asia/Tokyo' } });
+  assert.deepEqual([zoned.how, String(zoned.stdout)], ['other environment', '9 Asia/Tokyo Asia/Tokyo\n'], 'TZ is not one of the values set for a call');
   // Another process that knows the folder.
   const other = spawnSync(process.execPath, [inner, pool.folder], { cwd: home, env, encoding: 'utf8' });
   assert.equal(other.stdout, 'warm 0\n', other.stderr);
@@ -442,4 +468,25 @@ test('a job is a job only when every part of it is there', () => {
   assert.equal(isWarmJob(job), true);
   const wrong = [{ file: 1 }, { args: 'b' }, { args: [1] }, { cwd: null }, { env: null }, { env: { C: 1 } }, { ppid: '1' }];
   assert.deepEqual([null, ...wrong.map((part) => ({ ...job, ...part }))].filter(isWarmJob), []);
+});
+
+test('a pool made with a time zone runs every program in it', async (t) => {
+  const zone = { ...env, TZ: 'Asia/Tokyo' }, tokyo = new WarmPool(1, zone);
+  t.after(() => tokyo.close());
+  const clock = put('clock.ts', `console.log(new Date(0).getHours(), Intl.DateTimeFormat().resolvedOptions().timeZone, process.env['TZ']);`);
+  for (let i = 0; i < 2; i++) {
+    assert.ok(await tokyo.ready(20_000));
+    const { how, ended, stdout } = tokyo.run(clock, [], { cwd: home, env: zone });
+    assert.deepEqual([how, ended, String(stdout)], ['warm', null, '9 Asia/Tokyo Asia/Tokyo\n']);
+  }
+  assert.equal(tokyo.run(clock, [], { cwd: home, env }).how, 'other environment');
+});
+
+test("the repo's own large commands load no test runner, and so run warm", async () => {
+  const repo = join(import.meta.dirname, '../..');
+  for (const args of [['bin/siso-kit.ts'], ['bin/siso-ci.ts', 'status']]) {
+    assert.ok(await pool.ready(20_000));
+    const { how } = pool.run(join(repo, args[0] ?? ''), args.slice(1), { cwd: repo, env });
+    assert.equal(how, 'warm', args.join(' '));
+  }
 });

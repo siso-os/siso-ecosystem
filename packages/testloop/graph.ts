@@ -16,9 +16,13 @@ export interface Graph {
   readonly closure: (file: string) => Closure;
   readonly text: (file: string) => string;
   readonly lex?: (file: string) => ReturnType<typeof lexJs>;
+  /** The files whose own code this one can reach, by the names it takes: also through a barrel that has code of its own.
+   *  With `by`, only through that one import: its path, and the names taken of it ('*' is all). */
+  readonly taken?: (file: string, by?: { readonly spec: string; readonly names: readonly string[] }) => ReadonlySet<string>;
 }
 type LexResult = ReturnType<typeof lexJs>;
-const IO = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite)['"]/;
+const IO = new RegExp(/(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?/.source
+  + /(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite|net|https?|http2|tls|dns|dns\/promises|dgram|os)['"]/.source);
 const SPAWNS = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(child_process|worker_threads|cluster|module|sqlite)['"]/;
 export const GLOBAL_IO = /\bprocess\s*\.\s*getBuiltinModule\b|\bfetch\s*\(/;
 const COMPUTED = /\b(?:import|require)\s*\(\s*(?!['"])/;
@@ -82,8 +86,9 @@ function parseSpecifiers(raw: string): { orig: string; alias: string }[] {
   for (const part of raw.split(',')) {
     const t = part.trim();
     if (!t || /^type\s+/.test(t)) continue;
-    const m = /^(\w+)(?:\s+as\s+(\w+))?$/.exec(t);
-    if (m && m[1]) out.push({ orig: m[1], alias: m[2] ?? m[1] });
+    const m = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(t);
+    // A name in quotes cannot be read here. No export has this one, and an unknown name takes all.
+    out.push(m?.[1] ? { orig: m[1], alias: m[2] ?? m[1] } : { orig: '*', alias: '*' });
   }
   return out;
 }
@@ -91,27 +96,37 @@ interface Barrel {
   readonly named: ReadonlyMap<string, { readonly target: string; readonly imported: string }>;
   readonly starAs: ReadonlyMap<string, string>;
   readonly stars: readonly string[];
+  /** Names, or '*', that it passes on from outside the repository, such as a part of Node. */
+  readonly foreign: ReadonlySet<string>;
 }
+/** Is this name one that the barrel's own files do not account for? Then it stands for all of the barrel. */
+const unknownTo = ({ stars, foreign }: Barrel, name: string): boolean => stars.length === 0 || foreign.has('*') || foreign.has(name);
 function parseBarrel(file: string, stripped: string, resolve: ResolveSpec): Barrel | null {
-  if (stripped.replace(BARREL_STMT, '').trim() !== '') return null;
+  return stripped.replace(BARREL_STMT, '').trim() === '' ? reexports(file, stripped, resolve) : null;
+}
+function reexports(file: string, stripped: string, resolve: ResolveSpec): Barrel {
   const named = new Map<string, { target: string; imported: string }>();
   const starAs = new Map<string, string>();
-  const stars: string[] = [];
+  const stars: string[] = [], foreign = new Set<string>();
   for (const m of stripped.matchAll(NAMED_RE)) {
     if (m[1] !== 'export') continue;
     const target = resolve(file, m[3] ?? '');
-    if (!target) continue;
-    for (const s of parseSpecifiers(m[2] ?? '')) named.set(s.alias, { target, imported: s.orig });
+    for (const s of parseSpecifiers(m[2] ?? '')) {
+      if (target) named.set(s.alias, { target, imported: s.orig });
+      else foreign.add(s.alias);
+    }
   }
   for (const m of stripped.matchAll(STAR_AS_EXPORT)) {
     const target = resolve(file, m[2] ?? '');
     if (target && m[1]) starAs.set(m[1], target);
+    else if (m[1]) foreign.add(m[1]);
   }
   for (const m of stripped.matchAll(STAR_EXPORT)) {
     const target = resolve(file, m[1] ?? '');
     if (target) stars.push(target);
+    else foreign.add('*');
   }
-  return { named, starAs, stars };
+  return { named, starAs, stars, foreign };
 }
 interface Edge { readonly target: string; readonly names: readonly string[] | null }
 function parseEdges(file: string, stripped: string, resolve: ResolveSpec, missing: Set<string>): Edge[] {
@@ -277,6 +292,7 @@ export function makeGraph(root: string): Graph {
           if (direct) { work.push({ file: direct.target, names: [direct.imported] }); continue; }
           const ns = barrel.starAs.get(n);
           if (ns) { work.push({ file: ns, names: null }); continue; }
+          if (unknownTo(barrel, n)) { work.push({ file: f, names: null }); continue; }
           for (const star of barrel.stars) work.push({ file: star, names: [n] });
         }
         continue;
@@ -298,5 +314,50 @@ export function makeGraph(root: string): Graph {
     memo.set(file, out);
     return out;
   };
-  return { closure, text, lex: lexOf };
+  const takenMemo = new Map<string, ReadonlySet<string>>();
+  const partsMemo = new Map<string, { readonly passes: Barrel; readonly own: readonly Edge[]; readonly bare: boolean }>();
+  const partsOf = (file: string) => {
+    let parts = partsMemo.get(file);
+    if (!parts) {
+      const stripped = importSourceOf(file), own = stripped.replace(BARREL_STMT, '');
+      parts = { passes: reexports(file, stripped, resolve), own: parseEdges(file, own, resolve, new Set()), bare: own.trim() === '' };
+      partsMemo.set(file, parts);
+    }
+    return parts;
+  };
+  /** `export … from` gives the module itself no name, so its own code cannot use what is passed on: only who asks for the name does. */
+  const taken: NonNullable<Graph['taken']> = (file, by) => {
+    const key = by ? `${file} ${by.spec} ${by.names.join()}` : file, hit = takenMemo.get(key);
+    if (hit) return hit;
+    const start = by ? resolve(file, by.spec) : file;
+    const own = new Set<string>(), whole = new Set<string>(), asked = new Set<string>();
+    const work: Edge[] = start === null ? [] : [{ target: start, names: by?.names ?? null }];
+    for (let item = work.pop(); item !== undefined; item = work.pop()) {
+      const { target: f, names } = item;
+      if (!CODE.test(f) || whole.has(f)) continue;
+      if (names === null) {
+        whole.add(f);
+        own.add(f);
+        work.push(...edgesOf(f));
+        continue;
+      }
+      const { passes, own: edges, bare } = partsOf(f);
+      if (!bare && !own.has(f)) {
+        own.add(f);
+        work.push(...edges);
+      }
+      for (const n of names) {
+        if (asked.has(`${n} ${f}`)) continue;
+        asked.add(`${n} ${f}`);
+        const direct = passes.named.get(n), space = passes.starAs.get(n);
+        if (direct) work.push({ target: direct.target, names: [direct.imported] });
+        else if (space) work.push({ target: space, names: null });
+        else if (n === '*' || (bare && unknownTo(passes, n))) work.push({ target: f, names: null });
+        else for (const target of passes.stars) work.push({ target, names: [n] });
+      }
+    }
+    takenMemo.set(key, own);
+    return own;
+  };
+  return { closure, text, lex: lexOf, taken };
 }

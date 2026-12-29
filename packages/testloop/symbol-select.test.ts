@@ -20,6 +20,7 @@ import {
   hunkLines,
   parseUnifiedDiff,
   readSymbolMap,
+  repoTests,
   selectSymbolTests,
   SYMBOL_MAP_SCHEMA,
   toRanges,
@@ -88,6 +89,7 @@ const selectAt = (dir: string, map: SymbolMap, base = 'HEAD'): SymbolSelection =
     changes: gitChanges(dir, base),
     baseSha: (f) => shas.get(f) ?? null,
     currentText: (f) => { try { return readFileSync(join(dir, f), 'utf8'); } catch { return null; } },
+    repoTests: repoTests(dir),
   });
 };
 
@@ -206,6 +208,62 @@ describe('symbol-level selection over a recorded V8 coverage map', () => {
       assert.match(sel.reasons.join('\n'), reason);
     });
   }
+
+  test('planted bug in an untaken branch: an edit no recorded test executed selects every test, never none', async () => {
+    reset();
+    const guarded = MATH.replace('  const doubled', "  if (x < 0) {\n    throw new RangeError('below zero');\n  }\n  const doubled");
+    writeFileSync(join(dir, 'src/math.ts'), guarded);
+    sh(dir, ['commit', '-qam', 'a guard no test takes']);
+    try {
+      const { map: now } = await buildSymbolMap({ root: dir, tests: ALL_TESTS });
+      edit(dir, 'src/math.ts', "throw new RangeError('below zero')", 'return 0');
+      const sel = selectAt(dir, now);
+      assert.equal(sel.mode, 'full');
+      assert.deepEqual(sel.tests, ALL_TESTS);
+      assert.match(sel.reasons.join('\n'), /src\/math\.ts:3-3: no recorded test executed these lines/);
+      // A second hunk that a test does execute does not speak for the first.
+      edit(dir, 'src/math.ts', 'doubled + 1', 'doubled + 1 + 0');
+      assert.deepEqual([selectAt(dir, now).mode, selectAt(dir, now).tests], ['full', ALL_TESTS]);
+      // A file the map does not have at all, and one it has with nobody in it.
+      for (const cover of [{}, { 'src/math.ts': {} }]) assert.deepEqual(selectAt(dir, { ...now, cover }).tests, ALL_TESTS);
+    } finally {
+      sh(dir, ['reset', '-q', '--hard', 'HEAD~1']);
+    }
+  });
+
+  test('planted test files the saved map has never seen always run, committed or not, in the CLI too', () => {
+    reset();
+    const late = 'tests/late.test.ts', loose = 'tests/loose.test.ts';
+    writeFileSync(join(dir, late), "import { test } from 'node:test';\ntest('late', () => {});\n");
+    sh(dir, ['add', '-A']);
+    sh(dir, ['commit', '-qm', 'a test after the map']);
+    const mapPath = join(dir, '..', `${dir.split('/').at(-1) ?? 'x'}-late.json`);
+    writeSymbolMap(mapPath, map);
+    try {
+      assert.deepEqual(selectAt(dir, map).tests, [late], 'even with nothing changed');
+      edit(dir, 'src/math.ts', 'x * 2', 'x * 4');
+      const sel = selectAt(dir, map);
+      assert.deepEqual([sel.mode, sel.tests, sel.forced], ['symbol', [ALPHA_TEST, late], [late]]);
+      const r = spawnSync(process.execPath, [SELF, 'select', '--root', dir, '--map', mapPath], { encoding: 'utf8', timeout: 30_000 });
+      assert.equal(r.stdout, `${ALPHA_TEST}\n${late}\n`, r.stderr);
+      writeFileSync(join(dir, loose), '');
+      assert.deepEqual(selectAt(dir, map).tests, [...ALL_TESTS, late, loose].toSorted(), 'a full run knows them too');
+    } finally {
+      rmSync(mapPath, { force: true });
+      sh(dir, ['reset', '-q', '--hard', 'HEAD~1']);
+    }
+  });
+
+  test('planted Node drift: a map of another Node version selects every test', () => {
+    reset();
+    const old = { ...map, node: 'v0.0.1' };
+    edit(dir, 'src/math.ts', 'x * 2', 'x * 4');
+    const sel = selectAt(dir, old);
+    assert.deepEqual([sel.mode, sel.tests], ['full', ALL_TESTS]);
+    assert.match(sel.reasons.join(), /recorded by Node v0\.0\.1, and this is v\d/);
+    reset();
+    assert.deepEqual(selectAt(dir, old).tests, ALL_TESTS, 'even with nothing changed');
+  });
 
   test('stale recording forces all tests whose recorded source blob differs from base', () => {
     reset();

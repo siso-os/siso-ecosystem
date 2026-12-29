@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,7 +8,7 @@ import test from 'node:test';
 import { parseJson, sha256 } from '../contract/contract.api.ts';
 import {
   canonicalJson, generatePassportKeypair, issuePassport, MAX_PASSPORT_BYTES, PROOF_PASSPORT_SCHEMA,
-  proofPassportMain, REQUIRED_PROOF_SLOTS, verifyPassport, type ProofPassport, type ProofSlots,
+  proofPassportMain, REQUIRED_PROOF_SLOTS, toolchainDigest, verifyPassport, type ProofPassport, type ProofSlots,
 } from './proof-passport.ts';
 
 const COMMIT_A = 'a'.repeat(40);
@@ -185,6 +185,51 @@ test('planted violations: size > 4096 B, expired TTL, wrong commit/tree/key, tam
   expectFail(issued.json, { publicKey: keys.publicKeyPem, nowMs: NOW_MS + 301_000 }, 'EXPIRED');
 });
 
+test('planted replay: a passport of another repository, a pull request, the pr clock or another toolchain is refused', () => {
+  const keys = generatePassportKeypair();
+  const here = { repo: 'acme/shop', ref: 'refs/heads/main', clock: 'trunk', toolchainDigest: toolchainDigest() } as const;
+  const base = { commitSha: COMMIT_A, treeDigest: TREE_A, keyId: 'k', ttlSeconds: 60, proofs: VALID_SLOTS, privateKey: keys.privateKeyPem, nowMs: NOW_MS };
+  const answer = (raw: string, expectedBinding = {}): string => {
+    const res = verifyPassport(raw, { publicKey: keys.publicKeyPem, nowMs: NOW_MS, expectedBinding });
+    return res.ok ? 'ok' : res.reason;
+  };
+  const good = issuePassport({ ...base, ...here });
+  assert.equal(answer(good.json, here), 'ok');
+  assert.equal(answer(good.json), 'ok', 'a caller that asks for nothing gets the old answer');
+  for (const [name, value, reason] of [
+    ['repo', 'acme/other', 'REPO_MISMATCH'], ['ref', 'refs/pull/7/merge', 'REF_MISMATCH'],
+    ['clock', 'pr', 'CLOCK_MISMATCH'], ['toolchainDigest', '9'.repeat(64), 'TOOLCHAIN_MISMATCH'],
+  ] as const) {
+    assert.equal(answer(issuePassport({ ...base, ...here, [name]: value }).json, here), reason);
+    const { [name]: _gone, ...rest } = here;
+    assert.equal(answer(issuePassport({ ...base, ...rest }).json, here), reason, `${name} is not bound at all`);
+    // Written over, added or taken away after signing.
+    const edited = (payload: unknown): string => JSON.stringify({ ...good.passport, payload });
+    assert.equal(answer(edited({ ...good.passport.payload, [name]: value })), 'DIGEST_MISMATCH');
+    const { [name]: _taken, ...without } = good.passport.payload;
+    assert.equal(answer(edited(without)), 'DIGEST_MISMATCH');
+    assert.equal(answer(edited({ ...good.passport.payload, [name]: 7 })), 'INVALID_SCHEMA');
+    assert.throws(() => issuePassport({ ...base, ...here, [name]: 'no good\n' }), new RegExp(name));
+  }
+});
+
+test('planted dummy: an all-zero digest in any slot is never issued and never verified', () => {
+  const keys = generatePassportKeypair();
+  const base = { commitSha: COMMIT_A, treeDigest: TREE_A, keyId: 'k', ttlSeconds: 60, privateKey: keys.privateKeyPem, nowMs: NOW_MS };
+  const good = issuePassport({ ...base, proofs: VALID_SLOTS });
+  for (const slot of REQUIRED_PROOF_SLOTS) {
+    const proofs = { ...VALID_SLOTS, [slot]: '0'.repeat(64) };
+    assert.throws(() => issuePassport({ ...base, proofs }), new RegExp(`dummy.*${slot}`));
+    // Signed by a tool that did not look: right in every other way.
+    const payload = { ...good.passport.payload, proofs }, text = canonicalJson(payload);
+    const signature = sign(null, Buffer.from(text), createPrivateKey(keys.privateKeyPem)).toString('base64');
+    const raw = JSON.stringify({ payload, payloadSha256: sha256(text), alg: 'ed25519', signature });
+    const res = verifyPassport(raw, { publicKey: keys.publicKeyPem, nowMs: NOW_MS });
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, 'MISSING_PROOF_SLOT');
+  }
+});
+
 test('CLI proofPassportMain and bin/siso-proof-passport.ts support --issue, --verify, and --json', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'siso-proof-passport-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -318,10 +363,10 @@ test('--strict needs every binding, a clean checkout of that commit, and no chan
   writeFileSync(at('key'), keys.privateKeyPem);
   writeFileSync(at('slots'), JSON.stringify(VALID_SLOTS));
   git('init', '-q');
-  let log = '';
+  let log = '', env: NodeJS.ProcessEnv = {};
   const cli = (...argv: string[]) => {
     log = '';
-    return proofPassportMain([...argv, '--now', new Date(NOW_MS).toISOString()], { stdout: s => { log += s; }, stderr: s => { log += s; } });
+    return proofPassportMain([...argv, '--now', new Date(NOW_MS).toISOString()], { env, stdout: s => { log += s; }, stderr: s => { log += s; } });
   };
   const bound = () => ({
     '--repo': root, '--commit': git('rev-parse', 'HEAD'), '--tree': git('rev-parse', 'HEAD^{tree}'),
@@ -394,6 +439,33 @@ test('--strict needs every binding, a clean checkout of that commit, and no chan
   issue();
   assert.equal(strict({ '--changed-files': 'bedrock-ci.json' }), 1, 'the contract');
   assert.equal(strict(), 0, log);
+
+  // Planted replays on GitHub Actions: the same commit, tree, key and manifest, signed by another run than a push to this trunk.
+  const pr = { GITHUB_REPOSITORY: 'acme/shop', GITHUB_REF: 'refs/pull/7/merge', GITHUB_EVENT_NAME: 'pull_request', SISO_CI_DEFAULT_BRANCH: 'main' };
+  const push = { ...pr, GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'push' };
+  const replay = (from: NodeJS.ProcessEnv, more: Record<string, string> = {}, to: NodeJS.ProcessEnv = pr): number => {
+    env = from;
+    issue();
+    env = to;
+    return strict(more);
+  };
+  assert.equal(replay(push), 0, log);
+  for (const [from, why] of [
+    [{ ...push, GITHUB_REPOSITORY: 'acme/other' }, /REPO_MISMATCH/], [{}, /REPO_MISMATCH: repo \(not bound\)/],
+    [pr, /REF_MISMATCH/], [{ ...pr, GITHUB_REF: 'refs/heads/main' }, /CLOCK_MISMATCH/], [{ ...push, GITHUB_REF: 'refs/heads/topic' }, /REF_MISMATCH/],
+  ] as const) {
+    assert.equal(replay(from), 1);
+    assert.match(log, why);
+  }
+  assert.equal(replay(push, { '--toolchain-digest': '9'.repeat(64) }), 1);
+  assert.match(log, /TOOLCHAIN_MISMATCH/);
+  // Away from GitHub Actions nothing says which repository this is, and a pull request is still none of the trunk.
+  assert.equal(replay(push, {}, {}), 1);
+  assert.match(log, /--repo-id/);
+  assert.equal(replay(push, { '--repo-id': 'acme/shop' }, {}), 0, log);
+  assert.equal(replay(pr, { '--repo-id': 'acme/shop' }, {}), 1);
+  assert.match(log, /pr clock/);
+  assert.equal(strict({ '--clock': 'weekly' }), 2);
 });
 
 test('the reusable workflow reuses a passport only when asked, and never for a fork, a push or a cached proof', () => {
@@ -498,5 +570,5 @@ test('the signing step publishes a passport that strict verification accepts, an
   const print = (s: string) => { log += s; };
   assert.equal(proofPassportMain(['--verify', '--strict', '--repo', consumer, '--commit', commit, '--tree', git('rev-parse', 'HEAD^{tree}'),
     '--changed-files', 'sum.test.ts', '--in', join(out, 'passport.json'), '--pub', join(out, 'passport.pub'),
-    '--manifest', join(out, 'manifest-trunk'), '--signer-pub', join(out, 'signer.json')], { stdout: print, stderr: print }), 0, log);
+    '--manifest', join(out, 'manifest-trunk'), '--signer-pub', join(out, 'signer.json')], { env: {}, stdout: print, stderr: print }), 0, log);
 });

@@ -62,8 +62,9 @@ function startCluster(superuser = "edg_super"): Cluster {
   const env = { ...process.env, LC_ALL: "C", LANG: "C", TZ: "UTC" };
   stopWhenGone(bin, data, dir);
   try {
-    execFileSync(join(bin, "initdb"), ["-D", data, "-U", superuser, "--auth=trust", "-E", "UTF8", "--no-locale"], { stdio: "ignore", env });
-    const opts = `-k ${dir} -p ${port} -c listen_addresses=''`;
+    execFileSync(join(bin, "initdb"), ["-D", data, "-U", superuser, "--auth=trust", "-E", "UTF8", "--no-locale",
+      "--no-sync", "--wal-segsize=1"], { stdio: "ignore", env });
+    const opts = `-k ${dir} -p ${port} -c listen_addresses='' -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_wal_size=1GB`;
     execFileSync(join(bin, "pg_ctl"), ["-D", data, "-l", join(dir, "log"), "-w", "-o", opts, "start"], { stdio: "ignore", env });
   } catch (e) {
     const log = existsSync(join(dir, "log")) ? readFileSync(join(dir, "log"), "utf8") : "";
@@ -77,7 +78,7 @@ function startCluster(superuser = "edg_super"): Cluster {
     stop: () => {
       if (stopped) return;
       stopped = true;
-      try { execFileSync(join(bin, "pg_ctl"), ["-D", data, "-m", "fast", "-w", "stop"], { stdio: "ignore", env }); }
+      try { execFileSync(join(bin, "pg_ctl"), ["-D", data, "-m", "immediate", "-w", "stop"], { stdio: "ignore", env }); }
       finally { rmSync(dir, { recursive: true, force: true }); }
     },
   };

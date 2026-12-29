@@ -298,13 +298,12 @@ interface MutableTlsMod {
   connect: typeof TlsTypes.connect;
 }
 
-const nodeRequire = createRequire(import.meta.url);
-
 /**
  * Install a fail-closed egress trap across `globalThis.fetch`, `http.request`/`get`,
  * `https.request`/`get`, and `tls.connect` (including live ESM named imports via `syncBuiltinESMExports`).
  */
 export function installEgressTrap(options: EgressTrapOptions = {}): EgressTrapHandle {
+  const nodeRequire = createRequire(import.meta.url); // not as this file loads: a warm process ends with the program that asks for it
   const httpMod = nodeRequire('node:http') as MutableHttpMod;
   const httpsMod = nodeRequire('node:https') as MutableHttpsMod;
   const tlsMod = nodeRequire('node:tls') as MutableTlsMod;

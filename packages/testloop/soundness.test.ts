@@ -102,6 +102,19 @@ test('V-03 builtin access and fetch taint both graph I/O and isolation through i
   }
 });
 
+test('planted network and host imports taint graph I/O, bare or with node:, direct or two imports down', (t) => {
+  const root = files(t, "import './old.ts';");
+  for (const name of ['net', 'http', 'https', 'http2', 'tls', 'dns', 'dns/promises', 'dgram', 'os']) {
+    for (const code of [`import x from 'node:${name}';`, `import { x } from "${name}";`, `await import('node:${name}');`, `require('${name}');`]) {
+      put(root, { 'old.ts': `export { y } from './deep.ts';`, 'deep.ts': `${code}\nexport const y = 1;` });
+      assert.equal(makeGraph(root).closure('test.ts').io, `deep.ts:1 imports node:${name}`, code);
+    }
+  }
+  put(root, { 'deep.ts': "import { x } from './network.ts';\nimport { join } from 'node:path';\nexport const y = 'http';",
+    'network.ts': 'export const x = 1;' });
+  assert.equal(makeGraph(root).closure('test.ts').io, null);
+});
+
 test('quoted fixture imports and directory URLs do not make a healthy closure unresolved', (t) => {
   const root = files(t, [
     "const example = \"import './fiction.ts';\";",
