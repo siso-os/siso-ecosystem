@@ -125,7 +125,8 @@ const asked = fs.readdirSync(folder).sort().map((f) => fs.readFileSync(join(fold
 if (asked.length === 0) { console.error('no question to compare on: does the test ask the program that PROGRAM names?'); process.exit(1); }
 let seed = 1;
 const next = (n) => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) % n; };
-const say = (program, input) => { const { status, signal, stdout, error } = spawnSync(program, { input, maxBuffer: 1 << 28, timeout: 20_000 }); if (error && error.code !== 'EPIPE') throw error; return `${status ?? signal} ${stdout.toString('base64')}`; };
+const TIMEOUT_MS = Math.min(120_000, 20_000 * Math.max(1, Number(process.env['SISO_TIME_SCALE'] ?? '1') || 1));
+const say = (program, input) => { const { status, signal, stdout, error } = spawnSync(program, { input, maxBuffer: 1 << 28, timeout: TIMEOUT_MS }); if (error && error.code !== 'EPIPE') throw error; return `${status ?? signal} ${stdout.toString('base64')}`; };
 // Where a question in a file ends, only the program knows: at each length that gets an answer which no shorter one got. A core may answer nothing
 // to a question that is cut short, and then pieces that end anywhere compare nothing.
 const ends = asked.slice(0, 8).map((q) => {
