@@ -5,4 +5,17 @@ export { createReconcilePolicy, reconcileReceipts } from './receipt-reconciler.t
 export type { ChannelHealth, CommsChannel, ReconcilePolicy, SendRecord } from './receipt-reconciler.ts';
 export { DEFAULT_SEND_WALL_POLICY, checkHumanSendWall } from './human-send-wall.ts';
 export type { OutboundMessage, SendWallPolicy, TenantBoundary } from './human-send-wall.ts';
+export {
+  COMMS_SUPPORT_MEETING_SCHEMA,
+  evaluateMeetingGovernance,
+  evaluateSupportSla,
+} from './support-meeting-gate.ts';
+export type {
+  MeetingGovernanceInput,
+  MeetingGovernancePolicy,
+  MeetingGovernanceReport,
+  SupportSlaInput,
+  SupportSlaPolicy,
+  SupportSlaReport,
+} from './support-meeting-gate.ts';
 export type { Finding, Severity } from './finding.ts';

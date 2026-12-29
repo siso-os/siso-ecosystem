@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 // siso-comms-gate: CLI door for packages/comms-gate. Exit 0 clean, 1 findings, 2 bad usage or unreadable input.
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isRecord, readJsonFile, shape } from '../../contract/contract.api.ts';
+import { isRecord, parseStrictJson, shape } from '../../contract/contract.api.ts';
 import type { Obj, Shape } from '../../contract/contract.api.ts';
 import {
   COMMS_CHANNELS,
+  COMMS_SUPPORT_MEETING_SCHEMA,
   DEFAULT_SEND_WALL_POLICY,
   checkHumanSendWall,
   checkMailAuth,
   createReconcilePolicy,
+  evaluateMeetingGovernance,
+  evaluateSupportSla,
+  parseMeetingGovernanceInput,
+  parseSupportSlaInput,
   reconcileReceipts,
 } from '../index.ts';
 import type {
@@ -30,11 +35,13 @@ import type {
 } from '../index.ts';
 
 const USAGE = [
-  'usage: siso-comms-gate <mail-auth|receipts|send-wall|all> --config FILE [--now ISO-TIME] [--json]',
+  'usage: siso-comms-gate <mail-auth|receipts|send-wall|support|meetings|all> --config FILE [--now ISO-TIME] [--json]',
   '  mail-auth  SPF/DKIM/DMARC/List-Unsubscribe/MTA-STS/BIMI offline deliverability gate',
   '  receipts   multi-channel delivery-receipt, SLA, dead-letter, retry-storm, and SPOF verifier',
   '  send-wall  human approval, quiet-hours/timezone, and cross-tenant leak gate',
-  '  all        runs mailAuth, receipts, and sendWall sections present in config',
+  '  support    support queue first-response/resolution SLA, orphan, misroute, and reopen-loop gate',
+  '  meetings   call/meeting recording consent proof, raw TTL retention, and action-item gate',
+  '  all        runs mailAuth, receipts, sendWall, support, and meetings sections present in config',
 ].join('\n');
 
 const ANY = /^[^\0]{1,4000}$/;
@@ -278,18 +285,48 @@ function runSendWall(s: Shape, raw: unknown): Finding[] {
   return list.flatMap((item: unknown, i) => checkHumanSendWall(parseOutboundMessage(s, item, `messages[${i}].`), policy));
 }
 
-function runAll(s: Shape, raw: unknown, nowMs: number): Finding[] {
-  const o = s.obj(raw, '', ['mailAuth', 'receipts', 'sendWall']);
-  if (o['mailAuth'] === undefined && o['receipts'] === undefined && o['sendWall'] === undefined) {
-    s.problems.push('config: name at least one of mailAuth, receipts, sendWall');
+function runSupport(s: Shape, raw: unknown, nowIso: string): Finding[] {
+  const normalized = isRecord(raw) && raw['evaluatedAt'] === undefined ? { ...raw, evaluatedAt: nowIso } : raw;
+  const parsed = parseSupportSlaInput(normalized);
+  if (!parsed.ok) {
+    s.problems.push(`support: ${parsed.error}`);
+    return [];
+  }
+  return [...evaluateSupportSla(parsed.value).findings];
+}
+
+function runMeetings(s: Shape, raw: unknown, nowIso: string): Finding[] {
+  const normalized = isRecord(raw) && raw['evaluatedAt'] === undefined ? { ...raw, evaluatedAt: nowIso } : raw;
+  const parsed = parseMeetingGovernanceInput(normalized);
+  if (!parsed.ok) {
+    s.problems.push(`meetings: ${parsed.error}`);
+    return [];
+  }
+  return [...evaluateMeetingGovernance(parsed.value).findings];
+}
+
+function runAll(s: Shape, raw: unknown, nowMs: number, nowIso: string): Finding[] {
+  const o = s.obj(raw, '', ['mailAuth', 'receipts', 'sendWall', 'support', 'meetings']);
+  if (
+    o['mailAuth'] === undefined
+    && o['receipts'] === undefined
+    && o['sendWall'] === undefined
+    && o['support'] === undefined
+    && o['meetings'] === undefined
+  ) {
+    s.problems.push('config: name at least one of mailAuth, receipts, sendWall, support, meetings');
     return [];
   }
   const out: Finding[] = [];
   if (o['mailAuth'] !== undefined) out.push(...runMailAuth(s, o['mailAuth']));
   if (o['receipts'] !== undefined) out.push(...runReceipts(s, o['receipts'], nowMs));
   if (o['sendWall'] !== undefined) out.push(...runSendWall(s, o['sendWall']));
+  if (o['support'] !== undefined) out.push(...runSupport(s, o['support'], nowIso));
+  if (o['meetings'] !== undefined) out.push(...runMeetings(s, o['meetings'], nowIso));
   return out;
 }
+
+const VALID_VERBS = new Set(['mail-auth', 'receipts', 'send-wall', 'support', 'meetings', 'all']);
 
 export function main(
   argv: readonly string[],
@@ -315,12 +352,14 @@ export function main(
     const [verb, ...extra] = positionals;
     const nowMs = values.now === undefined ? Date.now() : Date.parse(values.now);
     if (Number.isNaN(nowMs)) throw new Error('--now is not a time');
-    if (extra.length > 0 || values.config === undefined
-      || (verb !== 'mail-auth' && verb !== 'receipts' && verb !== 'send-wall' && verb !== 'all')) {
+    const nowIso = values.now ?? new Date(nowMs).toISOString();
+    if (extra.length > 0 || values.config === undefined || verb === undefined || !VALID_VERBS.has(verb)) {
       write(`${USAGE}\n`);
       return 2;
     }
-    const raw = readJsonFile(values.config);
+    const parsedFile = parseStrictJson(readFileSync(values.config, 'utf8'));
+    if (!parsedFile.ok) throw new Error(parsedFile.error);
+    const raw = parsedFile.value;
     const read = shape();
     let findings: Finding[];
     switch (verb) {
@@ -333,8 +372,14 @@ export function main(
       case 'send-wall':
         findings = runSendWall(read, raw);
         break;
+      case 'support':
+        findings = runSupport(read, raw, nowIso);
+        break;
+      case 'meetings':
+        findings = runMeetings(read, raw, nowIso);
+        break;
       default:
-        findings = runAll(read, raw, nowMs);
+        findings = runAll(read, raw, nowMs, nowIso);
         break;
     }
     if (read.problems.length > 0) {
@@ -346,8 +391,9 @@ export function main(
         fix: 'Correct the comms-gate config.',
       }));
     }
+    const schema = verb === 'support' || verb === 'meetings' ? COMMS_SUPPORT_MEETING_SCHEMA : 'siso.comms-gate/1';
     if (values.json === true) {
-      write(`${JSON.stringify({ schema: 'siso.comms-gate/1', check: verb, ok: findings.length === 0, findings }, null, 2)}\n`);
+      write(`${JSON.stringify({ schema, check: verb, ok: findings.length === 0, findings }, null, 2)}\n`);
     } else {
       write(
         findings.length === 0

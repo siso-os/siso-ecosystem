@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Standalone CLI for OS #5 data resilience: replication failover drills & data-quality contract validation.
+// Standalone CLI for OS #5 data resilience: failover drills, data-quality contracts, and offline-sync laws.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import { isRecord, parseStrictJson } from '../../contract/contract.api.ts';
 import {
   evaluateDataQualityContract,
   parseDataQualityContract,
@@ -14,6 +14,11 @@ import {
   parseFailoverDrillInput,
   type FailoverPolicy,
 } from '../replication-failover.ts';
+import {
+  evaluateOfflineSyncTrace,
+  parseOfflineSyncTraceInput,
+  type OfflineSyncPolicy,
+} from '../sync-offline-gate.ts';
 
 export interface DataResilienceCliIo {
   readonly out: (line: string) => void;
@@ -24,11 +29,17 @@ const USAGE = [
   'usage:',
   '  siso-data-resilience failover --input <drill.json> [--max-rpo N] [--max-rto N] [--max-drill-age-days N] [--json]',
   '  siso-data-resilience quality --input <bundle-or-dataset.json> [--contract <contract.json>] [--json]',
+  '  siso-data-resilience sync --input <trace.json> [--max-retries N] [--max-queue-depth N] [--max-backoff-ms N] [--json]',
 ].join('\n');
 
 function readJsonArg(path: string, io: DataResilienceCliIo): { ok: true; value: unknown } | { ok: false } {
   try {
-    return { ok: true, value: parseJson(readFileSync(path, 'utf8')) };
+    const parsed = parseStrictJson(readFileSync(path, 'utf8'));
+    if (!parsed.ok) {
+      io.err(`cannot parse ${path}: ${parsed.error}`);
+      return { ok: false };
+    }
+    return { ok: true, value: parsed.value };
   } catch (e) {
     io.err(`cannot read ${path}: ${e instanceof Error ? e.message : String(e)}`);
     return { ok: false };
@@ -161,10 +172,65 @@ function runQualitySubcommand(args: readonly string[], io: DataResilienceCliIo):
   return report.ok ? 0 : 1;
 }
 
+function runSyncSubcommand(args: readonly string[], io: DataResilienceCliIo): 0 | 1 | 2 {
+  let values: {
+    input?: string;
+    'max-retries'?: string;
+    'max-queue-depth'?: string;
+    'max-backoff-ms'?: string;
+    json: boolean;
+  };
+  try {
+    values = parseArgs({
+      args: [...args],
+      options: {
+        input: { type: 'string' },
+        'max-retries': { type: 'string' },
+        'max-queue-depth': { type: 'string' },
+        'max-backoff-ms': { type: 'string' },
+        json: { type: 'boolean', default: false },
+      },
+    }).values;
+  } catch (e) {
+    io.err(e instanceof Error ? e.message : String(e));
+    return 2;
+  }
+  if (values.input === undefined) {
+    io.err(USAGE);
+    return 2;
+  }
+  const maxRetries = parseOptionalNumber(values['max-retries'], '--max-retries', io);
+  const maxQueueDepth = parseOptionalNumber(values['max-queue-depth'], '--max-queue-depth', io);
+  const maxBackoffMs = parseOptionalNumber(values['max-backoff-ms'], '--max-backoff-ms', io);
+  if (!maxRetries.ok || !maxQueueDepth.ok || !maxBackoffMs.ok) return 2;
+
+  const loaded = readJsonArg(values.input, io);
+  if (!loaded.ok) return 2;
+  const parsed = parseOfflineSyncTraceInput(loaded.value);
+  if (!parsed.ok) {
+    io.err(`invalid offline sync trace input: ${parsed.error}`);
+    return 2;
+  }
+  const policy: OfflineSyncPolicy = {
+    ...(maxRetries.value !== undefined ? { maxRetriesPerEntry: maxRetries.value } : {}),
+    ...(maxQueueDepth.value !== undefined ? { maxPendingQueueDepth: maxQueueDepth.value } : {}),
+    ...(maxBackoffMs.value !== undefined ? { maxBackoffMs: maxBackoffMs.value } : {}),
+  };
+  const report = evaluateOfflineSyncTrace(parsed.value, policy);
+  if (values.json) {
+    io.out(JSON.stringify(report, null, 2));
+  } else {
+    for (const v of report.violations) io.out(`${v.severity.toUpperCase().padEnd(8)} ${v.code}  ${v.message}`);
+    io.out(`${report.ok ? 'PASS' : 'FAIL'}: sync=${report.syncId} mutations=${report.metrics.mutationsEvaluated} violations=${report.violations.length}`);
+  }
+  return report.ok ? 0 : 1;
+}
+
 export function runDataResilienceCli(argv: readonly string[], io: DataResilienceCliIo): 0 | 1 | 2 {
   const [subcommand, ...rest] = argv;
   if (subcommand === 'failover') return runFailoverSubcommand(rest, io);
   if (subcommand === 'quality') return runQualitySubcommand(rest, io);
+  if (subcommand === 'sync') return runSyncSubcommand(rest, io);
   io.err(USAGE);
   return 2;
 }

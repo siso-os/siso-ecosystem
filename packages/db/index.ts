@@ -148,5 +148,32 @@ export type {
   TableSummaryProfile,
   VolumeContract,
 } from './data-quality-contracts.ts';
+export {
+  SYNC_OFFLINE_SCHEMA,
+  canonicalStateHash,
+  evaluateOfflineSyncTrace,
+  parseOfflineSyncTraceInput,
+} from './sync-offline-gate.ts';
+export type {
+  HybridLogicalClock,
+  OfflineMutation,
+  OfflineSyncChecks,
+  OfflineSyncMetrics,
+  OfflineSyncPolicy,
+  OfflineSyncReport,
+  OfflineSyncSeverity,
+  OfflineSyncTraceInput,
+  OfflineSyncViolation,
+  OfflineSyncViolationCode,
+  OutboxEntryStatus,
+  OutboxQueueEntry,
+  OutboxQueueTelemetry,
+  ReplayVerificationProof,
+  SyncConflictStrategy,
+  SyncEntityState,
+  SyncMutationOperation,
+  SyncMutationResolution,
+  SyncScalar,
+} from './sync-offline-gate.ts';
 export { runDataResilienceCli } from './bin/siso-data-resilience.ts';
 export type { DataResilienceCliIo } from './bin/siso-data-resilience.ts';
