@@ -1,6 +1,6 @@
 // Checks only see a job-local restore. The workflow is the sole writer of shared snapshots.
 import { execFile } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
@@ -9,7 +9,7 @@ import { isRecord, parseStrictJson, sha256 } from '../contract/contract.api.ts';
 import { audit } from '../wiring-gate/index.ts';
 import { inputFile, loadCiFastConfig, type Clock } from './ci-fast-config.ts';
 import { actions as verifyActions, evidence } from './ci-fast-evidence.ts';
-import { checkCosts, checkHealing, checkSandbox, curate, lintRoots, mutate, nativeTool, structural, withPool } from './ci-fast-stages.ts';
+import { checkHealing, checkSandbox, lintRoots, mutate, nativeTool, structural, withPool } from './ci-fast-stages.ts';
 import { workerEnv } from './engine.ts';
 
 type Config = ReturnType<typeof loadCiFastConfig>;
@@ -85,6 +85,25 @@ async function runWorker(repo: string, env: NodeJS.ProcessEnv, args: string[]) {
   }
 }
 
+// Flywheel belongs to Agent OS. A check-only kit can run without it unless the profile opts in.
+async function flywheel(repo: string, kit: string, env: NodeJS.ProcessEnv, stage: 'curator-gate' | 'cost-ledger', files: string[]) {
+  const entry = join(kit, 'packages/flywheel/bin/siso-ci-gate.ts');
+  if (!existsSync(entry)) throw new Error('this kit does not include the optional flywheel worker');
+  const loader = kit.includes('/node_modules/') ? ['--import', join(kit, '.out/speed/load.mjs')] : [];
+  const child = await runWorker(repo, env, [...loader, entry, stage, ...files.map(path => inputFile(repo, path))]);
+  const parsed = parseStrictJson(child.stdout);
+  if (!parsed.ok || !isRecord(parsed.value) || parsed.value['ok'] !== child.ok) throw new Error('invalid flywheel worker result');
+  const { verdict, failed, exceeded } = parsed.value;
+  if (stage === 'cost-ledger' && typeof exceeded === 'number' && Number.isSafeInteger(exceeded) && exceeded >= 0) {
+    return { ok: child.ok && exceeded === 0, exceeded };
+  }
+  if (stage === 'curator-gate' && (verdict === 'ACCEPT' || verdict === 'REJECT' || verdict === 'VOID')
+    && Array.isArray(failed) && failed.every(key => typeof key === 'string')) {
+    return { ok: child.ok && verdict === 'ACCEPT' && !failed.length, verdict, failed };
+  }
+  throw new Error('invalid flywheel worker summary');
+}
+
 export async function ciFastMain(args: readonly string[], repo: string, kit: string, env: NodeJS.ProcessEnv, out: Print, err: Print): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: {
     clock: { type: 'string' }, 'config-path': { type: 'string', default: 'bedrock-ci.json' }, help: { type: 'boolean', short: 'h' },
@@ -144,13 +163,13 @@ export async function ciFastMain(args: readonly string[], repo: string, kit: str
     }
     if (curator) {
       stage = 'curator-gate';
-      const result = await curate(worker, curator);
+      const result = await flywheel(repo, kit, childEnv, 'curator-gate', [curator.base, curator.head, curator.item]);
       record(stage, result);
       if (!result.ok) return finish();
     }
     if (costs) {
       stage = 'cost-ledger';
-      const result = checkCosts(repo, costs);
+      const result = await flywheel(repo, kit, childEnv, 'cost-ledger', [costs]);
       record(stage, result);
       if (!result.ok) return finish();
     }

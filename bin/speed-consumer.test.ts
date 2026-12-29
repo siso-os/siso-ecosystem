@@ -123,13 +123,17 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
   both(0, 0, '42', 1);
   both(1, 0, '43');
   checkWiring(repo, run);
-  put(repo, { 'bedrock-ci.json': {
+  const event = { clientSlug: 'sample', route: 'local', cashCents: 0, shadowListCents: 5,
+    acceptedChanges: 1, slotCapacityUnits: 2, slotUsedUnits: 1 };
+  put(repo, { 'cost.json': { events: [event], clientCapsCents: { sample: 5 } }, 'bedrock-ci.json': {
     schema: 'siso.bedrock-ci/1', checks: [{ name: 'contract', cmd: ['node', '--test', file] }],
     clocks: { edit: ['contract'], pr: ['contract'], trunk: ['contract'] },
     runner: { runsOn: 'ubuntu-24.04', cacheDir: 'ci', pgPoolMode: 'off' },
-    gates: { static: true, 'wiring-gate': { config: 'wiring-gate.config.json' } },
+    gates: { static: true, 'cost-ledger': { input: 'cost.json' }, 'wiring-gate': { config: 'wiring-gate.config.json' } },
     cachePolicy: { edit: 'read-only', pr: 'read-only', trunk: 'on-success' },
   }, [file]: source.replace('Number(process.env.EXPECTED_ANSWER)', '42') });
-  assert.match(run('siso-ci', ['run', '--clock', 'edit'], 0), /PASS\s+contract/);
+  const edit = run('siso-ci', ['run', '--clock', 'edit'], 0);
+  assert.match(edit, /"stage":"cost-ledger","ok":true,"exceeded":0/);
+  assert.match(edit, /PASS\s+contract/);
   assert.match(run('siso-ci', ['run', '--clock', 'pr'], 1), /wired_in/);
 });
