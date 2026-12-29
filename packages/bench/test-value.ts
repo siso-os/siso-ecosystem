@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { spawnSync } from 'node:child_process';
+import { stripTypeScriptTypes } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,22 @@ export interface TestValueOptions {
   faults?: number;
   /** A single test path is appended as a quoted argument. */
   testCmd?: string;
+}
+
+function validSyntax(mutated: string): boolean {
+  // Node 22 warns on the first call. Restore the warning handler even when parsing fails.
+  const warn: unknown = Reflect.get(process, 'emitWarning');
+  Reflect.set(process, 'emitWarning', () => {});
+  try {
+    stripTypeScriptTypes(mutated);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error &&
+      (error.code === 'ERR_INVALID_TYPESCRIPT_SYNTAX' || error.code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX')) return false;
+    throw error;
+  } finally {
+    Reflect.set(process, 'emitWarning', warn);
+  }
 }
 
 const flips = new Map([['true', 'false'], ['false', 'true'], ['===', '!=='], ['!==', '==='], ['>', '<'], ['<', '>']]);
@@ -63,14 +79,9 @@ export function auditTestValue({ repo, faults = 10, testCmd = 'node --test' }: T
     let injected = 0;
     let killed = 0;
     for (const { path, source, mutated } of mutations(cwd, code)) {
-      writeFileSync(path, mutated);
       // A parse error would incorrectly credit every test importing this module.
-      const syntax = spawnSync(process.execPath, ['--check', path], { cwd, timeout: 10000 });
-      if (syntax.status !== 0) {
-        writeFileSync(path, source);
-        if (syntax.status !== 1) throw new Error('Unable to validate mutation');
-        continue;
-      }
+      if (!validSyntax(mutated)) continue;
+      writeFileSync(path, mutated);
       let caught = false;
       for (const score of scores) {
         const { exit, wall } = trial(cwd, root, testCmd, score.file, modules);
