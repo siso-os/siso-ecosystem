@@ -127,6 +127,9 @@ export function measure(cwd: string, cache: string, command: string, cold: boole
       '1',
       '20',
       'bwrap',
+      // timeout needs the host PATH to find Bubblewrap. Only the probe gets this environment.
+      '--clearenv',
+      ...Object.entries(env).flatMap(([key, value]) => ['--setenv', key, value]),
       '--die-with-parent',
       '--unshare-pid',
       '--unshare-net',
@@ -149,7 +152,7 @@ export function measure(cwd: string, cache: string, command: string, cold: boole
       '-c',
       command,
     ],
-    { cwd, env, timeout: 23000, killSignal: 'SIGKILL', maxBuffer: 8388608 },
+    { cwd, timeout: 23000, killSignal: 'SIGKILL', maxBuffer: 8388608 },
   );
   const wall = performance.now() - start;
   const report = timer.length && lstatSync(usage, { throwIfNoEntry: false })?.isFile() ? readFileSync(usage, 'utf8').trim() : '';

@@ -510,3 +510,22 @@ test('EC3 runs Node from a hosted tool cache outside home and rejects private pr
   assert.equal(rows(record(report['ec3'])['probes'])[0]?.['exitCode'], 0);
   assert.equal(record(report['ec4'])['passCount'], 1);
 });
+
+test('measure finds Bubblewrap on the host PATH and passes only the sandbox environment', t => {
+  const tools = fixture(t), cwd = fixture(t), cache = fixture(t);
+  const real = execFileSync('/bin/sh', ['-c', 'command -v bwrap'], { encoding: 'utf8' }).trim();
+  const wrapper = join(tools, 'bwrap');
+  writeFileSync(wrapper, '#!/bin/sh\n: > "$0.used"\nexec "$REAL_BWRAP" "$@"\n', { mode: 0o755 });
+  const script = `
+    import { measure } from './ci-bench/probes.ts';
+    process.exitCode = measure(process.argv[1], process.argv[2], process.argv[3], true).exit;
+  `;
+  const command = 'test "$TZ" = UTC && test -z "${SISO_TEST_SECRET_LEAK+x}" && test -z "${REAL_BWRAP+x}"';
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, cwd, cache, command], {
+    cwd: import.meta.dirname,
+    env: { ...process.env, PATH: tools, REAL_BWRAP: real, TZ: 'GMT', SISO_TEST_SECRET_LEAK: '1' },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(wrapper + '.used'), 'timeout must invoke the host PATH wrapper');
+});
