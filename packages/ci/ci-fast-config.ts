@@ -91,8 +91,32 @@ function actionPlan(value: unknown) {
   };
 }
 
+function healerPlan(value: unknown) {
+  const targets = paths(object(value, 'healer', ['targets'])['targets'], 'healer.targets');
+  if (targets.some(file => !/\.[cm]?ts$/.test(file))) throw new Error('healer needs TypeScript targets');
+  return targets;
+}
+
+function sandboxPlan(value: unknown) {
+  const plan = object(value, 'sandbox', ['entry', 'required']);
+  const entry = pathName(plan['entry'], 'sandbox.entry');
+  if (!/\.[cm]?ts$/.test(entry)) throw new Error('sandbox needs a TypeScript entry');
+  const required = plan['required'];
+  if (required !== undefined && typeof required !== 'boolean') throw new Error('sandbox.required must be boolean');
+  return { entry, required: required === true };
+}
+
+function curatorPlan(value: unknown) {
+  const plan = object(value, 'curator-gate', ['base', 'head', 'item']);
+  return {
+    base: pathName(plan['base'], 'curator-gate.base'), head: pathName(plan['head'], 'curator-gate.head'),
+    item: pathName(plan['item'], 'curator-gate.item'),
+  };
+}
+
 function readGates(value: unknown) {
   const gates = object(value, 'gates', [
+    'healer', 'sandbox', 'curator-gate', 'cost-ledger',
     'static', 'wiring-gate', 'speed-audit', 'fast-gates', 'narrowTsgolint', 'mutation-gate', 'evidence-ledger', 'action-verification', 'app-checks',
   ]);
   if (gates['static'] !== true) throw new Error('gates.static must be true');
@@ -102,6 +126,10 @@ function readGates(value: unknown) {
     if (gates[key] !== undefined && gates[key] !== true) throw new Error(key + ' must be true when present');
   }
   return {
+    healer: gates['healer'] === undefined ? undefined : healerPlan(gates['healer']),
+    sandbox: gates['sandbox'] === undefined ? undefined : sandboxPlan(gates['sandbox']),
+    curator: gates['curator-gate'] === undefined ? undefined : curatorPlan(gates['curator-gate']),
+    costs: optional('cost-ledger', 'input'),
     wiring: optional('wiring-gate', 'config'), compare: optional('speed-audit', 'compare'),
     fast: gates['fast-gates'] === true, evidence: gates['evidence-ledger'] === true, app: optional('app-checks', 'adapter'),
     lint: gates['narrowTsgolint'] === undefined ? undefined : lintPlan(gates['narrowTsgolint']),

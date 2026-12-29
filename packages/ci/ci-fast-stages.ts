@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { field, parseJson } from '../contract/contract.api.ts';
 import { findPoolPgBin, PoolDaemon, sockFile } from '../db/index.ts';
+import { heal } from '../healer/index.ts';
+import { findSandboxBinary, probeSandbox, runSandboxed } from '../host/index.ts';
 import { loadRepoConfig, runGates } from '../gates/index.ts';
 import { narrowTsgolint } from '../lint/tsgolint/index.ts';
 import { runMutationGate } from '../teeth/mutation-gate/index.ts';
@@ -74,4 +76,28 @@ export async function withPool<T>(env: NodeJS.ProcessEnv, run: (socket: string) 
       return await run(sockFile(stateDir));
     } finally { await daemon.stop('ci-fast complete'); }
   } finally { rmSync(stateDir, { recursive: true, force: true }); }
+}
+
+export function checkHealing(repo: string, targets: readonly string[]) {
+  const files = targets.map(file => {
+    const { status, applied } = heal(inputFile(repo, file), { write: false });
+    return { file, status, applied };
+  });
+  return { ok: files.every(f => f.status === 'clean' || f.status === 'protected'), files };
+}
+
+// Never replay a failed or unavailable confined check as an unrestricted process.
+export function checkSandbox(worker: Worker, plan: NonNullable<Gates['sandbox']>, env: NodeJS.ProcessEnv) {
+  const entry = inputFile(worker.repo, plan.entry);
+  const fallback = (reason: string) => ({ ok: !plan.required, sandbox: 'fallback', ran: false, reason });
+  if (process.platform !== 'linux') return fallback('unsupported-os');
+  const binary = findSandboxBinary(env) ?? (env['SISO_SANDBOX_BIN'] === undefined ? nativeTool(worker, 'siso-sandbox') : undefined);
+  if (!binary) return fallback('missing-binary');
+  const probe = probeSandbox(binary);
+  if (!probe.ready) return { ...fallback('unavailable'), ok: !plan.required && probe.reason !== 'probe-failed' };
+  const ro = ['/usr', '/lib', '/lib64', '/etc/ssl/openssl.cnf', process.execPath, worker.repo].filter(path => existsSync(path));
+  const result = runSandboxed([process.execPath, entry], {
+    chdir: worker.repo, ro, denyNet: true, envClear: true, env: { TZ: 'UTC' }, timeoutMs: 60_000,
+  }, binary);
+  return { ok: result.status === 0, sandbox: 'landlock', abi: probe.landlock_abi, status: result.status };
 }

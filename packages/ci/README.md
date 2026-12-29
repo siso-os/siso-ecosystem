@@ -93,6 +93,29 @@ This example checks a project whose mutation target contains `export const size 
 }
 ```
 
+The following optional gates also run before static checks. Add individual entries to the same `gates` object.
+
+```json
+{
+  "static": true,
+  "healer": { "targets": ["src/read.ts"] },
+  "sandbox": { "entry": "ci/smoke.ts", "required": true },
+  "curator-gate": { "base": "ci/base", "head": "ci/head", "item": "ci/item.json" },
+  "cost-ledger": { "input": "ci/spend.json" }
+}
+```
+
+- `healer` reports deterministic fixes without writing. Fixable or broken files fail the clock. Protected files stay untouched.
+  Run `node bin/siso.ts heal --check src/read.ts` from Bedrock or `siso-heal --fix src/read.ts` to apply fixes explicitly.
+- `sandbox` runs only the named Node entry under Linux Landlock, with read-only checkout and runtime access, a cleared
+  environment, network denial and a 60-second deadline. Install `siso-sandbox` on PATH or set `SISO_SANDBOX_BIN`.
+  On unsupported hosts or missing binaries the receipt reports `sandbox: "fallback"` and `ran: false`.
+  Set `required` to fail in that case. A broken probe or failed confined run fails the gate. The entry never runs unconfined.
+- `curator-gate` compares two checkout directories using the [curator item format](../flywheel/bin/siso-curator-gate.ts).
+  Supply a trusted base with `.siso/gate.json` and its test command. Only `ACCEPT` passes.
+- `cost-ledger` reads a JSON object with a nonempty `events` array of [SpendEvent](../flywheel/cost-ledger.ts) records
+  and a `clientCapsCents` map. Each slug needs a cap. Combined shadow spend above it fails the clock.
+  The receipt reports only the number of exceeded caps.
 - `fast-gates` checks local Markdown links and secrets. Install `siso-fast-gates` and `siso-fast-cas` on the runner PATH
   or build each in its Bedrock crate with `cargo build --locked --release`. Missing binaries use TypeScript.
   A failed native check fails the clock. The clock reports the structural engine and the evidence store separately.

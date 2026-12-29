@@ -53,7 +53,7 @@ test('installed speed tools cache a foreign project and catch assertion, barrel 
     import { stripOnceFlag } from '@siso/ecosystem/testloop/strip-cache';
     assert.equal(STATIC_CACHE_SCHEMA, 'siso.static-cache/3');
     assert.match(stripOnceFlag(), /^--import=data:/);
-    for (const door of ['engine', 'truth', 'live-types', 'testloop', 'wiring-gate']) {
+    for (const door of ['engine', 'healer', 'truth', 'live-types', 'testloop', 'wiring-gate']) {
       assert.ok(Object.keys(await import('@siso/ecosystem/' + door)).length);
     }`], { cwd, env });
   const sourcePackage = readFileSync(join(stage, 'package.json'), 'utf8');
@@ -69,7 +69,7 @@ test('installed speed tools cache a foreign project and catch assertion, barrel 
   for (const path of excluded) assert.equal(existsSync(join(kit, path)), false, path);
   const pkg = parseJson(readFileSync(join(kit, 'package.json'), 'utf8'));
   assert.ok(isRecord(pkg) && isRecord(pkg['bin']));
-  for (const name of ['siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants', 'siso-ci', 'siso-wiring-gate']) {
+  for (const name of ['siso-test', 'siso-check', 'siso-proof-passport', 'siso-diff-mutants', 'siso-ci', 'siso-heal', 'siso-wiring-gate']) {
     assert.equal(typeof pkg['bin'][name], 'string');
     assert.ok(existsSync(join(bin, name)));
   }
@@ -93,6 +93,10 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
     assert.equal(child.status, code, `${name}: ${String(child.error ?? '')} ${child.stdout} ${child.stderr}`);
     return name === 'siso-wiring-gate' ? child.stdout : child.stdout + child.stderr;
   };
+  put(repo, { 'read.ts': 'export const read = (url: string) => fetch(url)\n' });
+  assert.match(run('siso-heal', ['--check', 'read.ts'], 1), /fixable.*fetch-signal/);
+  assert.match(run('siso-heal', ['--fix', 'read.ts'], 0), /fixed.*fetch-signal/);
+  assert.match(run('siso-heal', ['--check', 'read.ts'], 0), /clean read.ts/);
   for (const name of ['siso-proof-passport', 'siso-diff-mutants']) assert.match(run(name, [], 2), /usage:/);
   const both = (code: number, cached: number, want?: string, staticCached = cached) => {
     for (const name of ['siso-test', 'siso-check']) {
@@ -119,13 +123,17 @@ test('answer', () => assert.equal(value, Number(process.env.EXPECTED_ANSWER)));`
   both(0, 0, '42', 1);
   both(1, 0, '43');
   checkWiring(repo, run);
-  put(repo, { 'bedrock-ci.json': {
+  const event = { clientSlug: 'sample', route: 'local', cashCents: 0, shadowListCents: 5,
+    acceptedChanges: 1, slotCapacityUnits: 2, slotUsedUnits: 1 };
+  put(repo, { 'cost.json': { events: [event], clientCapsCents: { sample: 5 } }, 'bedrock-ci.json': {
     schema: 'siso.bedrock-ci/1', checks: [{ name: 'contract', cmd: ['node', '--test', file] }],
     clocks: { edit: ['contract'], pr: ['contract'], trunk: ['contract'] },
     runner: { runsOn: 'ubuntu-24.04', cacheDir: 'ci', pgPoolMode: 'off' },
-    gates: { static: true, 'wiring-gate': { config: 'wiring-gate.config.json' } },
+    gates: { static: true, 'cost-ledger': { input: 'cost.json' }, 'wiring-gate': { config: 'wiring-gate.config.json' } },
     cachePolicy: { edit: 'read-only', pr: 'read-only', trunk: 'on-success' },
   }, [file]: source.replace('Number(process.env.EXPECTED_ANSWER)', '42') });
-  assert.match(run('siso-ci', ['run', '--clock', 'edit'], 0), /PASS\s+contract/);
+  const edit = run('siso-ci', ['run', '--clock', 'edit'], 0);
+  assert.match(edit, /"stage":"cost-ledger","ok":true,"exceeded":0/);
+  assert.match(edit, /PASS\s+contract/);
   assert.match(run('siso-ci', ['run', '--clock', 'pr'], 1), /wired_in/);
 });
