@@ -4,7 +4,7 @@
 // Also a promise that the prover named and prove-core.sh did not read, so that a refused mistake was said to be not refused.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, readFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeTmp, put } from '../../test-support/harness.ts'
@@ -77,4 +77,93 @@ test('the pinned compiler reproduces existing bytes and upgrades on an explicit 
   for (const output of [version('legacy', '1'), version('new', '')]) {
     assert.match(output, /download\/v0\.1\.0-preview\.3\/rattle-x86_64-linux\.tar\.xz/)
   }
+})
+
+test('pre-installed cargo-rattle on PATH activates KEPT/verdicts and invalidates on binary or script byte changes', (t) => {
+  const dir = makeTmp(t, 'verdict-cache')
+  const binDir = join(dir, 'bin')
+  const keptDir = join(dir, 'kept')
+  const logFile = join(dir, 'prove-calls.log')
+  const rattlePath = join(binDir, 'rattle')
+  const cargoRattlePath = join(binDir, 'cargo-rattle')
+  const scriptCopy = join(dir, 'prove-core.sh')
+  copyFileSync(join(import.meta.dirname, 'prove-core.sh'), scriptCopy)
+  chmodSync(scriptCopy, 0o755)
+  const stubRattle = [
+    '#!/bin/sh',
+    'if grep -q "pub fn planted" target/prove/in/demo/src/main.rt 2>/dev/null; then',
+    '  printf \'warning[always_true]: this `ensures` clause of `planted` is always true\\n\'',
+    'else',
+    '  printf \'note: --lint-contracts found nothing to warn of\\n\'',
+    'fi',
+  ].join('\n')
+  const stubCargoRattle = [
+    '#!/bin/sh',
+    'case "$1" in',
+    '  new) mkdir -p "$2" ;;',
+    '  prove)',
+    '    if [ "${2:-}" = "-v" ]; then',
+    '      mkdir -p target/prove/in/demo/src target/prove/bin',
+    '      cp src/main.rt target/prove/in/demo/src/main.rt',
+    '      printf "demo-bin" > target/prove/bin/demo',
+    '      chmod 755 target/prove/bin/demo',
+    `      printf '  Running \`%s theorem --crate-name demo --output target/prove/out.theorem --input src/main.rt\`\\n' "${rattlePath}"`,
+    '      exit 0',
+    '    fi',
+    '    echo prove >> "$PROVE_LOG"',
+    '    echo "    goal returns-clause-ok, line 2 : failed"',
+    '    exit 1 ;;',
+    '  build)',
+    '    mkdir -p target/debug',
+    '    printf "demo-bin" > target/debug/demo',
+    '    chmod 755 target/debug/demo ;;',
+    '  *) exit 1 ;;',
+    'esac',
+  ].join('\n')
+  put(dir, {
+    'demo-core/src/main.rt': 'pub fn check(n: u64) -> u64\n  ensures ok { result == n }\n{\n  n + 0\n}\n',
+    'demo-core/specs/Lib.antt': '-- spec\n',
+    'demo-core/proofs/p.txt': '-- proof\n',
+    'demo-core/demo-linux-x64': 'demo-bin',
+    'demo-core/mistakes.txt': 'bad~n + 0~n + 1\n',
+    'bin/rattle-guard': '#!/bin/sh\nexit 0\n',
+    'bin/rattle': `${stubRattle}\n`,
+    'bin/cargo-rattle': `${stubCargoRattle}\n`,
+  })
+  for (const name of ['rattle-guard', 'rattle', 'cargo-rattle']) chmodSync(join(binDir, name), 0o755)
+  const run = (script: string) => {
+    const res = spawnSync('bash', [script, 'demo', 'demo'], {
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: {
+        PATH: `${binDir}:${process.env['PATH'] ?? '/usr/bin:/bin'}`,
+        TMPDIR: dir,
+        CORES: dir,
+        KEPT: keptDir,
+        TEST: 'true',
+        JOBS: '1',
+        PROVE_LOG: logFile,
+      },
+    })
+    assert.equal(res.status, 0, res.stdout + res.stderr)
+    return res.stdout
+  }
+  // 1) First run populates KEPT/verdicts even though cargo-rattle came from PATH (not $tools).
+  assert.match(run(scriptCopy), /^0 of them are remembered/m)
+  const verdictsDir = join(keptDir, 'verdicts')
+  assert.equal(readdirSync(verdictsDir).length, 1)
+  assert.equal(readFileSync(logFile, 'utf8').trim().split('\n').length, 1)
+  // 2) Second run hits the verdict cache and skips invoking cargo-rattle prove for the mistake.
+  assert.match(run(scriptCopy), /^1 of them are remembered/m)
+  assert.equal(readFileSync(logFile, 'utf8').trim().split('\n').length, 1)
+  // 3) Modifying cargo-rattle binary bytes invalidates the prover key and forces recomputation.
+  writeFileSync(cargoRattlePath, `${stubCargoRattle}\n# binary-bump\n`, { mode: 0o755 })
+  assert.match(run(scriptCopy), /^0 of them are remembered/m)
+  assert.equal(readdirSync(verdictsDir).length, 2)
+  assert.equal(readFileSync(logFile, 'utf8').trim().split('\n').length, 2)
+  // 4) Modifying prove-core.sh invalidates the prover key and forces recomputation.
+  writeFileSync(scriptCopy, `${readFileSync(scriptCopy, 'utf8')}\n# script-bump\n`, { mode: 0o755 })
+  assert.match(run(scriptCopy), /^0 of them are remembered/m)
+  assert.equal(readdirSync(verdictsDir).length, 3)
+  assert.equal(readFileSync(logFile, 'utf8').trim().split('\n').length, 3)
 })

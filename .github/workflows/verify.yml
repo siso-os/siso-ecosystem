@@ -124,31 +124,8 @@ jobs:
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt .
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted' && steps.oss_history.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: .out/oss-history-cache
-          key: oss-history-v2-${{ github.sha }}
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
-        id: main_warm
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            .out/tsgo.tsbuildinfo
-            .out/siso-v2-cache
-            .out/every-input.json
-          key: fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ github.sha }}
-          lookup-only: true
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted' && steps.main_warm.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            .out/tsgo.tsbuildinfo
-            .out/siso-v2-cache
-            .out/every-input.json
-          key: ${{ steps.main_warm.outputs.cache-primary-key }}
   fast:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -199,8 +176,12 @@ jobs:
           fi
       - name: Cap-ratchet diff audit
         env:
-          CAP_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: node packages/rewrite-gates/seams/neatness-gate-audit.ts --base "$CAP_BASE"
+          CAP_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'HEAD~1' }}
+        run: |
+          if [ "$CAP_BASE" = "0000000000000000000000000000000000000000" ] || [ -z "$CAP_BASE" ]; then
+            CAP_BASE="HEAD~1"
+          fi
+          node packages/rewrite-gates/seams/neatness-gate-audit.ts --base "$CAP_BASE"
       # Every wall of a certification that needs no scanner; early-red stops paying for slow walls once a fast one turns red.
       - name: Parallel PR checks (EIG early-red, typecheck, lint, gates, certification walls, oss-check)
         run: |
@@ -219,6 +200,20 @@ jobs:
             --cmd ' node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . '
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.environment != 'self-hosted' && steps.oss_history.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/oss-history-cache
+          key: oss-history-v2-${{ github.sha }}
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.environment != 'self-hosted' && steps.warm_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            .out/tsgo.tsbuildinfo
+            .out/siso-v2-cache
+            .out/every-input.json
+            /tmp/siso-node-compile-cache
+          key: fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ github.sha }}
   # Would the tests notice a mistake on each line this change touched? One planted mistake per line, on one, three or eight
   # runners by the lines the request adds. Waiting for `plan` to count them would have ended 66 of 181 green runs later, one in ten of all by
   # 74 s or more (25 Dec 2026). A list that loses a share is red in `certified`, for every share says how many there are.
