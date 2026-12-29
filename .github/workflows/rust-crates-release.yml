@@ -35,6 +35,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # What Cargo built of other people's crates. Not the finished programs, which lie one folder up: a crate that is gone must not ship again.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            crates/*/target/release/deps
+            crates/*/target/release/build
+            crates/*/target/release/.fingerprint
+            crates/*/target/*/release/deps
+            crates/*/target/*/release/build
+            crates/*/target/*/release/.fingerprint
+          key: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('crates/*/Cargo.lock', 'crates/*/Cargo.toml') }}
+          restore-keys: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Discover, test, build static release binaries and generate SHA-256 manifest
         run: |
           set -eu
@@ -96,6 +110,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # What Cargo built of other people's crates. Not the finished programs, which lie one folder up: a crate that is gone must not ship again.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            crates/*/target/release/deps
+            crates/*/target/release/build
+            crates/*/target/release/.fingerprint
+            crates/*/target/*/release/deps
+            crates/*/target/*/release/build
+            crates/*/target/*/release/.fingerprint
+          key: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('crates/*/Cargo.lock', 'crates/*/Cargo.toml') }}
+          restore-keys: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Discover, test, build static release binaries and generate SHA-256 manifest
         run: |
           set -eu
@@ -142,15 +170,59 @@ jobs:
           path: ${{ runner.temp }}/rust-crates-linux-arm64
           if-no-files-found: error
           retention-days: 30
-  build-macos:
+  # GitHub cancels a job that no Mac took within 15 minutes, before its first step and whatever its timeout, and Macs are scarce at night. The same
+  # sources on the same machine need one proof a week: a night asks only for the Macs that still owe it, so one that was not to be had is asked for
+  # again the next night, and stays red until then. A push, a release and a run by hand ask for all of them.
+  mac-plan:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TZ: UTC
+    outputs:
+      key: ${{ steps.inputs.outputs.key }}
+      include: ${{ steps.plan.outputs.include }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: What a proof is good for
+        id: inputs
+        env:
+          SOURCES: ${{ hashFiles('crates/**', '.github/workflows/rust-crates-release.yml') }}
+        run: echo "key=$(date -u +%G-%V)-$SOURCES" >> "$GITHUB_OUTPUT"
+      - name: Was darwin-arm64 proven this week
+        id: darwin-arm64
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/mac-proven
+          key: rust-crates-proven-darwin-arm64-${{ steps.inputs.outputs.key }}
+          lookup-only: true
+      - name: Was darwin-x64 proven this week
+        id: darwin-x64
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/mac-proven
+          key: rust-crates-proven-darwin-x64-${{ steps.inputs.outputs.key }}
+          lookup-only: true
+      - name: The Macs to ask for
+        id: plan
+        env:
+          NIGHT: ${{ github.event_name }}
+          DARWIN_ARM64: ${{ steps.darwin-arm64.outputs.cache-hit }}
+          DARWIN_X64: ${{ steps.darwin-x64.outputs.cache-hit }}
+        run: |
+          include=()
+          [ "$NIGHT" = schedule ] && [ "$DARWIN_ARM64" = true ] || include+=('{"on":"macos-15","machine":"darwin-arm64","target":"aarch64-apple-darwin"}')
+          [ "$NIGHT" = schedule ] && [ "$DARWIN_X64" = true ] || include+=('{"on":"macos-15-intel","machine":"darwin-x64","target":"x86_64-apple-darwin"}')
+          (IFS=,; echo "include=[${include[*]}]") | tee -a "$GITHUB_OUTPUT"
+  build-macos:
+    needs: mac-plan
+    if: needs.mac-plan.outputs.include != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        include:
-          - { on: macos-15, machine: darwin-arm64, target: aarch64-apple-darwin }
-          - { on: macos-15-intel, machine: darwin-x64, target: x86_64-apple-darwin }
+        include: ${{ fromJSON(needs.mac-plan.outputs.include) }}
     runs-on: ${{ matrix.on }}
     timeout-minutes: 30
     env:
@@ -163,6 +235,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # What Cargo built of other people's crates. Not the finished programs, which lie one folder up: a crate that is gone must not ship again.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            crates/*/target/release/deps
+            crates/*/target/release/build
+            crates/*/target/release/.fingerprint
+            crates/*/target/*/release/deps
+            crates/*/target/*/release/build
+            crates/*/target/*/release/.fingerprint
+          key: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('crates/*/Cargo.lock', 'crates/*/Cargo.toml') }}
+          restore-keys: rust-crates-${{ env.MACHINE }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Discover, test, build release binaries and generate SHA-256 manifest
         run: |
           set -eu
@@ -209,3 +295,10 @@ jobs:
           path: ${{ runner.temp }}/rust-crates-${{ matrix.machine }}
           if-no-files-found: error
           retention-days: 30
+      - name: Proven for this week
+        run: mkdir -p .out/mac-proven && echo "$GITHUB_SHA" > .out/mac-proven/commit
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        continue-on-error: true # a mark that is lost costs one more Mac, and says nothing of the build
+        with:
+          path: .out/mac-proven
+          key: rust-crates-proven-${{ matrix.machine }}-${{ needs.mac-plan.outputs.key }}

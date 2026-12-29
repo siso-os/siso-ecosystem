@@ -21,6 +21,8 @@ export { assertFresh, assertLocalFresh, listFilesAt, materializeMergeTree, merge
 export type { MergePair, MergeTreeResult } from './merge-tree.ts';
 export { closeOnce, decidePool, livePool, queryPoolLeases, warmDir, warmTypecheckEnv } from './warm.ts';
 export type { LivePool, PoolDecision, WarmPoolHandle } from './warm.ts';
+export { evictWarm, touchWarmEntry, warmEvictMain } from './warm-evict.ts';
+export type { WarmEntry, WarmEvictOptions, WarmEvictReport, WarmFate } from './warm-evict.ts';
 export {
   checkDevice, DEFAULT_GIT_MIN, DEFAULT_NODE_MAJOR_MINOR, defaultDoctorSpec,
   deviceEnvHash, DOCTOR_SCHEMA, doctorMain, gitHeadOf, gitVersionCached,
@@ -47,7 +49,7 @@ export { PROOF_PASSPORT_SCHEMA, proofPassportMain, REQUIRED_PROOF_SLOTS, verifyP
 export type { IssuedPassport, IssuePassportInput, PassportFailReason, PassportKeypair, ProofPassport } from './proof-passport.ts';
 export type { ProofPassportCliDeps, ProofPassportPayload, ProofSlots, VerifyPassportOptions, VerifyPassportResult } from './proof-passport.ts';
 export {
-  computeReaderDigest, foldPaths, globMatch, heldOutsideGit, IGNORED_OK, observedArgs,
+  auditedKitHeads, computeReaderDigest, foldPaths, globMatch, heldOutsideGit, IGNORED_OK, observedArgs,
   observedDigest, observedInputs, readScopes, sameArgs, scanDigest, treeIndex, writeScope, writeWholeJson,
 } from './static-cache-observed.ts';
 export type {

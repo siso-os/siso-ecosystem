@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { cpuOf, report } from './warm-spawn-bench.ts';
+import { cpuOf, joined, report, shareOf } from './warm-spawn-bench.ts';
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'siso-warm-bench-test-')));
 after(() => { rmSync(home, { recursive: true, force: true }); });
@@ -81,4 +81,27 @@ test('the numbers: all milliseconds of both sides, the start of the pool on its 
   });
   // Fields 14 to 17, in hundredths of a second. The name in brackets can hold anything.
   assert.equal(cpuOf('7 (a) b (c) S 1 7 7 0 -1 4194560 100 200 0 0 12 3 400 50 20 0 1 0 999 1 1'), 4650);
+});
+
+test('shares measured on machines of their own are one list again, and a share that is missing is not a gain', () => {
+  const list = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(['0/2', '1/2'].map((share) => shareOf(list, share)), [['a', 'c', 'e'], ['b', 'd']]);
+  assert.deepEqual(shareOf(list, '0/1'), list);
+  for (const wrong of ['2/2', '0/0', '5/6', 'x', '']) assert.throws(() => shareOf(list, wrong), /not a share/, wrong);
+
+  const share = (commands: readonly string[], fresh: number, rounds = 2) => ({
+    rows: commands.map((command) => ({ command, node: [40, 60], pool: [10, 10], different: command === 'd' ? 1 : 0, notes: command === 'e' ? ['pid'] : [] })),
+    rounds, processes: 3, boot: 100, cpu: { node: 300, pool: 100 }, fresh,
+  });
+  const whole = joined(list, [share(['a', 'c', 'e'], 2), share(['b', 'd'], 1)]);
+  const { gain, pairs, different, edits, fresh, processes, boot, rows } = report(whole);
+  // 500 ms in real processes; 100 in the pools, and 200 until both were up.
+  assert.deepEqual([gain, pairs, different, edits, fresh, processes, boot], [{ wall: 1.67, cpu: 3 }, 10, 1, 2, 1, 6, 200]);
+  assert.equal(rows.find((row) => row.command === 'e')?.notes, 'pid');
+
+  assert.throws(() => joined(list, [share(['a', 'c', 'e'], 2)]), /each command once/);
+  assert.throws(() => joined(list, [share(['a', 'c', 'e'], 2), share(['b', 'd', 'a'], 2)]), /each command once/);
+  assert.throws(() => joined(list, [share(['a', 'c', 'e'], 2), share(['b', 'd'], 3, 3)]), /different numbers of rounds/);
+  assert.throws(() => joined(list, [share(['a', 'c', 'e'], 2), { rows: [] }]), /not what a share says/);
+  assert.throws(() => joined(['a'], [{ ...share(['a'], 2), rows: [{ command: 'a', node: [], pool: [1], different: 0, notes: [] }] }]), /not a row/);
 });

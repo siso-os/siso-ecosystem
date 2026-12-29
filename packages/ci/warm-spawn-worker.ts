@@ -74,7 +74,18 @@ class Outside extends Cold {
 const kept = new Map<string, Kept>();
 const builtins = new Map<string, { readonly module: Module; readonly real: Exports; readonly set: (values: Exports) => void }>();
 /** Whoever does this at the top changes what is loaded after it. */
-const HOOKS = /^(?:\w+\.)?(?:registerHooks|register|syncBuiltinESMExports)\(/m;
+const HOOKS = /^(?:(\w+)\.)?(registerHooks|register|syncBuiltinESMExports)\(/gm;
+/** Does the program do it, or is it only said in a text that it holds? The name has to be one of the module's own, and V8 knows: it refuses to
+ *  export any other. */
+const hooks = (text: string, source: string): boolean => [...text.matchAll(HOOKS)].some(([, on, does = '']) => {
+  const name = on ?? does;
+  if (name in globalThis) return true;
+  try {
+    return new SourceTextModule(`${source}\nexport { ${name} as ofItsOwn };`) instanceof SourceTextModule;
+  } catch (error) {
+    return !String(error).includes(`Export '${name}' is not defined in module`);
+  }
+});
 const FILE = /^(?:\.{0,2}\/|file:)/;
 const OWN_PROCESS = new Set(['node:test', 'node:test/reporters', 'node:inspector', 'node:inspector/promises', 'node:repl', 'node:cluster']);
 
@@ -151,8 +162,8 @@ function load(asked: string, by: string, isJson: boolean, call: Call): Module {
     const asModule = kind === '.mts' || kind === '.mjs' || ((kind === '.ts' || kind === '.js') && isModule(dirname(path), call.types));
     if (!asModule) return outside(id, id, `${path} is not a module`);
     const same = before?.text === text ? before : query === '' ? keptByAnother(path, text) : null;
-    if (same === null && HOOKS.test(text)) throw new Cold('it changes how Node loads modules');
     const source = same?.source ?? (path.endsWith('ts') ? quietly(() => stripTypeScriptTypes(text)) : text);
+    if (same === null && hooks(text, source)) throw new Cold('it changes how Node loads modules');
     const module = new SourceTextModule(source, {
       identifier: id, ...(same === null ? {} : { cachedData: same.code }),
       initializeImportMeta: (meta) => {

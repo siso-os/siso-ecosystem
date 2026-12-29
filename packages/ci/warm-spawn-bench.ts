@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Command lines, each as `spawnSync(node)` and on a warm pool, in turns, for many rounds. Is it faster, by how much, and is it the same?
-//   node packages/ci/warm-spawn-bench.ts packages/ci/warm-spawn-commands.txt [--rounds 30] [--size 2] [--floor 1.5] [--out <file.json>]
+//   node packages/ci/warm-spawn-bench.ts packages/ci/warm-spawn-commands.txt [--rounds 30] [--size 2] [--floor 1.5] [--share 0/4] [--out <file.json>]
+//   node packages/ci/warm-spawn-bench.ts packages/ci/warm-spawn-commands.txt --floor 1.5 --join <file.json> --join ...    the shares as one: each command once
 // Every answer is compared byte for byte (exit code, both outputs). In every round a file that a program imports changes to other text of the same
 // length and date, and the new text must come out. Exit 1 at one difference or old answer, or when wall time or CPU time gain less than the floor.
 //
@@ -14,6 +15,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wr
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { field, isRecord, parseJson } from '../contract/contract.api.ts';
 import { WarmPool } from './warm-spawn.ts';
 
 interface Answer { readonly status: number | null; readonly stdout: Buffer; readonly stderr: Buffer }
@@ -83,6 +85,40 @@ async function measure(commands: readonly string[], rounds: number, size: number
   return { rows, rounds, processes: pool.started, boot, cpu: { node, pool: used() - before - node }, fresh };
 }
 
+const isRow = (x: unknown): x is Omit<Row, 'notes'> & { readonly notes: readonly string[] } => isRecord(x) && typeof x['command'] === 'string'
+  && typeof x['different'] === 'number' && [x['node'], x['pool']].every((all) => Array.isArray(all)
+  && all.length > 0 && all.every((ms) => typeof ms === 'number'))
+  && Array.isArray(x['notes']) && x['notes'].every((note) => typeof note === 'string');
+const isShare = (x: unknown): x is Omit<Measured, 'rows'> & { readonly rows: readonly unknown[] } => isRecord(x) && Array.isArray(x['rows'])
+  && isRecord(x['cpu']) && [x['rounds'], x['processes'], x['boot'], x['fresh'], x['cpu']['node'], x['cpu']['pool']].every((n) => typeof n === 'number');
+/** What the shares measured, each on a machine of its own, as one: every command of the list once, all that each pool cost, and the share that saw the
+ *  fewest edits. A share that is missing, is there twice or ran other rounds is an error: a gain without the slow commands would be no gain. */
+export function joined(commands: readonly string[], shares: readonly unknown[]): Measured {
+  const all = shares.map((share) => {
+    if (!isShare(share)) throw new Error('not what a share says');
+    return { ...share, rows: share.rows.map((row): Row => {
+      if (!isRow(row)) throw new Error('not a row of a share');
+      return { ...row, notes: new Set(row.notes) };
+    }) };
+  });
+  const rows = all.flatMap((share) => share.rows), rounds = all[0]?.rounds ?? 0;
+  const names = (of: readonly string[]): string => of.toSorted().join('\n');
+  if (names(rows.map((row) => row.command)) !== names(commands)) throw new Error('the shares are not the list, each command once');
+  if (all.some((share) => share.rounds !== rounds)) throw new Error('the shares ran different numbers of rounds');
+  return {
+    rows, rounds, processes: sum(all.map((share) => share.processes)), boot: sum(all.map((share) => share.boot)),
+    fresh: Math.min(...all.map((share) => share.fresh)),
+    cpu: { node: sum(all.map((share) => share.cpu.node)), pool: sum(all.map((share) => share.cpu.pool)) },
+  };
+}
+/** The commands of one share: `1/4` is the second of each four. */
+export function shareOf(commands: readonly string[], share: string): string[] {
+  const [, at = '', of = ''] = /^(\d+)\/(\d+)$/.exec(share) ?? [];
+  const mine = commands.filter((_, i) => i % Number(of) === Number(at));
+  if (of === '' || Number(at) >= Number(of) || mine.length === 0) throw new Error(`not a share: ${share}`);
+  return mine;
+}
+
 const round = (x: number, digits = 2): number => Number(x.toFixed(digits));
 /** By how long the real process takes, in which the pool has no part: the quick ones are mostly the start of Node, the slow ones their own work. */
 const BANDS = [[0, 50], [50, 100], [100, Infinity]] as const;
@@ -111,15 +147,20 @@ const print = (line: string): void => { process.stdout.write(`${line}\n`); };
 async function main(): Promise<number> {
   const text = { type: 'string' } as const, { values, positionals: [list = ''] } = parseArgs({ allowPositionals: true, options: {
     rounds: { ...text, default: '30' }, size: { ...text, default: '2' }, floor: { ...text, default: '0' }, out: text,
+    share: { ...text, default: '0/1' }, join: { ...text, multiple: true, default: [] },
   } });
   const scratch = mkdtempSync(join(tmpdir(), 'siso-warm-bench-')), floor = Number(values.floor);
   try {
-    const all = report(await measure(readFileSync(list, 'utf8').trim().split('\n'), Number(values.rounds), Number(values.size), scratch));
+    const commands = readFileSync(list, 'utf8').trim().split('\n');
+    const measured = values.join.length > 0 ? joined(commands, values.join.map((file) => field(parseJson(readFileSync(file, 'utf8')), 'measured')))
+      : await measure(shareOf(commands, values.share), Number(values.rounds), Number(values.size), scratch);
+    const all = report(measured);
     const { rows, ...short } = all, { different, edits, fresh, gain } = all;
     print('| command | node, ms | pool, ms | gain | different | not warm, or ended |\n|---|--:|--:|--:|--:|---|');
     for (const row of rows) print(`| ${Object.values(row).map(String).join(' | ')} |`);
     print(`\n${JSON.stringify(short)}`);
-    if (values.out !== undefined) writeFileSync(values.out, JSON.stringify(all, null, 1));
+    const raw = { ...measured, rows: measured.rows.map((row) => ({ ...row, notes: [...row.notes] })) }; // for --join
+    if (values.out !== undefined) writeFileSync(values.out, JSON.stringify({ ...all, measured: raw }, null, 1));
     const red = different > 0 || fresh < edits || gain.wall < floor || gain.cpu < floor;
     if (red) print(`\nRED: ${String(different)} different, ${String(fresh)} of ${String(edits)} edits seen, floor ${String(floor)}`);
     return Number(red);
