@@ -58,7 +58,11 @@ export function oxc(): Compiler {
   const compiler = oxcReactCompiler({
     jsx: 'preserve',
     sourcemap: false,
-    transformSync: (file, source, opts) => raw(file, source, { jsx: opts['jsx'], ...languageOf(file) }),
+    transformSync: (file, source, opts) => {
+      const result = raw(file, source, { jsx: opts['jsx'], ...languageOf(file) });
+      codeOf('oxc', result);
+      return result;
+    },
   });
   return {
     name: 'oxc',
