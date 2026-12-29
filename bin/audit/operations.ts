@@ -19,6 +19,7 @@ export const operationsUsage = `  waves CHANGES.json             check whether c
   duty SPEC.json                 check whether a timestamp falls within IANA duty hours
   incident INPUT.json            scrub and pack an incident report
   fault-injection PLAN.json      run deterministic chaos fault-injection gate
+  product SPEC.json              audit content, analytics, localization and regulated trades
 `;
 
 function files(input: unknown) {
@@ -131,6 +132,7 @@ export async function operations(command: string, file: string) {
     case 'duty': return duty(json(file));
     case 'incident': return incident(json(file));
     case 'fault-injection': return faultInjection(json(file));
+    case 'product': return product(json(file));
     default: return undefined;
   }
 }
@@ -215,4 +217,11 @@ async function faultInjection(input: unknown) {
       ...(skewMs === undefined ? {} : { skewMs }),
     },
   });
+}
+
+async function product(input: unknown) {
+  const { auditProductIntegrity, parseProductIntegrityInput } = await import('../../packages/truth/index.ts');
+  const parsed = parseProductIntegrityInput(input);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return auditProductIntegrity(parsed.value);
 }

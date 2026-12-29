@@ -93,4 +93,92 @@ test('slo, duty, incident and fault-injection offline audits pass clean inputs a
   assert.equal(atomic['profilesPassed'], 6);
   const broken = audit(dir, 'fault-injection', { mode: 'non-atomic', profiles: ['partial-write-crash'] }, 1);
   assert.equal(broken['profilesPassed'], 0);
+
+  const cleanProduct = {
+    contentDistribution: {
+      siteOrigin: 'https://shop.example.com',
+      pages: [{
+        path: '/',
+        title: 'Example Store — Fresh Coffee Roasters',
+        description: 'Direct-trade roasted coffee beans delivered fresh across Europe.',
+        canonicalUrl: 'https://shop.example.com/',
+        openGraph: {
+          title: 'Example Store',
+          description: 'Direct-trade roasted coffee beans delivered fresh.',
+          image: 'https://shop.example.com/images/og.png',
+        },
+        links: ['/pricing'],
+        assets: ['/images/og.png'],
+      }, {
+        path: '/pricing',
+        title: 'Pricing Plans — Example Store',
+        description: 'Transparent subscription and single-bag pricing with upfront shipping.',
+        canonicalUrl: 'https://shop.example.com/pricing',
+        openGraph: {
+          title: 'Pricing Plans',
+          description: 'Transparent subscription pricing.',
+          image: 'https://shop.example.com/images/og.png',
+        },
+      }],
+      knownAssets: ['/images/og.png'],
+      robotsTxt: 'User-agent: *\nAllow: /\nSitemap: https://shop.example.com/sitemap.xml\n',
+      sitemapXml: '<urlset><url><loc>https://shop.example.com/</loc></url><url><loc>https://shop.example.com/pricing</loc></url></urlset>',
+    },
+    analytics: {
+      schemas: [
+        { name: 'cart.viewed', version: 1, properties: { itemCount: { type: 'integer', required: true } } },
+        { name: 'checkout.completed', version: 1, properties: { totalMinor: { type: 'integer', required: true } } },
+      ],
+      events: [
+        { eventName: 'cart.viewed', eventVersion: 1, timestampUtc: '2026-12-29T10:00:00Z', sessionId: 's1', properties: { itemCount: 2 } },
+        { eventName: 'checkout.completed', eventVersion: 1, timestampUtc: '2026-12-29T10:01:00Z', sessionId: 's1', properties: { totalMinor: 2400 } },
+      ],
+      funnels: [{ name: 'purchase', steps: ['cart.viewed', 'checkout.completed'] }],
+    },
+    localization: {
+      referenceLocale: 'en',
+      dictionaries: {
+        en: { greeting: 'Hello {name}', items: '{count} items' },
+        es: { greeting: 'Hola {name}', items: '{count} artículos' },
+      },
+    },
+    regulatedTrades: {
+      items: [{
+        id: 'bag-250g',
+        name: 'Single Origin Roast 250g',
+        vertical: 'consumer-goods',
+        pricing: {
+          currency: 'EUR',
+          advertisedTotalMinor: 1500,
+          finalTotalMinor: 1500,
+          taxDisclosed: true,
+          unitPriceDisclosed: true,
+          unitLabel: 'per 250g',
+          lines: [
+            { label: 'Coffee 250g', amountMinor: 1250, kind: 'base', disclosedUpfront: true },
+            { label: 'VAT 20%', amountMinor: 250, kind: 'tax', disclosedUpfront: true },
+          ],
+        },
+        cancellationPolicyUrl: 'https://shop.example.com/cancellation',
+        refundPolicyUrl: 'https://shop.example.com/refunds',
+        statutoryDisclaimers: ['Covered by a 14-day statutory consumer rights cooling-off guarantee.'],
+      }],
+    },
+  };
+  const prodOk = audit(dir, 'product', cleanProduct, 0);
+  assert.equal(prodOk['schema'], 'siso.product-integrity/1');
+  assert.equal(prodOk['verdict'], 'ALLOW');
+  const prodBad = audit(dir, 'product', {
+    ...cleanProduct,
+    analytics: {
+      ...cleanProduct.analytics,
+      events: [{
+        eventName: 'cart.viewed',
+        eventVersion: 1,
+        timestampUtc: '2026-12-29T10:00:00Z',
+        properties: { itemCount: 1, email: 'leak@example.com' },
+      }],
+    },
+  }, 1);
+  assert.equal(prodBad['verdict'], 'BLOCK');
 });
