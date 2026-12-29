@@ -7,8 +7,11 @@ import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { findSecrets, isRecord, parseJson } from '../contract/contract.api.ts';
 import { knownMistakes } from '../gates/index.ts';
+import { checkAsvsBaseline } from './asvs-baseline-gate.ts';
+import { checkFreeEndpointDataWall } from './free-endpoint-data-wall.ts';
 import { checkPiiErasure } from './pii-erasure-wall.ts';
 import { checkPromptTaint } from './prompt-taint-fence.ts';
+import { checkSupplyChainProvenance } from './provenance-attest.ts';
 import { findRoutes } from './routes.ts';
 import type { SupplyOptions } from './sbom-sca.ts';
 import { checkSupplyChain, LOCKFILE } from './sbom-sca.ts';
@@ -16,11 +19,19 @@ import { checkSecretHygiene } from './secret-hygiene.ts';
 import { checkSecurityHeaders } from './security-headers.ts';
 import type { CheckId, CheckResult, Finding, Repo } from './source.ts';
 import { isShipped, openRepo } from './source.ts';
+import { checkSsrfEgress } from './ssrf-egress-gate.ts';
 import { checkUnguardedRoutes } from './unguarded-routes.ts';
 import { checkWebhookSignatures } from './webhook-sig.ts';
 
-/** Run here: one of the seven checks, or one of the older Bedrock scanners that need nothing but the text. */
-type Runs = CheckId | 'committed-secrets' | 'known-mistakes';
+/** Run here: the eleven security-os checks, plus the older Bedrock scanners that need nothing but the text. */
+type Runs =
+  | CheckId
+  | 'ssrf-egress-gate'
+  | 'free-endpoint-data-wall'
+  | 'provenance-attest'
+  | 'asvs-baseline-gate'
+  | 'committed-secrets'
+  | 'known-mistakes';
 export interface Control {
   readonly id: string;
   readonly what: string;
@@ -173,6 +184,14 @@ export const DOMAINS: readonly Domain[] = [
         'known-exploited',
         'advisory-feed-unreadable',
       ),
+      here(
+        'supply-chain-provenance',
+        'Release downloads are pinned and verified by SHA-256 / SLSA provenance',
+        'security-os/provenance-attest.ts',
+        'provenance-attest',
+        'provenance-unverified-tarball',
+        'provenance-unpinned-release-url',
+      ),
       elsewhere('pinned-builds', 'Workflows are pinned and scanned', 'teeth/ci-supply-gate.ts'),
     ],
   },
@@ -188,12 +207,31 @@ export const DOMAINS: readonly Domain[] = [
         'pii-in-log',
         'pii-no-erasure',
       ),
+      here(
+        'free-endpoint-data-wall',
+        'Sensitive, client, and PII payloads never reach free or training-enabled AI endpoints',
+        'security-os/free-endpoint-data-wall.ts',
+        'free-endpoint-data-wall',
+        'free-endpoint-sensitive-data',
+        'ai-endpoint-training-enabled',
+        'ai-endpoint-unverified-zdr',
+      ),
     ],
   },
   {
     id: 'injection',
     what: 'Input that turns into code',
     controls: [
+      here(
+        'asvs-cwe-baseline',
+        'All 14 OWASP ASVS L2 chapters and CWE weakness classes map to live automated controls',
+        'security-os/asvs-baseline-gate.ts',
+        'asvs-baseline-gate',
+        'asvs-chapter-uncovered',
+        'asvs-control-missing',
+        'cwe-class-uncovered',
+        'cwe-control-missing',
+      ),
       elsewhere('sql-safety', 'No query is glued together from text', 'db/sql-safety-gate.ts'),
       elsewhere('json-at-the-door', 'JSON from outside is checked before it is used', 'contract/strict-json.ts'),
     ],
@@ -218,6 +256,14 @@ export const DOMAINS: readonly Domain[] = [
     id: 'isolation',
     what: 'Walls around running code',
     controls: [
+      here(
+        'ssrf-egress',
+        'Outbound fetches block private/loopback/metadata IPs and require validated https URLs',
+        'security-os/ssrf-egress-gate.ts',
+        'ssrf-egress-gate',
+        'ssrf-cloud-metadata-url',
+        'ssrf-unvalidated-user-url',
+      ),
       elsewhere('sandbox', 'Unknown code runs without a network', 'deploy/bwrap-sandbox.ts'),
       elsewhere('egress-trap', 'A release that calls out is caught', 'deploy/bin/egress-trap.ts'),
     ],
@@ -339,6 +385,10 @@ export function auditRepo(all: Repo, supply: SupplyOptions = {}): Omit<Scorecard
     checkSupplyChain(all, supply),
     checkPiiErasure(all),
     checkSecretHygiene(all),
+    checkSsrfEgress(all),
+    checkFreeEndpointDataWall(all),
+    checkSupplyChainProvenance(all),
+    checkAsvsBaseline(all),
     { check: 'committed-secrets', ...committedSecrets(all) },
     { check: 'known-mistakes', ...mistakes(all) },
   ];

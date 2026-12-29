@@ -12,8 +12,11 @@ const READS_BODY = new RegExp(
     String.raw`|parseBody|payload)\b|\b(?:rawBody|readBody|getRawBody|bodyText)\b|\{[^{}]*\bbody\b[^{}]*\}\s*[,)=:]`,
 );
 /** These check the signature and the age of the message in one call. */
-const SDK =
-  /(?:\.|\b)(?:constructEvent(?:Async)?|unwrap|verifyWebhookSignatureWithTimestamp)\s*\(|\bnew\s+(?:\w+\.)?Webhook\s*\([^)]*\)\s*\.\s*verify\s*\(/;
+const SDK = new RegExp(
+  String.raw`(?:\.|\b)(?:constructEvent(?:Async)?|verifyWebhookSignatureWithTimestamp)\s*\(` +
+    String.raw`|(?:\bwebhooks?|wh|svix)\s*\.\s*unwrap\s*\(|\bnew\s+(?:\w+\.)?Webhook\s*\([^)]*\)\s*\.\s*verify\s*\(`,
+  'i',
+);
 const NAMED = new RegExp(
   String.raw`(?<![\w$.])((?:[\w$]+\.)*(?:verify|validate|check|assert|require|is|ensure)\w*(?:signature|webhook|hmac` +
     String.raw`|mac|sig)\w*|(?:[\w$]+\.)*(?:webhooks?|wh)\.verify\w*)\s*\(`,
@@ -64,8 +67,20 @@ function gathered(all: Repo, src: Source, range: Range, hops = 2, done = new Set
   return own;
 }
 
-/** `timingSafeEqual(a, b);` by itself: compared, and then nobody asks how it went. */
+/** `timingSafeEqual(a, b);` by itself, or assigned to a local that is never checked/returned. */
 const IGNORED = /(?:^|[;{}]|\n)\s*(?:await\s+)?(?:\w+\.)*timingSafeEqual\s*\([^;]*?\)\s*(?:;|\n)/;
+const ASSIGNED_TSE = /\b(?:const|let|var)\s+([\w$]+)\s*=\s*[^;\n]*\btimingSafeEqual\s*\(/g;
+
+function signatureUnused(code: string): boolean {
+  if (IGNORED.test(code)) return true;
+  for (const m of code.matchAll(ASSIGNED_TSE)) {
+    const name = m[1] ?? '';
+    const after = code.slice(m.index + m[0].length);
+    const used = new RegExp(String.raw`(?<![\w$.])${name.replaceAll('$', String.raw`\$`)}(?![\w$])`);
+    if (!used.test(after)) return true;
+  }
+  return false;
+}
 
 function judge({ code, said, outside }: Seen): Omit<Finding, 'file' | 'line'> | null {
   if (SDK.test(code)) return null;
@@ -86,7 +101,7 @@ function judge({ code, said, outside }: Seen): Omit<Finding, 'file' | 'line'> | 
             ' `timingSafeEqual`), and refuse when it is wrong.',
         };
   }
-  if (safe && IGNORED.test(code)) {
+  if (safe && signatureUnused(code)) {
     return {
       rule: 'webhook-signature-ignored',
       message: 'the signatures are compared and nothing is done with the answer',
@@ -105,7 +120,7 @@ export function checkWebhookSignatures(all: Repo, routes: readonly Route[] = fin
   const findings: Finding[] = [];
   let seen = 0;
   for (const route of routes) {
-    if (route.method === 'GET' || !WEBHOOK_PATH.test(route.path)) continue;
+    if ((route.method !== 'POST' && route.method !== 'PUT') || !WEBHOOK_PATH.test(route.path)) continue;
     const found = handlerOf(all, route.src, route.handler),
       { src } = route;
     if (!found) continue;

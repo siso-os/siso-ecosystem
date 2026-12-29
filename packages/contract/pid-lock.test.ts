@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
 import { together } from '../../test-support/together.ts';
-import { clearDead, takePidLock, withPidLock } from './pid-lock.ts';
+import { clearDead, isPidAlive, takePidLock, withPidLock } from './pid-lock.ts';
 
 const deadPid = (): string => spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
 
@@ -113,4 +113,15 @@ const { withPidLock } = await import(${JSON.stringify(join(import.meta.dirname, 
 await go();
 try { withPidLock(${JSON.stringify(path)}, 2, () => 'never'); } catch (e) { process.stdout.write(e.message); }`);
   assert.equal(stays, `pid ${process.pid} holds ${path} (tried 2 times)`);
+});
+
+test('isPidAlive treats EPERM as alive and rejects ESRCH or non-positive/non-integer pids', () => {
+  assert.equal(isPidAlive(process.pid), true);
+  assert.equal(isPidAlive(1), true);
+  assert.equal(isPidAlive(Number(deadPid())), false);
+  for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(isPidAlive(bad), false);
+  const eperm = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  const esrch = Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+  assert.equal(isPidAlive(42, () => { throw eperm; }), true);
+  assert.equal(isPidAlive(42, () => { throw esrch; }), false);
 });

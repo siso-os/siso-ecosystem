@@ -5,7 +5,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { isPidAlive, isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
 import type { MergePair } from './merge-tree.ts';
 
 export interface WarmPoolHandle {
@@ -69,15 +69,6 @@ export function warmTypecheckEnv(
     [`${envPrefix}_TSBUILDINFO_WRITE`]: write,
     NODE_COMPILE_CACHE: join(warm, 'node-compile-cache'),
   };
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Read pool.json in `registry` when its process is alive and its Unix socket exists; otherwise null. */

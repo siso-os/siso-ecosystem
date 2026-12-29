@@ -21,12 +21,18 @@ export interface UnwiredReport {
 }
 /** Every text the audit looks at, by its path from the repo's root. */
 export type Texts = ReadonlyMap<string, string>;
+/** A file that a workflow (`ci`) or a person (`cli`) starts. `text` is the part that runs: one verb of a dispatcher, or the whole file. */
+export interface Start {
+  readonly channel: 'cli' | 'ci'; readonly file: string; readonly text: string;
+  /** The program that starts or imports it; absent when a command names it. */
+  readonly via?: string;
+}
 
 const ALLOWLIST = 'wiring-allowlist.json';
 const DAY = 86_400_000, LONGEST_DAYS = 14; // the same limit as packages/fleet/bin/wiring-audit.ts, which reads the same file
 const FLOWS = '.github/workflows/', PLUG_HOST = 'bin/foundation.ts';
 const SKIP = new Set(['.git', 'node_modules', '.out', 'dist', 'build', 'coverage', 'scratch', 'target', '.next', 'worktrees']);
-const TEST = /(?:^|\/)(?:tests?|__tests__|fixtures|test-support)\/|\.(?:spec|test|fixture)\./;
+export const TEST = /(?:^|\/)(?:tests?|__tests__|fixtures|test-support)\/|\.(?:spec|test|fixture)\./;
 const SCRIPT = /\.(?:[cm]?[jt]sx?|sh|py)$/, JS = /\.[cm]?[jt]sx?$/;
 const LITERAL = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
 const IMPORT = /\b(?:from|import|require)\s*\(?\s*(['"])([^'"\n]+)\1/g;
@@ -88,7 +94,7 @@ function branch(source: string, verb: string): string | null {
 }
 
 /** Pure: the same texts give the same rows. `names` are the folders of packages/. */
-function classify(names: readonly string[], texts: Texts): PackageWiring[] {
+function classify(names: readonly string[], texts: Texts, onStart?: (start: Start) => void): PackageWiring[] {
   const manifest = record(texts, 'package.json'), scripts = new Map(strings(manifest['scripts'])), known = new Set(names);
   const byName = new Map(names.flatMap((name): [string, string][] => {
     const own = record(texts, `packages/${name}/package.json`)['name'];
@@ -136,16 +142,22 @@ function classify(names: readonly string[], texts: Texts): PackageWiring[] {
 
   /** Walks everything a shell text starts. Files in packages/ end a walk: what they import is the code channel's. */
   const walk = (channel: 'cli' | 'ci', text: string, by: string, seen: Set<string>): void => {
-    const start = (path: string, verb = ''): void => {
+    const start = (path: string, verb = '', via?: string): void => {
       if (TEST.test(path)) return;
-      if (packageOf(path) !== undefined) { hit(channel, path, by); return; }
+      if (packageOf(path) !== undefined) {
+        hit(channel, path, by);
+        if (texts.has(path)) onStart?.({ channel, file: path, text: look(path).bare, ...(via === undefined ? {} : { via }) });
+        return;
+      }
       const source = texts.get(path);
       if (source === undefined || seen.has(`${path} ${verb}`)) return;
       seen.add(`${path} ${verb}`);
       if (!JS.test(path)) { walk(channel, source, by, seen); return; }
-      const part = branch(look(path).bare, verb), tool = `${dirname(path)}/siso-${verb}.ts`;
-      if (!part && texts.has(tool) && look(path).bare.includes('siso-${')) { start(tool); return; }
-      for (const next of refs(path, part ?? undefined)) start(next);
+      const part = branch(look(path).bare, verb);
+      onStart?.({ channel, file: path, text: part ?? look(path).bare, ...(via === undefined ? {} : { via }) });
+      const tool = `${dirname(path)}/siso-${verb}.ts`;
+      if (!part && texts.has(tool) && look(path).bare.includes('siso-${')) { start(tool, '', path); return; }
+      for (const next of refs(path, part ?? undefined)) start(next, '', path);
     };
     for (const words of shell(text)) {
       const inner = WRAPPER.test(words[0] ?? '') ? words.findIndex((w) => RUNNER.test(w)) : 0; // `xargs -0 node x.ts` runs x.ts
@@ -166,7 +178,11 @@ function classify(names: readonly string[], texts: Texts): PackageWiring[] {
     if (file.startsWith(FLOWS)) for (const command of commandsOf(text)) walk('ci', command, basename(file), new Set());
   }
   for (const [name, script] of scripts) if (/^verify\b/.test(name)) walk('ci', script, `npm run ${name}`, inCi);
-  for (const [name, path] of strings(manifest['bin'])) hit('cli', normalize(path), name);
+  for (const [name, path] of strings(manifest['bin'])) {
+    const file = normalize(path);
+    hit('cli', file, name);
+    if (JS.test(file) && texts.has(file)) onStart?.({ channel: 'cli', file, text: look(file).bare });
+  }
   for (const [name, script] of scripts) if (!/^verify\b/.test(name)) walk('cli', script, `npm run ${name}`, new Set());
 
   const edges: [string, string][] = [];
@@ -216,7 +232,8 @@ export function problemsOf(rows: readonly PackageWiring[], allow: Readonly<Recor
   ];
 }
 
-function* walkFiles(root: string, dir = ''): Generator<string> {
+/** Every script, manifest and workflow of a repo, tests included. */
+export function* walkFiles(root: string, dir = ''): Generator<string> {
   for (const item of readdirSync(join(root, dir), { withFileTypes: true })) {
     if (SKIP.has(item.name)) continue;
     const path = join(dir, item.name);
@@ -226,14 +243,14 @@ function* walkFiles(root: string, dir = ''): Generator<string> {
 }
 
 /** The audit of the checkout at `root`. Throws when it has no packages: nothing looked at is not a pass. */
-export function auditUnwired(root: string, day: string): UnwiredReport {
+export function auditUnwired(root: string, day: string, onStart?: (start: Start) => void): UnwiredReport {
   const names = existsSync(join(root, 'packages')) ? readdirSync(join(root, 'packages'), { withFileTypes: true })
     .filter((d) => d.isDirectory() && !SKIP.has(d.name)).map((d) => d.name) : [];
   if (names.length === 0) throw new Error(`no packages/*/ in ${root}`);
   const texts = new Map(Array.from(walkFiles(root)).filter((f) => !TEST.test(f)).map((f) => [f, readFileSync(join(root, f), 'utf8')]));
   const allow = existsSync(join(root, ALLOWLIST)) ? parseJson(readFileSync(join(root, ALLOWLIST), 'utf8')) : {};
   if (!isRecord(allow)) throw new Error(`${ALLOWLIST} is not an object`);
-  const packages = classify(names, texts), problems = problemsOf(packages, allow, day);
+  const packages = classify(names, texts, onStart), problems = problemsOf(packages, allow, day);
   const count = (status: Wiring): number => packages.filter((p) => p.status === status).length;
   return {
     schema: 'siso.unwired-audit/1', day, ok: problems.length === 0,

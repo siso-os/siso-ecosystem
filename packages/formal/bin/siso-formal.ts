@@ -14,8 +14,9 @@ import {
   scanFormalTargets,
 } from '../tla-runner.ts';
 import type { FormalCheckReport, FormalPolarity } from '../tla-runner.ts';
+import { main as authzProveMain } from './siso-authz-prove.ts';
 
-const USAGE = 'usage: siso-formal.ts <scan|check|status|self-test> [--repo DIR] [--file PATH] '
+const USAGE = 'usage: siso-formal.ts <scan|check|status|self-test|authz> [--repo DIR] [--file PATH] '
   + '[--tla-path PATH] [--polarity proof|disproof] [--no-deadlock] [--max-stored-values N] '
   + '[--workers N] [--allow-modified-license] [--json]\n';
 
@@ -117,6 +118,9 @@ export function renderCheckText(r: FormalCheckReport): string {
 
 export async function main(argv: readonly string[]): Promise<number> {
   process.env['TZ'] = 'UTC';
+  if (argv[0] === 'authz') {
+    return authzProveMain(argv.slice(1));
+  }
   const parsed = parseArgs(argv);
   if ('usageError' in parsed) {
     process.stderr.write(parsed.usageError);
