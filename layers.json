@@ -17,6 +17,7 @@
     "packages/boundary-contract": "foundation",
     "packages/cachelint": "foundation",
     "packages/code-grader": "foundation",
+    "packages/comms-gate": "foundation",
     "packages/compliance-os": "foundation",
     "packages/compound": "foundation",
     "packages/docgc": "foundation",

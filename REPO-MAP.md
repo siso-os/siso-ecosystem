@@ -31,6 +31,7 @@
 - `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005
 - `packages/cockpit/index.ts`: Door for @siso/platform/cockpit — client-owned roles.json -> real stock
 - `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
+- `packages/comms-gate/index.ts`: Front door of comms-gate: email authentication, delivery-receipt reconci
 - `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
 - `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure, consent and li
 - `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI
