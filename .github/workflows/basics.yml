@@ -18,6 +18,9 @@ on:
         default: block
 permissions:
   contents: read
+concurrency:
+  group: bedrock-basics-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   basics:
     runs-on: ${{ inputs.runs-on }}
@@ -33,11 +36,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0 # siso-basics scans every commit from BASE_SHA to HEAD with Gitleaks
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
+          # Read the called workflow pin, which actionlint 1.7.12 lacks in its static job type.
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
           path: .siso-basics-engine
           persist-credentials: false
           fetch-depth: 1
