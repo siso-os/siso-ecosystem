@@ -76,3 +76,14 @@ SISO_OSS_DENY_FILE=/private/deny.txt npm run oss-check
 `siso-oss-check` scans the committed tree and every commit in history for secrets, personal paths, emails, large
 files and a deny list of private names. The deny list is never in the repo: keep it with your private notes and pass
 it by path.
+
+## Release lifecycle gate
+
+```sh
+node bin/siso-kit.ts lifecycle --repo . --flags flags.json --forks SOURCES.json --now 2026-12-29 --json
+```
+
+`siso-kit lifecycle` (`packages/kit/release-lifecycle.ts`, `siso.release-lifecycle/1`) fails closed on stale or
+undeclared feature flags, high-risk rollouts without a kill-switch, unpatched or stale forks lacking a recorded
+`upstreamSha` / permissive SPDX license / patch rationale, and runtimes at or approaching End-of-Life without a
+migration ticket. Exit `0` ALLOW, `1` BLOCK, `2` usage/input error.
