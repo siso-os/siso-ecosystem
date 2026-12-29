@@ -228,7 +228,8 @@ test('--worker-schemata settles kills in diff-mutants first, and changes no verd
   put(repo, {
     'src/age.ts': 'export const isAdult = (age: number): boolean => age >= 18\nexport const isOld = (age: number): boolean => age > 65\n',
     'src/age.test.ts': `${HEAD}import { isAdult, isOld } from './age.ts'\ndescribe('age', () => {\n`
-      + "  it('adult', () => { assert.equal(isAdult(18), true); assert.equal(isAdult(17), false) })\n  it('old', () => { assert.equal(isOld(90), true) })\n})\n",
+      + "  it('adult', () => { assert.equal(isAdult(18), true); assert.equal(isAdult(17), false) })\n"
+      + "  it('old', () => { assert.equal(isOld(90), true) })\n})\n",
   });
   git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'age');
   const args = ['--repo', repo, '--base', 'HEAD~1', '--jobs', '2'];

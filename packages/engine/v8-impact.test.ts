@@ -10,13 +10,16 @@ import { buildImpactIndex, classifyChange, mergeImpactIndex, parseV8CoverageDir,
 
 const NOW = { allTestFiles: ['src/a.test.ts', 'src/b.test.ts'] };
 const never = (f: string): string[] => assert.fail(`no fallback was needed for ${f}`);
-const SRC = (name: string, n: number): string => `export function ${name}(x: number): number {\n  if (x < 0) {\n    return -${n};\n  }\n  return x + ${n};\n}\n`;
-const TEST = (name: string, n: number): string => `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { ${name} } from './${name}.ts';\n`
+const SRC = (name: string, n: number): string =>
+  `export function ${name}(x: number): number {\n  if (x < 0) {\n    return -${n};\n  }\n  return x + ${n};\n}\n`;
+const TEST = (name: string, n: number): string => `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n`
+  + `import { ${name} } from './${name}.ts';\n`
   + `test('${name}', () => { assert.equal(${name}(1), ${n + 1}); });\n`;
 
 test('a real node --test run: a.ts selects a.test.ts alone, and a file nobody has seen falls back', (t) => {
   const repo = makeTmp(t), dir = join(repo, '.cov');
-  put(repo, { 'package.json': { type: 'module' }, 'src/a.ts': SRC('a', 1), 'src/b.ts': SRC('b', 2), 'src/a.test.ts': TEST('a', 1), 'src/b.test.ts': TEST('b', 2) });
+  put(repo, { 'package.json': { type: 'module' }, 'src/a.ts': SRC('a', 1), 'src/b.ts': SRC('b', 2),
+    'src/a.test.ts': TEST('a', 1), 'src/b.test.ts': TEST('b', 2) });
   const env: NodeJS.ProcessEnv = { ...process.env, NODE_V8_COVERAGE: dir };
   delete env['NODE_TEST_CONTEXT'];
   const run = spawnSync(process.execPath, ['--test', 'src/a.test.ts', 'src/b.test.ts'], { cwd: repo, env, encoding: 'utf8', timeout: 60_000 });
@@ -30,11 +33,13 @@ test('a real node --test run: a.ts selects a.test.ts alone, and a file nobody ha
 
   assert.deepEqual(selectImpactedTests(index, ['src/a.ts'], never, NOW), { tests: ['src/a.test.ts'], fallback: [], cutOff: [] });
   assert.deepEqual(selectImpactedTests(index, ['src/b.test.ts'], never, NOW).tests, ['src/b.test.ts']);
-  const asked: string[] = [], unknown = selectImpactedTests(index, ['src/new.ts', 'package.json'], (f) => { asked.push(f); return ['src/a.test.ts', 'src/b.test.ts']; }, NOW);
+  const asked: string[] = [], all = (f: string): string[] => { asked.push(f); return NOW.allTestFiles; };
+  const unknown = selectImpactedTests(index, ['src/new.ts', 'package.json'], all, NOW);
   assert.deepEqual([unknown.tests, asked], [['src/a.test.ts', 'src/b.test.ts'], ['src/new.ts', 'package.json']]);
 
   const next = (to: string) => (f: string) => classifyChange(source, to, f);
-  assert.deepEqual(selectImpactedTests(index, ['src/a.ts'], never, { ...NOW, changeOf: next(`// why\n${source}`) }), { tests: [], fallback: [], cutOff: ['src/a.ts'] });
+  const comment = selectImpactedTests(index, ['src/a.ts'], never, { ...NOW, changeOf: next(`// why\n${source}`) });
+  assert.deepEqual(comment, { tests: [], fallback: [], cutOff: ['src/a.ts'] });
   assert.deepEqual(selectImpactedTests(index, ['src/a.ts'], never, { ...NOW, changeOf: next(source.replace('x + 1', 'x + 3')) }).tests, ['src/a.test.ts']);
 });
 
@@ -47,7 +52,8 @@ test('a merge replaces what a test did before, and a file no test loads any more
   assert.deepEqual(next.tests, { 'both.ts': ['b.test.ts'], 'c.ts': ['a.test.ts'] });
   assert.deepEqual(next.knownSourceFiles, ['both.ts', 'c.ts']);
   assert.deepEqual(next.knownTestFiles, ['a.test.ts', 'b.test.ts']);
-  assert.deepEqual(selectImpactedTests(next, ['a.ts'], () => ['b.test.ts'], { allTestFiles: next.knownTestFiles }), { tests: ['b.test.ts'], fallback: ['a.ts'], cutOff: [] });
+  const gone = selectImpactedTests(next, ['a.ts'], () => ['b.test.ts'], { allTestFiles: next.knownTestFiles });
+  assert.deepEqual(gone, { tests: ['b.test.ts'], fallback: ['a.ts'], cutOff: [] });
 });
 
 test('a changed test, a helper that is one, and a test without a record always run', () => {

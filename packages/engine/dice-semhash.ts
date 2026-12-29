@@ -50,7 +50,9 @@ function kindOf(ts: typeof TS, filename: string): TS.ScriptKind {
 /** Comments that change what a compiler, a test runner or a bundler does. The second list reaches the modules that import the file. */
 const DIRECTIVE = /@ts-|<reference|<amd-|@jsx|@(?:vitest|jest)-|[@#]__[A-Z_]+__|^#!/;
 const WIDE_DIRECTIVE = /@ts-(?:no)?check|<reference|<amd-|@jsx/;
-const JSDOC_TYPE = /@(?:type|typedef|param|arg|argument|returns?|callback|template|satisfies|extends|augments|implements|import|enum|overload|this|class|constructor|property|prop|private|protected|public|readonly|override)\b/;
+const JSDOC_WORDS = ['type', 'typedef', 'param', 'arg', 'argument', 'return', 'returns', 'callback', 'template', 'satisfies', 'extends', 'augments', 'implements',
+  'import', 'enum', 'overload', 'this', 'class', 'constructor', 'property', 'prop', 'private', 'protected', 'public', 'readonly', 'override'];
+const JSDOC_TYPE = new RegExp(`@(?:${JSDOC_WORDS.join('|')})\\b`);
 
 /** Constructors and calls that, on load, only make a value. Everything else that is called counts as an effect. */
 const PURE_NEW = new Set(['Map', 'Set', 'WeakMap', 'WeakSet', 'RegExp']);
