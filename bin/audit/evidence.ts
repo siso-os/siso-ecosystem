@@ -1,8 +1,12 @@
 // Offline checks of build artifacts and dry-run plans. No external tools or database connections.
+import { dirname, resolve } from 'node:path';
+import { safeRepoPath } from '../../packages/host/index.ts';
 import { count, findings, json, list, name, names, read, record, rows } from './input.ts';
 
 export const evidenceUsage = `  locks SQL_FILE                 flag unnecessarily strong row locks
   pg-plan PLAN.json              emit template, idempotency table and clone SQL
+  n1-migrations TREE.json        verify N-1 rolling-deploy migration compatibility
+  holdout SPEC.json              run out-of-band behavioral and effects holdout gate
   shadow PAIR.json               compare responses, outbound calls and database changes
   pool POOL.json                 check if CI can share or refresh a service pool
   loop-room BYTES.json           check backing reserve and plan a space adjustment
@@ -131,6 +135,59 @@ export async function evidenceCheck(command: string, file: string) {
       const results = rows(json(file)).map(value => parseDecimal(value));
       return { ok: results.every(r => r.ok), results };
     }
+    case 'n1-migrations': return n1Migrations(json(file));
+    case 'holdout': return holdout(file, json(file));
     default: return reports(command, file);
   }
+}
+
+async function n1Migrations(input: unknown) {
+  const row = record(input, ['base', 'head']);
+  const tree = (value: unknown): Record<string, string> => Object.fromEntries(
+    Object.entries(record(value)).map(([path, sql]) => {
+      if (!safeRepoPath(path) || typeof sql !== 'string') throw new Error('expected repo-relative migration paths and SQL strings');
+      return [path, sql];
+    }),
+  );
+  const { verifyN1Migrations } = await import('../../packages/db/index.ts');
+  return verifyN1Migrations(tree(row['base']), tree(row['head']));
+}
+
+async function holdout(file: string, input: unknown) {
+  const baseDir = dirname(resolve(file));
+  const localPath = (value: unknown): string => {
+    const rel = name(value);
+    if (!safeRepoPath(rel)) throw new Error('expected relative paths under spec directory');
+    return resolve(baseDir, rel);
+  };
+  const row = record(input, ['reference', 'candidate', 'generator', 'seed', 'visibleCases', 'checkEffects', 'requireNonVacuous']);
+  const target = (value: unknown) => {
+    const t = record(value, ['file', 'exportName', 'allowRead']);
+    return {
+      file: localPath(t['file']),
+      exportName: name(t['exportName']),
+      ...(t['allowRead'] === undefined ? {} : { allowRead: names(t['allowRead']).map(localPath) }),
+    };
+  };
+  const genRow = record(row['generator'], ['file', 'exportName', 'count', 'lawExportName']);
+  const visibleCases = row['visibleCases'] === undefined ? undefined : list(row['visibleCases']).map(item => {
+    const c = record(item, ['id', 'args']);
+    return { id: name(c['id']), args: list(c['args']) };
+  });
+  const { runHoldoutGate } = await import('../../packages/truth/index.ts');
+  const report = await runHoldoutGate({
+    reference: target(row['reference']),
+    candidate: target(row['candidate']),
+    generator: {
+      file: localPath(genRow['file']),
+      exportName: name(genRow['exportName']),
+      count: count(genRow['count'], 1, 500),
+      ...(genRow['lawExportName'] === undefined ? {} : { lawExportName: name(genRow['lawExportName']) }),
+    },
+    ...(row['seed'] === undefined ? {} : { seed: count(row['seed'], 0, 0xffffffff) }),
+    ...(visibleCases === undefined ? {} : { visibleCases }),
+    ...(typeof row['checkEffects'] === 'boolean' ? { checkEffects: row['checkEffects'] } : {}),
+    ...(typeof row['requireNonVacuous'] === 'boolean' ? { requireNonVacuous: row['requireNonVacuous'] } : {}),
+  });
+  return { ok: report.ok, report };
 }

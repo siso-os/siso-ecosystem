@@ -101,3 +101,52 @@ export type {
 } from './bulk-anomaly-check.ts';
 export { runBulkAnomalyCli } from './bin/siso-bulk-anomaly.ts';
 export type { BulkAnomalyCliIo } from './bin/siso-bulk-anomaly.ts';
+export {
+  FAILOVER_DRILL_SCHEMA,
+  computeLsnGapBytes,
+  evaluateFailoverDrill,
+  isSha256Hex,
+  parseFailoverDrillInput,
+  parsePgLsn,
+} from './replication-failover.ts';
+export type {
+  FailoverDrillChecks,
+  FailoverDrillMetrics,
+  FailoverDrillReport,
+  FailoverPolicy,
+  FailoverSeverity,
+  FailoverViolation,
+  FailoverViolationCode,
+  FencingMethod,
+  FencingProof,
+  ReplicationEngine,
+  ReplicationFailoverInput,
+  RestoreProofReceipt,
+  TableRowParity,
+} from './replication-failover.ts';
+export {
+  DATA_QUALITY_SCHEMA,
+  evaluateDataQualityContract,
+  isValidIsoDateString,
+  parseDataQualityContract,
+  parseDataQualityDataset,
+} from './data-quality-contracts.ts';
+export type {
+  ColumnInvariantKind,
+  ColumnInvariantRule,
+  DataQualityChecks,
+  DataQualityContract,
+  DataQualityDataset,
+  DataQualityReport,
+  DataQualitySeverity,
+  DataQualityViolation,
+  DataQualityViolationCode,
+  DataRow,
+  ForeignKeyRule,
+  FreshnessContract,
+  NullRateRule,
+  TableSummaryProfile,
+  VolumeContract,
+} from './data-quality-contracts.ts';
+export { runDataResilienceCli } from './bin/siso-data-resilience.ts';
+export type { DataResilienceCliIo } from './bin/siso-data-resilience.ts';

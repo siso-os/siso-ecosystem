@@ -31,6 +31,7 @@
 - `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005
 - `packages/cockpit/index.ts`: Door for @siso/platform/cockpit — client-owned roles.json -> real stock
 - `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
+- `packages/comms-gate/index.ts`: Front door of comms-gate: email authentication, delivery-receipt reconci
 - `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
 - `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure, consent and li
 - `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI
@@ -59,7 +60,7 @@
 - `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold
 - `packages/knowledge/index.ts`: Public door for packages/knowledge — Layer-8 Compiled Knowledge Engine (
 - `packages/labs-gen/labs-gen.api.ts`: 1 ts files
-- `packages/lint/`: 4 ts files
+- `packages/lint/index.ts`: The lint slice's front door: the type check that keeps what it learned,
 - `packages/live-types/index.ts`: The live-types door: TypeScript's checker kept in memory, asked by a com
 - `packages/llm-fence/index.ts`: Keep strangers' words from steering a model, and a model's answer from t
 - `packages/miner/index.ts`: Signed benchmark ratchets.

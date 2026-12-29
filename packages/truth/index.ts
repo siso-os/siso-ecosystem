@@ -75,3 +75,34 @@ export type {
 } from './egress-trap.ts';
 export { runEgressTrapCli } from './bin/siso-egress-trap.ts';
 export type { EgressCliIo } from './bin/siso-egress-trap.ts';
+export {
+  CHAOS_REPORT_SCHEMA,
+  ChaosFaultError,
+  FAULT_PROFILES,
+  createChaosClock,
+  createFaultController,
+  createLedgerChaosTarget,
+  createResourceTracker,
+  runChaosGate,
+  stateHash,
+} from './fault-injection.ts';
+export type {
+  BuiltinLedgerMode,
+  ChaosClock,
+  ChaosFaultCode,
+  ChaosFaultErrorInit,
+  ChaosGateOptions,
+  ChaosOutcome,
+  ChaosReport,
+  ChaosResourceTracker,
+  ChaosTarget,
+  FaultController,
+  FaultPoint,
+  FaultProfileConfig,
+  FaultProfileId,
+  FaultRunResult,
+  InvariantCheckResult,
+  InvariantVerdict,
+  LedgerTransferSpec,
+  SteadyStateInvariantId,
+} from './fault-injection.ts';

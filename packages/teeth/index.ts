@@ -3,6 +3,10 @@ export { checkLocks, PLANE_PATHS } from './enforcement-locks.ts';
 export { canonical, main as proveMain, readSigner, SIGNER_FILE, verifyEd25519 } from './prove-anti-forge.ts';
 export { childEnv, tapFailures } from './strict-test-assert.ts';
 export { LoopBudget, LoopBudgetError, rustTestArgs } from './rust-test-gate.ts';
+export { compileSchemata, runWorkerSchemata } from './worker-schemata.ts';
+export type { CompiledSchemata, Mutant, SchemataPlan, SchemataRun, SchemataVerdict } from './worker-schemata.ts';
+export { runMutationGate } from './mutation-gate/index.ts';
+export type { MutationLedger, MutationPlan } from './mutation-gate/index.ts';
 export { main as ciSupplyMain, runCiSupplyGate } from './ci-supply-gate.ts';
 export type { SupplyOptions, SupplyResult } from './ci-supply-gate.ts';
 

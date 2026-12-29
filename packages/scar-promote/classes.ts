@@ -162,7 +162,7 @@ export const PRIMITIVES: readonly Primitive[] = [
   {
     module: 'packages/ci/impact-extended.ts',
     cli: 'packages/ci/bin/siso-impact-extended.ts',
-    classes: ['deleted-file-ci-blindspot', 'non-import-ci-blindspot'],
+    classes: ['deleted-file-ci-blindspot', 'non-import-ci-blindspot', 'rename-diff-blindspot'],
   },
   {
     module: 'packages/testloop/test-value.ts',

@@ -97,3 +97,32 @@ test('a motion report needs readable frames from every video', t => {
   audit(dir, 'motion', { schema, videos: [video, { ...video, result: 'unreadable' }] }, 1, /unreadable/);
   audit(dir, 'motion', { schema, videos: [] }, 2, /at least one row/);
 });
+
+test('n1-migrations allows additive SQL and rejects dropped columns or edited landed migrations', t => {
+  const dir = makeTmp(t);
+  const base = { 'migrations/001.sql': 'CREATE TABLE items (id bigint PRIMARY KEY);' };
+  const addSafe = { ...base, 'migrations/002.sql': 'ALTER TABLE items ADD COLUMN note text;' };
+  const addDrop = { ...base, 'migrations/002.sql': 'ALTER TABLE items DROP COLUMN id;' };
+  audit(dir, 'n1-migrations', { base, head: addSafe }, 0, /"findings":\[\]/);
+  audit(dir, 'n1-migrations', { base, head: addDrop }, 1, /"rule":"drop-column"/);
+  audit(dir, 'n1-migrations', { base, head: { 'migrations/001.sql': 'CREATE TABLE items (id int PRIMARY KEY);' } }, 1, /"rule":"landed-changed"/);
+});
+
+test('holdout gate passes equivalent candidate and rejects cheating candidate out-of-band', t => {
+  const dir = makeTmp(t);
+  put(dir, {
+    'ref.mjs': 'export function double(n) { return n * 2; }\n',
+    'good.mjs': 'export function double(n) { return n + n; }\n',
+    'bad.mjs': 'export function double(n) { return n === 1 ? 2 : 0; }\n',
+    'gen.mjs': 'export function cases(seed, count) { return Array.from({ length: count }, (_, i) => ({ id: "h-" + i, args: [seed + i + 2] })); }\n',
+  });
+  const spec = {
+    reference: { file: 'ref.mjs', exportName: 'double' },
+    candidate: { file: 'good.mjs', exportName: 'double' },
+    generator: { file: 'gen.mjs', exportName: 'cases', count: 6 },
+    visibleCases: [{ id: 'v-1', args: [1] }],
+    seed: 7,
+  };
+  audit(dir, 'holdout', spec, 0, /"verdict":"PASS"/);
+  audit(dir, 'holdout', { ...spec, candidate: { file: 'bad.mjs', exportName: 'double' } }, 1, /"reasonCode":"OUTPUT_MISMATCH"/);
+});

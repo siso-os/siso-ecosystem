@@ -15,6 +15,7 @@ import { atLeast, draw } from './mutant-draw.ts'
 import { ceilingOver, outOfMemory, refused, watch, type Ceiling, type Crowd, type Over } from './mutant-ceiling.ts'
 import { allThere, findWall, judge, NO_WALL, WALL_RULE, walled, wallFailed } from './mutant-wall.ts'
 import { stickyKiller } from './sticky-killer.ts'
+import { runWorkerSchemata } from './worker-schemata.ts'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
@@ -346,6 +347,8 @@ export interface Options {
   readonly group?: typeof runGroup
   /** False forces individual processes. Custom runners must explicitly opt into the batch protocol. */
   readonly multiplex?: boolean
+  /** Judge what can be judged exactly in warm worker threads first (worker-schemata.ts). Only its kills count. */
+  readonly workerSchemata?: boolean
 }
 
 /** `crowded` and `bloated`: caught. The tests started more processes than the ceiling, or took more memory, and without the mutant they
@@ -422,7 +425,7 @@ function verdictKeys(o: Options, dir: string, env: NodeJS.ProcessEnv, view: Tree
   mkdirSync(cache, { recursive: true })
   const graph = makeGraph(dir), keys = new Map<string, string | null>(), files = new Set(view.files)
   const engineVersion = [import.meta.dirname, join(import.meta.dirname, '../truth/lib'), join(import.meta.dirname, '../testloop')].map(runnerHash)
-  const policy = [o.direct, o.allTests, o.linkNodeModules, o.timeoutMs, o.threshold]
+  const policy = [o.direct, o.allTests, o.linkNodeModules, o.timeoutMs, o.threshold, ...(o.workerSchemata ? ['worker-schemata'] : [])]
   const environment = [process.version, process.arch, process.platform, Object.entries(env)
     .filter(([k]) => /^(?:SISO_|NODE_|LC_|PATH$|TZ$|LANG$)/.test(k)).toSorted(([a], [b]) => a.localeCompare(b))]
   const salt = sha(JSON.stringify({ engineVersion, policy, dynamicInputClosure, environment }))
@@ -764,6 +767,32 @@ function requiredResult(m: PlannedMutant, result: MutantResult | null | undefine
   return result
 }
 
+/** The mutants that a worker proves killed. A worker reaches no file and no process, so it needs no wall. A survivor, a loop, or
+ *  anything a worker cannot judge exactly is not here, and takes the ordinary way. */
+function warmKills(dir: string, mutants: readonly PlannedMutant[], testsFor: Covered['testsFor'],
+  timeoutFor: (m: PlannedMutant) => number): Map<PlannedMutant, number> {
+  const kills = new Map<PlannedMutant, number>()
+  const read = (path: string): string | undefined => {
+    const abs = join(dir, path)
+    return safeRepoPath(path) && lstatSync(abs, { throwIfNoEntry: false })?.isFile() ? readFileSync(abs, 'utf8') : undefined
+  }
+  for (const file of new Set(mutants.map(m => m.file))) {
+    const list = mutants.filter(m => m.file === file), first = list[0], original = read(file)
+    if (first === undefined || original === undefined) continue
+    const starts = [0]
+    for (const line of original.split('\n')) starts.push((starts.at(-1) ?? 0) + line.length + 1)
+    const started = performance.now()
+    const { verdicts } = runWorkerSchemata({ read, target: file, tests: testsFor(file), timeoutMs: timeoutFor(first), isolateFiles: true,
+      mutants: list.map((m, i) => ({ id: String(i), offset: starts[m.line - 1] ?? 0, from: m.original, to: m.mutated })) })
+    const ms = Math.ceil((performance.now() - started) / list.length)
+    for (const [i, m] of list.entries()) {
+      const verdict = verdicts.get(String(i))
+      if (verdict === 'assertion' || verdict === 'error') kills.set(m, ms)
+    }
+  }
+  return kills
+}
+
 async function measureCases(o: Options, plan: Plan, share: Covered, trees: string[],
   b: Awaited<ReturnType<typeof coldBaseline>>): Promise<MutantResult[]> {
   const { repo, dir, view, testsFor, childEnv, jobs } = share, { group, fileMs } = b
@@ -774,8 +803,18 @@ async function measureCases(o: Options, plan: Plan, share: Covered, trees: strin
   const firstLimit = (t: string): number => Math.ceil(ownMs([t], fileMs, dir, b.ms) * 2) + 1_000
   const timings = loadMemory(join(repo, '.out', 'test-cache')).timings
   const settled = plan.mutants.map(m => settledResult(m, testsFor(m.file), keyOf(m)))
-  const runnableUncached = plan.mutants.filter((_, i) => settled[i] === null)
-  for (const m of runnableUncached) insideWorkspace(dir, m.file)
+  const uncached = plan.mutants.filter((_, i) => settled[i] === null)
+  for (const m of uncached) insideWorkspace(dir, m.file)
+  const byCase = new Map<PlannedMutant, MutantResult>()
+  const plain = b.complete && !childEnv['NODE_OPTIONS'] && !childEnv['SISO_SCHEMATA_PATCH']
+  if (o.workerSchemata === true && plain && o.testCmd === null && childEnv['TZ'] === process.env['TZ']) {
+    for (const [m, ms] of warmKills(dir, uncached, testsFor, timeoutFor)) {
+      const cached = keyOf(m)
+      if (cached) writeFileWhole(cached, receipt(cached, 'killed'))
+      byCase.set(m, { ...m, status: 'killed', tests: testsFor(m.file), ms })
+    }
+  }
+  const runnableUncached = uncached.filter(m => !byCase.has(m))
   const pureSet = new Set(runnableUncached.filter(m => o.testCmd === null &&
     testsFor(m.file).every(t => canUseSchemata(dir, m.file, `node --test ${t}`))))
   // Keep ws pristine for isolated baseline probes, including during physical fallback from schemata.
@@ -796,9 +835,8 @@ async function measureCases(o: Options, plan: Plan, share: Covered, trees: strin
   const committed = testCosts(repo)
   const cost = (m: PlannedMutant): number => testsFor(m.file).reduce((sum, t) =>
     sum + ownMs([t], fileMs, dir, timings.get(t) ?? committed(t)), 0)
-  const byCase = new Map<PlannedMutant, MutantResult>()
   const attempted = new Set<PlannedMutant>()
-  const warm = b.complete && (o.multiplex ?? o.group === undefined) && !childEnv['NODE_OPTIONS'] && !childEnv['SISO_SCHEMATA_PATCH']
+  const warm = plain && (o.multiplex ?? o.group === undefined)
   if (warm) await mapBounded(batches(dir, pureSet, testsFor), Math.max(jobs, 1), async batch => {
     const first = batch.mutants[0]
     if (!first) return
@@ -1043,7 +1081,7 @@ export interface CliIo { out(s: string): void; err(s: string): void }
 export const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
 const USAGE = `usage: siso-diff-mutants.ts (--base REF [--merge-base] | --diff-file FILE) [--repo DIR] [--threshold PCT]
        [--timeout-ms N] [--max-mutants N] [--test-cmd "CMD {tests}"] [--all-tests | --direct] [--no-node-modules] [--json]
-       [--jobs N] [--cache-dir DIR | --no-cache] [--shard I/N]
+       [--jobs N] [--cache-dir DIR | --no-cache] [--shard I/N] [--worker-schemata]
        siso-diff-mutants.ts --merge REPORT,REPORT,... [--threshold PCT] [--json]   (the --json report of every share)
        siso-diff-mutants.ts --shares --base REF [--merge-base] [--repo DIR]   (shares=["1/2","2/2"]: how many this change takes)
        siso-diff-mutants.ts --behind-wall (--base REF | --all) [--shard I/N]   (which test files does the wall break?)`
@@ -1051,7 +1089,7 @@ const USAGE = `usage: siso-diff-mutants.ts (--base REF [--merge-base] | --diff-f
 export function parseArgs(argv: readonly string[]): Options & { readonly json: boolean } {
   let repo = '.', base: string | null = null, diffFile: string | null = null, mergeBase = false, threshold = 80
   let timeoutMs: number | null = null, maxMutants = LARGEST, testCmd: string[] | null = null, allTests = false, linkNodeModules = true, json = false
-  let direct = false, jobs: number | null = null, cacheDir: string | null = null, shard: Shard | null = null
+  let direct = false, workerSchemata = false, jobs: number | null = null, cacheDir: string | null = null, shard: Shard | null = null
   const num = (flag: string, v: string | undefined, min: number, max: number): number => {
     const n = Number(v)
     if (v === undefined || !/^\d+(?:\.\d+)?$/.test(v) || n < min || n > max) throw new UsageError(`${flag} takes a number from ${min} to ${max}`)
@@ -1070,6 +1108,7 @@ export function parseArgs(argv: readonly string[]): Options & { readonly json: b
     else if (a === '--test-cmd') testCmd = value().split(/\s+/).filter((s) => s !== '')
     else if (a === '--all-tests') allTests = true
     else if (a === '--direct') direct = true
+    else if (a === '--worker-schemata') workerSchemata = true
     else if (a === '--no-node-modules') linkNodeModules = false
     else if (a === '--json') json = true
     else if (a === '--jobs') { jobs = num(a, /^\d+$/.test(v ?? '') ? v : undefined, 1, 64); i++ }
@@ -1085,7 +1124,8 @@ export function parseArgs(argv: readonly string[]): Options & { readonly json: b
   if (mergeBase && base === null) throw new UsageError('--merge-base needs --base')
   if (testCmd !== null && testCmd.length === 0) throw new UsageError('--test-cmd is empty')
   if (direct && allTests) throw new UsageError('--direct and --all-tests are mutually exclusive')
-  return { repo, base, diffFile, mergeBase, threshold, timeoutMs, maxMutants, testCmd, allTests, direct, linkNodeModules, json, jobs, cacheDir, shard }
+  return { repo, base, diffFile, mergeBase, threshold, timeoutMs, maxMutants, testCmd, allTests, direct, linkNodeModules, json, jobs, cacheDir, shard,
+    ...(workerSchemata && { workerSchemata }) }
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
