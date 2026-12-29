@@ -8,12 +8,14 @@ node bin/siso.ts finops budget --config budget.json [--now 2026-01-01T00:00:00Z]
 node bin/siso.ts finops ledger --config ledger.json
 node bin/siso.ts finops reconcile --config day.json
 node bin/siso.ts finops harness --config harness.json
+node bin/siso.ts finops tax --config tax.json
+node bin/siso.ts finops close --config close.json
 ```
 
 Exit 0 is clean (`WARN` included), 1 has findings, or a budget at `THROTTLE` or `HARD_STOP`, 2 is bad usage. `--json` prints
-`siso.finops/1` (or `siso.money-harness/1` for `harness`).
+`siso.finops/1`, `siso.money-harness/1` (`harness`), `siso.tax-einvoice/1` (`tax`), or `siso.revenue-close/1` (`close`).
 
-In code: `import { evaluateBudget, checkLedger, reconcileDay, runAdversarialMoneyHarness, evaluateIdiotIndex } from '../finops-os/index.ts'`.
+In code: `import { evaluateBudget, checkLedger, reconcileDay, runAdversarialMoneyHarness, evaluateIdiotIndex, evaluateTaxEinvoiceBatch, evaluateRevenueClose } from '../finops-os/index.ts'`.
 
 ## budget
 
@@ -39,6 +41,24 @@ twice on either side, a line on one side only, a closing balance that does not a
 closing one. A booked payment may wait `maxDaysInTransit` days for the bank and is then a finding. `invoices` must count on from
 `invoicesAfter` with no gap and no repeat; a cancelled invoice keeps its number.
 
+## tax (`siso.tax-einvoice/1`)
+
+`evaluateTaxEinvoiceBatch(input)` checks indirect-tax and e-invoicing invariants in exact integer minor units across public regimes (`VN` MST, `UK` GB VAT, `EU` VAT, `SG` GST/UEN, `US` EIN, or custom patterns):
+
+- Exact integer line totals and statutory tax rounding (`roundTaxMinor`, `half-even` or `half-up`, line- or invoice-level), with subtotal/tax/gross conservation.
+- Gap-free, duplicate-free sequential numbering per series (`seriesAfter`).
+- Immutability of previously issued documents (`priorIssued`): forbids in-place edits, deletions, or status voids without a linked `credit_note` referencing `creditNoteOf`, and caps total credits at the original invoice gross.
+- Mandatory e-invoice proofs (`authorityCode`, `signedXmlHash`, `submissionReceiptId`) under mandatory e-invoice regimes such as `VN` or when `policy.mandatoryEinvoice` is enabled.
+
+## close (`siso.revenue-close/1`)
+
+`evaluateRevenueClose(input)` verifies period-close and revenue-recognition integrity deterministically:
+
+- Balanced trial balance per currency independently (exact `BigInt` sums) and explicit detection of cross-currency balance mixing.
+- Zero-delta bank-statement vs cash-ledger reconciliation with per-item age SLA enforcement.
+- Closed-period immutability: rejects direct postings into locked periods and backdated entries unless booked as an adjustment journal (`isAdjustment`, `adjustsPeriodId`) in an open period.
+- Deferred-revenue and accrual schedule sum conservation (`sum(recognizedMinor) === contractTotalMinor`), running deferred-balance conservation, and zero premature upfront recognition on multi-period subscriptions.
+
 ## Test
 
-`node --test packages/finops-os/planted-bugs.test.ts` runs each check on clean input and on planted bugs.
+`TZ=UTC node --test packages/finops-os/*.test.ts` runs each check on clean inputs and planted faults.
