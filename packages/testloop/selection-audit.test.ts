@@ -44,12 +44,13 @@ test('symbol suite narrows only a warm graph, samples exclusions and falls back 
   put(root, {
     '.gitignore': '.out/\n', 'math.ts': src,
     [file]: "import { test } from 'node:test'; import { b } from '../math.ts'; test('b', () => { if (b() !== 2) throw Error('b'); });",
+    'test/a.test.ts': "import { test } from 'node:test'; import { a } from '../math.ts'; test('a', () => { a(); });", // an edit nobody runs selects all
   });
   commit(root);
   const opts = options(root);
   const path = join(symbolCacheDir(root), 'symbol-map.json');
-  writeSymbolMap(path, (await buildSymbolMap({ root, tests: [file] })).map);
-  assert.equal((await runSuite(opts)).counts.pass, 1);
+  writeSymbolMap(path, (await buildSymbolMap({ root, tests: ['test/a.test.ts', file] })).map);
+  assert.equal((await runSuite(opts)).counts.pass, 2);
   put(root, { 'math.ts': src.replace('return 1', 'return 3') });
   const run = (sample: boolean) => {
     const turn = sample ? 5 : 1;
@@ -59,8 +60,8 @@ test('symbol suite narrows only a warm graph, samples exclusions and falls back 
   };
   assert.equal((await run(false)).counts.unaffected, 1);
   const audit = await run(true);
-  assert.equal(audit.counts.pass, 1);
-  assert.match(audit.files[0]?.reason ?? '', /symbol shadow/);
+  assert.deepEqual([audit.counts.pass, audit.counts.fail, audit.counts.unaffected ?? 0], [2, 0, 0]);
+  assert.match(audit.files.find((one) => one.file === file)?.reason ?? '', /symbol shadow/);
   put(root, { 'math.ts': src.replace('return 2', 'return 4'), '.out/symbol-select/symbol-map.json': '{' });
   assert.equal((await run(false)).counts.fail, 1);
 });
