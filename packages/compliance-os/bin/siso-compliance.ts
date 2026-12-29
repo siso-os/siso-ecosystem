@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+// siso-compliance: CLI door for packages/compliance-os. Exit 0 clean, 1 findings, 2 bad usage or unreadable input.
+import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { readJsonFile } from '../../contract/contract.api.ts';
+import {
+  auditConsent,
+  auditSovereignty,
+  checkErasure,
+  checkHandlers,
+  checkSchema,
+  parseConsentPolicy,
+  parseErasureManifest,
+  parseSovereigntyPolicy,
+} from '../index.ts';
+import type { Finding, SourceFile } from '../index.ts';
+
+const USAGE = [
+  'usage: siso-compliance <sovereignty|erasure|consent> --config FILE [--dir DIR] [--json]',
+  '  sovereignty  marked data must not reach a host its residency profile refuses',
+  '  erasure      every store of personal data can forget one person in time (--dir also checks SQL and handlers)',
+  '  consent      every send stands behind a live consent check (--dir is required)',
+].join('\n');
+const CODE = /\.[cm]?[jt]sx?$/,
+  TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const SKIP = new Set(['node_modules', '.git', '.out', 'dist', 'build', 'coverage', 'fixtures']);
+
+function filesIn(root: string, wanted: RegExp, dir = root): SourceFile[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .toSorted((a, b) => (a.name < b.name ? -1 : 1))
+    .flatMap((e): SourceFile[] => {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) return SKIP.has(e.name) ? [] : filesIn(root, wanted, path);
+      return e.isFile() && wanted.test(e.name) && !TEST.test(e.name)
+        ? [{ path: relative(root, path).replaceAll('\\', '/'), text: readFileSync(path, 'utf8') }]
+        : [];
+    });
+}
+
+function check(verb: string, raw: unknown, dir: string | undefined): readonly Finding[] | null {
+  const code = (): SourceFile[] => (dir === undefined ? [] : filesIn(dir, CODE));
+  if (verb === 'sovereignty') {
+    const policy = parseSovereigntyPolicy(raw);
+    return policy.findings.length > 0 ? policy.findings : auditSovereignty(policy.value, code());
+  }
+  if (verb === 'erasure') {
+    const manifest = parseErasureManifest(raw);
+    if (manifest.findings.length > 0) return manifest.findings;
+    return [
+      ...checkErasure(manifest.value),
+      ...(dir === undefined ? [] : [...checkSchema(manifest.value, filesIn(dir, /\.sql$/)), ...checkHandlers(manifest.value, code())]),
+    ];
+  }
+  if (verb !== 'consent' || dir === undefined) return null;
+  const policy = parseConsentPolicy(raw);
+  return policy.findings.length > 0 ? policy.findings : auditConsent(policy.value, code());
+}
+
+export function main(
+  argv: readonly string[],
+  write: (text: string) => void = (t) => {
+    process.stdout.write(t);
+  },
+): number {
+  try {
+    const { values, positionals } = parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      options: { config: { type: 'string' }, dir: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } },
+    });
+    if (values.help === true) {
+      write(`${USAGE}\n`);
+      return 0;
+    }
+    const [verb, ...extra] = positionals,
+      dir = values.dir === undefined ? undefined : resolve(values.dir);
+    if (verb === undefined || extra.length > 0 || values.config === undefined) {
+      write(`${USAGE}\n`);
+      return 2;
+    }
+    if (dir !== undefined && !statSync(dir).isDirectory()) throw new Error('--dir is not a directory');
+    const findings = check(verb, readJsonFile(values.config), dir);
+    if (findings === null) {
+      write(`${USAGE}\n`);
+      return 2;
+    }
+    if (values.json === true)
+      write(`${JSON.stringify({ schema: 'siso.compliance/1', check: verb, ok: findings.length === 0, findings }, null, 2)}\n`);
+    else
+      write(
+        findings.length === 0 ? `${verb}: clean\n` : findings.map((f) => `${f.at}  ${f.rule}\n  ${f.message}\n  fix: ${f.fix}\n`).join(''),
+      );
+    return findings.length === 0 ? 0 : 1;
+  } catch (e) {
+    write(`siso-compliance: ${e instanceof Error ? e.message : String(e)}\n`);
+    return 2;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+  process.exitCode = main(process.argv.slice(2));
