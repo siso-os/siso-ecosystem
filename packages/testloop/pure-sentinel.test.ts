@@ -197,6 +197,8 @@ test('planted in-place changes of builtins, symbol keys and prototypes are named
     fetch: ['globalThis.fetch = async () => new Response();', /leaked global fetch into/],
     'a timer function': ['Reflect.set(globalThis, "setTimeout", () => 0);', /leaked global setTimeout into/],
     'a symbol': ["Reflect.set(globalThis, Symbol.for('leak'), 1);", /leaked global Symbol\(leak\) into/],
+    'a symbol that only looks like one of Node': ["Reflect.set(globalThis, Symbol.for('undici.mine'), 1);", /leaked global Symbol\(undici\.mine\) into/],
+    'a symbol with the text of one of Node': ["Reflect.set(globalThis, Symbol('undici.globalDispatcher.2'), 1);", /leaked global Symbol\(undici/],
     'a prototype': ['Object.assign(Array.prototype, { leak: 1 });', /leaked builtin Array\.prototype\.leak into/],
     'a method of a prototype': ['Date.prototype.getTime = () => 5;', /leaked builtin Date\.prototype\.getTime into/],
     'a removed global': ["Reflect.deleteProperty(globalThis, 'structuredClone');", /leaked global structuredClone into/],
@@ -227,4 +229,8 @@ test('what Node itself puts off until it is used, and a mock that its test takes
   writeFileSync(next, "import { test } from 'node:test';\ntest('next', () => {});\n");
   const { status, output } = runTestFiles(dir, [file, next]);
   assert.equal(status, 0, output);
+  // Loading a file is enough for it.
+  writeFileSync(file, "import { test } from 'node:test';\nvoid Response;\nvoid fetch;\ntest('looks as it loads', () => {});\n");
+  const early = runTestFiles(dir, [file, next]);
+  assert.equal(early.status, 0, early.output);
 });

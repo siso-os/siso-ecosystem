@@ -481,3 +481,12 @@ test('a pool made with a time zone runs every program in it', async (t) => {
   }
   assert.equal(tokyo.run(clock, [], { cwd: home, env }).how, 'other environment');
 });
+
+test("the repo's own large commands load no test runner, and so run warm", async () => {
+  const repo = join(import.meta.dirname, '../..');
+  for (const args of [['bin/siso-kit.ts'], ['bin/siso-ci.ts', 'status']]) {
+    assert.ok(await pool.ready(20_000));
+    const { how } = pool.run(join(repo, args[0] ?? ''), args.slice(1), { cwd: repo, env });
+    assert.equal(how, 'warm', args.join(' '));
+  }
+});

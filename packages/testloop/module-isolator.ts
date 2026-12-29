@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { after, beforeEach } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { invoke, REPORTER } from './exec.ts';
 import type { FileResult } from './exec.ts';
@@ -61,6 +60,8 @@ function installIsolator(root: string): void {
     // Every copy is the same text: later loaders (strip-cache.ts) know it by its plain address.
     load: (url, context, next) => next(url.startsWith(ours) ? url.replace(COPY, '') : url, context),
   });
+  // Asked for only here: by an import, everything that reads this package's door would load the test runner.
+  const { after, beforeEach } = process.getBuiltinModule('node:test');
   beforeEach((t) => {
     const file = (t as { readonly filePath?: string }).filePath ?? null;
     if (file === running && running !== null) return;

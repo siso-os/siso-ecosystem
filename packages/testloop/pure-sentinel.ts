@@ -53,8 +53,9 @@ const propsOf = (of: Holder): Map<PropertyKey, PropertyDescriptor> => {
   }
   return props;
 };
-/** Node puts this on globalThis itself, at the first fetch() of the process. */
-const FROM_NODE: ReadonlySet<PropertyKey> = new Set([Symbol.for('undici.globalDispatcher.1')]);
+/** Node puts these on globalThis itself at the first look at fetch: `.1` up to Node 22, `.2` too since 24. Only their arrival is no leak:
+ *  one that is there and then replaced is told, and so is any other symbol. */
+const fromNode = (key: PropertyKey): boolean => typeof key === 'symbol' && /^undici\.globalDispatcher\.\d+$/.test(Symbol.keyFor(key) ?? '');
 
 /** Is this still what it was? Node replaces some getters by their value at the first look, and that is no change: the getter still gives it. */
 function sameProp(of: Holder, was: PropertyDescriptor, now: PropertyDescriptor): boolean {
@@ -64,7 +65,7 @@ function sameProp(of: Holder, was: PropertyDescriptor, now: PropertyDescriptor):
 }
 /** The properties of this object that were added, replaced or taken away. */
 const changedKeys = ({ of, props }: SharedObject, now: ReadonlyMap<PropertyKey, PropertyDescriptor>): PropertyKey[] => [
-  ...[...now.keys()].filter((key) => !props.has(key) && !(of === globalThis && FROM_NODE.has(key))),
+  ...[...now.keys()].filter((key) => !props.has(key) && !(of === globalThis && fromNode(key))),
   ...[...props].filter(([key, was]) => {
     const is = now.get(key);
     return is === undefined || !sameProp(of, was, is);
