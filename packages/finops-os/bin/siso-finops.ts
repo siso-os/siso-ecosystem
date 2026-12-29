@@ -7,26 +7,52 @@ import { isRecord, readJsonFile, shape } from '../../contract/contract.api.ts';
 import type { Obj, Shape } from '../../contract/contract.api.ts';
 import {
   MONEY_HARNESS_SCHEMA,
+  REVENUE_CLOSE_SCHEMA,
+  TAX_EINVOICE_SCHEMA,
   checkInvoiceSequence,
   checkLedger,
   createReferenceMoneyLedger,
   evaluateBudget,
   evaluateIdiotIndex,
+  evaluateRevenueClose,
+  evaluateTaxEinvoiceBatch,
   reconcileDay,
   runAdversarialMoneyHarness,
 } from '../index.ts';
 import type {
+  AccountingPeriod,
   BudgetLevel,
   BudgetReport,
+  CashReconciliation,
   CostLine,
+  EinvoiceProof,
   Finding,
   FxQuote,
   HarnessReport,
   IdiotIndexReport,
+  IssuedInvoiceSnapshot,
   LedgerEntry,
+  LockedPeriod,
   Money,
+  PeriodJournalPosting,
+  PeriodStatus,
+  RecognitionMethod,
+  RecognitionSlice,
   ReconcileReport,
+  ReconcilingItem,
+  ReconcilingItemKind,
+  RevenueCloseReport,
+  RevenueSchedule,
   SpendReading,
+  TaxDocumentKind,
+  TaxDocumentStatus,
+  TaxEinvoiceReport,
+  TaxInvoiceLine,
+  TaxInvoiceRecord,
+  TaxRegimeCode,
+  TaxRoundingLevel,
+  TaxRoundingMode,
+  TrialBalanceRow,
 } from '../index.ts';
 
 const USAGE = [
@@ -34,15 +60,27 @@ const USAGE = [
   '     | siso-finops ledger    --config FILE [--json]',
   '     | siso-finops reconcile --config FILE [--json]',
   '     | siso-finops harness   --config FILE [--json]',
+  '     | siso-finops tax       --config FILE [--json]',
+  '     | siso-finops close     --config FILE [--json]',
   '  budget     OK, WARN, THROTTLE or HARD_STOP for the spend so far',
   '  ledger     whole minor units, a currency on every amount, fresh exact exchange rates',
   '  reconcile  one bank day against the ledger, and invoice numbers without gaps',
   '  harness    adversarial money ledger invariant suite and Idiot-Index margin-floor gate',
+  '  tax        regime-parameterized e-invoicing and indirect-tax invariant verifier',
+  '  close      period-close trial balance, bank recon, lock immutability, and revenue schedules',
 ].join('\n');
 const ANY = /^[^\0]{0,500}$/,
   TOP = Number.MAX_SAFE_INTEGER;
 const LEVELS: readonly BudgetLevel[] = ['OK', 'WARN', 'THROTTLE', 'HARD_STOP'],
-  KINDS: readonly SpendReading['kind'][] = ['compute', 'egress', 'storage', 'model', 'other'];
+  KINDS: readonly SpendReading['kind'][] = ['compute', 'egress', 'storage', 'model', 'other'],
+  REGIMES: readonly TaxRegimeCode[] = ['VN', 'UK', 'EU', 'SG', 'US'],
+  ROUND_MODES: readonly TaxRoundingMode[] = ['half-even', 'half-up'],
+  ROUND_LEVELS: readonly TaxRoundingLevel[] = ['line', 'invoice'],
+  DOC_KINDS: readonly TaxDocumentKind[] = ['invoice', 'credit_note'],
+  DOC_STATUSES: readonly TaxDocumentStatus[] = ['issued', 'cancelled', 'voided'],
+  PERIOD_STATUSES: readonly PeriodStatus[] = ['open', 'closing', 'locked'],
+  RECON_KINDS: readonly ReconcilingItemKind[] = ['deposit_in_transit', 'outstanding_check', 'bank_fee_pending', 'timing_difference'],
+  RECOG_METHODS: readonly RecognitionMethod[] = ['ratable', 'milestone', 'point_in_time'];
 
 function rows<T>(s: Shape, o: Obj, key: string, keys: readonly string[], read: (row: Obj, at: string) => T): T[] {
   const list = o[key];
@@ -72,6 +110,8 @@ interface Answer {
   readonly body:
     | BudgetReport
     | ReconcileReport
+    | TaxEinvoiceReport
+    | RevenueCloseReport
     | { readonly findings: readonly Finding[] }
     | { readonly ledger?: HarnessReport; readonly idiotIndex?: readonly IdiotIndexReport[]; readonly findings: readonly Finding[] };
   readonly lines: readonly string[];
@@ -315,6 +355,303 @@ function harness(s: Shape, raw: unknown): Answer {
   };
 }
 
+const rawNum = (v: unknown): number => (typeof v === 'number' ? v : Number.NaN);
+
+function tax(s: Shape, raw: unknown): Answer {
+  const o = s.obj(raw, '', ['schema', 'policy', 'invoices', 'priorIssued']);
+  if (o['schema'] !== undefined) s.str(o, 'schema', '', /^siso\.tax-einvoice\/1$/);
+  const p = s.obj(o['policy'], 'policy.', [
+    'regime',
+    'roundingMode',
+    'roundingLevel',
+    'mandatoryEinvoice',
+    'requireBuyerTaxId',
+    'allowedTaxRatesBps',
+    'seriesAfter',
+    'customTaxIdPattern',
+  ]);
+  const regime = pick(s, p['regime'], 'policy.regime', REGIMES, 'VN');
+  const roundingMode = p['roundingMode'] === undefined ? undefined : pick(s, p['roundingMode'], 'policy.roundingMode', ROUND_MODES, 'half-even');
+  const roundingLevel = p['roundingLevel'] === undefined ? undefined : pick(s, p['roundingLevel'], 'policy.roundingLevel', ROUND_LEVELS, 'line');
+  const seriesAfter: Record<string, number> = {};
+  if (p['seriesAfter'] !== undefined) {
+    if (!isRecord(p['seriesAfter'])) s.problems.push('policy.seriesAfter: must be an object');
+    else for (const k of Object.keys(p['seriesAfter'])) seriesAfter[k] = s.int(p['seriesAfter'], k, 'policy.seriesAfter.', 0, TOP);
+  }
+  let allowedTaxRatesBps: number[] | undefined;
+  if (p['allowedTaxRatesBps'] !== undefined) {
+    if (!Array.isArray(p['allowedTaxRatesBps'])) s.problems.push('policy.allowedTaxRatesBps: must be a list');
+    else allowedTaxRatesBps = p['allowedTaxRatesBps'].map((v: unknown) => rawNum(v));
+  }
+  const invoices = rows(
+    s,
+    o,
+    'invoices',
+    [
+      'id',
+      'kind',
+      'status',
+      'series',
+      'number',
+      'issuedDay',
+      'currency',
+      'sellerTaxId',
+      'buyerTaxId',
+      'buyerRegime',
+      'regime',
+      'lines',
+      'subtotalMinor',
+      'taxTotalMinor',
+      'grossTotalMinor',
+      'creditNoteOf',
+      'einvoice',
+      'contentHash',
+    ],
+    (r, at): TaxInvoiceRecord => {
+      const lines = rows(
+        s,
+        r,
+        'lines',
+        ['lineId', 'quantity', 'unitPriceMinor', 'discountMinor', 'netMinor', 'taxRateBps', 'taxMinor', 'grossMinor', 'currency'],
+        (l, lAt): TaxInvoiceLine => ({
+          lineId: s.str(l, 'lineId', `${at}${lAt}`, ANY),
+          quantity: rawNum(l['quantity']),
+          unitPriceMinor: rawNum(l['unitPriceMinor']),
+          ...(l['discountMinor'] === undefined ? {} : { discountMinor: rawNum(l['discountMinor']) }),
+          netMinor: rawNum(l['netMinor']),
+          taxRateBps: rawNum(l['taxRateBps']),
+          taxMinor: rawNum(l['taxMinor']),
+          grossMinor: rawNum(l['grossMinor']),
+          ...(l['currency'] === undefined ? {} : { currency: s.str(l, 'currency', `${at}${lAt}`, ANY) }),
+        }),
+      );
+      let einvoice: EinvoiceProof | undefined;
+      if (r['einvoice'] !== undefined) {
+        const e = s.obj(r['einvoice'], `${at}einvoice.`, ['authorityCode', 'signedXmlHash', 'submissionReceiptId', 'submittedAtIso']);
+        einvoice = {
+          authorityCode: typeof e['authorityCode'] === 'string' ? e['authorityCode'] : '',
+          signedXmlHash: typeof e['signedXmlHash'] === 'string' ? e['signedXmlHash'] : '',
+          submissionReceiptId: typeof e['submissionReceiptId'] === 'string' ? e['submissionReceiptId'] : '',
+          ...(e['submittedAtIso'] === undefined ? {} : { submittedAtIso: s.str(e, 'submittedAtIso', `${at}einvoice.`, ANY) }),
+        };
+      }
+      return {
+        id: s.str(r, 'id', at, ANY),
+        kind: pick(s, r['kind'], `${at}kind`, DOC_KINDS, 'invoice'),
+        status: pick(s, r['status'], `${at}status`, DOC_STATUSES, 'issued'),
+        series: s.str(r, 'series', at, ANY),
+        number: rawNum(r['number']),
+        issuedDay: s.str(r, 'issuedDay', at, ANY),
+        currency: s.str(r, 'currency', at, ANY),
+        sellerTaxId: s.str(r, 'sellerTaxId', at, ANY),
+        ...(r['buyerTaxId'] === undefined ? {} : { buyerTaxId: s.str(r, 'buyerTaxId', at, ANY) }),
+        ...(r['buyerRegime'] === undefined ? {} : { buyerRegime: pick(s, r['buyerRegime'], `${at}buyerRegime`, REGIMES, regime) }),
+        ...(r['regime'] === undefined ? {} : { regime: pick(s, r['regime'], `${at}regime`, REGIMES, regime) }),
+        lines,
+        subtotalMinor: rawNum(r['subtotalMinor']),
+        taxTotalMinor: rawNum(r['taxTotalMinor']),
+        grossTotalMinor: rawNum(r['grossTotalMinor']),
+        ...(r['creditNoteOf'] === undefined ? {} : { creditNoteOf: s.str(r, 'creditNoteOf', at, ANY) }),
+        ...(einvoice === undefined ? {} : { einvoice }),
+        ...(r['contentHash'] === undefined ? {} : { contentHash: s.str(r, 'contentHash', at, ANY) }),
+      };
+    },
+  );
+  const priorIssued: IssuedInvoiceSnapshot[] =
+    o['priorIssued'] === undefined
+      ? []
+      : rows(
+          s,
+          o,
+          'priorIssued',
+          [
+            'id',
+            'kind',
+            'status',
+            'series',
+            'number',
+            'issuedDay',
+            'currency',
+            'sellerTaxId',
+            'buyerTaxId',
+            'subtotalMinor',
+            'taxTotalMinor',
+            'grossTotalMinor',
+            'contentHash',
+          ],
+          (r, at): IssuedInvoiceSnapshot => ({
+            id: s.str(r, 'id', at, ANY),
+            kind: pick(s, r['kind'], `${at}kind`, DOC_KINDS, 'invoice'),
+            status: pick(s, r['status'], `${at}status`, DOC_STATUSES, 'issued'),
+            series: s.str(r, 'series', at, ANY),
+            number: rawNum(r['number']),
+            issuedDay: s.str(r, 'issuedDay', at, ANY),
+            currency: s.str(r, 'currency', at, ANY),
+            sellerTaxId: s.str(r, 'sellerTaxId', at, ANY),
+            ...(r['buyerTaxId'] === undefined ? {} : { buyerTaxId: s.str(r, 'buyerTaxId', at, ANY) }),
+            subtotalMinor: rawNum(r['subtotalMinor']),
+            taxTotalMinor: rawNum(r['taxTotalMinor']),
+            grossTotalMinor: rawNum(r['grossTotalMinor']),
+            ...(r['contentHash'] === undefined ? {} : { contentHash: s.str(r, 'contentHash', at, ANY) }),
+          }),
+        );
+  const report = evaluateTaxEinvoiceBatch({
+    policy: {
+      regime,
+      ...(roundingMode === undefined ? {} : { roundingMode }),
+      ...(roundingLevel === undefined ? {} : { roundingLevel }),
+      ...(p['mandatoryEinvoice'] === undefined ? {} : { mandatoryEinvoice: s.bool(p, 'mandatoryEinvoice', 'policy.') }),
+      ...(p['requireBuyerTaxId'] === undefined ? {} : { requireBuyerTaxId: s.bool(p, 'requireBuyerTaxId', 'policy.') }),
+      ...(allowedTaxRatesBps === undefined ? {} : { allowedTaxRatesBps }),
+      seriesAfter,
+      ...(p['customTaxIdPattern'] === undefined ? {} : { customTaxIdPattern: s.str(p, 'customTaxIdPattern', 'policy.', ANY) }),
+    },
+    invoices,
+    priorIssued,
+  });
+  return {
+    ok: report.ok,
+    schema: TAX_EINVOICE_SCHEMA,
+    body: report,
+    lines: report.ok
+      ? [`tax: clean, ${report.regime}, ${report.checkedInvoices} invoices, ${report.checkedCreditNotes} credit notes`]
+      : listed(report.findings),
+  };
+}
+
+function close(s: Shape, raw: unknown): Answer {
+  const o = s.obj(raw, '', [
+    'schema',
+    'period',
+    'policy',
+    'trialBalance',
+    'bankReconciliations',
+    'lockedPeriods',
+    'journalPostings',
+    'revenueSchedules',
+  ]);
+  if (o['schema'] !== undefined) s.str(o, 'schema', '', /^siso\.revenue-close\/1$/);
+  const pe = s.obj(o['period'], 'period.', ['id', 'startDay', 'endDay', 'status']);
+  const period: AccountingPeriod = {
+    id: s.str(pe, 'id', 'period.', ANY),
+    startDay: s.str(pe, 'startDay', 'period.', ANY),
+    endDay: s.str(pe, 'endDay', 'period.', ANY),
+    status: pick(s, pe['status'], 'period.status', PERIOD_STATUSES, 'closing'),
+  };
+  const po = s.obj(o['policy'], 'policy.', ['maxUnreconciledAgeDays', 'allowDayProration']);
+  const trialBalance =
+    o['trialBalance'] === undefined
+      ? []
+      : rows(s, o, 'trialBalance', ['account', 'currency', 'debitMinor', 'creditMinor'], (r, at): TrialBalanceRow => ({
+          account: s.str(r, 'account', at, ANY),
+          currency: s.str(r, 'currency', at, ANY),
+          debitMinor: rawNum(r['debitMinor']),
+          creditMinor: rawNum(r['creditMinor']),
+        }));
+  const bankReconciliations =
+    o['bankReconciliations'] === undefined
+      ? []
+      : rows(
+          s,
+          o,
+          'bankReconciliations',
+          ['accountId', 'currency', 'asOfDay', 'bankStatementBalanceMinor', 'cashLedgerBalanceMinor', 'reconcilingItems', 'maxUnreconciledAgeDays'],
+          (r, at): CashReconciliation => ({
+            accountId: s.str(r, 'accountId', at, ANY),
+            currency: s.str(r, 'currency', at, ANY),
+            asOfDay: s.str(r, 'asOfDay', at, ANY),
+            bankStatementBalanceMinor: rawNum(r['bankStatementBalanceMinor']),
+            cashLedgerBalanceMinor: rawNum(r['cashLedgerBalanceMinor']),
+            reconcilingItems: rows(
+              s,
+              r,
+              'reconcilingItems',
+              ['id', 'kind', 'amountMinor', 'currency', 'originDay'],
+              (it, itAt): ReconcilingItem => ({
+                id: s.str(it, 'id', `${at}${itAt}`, ANY),
+                kind: pick(s, it['kind'], `${at}${itAt}kind`, RECON_KINDS, 'timing_difference'),
+                amountMinor: rawNum(it['amountMinor']),
+                currency: s.str(it, 'currency', `${at}${itAt}`, ANY),
+                originDay: s.str(it, 'originDay', `${at}${itAt}`, ANY),
+              }),
+            ),
+            ...(r['maxUnreconciledAgeDays'] === undefined ? {} : { maxUnreconciledAgeDays: rawNum(r['maxUnreconciledAgeDays']) }),
+          }),
+        );
+  const lockedPeriods =
+    o['lockedPeriods'] === undefined
+      ? []
+      : rows(s, o, 'lockedPeriods', ['id', 'startDay', 'endDay', 'lockedAtDay'], (r, at): LockedPeriod => ({
+          id: s.str(r, 'id', at, ANY),
+          startDay: s.str(r, 'startDay', at, ANY),
+          endDay: s.str(r, 'endDay', at, ANY),
+          lockedAtDay: s.str(r, 'lockedAtDay', at, ANY),
+        }));
+  const journalPostings =
+    o['journalPostings'] === undefined
+      ? []
+      : rows(
+          s,
+          o,
+          'journalPostings',
+          ['id', 'postingDay', 'recordedDay', 'periodId', 'currency', 'debitMinor', 'creditMinor', 'isAdjustment', 'adjustsPeriodId'],
+          (r, at): PeriodJournalPosting => ({
+            id: s.str(r, 'id', at, ANY),
+            postingDay: s.str(r, 'postingDay', at, ANY),
+            recordedDay: s.str(r, 'recordedDay', at, ANY),
+            periodId: s.str(r, 'periodId', at, ANY),
+            currency: s.str(r, 'currency', at, ANY),
+            debitMinor: rawNum(r['debitMinor']),
+            creditMinor: rawNum(r['creditMinor']),
+            ...(r['isAdjustment'] === undefined ? {} : { isAdjustment: s.bool(r, 'isAdjustment', at) }),
+            ...(r['adjustsPeriodId'] === undefined ? {} : { adjustsPeriodId: s.str(r, 'adjustsPeriodId', at, ANY) }),
+          }),
+        );
+  const revenueSchedules =
+    o['revenueSchedules'] === undefined
+      ? []
+      : rows(
+          s,
+          o,
+          'revenueSchedules',
+          ['contractId', 'currency', 'contractTotalMinor', 'startDay', 'endDay', 'servicePeriodCount', 'recognitionMethod', 'periods'],
+          (r, at): RevenueSchedule => ({
+            contractId: s.str(r, 'contractId', at, ANY),
+            currency: s.str(r, 'currency', at, ANY),
+            contractTotalMinor: rawNum(r['contractTotalMinor']),
+            startDay: s.str(r, 'startDay', at, ANY),
+            endDay: s.str(r, 'endDay', at, ANY),
+            servicePeriodCount: rawNum(r['servicePeriodCount']),
+            recognitionMethod: pick(s, r['recognitionMethod'], `${at}recognitionMethod`, RECOG_METHODS, 'ratable'),
+            periods: rows(s, r, 'periods', ['periodId', 'recognizedMinor', 'deferredEndingMinor'], (sl, slAt): RecognitionSlice => ({
+              periodId: s.str(sl, 'periodId', `${at}${slAt}`, ANY),
+              recognizedMinor: rawNum(sl['recognizedMinor']),
+              ...(sl['deferredEndingMinor'] === undefined ? {} : { deferredEndingMinor: rawNum(sl['deferredEndingMinor']) }),
+            })),
+          }),
+        );
+  const report = evaluateRevenueClose({
+    period,
+    policy: {
+      maxUnreconciledAgeDays: rawNum(po['maxUnreconciledAgeDays']),
+      ...(po['allowDayProration'] === undefined ? {} : { allowDayProration: s.bool(po, 'allowDayProration', 'policy.') }),
+    },
+    trialBalance,
+    bankReconciliations,
+    lockedPeriods,
+    journalPostings,
+    revenueSchedules,
+  });
+  return {
+    ok: report.ok,
+    schema: REVENUE_CLOSE_SCHEMA,
+    body: report,
+    lines: report.ok
+      ? [`close: clean, period ${report.periodId}, ${report.checkedPostings} postings, ${report.checkedSchedules} schedules`]
+      : listed(report.findings),
+  };
+}
+
 export function main(
   argv: readonly string[],
   write: (text: string) => void = (t) => {
@@ -336,7 +673,7 @@ export function main(
       read = shape();
     if (Number.isNaN(nowMs)) throw new Error('--now is not a time');
     if (
-      (verb !== 'budget' && verb !== 'ledger' && verb !== 'reconcile' && verb !== 'harness') ||
+      (verb !== 'budget' && verb !== 'ledger' && verb !== 'reconcile' && verb !== 'harness' && verb !== 'tax' && verb !== 'close') ||
       extra.length > 0 ||
       values.config === undefined
     ) {
@@ -351,7 +688,11 @@ export function main(
             ? ledger(read, raw)
             : verb === 'reconcile'
               ? reconcile(read, raw)
-              : harness(read, raw);
+              : verb === 'harness'
+                ? harness(read, raw)
+                : verb === 'tax'
+                  ? tax(read, raw)
+                  : close(read, raw);
     // A config with a problem is refused whole: an answer from half-read input would mislead.
     const ok = answer.ok && read.problems.length === 0;
     const body = read.problems.length > 0 ? { problems: read.problems } : answer.body,

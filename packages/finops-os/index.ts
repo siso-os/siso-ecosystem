@@ -1,4 +1,4 @@
-// The front door of finops-os: budgets, ledger entries, bank days, adversarial money harness and Idiot-Index gate.
+// The front door of finops-os: budgets, ledger entries, bank days, adversarial money harness, tax e-invoicing, and revenue close.
 export { evaluateBudget } from './budget-circuit-breaker.ts';
 export type { BudgetLevel, BudgetPolicy, BudgetReason, BudgetReport, SpendReading } from './budget-circuit-breaker.ts';
 export { checkFreshness, checkLedger, checkQuote, convertMinor } from './fx-ledger-checks.ts';
@@ -30,5 +30,48 @@ export type {
   SplitResult,
   TransferRequest,
 } from './money-harsh-harness.ts';
+export {
+  TAX_EINVOICE_SCHEMA,
+  TAX_REGIME_SPECS,
+  computeInvoiceFingerprint,
+  evaluateTaxEinvoiceBatch,
+  roundTaxMinor,
+  validateTaxId,
+} from './tax-einvoice-gate.ts';
+export type {
+  EinvoiceProof,
+  IssuedInvoiceSnapshot,
+  TaxCurrencyTotals,
+  TaxDocumentKind,
+  TaxDocumentStatus,
+  TaxEinvoiceBatchInput,
+  TaxEinvoicePolicy,
+  TaxEinvoiceReport,
+  TaxInvoiceLine,
+  TaxInvoiceRecord,
+  TaxRegimeCode,
+  TaxRegimeSpec,
+  TaxRoundingLevel,
+  TaxRoundingMode,
+} from './tax-einvoice-gate.ts';
+export { REVENUE_CLOSE_SCHEMA, evaluateRevenueClose } from './revenue-close-gate.ts';
+export type {
+  AccountingPeriod,
+  BankReconSummary,
+  CashReconciliation,
+  CurrencyTrialSummary,
+  LockedPeriod,
+  PeriodJournalPosting,
+  PeriodStatus,
+  RecognitionMethod,
+  RecognitionSlice,
+  ReconcilingItem,
+  ReconcilingItemKind,
+  RevenueCloseInput,
+  RevenueClosePolicy,
+  RevenueCloseReport,
+  RevenueSchedule,
+  TrialBalanceRow,
+} from './revenue-close-gate.ts';
 export { checkMoney, minorDigits } from './finding.ts';
 export type { Finding, Money } from './finding.ts';
