@@ -981,10 +981,15 @@
      "says": "Track coverage against the machine-readable OWASP ASVS v5.0.0 JSON (17 chapters, 345 verifiable requirements) and turn each applicable control into a gate or drill.",
      "sure": "said",
      "from": "https://github.com/OWASP/ASVS"
+    },
+    {
+     "says": "`node bin/siso.ts security` verifies that all 14 OWASP ASVS L2 chapters (V1 through V14) map to live automated Bedrock static and runtime controls, failing closed if any chapter drops to zero active controls or references a missing file.",
+     "sure": "held",
+     "from": "packages/security-os/asvs-baseline-gate.ts"
     }
    ],
-   "gap": "Our current security gates cover authentication, secrets and tenancy well, but have not been systematically diffed against all 345 ASVS v5 requirements.",
-   "next": "Generate a machine-checked gap report mapping every ASVS v5 L1/L2 requirement to an existing gate or an open drill."
+   "gap": "All 14 ASVS L2 chapters have live automated controls in Bedrock, while fine-grained item-by-item mapping across all 345 individual ASVS v5 requirements is still ongoing.",
+   "next": "Expand each chapter entry to track individual ASVS v5 requirement IDs alongside the automated gate or drill that proves it."
   },
   {
    "id": "trust/weakness-classes",
@@ -1005,10 +1010,15 @@
      "says": "Map recurring defects to MITRE CWE weakness classes (985 structured definitions) and ban the unsafe sink APIs at lint/typecheck time.",
      "sure": "said",
      "from": "https://cwe.mitre.org/"
+    },
+    {
+     "says": "Nineteen top CWE weakness classes (SQL/OS/code injection, SSRF, missing authz, weak crypto/random, ReDoS, unvalidated JSON, PII leaks, supply-chain tampering, symlink traversal, and swallowed errors) are mapped to active ast-grep rules and security-os gates, and the baseline gate fails closed if any class loses its control.",
+     "sure": "held",
+     "from": "packages/security-os/asvs-baseline-gate.ts"
     }
    ],
-   "gap": "Static checks catch several common sinks, but CWE coverage across SSRF, prototype pollution and unsafe deserialization is still partial.",
-   "next": "Add planted-bug fixtures for the top 15 web CWEs and verify our static rules fail on every single one."
+   "gap": "Structural static rules and drills cover the top 19 web and supply-chain CWE classes, while deeper semantic logic flaws (such as cross-file prototype pollution or business-state races) still need runtime drills.",
+   "next": "Keep expanding planted-bug regression tests as new CWE patterns emerge in live audits."
   },
   {
    "id": "trust/ssrf-and-egress",
@@ -1028,10 +1038,15 @@
      "says": "Validate URL schemes, resolve DNS before connecting, block private/loopback/link-local/metadata CIDRs, and re-check after every HTTP redirect.",
      "sure": "said",
      "from": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+    },
+    {
+     "says": "`node bin/siso.ts security` catches user-controlled URLs passed to fetch/axios/got/http/undici without an explicit host allowlist and https check, blocks hardcoded cloud metadata URLs, and ships `assertSafeEgressUrl` to reject private/loopback/link-local/metadata IPs, IPv4-mapped IPv6, decimal/octal/hex IP encodings, non-https schemes, and embedded credentials.",
+     "sure": "held",
+     "from": "packages/security-os/ssrf-egress-gate.ts"
     }
    ],
-   "gap": "Many URL fetchers check only the raw hostname string and remain vulnerable to 302 redirects or DNS rebinding.",
-   "next": "Ship one shared safe-fetch helper and fail lint when user-controlled URLs hit raw fetch."
+   "gap": "The static gate and URL validator block syntactic and IP-encoded SSRF, while DNS rebinding after hostname resolution still requires runtime IP pinning at the socket connect layer.",
+   "next": "Pair `assertSafeEgressUrl` with a pinned-IP DNS lookup agent so resolved addresses cannot change between check and connect."
   },
   {
    "id": "trust/supply-chain-provenance",
@@ -1052,10 +1067,15 @@
      "says": "Pin CI actions and build tools to full commit SHAs, run builds with least-privilege tokens, and emit SLSA provenance attestations on releases.",
      "sure": "said",
      "from": "https://slsa.dev/"
+    },
+    {
+     "says": "Bedrock generates and verifies reproducible SLSA v1.0 / in-toto v1 provenance envelopes binding artifacts by SHA-256 digest and full git commit SHA, and statically fails unpinned release URLs or unverified tarball downloads.",
+     "sure": "held",
+     "from": "packages/security-os/provenance-attest.ts"
     }
    ],
-   "gap": "Action SHA pinning is enforced, but signed SLSA attestations and SBOM verification are not yet required on every release.",
-   "next": "Emit and verify SHA-256 + provenance receipts automatically on every public kit and data release."
+   "gap": "SLSA v1.0 attestation generation, SHA-256/HMAC verification, and static tarball checks run offline, while OIDC transparency-log signing (Sigstore/Rekor) is not yet wired into public releases.",
+   "next": "Emit SLSA v1.0 provenance envelopes automatically in release workflows and optionally co-sign via OIDC transparency logs."
   },
   {
    "id": "trust/free-endpoint-data-wall",
@@ -1076,10 +1096,15 @@
      "says": "Restrict free-tier LLM endpoints that log prompts for training strictly to public open-source and public-data workloads, and enforce ZDR or local runtimes for private data.",
      "sure": "said",
      "from": "https://owasp.org/www-project-top-10-for-large-language-model-applications/"
+    },
+    {
+     "says": "`node bin/siso.ts security` scans code and configs for client, PII, or regulated data routed to free/training-retention AI endpoints or `trainingOptOut: false`, and `assertEndpointDataWall` fails closed at runtime on any non-public payload targeting an unverified or free endpoint.",
+     "sure": "held",
+     "from": "packages/security-os/free-endpoint-data-wall.ts"
     }
    ],
-   "gap": "Today this boundary relies mostly on operator discipline rather than a runtime egress label check.",
-   "next": "Tag outgoing model requests with data classification and fail closed if private data targets a free/non-ZDR provider."
+   "gap": "Static scanning and runtime `assertEndpointDataWall` guard known free/non-ZDR endpoints and explicit data classifications, while arbitrary custom HTTP proxies still require network-level egress rules.",
+   "next": "Enforce `assertEndpointDataWall` inside every shared model client factory and verify ZDR headers at the outbound proxy."
   }
  ]
 }
