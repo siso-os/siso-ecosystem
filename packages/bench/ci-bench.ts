@@ -8,6 +8,7 @@ import { auditTestValue } from './test-value.ts';
 import { pct, quantile } from './ci-bench/stats.ts';
 
 export interface CiBenchOptions extends ActionsOptions {
+  repoLabel?: string;
   mode?: 'fast' | 'full';
   runs?: number;
   commits?: number;
@@ -99,7 +100,7 @@ export async function ciBench(path: string, opts: CiBenchOptions = {}) {
     if (n !== undefined && (!Number.isSafeInteger(n) || n < 1)) throw new Error('Expected a positive integer');
   }
   const root = resolve(path),
-    repo = basename(root);
+    repo = opts.repoLabel ?? basename(root);
   const traceId = randomBytes(16).toString('hex'),
     spans: Record<string, unknown>[] = [];
   const epoch = BigInt(Date.now()) * 1000000n - process.hrtime.bigint();
@@ -129,8 +130,8 @@ export async function ciBench(path: string, opts: CiBenchOptions = {}) {
     smellCount: ec1.smellCount,
     computeP50Sec: ec2.computeP50Sec ?? null,
     queueWaitP50Sec: ec2.queueWaitP50Sec ?? null,
-    coldP50Ms: quantile(ec3.probes.filter((p) => !p.coldExit).map((p) => p.coldWallMs)),
-    warmP50Ms: quantile(ec3.probes.filter((p) => !p.warmExit).map((p) => p.warmWallMs)),
+    coldP50Ms: quantile(ec3.probes.filter((p) => !p.coldExit && !p.warmExit).map((p) => p.coldWallMs)),
+    warmP50Ms: quantile(ec3.probes.filter((p) => !p.coldExit && !p.warmExit).map((p) => p.warmWallMs)),
     flakeRatePct: ec4.flakeRatePct ?? null,
   };
   return { schema: 'siso.ci-bench/1', repo, ...data, ec7, thresholds, spans };

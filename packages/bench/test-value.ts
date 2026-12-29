@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 import { spawnSync } from 'node:child_process';
-import { constants, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { measure } from './ci-bench/probes.ts';
+import { join } from 'node:path';
+import { checkout, measure } from './ci-bench/probes.ts';
 import { sources } from './ci-bench/static.ts';
 import { pct } from './ci-bench/stats.ts';
 
@@ -32,11 +32,11 @@ function* mutations(cwd: string, files: string[]) {
   }
 }
 
-function trial(cwd: string, root: string, command: string, file: string) {
+function trial(cwd: string, root: string, command: string, file: string, modules?: string) {
   const cache = mkdtempSync(join(root, 'cache-'));
   try {
     const quoted = "'./" + file.replaceAll("'", "'\\''") + "'";
-    const result = measure(cwd, cache, command + ' ' + quoted, true, true);
+    const result = measure(cwd, cache, command + ' ' + quoted, true, true, modules);
     if (result.exit > 1) throw new Error('Test runner failed for ' + file + ' (exit ' + result.exit + ')');
     return result;
   } finally {
@@ -49,17 +49,13 @@ export function auditTestValue({ repo, faults = 10, testCmd = 'node --test' }: T
   const root = mkdtempSync(join(tmpdir(), 'test-value-'));
   try {
     const cwd = join(root, 'checkout');
-    const src = resolve(repo);
-    cpSync(src, cwd, {
-      recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true,
-      filter: path => path === src || !['.git', '.out', 'target', '.cache'].includes(basename(path)),
-    });
+    const modules = checkout(repo, cwd);
     const files = sources(cwd).filter(f => /\.[cm]?[jt]s$/.test(f)).toSorted();
     const tests = files.filter(f => /(?:^|[./])(?:test|spec)\.[cm]?[jt]s$/.test(f));
     const code = files.filter(f => !tests.includes(f) && !/(^|\/)(?:__tests__|tests?|fixtures)\/|\.d\.ts$/.test(f));
     if (!tests.length) throw new Error('No test files found');
     const scores = tests.map(file => {
-      if (trial(cwd, root, testCmd, file).exit) throw new Error('Baseline test failed: ' + file);
+      if (trial(cwd, root, testCmd, file, modules).exit) throw new Error('Baseline test failed: ' + file);
       return { file, faultsCaught: 0, totalWallMs: 0 };
     });
     let injected = 0;
@@ -75,7 +71,7 @@ export function auditTestValue({ repo, faults = 10, testCmd = 'node --test' }: T
       }
       let caught = false;
       for (const score of scores) {
-        const { exit, wall } = trial(cwd, root, testCmd, score.file);
+        const { exit, wall } = trial(cwd, root, testCmd, score.file, modules);
         score.totalWallMs += wall;
         if (exit) {
           score.faultsCaught++;

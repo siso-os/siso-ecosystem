@@ -2,7 +2,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { scanSuite } from '../scan-suite.ts';
-import { diagnoseText } from '../speed-audit.ts';
 import { git, pct, quantile } from './stats.ts';
 
 function workflow(src: string, native: boolean) {
@@ -14,23 +13,35 @@ function workflow(src: string, native: boolean) {
     [/\b(?:flake8|black)\b/, /\bruff\b/],
     [/cargo test/, /nextest/],
   ] as const;
-  const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*\}\})/m.test(src);
+  const cancelsPr = /(?:^|[{,])\s*cancel-in-progress:\s*(?:true\b|\$\{\{[^}]+\}\})/m.test(src);
+  const nodeCheck = /\b(?:node\s+|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?(?:test|check|lint|verify|ci)\b|siso-ci|bedrock-ci)/.test(src);
   const flags = {
     GHA_UNCACHED_APT_OR_TOOL_INSTALL: !cache && /apt(?:-get)?\s+(?:-\w+\s+)*install|curl[^|\n]*\|\s*(?:tar|bash|sh)\b/.test(src),
-    GHA_FULL_GIT_FETCH: /fetch-depth:\s*['"]?0\b/.test(src),
+    GHA_FULL_GIT_FETCH: /fetch-depth:\s*['"]?0\b/.test(src) && !/\b(?:gitleaks git|git (?:log|diff))\b/.test(src),
     GHA_CONCURRENCY_CAP: /max-parallel:\s*['"]?[12]\b/.test(src),
     GHA_MISSING_CANCEL_IN_PROGRESS: /\bpull_request(?:_target)?\b/.test(src) && !cancelsPr,
     GHA_NO_CACHE_ENV:
       /SISO_GATES_NO_CACHE\s*[:=]\s*['"]?1\b/.test(src) ||
-      (/\b(?:node|npm|pnpm|yarn)\b/.test(src) && !/NODE_COMPILE_CACHE|actions\/cache/.test(src)),
+      (nodeCheck && !cache && !/NODE_COMPILE_CACHE/.test(src)),
     GHA_SERIAL_TEST_LOOP: /for\s+\w+\s+in[^;\n]+[;\n]\s*do\s+(?:cargo|npm) test|npm test[^&\n]*&&\s*npm test/.test(src),
     GHA_LEGACY_TOOLCHAIN: legacy.some(([old, replacement]) => old.test(src) && !replacement.test(src)),
     GHA_TIMEOUT_BLOAT: /timeout-minutes:\s*['"]?(?:[3-9]\d|\d{3,})\b/.test(src),
-    GHA_UNACTIVATED_NATIVE_CRATES: native && !/rust-cache|cargo install --locked|target\/release|cache.*cargo/.test(src),
+    GHA_UNACTIVATED_NATIVE_CRATES: native && nodeCheck && !/hydrate-native|rust-cache|cargo install --locked|target\/release|cache.*cargo/.test(src),
   };
   return Object.entries(flags)
     .filter(([, hit]) => hit)
     .map(([id]) => id);
+}
+
+function jobBlocks(src: string) {
+  const marker = /^jobs:[ \t]*$/m.exec(src);
+  if (!marker) return [src];
+  const shared = src.slice(0, marker.index);
+  const body = src.slice(marker.index + marker[0].length).split(/\n(?=\S)/)[0] ?? '';
+  const indent = /^([ \t]+)[\w-]+:/m.exec(body)?.[1];
+  if (!indent) return [src];
+  const blocks = body.split(new RegExp('^' + indent + '(?=[\\w-]+:)', 'm')).filter(job => job.trim());
+  return blocks.map(job => shared + '\n' + job);
 }
 
 export function smells(repo: string) {
@@ -45,10 +56,8 @@ export function smells(repo: string) {
     : [];
   const workflows = files.flatMap((file) => {
     const src = readFileSync(join(dir, file), 'utf8').replace(/(^|\s)#.*$/gm, '');
-    const ids = new Set([...workflow(src, native), ...diagnoseText(src, 0).map((f) => f.id)]);
-    return [...ids].map((id) => ({ file, id }));
+    return jobBlocks(src).flatMap(job => workflow(job, native).map(id => ({ file, id })));
   });
-  if (native && !files.length) workflows.push({ file: '.github/workflows', id: 'GHA_UNACTIVATED_NATIVE_CRATES' });
   return {
     defaultTestFiles,
     buckets,
@@ -69,7 +78,8 @@ export function history(repo: string, limit: number) {
         .split('\n')
         .flatMap((line) => line.split('\t')[2] ?? []),
     );
-  const global = (file: string) => /^(?:\.github\/|[^/]*(?:lock|config|\.toml|\.json|\.ya?ml|\.mod|Makefile))/.test(file);
+  const global = (file: string) => !['ECOSYSTEM.json', 'site-facts.json', 'REPO-MAP.md'].includes(file) &&
+    /^(?:\.github\/|[^/]*(?:lock|config|\.toml|\.json|\.ya?ml|\.mod|Makefile))/.test(file);
   const local = paths.filter(
     (files) => !files.some(global) && files.every((f) => f.includes('/')) && new Set(files.map((f) => f.split('/')[0])).size === 1,
   );
@@ -95,16 +105,24 @@ export function testValue(repo: string, files: string[]) {
       '\n',
     ),
   );
-  const tests = files.filter((file) => /(?:^|\/)(?:__tests__|tests?)\/|(?:^|\/)test_|[._](?:test|spec)\./.test(file));
+  const tests = files.filter(file =>
+    !/(?:^|\/)(?:fixtures?|mock-[^/]*|helpers?)(?:\/|\.|$)/.test(file) &&
+    /(?:^|\/)test_[^/]+\.py$|_test\.(?:go|py|rs)$|[._](?:test|spec)\.[cm]?[jt]sx?$/.test(file));
   const zeroAssertions: string[] = [];
   let focusedOrSkipped = 0,
     tautologies = 0,
     sleeps = 0;
   for (const file of tests) {
-    const src = readFileSync(join(repo, file), 'utf8');
-    if (!/\b(?:assert\w*|expect|should|require\.|t\.(?:Error|Fatal)\w*)\b/.test(src)) zeroAssertions.push(file);
+    const src = readFileSync(join(repo, file), 'utf8').replace(
+      /\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+      ' ',
+    );
+    const call = /\b(?:assert(?:\.[\w.]+|[A-Z]\w*|!)?|expect|self\.assert\w*|require\.\w+|t\.(?:Error|Fatal)\w*)\s*\(/;
+    if (!call.test(src) && !(file.endsWith('.py') && /\bassert[ \t]+\S/.test(src))) zeroAssertions.push(file);
     focusedOrSkipped += [...src.matchAll(/\.(?:skip|only|todo)\b/g)].length;
-    tautologies += [...src.matchAll(/expect\(\s*true\s*\)\.toBe\(\s*true\s*\)|assert\.ok\(\s*true\s*\)|assert True\b/g)].length;
+    tautologies += [...src.matchAll(
+      /expect\(\s*true\s*\)\.toBe\(\s*true\s*\)|assert\.ok\(\s*true\s*\)|assert True\b|\bassert\.(?:strictEqual|equal)\(\s*([\w.]+)\s*,\s*\1\s*[,)]|\bassert\s+([\w.]+)\s*==\s*\2(?=\s*(?:$|,|;))/gm,
+    )].length;
     sleeps += [...src.matchAll(/\b(?:setTimeout|time\.sleep)\s*\(/g)].length;
   }
   return {

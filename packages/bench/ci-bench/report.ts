@@ -3,7 +3,6 @@ import { git, pct } from './stats.ts';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { parseJson } from '../../contract/contract.api.ts';
 import { expect, record } from '../actions-timing/snapshot.ts';
-import { compareRatchet } from '../ratchet.ts';
 import type { CiBenchReport } from '../ci-bench.ts';
 
 export function compareCiBench(report: CiBenchReport, path: string) {
@@ -13,33 +12,23 @@ export function compareCiBench(report: CiBenchReport, path: string) {
   return Object.entries(report.thresholds).map(([metric, current]) => {
     const prior = limits[metric];
     expect(prior === null || (typeof prior === 'number' && prior >= 0), 'invalid threshold ' + metric);
-    const status =
-      prior === null
-        ? 'unmeasured'
-        : current === null
-          ? 'regressed'
-          : compareRatchet(
-              {
-                category: 'ci-flow-and-cache',
-                mode: 'telemetry',
-                unit: metric.endsWith('Pct') ? '%' : metric.endsWith('Sec') ? 's' : metric.endsWith('Ms') ? 'ms' : 'count',
-                direction: 'lower',
-                tolerancePct: 0,
-                currentBest: prior,
-                baseline: prior,
-                target10x: prior / 10,
-                target100x: prior / 100,
-                source: metric,
-              },
-              current,
-            );
+    const floor = metric.endsWith('Ms') ? 25 : metric.endsWith('Sec') ? 10 : 0;
+    let status = 'unmeasured';
+    if (prior !== null) {
+      if (current === null || (current - prior > prior * (floor ? 0.15 : 0) && current - prior > floor)) status = 'regressed';
+      else status = current < prior ? 'improved' : 'steady';
+    }
     return { metric, prior, current, status, delta: prior === null || current === null ? null : current - prior };
   });
 }
 
-const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-const bar = (value: number) => `<svg width="90" height="8" viewBox="0 0 100 8" aria-hidden="true">
+const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+function bar(input: number) {
+  const value = Number.isFinite(input) ? Math.min(100, Math.max(0, input)) : 0;
+  return `<svg width="90" height="8" viewBox="0 0 100 8" aria-hidden="true">
 <rect width="100" height="8" fill="currentColor" opacity=".15"/><rect width="${value}" height="8" fill="var(--ink)"/></svg> ${value}%`;
+}
 export function ciBenchHtml(reports: CiBenchReport[]) {
   const rows = reports.map(
     (r) => `<tr><th>${escape(r.repo)}</th><td>${r.ec1.smellCount}</td><td>${r.ec2.queueWaitP50Sec ?? '—'}</td>

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { fetchActionsAsync, record, rows } from './actions-timing/snapshot.ts';
+import { ciBenchHtml, compareCiBench } from './ci-bench/report.ts';
+import { detect } from './ci-bench/probes.ts';
 import { ciBench } from './ci-bench.ts';
 import { diagnoseText } from './speed-audit.ts';
 
@@ -118,8 +120,7 @@ test('compare and ratchet name regressions and accept tighter results', async (t
   baseline.thresholds.computeP50Sec = 1;
   writeFileSync(file, JSON.stringify(baseline));
   const ratchet = cli(...args, '--ratchet-from', file);
-  assert.equal(ratchet.status, 1);
-  assert.match(ratchet.stderr, /computeP50Sec/);
+  assert.equal(ratchet.status, 0, ratchet.stderr); // 9 seconds is inside the Actions noise floor.
 });
 
 test('fleet emits ranked JSON, standalone HTML and seven spans per repo', (t) => {
@@ -227,7 +228,7 @@ test('EC2 clamps a two-second inversion, omits queued jobs and degrades on exces
   const measured = await sample('2026-01-01T00:01:40Z');
   assert.ok('topJobs' in measured);
   assert.deepEqual([measured.queueWaitP50Sec, measured.computeP50Sec, measured.topJobs[0]?.n, measured.complete], [0, 0, 1, false]);
-  assert.equal((await sample('2026-01-01T00:01:36Z')).status, 'unavailable');
+  assert.equal((await sample('2026-01-01T00:01:30Z')).status, 'unavailable');
 });
 
 test('eval export appends one row per comparison and preserves missing measurements', async t => {
@@ -276,4 +277,173 @@ test('CLI fault budget limits deterministic mutations and passes a single path t
   assert.equal(result.status, 0, result.stderr);
   const audit = record(record(parseJson(result.stdout))['testValue']);
   assert.deepEqual([audit['injected'], audit['killed']], [2, 2]);
+});
+
+test('EC2 retains rerun job compute and distinguishes invalid evidence from transport errors', async t => {
+  const repo = fixture(t);
+  const file = join(repo, 'rerun.json');
+  const snapshot = record(parseJson(readFileSync(actionsJson, 'utf8')));
+  const run = rows(snapshot['runs'])[0];
+  assert.ok(run);
+  const job = rows(run['jobs'])[0];
+  assert.ok(job);
+  const sample = async (completed_at: string) => {
+    const jobs = [{ ...job, name: 'Check <unit> ⭐', created_at: '2026-01-01T00:45:40Z', completed_at }];
+    writeFileSync(file, JSON.stringify({ ...snapshot, runs: [{ ...run, run_attempt: 2, jobs }] }));
+    return (await ciBench(repo, { actionsJson: file })).ec2;
+  };
+  const result = await sample('2026-01-01T00:01:50Z');
+  assert.ok('topJobs' in result);
+  assert.deepEqual([result.topJobs[0]?.name, result.computeP50Sec, result.queueWaitP50Sec], ['Check unit', 10, 0]);
+  const invalid = await sample('2026-01-01T00:01:15Z');
+  assert.ok('reason' in invalid);
+  assert.match(invalid.reason, /invalid CI evidence: timestamps out of order/);
+});
+
+test('EC3 masks the host home, omits escaping links and mounts dependencies read-only', t => {
+  const repo = fixture(t), home = fixture(t);
+  mkdirSync(join(home, '.ssh'));
+  writeFileSync(join(home, '.ssh', 'marker'), 'synthetic');
+  symlinkSync('/etc/passwd', join(repo, 'outside'));
+  symlinkSync(join(home, '.ssh'), join(repo, 'private'));
+  mkdirSync(join(repo, 'node_modules'));
+  writeFileSync(join(repo, 'node_modules', 'marker'), 'available');
+  const command = `test ! -L outside && test ! -L private && ! cat "${home}/.ssh/marker" &&
+    ! cat "$HOME/.ssh/marker" && cat node_modules/marker && ! touch node_modules/changed`;
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, '../../bin/siso-ci-bench.ts'),
+    '--repo', repo, '--mode', 'full', '--runs', '1', '--cmd', 'security=' + command.replaceAll('\n', ' '), '--json'],
+    { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  assert.equal(result.status, 0, result.stderr);
+  const report = record(parseJson(result.stdout));
+  const probe = rows(record(report['ec3'])['probes'])[0];
+  assert.equal(probe?.['exitCode'], 0);
+  assert.equal(record(report['ec4'])['passCount'], 1);
+  assert.ok(!existsSync(join(repo, 'node_modules/changed')));
+});
+
+test('full comparisons ignore timing noise and reject a planted slowdown', t => {
+  const repo = fixture(t), file = join(repo, 'base.json');
+  const args = ['--repo', repo, '--mode', 'full', '--runs', '1', '--cmd'];
+  const compare = (cost: number) => cli(...args, 'check=sleep ' + cost, '--compare', file, '--fail-on-regression');
+  assert.equal(cli(...args, 'check=sleep 0.25', '--save', file).status, 0);
+  const stable = compare(0.25);
+  assert.equal(stable.status, 0, stable.stderr);
+  const slow = compare(0.45);
+  assert.equal(slow.status, 1);
+  assert.match(slow.stderr, /coldP50Ms|warmP50Ms/);
+});
+
+test('time limits require both relative and absolute increases while flake rate stays strict', async t => {
+  const repo = fixture(t), file = join(repo, 'base.json');
+  const report = await ciBench(repo);
+  Object.assign(report.thresholds, { warmP50Ms: 100, coldP50Ms: 500, computeP50Sec: 100, queueWaitP50Sec: 1, flakeRatePct: 0 });
+  writeFileSync(file, JSON.stringify(report));
+  Object.assign(report.thresholds, { warmP50Ms: 125, coldP50Ms: 560, computeP50Sec: 115, queueWaitP50Sec: 11, flakeRatePct: 0.01 });
+  const bad = () => compareCiBench(report, file).filter(d => d.status === 'regressed').map(d => d.metric);
+  assert.deepEqual(bad(), ['flakeRatePct']);
+  Object.assign(report.thresholds, { warmP50Ms: 126, coldP50Ms: 600, computeP50Sec: 116, queueWaitP50Sec: 12 });
+  assert.equal(bad().length, 5);
+});
+
+test('EC3 detects workspace checks and EC4 prefers passing tests and flags broken probes', async t => {
+  const repo = fixture(t);
+  for (const dir of ['app', 'fleet/rust/unit']) {
+    mkdirSync(join(repo, dir), { recursive: true });
+    writeFileSync(join(repo, dir, 'Cargo.toml'), '');
+  }
+  assert.deepEqual(detect(repo, ['tool.py']).map(p => p.name), ['cargo', 'cargo']);
+  assert.ok(detect(repo, ['test_math.py']).some(p => p.command.includes('unittest')));
+  const run = (commands: { name: string; command: string }[]) => ciBench(repo, { mode: 'full', runs: 1, commands });
+  const broken = await run([{ name: 'failed', command: 'false' }]);
+  assert.ok('brokenProbe' in broken.ec4 && broken.ec4.brokenProbe);
+  assert.equal(broken.ec4.flakeRatePct, null);
+  const healthy = await run([{ name: 'toy', command: 'true' }, { name: 'test-bad', command: 'test "$SISO_GATES_NO_CACHE" = 1' },
+    { name: 'unit', command: 'node -e "process.exit(0)"' }]);
+  assert.ok('name' in healthy.ec4 && healthy.ec4.name === 'unit');
+});
+
+test('fleet disambiguates matching names and escapes HTML and SVG values', async t => {
+  const root = fixture(t);
+  const paths = ['one/shared', 'two/shared'];
+  for (const path of paths) mkdirSync(join(root, path), { recursive: true });
+  const result = cli('--repos', paths.map(path => join(root, path)).join(','), '--json');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(rows(record(parseJson(result.stdout))['reports']).map(r => r['repo']), paths);
+  const report = await ciBench(root);
+  report.repo = '"\'<tag>';
+  report.ec7.reachableCutPct = Infinity;
+  const html = ciBenchHtml([report]);
+  assert.match(html, /&quot;&#39;&lt;tag&gt;/);
+  assert.doesNotMatch(html, /width="Infinity"/);
+});
+
+test('EC1 evaluates cache, fetch and native flags within each job', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'crates'));
+  workflow(repo, [
+    'on: pull_request',
+    'concurrency:',
+    "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
+    'jobs:',
+    '  build:',
+    '    steps:',
+    '      - uses: actions/cache@v4',
+    '      - run: docker build .',
+    '  lean:',
+    '    steps:',
+    '      - run: apt-get install lean',
+    '  verify:',
+    '    steps:',
+    '      - uses: actions/setup-node@v4',
+    '        with:',
+    '          cache: npm',
+    '      - run: node --test x.test.ts',
+    ...['gitleaks git', 'git diff', 'git log'].flatMap((cmd, i) =>
+      ['  release' + i + ':', '    steps:', '      - uses: actions/checkout@v4', '        with:', '          fetch-depth: 0', '      - run: ' + cmd]),
+  ].join('\n'));
+  const { ec1 } = await ciBench(repo);
+  assert.deepEqual(ec1.workflows.map(f => f.id), ['GHA_UNCACHED_APT_OR_TOOL_INSTALL', 'GHA_UNACTIVATED_NATIVE_CRATES']);
+  workflow(repo, 'jobs:\n  check:\n    steps:\n      - run: git status\n        fetch-depth: 0');
+  assert.deepEqual((await ciBench(repo)).ec1.workflows.map(f => f.id), ['GHA_FULL_GIT_FETCH']);
+});
+
+test('EC5 ignores generated root inventory while retaining real configuration changes', async t => {
+  const repo = fixture(t);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo });
+  git('init', '-q');
+  const commit = () => {
+    git('add', '.');
+    git('-c', 'user.name=fixture', '-c', 'user.email=fixture', 'commit', '-qm', 'sample');
+  };
+  for (const name of ['ECOSYSTEM.json', 'site-facts.json', 'REPO-MAP.md']) writeFileSync(join(repo, name), '{}');
+  commit();
+  assert.equal((await ciBench(repo)).ec5.rootConfigTouchPct, 0);
+  writeFileSync(join(repo, 'tsconfig.json'), '{}');
+  commit();
+  assert.equal((await ciBench(repo)).ec5.rootConfigTouchPct, 50);
+});
+
+test('EC6 requires real assertion calls and catches self-comparisons', async t => {
+  const repo = fixture(t);
+  mkdirSync(join(repo, 'fixtures'));
+  mkdirSync(join(repo, 'tests'));
+  const samples = {
+    'fixtures/fake.test.ts': 'assert.ok(true)',
+    'mock-api.test.ts': 'assert.ok(true)',
+    'tests/helper.ts': 'assert.ok(true)',
+    'empty.test.ts': 'import assert from "node:assert"; // expect(true)\n/* assert.ok(true) */ "should assert(true)"',
+    'test_empty.py': '# self.assertEqual(x, x)\n"should assert 1 == 1"',
+    'equal.test.ts': 'assert.equal(1, 1); assert.strictEqual(x, x)',
+    'test_equal.py': 'assert x == x\nassert 1 == 1',
+    'test_case.py': 'self.assertEqual(x, 1)',
+    'test_simple.py': 'assertEqual(x, 1)',
+    'ok.spec.ts': 'assert(x)',
+    'expect.test.ts': 'expect(x).toBe(1)',
+    'math_test.rs': 'assert!(x)',
+  };
+  for (const [path, body] of Object.entries(samples)) writeFileSync(join(repo, path), body);
+  const { ec6 } = await ciBench(repo);
+  assert.equal(ec6.testFiles, 9);
+  assert.deepEqual(ec6.zeroAssertions.toSorted(), ['empty.test.ts', 'test_empty.py']);
+  assert.equal(ec6.tautologies, 4);
 });

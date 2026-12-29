@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { basename, dirname, resolve } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { exportCiEval, ciBench, ciBenchHtml, compareCiBench } from '../packages/bench/index.ts';
@@ -73,6 +74,8 @@ export async function main(args: readonly string[]): Promise<number> {
       const actionsRepo = names?.[i] ?? v['actions-repo'];
       collected.push(await ciBench(path, {
         mode,
+        ...(v.repos && paths.filter(p => basename(resolve(p)) === basename(resolve(path))).length > 1 &&
+          { repoLabel: basename(dirname(resolve(path))) + '/' + basename(resolve(path)) }),
         auditTestValue: Boolean(v['audit-test-value']),
         faults: count(v.faults, 10),
         ...(v['test-cmd'] && { testCmd: v['test-cmd'] }),
