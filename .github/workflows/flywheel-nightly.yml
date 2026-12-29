@@ -107,6 +107,82 @@ jobs:
       - name: radar, the registry agrees with itself
         if: ${{ !cancelled() }}
         run: node packages/radar/bin/siso-radar-bench.ts --check
+      - name: security-os, repo audit and ASVS L2 / CWE baseline
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          node packages/security-os/bin/siso-security.ts .
+          node packages/security-os/bin/siso-security.ts asvs . > "$RUNNER_TEMP/asvs.json"
+          grep -q '"chaptersCovered": 14' "$RUNNER_TEMP/asvs.json"
+          grep -q '"cwesCovered": 19' "$RUNNER_TEMP/asvs.json"
+      - name: compliance-os, schema-pii inventory and undeclared PII refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/compliance-clean" "$RUNNER_TEMP/compliance-bad"
+          printf 'CREATE TABLE customers (id BIGINT PRIMARY KEY, email TEXT NOT NULL);\n' > "$RUNNER_TEMP/compliance-clean/001.sql"
+          printf 'CREATE TABLE customers (id BIGINT PRIMARY KEY, email TEXT NOT NULL, phone TEXT);\n' > "$RUNNER_TEMP/compliance-bad/001.sql"
+          printf '%s' '{"schema":"siso.pii-inventory/1","storageRegion":"eu-west-1","transferMechanism":"local","entries":[{"table":"customers","column":"email","classification":"personal","legalBasis":"consent","retentionDays":365,"residencyRegimes":["EU-GDPR"],"erasureStrategy":"delete","storageRegion":"eu-west-1"}]}' > "$RUNNER_TEMP/pii-inventory.json"
+          node packages/compliance-os/bin/siso-compliance.ts schema-pii --config "$RUNNER_TEMP/pii-inventory.json" --dir "$RUNNER_TEMP/compliance-clean" --json > "$RUNNER_TEMP/compliance-ok.json"
+          grep -q '"ok": true' "$RUNNER_TEMP/compliance-ok.json"
+          if node packages/compliance-os/bin/siso-compliance.ts schema-pii --config "$RUNNER_TEMP/pii-inventory.json" --dir "$RUNNER_TEMP/compliance-bad" --json; then echo "::error::compliance-os passed an undeclared PII column"; exit 1; fi
+      - name: identity-os, principal x route matrix and anonymous mutation refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          printf '%s' '{"routes":[{"method":"GET","path":"/healthz","allowedRoles":["anonymous","member","tenant_admin","support","system"],"publicReason":"liveness-probe","tenantScoped":false},{"method":"POST","path":"/webhooks/stripe","allowedRoles":["anonymous"],"publicReason":"stripe-webhook-hmac","tenantScoped":false,"signature":{"timestampFormat":"iso-utc","maxReplayWindowSeconds":300,"clockSkewSeconds":30,"timestampIncludedInMac":true}},{"method":"GET","path":"/api/tenants/{tenantId}/invoices/{invoiceId}","allowedRoles":["member","tenant_admin","support"],"tenantScoped":true,"tenantParam":"tenantId","ownershipCheck":"invoice.tenantId === principal.tenantId"},{"method":"DELETE","path":"/api/tenants/{tenantId}/members/{memberId}","allowedRoles":["tenant_admin"],"minRole":"tenant_admin","tenantScoped":true,"tenantParam":"tenantId","ownershipCheck":"member.tenantId === principal.tenantId"},{"method":"POST","path":"/api/admin/audit-logs/export","allowedRoles":["system"],"minRole":"system","privileged":true,"tenantScoped":false}],"expectations":[{"method":"DELETE","path":"/api/tenants/{tenantId}/members/{memberId}","allow":["tenant_admin"],"deny":["anonymous","member","support"]},{"method":"POST","path":"/api/admin/audit-logs/export","allow":["system"],"deny":["anonymous","member","tenant_admin","support"]}],"signatureSamples":[{"route":"POST /webhooks/stripe","timestamp":"2026-12-29T20:58:00Z","policy":{"timestampFormat":"iso-utc","maxReplayWindowSeconds":300,"clockSkewSeconds":30,"timestampIncludedInMac":true}}]}' > "$RUNNER_TEMP/identity-matrix-ok.json"
+          printf '%s' '{"routes":[{"method":"DELETE","path":"/api/items/{id}","allowedRoles":["anonymous"],"tenantScoped":false}]}' > "$RUNNER_TEMP/identity-matrix-bad.json"
+          node packages/identity-os/bin/siso-identity.ts matrix --config "$RUNNER_TEMP/identity-matrix-ok.json" --now 2026-12-29T21:00:00Z --json > "$RUNNER_TEMP/identity-ok.json"
+          grep -q '"ok": true' "$RUNNER_TEMP/identity-ok.json"
+          if node packages/identity-os/bin/siso-identity.ts matrix --config "$RUNNER_TEMP/identity-matrix-bad.json" --now 2026-12-29T21:00:00Z --json; then echo "::error::identity-os passed an unguarded anonymous DELETE"; exit 1; fi
+      - name: finops-os, adversarial money harness and margin-floor refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          printf '%s' '{"schema":"siso.money-harness/1","seeds":[1,7,42],"opsPerSeed":350,"initialBalances":{"USD":{"alice":100000,"bob":100000,"merchant":100000}},"idiotIndex":[{"sku":"siso-core-pro","currency":"USD","revenueMinor":100000,"rawComputeFloorMinor":10000,"costLines":[{"category":"raw-compute","amountMinor":10000,"attributed":true},{"category":"storage-and-net","amountMinor":5000,"attributed":true},{"category":"support-ops","amountMinor":5000,"attributed":true}],"policy":{"minMarginBps":7500,"maxIdiotIndex":"2.500"}}]}' > "$RUNNER_TEMP/finops-ok.json"
+          printf '%s' '{"schema":"siso.money-harness/1","idiotIndex":[{"sku":"siso-loss-leader","currency":"USD","revenueMinor":10000,"rawComputeFloorMinor":5000,"costLines":[{"category":"raw-compute","amountMinor":9000,"attributed":true}],"policy":{"minMarginBps":5000,"maxIdiotIndex":"1.500"}}]}' > "$RUNNER_TEMP/finops-bad.json"
+          node packages/finops-os/bin/siso-finops.ts harness --config "$RUNNER_TEMP/finops-ok.json" --json > "$RUNNER_TEMP/finops-report.json"
+          grep -q '"ok": true' "$RUNNER_TEMP/finops-report.json"
+          if node packages/finops-os/bin/siso-finops.ts harness --config "$RUNNER_TEMP/finops-bad.json" --json; then echo "::error::finops-os passed a below-floor margin SKU"; exit 1; fi
+      - name: comms-gate, mail-auth, receipts, send-wall and SPF +all refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          printf '%s' '{"mailAuth":{"domains":[{"domain":"app.example.com","purpose":"transactional","spf":{"record":"v=spf1 include:_spf.mail.example.com ip4:203.0.113.10 -all","includeRecords":{"_spf.mail.example.com":"v=spf1 ip4:203.0.113.0/24 -all"}},"dkim":[{"selector":"s2026","keyBits":2048,"algorithm":"rsa-sha256","publicKeyPresent":true}],"dmarc":{"record":"v=DMARC1; p=reject; sp=reject; pct=100; rua=mailto:dmarc@example.com"},"mtaSts":{"id":"20261229","mode":"enforce","maxAgeSeconds":604800,"mx":["mx1.example.com"]},"bimi":{"record":"v=BIMI1; l=https://cdn.example.com/logo.svg"}},{"domain":"news.example.com","purpose":"marketing","spf":{"record":"v=spf1 ip4:198.51.100.12 ~all"},"dkim":[{"selector":"mkt1","keyBits":2048,"publicKeyPresent":true}],"dmarc":{"record":"v=DMARC1; p=quarantine; pct=100; rua=mailto:dmarc@example.com"},"headers":{"listUnsubscribe":"<mailto:unsub@example.com>, <https://news.example.com/unsub/abc>","listUnsubscribePost":"List-Unsubscribe=One-Click"}}]},"receipts":{"sends":[{"id":"msg-1","channel":"email","criticality":"critical","sentAtMs":1798556370000,"status":"delivered","providerMessageId":"prov-email-001","ackedAtMs":1798556375000,"attemptCount":1},{"id":"msg-2","channel":"whatsapp","criticality":"transactional","sentAtMs":1798556340000,"status":"sent","providerMessageId":"wamid.xyz123","attemptCount":1},{"id":"msg-3","channel":"zalo","criticality":"transactional","sentAtMs":1798556280000,"status":"failed","attemptCount":3,"deadLettered":true}],"channels":[{"channel":"email","healthy":true,"supportsCritical":true},{"channel":"whatsapp","healthy":true,"supportsCritical":true},{"channel":"zalo","healthy":true,"supportsCritical":false},{"channel":"sms","healthy":true,"supportsCritical":true},{"channel":"webhook","healthy":true,"supportsCritical":true}]},"sendWall":{"messages":[{"id":"out-1","channel":"email","audience":"client","firstContact":false,"senderAgent":"agent-comms-draft","approvedBy":"alice.ops","approvalToken":"approved-ok","sentAtUtc":"2026-12-29T15:00:00Z","clientTimeZone":"America/New_York","recipient":"buyer@acme.example","subject":"Your monthly usage summary","body":"Hello Acme team, your monthly invoice summary is ready in the portal.","tenant":{"tenantId":"tenant-acme","brandName":"Acme Portal","forbiddenBrands":["CompetitorCo","BetaClient"],"forbiddenTenantIds":["tenant-beta"],"foreignPiiValues":["secret.person@beta.example"],"allowedRecipientDomains":["acme.example"]}}]}}' > "$RUNNER_TEMP/comms-ok.json"
+          printf '%s' '{"domain":"app.example.com","purpose":"transactional","spf":{"record":"v=spf1 ip4:203.0.113.10 +all"},"dkim":[{"selector":"s2026","keyBits":2048,"publicKeyPresent":true}],"dmarc":{"record":"v=DMARC1; p=reject; pct=100; rua=mailto:dmarc@example.com"}}' > "$RUNNER_TEMP/comms-bad.json"
+          node packages/comms-gate/bin/siso-comms-gate.ts all --config "$RUNNER_TEMP/comms-ok.json" --now 2026-12-29T15:00:00Z --json > "$RUNNER_TEMP/comms-report.json"
+          grep -q '"ok": true' "$RUNNER_TEMP/comms-report.json"
+          if node packages/comms-gate/bin/siso-comms-gate.ts mail-auth --config "$RUNNER_TEMP/comms-bad.json" --json; then echo "::error::comms-gate passed SPF +all"; exit 1; fi
+      - name: formal authz, multi-tenant RLS proof and USING (true) refusal
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/authz-clean-sql" "$RUNNER_TEMP/authz-bad-sql"
+          cat <<'SQL' > "$RUNNER_TEMP/authz-clean-sql/001_clean.sql"
+          CREATE TABLE public.invoices (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, amount numeric NOT NULL);
+          ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE public.invoices FORCE ROW LEVEL SECURITY;
+          CREATE POLICY invoices_tenant_isolation ON public.invoices AS PERMISSIVE FOR ALL TO authenticated
+            USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+            WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+          CREATE OR REPLACE FUNCTION public.get_invoice_total() RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+          SET search_path = pg_catalog, public AS $$
+          DECLARE v_tenant_id uuid;
+          BEGIN
+            v_tenant_id := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
+            RETURN (SELECT coalesce(sum(amount), 0) FROM public.invoices WHERE tenant_id = v_tenant_id);
+          END;
+          $$;
+          SQL
+          cat <<'SQL' > "$RUNNER_TEMP/authz-bad-sql/001_leaky.sql"
+          CREATE TABLE public.invoices (id uuid PRIMARY KEY, tenant_id text NOT NULL, amount numeric);
+          ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+          CREATE POLICY open_read ON public.invoices FOR SELECT USING (true);
+          SQL
+          printf '%s' '{"schema":"siso.authz-model/1","tenants":["tenant_a","tenant_b"],"roles":[{"name":"viewer","capabilities":["invoices:read"]},{"name":"payout_requester","capabilities":["invoices:read","payout:initiate"]},{"name":"payout_approver","capabilities":["invoices:read","payout:approve"]},{"name":"admin","capabilities":["admin","policy:write"]}],"principals":[{"id":"alice","tenant":"tenant_a","roles":["payout_requester"]},{"id":"bob","tenant":"tenant_a","roles":["payout_approver"]},{"id":"carol","tenant":"tenant_b","roles":["viewer"]}],"abacRules":[{"id":"read-own-tenant-invoices","effect":"allow","roles":["viewer","payout_requester","payout_approver"],"actions":["select"],"resource":"invoices","tenantScoped":true,"condition":"principal.tenant === resource.tenant"}],"separationOfDuties":[{"id":"payout-dual-control","action":"payout:release","initiateCapability":"payout:initiate","approveCapability":"payout:approve"}]}' > "$RUNNER_TEMP/authz-model.json"
+          node packages/formal/bin/siso-formal.ts authz --model "$RUNNER_TEMP/authz-model.json" --sql-dir "$RUNNER_TEMP/authz-clean-sql" --strict --json > "$RUNNER_TEMP/authz-ok.json"
+          grep -q '"verdict": "PROVED"' "$RUNNER_TEMP/authz-ok.json"
+          if node packages/formal/bin/siso-formal.ts authz --sql-dir "$RUNNER_TEMP/authz-bad-sql" --strict --json; then echo "::error::formal authz proved a USING (true) leak"; exit 1; fi
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -127,5 +203,5 @@ jobs:
       - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - run: >-
           node packages/teeth/strict-test-assert.ts --
-          packages/{vaccines,scar-promote,boundary-contract,healer,hear-users,screen-map,llm-fence,shadow,compound,evolve,radar}/*.test.ts
-          packages/{vaccines,screen-map,llm-fence}/bin/*.test.ts packages/radar/test/*.test.ts packages/wiring-gate/unwired-ferraris.test.ts
+          packages/{vaccines,scar-promote,boundary-contract,healer,hear-users,screen-map,llm-fence,shadow,compound,evolve,radar,security-os,compliance-os,identity-os,finops-os,comms-gate}/*.test.ts
+          packages/{vaccines,screen-map,llm-fence}/bin/*.test.ts packages/radar/test/*.test.ts packages/wiring-gate/unwired-ferraris.test.ts packages/formal/authz-prover.test.ts
