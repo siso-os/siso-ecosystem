@@ -242,9 +242,24 @@ export function verifySignatureTimestamp(
   return out;
 }
 
+function isSystemOnly(principals: readonly PrincipalRole[]): boolean {
+  if (principals.length === 0) return false;
+  for (const p of principals) {
+    if (!PRINCIPAL_PROFILES[p].systemOnly) return false;
+  }
+  return true;
+}
+
+function hasUnauthenticated(principals: readonly PrincipalRole[]): boolean {
+  for (const p of principals) {
+    if (PRINCIPAL_PROFILES[p].unauthenticated) return true;
+  }
+  return false;
+}
+
 function checkTenantIsolation(route: RouteSpec, at: string): Finding[] {
   const out: Finding[] = [];
-  const systemOnly = route.allowedRoles.length > 0 && route.allowedRoles.every((p) => PRINCIPAL_PROFILES[p].systemOnly);
+  const systemOnly = isSystemOnly(route.allowedRoles);
   const inferredTenant = TENANT_PATH_HINT.test(route.path);
   const isTenantScoped = route.tenantScoped === true || (route.tenantScoped !== false && inferredTenant && !systemOnly);
   if (!isTenantScoped) return out;
@@ -281,7 +296,7 @@ function checkTenantIsolation(route: RouteSpec, at: string): Finding[] {
     );
   }
 
-  const allowsUnauth = route.allowedRoles.some((p) => PRINCIPAL_PROFILES[p].unauthenticated);
+  const allowsUnauth = hasUnauthenticated(route.allowedRoles);
   if (allowsUnauth && !isCanonicalPublicReason(route.publicReason)) {
     out.push(
       finding(
@@ -309,7 +324,7 @@ function checkRouteRoles(route: RouteSpec, at: string): Finding[] {
     return out;
   }
 
-  const allowsAnon = route.allowedRoles.some((p) => PRINCIPAL_PROFILES[p].unauthenticated);
+  const allowsAnon = hasUnauthenticated(route.allowedRoles);
   if (MUTATING_METHODS.has(route.method) && allowsAnon && !isCanonicalPublicReason(route.publicReason)) {
     out.push(
       finding(

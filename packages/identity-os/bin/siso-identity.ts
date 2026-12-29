@@ -230,9 +230,9 @@ function matrix(s: Shape, raw: unknown, nowMs: number): Finding[] {
         (r, at): RouteSpec => {
           const method = HTTP_METHODS.find((m) => m === r['method']);
           if (method === undefined) s.problems.push(`${at}method: must be one of ${HTTP_METHODS.join(', ')}`);
-          const minRoleRaw = r['minRole'];
-          const minRole = typeof minRoleRaw === 'string' ? PRINCIPAL_MAP.get(minRoleRaw) : undefined;
-          if (minRoleRaw !== undefined && minRole === undefined) s.problems.push(`${at}minRole: invalid principal`);
+          const floorRaw = r['minRole'];
+          const floor = typeof floorRaw === 'string' ? PRINCIPAL_MAP.get(floorRaw) : undefined;
+          if (floorRaw !== undefined && floor === undefined) s.problems.push(`${at}minRole: invalid principal`);
           const publicReason = r['publicReason'] === undefined ? undefined : s.str(r, 'publicReason', at, ANY);
           const tenantScoped = r['tenantScoped'] === undefined ? undefined : s.bool(r, 'tenantScoped', at);
           const tenantParam = r['tenantParam'] === undefined ? undefined : s.str(r, 'tenantParam', at, ANY);
@@ -247,7 +247,7 @@ function matrix(s: Shape, raw: unknown, nowMs: number): Finding[] {
             ...(tenantScoped !== undefined ? { tenantScoped } : {}),
             ...(tenantParam !== undefined ? { tenantParam } : {}),
             ...(ownershipCheck !== undefined ? { ownershipCheck } : {}),
-            ...(minRole !== undefined ? { minRole } : {}),
+            ...(floor !== undefined ? { minRole: floor } : {}),
             ...(privileged !== undefined ? { privileged } : {}),
             ...(signature !== undefined ? { signature } : {}),
           };
