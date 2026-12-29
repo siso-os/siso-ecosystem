@@ -8,14 +8,16 @@ import { createPrivateKey } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { recordScore } from '../test-support/harden.ts';
 import { isRecord, mapBounded, parseJson } from '../packages/contract/contract.api.ts';
 import { ROOT } from '../test-support/harness.ts';
 import { featureProven, parseFeatureMap, parseReceipt as parseV1Receipt } from '../packages/contract/contract.api.ts';
-import { fastCloneSync } from '../packages/truth/index.ts';
+import { fastClone } from '../packages/truth/index.ts';
 import { campaign } from '../packages/teeth/bin/siso-survivors.ts';
 import {
-  RECEIPT_DIR, check, keygen, mint, parseFeatures, parseReceipt, signEd25519, treeOf, walk, witnessOf, type Feature,
+  RECEIPT_DIR, check, keygen, parseFeatures, parseReceipt, signEd25519, treeOf, walk, witnessOf, type Feature, type mint, type Receipt, type Verdict,
 } from '../packages/teeth/prove-anti-forge.ts';
 import { emptyTestFiles, parseTap, verdict } from '../packages/teeth/strict-test-assert.ts';
 import { MUTANTS } from '../packages/teeth/survivors.ts';
@@ -36,10 +38,10 @@ function runNodeAsync(args: readonly string[], opts: { cwd?: string; env?: NodeJ
   });
 }
 
-const copyOfBedrock = (from = BEDROCK): string => {
+const copyOfBedrock = async (from = BEDROCK): Promise<string> => {
   const dir = scratch('forgery');
   const skip = new Set(['node_modules', '.git', '.out', 'scratch', 'coverage', '.siso']);
-  fastCloneSync(from, dir, { skip });
+  await fastClone(from, dir, { skip });
   // The pinned tools stay reachable, as in prove-anti-forge's own copies: every unsigned receipt re-runs live here, and
   // one whose verifier needs a tool failed on the missing tool, racing the planted fault to report.
   if (existsSync(join(BEDROCK, 'node_modules'))) symlinkSync(join(BEDROCK, 'node_modules'), join(dir, 'node_modules'), 'dir');
@@ -50,7 +52,7 @@ const copyOfBedrock = (from = BEDROCK): string => {
 // copy each verifier names the tests that catch its first mistake and the fault the forger hides, so a mint runs those and not two files.
 const VERIFIERS: Readonly<Record<string, readonly string[]>> = {
   'hooks.guards': ['node', '--test', '--test-name-pattern=every configured LIVE host|X1:', 'test/command-guard.test.ts'],
-  'tools.oss-check': ['node', '--test', 'bin/siso-oss-check.test.ts'],
+  'tools.oss-check': ['node', '--test', '--test-name-pattern=PLANTED violations each|X2:', 'bin/siso-oss-check.test.ts'],
 };
 const oneMistakeEach = (dir: string, ids: readonly string[]): void => {
   const map = parseJson(readFileSync(join(dir, 'proof.features.json'), 'utf8'));
@@ -62,6 +64,48 @@ const oneMistakeEach = (dir: string, ids: readonly string[]): void => {
   }
   writeFileSync(join(dir, 'proof.features.json'), JSON.stringify(map, null, 2));
 };
+
+/** What NODE_OPTIONS loads into a process first and not into its threads: siso-ach-mutate plants a mistake in memory that way. */
+const PRELOADED = [...(process.env['NODE_OPTIONS'] ?? '').matchAll(/--import[= ](\S+)/g)].map((m) => m[1]);
+/** mint and check wait for the verifier without giving way, so in this thread one test's mint held every other test. Here each is called in one
+ *  of a few threads, as it is, and its answer or its error comes back. */
+class Threads {
+  readonly #all: Worker[] = [];
+  readonly #waiting = new Map<number, { readonly done: (v: unknown) => void; readonly no: (e: unknown) => void }>();
+  readonly #max: number;
+  #next = 0;
+  constructor(max: number) { this.#max = max; }
+  #start(): Worker {
+    const w = new Worker(`const { parentPort, workerData } = require('node:worker_threads');
+      process.argv.length = 1; // '[worker eval]' is no file, and a module that asks whether it is the program looks it up
+      const door = (async () => { for (const m of workerData.first) await import(m); return import(workerData.door); })();
+      parentPort.on('message', async ({ id, name, args }) => {
+        try { parentPort.postMessage({ id, value: (await door)[name](...args) }); } catch (error) { parentPort.postMessage({ id, error }); }
+      });`, { eval: true, workerData: { first: PRELOADED, door: pathToFileURL(join(TL, 'prove-anti-forge.ts')).href } });
+    w.on('message', (m: { readonly id: number; readonly value?: unknown; readonly error?: unknown }) => {
+      const asked = this.#waiting.get(m.id);
+      this.#waiting.delete(m.id);
+      if ('error' in m) asked?.no(m.error); else asked?.done(m.value);
+    });
+    w.on('error', (e) => { for (const { no } of this.#waiting.values()) no(e); });
+    return w;
+  }
+  ask(name: 'mint' | 'check', args: readonly unknown[]): Promise<unknown> {
+    const id = this.#next++;
+    const w = this.#all[id % this.#max] ??= this.#start();
+    return new Promise((done, no) => { this.#waiting.set(id, { done, no }); w.postMessage({ id, name, args }, []); });
+  }
+  async close(): Promise<void> { await mapBounded(this.#all, this.#max, (w) => w.terminate()); }
+}
+
+const threads = new Threads(3);
+after(() => threads.close());
+const mintOff = async (...args: Parameters<typeof mint>): Promise<Receipt> => await threads.ask('mint', args) as Receipt;
+const checkOff = async (...args: Parameters<typeof check>): Promise<Verdict> => await threads.ask('check', args) as Verdict;
+
+/** The faults are planted in TypeScript. On a machine that has the native scanners the leak check would ask those, and the fault would live. */
+const env: NodeJS.ProcessEnv = { ...process.env, SISO_NATIVE_OFF: '1' };
+delete env['NODE_TEST_CONTEXT']; // inherited, it makes the nested runner report to this one and exit 0 on a failure
 
 describe('survivors-and-locks', { concurrency: true }, () => {
 describe('the four survivors die', { concurrency: true }, () => {
@@ -145,7 +189,7 @@ describe('strict-test-assert: green only on a full, real pass', { concurrency: t
   });
 });
 
-describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
+describe('prove-anti-forge: receipts a re-hash cannot refresh', { concurrency: 4 }, () => {
   const FEATURES = { features: [{ id: 'math.add', paths: ['src/**'], verifier: ['node', '--test', 'src/add.test.ts'], planted: [{ id: 'add-minus', file: 'src/add.ts', from: 'a + b', to: 'a - b' }] }] };
   const repoFiles: Record<string, string> = {
     'package.json': '{ "name": "proof-fixture", "private": true, "type": "module" }\n',
@@ -159,16 +203,18 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   const fresh = (): string => { const d = scratch('proof'); writeFiles(d, repoFiles); git(d, ['init', '-q', '-b', 'main']); return d; };
   const TWO = { features: [FEATURES.features[0], { ...FEATURES.features[0], id: 'math.add2' }] };
   /** A repo with a plain receipt for each feature, minted once (three verifier runs a feature) and copied for each case that starts there. */
-  const plain = new Map<unknown, string>();
-  const minted = (features: Readonly<Record<string, unknown>> = FEATURES): string => {
-    const from = plain.get(features) ?? fresh();
-    if (!plain.has(features)) {
-      writeFileSync(join(from, 'proof.features.json'), JSON.stringify(features));
-      for (const f of parseFeatures(features)) mint(from, f, opts);
-      plain.set(features, from);
-    }
+  const plain = new Map<unknown, Promise<string>>();
+  const mintPlain = async (features: Readonly<Record<string, unknown>>): Promise<string> => {
+    const from = fresh();
+    writeFileSync(join(from, 'proof.features.json'), JSON.stringify(features));
+    for (const f of parseFeatures(features)) await mintOff(from, f, opts);
+    return from;
+  };
+  const minted = async (features: Readonly<Record<string, unknown>> = FEATURES): Promise<string> => {
+    const from = plain.get(features) ?? mintPlain(features);
+    plain.set(features, from);
     const d = scratch('proof');
-    cpSync(from, d, { recursive: true });
+    cpSync(await from, d, { recursive: true });
     return d;
   };
   const receiptFile = (repo: string): string => join(repo, RECEIPT_DIR, 'math.add.json');
@@ -184,26 +230,27 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
     return Math.round(performance.now() - t0);
   };
   const results: Record<string, string> = {};
-  const verdictOf = (repo: string, extra: Parameters<typeof check>[2] = {}): string => {
-    const v = check(repo, feature(), { ...opts, ...extra });
+  after(() => { if ('mutant-survives' in results) recordScore('forgery-cases', results); });
+  const verdictOf = async (repo: string, extra: Parameters<typeof check>[2] = {}): Promise<string> => {
+    const v = await checkOff(repo, feature(), { ...opts, ...extra });
     return v.proven ? 'PROVEN' : v.why.join('; ');
   };
 
   test('mint: green twice, planted red killed, witness and kept outputs; check and the CLI say PROVEN', async () => {
     const repo = fresh();
-    const r = mint(repo, feature(), opts);
+    const r = await mintOff(repo, feature(), opts);
     assert.equal(r.runs.length, 2);
     assert.ok(r.runs.every((x) => x.exit === 0 && x.summary?.tests === 3));
     assert.deepEqual(r.planted.map((p) => [p.id, p.killed]), [['add-minus', true]]);
-    assert.equal(verdictOf(repo), 'PROVEN');
-    assert.equal(verdictOf(repo, { verifyLive: true }), 'PROVEN');
+    assert.equal(await verdictOf(repo), 'PROVEN');
+    assert.equal(await verdictOf(repo, { verifyLive: true }), 'PROVEN');
     const cli = await runNodeAsync([join(TL, 'prove-anti-forge.ts'), 'check', '--repo', repo]);
     assert.equal(cli.status, 0, cli.stdout + cli.stderr);
     assert.match(cli.stdout, /PROVEN +math\.add/);
   });
 
-  test('proof snapshots exclude generated outputs and share input digests only for one read-only pass', () => {
-    const repo = minted();
+  test('proof snapshots exclude generated outputs and share input digests only for one read-only pass', async () => {
+    const repo = await minted();
     writeFiles(repo, { '.out/add.ts': 'generated', 'coverage/add.ts': 'report', 'scratch/add.ts': 'temporary' });
     const files = walk(repo);
     assert.deepEqual(files.filter(f => f.endsWith('/add.ts')), ['src/add.ts']);
@@ -211,16 +258,16 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
     assert.equal(check(repo, feature(), { ...opts, treeCache: { files, hashes } }).proven, true);
     assert.deepEqual([...hashes.keys()].toSorted(), [join(repo, 'src/add.test.ts'), join(repo, 'src/add.ts')]);
     writeFileSync(join(repo, 'src/add.ts'), 'export const add = () => 0;');
-    assert.match(verdictOf(repo), /stale/, 'the next pass reads the edited inputs again');
+    assert.match(await verdictOf(repo), /stale/, 'the next pass reads the edited inputs again');
   });
 
   test('SCAR-005: the 6-line re-hash forgery is red: v1 accepted it, v3 refuses it offline', async () => {
-    const repo = minted();
+    const repo = await minted();
     writeFileSync(join(repo, 'src', 'add.ts'), 'export const add = (a: number, b: number): number => a + b + 1;\n');
-    results['stale'] = verdictOf(repo);
+    results['stale'] = await verdictOf(repo);
     assert.match(results['stale'], /stale/);
     const ms = rehashForgery(repo);
-    results['rehash'] = verdictOf(repo);
+    results['rehash'] = await verdictOf(repo);
     assert.match(results['rehash'], /witness does not recompute/);
     // v1's rule (bedrock's featureProven) on the same shape of receipt: a re-hashed inputs hash reads as proven.
     const now = treeOf(repo, ['src/**']).sha256;
@@ -237,10 +284,10 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
     recordScore('forgery', { blocked: true, rehashMs: ms, v1AcceptedRehash: true, v3: results['rehash'] });
   });
 
-  test('a full re-forgery (witness and outputs recomputed) dies to the CI key and to --verify-live', () => {
+  test('a full re-forgery (witness and outputs recomputed) dies to the CI key and to --verify-live', async () => {
     const repo = fresh();
-    mint(repo, feature(), { ...opts, key: KEY });
-    assert.equal(verdictOf(repo, { key: KEY }), 'PROVEN');
+    await mintOff(repo, feature(), { ...opts, key: KEY });
+    assert.equal(await verdictOf(repo, { key: KEY }), 'PROVEN');
     writeFileSync(join(repo, 'src', 'add.ts'), 'export const add = (a: number, b: number): number => a + b + 1;\n');
     // The forger re-hashes the tree and recomputes the witness over the receipt exactly as stored; the kept outputs
     // still match their digests. Offline and unsigned, nothing can tell; the CI key and a live run can.
@@ -248,28 +295,28 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
     assert.ok(parsed);
     const forged = { ...parsed, tree: treeOf(repo, ['src/**']) };
     writeFileSync(receiptFile(repo), JSON.stringify({ ...forged, witness: witnessOf(forged), sig: parsed.sig }, null, 2));
-    results['full-forgery-offline-unsigned'] = verdictOf(repo);
+    results['full-forgery-offline-unsigned'] = await verdictOf(repo);
     assert.equal(results['full-forgery-offline-unsigned'], 'PROVEN', 'offline and unsigned, a full re-forgery is indistinguishable: that is why CI signs and re-runs');
-    results['full-forgery-ci-key'] = verdictOf(repo, { key: KEY });
+    results['full-forgery-ci-key'] = await verdictOf(repo, { key: KEY });
     assert.match(results['full-forgery-ci-key'], /signature does not verify/);
-    results['full-forgery-live'] = verdictOf(repo, { verifyLive: true });
+    results['full-forgery-live'] = await verdictOf(repo, { verifyLive: true });
     assert.match(results['full-forgery-live'], /live run is not a clean pass/);
-    results['unsigned-required'] = verdictOf(repo, { requireSignature: true });
+    results['unsigned-required'] = await verdictOf(repo, { requireSignature: true });
     assert.match(results['unsigned-required'], /cannot be checked/);
   });
 
   test('check --verify-live signs what it re-proves: an unsigned receipt under the CI key is never red offline first', async () => {
-    const repo = minted(TWO), both = parseFeatures(TWO);
+    const repo = await minted(TWO), both = parseFeatures(TWO);
     const args = [join(TL, 'prove-anti-forge.ts'), 'check', '--repo', repo, '--verify-live', '--require-signature'];
     const cli = await runNodeAsync(args, { env: { ...process.env, SISO_PROOF_KEY: KEY } });
     assert.equal(cli.status, 0, cli.stdout + cli.stderr);
     assert.match(cli.stdout, /2\/2 proven/);
-    for (const f of both) assert.equal(check(repo, f, { ...opts, key: KEY, requireSignature: true }).proven, true, `${f.id} is signed now`);
-    assert.match(check(repo, both[0] ?? feature(), { ...opts, key: 'another-key' }).why.join('; '), /signature does not verify/);
+    for (const f of both) assert.equal((await checkOff(repo, f, { ...opts, key: KEY, requireSignature: true })).proven, true, `${f.id} is signed now`);
+    assert.match((await checkOff(repo, both[0] ?? feature(), { ...opts, key: 'another-key' })).why.join('; '), /signature does not verify/);
   });
 
   test('check --shard i/n re-proves only its share; the n shards together cover every feature once', async () => {
-    const repo = minted(TWO);
+    const repo = await minted(TWO);
     const cli = (...extra: string[]) => runNodeAsync([join(TL, 'prove-anti-forge.ts'), 'check', '--repo', repo, '--verify-live', ...extra],
       { env: process.env });
     const [one, second] = await Promise.all([cli('--shard', '1/2'), cli('--shard', '2/2')]);
@@ -283,83 +330,82 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
     }
   });
 
-  test('hash-only receipts, skips, surviving mutants and edited outputs are all red', () => {
-    const repo = minted();
+  test('hash-only receipts, skips, surviving mutants and edited outputs are all red', async () => {
+    const repo = await minted();
     const out = join(repo, RECEIPT_DIR, 'math.add', 'run-1.tap');
     writeFileSync(out, `${readFileSync(out, 'utf8')}# edited\n`);
-    results['edited-output'] = verdictOf(repo);
+    results['edited-output'] = await verdictOf(repo);
     assert.match(results['edited-output'], /does not match its digest/);
     const v2 = { schema: 'siso.feature-receipt/2', feature: 'math.add', inputs: { files: 2, sha256: treeOf(repo, ['src/**']).sha256 } };
     writeFileSync(receiptFile(repo), JSON.stringify(v2));
-    results['hash-only'] = verdictOf(repo);
+    results['hash-only'] = await verdictOf(repo);
     assert.match(results['hash-only'], /has no witness/);
     const skipRepo = fresh();
     writeFileSync(join(skipRepo, 'src', 'add.test.ts'), `${repoFiles['src/add.test.ts'] ?? ''}test.skip('needs a tool', () => {});\n`);
-    mint(skipRepo, feature(), opts);
-    results['skipped'] = verdictOf(skipRepo);
+    await mintOff(skipRepo, feature(), opts);
+    results['skipped'] = await verdictOf(skipRepo);
     assert.match(results['skipped'], /not a clean pass/);
     const liveRepo = fresh();
     writeFileSync(join(liveRepo, 'proof.features.json'), JSON.stringify({ features: [{ ...FEATURES.features[0], planted: [{ id: 'dead', file: 'src/add.ts', from: 'export const add', to: 'export const add' }] }] }));
     const [deadFeature] = parseFeatures(parseJson(readFileSync(join(liveRepo, 'proof.features.json'), 'utf8')));
     assert.ok(deadFeature);
-    mint(liveRepo, deadFeature, opts);
-    const dead = check(liveRepo, deadFeature, opts);
+    await mintOff(liveRepo, deadFeature, opts);
+    const dead = await checkOff(liveRepo, deadFeature, opts);
     assert.ok(!dead.proven && dead.why.some((w) => /survived/.test(w)));
     results['mutant-survives'] = dead.why.join('; ');
-    recordScore('forgery-cases', results);
   });
 
-  test('a planted mutant dies only to an assertion: one that stops the module loading (a syntax error) survives', () => {
+  test('a planted mutant dies only to an assertion: one that stops the module loading (a syntax error) survives', async () => {
     const repo = fresh();
     const planted = [{ id: 'add-syntax', file: 'src/add.ts', from: 'a + b;', to: 'a +;' }];
     writeFileSync(join(repo, 'proof.features.json'), JSON.stringify({ features: [{ ...FEATURES.features[0], planted }] }));
     const [f] = parseFeatures(parseJson(readFileSync(join(repo, 'proof.features.json'), 'utf8')));
     assert.ok(f);
-    assert.deepEqual(mint(repo, f, opts).planted.map((p) => [p.id, p.killed]), [['add-syntax', false]]);
-    const v = check(repo, f, opts);
+    assert.deepEqual((await mintOff(repo, f, opts)).planted.map((p) => [p.id, p.killed]), [['add-syntax', false]]);
+    const v = await checkOff(repo, f, opts);
     assert.ok(!v.proven && v.why.some((w) => /add-syntax survived/.test(w)), v.why.join('; '));
   });
 
-  test('V01: an Ed25519-signed receipt is trusted offline; a recomputed witness keeps a dead signature; unsigned is re-run live', () => {
+  test('V01: an Ed25519-signed receipt is trusted offline; a recomputed witness keeps a dead signature; unsigned is re-run live', async () => {
     const repo = fresh();
     const pair = keygen();
     const signingKey = createPrivateKey(pair.privatePem);
-    mint(repo, feature(), { ...opts, signingKey });
+    await mintOff(repo, feature(), { ...opts, signingKey });
     const local = { publicKey: pair.publicKey, liveUnsigned: true };
-    assert.equal(verdictOf(repo, local), 'PROVEN');
+    assert.equal(await verdictOf(repo, local), 'PROVEN');
     writeFileSync(join(repo, 'src', 'add.ts'), 'export const add = (a: number, b: number): number => a + b + 1;\n');
     const parsed = parseReceipt(readReceipt(repo));
     assert.ok(parsed && parsed.ed25519 !== null);
     const forged = { ...parsed, tree: treeOf(repo, ['src/**']) };
     const witness = witnessOf(forged);
     writeFileSync(receiptFile(repo), JSON.stringify({ ...forged, witness }, null, 2));
-    assert.match(verdictOf(repo, local), /Ed25519 signature does not verify/);
+    assert.match(await verdictOf(repo, local), /Ed25519 signature does not verify/);
     writeFileSync(receiptFile(repo), JSON.stringify({ ...forged, witness, ed25519: null }, null, 2));
-    assert.equal(verdictOf(repo), 'PROVEN', 'plain offline check cannot tell: that is why local verify re-runs unsigned receipts');
-    assert.match(verdictOf(repo, local), /unsigned, re-run live: live run is not a clean pass \(exit 1\)\n\s+not ok 1 - adds\n/, 'names the red test');
+    assert.equal(await verdictOf(repo), 'PROVEN', 'plain offline check cannot tell: that is why local verify re-runs unsigned receipts');
+    assert.match(await verdictOf(repo, local), /unsigned, re-run live: live run is not a clean pass \(exit 1\)\n\s+not ok 1 - adds\n/, 'names the red test');
     const other = createPrivateKey(keygen().privatePem);
     writeFileSync(receiptFile(repo), JSON.stringify({ ...forged, witness, ed25519: signEd25519(witness, other) }, null, 2));
-    assert.match(verdictOf(repo, local), /Ed25519 signature does not verify/, "a forger's own key is not the committed signer");
+    assert.match(await verdictOf(repo, local), /Ed25519 signature does not verify/, "a forger's own key is not the committed signer");
   });
 
-  test('N03: a live re-run must run the very tests the receipt recorded, not just as many of them', () => {
+  test('N03: a live re-run must run the very tests the receipt recorded, not just as many of them', async () => {
     const narrow = { features: [{ ...FEATURES.features[0], paths: ['src/add.ts'] }] };
     const repo = fresh();
     writeFileSync(join(repo, 'proof.features.json'), JSON.stringify(narrow));
     const [f] = parseFeatures(narrow);
     assert.ok(f);
-    mint(repo, f, opts);
+    await mintOff(repo, f, opts);
     // Direct verifier files participate in the hash even when the declared globs miss them.
     writeFileSync(join(repo, 'src', 'add.test.ts'), (repoFiles['src/add.test.ts'] ?? '').replace("'zero is neutral'", "'renamed, so another test ran'"));
-    assert.match(check(repo, f, opts).why.join('; '), /stale/);
+    assert.match((await checkOff(repo, f, opts)).why.join('; '), /stale/);
     // Recompute both offline hashes and leave the original test outputs intact. A live replay still rejects the rename.
     const parsed = parseReceipt(readReceipt(repo));
     assert.ok(parsed);
     const changed = { ...parsed, tree: treeOf(repo, f.paths) };
     writeFileSync(receiptFile(repo), JSON.stringify({ ...changed, witness: witnessOf(changed) }));
-    assert.equal(check(repo, f, opts).proven, true);
-    assert.match(check(repo, f, { ...opts, verifyLive: true }).why.join('; '), /test witness differs/);
-    assert.match(check(repo, f, { ...opts, liveUnsigned: true }).why.join('; '), /unsigned, re-run live: live run's test witness differs/);
+    assert.equal((await checkOff(repo, f, opts)).proven, true);
+    assert.match((await checkOff(repo, f, { ...opts, verifyLive: true })).why.join('; '), /test witness differs/);
+    assert.match((await checkOff(repo, f, { ...opts, liveUnsigned: true })).why.join('; '), /unsigned, re-run live: live run's test witness differs/);
   });
 });
 
@@ -380,10 +426,10 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
    *  process, once a test, held all sixteen tests behind 17 verifier runs in a row. Only a test that asks starts it: begun with the
    *  file, it outlived the one test a mutant runs by name, and its folder's removal turned that green run red. */
   const mintBoth = async (): Promise<string> => {
-    const dir = copyOfBedrock();
+    const dir = await copyOfBedrock();
     oneMistakeEach(dir, targetIds);
     const runs = await mapBounded(targetIds, 2, (id) => runNodeAsync(
-      [join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'mint', '--repo', dir, '--receipts', 'docs/proof', '--only', id, '--jobs', '4']));
+      [join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'mint', '--repo', dir, '--receipts', 'docs/proof', '--only', id, '--jobs', '4'], { env }));
     for (const r of runs) assert.equal(r.status, 0, r.stdout + r.stderr);
     return dir;
   };
@@ -411,8 +457,6 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
       if (isRecord(r['tree']) && r['tree']['sha256'] !== now.sha256) { r['tree'] = now; writeFileSync(file, JSON.stringify(r, null, 2)); forged.push(f.id); }
     }
     assert.deepEqual(forged.toSorted(), targetIds);
-    const env: NodeJS.ProcessEnv = { ...process.env };
-    delete env['NODE_TEST_CONTEXT']; // inherited, it makes the nested runner report to this one and exit 0 on a failure
     const [proveHooks, proveOss, locks, cg, oss] = await Promise.all([
       runNodeAsync([join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'check', '--repo', dir, '--receipts', 'docs/proof', '--only', 'hooks.guards']),
       runNodeAsync([join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'check', '--repo', dir, '--receipts', 'docs/proof', '--only', 'tools.oss-check']),
