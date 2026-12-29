@@ -1,28 +1,45 @@
 #!/usr/bin/env node
 // siso-identity: CLI door for packages/identity-os. Exit 0 clean, 1 findings, 2 bad usage or unreadable input.
-import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readJsonFile, shape } from '../../contract/contract.api.ts';
+import { isRecord, readJsonFile, shape } from '../../contract/contract.api.ts';
 import type { Obj, Shape } from '../../contract/contract.api.ts';
 import {
+  HTTP_METHODS,
+  PRINCIPAL_ROLES,
   checkClient,
   checkEnvelopes,
   checkKeyRing,
   checkOtpPolicy,
+  checkPrincipalRouteMatrix,
   checkRelyingParty,
+  extractRoutesFromOpenApi,
   scanKeyFallbacks,
   verifyOffboarding,
 } from '../index.ts';
-import type { Envelope, Finding, KeyRecord, KeyStatus, OffboardEvent } from '../index.ts';
+import type {
+  Envelope,
+  Finding,
+  KeyRecord,
+  KeyStatus,
+  OffboardEvent,
+  PrincipalRole,
+  RouteExpectation,
+  RouteSpec,
+  SignatureBoundaryPolicy,
+  SignatureSample,
+  SignatureTimestampFormat,
+} from '../index.ts';
 
 const USAGE = [
-  'usage: siso-identity <auth|offboard|keys> --config FILE [--now ISO-TIME] [--json]',
+  'usage: siso-identity <auth|offboard|keys|matrix> --config FILE [--now ISO-TIME] [--json]',
   '     | siso-identity scan --dir DIR [--json]',
   '  auth      redirect addresses, passkey origins and one-time-code limits',
   '  offboard  replays an event log: nobody who left holds a session or token',
   '  keys      one active key, one previous key, and no sealed record left behind',
+  '  matrix    OpenAPI / route-table principal x route auth matrix and UTC signature boundaries',
   '  scan      keys written into code, and fallbacks for a missing key',
 ].join('\n');
 const CODE = /\.[cm]?[jt]sx?$/,
@@ -159,6 +176,121 @@ function keys(s: Shape, raw: unknown, nowMs: number): Finding[] {
   return [...checkKeyRing(ring, nowMs), ...checkEnvelopes(ring, sealed, nowMs)];
 }
 
+const SIG_FORMATS: readonly SignatureTimestampFormat[] = ['iso-utc', 'unix-seconds', 'unix-ms', 'local', 'iso-offset', 'rfc2822'];
+const PRINCIPAL_MAP: ReadonlyMap<string, PrincipalRole> = new Map(PRINCIPAL_ROLES.map((p) => [p, p]));
+
+function pickPrincipals(s: Shape, raw: unknown, at: string): PrincipalRole[] {
+  if (!Array.isArray(raw)) {
+    s.problems.push(`${at}: must be a list of principals`);
+    return [];
+  }
+  const out: PrincipalRole[] = [];
+  for (const item of raw) {
+    const hit = typeof item === 'string' ? PRINCIPAL_MAP.get(item) : undefined;
+    if (hit === undefined) s.problems.push(`${at}: invalid principal ${JSON.stringify(item)}`);
+    else out.push(hit);
+  }
+  return out;
+}
+
+function parseSigPolicy(s: Shape, raw: unknown, at: string): SignatureBoundaryPolicy {
+  const po = s.obj(raw, at, ['timestampFormat', 'maxReplayWindowSeconds', 'clockSkewSeconds', 'timestampIncludedInMac']);
+  const fmt = SIG_FORMATS.find((f) => f === po['timestampFormat']);
+  if (fmt === undefined) s.problems.push(`${at}timestampFormat: must be one of ${SIG_FORMATS.join(', ')}`);
+  const skew = po['clockSkewSeconds'] === undefined ? undefined : s.int(po, 'clockSkewSeconds', at, 0, TOP);
+  const inMac = po['timestampIncludedInMac'] === undefined ? undefined : s.bool(po, 'timestampIncludedInMac', at);
+  return {
+    timestampFormat: fmt ?? 'local',
+    maxReplayWindowSeconds: s.int(po, 'maxReplayWindowSeconds', at, 0, TOP),
+    ...(skew !== undefined ? { clockSkewSeconds: skew } : {}),
+    ...(inMac !== undefined ? { timestampIncludedInMac: inMac } : {}),
+  };
+}
+
+function matrix(s: Shape, raw: unknown, nowMs: number): Finding[] {
+  const o = s.obj(raw, '', ['routes', 'openapi', 'expectations', 'signatureSamples']);
+  if (o['routes'] === undefined && o['openapi'] === undefined) {
+    s.problems.push('config: name at least one of routes, openapi');
+    return [];
+  }
+  const preFindings: Finding[] = [];
+  const routes: RouteSpec[] = [];
+  if (o['openapi'] !== undefined) {
+    const extracted = extractRoutesFromOpenApi(o['openapi']);
+    routes.push(...extracted.routes);
+    preFindings.push(...extracted.findings);
+  }
+  if (o['routes'] !== undefined) {
+    routes.push(
+      ...rows(
+        s,
+        o,
+        'routes',
+        ['method', 'path', 'allowedRoles', 'publicReason', 'tenantScoped', 'tenantParam', 'ownershipCheck', 'minRole', 'privileged', 'signature'],
+        (r, at): RouteSpec => {
+          const method = HTTP_METHODS.find((m) => m === r['method']);
+          if (method === undefined) s.problems.push(`${at}method: must be one of ${HTTP_METHODS.join(', ')}`);
+          const minRoleRaw = r['minRole'];
+          const minRole = typeof minRoleRaw === 'string' ? PRINCIPAL_MAP.get(minRoleRaw) : undefined;
+          if (minRoleRaw !== undefined && minRole === undefined) s.problems.push(`${at}minRole: invalid principal`);
+          const publicReason = r['publicReason'] === undefined ? undefined : s.str(r, 'publicReason', at, ANY);
+          const tenantScoped = r['tenantScoped'] === undefined ? undefined : s.bool(r, 'tenantScoped', at);
+          const tenantParam = r['tenantParam'] === undefined ? undefined : s.str(r, 'tenantParam', at, ANY);
+          const ownershipCheck = r['ownershipCheck'] === undefined ? undefined : s.str(r, 'ownershipCheck', at, ANY);
+          const privileged = r['privileged'] === undefined ? undefined : s.bool(r, 'privileged', at);
+          const signature = r['signature'] === undefined ? undefined : parseSigPolicy(s, r['signature'], `${at}signature.`);
+          return {
+            method: method ?? 'GET',
+            path: s.str(r, 'path', at, ANY),
+            allowedRoles: pickPrincipals(s, r['allowedRoles'], `${at}allowedRoles`),
+            ...(publicReason !== undefined ? { publicReason } : {}),
+            ...(tenantScoped !== undefined ? { tenantScoped } : {}),
+            ...(tenantParam !== undefined ? { tenantParam } : {}),
+            ...(ownershipCheck !== undefined ? { ownershipCheck } : {}),
+            ...(minRole !== undefined ? { minRole } : {}),
+            ...(privileged !== undefined ? { privileged } : {}),
+            ...(signature !== undefined ? { signature } : {}),
+          };
+        },
+      ),
+    );
+  }
+  const expectations: RouteExpectation[] = o['expectations'] === undefined ? [] : rows(
+    s,
+    o,
+    'expectations',
+    ['method', 'path', 'allow', 'deny'],
+    (r, at): RouteExpectation => {
+      const method = HTTP_METHODS.find((m) => m === r['method']);
+      if (method === undefined) s.problems.push(`${at}method: must be one of ${HTTP_METHODS.join(', ')}`);
+      const allow = r['allow'] === undefined ? undefined : pickPrincipals(s, r['allow'], `${at}allow`);
+      const deny = r['deny'] === undefined ? undefined : pickPrincipals(s, r['deny'], `${at}deny`);
+      return {
+        method: method ?? 'GET',
+        path: s.str(r, 'path', at, ANY),
+        ...(allow !== undefined ? { allow } : {}),
+        ...(deny !== undefined ? { deny } : {}),
+      };
+    },
+  );
+  const signatureSamples: SignatureSample[] = o['signatureSamples'] === undefined ? [] : rows(
+    s,
+    o,
+    'signatureSamples',
+    ['route', 'timestamp', 'policy'],
+    (r, at): SignatureSample => {
+      const ts = r['timestamp'];
+      if (typeof ts !== 'string' && typeof ts !== 'number') s.problems.push(`${at}timestamp: must be string or number`);
+      return {
+        route: s.str(r, 'route', at, ANY),
+        timestamp: typeof ts === 'string' || typeof ts === 'number' ? ts : '',
+        policy: isRecord(r['policy']) ? parseSigPolicy(s, r['policy'], `${at}policy.`) : parseSigPolicy(s, {}, `${at}policy.`),
+      };
+    },
+  );
+  return [...preFindings, ...checkPrincipalRouteMatrix({ routes, expectations, signatureSamples, nowMs })];
+}
+
 function scan(root: string, dir = root): Finding[] {
   return readdirSync(dir, { withFileTypes: true })
     .toSorted((a, b) => (a.name < b.name ? -1 : 1))
@@ -199,9 +331,19 @@ export function main(
     if (Number.isNaN(nowMs)) throw new Error('--now is not a time');
     let findings: Finding[];
     if (verb === 'scan' && extra.length === 0 && values.dir !== undefined) findings = scan(resolve(values.dir));
-    else if ((verb === 'auth' || verb === 'offboard' || verb === 'keys') && extra.length === 0 && values.config !== undefined) {
+    else if (
+      (verb === 'auth' || verb === 'offboard' || verb === 'keys' || verb === 'matrix')
+      && extra.length === 0
+      && values.config !== undefined
+    ) {
       const raw = readJsonFile(values.config);
-      findings = verb === 'auth' ? auth(read, raw) : verb === 'offboard' ? offboard(read, raw, nowMs) : keys(read, raw, nowMs);
+      findings = verb === 'auth'
+        ? auth(read, raw)
+        : verb === 'offboard'
+          ? offboard(read, raw, nowMs)
+          : verb === 'keys'
+            ? keys(read, raw, nowMs)
+            : matrix(read, raw, nowMs);
     } else {
       write(`${USAGE}\n`);
       return 2;
@@ -222,5 +364,5 @@ export function main(
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
   process.exitCode = main(process.argv.slice(2));

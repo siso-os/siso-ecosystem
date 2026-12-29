@@ -4,10 +4,11 @@ Contracts for the parts of identity that fail quietly. Each has a verifier that 
 that tries the known attacks on **your own** function and reports the ones that get through. No network, model or account.
 
 ```
-node bin/siso.ts identity auth --config auth.json
+node bin/siso.ts identity auth     --config auth.json
 node bin/siso.ts identity offboard --config events.json [--now 2026-01-01T00:00:00Z]
-node bin/siso.ts identity keys --config ring.json   [--now 2026-01-01T00:00:00Z]
-node bin/siso.ts identity scan --dir src
+node bin/siso.ts identity keys     --config ring.json   [--now 2026-01-01T00:00:00Z]
+node bin/siso.ts identity matrix   --config matrix.json [--now 2026-01-01T00:00:00Z]
+node bin/siso.ts identity scan     --dir src
 ```
 
 Exit 0 is clean, 1 has findings, 2 is bad usage. `--json` prints `siso.identity/1`.
@@ -40,9 +41,14 @@ A probe also sends honest requests, so code that refuses everything fails too.
 - `checkKeyRing`, `checkRotation` and `checkEnvelopes` read key records (version, source, SHA-256 and times), never the keys.
 - `scanKeyFallbacks` finds `process.env.JWT_SECRET || 'dev'` and keys written into code. It reads text, not types, so a key passed
   through several names is missed. Use a secret scanner beside it.
+- `checkPrincipalRouteMatrix`, `extractRoutesFromOpenApi`, `checkSignaturePolicy`, and `verifySignatureTimestamp` evaluate OpenAPI /
+  route-table specs across `anonymous`, `member`, `tenant_admin`, `support`, and `system` principals, failing closed on anonymous
+  mutations without `x-public-reason`, tenant-scoped routes missing `tenantParam` or `ownershipCheck` (BOLA/IDOR), privileged-route
+  escalation, and non-UTC / wide-replay webhook signature timestamps.
 
 Rules follow RFC 7636, RFC 9207, RFC 9700, the OAuth 2.1 draft, WebAuthn Level 2 section 7.2 and RFC 6238.
 
 ## Test
 
-`node --test packages/identity-os/planted-bugs.test.ts` runs each check on clean input and on planted bugs.
+`node --test packages/identity-os/planted-bugs.test.ts packages/identity-os/principal-route-matrix.test.ts` runs each check on clean
+input and on planted bugs.

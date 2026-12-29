@@ -34,4 +34,22 @@ export { NOBODY_LEFT, probeOffboarding, stepOffboard, verifyOffboarding } from '
 export type { OffboardContract, OffboardEvent, OffboardState, OffboardTarget } from './offboard-contract.ts';
 export { checkEnvelopes, checkKeyRing, checkRotation, probeKeyRotation, scanKeyFallbacks } from './key-rotation.ts';
 export type { Envelope, KeyRecord, KeyRing, KeyStatus, KeyTarget, LoadedKey, Sealed } from './key-rotation.ts';
+export {
+  HTTP_METHODS,
+  PRINCIPAL_ROLES,
+  checkPrincipalRouteMatrix,
+  checkSignaturePolicy,
+  extractRoutesFromOpenApi,
+  verifySignatureTimestamp,
+} from './principal-route-matrix.ts';
+export type {
+  HttpMethod,
+  PrincipalMatrixInput,
+  PrincipalRole,
+  RouteExpectation,
+  RouteSpec,
+  SignatureBoundaryPolicy,
+  SignatureSample,
+  SignatureTimestampFormat,
+} from './principal-route-matrix.ts';
 export type { Finding } from './finding.ts';
