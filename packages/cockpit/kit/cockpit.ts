@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { parseJson } from './parse-json.ts'
 
 export const SISO_VERSION = '1.3.0'
-const ROLES_SCHEMA_ID = 'siso.cockpit-roles/1'
+export const ROLES_SCHEMA_ID = 'siso.cockpit-roles/1'
 export const RENDERED_NAMES = ['bifrost-virtual-keys.json', 'claude-managed-settings.json', 't3-policy.json', 'upstream.lock'] as const
 
 export type Tier = 'O' | 'S' | 'R'
