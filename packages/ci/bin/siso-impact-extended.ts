@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Standalone CLI for packages/ci/impact-extended.ts: computes deterministic extended CI test impact.
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
@@ -93,7 +93,7 @@ export function runImpactExtendedCli(argv: readonly string[], io: ImpactExtended
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = runImpactExtendedCli(process.argv.slice(2), {
     out: (l) => { console.log(l); },
     err: (l) => { console.error(l); },

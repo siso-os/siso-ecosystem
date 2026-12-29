@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Standalone CLI for packages/testloop/test-value.ts: ranks tests and flags strictly redundant zero-unique-value tests.
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
@@ -83,7 +83,7 @@ export function runTestValueCli(argv: readonly string[], io: TestValueCliIo): 0 
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = runTestValueCli(process.argv.slice(2), {
     out: (l) => { console.log(l); },
     err: (l) => { console.error(l); },

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Standalone CLI for packages/db/bulk-anomaly-check.ts: inspects JSON row batches for bulk-load anomalies.
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
@@ -82,7 +82,7 @@ export function runBulkAnomalyCli(argv: readonly string[], io: BulkAnomalyCliIo)
   return report.ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = runBulkAnomalyCli(process.argv.slice(2), {
     out: (l) => { console.log(l); },
     err: (l) => { console.error(l); },
