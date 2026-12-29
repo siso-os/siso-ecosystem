@@ -296,6 +296,18 @@ const ELSEWHERE = new Set([
   'secrets-in-text',
   'paid-without-the-key',
   'paid-too-early',
+  // Tested with planted exploits in trust-22.test.ts:
+  'ssrf-cloud-metadata-url',
+  'ssrf-unvalidated-user-url',
+  'free-endpoint-sensitive-data',
+  'ai-endpoint-training-enabled',
+  'ai-endpoint-unverified-zdr',
+  'provenance-unverified-tarball',
+  'provenance-unpinned-release-url',
+  'asvs-chapter-uncovered',
+  'asvs-control-missing',
+  'cwe-class-uncovered',
+  'cwe-control-missing',
 ]);
 
 describe('planted bugs', () => {
