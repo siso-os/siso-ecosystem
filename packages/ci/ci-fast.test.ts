@@ -31,6 +31,8 @@ function consumer(t: TestContext, sandboxBin?: string) {
     const result = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-ci.ts'), 'run', '--clock', clock], {
       cwd: repo, encoding: 'utf8', timeout: 60_000,
       env: { SISO_SANDBOX_BIN: sandboxBin, PATH: process.env['PATH'], HOME: process.env['HOME'], TZ: 'UTC', PG_BIN: process.env['PG_BIN'],
+        ...(process.env['XDG_CACHE_HOME'] ? { XDG_CACHE_HOME: process.env['XDG_CACHE_HOME'] } : {}),
+        ...(process.env['XDG_CONFIG_HOME'] ? { XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] } : {}),
         GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: repo,
         GITHUB_OUTPUT: output, SISO_CI_DEFAULT_BRANCH: 'main', SISO_CI_RUNS_ON: profile.runner.runsOn },
     });
@@ -494,7 +496,10 @@ test('a long failure ends in a small digest, checks get the fast environment, an
   const run = (...args: string[]) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, [join(KIT_ROOT, 'bin/siso-ci.ts'), 'run', ...args], {
       cwd: repo, encoding: 'utf8', timeout: 60_000,
-      env: { PATH: process.env['PATH'], HOME: process.env['HOME'], GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true',
+      env: { PATH: process.env['PATH'], HOME: process.env['HOME'],
+        ...(process.env['XDG_CACHE_HOME'] ? { XDG_CACHE_HOME: process.env['XDG_CACHE_HOME'] } : {}),
+        ...(process.env['XDG_CONFIG_HOME'] ? { XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] } : {}),
+        GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_ACTIONS: 'true',
         GITHUB_WORKSPACE: repo, GITHUB_OUTPUT: output, SISO_CI_DEFAULT_BRANCH: 'main', SISO_CI_RUNS_ON: profile.runner.runsOn },
     });
     return { status, stdout, stderr };
