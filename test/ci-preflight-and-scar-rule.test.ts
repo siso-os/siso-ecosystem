@@ -254,7 +254,6 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
     'ci-queue-spawn-bench.yml',
     'ci-tools-image.yml',
     'compiler-bench.yml',
-    'dispatch-consumers.yml',
     'flywheel-nightly.yml',
     'landed-mutants.yml',
     'lean-proofs.yml',
