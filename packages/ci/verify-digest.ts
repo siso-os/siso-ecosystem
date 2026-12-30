@@ -12,7 +12,7 @@ export const MAX_DIGEST_BYTES = 4096;
 const MAX_LINE = 2000, MAX_FAILURES = 5000;
 
 export type DigestVerdict = 'green' | 'red' | 'invalid';
-export type FailureKind = 'tap' | 'node' | 'vitest' | 'pytest' | 'cargo' | 'go' | 'compiler' | 'actions' | 'check' | 'output';
+export type FailureKind = 'tap' | 'node' | 'vitest' | 'pytest' | 'unittest' | 'cargo' | 'go' | 'compiler' | 'actions' | 'check' | 'output';
 
 export interface Failure {
   readonly kind: FailureKind;
@@ -79,6 +79,7 @@ const ROWS: readonly (readonly [re: RegExp, kind: FailureKind, name: number, mes
   [/^((?:[A-Za-z]:)?[^\s():]+\.\w+:\d+(?::\d+)?)(?: -|:)? error:? (.*)$/, 'compiler', 2, undefined, 1],
   [/^::error(?: [^:]*?file=([^,:]+)[^:]*)?::(.*)$/, 'actions', 2, undefined, 1],
   [/^##\[error\](.*)$/, 'actions', 1],
+  [/^FAIL (\S+\.\w+) (?:\d+ ms\b.*|\(\d+ms\))$/, 'node', 1],
   [/^FAIL ([\w-][\w. -]*?)(?:\s+\d+ ms|: (.*))?$/, 'check', 1, 2],
 ];
 
@@ -93,6 +94,13 @@ function row(line: string): Found | undefined {
   return undefined;
 }
 
+/** `test (module.Class.test)`; older versions of Python leave the test out of the brackets, and a set-up that broke has none. */
+function unitTest(line: string): Found | undefined {
+  const [, test = '', place = '', values = ''] = /^(?:FAIL|ERROR): (\w+) \((\w+(?:\.\w+)*)\)( [([].*)?$/.exec(line) ?? [];
+  if (!test || !(place.includes('.') || /^(?:setUp|tearDown)Module$/.test(test))) return undefined;
+  return { kind: 'unittest', name: `${place}${place.endsWith(`.${test}`) ? '' : `.${test}`}${values}` };
+}
+
 const SAID = new RegExp(String.raw`^(?:error: (?!\|)|(?:[A-Z]\w*)?(?:Error|Exception)\b.*?: ?|E {3,}|assertion \S.* failed`
   + String.raw`|[\w./-]+_test\.go:\d+: )(.*)$`);
 /** What a line below a failure adds to it. */
@@ -103,6 +111,9 @@ function detail(found: Found, line: string): void {
   if (panic) { found.at ??= LOCATION.exec(panic[2] ?? '')?.[1] ?? ''; return; }
   const place = /^(?:location:|at |❯|-->|[\w./-]+_test\.go:\d)/.test(text) ? LOCATION.exec(text)?.[1] : undefined;
   if (place && !place.includes('node_modules')) found.at ??= place;
+  // siso-test lists the failing tests of a file below it. A parent test says only how many of its children failed.
+  const listed = /^ {2}x (?!.*: \d+ subtests? failed$)(.+)$/.exec(line)?.[1];
+  if (listed) { found.message ??= listed; return; }
   const said = SAID.exec(text);
   if (said) found.message ??= unquote(/^(?:error:|E {3,}|[\w./-]+_test\.go)/.test(text) ? said[1] ?? '' : text);
 }
@@ -110,7 +121,8 @@ function detail(found: Found, line: string): void {
 /** Every failure the known runners report, in order. */
 function findFailures(lines: readonly string[]): Found[] {
   const all: Found[] = [];
-  let open: Found | undefined, block = false;
+  // `block`: the message is on the next line. `before`: how many failures were known when this file of a runner of files began.
+  let open: Found | undefined, block = false, before = 0;
   const start = (found: Found): void => { open = found; if (all.length < MAX_FAILURES) all.push(found); };
   for (const line of lines) {
     const tap = /^\s*not ok \d+(?: - |\s+)?(.*)$/.exec(line), node = /^\s*✖ (.+?)(?: \([\d.]+ms\))?$/.exec(line);
@@ -127,9 +139,15 @@ function findFailures(lines: readonly string[]): Found[] {
       if (known) open = known; else start({ kind: 'cargo', name: panic[1] ?? 'panic' });
       if (open) detail(open, line);
     } else {
-      const found = row(line);
+      const found = unitTest(line) ?? row(line), file = /^[.\w]*?FAILED: (\w[\w ./#-]*)$/.exec(line)?.[1];
       if (found) start(found);
-      else if (/^\s*(?:ok \d+|# Subtest|✔ |=== |test .* \.\.\. ok$)/.test(line)) open = undefined;
+      else if (file) {
+        // The file is the name of last resort: what failed inside it says more.
+        if (all.length === before) start({ kind: 'check', name: file });
+        before = all.length;
+        open = undefined;
+      } else if (/^== \S/.test(line)) { before = all.length; open = undefined; }
+      else if (/^\s*(?:ok \d+|# Subtest|✔ |PASS |=== |Ran \d+ tests? |test .* \.\.\. ok$)/.test(line)) open = undefined;
       else if (open?.kind === 'tap' && /^\s*error: [|>]-?\s*$/.test(line)) block = true;
       else if (open && block && line.trim() !== '') { open.message ??= line.trim(); block = false; }
       else if (open) detail(open, line);
@@ -153,7 +171,11 @@ function merge(found: readonly Found[], root?: string): Failure[] {
   return [...byName.values()].map(({ kind, name, at, message }) => ({ kind, name, ...(at ? { at } : {}), ...(message ? { message } : {}) }));
 }
 
-const steady = (text: string): string => text.replace(/0x[\da-f]+/gi, '#').replace(/:\d+(?::\d+)?\b/g, '').replace(/\d+(?:\.\d+)?/g, '#');
+/** Every failure in a log, with no size limit: for a tool that counts them, not for one that shows them. */
+export const logFailures = (text: string, root?: string): Failure[] => merge(findFailures(plainLines(text)), root);
+
+/** The same text without what moves from run to run: addresses, line numbers, counts. */
+export const steady = (text: string): string => text.replace(/0x[\da-f]+/gi, '#').replace(/:\d+(?::\d+)?\b/g, '').replace(/\d+(?:\.\d+)?/g, '#');
 /** SHA-256 over what failed. Times, counts, line numbers and the order of parallel jobs do not change it. */
 export function failureFingerprint(failures: readonly Failure[], stage = ''): string {
   const rows = failures.map(({ kind, name, at = '', message = '' }) => JSON.stringify([kind, name, steady(at), steady(message)]));
