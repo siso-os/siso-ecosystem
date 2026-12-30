@@ -130,17 +130,18 @@ test('treeKey: the content key survives a touch (same bytes, new mtime) and move
   assert.notEqual(treeKey(repo, k2).content, k1.content);
 });
 
-test('--fast: typecheck, oxlint and ast-grep on the named files, their sibling tests, the gates on what changed, and shape', (t) => {
+test('--fast: typecheck, oxlint and ast-grep on the named files, their sibling tests, the gates on what changed, shape and type-aware lint', (t) => {
   const repo = makeTmp(t, 'fast');
   put(repo, { 'p/x.ts': '', 'p/x.test.ts': '', 'q/src/y.ts': '', 'q/test/y.test.ts': '', 'r/z.ts': '' });
   assert.deepEqual(siblingTests(repo, 'p/x.ts'), ['p/x.test.ts']);
   assert.deepEqual(siblingTests(repo, 'q/src/y.ts'), ['q/test/y.test.ts']);
   assert.deepEqual(siblingTests(repo, 'r/z.ts'), []);
   const steps = fastSteps(repo, ['p/x.ts']);
-  assert.deepEqual(steps.map((s) => s.name), ['typecheck', 'oxlint', 'ast-grep-scan', 'tests', 'gates', 'shape']);
+  assert.deepEqual(steps.map((s) => s.name), ['typecheck', 'oxlint', 'ast-grep-scan', 'tests', 'gates', 'shape', 'oxlint-typeaware']);
   assert.equal(steps[1]?.cmd.at(-1), 'p/x.ts');
   assert.deepEqual(steps[3]?.cmd.slice(1), ['--test', 'p/x.test.ts']);
   assert.deepEqual(steps[4]?.cmd.slice(-3), ['--only', 'v2', '--changed'], 'the gate that turned the most pull requests red, on changed files only');
+  assert.deepEqual(steps[6]?.cmd.slice(-5), ['--type-aware', '--deny-warnings', '--ignore-pattern', '**/fixtures/**', 'p/x.ts'], 'the named files alone');
   put(repo, { 'p/data.json': {} });
   assert.deepEqual(fastSteps(repo, ['p/data.json']).map((s) => s.name), ['typecheck', 'ast-grep-scan'], 'oxlint cannot lint only JSON');
   assert.deepEqual(fastSteps(repo, ['p/data.json', 'p/x.ts'])[1]?.cmd.slice(-1), ['p/x.ts'], 'beside code, the JSON is left out');
@@ -397,7 +398,7 @@ test('fast lint omits deleted paths while their surviving sibling tests still ru
   put(repo, { 'old.test.ts': "import './old.ts';", 'new.ts': 'export {};' });
   const steps = fastSteps(repo, ['old.ts', 'gone.test.ts', 'new.ts']);
   assert.deepEqual(steps.find((s) => s.name === 'tests')?.cmd.slice(1), ['--test', 'old.test.ts']);
-  for (const step of steps.filter((s) => ['ast-grep-scan', 'oxlint'].includes(s.name))) {
+  for (const step of steps.filter((s) => ['ast-grep-scan', 'oxlint', 'oxlint-typeaware'].includes(s.name))) {
     assert.ok(step.cmd.includes('new.ts'));
     assert.ok(!step.cmd.includes('old.ts') && !step.cmd.includes('gone.test.ts'));
   }
