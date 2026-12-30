@@ -1,5 +1,6 @@
 // Deliver a staged kit commit onto a client branch from origin/<default>.
-// Child commands (sync, install, doctor, verify) get PATH, HOME, TMPDIR, LANG, TZ=UTC, SISO_KIT + SISO_DELIVER_ENV.
+// Child commands (sync, install, doctor, verify) get PATH, HOME, TMPDIR, LANG, TZ=UTC, SISO_KIT, SISO_NATIVE_BIN_DIR + SISO_DELIVER_ENV.
+// Without that folder a gate takes the machine's own checker, of any age: valid SQL was refused by the one from the release before (30 Dec 2026).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import { KIT_ROOT, readLock, resolveUpstream, staleMinorFindings, type KitLock }
 import { installMachineGuard } from './machine-guard.ts';
 
 const NATIVE = [...['tsgo', 'oxlint', 'ast-grep'].map((name) => `node_modules/.bin/${name}`), NATIVE_TSC];
-const CHECK_SCHEMA = 'siso.autoupdate-check/1', BASE_ENV = ['PATH', 'HOME', 'XDG_CACHE_HOME', 'TMPDIR', 'LANG'] as const;
+const CHECK_SCHEMA = 'siso.autoupdate-check/1', BASE_ENV = ['PATH', 'HOME', 'XDG_CACHE_HOME', 'TMPDIR', 'LANG', 'SISO_NATIVE_BIN_DIR'] as const;
 /** Paths an update may never write: live/frozen (any case), kit.lock params.protectedPaths, SISO_FROZEN_PATHS. */
 const FROZEN = /(?:^|\/)(?:live|frozen)(?:\/|$)/i, SHA40 = /^[0-9a-f]{40}$/, VER_TAG = /^v\d+\.\d+\.\d+$/;
 export interface UpdateFinding { readonly code: string; readonly message: string }
