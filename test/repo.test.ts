@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseJson } from '../packages/contract/contract.api.ts';
 import { BOOT_FILES, LIMITS, ROLES, checkLaws, repoFiles } from '../bin/siso-kit.ts';
+import { loadConfig, runGates } from '../packages/gates/index.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8');
@@ -120,4 +121,12 @@ test('.gitleaks.toml allowlists only gitignored output: no source file, fixture 
   assert.ok(paths.length > 0, 'the allowlist is read');
   for (const p of paths) assert.ok(ignored.has(p), `${p} is allowlisted but not in .gitignore`);
   assert.equal([...toml.matchAll(/^\s*(?:regexes|stopwords|commits)\s*=/gm)].length, 0, 'no regex, stopword or commit allowlist: paths only');
+});
+
+// `siso-gates` calls this one a note and `siso-kit doctor` an error (packages/kit/held.test.ts). For this repository it is an error, and only
+// test/bypass-75.test.ts said so, in the merge queue: 10 queue runs were red for it from 28 to 30 Dec 2026 after the pull request had passed.
+test('no package holds more code than its slice budget', async () => {
+  const { findings, metrics } = await runGates(ROOT, loadConfig(join(ROOT, 'gates.config.json')), { today: '2026-12-30', only: ['slice-layout'] });
+  assert.ok(Number(metrics['slice-layout']?.['slices']) > 10, 'the packages were read');
+  assert.deepEqual(findings.filter((f) => f.rule === 'layout/slice-budget').map((f) => `${f.file}: ${f.message} ${f.fix}`), []);
 });
