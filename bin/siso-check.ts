@@ -398,8 +398,23 @@ export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-s
 /** Walls the pull request job runs on lines of its own, then the three that need a scanner it does not install. */
 const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'gates', 'oss-check (practice list)', 'locks',
   'gitleaks', 'actionlint', 'shellcheck']);
+/**
+ * Tests that hold a rule over the whole repository, so a change to any file can break them and no test beside it says so. On 28 and 29 Dec
+ * 2026 one of them was red in 57 of the 85 runs with a red test, nearly all in the queue, and in 24 nothing else was.
+ */
+export const REPO_RULES: readonly string[] = [
+  'test/repo.test.ts', 'test/artifacts-manifest.test.ts', 'test/ci-preflight-and-scar-rule.test.ts', 'packages/app/app.test.ts',
+  'packages/contract/write-file-callers.test.ts', 'packages/rewrite-gates/bedrock-feedback.test.ts',
+  'packages/teeth/workflow-credentials.test.ts', 'bin/siso-basics-elapsed.test.ts', 'bin/siso-frontdoor-counts.test.ts',
+  'bin/siso-bedrock-mcp.test.ts',
+];
+const repoRules = (repo: string): Step[] => {
+  const there = REPO_RULES.filter((f) => existsSync(join(repo, f)));
+  return there.length ? [{ name: 'repo-rules', cmd: [NODE, '--test', ...there] }] : [];
+};
 /** A pull request meets certification's other walls here, not minutes into a certification run. */
-export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name)).map(nearBugs);
+export const prSteps = (repo: string): Step[] =>
+  [...certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name)).map(nearBugs), ...repoRules(repo)];
 
 /**
  * Where One Pass (packages/engine) answers for six of the walls, and where it runs beside them as a second opinion: ship and a pull
