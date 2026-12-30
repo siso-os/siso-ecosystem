@@ -55,6 +55,11 @@ test('a scheduled run that GitHub gave no machine is no fault of the workflow, u
     'the red run before it still stands');
 });
 
+test('a workflow of three days cannot have gone seven without a machine', () => {
+  const unlucky = { clock: [{ ...run('failure', 0), noMachine: true }], clockPass: 0 };
+  assert.deepEqual([faults({ ...unlucky, landed: ago(3) }).length, faults({ ...unlucky, landed: ago(8) }).length], [0, 1]);
+});
+
 test('one that never ran is a fault 48 hours after it landed, unless it is only started by hand or by another', () => {
   const never = { total: 0, pass: 0 };
   assert.deepEqual(faults({ ...never, landed: ago(2.1) }, ON_PR), ['it never ran since it landed on 2026-12-28']);
@@ -191,6 +196,19 @@ test('an issue of another name and a pull request of this one stay as they are',
   const before = [{ ...other, number: 1, title: 'another' }, { ...other, number: 2, title: TITLE, pull_request: {} }];
   assert.deepEqual(teller(t, before)('0'), before);
   assert.deepEqual(teller(t, before)('1', 'x').slice(0, 2), before);
+});
+
+test('a look that found a fault is green, or the next one would name this workflow too, for ever; one that could not look is red', (t) => {
+  const dir = makeTmp(t, 'workflow-health-look'), look = FLOW.slice(FLOW.indexOf('- id: look'), FLOW.indexOf('\n  # This job holds'));
+  const script = look.slice(look.indexOf(MARK) + MARK.length).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
+  writeFileSync(join(dir, 'node'), `#!/bin/sh\n[ "$1" = -p ] && echo end-of-it && exit 0\necho "- fault"\nexit "$SAYS"\n`, { mode: 0o755 });
+  const exits = ['0', '1', '2', '137'].map((SAYS) => {
+    const out = join(dir, `out-${SAYS}`), env = { PATH: `${dir}:${process.env['PATH'] ?? ''}`, SAYS, RUNNER_TEMP: dir, BRANCH: 'main', EXCEPT: '' };
+    const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: join(dir, 's') } });
+    assert.equal(readFileSync(out, 'utf8'), `code=${SAYS}\nfaults<<end-of-it\n- fault\n\nend-of-it\n`, r.stderr);
+    return r.status;
+  });
+  assert.deepEqual(exits, [0, 0, 2, 137]);
 });
 
 test('the job that may write issues checks nothing out and gets nothing pasted into its script', () => {

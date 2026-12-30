@@ -68,11 +68,12 @@ export function faultsOf(f: Flow, now: number): readonly string[] {
   if (f.triggers === null) return ['its `on:` could not be read, so nothing was checked'];
   const { events, crons } = f.triggers, out: string[] = [];
   if (events.every((e) => BY_HAND.has(e))) return [];
+  const began = Math.max(f.clockPass, f.landed); // a workflow of three days cannot have been silent for seven
   if (f.total === 0) return now - f.landed > 2 * DAY ? [`it never ran since it landed on ${day(f.landed)}`] : [];
 
   if (crons.length > 0) {
     const every = Math.min(...crons.map(everyDays)), last = f.clock.find((r) => !r.noMachine), quiet = every === 1 ? 7 : every + 2;
-    if (f.clock[0]?.noMachine === true && now - f.clockPass > quiet * DAY) {
+    if (f.clock[0]?.noMachine === true && now - began > quiet * DAY) {
       out.push(`no scheduled run has passed in ${String(quiet)} days, for want of a machine; the last that did: ${day(f.clockPass)}`);
     } else if (last === undefined) {
       if (f.clock.length === 0 && now - f.touched > (every + 1) * DAY) out.push(`its schedule never started it; the file last changed on ${day(f.touched)}`);
