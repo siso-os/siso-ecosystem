@@ -11,7 +11,7 @@ export const LESSONS_SCHEMA = 'siso.ci-lessons/1';
 const DAY = 86_400_000, KEEP_DAYS = 30, MAX_PAGES = 10, AT_ONCE = 4, MAX_LEDGER = 64 * 1024 * 1024;
 
 /** What failed. `machine` is a job that stopped without a failing step: its runner died, never started, or it was cancelled. */
-export interface Note { readonly kind: string; readonly name: string; readonly message?: string }
+export interface Note { readonly kind: string; readonly name: string; readonly message?: string; readonly job?: string }
 export interface RunRow {
   readonly repo: string;
   readonly id: number;
@@ -25,6 +25,8 @@ export interface RunRow {
   readonly failed: readonly string[];
   /** Passed only after a retry on the same commit. */
   readonly retried?: true;
+  /** Jobs that were red or cancelled and named no test: whether their tests failed is not known. */
+  readonly silent?: readonly string[];
 }
 export interface Ledger {
   readonly schema: typeof LESSONS_SCHEMA;
@@ -39,6 +41,8 @@ export interface Lesson {
   readonly workflow?: string;
   readonly runs: number;
   readonly since: string;
+  /** The newest run that failed this way: a lesson last seen before its fix landed needs nobody. */
+  readonly last: string;
   /** The first red commit, and the last one before it that did not fail this way. */
   readonly firstBad?: string;
   readonly lastGood?: string;
@@ -50,6 +54,9 @@ export interface Lesson {
 /** Reads one GitHub API path. Any failure to read must throw: a missing answer is not an empty one. */
 export type Read = (path: string) => Promise<string>;
 const run = promisify(execFile);
+/** The job name of a run that never got as far as its jobs. */
+const EVERY_JOB = '*';
+const reason = (error: unknown): string => String(error instanceof Error ? error.message : error);
 /** gh prints nothing for a log with colour codes in it unless it is told to, and older versions do not know the flag. */
 export const readGitHub: Read = async (path) => {
   const ask = async (flags: readonly string[]) => (await run('gh', ['api', ...flags, path], { maxBuffer: 256 * 1024 * 1024 })).stdout;
@@ -68,19 +75,22 @@ const list = (value: unknown, key: string): Record<string, unknown>[] => {
 /** A test keeps its key when its message, its line or its place in the log changes. */
 export const noteKey = ({ kind, name }: Note): string => sha256(JSON.stringify([kind, steady(name)])).slice(0, 16);
 
+const namesTest = (note: Note | undefined): boolean => note !== undefined && note.kind !== 'machine' && note.kind !== 'step';
+
 /** What one red job says: the tests its log names, else its failing step, else that its machine stopped. */
 async function jobNotes(read: Read, repo: string, job: Record<string, unknown>, logs: boolean): Promise<Note[]> {
   const name = text(job, 'name'), steps = Array.isArray(job['steps']) ? job['steps'].filter(isRecord) : [];
   const broken = steps.find(step => text(step, 'conclusion') === 'failure' || text(step, 'conclusion') === 'timed_out');
-  if (!broken) return [{ kind: 'machine', name: `${name}: ${steps.length ? 'its machine stopped' : 'never started'}` }];
-  const step: Note = { kind: 'step', name: `${name} / ${text(broken, 'name')}` };
+  if (!broken) return [{ kind: 'machine', job: name, name: `${name}: ${steps.length ? 'its machine stopped' : 'never started'}` }];
+  const step: Note = { kind: 'step', job: name, name: `${name} / ${text(broken, 'name')}` };
   if (!logs) return [step];
   let log: string;
-  // GitHub deletes old logs. The failing step is still known.
-  try { log = await read(`repos/${repo}/actions/jobs/${String(count(job, 'id'))}/logs`); } catch { return [step]; }
+  // GitHub deletes old logs, and loses one when the machine dies while sending it. The failing step is still known.
+  try { log = await read(`repos/${repo}/actions/jobs/${String(count(job, 'id'))}/logs`); }
+  catch (error) { if (/HTTP 4(?:04|10)\b/.test(reason(error))) return [step]; throw error; }
   // An annotation repeats what the log says, or only that a step failed.
   const named = logFailures(log).filter(one => one.kind !== 'actions');
-  return named.length ? named.map(({ kind, name: what, message }) => ({ kind, name: what, ...(message ? { message } : {}) })) : [step];
+  return named.length ? named.map(({ kind, name: what, message }) => ({ kind, job: name, name: what, ...(message ? { message } : {}) })) : [step];
 }
 
 export interface CollectOptions {
@@ -95,10 +105,10 @@ export interface CollectOptions {
 const EMPTY: Ledger = { schema: LESSONS_SCHEMA, runs: [], notes: {}, guards: {} };
 const rowKey = ({ repo, id, attempt }: Pick<RunRow, 'repo' | 'id' | 'attempt'>): string => `${repo}#${String(id)}.${String(attempt)}`;
 
-/** Adds the runs the ledger does not have yet. A run it has is never read again. */
-export async function collect(before: Ledger, options: CollectOptions): Promise<Ledger> {
+/** Adds the runs the ledger does not have yet. A run it has is never read again, so one that could not be read whole is left out and counted. */
+export async function collect(before: Ledger, options: CollectOptions): Promise<{ readonly ledger: Ledger; readonly unread: readonly string[] }> {
   const { read, now, repo, logs } = options;
-  const rows = new Map(before.runs.map(row => [rowKey(row), row])), notes: Record<string, Note> = { ...before.notes };
+  const rows = new Map(before.runs.map(row => [rowKey(row), row])), notes: Record<string, Note> = { ...before.notes }, unread: string[] = [];
   const from = new Date(now.getTime() - options.days * DAY).toISOString().slice(0, 10);
   const main = text(parseJson(await read(`repos/${repo}`)), 'default_branch');
   const found: Record<string, unknown>[] = [];
@@ -115,24 +125,29 @@ export async function collect(before: Ledger, options: CollectOptions): Promise<
       main: branch === main && text(one, 'event') !== 'pull_request', sha: text(one, 'head_sha'), at: text(one, 'created_at'), failed: [] };
     return rows.has(rowKey(row)) || (green && !row.main && attempt === 1) ? [] : [{ row, green }];
   });
-  const told = await mapBounded(fresh, AT_ONCE, async ({ row, green }): Promise<RunRow> => {
+  const tell = async ({ row, green }: (typeof fresh)[number]): Promise<RunRow> => {
     if (green && row.attempt === 1) return row;
     // A run that passed on a retry: what failed the time before is what is flaky.
     const attempt = green ? row.attempt - 1 : row.attempt;
     const jobs = list(parseJson(await read(`repos/${repo}/actions/runs/${String(row.id)}/attempts/${String(attempt)}/jobs?per_page=100`)), 'jobs');
     const red = jobs.filter(job => ['failure', 'timed_out', 'startup_failure'].includes(text(job, 'conclusion')));
+    const cancelled = green ? [] : jobs.filter(job => text(job, 'conclusion') === 'cancelled').map(job => text(job, 'name'));
     const said = (await mapBounded(red, AT_ONCE, job => jobNotes(read, repo, job, logs))).flat();
     // GitHub also calls a run failed when no job failed but one was cancelled, as when no runner ever took it.
-    if (!green && !said.length) said.push(...jobs.filter(job => text(job, 'conclusion') === 'cancelled').map(job => ({ kind: 'machine', name: `${text(job, 'name')}: cancelled before it finished` })));
-    if (!green && !said.length) said.push({ kind: 'step', name: `${row.workflow}: did not start` });
+    if (!said.length) said.push(...cancelled.map(job => ({ kind: 'machine', job, name: `${job}: cancelled before it finished` })));
+    if (!green && !said.length) said.push({ kind: 'step', job: EVERY_JOB, name: `${row.workflow}: did not start` });
     const keys = said.map((note) => { const key = noteKey(note); notes[key] = note; return key; });
-    return { ...row, failed: [...new Set(keys)].toSorted(), ...(green ? { retried: true as const } : {}) };
+    const silent = [...new Set([...cancelled, ...said.flatMap(note => namesTest(note) || !note.job ? [] : [note.job])])].toSorted();
+    return { ...row, failed: [...new Set(keys)].toSorted(), ...(green ? { retried: true as const } : silent.length ? { silent } : {}) };
+  };
+  await mapBounded(fresh, AT_ONCE, async (one) => {
+    try { rows.set(rowKey(one.row), await tell(one)); } catch (error) { unread.push(`${repo} run ${String(one.row.id)}: ${reason(error).trim().split('\n').at(-1) ?? ''}`); }
   });
-  for (const one of told) rows.set(rowKey(one), one);
   const oldest = new Date(now.getTime() - KEEP_DAYS * DAY).toISOString();
   const runs = [...rows.values()].filter(row => row.at >= oldest).toSorted((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
   const used = new Set([...runs.flatMap(row => row.failed), ...Object.keys(before.guards)]);
-  return { ...before, runs, notes: Object.fromEntries(Object.entries(notes).filter(([key]) => used.has(key)).toSorted(([a], [b]) => a.localeCompare(b))) };
+  const kept = Object.fromEntries(Object.entries(notes).filter(([key]) => used.has(key)).toSorted(([a], [b]) => a.localeCompare(b)));
+  return { ledger: { ...before, runs, notes: kept }, unread };
 }
 
 const groups = <T>(items: readonly T[], by: (item: T) => string): T[][] => {
@@ -153,20 +168,21 @@ export function lessons(ledger: Ledger): Lesson[] {
   const isMachine = (key: string): boolean => notes[key]?.kind === 'machine';
   const lesson = (why: Lesson['why'], unsorted: readonly string[], rows: readonly RunRow[], more: Partial<Lesson> = {}): Lesson => {
     const keys = unsorted.toSorted((a, b) => name(a).localeCompare(name(b)));
-    return { why, repos: [...new Set(rows.map(row => row.repo))].toSorted(), runs: rows.length, since: rows[0]?.at ?? '', keys, names: keys.map(name), ...more };
+    return { why, repos: [...new Set(rows.map(row => row.repo))].toSorted(), runs: rows.length, since: rows[0]?.at ?? '', last: rows.at(-1)?.at ?? '', keys, names: keys.map(name), ...more };
   };
 
   for (const line of groups(runs.filter(row => row.main), row => `${row.repo}\0${row.workflow}`)) {
     // A run whose machine died says nothing about the code, for or against.
     const told = line.filter(row => row.retried || !row.failed.length || !row.failed.every(isMachine));
-    const last = told.at(-1);
-    if (!last?.failed.length || last.retried) continue;
-    const streaks = last.failed.filter(key => !isMachine(key))
-      .map(key => ({ key, from: told.findLastIndex(row => row.retried === true || !row.failed.includes(key)) + 1 }));
-    for (const together of groups(streaks, one => String(one.from))) {
-      const from = together[0]?.from ?? 0, rows = told.slice(from), good = told[from - 1]?.sha;
-      if (rows.length < 2) continue;
-      out.push(lesson('standing', together.map(one => one.key), rows, { workflow: last.workflow, firstBad: rows[0]?.sha ?? '', ...(good ? { lastGood: good } : {}) }));
+    const streaks = [...new Set(told.flatMap(row => row.failed))].filter(key => !isMachine(key)).flatMap((key) => {
+      // Only a run that would have named this test says that it did not fail.
+      const heard = !namesTest(notes[key]) ? told : told.filter(row => row.failed.includes(key) || !row.silent?.some(job => job === EVERY_JOB || job === notes[key]?.job));
+      const from = heard.findLastIndex(row => row.retried === true || !row.failed.includes(key)) + 1, rows = heard.slice(from);
+      return rows.length < 2 ? [] : [{ key, rows, good: heard[from - 1]?.sha }];
+    });
+    for (const together of groups(streaks, one => one.rows.map(rowKey).join())) {
+      const { rows, good } = together[0] ?? { rows: [] };
+      out.push(lesson('standing', together.map(one => one.key), rows, { workflow: rows[0]?.workflow ?? '', firstBad: rows[0]?.sha ?? '', ...(good ? { lastGood: good } : {}) }));
     }
   }
   const byKey = groups(runs.flatMap(row => row.failed.map(key => ({ key, row }))), one => one.key);
@@ -190,6 +206,7 @@ const TITLES: Readonly<Record<Lesson['why'], string>> = {
   'standing': 'Red on the main branch right now', 'came-back': 'Came back after it was guarded',
   'shared': 'The same failure in more than one repository', 'flaky': 'Passed only on a retry', 'machine': 'The machine stopped, not the code' };
 
+const minute = (at: string): string => at.replace(/:\d\d(?:\.\d+)?Z$/, 'Z');
 export function formatLessons(found: readonly Lesson[], ledger: Ledger, top = 10): string {
   const lines = [`CI lessons from ${String(ledger.runs.length)} runs in ${String(new Set(ledger.runs.map(row => row.repo)).size)} repositories. Private: it names repositories and tests.`];
   for (const same of groups(found, one => one.why)) {
@@ -198,7 +215,7 @@ export function formatLessons(found: readonly Lesson[], ledger: Ledger, top = 10
     for (const one of same.slice(0, top)) {
       const where = `${one.repos.join(', ')}${one.workflow ? ` · ${one.workflow}` : ''}`;
       const from = one.firstBad ? `, first at ${one.firstBad.slice(0, 10)}${one.lastGood ? ` (${one.lastGood.slice(0, 10)} did not fail this way)` : ''}` : '';
-      lines.push(`- ${where}: ${String(one.keys.length)} failing, ${String(one.runs)} runs, since ${one.since}${from}${one.guard ? `, guarded by ${one.guard}` : ''}`);
+      lines.push(`- ${where}: ${String(one.keys.length)} failing, ${String(one.runs)} runs, since ${minute(one.since)}, last ${minute(one.last)}${from}${one.guard ? `, guarded by ${one.guard}` : ''}`);
       for (const [at, name] of one.names.slice(0, 3).entries()) lines.push(`    ${one.keys[at] ?? ''} ${name}`);
       if (one.names.length > 3) lines.push(`    and ${String(one.names.length - 3)} more`);
     }
@@ -244,8 +261,12 @@ export async function lessonsMain(args: readonly string[], cwd: string, out: (s:
   // Saved after each repository, so a stop loses one at most. One that cannot be read never hides the others.
   const unread: string[] = [];
   for (const repo of repos) {
-    try { ledger = await collect(ledger, { repo, logs: !noLogs.includes(repo), days, now, read }); writeLedger(file, ledger); }
-    catch (error) { unread.push(`could not read ${repo}: ${String(error instanceof Error ? error.message : error).split('\n')[0] ?? ''}`); }
+    try {
+      const got = await collect(ledger, { repo, logs: !noLogs.includes(repo), days, now, read });
+      ledger = got.ledger;
+      writeLedger(file, ledger);
+      unread.push(...got.unread.map(one => `could not read ${one}`));
+    } catch (error) { unread.push(`could not read ${repo}: ${reason(error).split('\n')[0] ?? ''}`); }
   }
   const found = lessons(ledger);
   out(v.json ? `${JSON.stringify({ schema: LESSONS_SCHEMA, runs: ledger.runs.length, unread, lessons: found }, null, 2)}\n`

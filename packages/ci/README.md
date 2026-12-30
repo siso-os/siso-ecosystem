@@ -477,7 +477,9 @@ A red run tells you what failed once. This tells you what fails again, which is 
 - **came-back**: failed again after somebody recorded a guard for it.
 - **shared**: one cause in more than one repository, so the fix belongs in the shared package.
 - **flaky**: passed only on a retry of the same commit.
-- **machine**: the runner died or never started. It counts neither for nor against the code.
+- **machine**: the runner died, never started, or the job was cancelled. It counts neither for nor against the code.
+
+A red run whose log is lost, or whose job was cancelled, does not say whether a test failed, so it neither ends a streak nor counts in one. Each lesson shows when it was last seen: one last seen before its fix landed needs nobody.
 
 It needs `gh`, signed in. Each run is read once and kept for 30 days in the ledger, a file only you can read. The ledger names repositories and tests, so keep it out of public ones. For a repository whose logs may not leave it, use `--no-logs you/shop`: only job and step names are read.
 
