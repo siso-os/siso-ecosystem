@@ -219,7 +219,7 @@ const HEADLESS_SHELL = 'chrome-headless-shell';
 const namesIn = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir) : []);
 const newestFirst = (names: readonly string[]): string[] => names.toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }));
 
-/** Headless-shell places for this machine: PATH, then the newest that T3 Code, Puppeteer or Playwright keeps. Same order as ui-verify's `findChrome`. */
+/** Headless-shell places for this machine: PATH, then the newest that T3 Code, Puppeteer or Playwright keeps. It is also ui-verify's `findChrome`. */
 function headlessShells(env: Readonly<Record<string, string | undefined>>, home: string): string[] {
   const t3 = join(home, '.t3', 'tools', HEADLESS_SHELL, `${process.platform}-${process.arch}`);
   const puppeteer = join(home, '.cache', 'puppeteer', HEADLESS_SHELL);
@@ -243,7 +243,7 @@ export function findChromiumBinary(
   if (named !== undefined) return named.trim();
   const found = [...headlessShells(env, home), ...CHROME_INSTALLED].find(there);
   if (found === undefined) {
-    throw new Error('chrome-pool: no Chrome or Chromium found; set SISO_CHROME_BIN or BEDROCK_CHROMIUM');
+    throw new Error('chrome-pool: no Chrome or Chromium found: name one in SISO_CHROME_BIN or BEDROCK_CHROMIUM');
   }
   return found;
 }

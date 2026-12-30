@@ -581,7 +581,7 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
     assert.equal(findChromiumBinary({}, fakeHome, () => true), join(shellDir, '132.0', 'chrome-headless-shell'));
     assert.equal(findChromiumBinary({ PATH: pathBinDir }, fakeHome, () => true), join(pathBinDir, 'chrome-headless-shell'));
     assert.equal(findChromiumBinary({ SISO_CHROME_BIN: '/opt/first', BEDROCK_CHROMIUM: '/opt/custom-chrome' }, fakeHome, () => false), '/opt/first');
-    assert.throws(() => findChromiumBinary({}, fakeHome, () => false), /set SISO_CHROME_BIN or BEDROCK_CHROMIUM/);
+    assert.throws(() => findChromiumBinary({}, fakeHome, () => false), /name one in SISO_CHROME_BIN or BEDROCK_CHROMIUM/);
   });
 
   test('REAL Chrome: asBrowser() pages are phones or desktops, share nothing, and closing one view leaves the browser warm', async (t) => {
