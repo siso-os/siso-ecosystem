@@ -9,11 +9,11 @@ trap 'rm -rf "$out"' EXIT
 work() { # every step-th seed from $1 on; the last one ends after the time is up
   for ((i = $1; $(date +%s) < until; i += step)); do
     if JUDGE_SEED=$name-$i node --test --test-reporter=tap --test-name-pattern='a thousand' packages/gates/v2/engine-judge.test.ts > "$out/$i.log" 2>&1 \
-      && grep -q '^ok .*a thousand' "$out/$i.log"; then
+      && grep -Eq '^ *ok .*a thousand' "$out/$i.log"; then
       touch "$out/$i.ok"
     else
       touch "$out/$i.red"
-      printf 'RED JUDGE_SEED=%s\n%s\n' "$name-$i" "$(sed -n '/^  error:/,/^  code:/p' "$out/$i.log" | head -120)"
+      printf 'RED JUDGE_SEED=%s\n%s\n' "$name-$i" "$(sed -n '/^ *error:/,/^ *code:/p' "$out/$i.log" | head -120)"
     fi
   done
 }
