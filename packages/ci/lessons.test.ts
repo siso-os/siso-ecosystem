@@ -14,6 +14,7 @@ interface FakeRun {
   /** The second job started only once the first had ended. */
   after?: boolean;
 }
+interface FakeStep { readonly name: string; readonly conclusion: string | null }
 const NOW = new Date('2026-05-03T12:00:00Z');
 const at = (hour: number): string => new Date(Date.UTC(2026, 4, 3, hour)).toISOString();
 const vitest = (...names: string[]): string => names.flatMap(name => [` FAIL  |web| ${name}`, 'AssertionError: expected 1 to be 2'])
@@ -33,7 +34,7 @@ function gitHub(repos: Record<string, FakeRun[]>) {
     }
     if (id && !id.includes('=')) {
       const run = runs.find(one => String(one.id) === id), job = run?.job ?? 'log';
-      const failed = (jobId: number, called: string, from: number, to: number, steps: readonly object[], conclusion = 'failure') =>
+      const failed = (jobId: number, called: string, from: number, to: number, steps: readonly FakeStep[], conclusion = 'failure') =>
         ({ id: jobId, name: called, conclusion, started_at: at(from), completed_at: at(to), steps });
       const tests = { name: 'Run tests', conclusion: job === 'died' ? null : 'failure' };
       const steps = job === 'unstarted' || job === 'cancelled' ? [] : [{ name: 'Set up', conclusion: 'success' }, tests];
@@ -112,19 +113,21 @@ test('one cause in two repositories is shared, whatever their tests are called',
 });
 
 test('a failure that hits one change after another is common, and the job that only repeats it is not', async () => {
-  const log = vitest('a.test.ts > one'), gate = { other: "FAIL gate: suite is 'failure'", after: true };
+  // Two tests that fail in exactly the same runs are one lesson.
+  const log = vitest('a.test.ts > one', 'a.test.ts > two'), gate = { other: "FAIL gate: suite is 'failure'", after: true };
   const hit = (...branches: string[]) => gitHub({ 'us/app': branches.map((branch, id) => ({ id: id + 1, branch, log, ...gate })) });
   const hub = hit('x', 'x', 'gh-readonly-queue/main/pr-7-abc', 'gh-readonly-queue/main/pr-7-def');
   assert.deepEqual((await ask(newLedger(), hub.read, '--repos', 'us/app')).found, [], 'two changes, one of them tried twice');
   const { found } = await ask(newLedger(), hit('x', 'gh-readonly-queue/main/pr-7-abc', 'z').read, '--repos', 'us/app');
-  assert.deepEqual(found.map(one => [one.why, one.names, one.runs, one.changes]), [['common', ['a.test.ts > one'], 3, 3]]);
+  assert.deepEqual(found.map(one => [one.why, one.names, one.runs, one.changes]), [['common', ['a.test.ts > one', 'a.test.ts > two'], 3, 3]]);
 });
 
 test('a pass on a retry names what failed before it, and a dead machine is not a flaky test', async () => {
-  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'work', attempt: 2, ok: true, log: vitest('slow.test.ts > waits') },
+  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'work', attempt: 2, ok: true, log: vitest('slow.test.ts > waits', 'slow.test.ts > walks') },
     { id: 2, branch: 'work', attempt: 2, ok: true, job: 'unstarted' }, { id: 3, branch: 'work', job: 'unstarted' }] });
   const { found } = await ask(newLedger(), hub.read, '--repos', 'us/app');
-  assert.deepEqual(found.map(one => [one.why, one.names, one.runs]), [['flaky', ['slow.test.ts > waits'], 1], ['machine', ['suite: never started'], 2]]);
+  assert.deepEqual(found.map(one => [one.why, one.names, one.runs]), [['flaky', ['slow.test.ts > waits', 'slow.test.ts > walks'], 1],
+    ['machine', ['suite: never started'], 2]]);
   assert.ok(hub.asked.includes('repos/us/app/actions/runs/1/attempts/1/jobs?per_page=100'));
 });
 

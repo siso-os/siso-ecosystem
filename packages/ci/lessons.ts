@@ -208,18 +208,25 @@ function lessons(ledger: Ledger): Lesson[] {
     }
   }
   const standing = new Set(out.flatMap(one => one.keys.map(key => `${one.repos.join()}\0${key}`)));
+  const common: { key: string; rows: RunRow[] }[] = [], flaky: typeof common = [];
   const byKey = groups(runs.flatMap(row => row.failed.map(key => ({ key, row }))), one => one.key);
   for (const seen of byKey) {
     const key = seen[0]?.key ?? '', guard = guards[key], after = guard ? seen.map(one => one.row).filter(row => row.at > guard.at) : [];
     if (guard && after.length) out.push(lesson('came-back', [key], after, { guard: guard.by }));
     const retried = seen.map(one => one.row).filter(row => row.retried);
-    if (retried.length && !isMachine(key)) out.push(lesson('flaky', [key], retried));
+    if (retried.length && !isMachine(key)) flaky.push({ key, rows: retried });
     if (guard || isMachine(key)) continue;
     for (const rows of groups(seen.map(one => one.row).filter(row => !row.retried && !row.echo?.includes(key)), row => row.repo)) {
-      const changes = new Set(rows.map(change)).size;
-      if (changes >= COMMON && !standing.has(`${rows[0]?.repo ?? ''}\0${key}`)) out.push(lesson('common', [key], rows, { changes }));
+      if (new Set(rows.map(change)).size >= COMMON && !standing.has(`${rows[0]?.repo ?? ''}\0${key}`)) common.push({ key, rows });
     }
   }
+  // What failed in exactly the same runs is one lesson.
+  const sameRuns = (seen: typeof common): typeof common[] => groups(seen, one => one.rows.map(rowKey).join());
+  for (const same of sameRuns(common)) {
+    const rows = same[0]?.rows ?? [];
+    out.push(lesson('common', same.map(one => one.key), rows, { changes: new Set(rows.map(change)).size }));
+  }
+  for (const same of sameRuns(flaky)) out.push(lesson('flaky', same.map(one => one.key), same[0]?.rows ?? []));
   for (const alike of groups(byKey, seen => { const note = notes[seen[0]?.key ?? '']; return note ? shape(note) : ''; })) {
     const keys = alike.map(seen => seen[0]?.key ?? ''), rows = [...new Set(alike.flat().map(one => one.row))].toSorted((a, b) => a.at.localeCompare(b.at));
     if (keys.every(key => guards[key])) continue;
