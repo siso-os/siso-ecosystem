@@ -32,8 +32,8 @@ export function buildReaper(dir: string): string {
   if (existsSync(tool)) return tool;
   const fresh = `${tool}.${process.pid}`;
   try {
-    const cc = spawnSync('cc', ['-O2', '-o', fresh, PG_MARKERS_C], { encoding: 'utf8', timeout: 60_000 });
-    if (cc.status !== 0) throw new Error(`cc pg-markers.c: ${cc.stderr || (cc.error?.message ?? `exit ${cc.status}`)}`);
+    const cc = spawnSync('gcc', ['-O2', '-o', fresh, PG_MARKERS_C], { encoding: 'utf8', timeout: 60_000 });
+    if (cc.status !== 0) throw new Error(`gcc pg-markers.c: ${cc.stderr || (cc.error?.message ?? `exit ${cc.status}`)}`);
     renameSync(fresh, tool);
   } finally { rmSync(fresh, { force: true }); }
   return tool;

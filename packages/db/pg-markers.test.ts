@@ -62,7 +62,7 @@ if (process.platform !== 'darwin') {
     const base = temp(t);
     const start = (): { pool: TemplatePool; data: string; id: string; pid: number } => {
       const pool = TemplatePool.start({ template_main: 'SELECT 1' }, { baseDir: base });
-      t.after(() => { spawnSync('/bin/kill', ['-9', String(pid)]); });
+      t.after(() => { spawnSync('/bin/kill', ['-9', pid]); });
       const data = join(pool.root, 'data');
       const [id = '', pid = ''] = (markerName(readFileSync(join(data, 'postmaster.pid'), 'utf8'), { dev: 0n, ino: 0n }) ?? '').split('-');
       rememberPgMarker(data, base);

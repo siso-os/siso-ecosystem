@@ -10,7 +10,8 @@ import { AUDIT, BENIGN, CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS, EXTENDED, M1 } from '
 const CRATE = join(import.meta.dirname, '..'), HOOKS = join(CRATE, '../../.agents/hooks');
 const BINARY = join(CRATE, 'target/release/siso-command-guard');
 before(() => {
-  const args = ['build', '--release', '--locked', '--offline', '--jobs', '2', '--manifest-path', join(CRATE, 'Cargo.toml'), '--target-dir', join(CRATE, 'target')];
+  const args = ['build', '--release', '--locked', '--offline', '--jobs', '2', 
+    '--manifest-path', join(CRATE, 'Cargo.toml'), '--target-dir', join(CRATE, 'target')];
   const built = spawnSync('cargo', args, { encoding: 'utf8' });
   assert.equal(built.status, 0, built.error?.message ?? built.stderr);
 });
@@ -24,7 +25,8 @@ function repo(t: TestContext) {
     'gates.config.json': { liveHosts: CONFIG_LIVE_HOSTS }, 'wait.sh': 'sleep 30\n', 'src/a.ts': '', 'src/app.env.ts': '', 'data/credentials.json': '{}',
     'notes/x.md': '', '.env': 'A=1\n',
   });
-  const env = { PATH: process.env['PATH'], HOME: home, CLAUDE_PROJECT_DIR: root, SISO_LIVE_HOSTS: ENV_LIVE_HOSTS, SISO_GUARD_LEDGER: join(home, 'ledger.jsonl') };
+  const env = { PATH: process.env['PATH'], HOME: home, CLAUDE_PROJECT_DIR: root, SISO_LIVE_HOSTS: ENV_LIVE_HOSTS,
+    SISO_GUARD_LEDGER: join(home, 'ledger.jsonl') };
   return { root, env };
 }
 
@@ -53,7 +55,8 @@ const PLAIN = [
 ];
 // Each is one step from a plain command to one a rule stops, or to one whose words say another thing than they seem to.
 const TWISTS = [
-  '; cat .env', ' && git stash', '\ngit reset --hard', ' | sh', ' | xargs cat .env', ' $(printenv)', ' `env`', ' > docs/generated/x.md', ' > .env', ' <<< x', ' & rm -rf .',
+  '; cat .env', ' && git stash', '\ngit reset --hard', ' | sh', ' | xargs cat .env', ' $(printenv)', ' `env`', ' > docs/generated/x.md', ' > .env',
+  ' <<< x', ' & rm -rf .',
   " '.e'nv", ' .e"n"v', ' ./.env', ' data/*.json', ' .e*', ' {.env,x}', ' ~/.ssh/id_ed25519', ' "$HOME/.netrc"', ' \\\n.env', '\r; env', ' -e "process.env"',
   '; F=.env; cat $F', '; F=.e; cat "${F}nv"', '; C=printenv; $C', '; for f in .env; do cat $f; done', ' $GITHUB_TOKEN', ' ${X:-.env}', '; ls() { cat .env; }',
   '; HUSKY=0 git commit -m x', '; time cat .env', '; ! cat .env', ' .e\\nv', '; if cat .env; then ls; fi', '; X="a .env"; cat $X',
@@ -70,12 +73,16 @@ test('every probe of the hook corpus, every plain command and every twist of one
 
 test('the file tools: paths, filters and content', (t) => {
   const at = repo(t);
-  const paths = ['src/a.ts', join(at.root, 'src/a.ts'), '.env', 'x/.env.local', '.env.example', '~/.ssh/id_rsa', 'a.pem', 'docs/generated/a.md', './docs/x/../generated/a.md',
+  const paths = ['src/a.ts', join(at.root, 'src/a.ts'), '.env', 'x/.env.local', '.env.example', '~/.ssh/id_rsa', 'a.pem',
+    'docs/generated/a.md', './docs/x/../generated/a.md',
     'docs/receipts/a.json', 'data/credentials.json', 'notes/x.md', 'a/[id]/page.tsx'];
   const reads = paths.map((p) => ({ tool: 'Read', input: { file_path: p } }));
   assert.ok(compare('live-and-secret-guard', reads, at).length >= 3);
   const globs = ['**/*.ts', '*.json', '.e*', '**/.env', '*.{ts,tsx}', 'src/**', '*token*.ts', '*', '**/*.pem', 'src/a.ts'];
-  compare('live-and-secret-guard', globs.flatMap((g) => [{ tool: 'Glob', input: { pattern: g } }, { tool: 'Grep', input: { pattern: 'x', glob: g, path: at.root } }]), at);
+  const searches = globs.flatMap((g) => [
+    { tool: 'Glob', input: { pattern: g } }, { tool: 'Grep', input: { pattern: 'x', glob: g, path: at.root } },
+  ]);
+  compare('live-and-secret-guard', searches, at);
   assert.ok(compare('generated-file-guard', paths.map((p) => ({ tool: 'Write', input: { file_path: p, content: 'cat .env' } })), at).length >= 6);
 });
 
