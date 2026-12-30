@@ -24,6 +24,9 @@ pub struct GatesConfig {
 pub struct Migrations {
     #[serde(default)]
     pub dirs: Vec<MigrationDirConfig>,
+    /// Folders under which every folder with SQL files is a migration folder, without a row of its own in `dirs`.
+    #[serde(default)]
+    pub discover: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -73,6 +76,12 @@ pub fn load_gates_config(repo: &Path, extra: Option<&str>) -> Result<GatesConfig
         migration.dir = migration.dir.trim_end_matches('/').to_owned();
         if !valid_relative(&migration.dir) {
             return Err("invalid migration directory".into());
+        }
+    }
+    for parent in &mut cfg.migrations.discover {
+        *parent = parent.trim_end_matches('/').to_owned();
+        if !valid_relative(parent) {
+            return Err("invalid migration discover folder".into());
         }
     }
     if cfg

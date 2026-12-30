@@ -20,6 +20,7 @@ import {
 } from './pg-slot-recycle.ts'
 import { PgConn, findPgBin, quoteIdent as q } from './pg-wire.ts'
 import { cloneDir as cloneDirNative } from './pg-proxy-native.ts'
+import { reapPgMarkers, rememberPgMarker } from './pg-markers.ts'
 import { resolveNativeBinary } from '../host/native-bin.api.ts'
 import { isPidAlive, mapBounded, takePidLock, writeFileWhole } from '../contract/contract.api.ts'
 const run = promisify(execFile)
@@ -277,7 +278,9 @@ export class PoolDaemon {
       await cloneDir(o, join(pgDir, 'base'), primary)
     }
     setInstance(primary, pgDir, PORT)
+    reapPgMarkers()
     await pgCtl(o.pgBin, primary, 'start')
+    rememberPgMarker(primary)
     try {
       const target = { socketDir: pgDir, port: PORT, database: 'postgres' }
       const admin = await PgConn.connect(target)

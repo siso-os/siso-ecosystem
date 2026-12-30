@@ -13,6 +13,8 @@ const overrides = {
   'siso-seam-xray': 'SISO_SEAM_XRAY_BIN',
   'siso-sandbox': 'SISO_SANDBOX_BIN',
   'siso-fact-index': 'SISO_FACT_INDEX_BIN',
+  'siso-fast-graph': 'SISO_FAST_GRAPH_BIN',
+  'siso-command-guard': 'SISO_COMMAND_GUARD_BIN',
 }
 /** The members of crates/Cargo.toml. Cargo builds them into crates/target, and every other crate into its own target. */
 const workspaceMembers: ReadonlySet<string> = new Set(['siso-fast-cas', 'siso-fast-gates'])

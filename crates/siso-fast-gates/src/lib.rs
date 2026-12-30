@@ -6,5 +6,5 @@ pub mod gates;
 pub mod glob;
 pub mod walker;
 
-pub use engine::{EngineReport, RunOptions, default_threads, run_engine};
+pub use engine::{EngineReport, QueueReport, RunOptions, default_threads, run_engine, run_queue};
 pub use gates::{Finding, GateId, GateReport};

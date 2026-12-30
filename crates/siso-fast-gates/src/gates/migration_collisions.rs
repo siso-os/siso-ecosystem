@@ -1,8 +1,10 @@
-//! Checks migration filenames, duplicate prefixes and gaps in configured directories.
-use crate::config::{MigrationDirConfig, MigrationNumbering};
+//! Checks migration filenames, duplicate prefixes and gaps in the migration directories, and finds the numbers that two open
+//! pull requests both take, which no check of one branch can see.
+use crate::config::{MigrationDirConfig, MigrationNumbering, Migrations};
 use crate::gates::{Finding, GateId, GateReport};
 use crate::walker::WalkedFile;
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
 
 fn is_slug_first(b: u8) -> bool {
     b.is_ascii_alphabetic() || b.is_ascii_digit()
@@ -38,7 +40,160 @@ pub fn parse_migration_filename(name: &str, numbering: MigrationNumbering) -> Op
     Some((prefix, number))
 }
 
-pub fn run(files: &[WalkedFile], configured_dirs: &[MigrationDirConfig]) -> GateReport {
+/// The rules of each folder that holds one of `files`: its own row, or a default for one below a `discover` folder. A found
+/// folder is numbered by timestamp when any of its files is, for no sequence reaches fourteen digits.
+fn directories(files: &[&str], cfg: &Migrations) -> Vec<MigrationDirConfig> {
+    let mut found: BTreeMap<&str, MigrationNumbering> = BTreeMap::new();
+    for (dir, name) in files.iter().filter_map(|f| f.rsplit_once('/')) {
+        let below = |parent: &String| {
+            dir.strip_prefix(parent.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        if !name.ends_with(".sql")
+            || cfg.dirs.iter().any(|d| d.dir == dir)
+            || !cfg.discover.iter().any(below)
+        {
+            continue;
+        }
+        let numbering = found.entry(dir).or_default();
+        if parse_migration_filename(name, MigrationNumbering::Timestamp).is_some() {
+            *numbering = MigrationNumbering::Timestamp;
+        }
+    }
+    let mut out = cfg.dirs.clone();
+    out.extend(
+        found
+            .into_iter()
+            .map(|(dir, numbering)| MigrationDirConfig {
+                dir: dir.to_owned(),
+                numbering,
+                pinned_duplicates: HashSet::new(),
+                allow_gaps: false,
+            }),
+    );
+    out
+}
+
+/// The open pull requests, in the order they will land, each with the files it changes.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Queue {
+    /// The files on trunk. Without them the checkout's own files stand for trunk.
+    pub trunk: Option<Vec<String>>,
+    pub queue: Vec<QueuedPr>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueuedPr {
+    pub pr: u64,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CollisionKind {
+    /// Trunk has the number, or a later one: the migration would run out of order.
+    PrVsTrunk,
+    /// A pull request ahead of it in the queue takes the number.
+    PrVsPr,
+    /// The pull request takes the number twice.
+    PrInternal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Collision {
+    pub kind: CollisionKind,
+    pub pr: u64,
+    pub file: String,
+    pub against: String,
+    /// The number to take instead, for a sequence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_free: Option<u64>,
+}
+
+/// Lands the queue on paper: each pull request takes its numbers in turn, and one that is taken is a collision.
+#[must_use]
+pub fn queue_collisions(trunk: &[String], queue: &[QueuedPr], cfg: &Migrations) -> Vec<Collision> {
+    let every: Vec<&str> = trunk
+        .iter()
+        .chain(queue.iter().flat_map(|p| &p.files))
+        .map(String::as_str)
+        .collect();
+    let dirs: BTreeMap<String, MigrationNumbering> = directories(&every, cfg)
+        .into_iter()
+        .map(|d| (d.dir, d.numbering))
+        .collect();
+    let claim = |file: &str| -> Option<(String, u64)> {
+        let (dir, name) = file.rsplit_once('/')?;
+        let (_, number) = parse_migration_filename(name, *dirs.get(dir)?)?;
+        Some((dir.to_owned(), number))
+    };
+
+    let on_trunk: HashSet<&str> = trunk.iter().map(String::as_str).collect();
+    let mut taken: BTreeMap<(String, u64), (Option<u64>, &str)> = BTreeMap::new();
+    let mut trunk_top: BTreeMap<String, u64> = BTreeMap::new();
+    for file in trunk {
+        if let Some((dir, number)) = claim(file) {
+            let top = trunk_top.entry(dir.clone()).or_default();
+            *top = number.max(*top);
+            taken.insert((dir, number), (None, file));
+        }
+    }
+    let mut top = trunk_top.clone();
+    let mut out = Vec::new();
+    for p in queue {
+        let mut files: Vec<&str> = p.files.iter().map(String::as_str).collect();
+        files.retain(|f| !on_trunk.contains(f));
+        files.sort_unstable();
+        files.dedup();
+        for file in files {
+            let Some((dir, number)) = claim(file) else {
+                continue;
+            };
+            let highest = trunk_top.get(&dir).copied();
+            let hit = match taken.get(&(dir.clone(), number)) {
+                Some(&(None, other)) => Some((CollisionKind::PrVsTrunk, format!("trunk {other}"))),
+                Some(&(Some(pr), other)) if pr == p.pr => {
+                    Some((CollisionKind::PrInternal, other.to_owned()))
+                }
+                Some(&(Some(pr), other)) => {
+                    Some((CollisionKind::PrVsPr, format!("PR {pr} {other}")))
+                }
+                None => highest.filter(|h| number < *h).map(|h| {
+                    (
+                        CollisionKind::PrVsTrunk,
+                        format!("trunk {dir} is already at {h:04}"),
+                    )
+                }),
+            };
+            match hit {
+                Some((kind, against)) => {
+                    let sequence = dirs.get(&dir) == Some(&MigrationNumbering::Sequence);
+                    let next = top.get(&dir).map_or(1, |n| n.saturating_add(1));
+                    out.push(Collision {
+                        kind,
+                        pr: p.pr,
+                        file: file.to_owned(),
+                        against,
+                        next_free: sequence.then_some(next),
+                    });
+                }
+                None => {
+                    let t = top.entry(dir.clone()).or_default();
+                    *t = number.max(*t);
+                    taken.insert((dir, number), (Some(p.pr), file));
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn run(files: &[WalkedFile], cfg: &Migrations) -> GateReport {
+    let names: Vec<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
+    let configured_dirs = directories(&names, cfg);
     let mut sql_by_dir: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for wf in files {
         if wf.rel_path.ends_with(".sql")
@@ -50,7 +205,7 @@ pub fn run(files: &[WalkedFile], configured_dirs: &[MigrationDirConfig]) -> Gate
     let mut findings: Vec<Finding> = Vec::new();
     let mut scanned = 0usize;
 
-    for cfg in configured_dirs {
+    for cfg in &configured_dirs {
         let dir_path = &cfg.dir;
         let mut dir_files = sql_by_dir.remove(dir_path.as_str()).unwrap_or_default();
         dir_files.sort();

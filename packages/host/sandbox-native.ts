@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { resolveNativeBinary, type NativeOptions } from './native-bin.api.ts';
 import { findOnPath } from './tool-probe.ts';
 
 export interface SandboxPolicy {
@@ -21,11 +22,14 @@ export interface SandboxResult {
   readonly stderr: string;
 }
 
-export function findSandboxBinary(env: NodeJS.ProcessEnv = process.env): string | null {
+/** The named binary, or else a build in CARGO_TARGET_DIR, one on PATH, the one `siso hydrate-native` keeps in the cache, or this
+ *  checkout's own build. A cached one whose bytes are not the pinned ones throws: it must not pass for one that is absent. */
+export function findSandboxBinary(env: NodeJS.ProcessEnv = process.env, options: Pick<NativeOptions, 'cacheDir' | 'repoRoot'> = {}): string | null {
   const override = env['SISO_SANDBOX_BIN'];
   if (override !== undefined) return findOnPath(resolve(override));
   const target = env['CARGO_TARGET_DIR'];
-  return (target && findOnPath(resolve(target, 'release/siso-sandbox'))) || findOnPath('siso-sandbox', env['PATH'] ?? '');
+  return (target && findOnPath(resolve(target, 'release/siso-sandbox'))) || findOnPath('siso-sandbox', env['PATH'] ?? '')
+    || resolveNativeBinary('siso-sandbox', { ...options, env });
 }
 
 function failed(reason: string): SandboxResult {

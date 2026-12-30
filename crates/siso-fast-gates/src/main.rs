@@ -1,14 +1,19 @@
 //! `siso-fast-gates` CLI:
 //!   siso-fast-gates --repo <path> [--json] [--only <gate,...>] [--now YYYY-MM-DD] [--threads N]
+//!   siso-fast-gates --repo <path> --queue <file.json> [--json]
 
 use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use siso_fast_gates::{EngineReport, GateId, RunOptions, run_engine};
+use siso_fast_gates::{EngineReport, GateId, QueueReport, RunOptions, run_engine, run_queue};
 
 const USAGE: &str = "\
 usage: siso-fast-gates --repo <path> [--json] [--only <gate,...>] [--now YYYY-MM-DD] [--threads N]
+       siso-fast-gates --repo <path> --queue <file.json> [--json]
+
+--queue checks the migration numbers of the open pull requests against trunk and each other:
+  {\"trunk\": [\"path\"], \"queue\": [{\"pr\": 1, \"files\": [\"path\"]}]}   (no trunk: the files of the checkout)
 
 Gates:
   migration-collisions  configured SQL numbering, duplicates, and invalid filenames
@@ -25,6 +30,7 @@ struct CliArgs {
     opts: RunOptions,
     json: bool,
     help: bool,
+    queue: Option<PathBuf>,
 }
 
 fn parse_args(args: &[String]) -> Result<CliArgs, String> {
@@ -33,6 +39,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
     let mut only: Vec<GateId> = Vec::new();
     let mut now_iso: Option<String> = None;
     let mut threads: Option<usize> = None;
+    let mut queue: Option<PathBuf> = None;
 
     let mut i = 0usize;
     while i < args.len() {
@@ -42,6 +49,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
                     opts: RunOptions::for_repo(repo),
                     json: false,
                     help: true,
+                    queue: None,
                 });
             }
             "--json" => {
@@ -53,6 +61,13 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
                     .get(i + 1)
                     .ok_or_else(|| "--repo requires a path argument".to_owned())?;
                 repo = PathBuf::from(val);
+                i += 2;
+            }
+            "--queue" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--queue requires a path argument".to_owned())?;
+                queue = Some(PathBuf::from(val));
                 i += 2;
             }
             "--only" => {
@@ -90,6 +105,9 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
         }
     }
 
+    if queue.is_some() && !only.is_empty() {
+        return Err("--queue is a check of its own: leave out --only".to_owned());
+    }
     let mut opts = RunOptions::for_repo(repo);
     if !only.is_empty() {
         opts.only = Some(only);
@@ -101,6 +119,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
         opts,
         json,
         help: false,
+        queue,
     })
 }
 
@@ -137,6 +156,22 @@ fn render_human(report: &EngineReport) -> String {
     out
 }
 
+fn render_queue(report: &QueueReport, json: bool) -> Result<String, String> {
+    if json {
+        return serde_json::to_string_pretty(report).map_err(|e| format!("json error: {e}"));
+    }
+    if report.ok {
+        return Ok("migration queue: no number is taken twice".to_owned());
+    }
+    let lines = report.collisions.iter().map(|c| {
+        let fix = c
+            .next_free
+            .map_or_else(String::new, |n| format!("; renumber it to {n:04}"));
+        format!("PR {} {} collides with {}{fix}", c.pr, c.file, c.against)
+    });
+    Ok(lines.collect::<Vec<_>>().join("\n"))
+}
+
 fn main() -> ExitCode {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     if raw_args == ["--version"] {
@@ -157,6 +192,21 @@ fn main() -> ExitCode {
     if parsed.help {
         let _ = writeln!(io::stdout(), "{USAGE}");
         return ExitCode::SUCCESS;
+    }
+
+    if let Some(queue) = &parsed.queue {
+        return match run_queue(&parsed.opts, queue)
+            .and_then(|r| Ok((render_queue(&r, parsed.json)?, r.ok)))
+        {
+            Ok((text, ok)) => {
+                let _ = writeln!(io::stdout(), "{text}");
+                ExitCode::from(u8::from(!ok))
+            }
+            Err(msg) => {
+                let _ = writeln!(io::stderr(), "siso-fast-gates: {msg}");
+                ExitCode::from(2)
+            }
+        };
     }
 
     let report = match run_engine(&parsed.opts) {

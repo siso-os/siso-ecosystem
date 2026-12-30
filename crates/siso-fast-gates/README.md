@@ -35,8 +35,8 @@ Use repository-relative paths with forward slashes. Globs accept `*` and `?` wit
 - `no-prod-stubs` checks unfinished JS and TS code outside test and fixture paths. An empty production list selects all such paths.
 - `live-host-wall` matches configured host literals in source and configuration files. Add comma-separated hosts through `SISO_LIVE_HOSTS`.
 - `secrets` reports private key headers, likely credential assignments and line-based Rust regex matches. Give each pattern a lowercase name using letters, digits and hyphens. Custom patterns ignore their own configuration file. Receipts omit matching text. Review findings before treating them as leaks.
-- `migration-collisions` checks SQL filenames in configured directories for duplicate prefixes, invalid names and sequence gaps. Choose `sequence` or `timestamp`. Use `allowGaps` and `pinnedDuplicates` for existing exceptions.
-- `conformance-lock` reads the configured lock or a root `LOCK.sha256`. Each line holds a lowercase SHA-256 digest, two spaces and a repository-relative path. Missing or excluded targets fail.
+- `migration-collisions` checks SQL filenames in configured directories for duplicate prefixes, invalid names and sequence gaps. Choose `sequence` or `timestamp`. Use `allowGaps` and `pinnedDuplicates` for existing exceptions. `"discover": ["db/migrations"]` checks every folder with SQL files below the named one, without a row for each.
+- `conformance-lock` reads the configured lock or a root `LOCK.sha256`. Each line holds a lowercase SHA-256 digest, two spaces and a path from the repository root or from the folder of the lock. Missing or excluded targets fail.
 - `doc-links` checks local Markdown links and images, ignoring URL queries, fragments and remote destinations.
 - `unsourced-numbers` flags ungraded claims in Markdown prose.
 - `doc-gc` checks inbox metadata, expiry from the creation date, distillation references and permanent document line caps. An optional `doc-gc.baseline.json` uses schema `siso.doc-gc-baseline.v1` and an array of `entries` in `code path` form.
@@ -52,3 +52,14 @@ The default run includes document lifecycle checks when `DOC-GC-POLICY.json` exi
   "lifecycle": {"inboxTtlDays": 7}
 }
 ~~~
+
+## Migration numbers of open pull requests
+
+Two branches can each take the next number, and each is clean by itself. `--queue` reads the open pull requests in landing order and reports every number that trunk, an earlier pull request or the same pull request already has. It exits 1 when there is one, with the next free number.
+
+~~~sh
+echo '{"queue":[{"pr":7,"files":["db/migrations/core/0012_a.sql"]}]}' > queue.json
+siso-fast-gates --repo . --queue queue.json --json
+~~~
+
+The files of the checkout stand for trunk. Add `"trunk": ["path"]` to name them instead.

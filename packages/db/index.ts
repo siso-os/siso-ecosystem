@@ -38,6 +38,7 @@ export { findPgBin as findPoolPgBin, PgConn, PgError as PgWireError, quoteIdent 
 export type { PgResult, PgTarget } from './pg-wire.ts';
 export { assertNotSuperuser, scanPgSuperuserTests } from './non-superuser-guard.ts';
 export { stopWhenGone } from './stop-when-gone.ts';
+export { reapPgMarkers, rememberPgMarker } from './pg-markers.ts';
 export { cloneSql, clusterArgs, psqlArgs, TemplatePool, templateIdent, templateSql } from './pg-template-pool.ts';
 export type { CloneStrategy, PgExec, PgTool, TemplatePoolOptions } from './pg-template-pool.ts';
 export type { SuperuserFinding, TestSource } from './non-superuser-guard.ts';

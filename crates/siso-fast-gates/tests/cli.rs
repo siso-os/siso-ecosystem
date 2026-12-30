@@ -246,6 +246,160 @@ fn lock_and_document_checks_reject_symlink_escape() -> Result<()> {
 }
 
 #[test]
+fn migration_folders_below_a_discover_folder_need_no_row_of_their_own() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let plant = |path: &str| -> Result<()> {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().ok_or("no parent")?)?;
+        Ok(fs::write(file, "")?)
+    };
+    for path in [
+        "db/migrations/core/0001_a.sql",
+        "db/migrations/core/0001_b.sql",
+        "db/migrations/core/0003_c.sql",
+        "db/migrations/logs/20260101000000_a.sql",
+        "db/migrations/logs/20260103000000_b.sql",
+        "db/migrations/logs/bad.sql",
+        "db/migrations/old/0001_a.sql",
+        "db/migrations/old/0009_b.sql",
+        "db/migrations-not/0001_a.sql",
+        "db/migrations-not/0001_b.sql",
+    ] {
+        plant(path)?;
+    }
+    let config = |v: Value| fs::write(dir.join("gates.config.json"), v.to_string());
+    let old = json!({"dir": "db/migrations/old", "allowGaps": true});
+    config(json!({"migrations": {"dirs": [old]}}))?;
+    run(dir, &["--only", "migration-collisions"], 0)?;
+    config(json!({"migrations": {"dirs": [old], "discover": ["db/migrations/"]}}))?;
+    let report: Value = serde_json::from_slice(&run(dir, &["--only", "migration-collisions"], 1)?)?;
+    let got: Vec<_> = report["gates"][0]["findings"]
+        .as_array()
+        .ok_or("missing findings")?
+        .iter()
+        .map(|f| json!([f["file"], f["rule"]]))
+        .collect();
+    assert_eq!(
+        json!(got),
+        json!([
+            [
+                "db/migrations/core/0001_b.sql",
+                "migrations/duplicate-number"
+            ],
+            ["db/migrations/core/0003_c.sql", "migrations/gap"],
+            ["db/migrations/logs/bad.sql", "migrations/bad-name"],
+        ])
+    );
+    config(json!({"migrations": {"discover": ["../up"]}}))?;
+    run(dir, &[], 2)?;
+    Ok(())
+}
+
+#[test]
+fn a_queue_of_pull_requests_takes_each_migration_number_once() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let queue = dir.join("queue.json");
+    let path = queue.to_str().ok_or("path")?;
+    let (a, b) = ("db/migrations/core", "db/migrations/other");
+    let prs = json!([
+        {"pr": 10, "files": [format!("{a}/0232_first.sql"), format!("{a}/0232_again.sql"), "README.md"]},
+        {"pr": 11, "files": [
+            format!("{a}/0232_second.sql"), format!("{a}/0231_on_trunk.sql"), format!("{a}/0229_below.sql"),
+            format!("{a}/0231_b.sql"), format!("{b}/0001_new.sql"), "elsewhere/0231_x.sql",
+        ]},
+        {"pr": 12, "files": [format!("{a}/0233_free.sql")]},
+    ]);
+    let trunk = json!([format!("{a}/0230_a.sql"), format!("{a}/0231_b.sql")]);
+    fs::write(&queue, json!({"trunk": trunk, "queue": prs}).to_string())?;
+    run(dir, &["--queue", path], 2)?; // no migration folder is configured
+    fs::write(
+        dir.join("gates.config.json"),
+        r#"{"migrations":{"discover":["db/migrations"]}}"#,
+    )?;
+    let report: Value = serde_json::from_slice(&run(dir, &["--queue", path], 1)?)?;
+    let hit = |kind: &str, pr: u64, file: &str, against: String| json!({"kind": kind, "pr": pr, "file": format!("{a}/{file}"), "against": against, "nextFree": 233});
+    let want = json!([
+        hit(
+            "pr-internal",
+            10,
+            "0232_first.sql",
+            format!("{a}/0232_again.sql")
+        ),
+        hit(
+            "pr-vs-trunk",
+            11,
+            "0229_below.sql",
+            format!("trunk {a} is already at 0231")
+        ),
+        hit(
+            "pr-vs-trunk",
+            11,
+            "0231_on_trunk.sql",
+            format!("trunk {a}/0231_b.sql")
+        ),
+        hit(
+            "pr-vs-pr",
+            11,
+            "0232_second.sql",
+            format!("PR 10 {a}/0232_again.sql")
+        ),
+    ]);
+    assert_eq!(report["collisions"], want);
+
+    // The checkout stands for trunk when the queue names none.
+    fs::create_dir_all(dir.join(a))?;
+    fs::write(dir.join(format!("{a}/0232_x.sql")), "")?;
+    let one = json!({"queue": [{"pr": 1, "files": [format!("{a}/0232_y.sql")]}]});
+    fs::write(&queue, one.to_string())?;
+    let report: Value = serde_json::from_slice(&run(dir, &["--queue", path], 1)?)?;
+    assert_eq!(
+        report["collisions"][0]["against"],
+        format!("trunk {a}/0232_x.sql")
+    );
+    fs::write(&queue, r#"{"queue": []}"#)?;
+    run(dir, &["--queue", path], 0)?;
+    fs::write(&queue, r#"{"queues": []}"#)?;
+    run(dir, &["--queue", path], 2)?;
+    run(dir, &["--queue", path, "--only", "secrets"], 2)?;
+    Ok(())
+}
+
+#[test]
+fn a_lock_may_name_files_from_its_own_folder_and_says_what_drifted() -> Result<()> {
+    let temp = fixture()?;
+    let dir = temp.path();
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let lock = |rows: &str| fs::write(dir.join("assets/checksums"), rows);
+    for path in ["a b", "./assets/a b", "lib/../assets/a b", "../assets/a b"] {
+        lock(&format!("{abc}  {path}\n"))?;
+        run(dir, &["--only", "conformance-lock"], 0)?;
+    }
+    for (rows, rule) in [
+        (format!("{abc}  ../../a b\n"), "outside-repo"),
+        (format!("{abc}  /etc/hosts\n"), "outside-repo"),
+        (format!("{abc}  gone\n"), "missing-file"),
+        (format!("{abc}  a b\n{abc}  assets/a b\n"), "duplicate"),
+    ] {
+        lock(&rows)?;
+        let out = String::from_utf8(run(dir, &["--only", "conformance-lock"], 1)?)?;
+        assert!(
+            out.contains(&format!("conformance-lock/{rule}")),
+            "{rows}: {out}"
+        );
+    }
+    lock(&format!("{abc}  a b\n"))?;
+    fs::write(dir.join("assets/a b"), "changed")?;
+    let out = String::from_utf8(run(dir, &["--only", "conformance-lock"], 1)?)?;
+    assert!(
+        out.contains("assets/a b changed (lock ba7816bf8f01, file "),
+        "{out}"
+    );
+    Ok(())
+}
+
+#[test]
 fn version_is_the_crate_name_and_the_package_version() -> Result<()> {
     let out = Command::new(env!("CARGO_BIN_EXE_siso-fast-gates"))
         .arg("--version")

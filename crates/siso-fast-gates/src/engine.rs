@@ -99,6 +99,40 @@ pub fn default_threads() -> usize {
         .unwrap_or(4)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct QueueReport {
+    pub schema: &'static str,
+    pub ok: bool,
+    pub collisions: Vec<migration_collisions::Collision>,
+}
+
+/// Checks the migration numbers of a queue of pull requests, read from the JSON file `queue`, against trunk and each other.
+pub fn run_queue(opts: &RunOptions, queue: &std::path::Path) -> Result<QueueReport, String> {
+    let cfg = load_gates_config(&opts.repo, None)?.migrations;
+    if cfg.dirs.is_empty() && cfg.discover.is_empty() {
+        return Err(
+            "gates.config.json names no migration folder (migrations.dirs or migrations.discover)"
+                .into(),
+        );
+    }
+    let text = std::fs::read(queue).map_err(|e| format!("cannot read {}: {e}", queue.display()))?;
+    let input: migration_collisions::Queue = serde_json::from_slice(&text)
+        .map_err(|e| format!("invalid queue {}: {e}", queue.display()))?;
+    let trunk = match input.trunk {
+        Some(files) => files,
+        None => walk_repo(&opts.repo, opts.threads.unwrap_or_else(default_threads))?
+            .into_iter()
+            .map(|f| f.rel_path)
+            .collect(),
+    };
+    let collisions = migration_collisions::queue_collisions(&trunk, &input.queue, &cfg);
+    Ok(QueueReport {
+        schema: "siso-fast-gates.queue/1",
+        ok: collisions.is_empty(),
+        collisions,
+    })
+}
+
 /// Runs the selected gates against `opts.repo` in a single parallel pass.
 pub fn run_engine(opts: &RunOptions) -> Result<EngineReport, String> {
     let total_t0 = Instant::now();
@@ -409,7 +443,7 @@ pub fn run_engine(opts: &RunOptions) -> Result<EngineReport, String> {
     if run_migrations {
         reports_by_id.insert(
             GateId::MigrationCollisions,
-            migration_collisions::run(&files, &gates_cfg.migrations.dirs),
+            migration_collisions::run(&files, &gates_cfg.migrations),
         );
     }
     if run_secrets {

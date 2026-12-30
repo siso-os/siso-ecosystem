@@ -5,7 +5,9 @@
 resolver = "3"
 members = ["siso-fast-cas", "siso-fast-gates"]
 exclude = [
+    "siso-command-guard",
     "siso-fact-index",
+    "siso-fast-graph",
     "siso-git-guard",
     "siso-leak-scan",
     "siso-pg-proxy",
