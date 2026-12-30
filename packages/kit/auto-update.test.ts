@@ -215,6 +215,22 @@ test('5: child env is allowlisted (no GH_TOKEN or secrets) unless listed in SISO
 
 describe('deliverEdge parallel checks', { concurrency: 4 }, () => {
 
+test('5b: the native tools that the caller built reach the gates, so no older one on the machine judges the client', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  const doctor = node(`
+    const findings = process.env.SISO_NATIVE_BIN_DIR === '/built/for/this/release' ? [] : [{ rule: 'OLD_TOOLS' }];
+    console.log(JSON.stringify({ ok: findings.length === 0, findings }));
+  `);
+  const prev = process.env['SISO_NATIVE_BIN_DIR'];
+  t.after(() => { if (prev === undefined) delete process.env['SISO_NATIVE_BIN_DIR']; else process.env['SISO_NATIVE_BIN_DIR'] = prev; });
+  process.env['SISO_NATIVE_BIN_DIR'] = '/built/for/this/release';
+  const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd: doctor });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.findings, 0);
+});
+
 test('6: protected paths block live/frozen in any case and kit.lock params.protectedPaths, naming them', (t) => {
   const k = kitRepo(t);
   k.push();
