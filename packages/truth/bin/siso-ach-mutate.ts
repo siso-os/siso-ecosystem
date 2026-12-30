@@ -385,7 +385,8 @@ const copy = join(work, 'repo');
 try {
   // One V8 compile cache for every child (content-keyed by V8): persistent beside the verdicts, else for this run only;
   // never in the caller's TMPDIR.
-  const compileCache = process.env['NODE_COMPILE_CACHE'] ?? join(cacheReadOnly ? work : (cacheDir ?? work), 'node-compile-cache');
+  const compileCache = resolve(process.env['NODE_COMPILE_CACHE'] || join(cacheReadOnly ? work : (cacheDir ?? work), 'node-compile-cache'));
+  try { mkdirSync(compileCache, { recursive: true }); } catch (e) { console.error(`siso-ach-mutate: no compiled code is kept: ${String(e)}`); }
   const env: NodeJS.ProcessEnv = { ...process.env, TZ: 'UTC', NODE_COMPILE_CACHE: compileCache };
   const timeoutMs = (m: Mutant): number => Math.max(1, Number(m.timeout) || timeoutSec) * 1000;
   let copyReady: Promise<string> | null = null;
@@ -419,6 +420,12 @@ try {
     const got = snapshot(dir);
     return got.size === want.size && [...want].every(([k, s]) => got.get(k) === s);
   };
+  /** Node keeps a file's compiled code by its path, so every clone would compile the same files again. Portable paths are counted from the cache
+   *  folder: each clone has a link to the one cache at the same place beside it, and all of them share its entries. Node checks an entry
+   *  against the text of the file it loads, so a mutated file never runs another's code. */
+  const cacheLinkOf = (dir: string): string => join(dirname(dir), 'v8');
+  const cloneEnv = (dir: string, own: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+    ({ ...own, NODE_COMPILE_CACHE: cacheLinkOf(dir), NODE_COMPILE_CACHE_PORTABLE: '1' });
   /** A pooled hardlink clone of the pristine copy (node_modules a link to the live one). At most --jobs exist
    *  at once, since at most --jobs tasks hold one. A clone goes back to the pool only when a snapshot shows the run left it
    *  as it was (a fail-fast kill skips a test's cleanup); otherwise it is removed and the next task makes a fresh one. */
@@ -426,7 +433,9 @@ try {
     let dir = idle.pop();
     if (dir === undefined) {
       const base = await ensureCopy();
-      dir = join(work, `c${++clones}`);
+      dir = join(work, `c${++clones}`, 'repo');
+      mkdirSync(dirname(dir));
+      symlinkSync(compileCache, cacheLinkOf(dir), 'dir');
       await fastClone(base, dir, { hardlink: true });
       for (const name of LINKED) if (existsSync(join(repo, name))) symlinkSync(join(repo, name), join(dir, name), 'dir');
       snaps.set(dir, snapshot(dir));
@@ -435,7 +444,7 @@ try {
     try { return await task(held); } finally {
       removeCopy(join(held, '.out')); // generated output never carries into the next run
       if (pristine(held)) idle.push(held);
-      else { snaps.delete(held); removeCopy(held); }
+      else { snaps.delete(held); removeCopy(dirname(held)); }
     }
   };
   /** Runs `task` with `rel` mutated in a pooled clone; the original is restored (and re-recorded) before reuse. */
@@ -511,7 +520,7 @@ try {
       const genv = { ...env, TMPDIR: gtmp };
       const r = inRepo
         ? await runCmd(cmd, { cwd: repo, env: genv, timeoutMs: ms })
-        : await inClone((dir) => runCmd(cmd, { cwd: dir, env: genv, timeoutMs: ms }));
+        : await inClone((dir) => runCmd(cmd, { cwd: dir, env: cloneEnv(dir, genv), timeoutMs: ms }));
       const h = harnessVerdict(cmd, r.out);
       const ok = r.status === 0 && !r.timedOut && !r.error && h.ok;
       if (ok && cache !== null && cacheDir !== null) {
@@ -532,7 +541,7 @@ try {
       const benv = { ...env, TMPDIR: btmp };
       const r = pureCmd(job.cmd)
         ? await runCmd(job.cmd, { cwd: repo, env: benv, timeoutMs: ms })
-        : await inClone((dir) => runCmd(job.cmd, { cwd: dir, env: benv, timeoutMs: ms }));
+        : await inClone((dir) => runCmd(job.cmd, { cwd: dir, env: cloneEnv(dir, benv), timeoutMs: ms }));
       const harness = harnessVerdict(job.cmd, r.out);
       const green = r.status === 0 && !r.timedOut && !r.error && harness.ok;
       if (green && cache !== null && cacheDir !== null) {
@@ -557,7 +566,7 @@ try {
     mkdirSync(mtmp, { recursive: true });
     const mutEnv = { ...env, SISO_ACH_MUTANT_ID: m.id, TMPDIR: mtmp };
     const runClone = (cmd: string, fastKill: boolean): Promise<RunResult> => inMutatedClone(rel, v, (dir) => runCmd(cmd, {
-      cwd: dir, env: mutEnv, timeoutMs: timeoutMs(m),
+      cwd: dir, env: cloneEnv(dir, mutEnv), timeoutMs: timeoutMs(m),
       ...(fastKill ? { stopWhen: failedOnAssertion } : {}),
     }));
     /** The killer hint: a kill by the remembered test alone, counted only when that test is green unmutated. */
