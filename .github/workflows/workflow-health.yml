@@ -74,7 +74,8 @@ jobs:
           cat "$RUNNER_TEMP/faults.md" >> "$GITHUB_STEP_SUMMARY"
           end=$(node -p 'crypto.randomUUID()')
           { echo "code=$code"; echo "faults<<$end"; head -c 50000 "$RUNNER_TEMP/faults.md"; echo; echo "$end"; } >> "$GITHUB_OUTPUT"
-          exit "$code"
+          # A fault is told below and is no fault of this workflow: red for it, tomorrow's look would name this one, and never stop.
+          [ "$code" = 1 ] || exit "$code"
   # This job holds a token that writes issues, so it checks nothing out and runs no code of ours.
   tell:
     needs: [look]
