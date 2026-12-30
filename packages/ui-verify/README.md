@@ -2,6 +2,8 @@
 
 Zero-dependency browser and HTTP API verification gates for loopback web apps: `chrome.ts`, `dev-fuzz-guard.ts`, `door-tester.ts`, `pixel-diff.ts` (Rust + bit-exact TS), `pixel-judge.ts`, `smoke.ts`, `cut-off.ts`, and `press/`.
 
+`ui-laws` checks each app root’s `index.html` (set `roots` in a monorepo) for `<html translate="no">` and `<meta name="google" content="notranslate">` in the head. Use `<!-- allow-translate: public multilingual site -->` to opt out. Set `"allow": {"PROTECT_APP_PAGE": 0}` or use the current count to turn warnings into a limit.
+
 ## Route contracts
 
 Run `node bin/siso.ts verify-routes --url http://127.0.0.1:3000 --config routes.json --json` against a local test server.

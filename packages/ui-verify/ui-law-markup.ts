@@ -1,9 +1,10 @@
 // Use the linter's offset-preserving masks so tag-like strings and comments cannot manufacture controls.
+import { htmlAttributes } from './html-tree.ts';
 import type { AppLawSource } from './ui-law-app.ts';
 
 export const MARKUP_RULES = [
   'NO_RAW_STYLE_VALUE', 'CLICK_NEEDS_KEYBOARD', 'REQUIRE_ACCESSIBLE_NAME', 'NO_PHONE_OVERFLOW',
-  'NO_SILENT_CATCH', 'PROTECT_CODE_CELL',
+  'NO_SILENT_CATCH', 'PROTECT_CODE_CELL', 'PROTECT_APP_PAGE',
 ] as const;
 
 type Rule = typeof MARKUP_RULES[number];
@@ -17,6 +18,31 @@ function tagEnd(code: string, start: number): number {
     if (code[i] === '>' && braces === 0) return i;
   }
   return code.length;
+}
+
+function attribute(tag: string, name: string): string | undefined {
+  return [...htmlAttributes(tag)].find(([key]) => key === name)?.[1].toLowerCase();
+}
+
+function appPage({ path, raw }: AppLawSource, hits: Hit[]): void {
+  if (!/(?:^|\/)index\.html$/i.test(path) || /(?:^|\/)(?:_archive|dist|docs|fixtures|ui-hub)\//i.test(path)) return;
+  // Consume whole comments and raw text elements so examples cannot stand in for real tags.
+  const tokens = /<!--[\s\S]*?-->|<(script|style|title|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>|<\/?[a-z][\w:-]*(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+  let root: number | undefined;
+  let protectedRoot = false, inHead = false, meta = false;
+  for (const { 0: tag, index } of raw.matchAll(tokens)) {
+    if (tag.startsWith('<!--')) {
+      if (/^\s*allow-translate:\s*\S/i.test(tag.slice(4, -3))) return;
+    } else if (/^<html[\s>]/i.test(tag) && root === undefined) {
+      root = index;
+      protectedRoot = attribute(tag, 'translate') === 'no';
+    } else if (/^<head[\s>]/i.test(tag)) inHead = true;
+    else if (/^<(?:\/head|body)[\s>]/i.test(tag)) inHead = false;
+    else if (inHead && /^<meta\s/i.test(tag) && attribute(tag, 'name') === 'google'
+      && attribute(tag, 'content') === 'notranslate') meta = true;
+  }
+  if (!protectedRoot || !meta) hits.push({ offset: root ?? 0, rule: 'PROTECT_APP_PAGE',
+    message: 'set <html translate="no"> and <meta name="google" content="notranslate"> in the head or explain <!-- allow-translate: reason -->' });
 }
 
 function controls({ codeOnly, noComments }: AppLawSource, hits: Hit[]): void {
@@ -61,6 +87,7 @@ export function markupHits(source: AppLawSource, tokens: boolean): Hit[] {
   const handler = /(?:^|\/)(?:ui|web|components|pages|views|frontend)\/.*\.[jt]s$/i.test(path);
   const sheet = /\.s?css$/i.test(path);
   if (!sheet && !screen && !handler) return hits;
+  appPage(source, hits);
   if (screen) controls(source, hits);
   if (!sheet) {
     for (const m of codeOnly.matchAll(/\bcatch\s*(?:\([^)]*\)\s*)?\{\s*\}|\.catch\s*\(\s*(?:\([^)]*\)|\w+)\s*=>\s*\{\s*\}/g)) {

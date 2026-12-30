@@ -93,7 +93,10 @@ export function runUiLaws(argv: readonly string[]): number {
   const off = new Set(strings(parsed['off']));
   // In an app with no doors this law names every import from a sibling folder, which says nothing about the app.
   if (parsed['doors'] !== true) off.add('NO_CROSS_MODULE_INTERNAL_IMPORT');
-  const findings = report.findings.filter((f) => !off.has(f.rule));
+  // Only the entry page of each app root is in scope. Nested sites can be public or multilingual.
+  const entries = new Set((roots.length ? roots : ['']).map((root) => join(root, 'index.html')));
+  const findings = report.findings.filter((f) => !off.has(f.rule)
+    && (f.rule !== 'PROTECT_APP_PAGE' || entries.has(join(f.file))));
   const css = isRecord(parsed['css']) ? parsed['css'] : {};
   const census = sheets.length === 0 ? null : runCssCensus(sheets, sources, {
     preservePrefixes: strings(css['preservePrefixes']),
@@ -119,18 +122,23 @@ export function runUiLaws(argv: readonly string[]): number {
   for (const f of findings) counts.set(f.rule, (counts.get(f.rule) ?? 0) + 1);
   if (census !== null) counts.set('css', census.findings.length);
   if (boundary !== null) counts.set('alerts', boundary.length);
-  const over = [...counts].filter(([key, n]) => n > limit(key)).map(([key]) => key);
+  // Existing adopters have no allowance for this new law until they record their first count.
+  const advisory = (key: string): boolean => key === 'PROTECT_APP_PAGE' && allow[key] === undefined;
+  const over = [...counts].filter(([key, n]) => !advisory(key) && n > limit(key)).map(([key]) => key);
 
   if (argv.includes('--json')) {
     const data = { checkedFiles: files.length, counts: Object.fromEntries(counts), over, findings, boundary, css: census?.findings ?? null };
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
   } else {
     for (const f of boundary ?? []) process.stdout.write(`${f.where} [${f.rule}] ${f.message}\n`);
-    const shown = findings.filter((f) => over.includes(f.rule));
+    const shown = findings.filter((f) => over.includes(f.rule) || advisory(f.rule));
     const dead = over.includes('css') ? census?.findings ?? [] : [];
     for (const f of shown.slice(0, 40)) process.stdout.write(`${f.file}:${f.line} [${f.rule}] ${f.message}\n`);
     for (const f of dead.slice(0, 20)) process.stdout.write(`${f.file}:${f.line} [css ${f.kind}] ${f.name.slice(0, 80)}\n`);
-    for (const [key, n] of counts) if (n > 0) process.stdout.write(`${over.includes(key) ? 'FAIL' : 'ok  '} ${key}: ${n} (allowed ${limit(key)})\n`);
+    for (const [key, n] of counts) if (n > 0) {
+      if (advisory(key)) process.stdout.write(`WARN ${key}: ${n} (set allow.${key} to enforce)\n`);
+      else process.stdout.write(`${over.includes(key) ? 'FAIL' : 'ok  '} ${key}: ${n} (allowed ${limit(key)})\n`);
+    }
     if (parsed['doors'] !== true) process.stdout.write('NOT MEASURED module doors: set "doors": true if this app has them\n');
     if (census === null) process.stdout.write('NOT MEASURED css: no stylesheet under the roots\n');
     process.stdout.write(`ui-laws: ${files.length} files, ${findings.length} findings, ${census?.findings.length ?? 0} dead CSS, ${over.length} over limit\n`);

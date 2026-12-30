@@ -30,38 +30,11 @@ import {
 import { diffAria } from './route-har-replay.ts';
 import { formatSmokeReport, parseRoutes, parseViewports, runSmoke } from './smoke.ts';
 import { auditMatrixReceiptFile, auditRepoUi } from './ui-parity-vaccines.ts';
+import { type Node as El, parseHtml, raw as rawText, squeeze, textOf, walk as walkEls } from './html-tree.ts';
 import { controlsOf, type Control } from './ui-structure-lock.ts';
 import { main as runPressMain } from './bin/run-press.ts';
 
-// A small HTML tree builder of our own (ui-structure-lock keeps its parser private): tags, attributes, text; scripts and comments dropped.
-interface El { tag: string; attrs: Record<string, string>; kids: El[]; text: string; parent: El | null }
-const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'area', 'col', 'wbr']);
-const TOKEN = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|([^<]+)/gi;
-function parseHtml(html: string): El {
-  const root: El = { tag: '#root', attrs: {}, kids: [], text: '', parent: null };
-  let cur = root;
-  for (const m of html.matchAll(TOKEN)) {
-    if (m[2] !== undefined) { // closing tag: pop to the nearest matching open element
-      const t = m[2].toLowerCase();
-      for (let n: El | null = cur; n !== null && n !== root; n = n.parent) if (n.tag === t) { cur = n.parent ?? root; break; }
-    } else if (m[3] !== undefined) {
-      const tag = m[3].toLowerCase();
-      const attrs: Record<string, string> = {};
-      for (const a of (m[4] ?? '').matchAll(/([^\s=/"'>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) attrs[(a[1] ?? '').toLowerCase()] = unent(a[2] ?? a[3] ?? a[4] ?? '');
-      const el: El = { tag, attrs, kids: [], text: '', parent: cur };
-      cur.kids.push(el);
-      if (!VOID.has(tag) && !m[0].endsWith('/>')) cur = el;
-    } else if (m[5] !== undefined) cur.kids.push({ tag: '#text', attrs: {}, kids: [], text: m[5], parent: cur });
-  }
-  return root;
-}
-
-// ---- HTML -> ARIA YAML ----------------------------------------------------------------------------------------------------
-const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-function unent(s: string): string { return s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => (e[0] === '#' ? String.fromCodePoint(e.charAt(1).toLowerCase() === 'x' ? Number.parseInt(e.slice(2), 16) : Number.parseInt(e.slice(1), 10)) : ENT[e.toLowerCase()] ?? m)); }
-const squeeze = (s: string): string => unent(s).replace(/\s+/g, ' ').trim();
-const rawText = (n: El): string => (n.tag === '#text' ? n.text : n.kids.map(rawText).join(''));
-const textOf = (n: El): string => squeeze(rawText(n));
+// ---- HTML -> ARIA YAML ----
 const attr = (n: El, k: string): string | undefined => n.attrs[k];
 const MAX_TEXT = 120;
 const clip = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}…` : s);
@@ -91,8 +64,6 @@ function roleOf(n: El): string | null {
   if (n.tag === 'section' || n.tag === 'form' || n.tag === 'fieldset') return n.tag === 'section' && attr(n, 'aria-label') === undefined ? null : (LANDMARK[n.tag] ?? null);
   return LANDMARK[n.tag] ?? null;
 }
-
-const walkEls = (n: El, f: (n: El) => void): void => { f(n); for (const k of n.kids) walkEls(k, f); };
 
 /** Parse once; hand back the ARIA tree. `build` closes over the id/label maps so names resolve like a browser's. */
 function ariaTree(html: string): AriaNode[] {
