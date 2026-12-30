@@ -1,6 +1,6 @@
 {
   "name": "@siso/ecosystem",
-  "version": "3.46.3",
+  "version": "3.46.4",
   "private": true,
   "type": "module",
   "description": "Bedrock supplies checks, proofs and reusable TypeScript modules for apps and agents.",
