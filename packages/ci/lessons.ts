@@ -10,7 +10,7 @@ import { logFailures, steady } from './verify-digest.ts';
 export const LESSONS_SCHEMA = 'siso.ci-lessons/1';
 const DAY = 86_400_000, KEEP_DAYS = 30, MAX_PAGES = 10, AT_ONCE = 4, MAX_LEDGER = 64 * 1024 * 1024;
 
-/** What failed. `machine` is a job that stopped without a failing step: its runner died or never started. */
+/** What failed. `machine` is a job that stopped without a failing step: its runner died, never started, or it was cancelled. */
 export interface Note { readonly kind: string; readonly name: string; readonly message?: string }
 export interface RunRow {
   readonly repo: string;
@@ -122,6 +122,8 @@ export async function collect(before: Ledger, options: CollectOptions): Promise<
     const jobs = list(parseJson(await read(`repos/${repo}/actions/runs/${String(row.id)}/attempts/${String(attempt)}/jobs?per_page=100`)), 'jobs');
     const red = jobs.filter(job => ['failure', 'timed_out', 'startup_failure'].includes(text(job, 'conclusion')));
     const said = (await mapBounded(red, AT_ONCE, job => jobNotes(read, repo, job, logs))).flat();
+    // GitHub also calls a run failed when no job failed but one was cancelled, as when no runner ever took it.
+    if (!green && !said.length) said.push(...jobs.filter(job => text(job, 'conclusion') === 'cancelled').map(job => ({ kind: 'machine', name: `${text(job, 'name')}: cancelled before it finished` })));
     if (!green && !said.length) said.push({ kind: 'step', name: `${row.workflow}: did not start` });
     const keys = said.map((note) => { const key = noteKey(note); notes[key] = note; return key; });
     return { ...row, failed: [...new Set(keys)].toSorted(), ...(green ? { retried: true as const } : {}) };
