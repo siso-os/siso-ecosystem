@@ -16,7 +16,7 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 - `npm run verify`: cached checks. `npm run verify:push`: proofs before pushing.
 - `node bin/siso.ts ship`: refresh proofs and verify (the queue certifies).
 - `node bin/siso.ts release <patch|minor>`: release.
-- `npm run check:fast -- <file>...`: typecheck, lint, ast-grep and sibling tests.
+- `npm run check:fast -- <file>...`: typecheck, lint, ast-grep, sibling tests, v2 gate, shape.
 - `node --run typecheck:quick`: types.
 - `npm test`: changed suites. `npm run test:cold` runs all. Zero failed, skipped or todo.
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests, rubric.
