@@ -79,6 +79,7 @@ const ROWS: readonly (readonly [re: RegExp, kind: FailureKind, name: number, mes
   [/^((?:[A-Za-z]:)?[^\s():]+\.\w+:\d+(?::\d+)?)(?: -|:)? error:? (.*)$/, 'compiler', 2, undefined, 1],
   [/^::error(?: [^:]*?file=([^,:]+)[^:]*)?::(.*)$/, 'actions', 2, undefined, 1],
   [/^##\[error\](.*)$/, 'actions', 1],
+  [/^FAIL (\S+\.\w+) (?:\d+ ms\b.*|\(\d+ms\))$/, 'node', 1],
   [/^FAIL ([\w-][\w. -]*?)(?:\s+\d+ ms|: (.*))?$/, 'check', 1, 2],
 ];
 
@@ -103,6 +104,9 @@ function detail(found: Found, line: string): void {
   if (panic) { found.at ??= LOCATION.exec(panic[2] ?? '')?.[1] ?? ''; return; }
   const place = /^(?:location:|at |❯|-->|[\w./-]+_test\.go:\d)/.test(text) ? LOCATION.exec(text)?.[1] : undefined;
   if (place && !place.includes('node_modules')) found.at ??= place;
+  // siso-test lists the failing tests of a file below it. A parent test says only how many of its children failed.
+  const listed = /^ {2}x (?!.*: \d+ subtests? failed$)(.+)$/.exec(line)?.[1];
+  if (listed) { found.message ??= listed; return; }
   const said = SAID.exec(text);
   if (said) found.message ??= unquote(/^(?:error:|E {3,}|[\w./-]+_test\.go)/.test(text) ? said[1] ?? '' : text);
 }
@@ -129,7 +133,7 @@ function findFailures(lines: readonly string[]): Found[] {
     } else {
       const found = row(line);
       if (found) start(found);
-      else if (/^\s*(?:ok \d+|# Subtest|✔ |=== |test .* \.\.\. ok$)/.test(line)) open = undefined;
+      else if (/^\s*(?:ok \d+|# Subtest|✔ |PASS |=== |test .* \.\.\. ok$)/.test(line)) open = undefined;
       else if (open?.kind === 'tap' && /^\s*error: [|>]-?\s*$/.test(line)) block = true;
       else if (open && block && line.trim() !== '') { open.message ??= line.trim(); block = false; }
       else if (open) detail(open, line);

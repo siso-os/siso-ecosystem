@@ -8,7 +8,7 @@ import { field, isRecord, mapBounded, parseJson, parseStrictJson, sha256, writeF
 import { logFailures, steady } from './verify-digest.ts';
 
 export const LESSONS_SCHEMA = 'siso.ci-lessons/1';
-const DAY = 86_400_000, KEEP_DAYS = 30, MAX_PAGES = 10, AT_ONCE = 4, MAX_LEDGER = 64 * 1024 * 1024;
+const DAY = 86_400_000, COMMON = 3, KEEP_DAYS = 30, MAX_PAGES = 10, AT_ONCE = 4, MAX_LEDGER = 64 * 1024 * 1024;
 
 /** What failed, and in which jobs it was ever seen. `machine` is a job that stopped without a failing step: its runner died, never started, or it was cancelled. */
 export interface Note { readonly kind: string; readonly name: string; readonly message?: string; readonly jobs: readonly string[] }
@@ -27,6 +27,8 @@ export interface RunRow {
   readonly retried?: true;
   /** Jobs that were red or cancelled and named no test: whether their tests failed is not known. */
   readonly silent?: readonly string[];
+  /** Keys that only jobs named which began after every other red job had ended: they repeat what those said. */
+  readonly echo?: readonly string[];
 }
 export interface Ledger {
   readonly schema: typeof LESSONS_SCHEMA;
@@ -36,10 +38,12 @@ export interface Ledger {
   readonly guards: Readonly<Record<string, { readonly by: string; readonly at: string }>>;
 }
 export interface Lesson {
-  readonly why: 'standing' | 'came-back' | 'shared' | 'flaky' | 'machine';
+  readonly why: 'standing' | 'came-back' | 'common' | 'shared' | 'flaky' | 'machine';
   readonly repos: readonly string[];
   readonly workflow?: string;
   readonly runs: number;
+  /** How many different changes it hit, when that is why it is here. */
+  readonly changes?: number;
   readonly since: string;
   /** The newest run that failed this way: a lesson last seen before its fix landed needs nobody. */
   readonly last: string;
@@ -132,13 +136,15 @@ export async function collect(before: Ledger, options: CollectOptions): Promise<
     const jobs = list(parseJson(await read(`repos/${repo}/actions/runs/${String(row.id)}/attempts/${String(attempt)}/jobs?per_page=100`)), 'jobs');
     const red = jobs.filter(job => ['failure', 'timed_out', 'startup_failure'].includes(text(job, 'conclusion')));
     const cancelled = green ? [] : jobs.filter(job => text(job, 'conclusion') === 'cancelled').map(job => text(job, 'name'));
-    const said = (await mapBounded(red, AT_ONCE, job => jobNotes(read, repo, job, logs))).flat();
+    const byJob = await mapBounded(red, AT_ONCE, job => jobNotes(read, repo, job, logs)), said = byJob.flat();
+    const ends = red.map(job => text(job, 'completed_at')), last = red.findIndex((job, at) => red.length > 1 && ends.every((end, other) => other === at || end <= text(job, 'started_at')));
+    const first = new Set(byJob.flatMap((notesOf, at) => at === last ? [] : notesOf.map(noteKey))), echo = (byJob[last] ?? []).map(noteKey).filter(key => !first.has(key));
     // GitHub also calls a run failed when no job failed but one was cancelled, as when no runner ever took it.
     if (!said.length) said.push(...cancelled.map(job => ({ kind: 'machine', jobs: [job], name: `${job}: cancelled before it finished` })));
     if (!green && !said.length) said.push({ kind: 'step', jobs: [EVERY_JOB], name: `${row.workflow}: did not start` });
     const keys = said.map((note) => { const key = noteKey(note); notes[key] = { ...note, jobs: [...new Set([...notes[key]?.jobs ?? [], ...note.jobs])].toSorted() }; return key; });
     const silent = [...new Set([...cancelled, ...said.flatMap(note => namesTest(note) ? [] : note.jobs)])].toSorted();
-    return { ...row, failed: [...new Set(keys)].toSorted(), ...(green ? { retried: true as const } : silent.length ? { silent } : {}) };
+    return { ...row, failed: [...new Set(keys)].toSorted(), ...(echo.length ? { echo } : {}), ...(green ? { retried: true as const } : silent.length ? { silent } : {}) };
   };
   await mapBounded(fresh, AT_ONCE, async (one) => {
     try { rows.set(rowKey(one.row), await tell(one)); } catch (error) { unread.push(`${repo} run ${String(one.row.id)}: ${reason(error).trim().split('\n').at(-1) ?? ''}`); }
@@ -160,6 +166,9 @@ const shape = (note: Note): string => {
   const said = steady(note.message ?? '').replace(/(['"`]).*?\1/g, '*').replace(/[\w.-]*\/[\w./-]+/g, '*');
   return said.replace(/[^a-z]/gi, '').length >= 20 ? said : `${note.kind}: ${steady(note.name)}`;
 };
+
+/** The change a run was for. A merge queue makes a new branch for each try of one pull request. */
+const change = ({ branch }: RunRow): string => /^gh-readonly-queue\/.*\/(pr-\d+)-/.exec(branch)?.[1] ?? branch;
 
 /** Everything worth somebody's time, the most urgent first. */
 export function lessons(ledger: Ledger): Lesson[] {
@@ -185,12 +194,18 @@ export function lessons(ledger: Ledger): Lesson[] {
       out.push(lesson('standing', together.map(one => one.key), rows, { workflow: rows[0]?.workflow ?? '', firstBad: rows[0]?.sha ?? '', ...(good ? { lastGood: good } : {}) }));
     }
   }
+  const standing = new Set(out.flatMap(one => one.keys.map(key => `${one.repos.join()}\0${key}`)));
   const byKey = groups(runs.flatMap(row => row.failed.map(key => ({ key, row }))), one => one.key);
   for (const seen of byKey) {
     const key = seen[0]?.key ?? '', guard = guards[key], after = guard ? seen.map(one => one.row).filter(row => row.at > guard.at) : [];
     if (guard && after.length) out.push(lesson('came-back', [key], after, { guard: guard.by }));
     const retried = seen.map(one => one.row).filter(row => row.retried);
     if (retried.length && !isMachine(key)) out.push(lesson('flaky', [key], retried));
+    if (guard || isMachine(key)) continue;
+    for (const rows of groups(seen.map(one => one.row).filter(row => !row.retried && !row.echo?.includes(key)), row => row.repo)) {
+      const changes = new Set(rows.map(change)).size;
+      if (changes >= COMMON && !standing.has(`${rows[0]?.repo ?? ''}\0${key}`)) out.push(lesson('common', [key], rows, { changes }));
+    }
   }
   for (const alike of groups(byKey, seen => { const note = notes[seen[0]?.key ?? '']; return note ? shape(note) : ''; })) {
     const keys = alike.map(seen => seen[0]?.key ?? ''), rows = [...new Set(alike.flat().map(one => one.row))].toSorted((a, b) => a.at.localeCompare(b.at));
@@ -198,13 +213,13 @@ export function lessons(ledger: Ledger): Lesson[] {
     if (keys.every(isMachine)) { if (rows.length > 1) out.push(lesson('machine', keys, rows)); }
     else if (new Set(rows.map(row => row.repo)).size > 1) out.push(lesson('shared', keys, rows));
   }
-  const order: readonly Lesson['why'][] = ['standing', 'came-back', 'shared', 'flaky', 'machine'];
+  const order: readonly Lesson['why'][] = ['standing', 'came-back', 'common', 'shared', 'flaky', 'machine'];
   return out.toSorted((a, b) => order.indexOf(a.why) - order.indexOf(b.why) || b.runs - a.runs || a.since.localeCompare(b.since));
 }
 
 const TITLES: Readonly<Record<Lesson['why'], string>> = {
   'standing': 'Red on the main branch right now', 'came-back': 'Came back after it was guarded',
-  'shared': 'The same failure in more than one repository', 'flaky': 'Passed only on a retry', 'machine': 'The machine stopped, not the code' };
+  'common': 'Hits one change after another', 'shared': 'The same failure in more than one repository', 'flaky': 'Passed only on a retry', 'machine': 'The machine stopped, not the code' };
 
 const minute = (at: string): string => at.replace(/:\d\d(?:\.\d+)?Z$/, 'Z');
 export function formatLessons(found: readonly Lesson[], ledger: Ledger, top = 10): string {
@@ -215,7 +230,7 @@ export function formatLessons(found: readonly Lesson[], ledger: Ledger, top = 10
     for (const one of same.slice(0, top)) {
       const where = `${one.repos.join(', ')}${one.workflow ? ` · ${one.workflow}` : ''}`;
       const from = one.firstBad ? `, first at ${one.firstBad.slice(0, 10)}${one.lastGood ? ` (${one.lastGood.slice(0, 10)} did not fail this way)` : ''}` : '';
-      lines.push(`- ${where}: ${String(one.keys.length)} failing, ${String(one.runs)} runs, since ${minute(one.since)}, last ${minute(one.last)}${from}${one.guard ? `, guarded by ${one.guard}` : ''}`);
+      lines.push(`- ${where}: ${String(one.keys.length)} failing, ${String(one.runs)} runs${one.changes ? ` of ${String(one.changes)} changes` : ''}, since ${minute(one.since)}, last ${minute(one.last)}${from}${one.guard ? `, guarded by ${one.guard}` : ''}`);
       for (const [at, name] of one.names.slice(0, 3).entries()) lines.push(`    ${one.keys[at] ?? ''} ${name}`);
       if (one.names.length > 3) lines.push(`    and ${String(one.names.length - 3)} more`);
     }

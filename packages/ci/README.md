@@ -475,6 +475,7 @@ A red run tells you what failed once. This tells you what fails again, which is 
 
 - **standing**: red on the main branch in two or more runs in a row, with the first bad commit and the last one that did not fail this way.
 - **came-back**: failed again after somebody recorded a guard for it.
+- **common**: hit three or more different changes in one repository. A check belongs earlier, or the test is unreliable.
 - **shared**: one cause in more than one repository, so the fix belongs in the shared package.
 - **flaky**: passed only on a retry of the same commit.
 - **machine**: the runner died, never started, or the job was cancelled. It counts neither for nor against the code.

@@ -54,6 +54,15 @@ assertion \`left == right\` failed`), [{ kind: 'cargo', name: 'math::adds', at: 
     [{ kind: 'cargo', name: 'E0308', at: 'src/lib.rs:3:9', message: 'mismatched types' }]);
   assert.deepEqual(red('--- FAIL: TestAdds (0.00s)\n    sum_test.go:8: got 1'), [{ kind: 'go', name: 'TestAdds', at: 'sum_test.go:8', message: 'got 1' }]);
   assert.deepEqual(red('src/a.ts(3,5): error TS2322: Type A is not B'), [{ kind: 'compiler', name: 'TS2322: Type A is not B', at: 'src/a.ts:3' }]);
+  // Our own runner, siso-test: the file and what it says below it. A parent test only counts its children.
+  assert.deepEqual(red(`PASS test/a.test.ts 12 ms (--mode=cold)
+FAIL test/b.test.ts 22307 ms (--mode=cold; red: never stored)  [own process: src/x.ts:8 spawns processes or threads]
+  x the whole battery: 1 subtest failed
+  x precision: the pack gives no finding: Expected values to be strictly deep-equal: | + actual - expected
+PASS test/c.test.ts 218 ms
+  x not about b
+FAIL 1 red file(s): a red verdict is never cached`), [{ kind: 'node', name: 'test/b.test.ts', message: 'precision: the pack gives no finding: Expected values to be strictly deep-equal: | + actual - expected' }]);
+  assert.deepEqual(red('FAIL test/d.test.ts (41ms)\n  x adds: expected 1 to be 2'), [{ kind: 'node', name: 'test/d.test.ts', message: 'adds: expected 1 to be 2' }]);
   assert.deepEqual(red('::error file=src/a.ts,line=3::bad name'), [{ kind: 'actions', name: 'bad name', at: 'src/a.ts' }]);
 });
 

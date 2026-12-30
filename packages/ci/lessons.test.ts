@@ -7,7 +7,7 @@ import { ciMain } from './cli.ts';
 import { lessonsMain, readGitHub, type Lesson, type Read } from './lessons.ts';
 
 interface FakeRun { id: number; name?: string; branch?: string; event?: string; sha?: string; attempt?: number; ok?: boolean; at?: string; job?: 'log' | 'died' | 'unstarted' | 'cancelled'; log?: string | Error;
-  /** The log of a second job in the same run, red as well. */ other?: string }
+  /** The log of a second job in the same run, red as well. */ other?: string; /** The second job started only once the first had ended. */ after?: boolean }
 const NOW = new Date('2026-05-03T12:00:00Z');
 const at = (hour: number): string => new Date(Date.UTC(2026, 4, 3, hour)).toISOString();
 const vitest = (...names: string[]): string => names.map(name => `2026-05-03T01:00:00.000Z  FAIL  |web| ${name}\n2026-05-03T01:00:00.000Z AssertionError: expected 1 to be 2`).join('\n');
@@ -27,8 +27,8 @@ function gitHub(repos: Record<string, FakeRun[]>) {
     if (id && !id.includes('=')) {
       const run = runs.find(one => String(one.id) === id), job = run?.job ?? 'log';
       const steps = job === 'unstarted' || job === 'cancelled' ? [] : [{ name: 'Set up', conclusion: 'success' }, { name: 'Run tests', conclusion: job === 'died' ? null : 'failure' }];
-      return Promise.resolve(JSON.stringify({ jobs: [{ id: Number(id), name: 'suite', conclusion: job === 'cancelled' ? 'cancelled' : 'failure', steps }, { id: 1, name: 'lint', conclusion: 'success', steps: [] },
-        ...(run?.other ? [{ id: Number(id) + 1000, name: 'other', conclusion: 'failure', steps: [{ name: 'Run tests', conclusion: 'failure' }] }] : [])] }));
+      return Promise.resolve(JSON.stringify({ jobs: [{ id: Number(id), name: 'suite', conclusion: job === 'cancelled' ? 'cancelled' : 'failure', started_at: at(1), completed_at: at(2), steps }, { id: 1, name: 'lint', conclusion: 'success', steps: [] },
+        ...(run?.other ? [{ id: Number(id) + 1000, name: 'other', conclusion: 'failure', started_at: at(run.after ? 2 : 1), completed_at: at(3), steps: [{ name: 'Run tests', conclusion: 'failure' }] }] : [])] }));
     }
     const status = /status=(\w+)/.exec(path)?.[1], page = Number(/&page=(\d+)/.exec(path)?.[1]);
     const rows = runs.filter(run => (run.ok ? 'success' : 'failure') === status).map(run => ({ id: run.id, name: run.name ?? 'full', head_branch: run.branch ?? 'main',
@@ -92,6 +92,16 @@ test('one cause in two repositories is shared, whatever their tests are called',
     'them/other': [{ id: 3, branch: 'c', log: 'not ok 1 - login page\n  ---\n  error: "the price list has no currency for this country"\n  ...' }] });
   const { found } = await ask(newLedger(), hub.read, '--repos', 'us/app,them/site,them/other');
   assert.deepEqual(found.map(one => [one.why, one.repos, one.names]), [['shared', ['them/site', 'us/app'], ['checkout', 'login']]]);
+});
+
+test('a failure that hits one change after another is common, and the job that only repeats it is not', async () => {
+  const log = vitest('a.test.ts > one'), gate = { other: "FAIL gate: suite is 'failure'", after: true };
+  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'x', log, ...gate }, { id: 2, branch: 'x', log, ...gate }, { id: 3, branch: 'gh-readonly-queue/main/pr-7-abc', log, ...gate },
+    { id: 4, branch: 'gh-readonly-queue/main/pr-7-def', log, ...gate }] });
+  assert.deepEqual((await ask(newLedger(), hub.read, '--repos', 'us/app')).found, [], 'two changes, one of them tried twice');
+  const more = gitHub({ 'us/app': [{ id: 1, branch: 'x', log, ...gate }, { id: 3, branch: 'gh-readonly-queue/main/pr-7-abc', log, ...gate }, { id: 5, branch: 'z', log, ...gate }] });
+  const { found } = await ask(newLedger(), more.read, '--repos', 'us/app');
+  assert.deepEqual(found.map(one => [one.why, one.names, one.runs, one.changes]), [['common', ['a.test.ts > one'], 3, 3]]);
 });
 
 test('a pass on a retry names what failed before it, and a dead machine is not a flaky test', async () => {
