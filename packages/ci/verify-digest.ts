@@ -72,7 +72,7 @@ const unquote = (text: string): string => text.trim().replace(/^(['"`])(.*)\1$/,
 /** `- name` rows that a runner prints as one line: pattern, kind, and which group holds what. */
 const ROWS: readonly (readonly [re: RegExp, kind: FailureKind, name: number, message?: number | undefined, at?: number])[] = [
   [/^(?:FAILED|ERROR) ([\w./-]+\.py(?:::\S+)?)(?: - (.*))?$/, 'pytest', 1, 2],
-  [/^\s*FAIL\s+(\S+\.\w+(?: \[[^\]]+\])?(?: > .+)?)$/, 'vitest', 1],
+  [/^\s*FAIL\s+(?:\|[^|]{1,80}\|\s+|\S[^>|]{0,80}?\s{2,})??(\S+\.\w+(?: \[[^\]]+\])?(?: > .+)?)$/, 'vitest', 1],
   [/^test (.+?) \.\.\. FAILED$/, 'cargo', 1],
   [/^\s*--- FAIL: (\S+)/, 'go', 1],
   [/^((?:[A-Za-z]:)?[^\s():]+\.\w+)\((\d+),\d+\): error (\w+: .*)$/, 'compiler', 3, undefined, 1],
