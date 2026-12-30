@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
 //   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR] [--config-path FILE] [--require-scars]
-//   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, their sibling tests, the v2 gate and shape
+//   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, type-aware lint, sibling tests, v2 gate, shape
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
 //   siso-check.ts --push                  before a push: every wall but bench; proofs checked fresh
 //   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its tests jobs run them); proofs fresh
@@ -341,7 +341,8 @@ function neverThere(repo: string, files: readonly string[]): string[] {
 
 /**
  * typecheck always; oxlint, ast-grep and sibling tests over `files` only (none when no code file changed). With code, also the two
- * quick walls that most often turned a pull request red on their own (`siso ci lessons`): the v2 gate on what changed, and shape.
+ * quick walls that most often turned a pull request red on their own (`siso ci lessons`): type-aware lint and the v2 gate on what
+ * changed, and shape.
  */
 export function fastSteps(repo: string, files: readonly string[], env: NodeJS.ProcessEnv = process.env): Step[] {
   const all = steps(repo);
@@ -367,6 +368,9 @@ export function fastSteps(repo: string, files: readonly string[], env: NodeJS.Pr
   // A consumer may call another tool `gates`: only ours knows these flags.
   if (gates?.cmd.includes(GATES) && code.length) out.push({ name: gates.name, cmd: [...gates.cmd, '--only', 'v2', '--changed'] });
   if (shape && code.length) out.push(shape);
+  // Its rules need the types, so only it sees an object made into '[object Object]' or a promise nobody waits for.
+  const typed = pick('oxlint-typeaware'), at = typed?.cmd.indexOf('.') ?? -1;
+  if (typed && at > 0 && code.length) out.push({ name: typed.name, cmd: [...typed.cmd.slice(0, at), ...code] });
   return out;
 }
 
