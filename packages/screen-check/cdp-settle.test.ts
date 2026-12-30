@@ -68,3 +68,37 @@ test('a script that threw in the page is a failure, never a quiet page', async (
   const { signal } = new AbortController();
   await assert.rejects(driver.waitForQuietFrames({ quietFrames: 2, maxFrames: 10, signal }), /settle script failed/);
 });
+
+test('only a finished file skips the half second of network quiet', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  /** How long the driver waited, on a page made of `source` that asked for `urls`. */
+  const waited = async (source: string, ...urls: readonly string[]): Promise<number> => {
+    const heard = new Map<string, (params: Readonly<Record<string, unknown>>) => void>();
+    const tell = (event: string, params: Readonly<Record<string, unknown>>): void => { heard.get(event)?.(params); };
+    const page: CdpPage = Object.assign(Object.create(null), {
+      on: (event: string, fn: (params: Readonly<Record<string, unknown>>) => void) => { heard.set(event, fn); return () => {}; },
+      send: (method: string) => Promise.resolve(method === 'Network.getResponseBody' ? { body: source } : {}),
+      wait: (ms: number) => { t.mock.timers.tick(ms); return Promise.resolve(); },
+    });
+    const driver = await cdpSettleDriver(page);
+    for (const [i, url] of urls.entries()) {
+      tell('Network.requestWillBeSent', { requestId: String(i), type: 'Document', request: { url } });
+      tell('Network.loadingFinished', { requestId: String(i) });
+    }
+    const start = Date.now();
+    await driver.waitForNetworkIdle(new AbortController().signal);
+    return Date.now() - start;
+  };
+  const file = 'file:///tmp/index.html', plain = '<main style="color:#111"><p>Orders</p><a href="/x">More</a></main>';
+  assert.equal(await waited(plain, file), 0);
+  assert.equal(await waited(plain, 'http://127.0.0.1/'), 500, 'a served page');
+  assert.equal(await waited(plain, file, 'file:///tmp/a.css'), 500, 'a page that asked for more');
+  assert.equal(await waited('', file), 500, 'a source that could not be read');
+  for (const mark of ['<SCRIPT>x()</SCRIPT>', '<body onload="x()">', '<img/onerror=x()>', '<iframe srcdoc="x">', '<object data="x">',
+    '<svg><animate dur="1s">', '<svg><set to="x">',
+    '<svg><animateTransform>', '<video autoplay>', '<meta http-equiv="refresh" content="0">',
+    '<img src="a.png">', '<img srcset="a.png 2x">', '<link rel="stylesheet">',
+    '<p style="background:url(a.png)">', '<style>@import "a.css"</style>', '<marquee>x</marquee>', '<!ENTITY s "x">', '<?xml version="1.0"?>']) {
+    assert.equal(await waited(plain + mark, file), 500, mark);
+  }
+});

@@ -482,7 +482,11 @@ export const ARM_EFFECT_SCRIPT = `(() => {
   return true;
 })()`;
 
-/** Stop tracking new timers and wait (bounded) for the ones the press scheduled; true when any were pending. */
+/**
+ * Stop tracking new timers and wait (bounded) for the ones the press scheduled; true when any were pending. The wait is in real time on
+ * purpose. CDP virtual time (`Emulation.setVirtualTimePolicy`) cannot be given back: once its budget is spent the tab's timers stay stopped
+ * through a detach and through every later navigation, and a page with a live event stream freezes at once.
+ */
 const LATE_SCRIPT = `new Promise((done) => {
   const t = window.__pressTimers;
   if (!t) { done(false); return; }

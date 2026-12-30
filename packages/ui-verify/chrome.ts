@@ -1,11 +1,12 @@
 // Chrome over its own pipe: no package to install, and no port that anything else on the machine could reach.
-//   BEDROCK_CHROMIUM=<path> names the browser. Without it: an installed one, then the newest one T3 Code keeps under ~/.t3.
+//   SISO_CHROME_BIN=<path> (or BEDROCK_CHROMIUM) names the browser. Without it: a chrome-headless-shell, which starts quicker, then an installed one.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { findChromiumBinary } from '../testloop/chrome-pool.api.ts';
 
 export type CdpFields = Readonly<Record<string, unknown>>;
 export interface PageSize { readonly width: number; readonly height: number; readonly mobile?: boolean | undefined }
@@ -36,20 +37,8 @@ export interface Browser {
   close(): Promise<void>;
 }
 
-const INSTALLED = [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-];
-export function findChrome(env: NodeJS.ProcessEnv = process.env, home = homedir(), there: (p: string) => boolean = existsSync): string {
-  const named = env['BEDROCK_CHROMIUM'] ?? '';
-  if (named !== '') return named;
-  const shells = join(home, '.t3/tools/chrome-headless-shell');
-  const kept = existsSync(shells) ? readdirSync(shells).flatMap((cpu) => readdirSync(join(shells, cpu)).map((v) => ({ cpu, v }))) : [];
-  const newest = kept.toSorted((a, b) => b.v.localeCompare(a.v, 'en', { numeric: true })).map((k) => join(shells, k.cpu, k.v, 'chrome-headless-shell'));
-  const found = [...INSTALLED, ...newest].find(there);
-  if (found === undefined) throw new Error('no Chrome or Chromium found: name one in BEDROCK_CHROMIUM');
-  return found;
-}
+/** One finder for both slices: the pool's, so the order cannot drift apart. */
+export const findChrome: (env?: NodeJS.ProcessEnv, home?: string, there?: (p: string) => boolean) => string = findChromiumBinary;
 
 type Fields = Readonly<Record<string, unknown>>;
 interface Wire {

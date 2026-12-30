@@ -10,34 +10,48 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import {
-  checkBlankGuard, decodePng, openChrome, type Browser, type CdpPage,
-} from '../../ui-verify/index.ts';
+import { ChromePoolDaemon, createChromiumCdpDriver } from '../../testloop/chrome-pool.api.ts';
+import { checkBlankGuard, decodePng, type Browser, type CdpPage } from '../../ui-verify/index.ts';
 import { shoot } from '../hold-still.ts';
 import {
   HIDE_WORDS, isScreenProbe, judgeScreen, newScreenFindings, SCREEN_PROBE, withBackgrounds, type ScreenFinding, type ScreenProbe,
 } from '../screen-rules.ts';
 
-const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800, mobile: false }, { name: 'mobile', width: 390, height: 844, mobile: true }];
+interface Size { readonly name: string; readonly width: number; readonly height: number; readonly mobile: boolean }
+const DESKTOP: Size = { name: 'desktop', width: 1280, height: 800, mobile: false };
+const PHONE: Size = { name: 'mobile', width: 390, height: 844, mobile: true };
 const TALL = 6000;
 interface Visit { readonly findings: readonly ScreenFinding[]; readonly unreadable: number; readonly notMeasured: string | null }
 
-const quiet = async (still: SettleDriver): Promise<void> => {
-  await still.waitForQuietFrames({ quietFrames: 2, maxFrames: 60, signal: AbortSignal.timeout(10_000) });
-};
+const quiet = async (still: SettleDriver, maxFrames = 60): Promise<boolean> =>
+  (await still.waitForQuietFrames({ quietFrames: 2, maxFrames, signal: AbortSignal.timeout(10_000) })).quiet;
+
+/**
+ * How much of the tall window to photograph: down to the last words the probe found, since only what lies behind words is read. The page is
+ * still laid out and probed at the full height, so a part that scrolls inside itself is measured to its end. A phone page wider than the
+ * phone is zoomed out, and then the picture has another scale than the probe: all of it is taken.
+ */
+export function pictureOfWords(probe: ScreenProbe, size: { readonly width: number; readonly height: number }): { width: number; height: number } | undefined {
+  if (probe.viewWidth !== size.width) return undefined;
+  const last = Math.max(0, ...probe.texts.map(({ at: [, top = 0, , height = 0] }) => top + height));
+  return { width: size.width, height: Math.min(TALL, Math.max(size.height, Math.ceil(last))) };
+}
 
 /** Contrast is read in a tall window, so that what a scroll would show is read too. */
-async function readWords(page: CdpPage, still: SettleDriver, size: typeof VIEWPORTS[number], first: ScreenProbe): Promise<ScreenProbe> {
+async function readWords(page: CdpPage, still: SettleDriver, size: Size, first: ScreenProbe): Promise<ScreenProbe> {
   await page.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: TALL, deviceScaleFactor: 1, mobile: size.mobile });
-  await quiet(still);
+  const rested = await quiet(still);
   const tall = await page.read(SCREEN_PROBE);
   const probe = isScreenProbe(tall) ? tall : first;
   await page.read(HIDE_WORDS);
-  await quiet(still);
-  return withBackgrounds(probe, decodePng(await shoot(page)));
+  // Two frames put the hidden words on screen. A page that never rested before will not rest now: one more second would only pick another moment.
+  await quiet(still, rested ? 60 : 2);
+  // A clip counts from the top of the page, a probe from the top of the window: on a page that starts scrolled down they differ.
+  const top = await page.read('scrollX === 0 && scrollY === 0') === true ? pictureOfWords(probe, size) : undefined;
+  return withBackgrounds(probe, decodePng(await shoot(page, top)));
 }
 
-async function visit(browser: Browser, url: string, route: string, size: typeof VIEWPORTS[number],
+async function visit(browser: Browser, url: string, route: string, size: Size,
   shots: string | undefined): Promise<Visit> {
   const none = (why: string): Visit => ({ findings: [], unreadable: 0, notMeasured: `${size.name} ${route}: ${why}` });
   const page = await browser.newCdpPage?.(size);
@@ -79,7 +93,21 @@ async function visit(browser: Browser, url: string, route: string, size: typeof 
   }
 }
 
-async function run(argv: readonly string[]): Promise<number> {
+export interface ScreenRulesIo {
+  out(text: string): void;
+  err(text: string): void;
+  /** A browser that is already running. Without it, one is started for this run. */
+  readonly openBrowser?: () => Promise<Browser>;
+}
+
+const ownBrowser = async (): Promise<Browser> => {
+  const pool = new ChromePoolDaemon({ driver: createChromiumCdpDriver() });
+  await pool.ensureWarm();
+  return { ...pool.asBrowser(), close: () => pool.close() };
+};
+
+/** The whole command: its arguments in, its exit code out. */
+export async function screenRules(argv: readonly string[], io: ScreenRulesIo): Promise<number> {
   const { values } = parseArgs({
     args: [...argv],
     options: {
@@ -88,19 +116,19 @@ async function run(argv: readonly string[]): Promise<number> {
     },
   });
   if (values.url === undefined) {
-    process.stderr.write('usage: siso screen-rules --url URL [--routes /,/a] [--shots DIR] [--baseline FILE] [--json]\n');
+    io.err('usage: siso screen-rules --url URL [--routes /,/a] [--shots DIR] [--baseline FILE] [--json]\n');
     return 2;
   }
   const known = values.baseline === undefined ? null : parseJson(readFileSync(values.baseline, 'utf8'));
   if (values.shots !== undefined) mkdirSync(values.shots, { recursive: true });
   const visits: Visit[] = [];
-  const browser = await openChrome();
+  const browser = await (io.openBrowser ?? ownBrowser)();
   try {
     for (const route of (values.routes ?? '').split(',')) {
       const url = new URL(route, values.url).href;
-      for (const size of VIEWPORTS) {
-        visits.push(await visit(browser, url, route || new URL(url).pathname, size, values.shots));
-      }
+      // Each size is a visitor of its own, so the two do not wait for each other. The report keeps their order.
+      const at = (size: Size): Promise<Visit> => visit(browser, url, route || new URL(url).pathname, size, values.shots);
+      visits.push(...await Promise.all([at(DESKTOP), at(PHONE)]));
     }
   } finally {
     await browser.close();
@@ -110,17 +138,22 @@ async function run(argv: readonly string[]): Promise<number> {
   const notMeasured = visits.flatMap((v) => v.notMeasured ?? []);
   const unreadable = visits.reduce((n, v) => n + v.unreadable, 0);
   if (values.json) {
-    process.stdout.write(`${JSON.stringify({ findings, notMeasured, unreadable }, null, 2)}\n`);
+    io.out(`${JSON.stringify({ findings, notMeasured, unreadable }, null, 2)}\n`);
   } else {
-    for (const why of notMeasured) process.stdout.write(`NOT MEASURED ${why}\n`);
-    for (const f of findings) process.stdout.write(`${f.rule}  ${f.viewport} ${f.route}  ${f.selector}: ${f.detail}\n`);
-    if (unreadable > 0) process.stdout.write(`NOT MEASURED contrast of ${unreadable} texts that are out of view, faded, covered or over a picture\n`);
+    for (const why of notMeasured) io.out(`NOT MEASURED ${why}\n`);
+    for (const f of findings) io.out(`${f.rule}  ${f.viewport} ${f.route}  ${f.selector}: ${f.detail}\n`);
+    if (unreadable > 0) io.out(`NOT MEASURED contrast of ${unreadable} texts that are out of view, faded, covered or over a picture\n`);
     const excused = all.length - findings.length;
-    process.stdout.write(`screen-rules: ${visits.length - notMeasured.length} of ${visits.length} pages measured, `
+    io.out(`screen-rules: ${visits.length - notMeasured.length} of ${visits.length} pages measured, `
       + `${findings.length} findings${excused > 0 ? `, ${excused} already known` : ''}\n`);
   }
   if (findings.length > 0) return 1;
   return notMeasured.length > 0 ? 2 : 0;
 }
 
-process.exitCode = await run(process.argv.slice(2));
+if (import.meta.main) {
+  process.exitCode = await screenRules(process.argv.slice(2), {
+    out: (text) => { process.stdout.write(text); },
+    err: (text) => { process.stderr.write(text); },
+  });
+}
