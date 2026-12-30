@@ -6,6 +6,7 @@ import { lintUiLawFile, lintUiLaws, UI_LAW_RULES } from './ui-law-lint.ts';
 
 test('catches all screen laws in planted fixtures', () => {
   const report = lintUiLaws([
+    { path: 'index.html', content: '<html><head></head></html>' },
     {
       path: 'src/features/orders/OrdersView.tsx',
       content: [

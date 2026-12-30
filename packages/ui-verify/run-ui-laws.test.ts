@@ -64,3 +64,17 @@ test('configured alert kinds reject a second error parser on a screen', () => {
   assert.equal(run(app, { alerts: { kinds: [] } }).code, 1);
   assert.equal(run(app, { alerts: {} }).code, 2);
 });
+
+test('app entry pages warn until a limit is set and then ratchet independently of nested public sites', () => {
+  const page = '<html><head></head></html>';
+  const files = { 'index.html': page, 'site/index.html': page };
+  const first = run(files);
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /WARN PROTECT_APP_PAGE: 1/);
+  const allow = { PROTECT_APP_PAGE: 1 };
+  assert.equal(run(files, { allow }).code, 0);
+  assert.equal(run(files, { allow: { PROTECT_APP_PAGE: 0 } }).code, 1);
+  const apps = run({ 'one/index.html': page, 'two/index.html': page }, { roots: ['one/', 'two'], allow });
+  assert.equal(apps.code, 1);
+  assert.match(apps.out, /FAIL PROTECT_APP_PAGE: 2/);
+});
