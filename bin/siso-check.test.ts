@@ -13,7 +13,7 @@ import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import type { Ran } from '../test-support/support.ts';
 import {
   CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, liveScanDirs, liveTypesReady, main,
-  NEVER_CACHED, prSteps, pushSteps, quickAstGrep, quickOxlint, quickTypecheck, runOnce, siblingTests, startOrder,
+  NEVER_CACHED, prSteps, pushSteps, REPO_RULES, quickAstGrep, quickOxlint, quickTypecheck, runOnce, siblingTests, startOrder,
   stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
@@ -144,6 +144,16 @@ test('--fast: typecheck, oxlint and ast-grep on the named files, their sibling t
   put(repo, { 'p/data.json': {} });
   assert.deepEqual(fastSteps(repo, ['p/data.json']).map((s) => s.name), ['typecheck', 'ast-grep-scan'], 'oxlint cannot lint only JSON');
   assert.deepEqual(fastSteps(repo, ['p/data.json', 'p/x.ts'])[1]?.cmd.slice(-1), ['p/x.ts'], 'beside code, the JSON is left out');
+});
+
+test('--pr: the tests that hold a rule over the whole repository run on the request, every one of them and only where it is there', (t) => {
+  const rules = (repo: string): readonly string[] | undefined => prSteps(repo).find((s) => s.name === 'repo-rules')?.cmd.slice(1);
+  assert.deepEqual(rules(KIT_ROOT), ['--test', ...REPO_RULES], 'a renamed one would drop out without a word');
+  assert.ok(REPO_RULES.includes('test/repo.test.ts'));
+  const consumer = makeTmp(t, 'no-rules');
+  assert.equal(rules(consumer), undefined);
+  put(consumer, { 'test/repo.test.ts': '' });
+  assert.deepEqual(rules(consumer), ['--test', 'test/repo.test.ts']);
 });
 
 test('--fast with no file: the code files git status names (added, modified, both rename paths), nothing else', (t) => {
