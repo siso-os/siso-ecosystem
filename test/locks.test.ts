@@ -17,7 +17,8 @@ import { ROOT } from '../test-support/harness.ts';
 const BEDROCK = ROOT;
 const TL = join(ROOT, 'packages', 'teeth');
 const TESTS_STEP = '      - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json\n';
-const WF = '.github/workflows/verify.yml', PROOF_SHARDS = /(\n {2}proofs:\n[\s\S]*?)shard: \[1\/3, 2\/3, 3\/3\]/;
+const WF = '.github/workflows/verify.yml', SHARES = Array.from({ length: 12 }, (_, i) => `${i + 1}/12`);
+const PROOF_SHARDS = new RegExp(`(\\n {2}proofs:\\n[\\s\\S]*?)shard: \\[${SHARES.join(', ')}\\]`);
 /** What a change can be made of: leave one kind out of the pull-request paths and such a change runs no check. */
 const PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.rt', '**/*.antt', '.agents/**', '.claude/**', '.github/**'];
 const CORE = 'packages/formal/release-core/src/main.rt';
@@ -239,9 +240,9 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['skip the assembly when a certify job is red', (d) => edit(d, WF, "!cancelled() && needs.plan.result == 'success' && ((", '(('), 'workflow/job-disabled'],
     ['switch certify-pass-k off', (d) => edit(d, WF, /( {2}certify-pass-k:\n {4}needs: \[plan\]\n {4}if: )[^\n]*/, '$1false'), 'workflow/job-disabled'],
     ['prove one shard by hand', (d) => edit(d, WF, '--jobs 4 --shard ${{ matrix.shard }}', '--jobs 4 --shard 1/3'), 'workflow/proof-shard'],
-    ['leave a shard out of the matrix', (d) => edit(d, WF, PROOF_SHARDS, '$1shard: [1/3, 2/3]'), 'workflow/proof-shard'],
+    ['leave a shard out of the matrix', (d) => edit(d, WF, PROOF_SHARDS, `$1shard: [${SHARES.slice(0, -1).join(', ')}]`), 'workflow/proof-shard'],
     ['exclude a shard from the matrix', (d) => edit(d, WF, PROOF_SHARDS,
-      '$1shard: [1/3, 2/3, 3/3]\n        exclude:\n          - shard: 3/3'), 'workflow/proof-shard'],
+      `$1shard: [${SHARES.join(', ')}]\n        exclude:\n          - shard: 12/12`), 'workflow/proof-shard'],
     ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, '--jobs 4 --shard ${{ matrix.shard }}', '--jobs 4 --shard ${{ matrix.part }}'),
       'workflow/proof-shard'],
     ['run the CI clock and test:cold nowhere', (d) => edit(d, WF, / {6}- run: npm run test:cold.*\n/g, ''), 'workflow/ci-clock'],
