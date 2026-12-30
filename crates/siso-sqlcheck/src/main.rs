@@ -221,6 +221,14 @@ fn run() -> Result<u8, String> {
     Ok(u8::from(report.findings.iter().any(|f| f.reason.is_none())))
 }
 fn main() -> ExitCode {
+    if env::args_os().skip(1).eq(["--version"]) {
+        println!(concat!(
+            env!("CARGO_PKG_NAME"),
+            " ",
+            env!("CARGO_PKG_VERSION")
+        ));
+        return ExitCode::SUCCESS;
+    }
     match run() {
         Ok(code) => ExitCode::from(code),
         Err(e) => {

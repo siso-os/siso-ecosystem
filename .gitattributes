@@ -7,4 +7,6 @@
 *.mjs   merge=mergiraf
 *.go    merge=mergiraf
 *.json  merge=mergiraf
+*.md    merge=mergiraf
 *.yml   merge=mergiraf
+*.yaml  merge=mergiraf

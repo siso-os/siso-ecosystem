@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test'
 import { sha256 } from '../contract/contract.api.ts'
 import { main as ossCheck } from '../../bin/siso-oss-check.ts'
 import { checkSqlSafety, PoolDaemon } from '../db/index.ts'
+import { findFactIndexBin } from '../testloop/index.ts'
 import { nativeTools, resolveNativeBinary } from './native-bin.api.ts'
 
 function fixture(t: TestContext) {
@@ -40,6 +41,34 @@ test('native resolution prioritizes explicit paths, disable, cache, local build,
   assert.throws(() => lookup(env), /EACCES/)
   assert.equal(resolveNativeBinary('siso-leak-scan', { binary: local, env }), local)
   assert.equal(lookup({ ...env, SISO_LEAK_SCAN_BIN: local }), local)
+})
+
+test('a Cargo build is found where Cargo puts it: the shared target for a workspace member, its own for any other crate', (t) => {
+  const { root, options } = fixture(t)
+  const manifest = fs.readFileSync(join(import.meta.dirname, '../../crates/Cargo.toml'), 'utf8')
+  const list = (key: string) => [...(new RegExp(`^${key} = \\[([^\\]]*)\\]`, 'm').exec(manifest)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? '')
+  const members = list('members')
+  assert.deepEqual([...members, ...list('exclude')].toSorted(), [...nativeTools].toSorted())
+  for (const tool of nativeTools) {
+    const dir = join(root, 'crates', members.includes(tool) ? '' : tool, 'target/release')
+    mkdirSync(dir, { recursive: true })
+    executable(join(dir, tool))
+    assert.equal(resolveNativeBinary(tool, options), join(dir, tool))
+  }
+})
+
+test('siso-test finds siso-fact-index where this resolver does', (t) => {
+  const { root, options } = fixture(t)
+  const tool = 'siso-fact-index'
+  const crateDir = join(root, 'crates', tool)
+  mkdirSync(join(crateDir, 'target/release'), { recursive: true })
+  writeFileSync(join(crateDir, 'Cargo.toml'), '')
+  const both = () => [resolveNativeBinary(tool, options), findFactIndexBin(join(root, 'other'), { crateDir, env: options.env })]
+  assert.deepEqual(both(), [null, null])
+  for (const path of [join(crateDir, 'target/release', tool), join(root, `${tool}-${process.platform}-${process.arch}`)]) {
+    executable(path)
+    assert.deepEqual(both(), [path, path])
+  }
 })
 
 test('pinned bytes are read once per stamp, and same-length tampering or changed policy fails closed', (t) => {
@@ -153,7 +182,7 @@ test('hydrate-native checks every cached executable against a mandatory manifest
     join(import.meta.dirname, '../../bin/siso.ts'), 'hydrate-native', '--check', '--dir', root,
   ], { encoding: 'utf8' })
   assert.equal(check().status, 1)
-  assert.equal(nativeTools.length, 8)
+  assert.equal(nativeTools.length, 9)
   const pins = nativeTools.map(tool => {
     const name = `${tool}-${process.platform}-${process.arch}`
     executable(join(root, name))

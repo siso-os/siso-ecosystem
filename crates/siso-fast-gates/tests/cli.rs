@@ -244,3 +244,16 @@ fn lock_and_document_checks_reject_symlink_escape() -> Result<()> {
     assert!(receipt.contains("doc-links/broken"));
     Ok(())
 }
+
+#[test]
+fn version_is_the_crate_name_and_the_package_version() -> Result<()> {
+    let out = Command::new(env!("CARGO_BIN_EXE_siso-fast-gates"))
+        .arg("--version")
+        .output()?;
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        concat!("siso-fast-gates ", env!("CARGO_PKG_VERSION"), "\n")
+    );
+    Ok(())
+}

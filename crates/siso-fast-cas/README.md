@@ -5,7 +5,7 @@ Store immutable SHA-256 objects and validate v2 test receipts. Build on Linux or
 ~~~sh
 CARGO_BUILD_JOBS=2 cargo test --locked
 CARGO_BUILD_JOBS=2 cargo build --locked --release
-bin=target/release/siso-fast-cas
+bin=../target/release/siso-fast-cas
 export SISO_TEST_CAS_DIR="$(mktemp -d)"
 "$bin" put Cargo.toml
 digest=$(sha256sum Cargo.toml | cut -d' ' -f1)
@@ -25,7 +25,7 @@ Pass `--cas-dir DIR` to override the environment. The CLI writes a JSON receipt 
 ## Receipt batches
 
 ~~~sh
-target/release/siso-fast-cas verify-cas --cas-dir cache --repo . --batch-json batch.json
+../target/release/siso-fast-cas verify-cas --cas-dir cache --repo . --batch-json batch.json
 ~~~
 
 Each batch is a JSON array of objects with a `file` and a lowercase SHA-256 `prekey`. The verifier checks `v2/<prekey>/<digest>.json` and the secondary store under `more/`. It validates the exact passing header and SHA-256 of the manifest bytes before checking observed inputs. It shares computed digests across parallel work. Use `RAYON_NUM_THREADS` to limit concurrency.
