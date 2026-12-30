@@ -3,7 +3,7 @@
 //   GH_TOKEN=.. GITHUB_REPOSITORY=owner/name siso-workflow-health.ts [--repo DIR] [--branch main] [--except "a.yml b.yml"]
 // DIR is a checkout of the default branch. A line for each fault. Exit: 0 none; 1 some; 2 bad usage, or GitHub does not say.
 import { parseArgs } from 'node:util';
-import { workflowHealth } from '../packages/ci/workflow-health.ts';
+import { workflowHealth } from '../packages/ci/workflow-health.api.ts';
 import { askGitHub } from '../packages/host/index.ts';
 
 const text = { type: 'string' } as const;

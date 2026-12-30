@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
-import { faultsOf, triggersOf, workflowHealth, type Flow, type Run } from './workflow-health.ts';
+import { faultsOf, triggersOf, workflowHealth, type Flow, type Run } from './workflow-health.api.ts';
 
 const DAY = 86_400_000, NOW = Date.parse('2026-12-30T12:00:00Z'), ago = (days: number): number => NOW - days * DAY;
 const run = (end: string, days: number, event = 'schedule'): Run => ({ event, end, at: ago(days), noMachine: false });
@@ -21,8 +21,8 @@ test('what starts a workflow is read from each way of writing `on:`', () => {
   assert.deepEqual(events('name: a\non: push\njobs:\n'), ['push']);
   assert.deepEqual(events("'on': [push, pull_request] # both\n"), ['push', 'pull_request']);
   assert.deepEqual(events('on:\n  - push\n  - release\njobs:\n'), ['push', 'release']);
-  assert.deepEqual(triggersOf("on:\n  # why\n  push:\n    branches: [main]\n  schedule:\n    - cron: '1 2 * * *' # night\n    - cron: \"3 4 * * 1\"\n\njobs:\n  cron:\n"),
-    { events: ['push', 'schedule'], crons: ['1 2 * * *', '3 4 * * 1'] });
+  const both = "on:\n  # why\n  push:\n    branches: [main]\n  schedule:\n    - cron: '1 2 * * *' # night\n    - cron: \"3 4 * * 1\"\n\njobs:\n  cron:\n";
+  assert.deepEqual(triggersOf(both), { events: ['push', 'schedule'], crons: ['1 2 * * *', '3 4 * * 1'] });
   assert.deepEqual(triggersOf("on:\n  schedule: [{ cron: '37 6 * * *' }]\n"), { events: ['schedule'], crons: ['37 6 * * *'] });
   assert.deepEqual(['name: a\n', 'on: { push: {} }\n', 'on:\n  schedule:\n    - every day\n'].map(triggersOf), [null, null, null]);
 });
@@ -49,7 +49,8 @@ test('a weekly, monthly or yearly schedule is late only by its own measure', () 
 test('a scheduled run that GitHub gave no machine is no fault of the workflow, until a week has gone by without a green one', () => {
   const unlucky = { ...run('failure', 0), noMachine: true };
   assert.deepEqual(faults({ clock: [unlucky, run('success', 1)] }), []);
-  assert.deepEqual(faults({ clock: [unlucky], clockPass: ago(8) }), ['no scheduled run has passed in 7 days, for want of a machine; the last that did: 2026-12-22']);
+  assert.deepEqual(faults({ clock: [unlucky], clockPass: ago(8) }),
+    ['no scheduled run has passed in 7 days, for want of a machine; the last that did: 2026-12-22']);
   assert.deepEqual(faults({ clock: [unlucky, run('failure', 1)], clockPass: ago(2) }), ['its last scheduled run did not pass; the last that did: 2026-12-28'],
     'the red run before it still stands');
 });
@@ -129,7 +130,7 @@ test('GitHub without an answer is never "healthy": it throws, whatever it was as
 const FLOW = readFileSync(new URL('../../.github/workflows/workflow-health.yml', import.meta.url), 'utf8');
 const TELL = FLOW.slice(FLOW.indexOf('\n  tell:')), MARK = '        run: |\n', TITLE = 'Workflows that are red or have gone quiet';
 const SCRIPT = TELL.slice(TELL.indexOf(MARK) + MARK.length).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
-interface Issue { number: number; title: string; state: string; body: string; comments: string[]; pull_request?: object }
+interface Issue { number: number; title: string; state: string; body: string; comments: string[]; pull_request?: Record<string, string> }
 const GH = `
 const { readFileSync, writeFileSync } = require('node:fs');
 const a = process.argv.slice(2), at = process.env.HUB + '/issues.json', issues = JSON.parse(readFileSync(at, 'utf8'));

@@ -153,6 +153,7 @@
 - `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in m
 - `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed 
 - `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts
+- `bin/siso-workflow-health.ts` — siso-workflow-health: which workflows of a repository are red or have go
 - `bin/siso.ts` — siso: Unified 1-Command DX Entry Point (crisp verbs, listed in USAGE, + 
 - `bin/speed-loader.ts` — Load this package's TypeScript under node_modules without changing how o
 
