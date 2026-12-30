@@ -587,7 +587,8 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
   test('REAL Chrome: asBrowser() pages are phones or desktops, share nothing, and closing one view leaves the browser warm', async (t) => {
     const server = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' });
-      res.end(req.url === '/dialog' ? '<script>alert("stop"); document.title = "went on"</script>' : '<meta name="viewport" content="width=device-width"><p>hi');
+      const plain = '<meta name="viewport" content="width=device-width"><p>hi';
+      res.end(req.url === '/dialog' ? '<script>alert("stop"); document.title = "went on"</script>' : plain);
     });
     await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     const pool = new ChromePoolDaemon({ driver: createChromiumCdpDriver(), maxActiveContexts: 3 });
@@ -607,7 +608,7 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
       second.newCdpPage({ width: 1280, height: 800 }),
     ]);
     assert.deepEqual([await phone.open(url, 5000), await desktop.open(url, 5000)], [null, null]);
-    assert.deepEqual([await phone.read('[innerWidth, matchMedia("(pointer: coarse)").matches || screen.width === 390]'), await desktop.read('innerWidth')], [[390, true], 1280]);
+    assert.deepEqual([await phone.read('[innerWidth, screen.width]'), await desktop.read('innerWidth')], [[390, 390], 1280]);
 
     await phone.read('document.cookie = "who=phone"; localStorage.setItem("who", "phone"); true');
     assert.equal(await phone.read('document.cookie + localStorage.getItem("who")'), 'who=phonephone');

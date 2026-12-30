@@ -106,7 +106,8 @@ test('findChrome: the one that is named, then the newest headless shell, then an
   const [t3, puppeteer, playwright] = [join(home, '.t3/tools', shell), join(home, '.cache/puppeteer', shell), join(home, '.cache/ms-playwright')];
   const own = `${process.platform}-${process.arch}`;
   assert.throws(() => findChrome({}, home, () => false), /name one in SISO_CHROME_BIN or BEDROCK_CHROMIUM/);
-  for (const dir of [...['99.0', '158.0', '157.9'].map((v) => join(t3, own, v)), join(t3, 'other-cpu', '999.0'), join(puppeteer, 'linux-140.0', 'shell-linux64'),
+  for (const dir of [...['99.0', '158.0', '157.9'].map((v) => join(t3, own, v)), join(t3, 'other-cpu', '999.0'),
+    join(puppeteer, 'linux-140.0', 'shell-linux64'),
     join(playwright, 'chromium_headless_shell-1200', 'chrome-linux'), join(playwright, 'chromium-1300', 'chrome-linux')]) mkdirSync(dir, { recursive: true });
 
   // Best first. Each round takes the winner away, so the next one must be found: that is both the order and the fallback.

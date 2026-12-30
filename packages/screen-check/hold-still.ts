@@ -14,7 +14,10 @@ const MOST_LOOKS = 600;
  * move to another address, a file named in it. A page without any of these is finished once its frames are quiet. Read from the source,
  * because a script can take itself out of the DOM. A word that only looks like one of these costs the usual wait, never a missed change.
  */
-const CAN_CHANGE = /script|\bon[a-z]+\s*=|frame|<(?:object|embed|applet|portal|marquee|animate|set|link|video|audio)|http-equiv|\bsrc(?:set)?\s*=|url\(|@import|<!entity|<\?xml/i;
+const CAN_CHANGE = new RegExp([
+  'script', String.raw`\bon[a-z]+\s*=`, 'frame', '<(?:object|embed|applet|portal|marquee|animate|set|link|video|audio)', 'http-equiv',
+  String.raw`\bsrc(?:set)?\s*=`, String.raw`url\(`, '@import', '<!entity', String.raw`<\?xml`,
+].join('|'), 'i');
 
 const evaluate = async (page: CdpPage, expression: string): Promise<unknown> => {
   const { result } = await page.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });

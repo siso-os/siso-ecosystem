@@ -734,8 +734,10 @@ async function pooledPage(context: IsolatedContextHandle, close: () => Promise<v
   });
   await context.send('Page.addScriptToEvaluateOnNewDocument', { source: NO_WORKERS });
   return {
-    send: context.send,
-    say: context.say,
+    send: (method, params) => context.send(method, params),
+    say: (method, params) => {
+      context.say(method, params);
+    },
     on,
     once: (event, limitMs) => new Promise<CdpFields>((resolve, reject) => {
       const off = on(event, (p) => {

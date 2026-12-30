@@ -94,8 +94,10 @@ test('only a finished file skips the half second of network quiet', async (t) =>
   assert.equal(await waited(plain, 'http://127.0.0.1/'), 500, 'a served page');
   assert.equal(await waited(plain, file, 'file:///tmp/a.css'), 500, 'a page that asked for more');
   assert.equal(await waited('', file), 500, 'a source that could not be read');
-  for (const mark of ['<SCRIPT>x()</SCRIPT>', '<body onload="x()">', '<img/onerror=x()>', '<iframe srcdoc="x">', '<object data="x">', '<svg><animate dur="1s">', '<svg><set to="x">',
-    '<svg><animateTransform>', '<video autoplay>', '<meta http-equiv="refresh" content="0">', '<img src="a.png">', '<img srcset="a.png 2x">', '<link rel="stylesheet">',
+  for (const mark of ['<SCRIPT>x()</SCRIPT>', '<body onload="x()">', '<img/onerror=x()>', '<iframe srcdoc="x">', '<object data="x">',
+    '<svg><animate dur="1s">', '<svg><set to="x">',
+    '<svg><animateTransform>', '<video autoplay>', '<meta http-equiv="refresh" content="0">',
+    '<img src="a.png">', '<img srcset="a.png 2x">', '<link rel="stylesheet">',
     '<p style="background:url(a.png)">', '<style>@import "a.css"</style>', '<marquee>x</marquee>', '<!ENTITY s "x">', '<?xml version="1.0"?>']) {
     assert.equal(await waited(plain + mark, file), 500, mark);
   }
