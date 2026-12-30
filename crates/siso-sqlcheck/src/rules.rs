@@ -276,6 +276,14 @@ impl Check<'_> {
                     t.policies.retain(|p| p != policy);
                 }
             }
+            Statement::AlterPolicy(name, policy, renamed) => {
+                self.record(name);
+                if let (Some(t), Some(new)) = (self.report.catalog.get_mut(name), renamed) {
+                    for p in t.policies.iter_mut().filter(|p| *p == policy) {
+                        p.clone_from(new)
+                    }
+                }
+            }
             Statement::Policy(name, policy) => {
                 self.record(name);
                 self.report
@@ -518,6 +526,22 @@ mod tests {
         assert_eq!(table.constraints.len(), 1);
         assert_eq!(r.findings[0].rule, "MISSING_RLS_ENABLE");
         assert_eq!(r.findings[0].file, 0);
+    }
+
+    #[test]
+    fn an_altered_policy_stays_and_a_renamed_one_is_known_by_its_new_name() {
+        let files = [
+            migration(
+                "CREATE TABLE app.t(k int PRIMARY KEY); CREATE POLICY p ON app.t; CREATE POLICY q ON app.t;",
+            ),
+            migration(
+                "ALTER POLICY p ON app.t USING (k = 1); ALTER POLICY p ON app.t RENAME TO r;",
+            ),
+            migration("BEGIN; ALTER POLICY q ON app.t RENAME TO s; ROLLBACK;"),
+        ];
+        let r = check(&files, &Options::default()).unwrap();
+        assert_eq!(r.catalog.values().next().unwrap().policies, ["r", "q"]);
+        assert!(r.findings.is_empty());
     }
 
     #[test]

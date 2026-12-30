@@ -72,6 +72,8 @@ pub enum Statement {
         elevated: bool,
     },
     Policy(Name, String),
+    /// The table, the policy, and its new name when it gets one.
+    AlterPolicy(Name, String, Option<String>),
     DropPolicy(Name, String),
     With(Vec<Statement>),
     Other,
@@ -191,6 +193,10 @@ impl<'a> Cursor<'a> {
         } else {
             return Ok(None);
         };
+        if kind == "unique" && self.eat("nulls") {
+            self.eat("not");
+            self.need("distinct")?;
+        }
         let needs_group = kind == "check"
             || (!inline && kind != "exclude" && !self.0.first().is_some_and(|t| t.is("using")));
         if needs_group && self.group()?.is_empty() {
@@ -346,18 +352,66 @@ impl<'a> Cursor<'a> {
             Action::NoForce
         } else if self.phrase(&["force", "row", "level", "security"]) {
             Action::Safe
+        } else if self.eat("enable") {
+            // DISABLE TRIGGER is not read on purpose: it switches a guard off.
+            if !self.eat("always") {
+                self.eat("replica");
+            }
+            self.need("trigger")?;
+            self.ident()?;
+            Action::Safe
+        } else if self.eat("set") {
+            self.settings()?;
+            Action::Safe
         } else {
             return Err("unsupported ALTER TABLE action");
         };
         self.end()?;
         Ok(a)
     }
-    fn create(mut self) -> Parsed<Statement> {
+    /// The query that fills a new table, read as any other statement: what it changes counts too.
+    fn query(mut self, depth: usize) -> Parsed<Statement> {
+        if self.eat("with") {
+            self.settings()?;
+        }
+        if self.phrase(&["on", "commit"])
+            && !(self.eat("drop")
+                || self.phrase(&["delete", "rows"])
+                || self.phrase(&["preserve", "rows"]))
+        {
+            return Err("invalid ON COMMIT");
+        }
+        self.need("as")?;
+        if !["select", "with", "values"]
+            .iter()
+            .any(|w| self.0.first().is_some_and(|t| t.is(w)))
+        {
+            return Err("expected a query");
+        }
+        self.statement(depth + 1)
+    }
+    /// The storage settings of a table or a view, in brackets.
+    fn settings(&mut self) -> Parsed<()> {
+        if self.group()?.is_empty() {
+            return Err("empty settings");
+        }
+        Ok(())
+    }
+    fn create(mut self, depth: usize) -> Parsed<Statement> {
         let temporary = self.eat("temp") || self.eat("temporary");
         self.eat("unlogged");
         if self.eat("table") {
             let conditional = self.phrase(&["if", "not", "exists"]);
             let name = self.name()?;
+            if !matches!(self.0.first(), Some(Group(_))) {
+                let made = Statement::Table {
+                    name,
+                    temporary,
+                    conditional,
+                    definitions: Vec::new(),
+                };
+                return Ok(Statement::With(vec![made, self.query(depth)?]));
+            }
             let body = self.group()?;
             let mut definitions = Vec::new();
             if !body.is_empty() {
@@ -432,19 +486,7 @@ impl<'a> Cursor<'a> {
             {
                 return Err("invalid policy command");
             }
-            if self.eat("to") {
-                self.ident()?;
-                while self.symbol(',') {
-                    self.ident()?;
-                }
-            }
-            if self.eat("using") && self.group()?.is_empty() {
-                return Err("empty policy expression");
-            }
-            if self.phrase(&["with", "check"]) && self.group()?.is_empty() {
-                return Err("empty policy check");
-            }
-            self.end()?;
+            self.policy_rule()?;
             return Ok(Statement::Policy(name, policy));
         }
         let replaced = self.phrase(&["or", "replace"]);
@@ -471,6 +513,71 @@ impl<'a> Cursor<'a> {
             _ => return Err("unsupported CREATE statement"),
         }
         Ok(Statement::Other)
+    }
+    /// Who a policy is for and what it lets through: the same words end CREATE POLICY and ALTER POLICY.
+    fn policy_rule(mut self) -> Parsed<()> {
+        if self.eat("to") {
+            self.ident()?;
+            while self.symbol(',') {
+                self.ident()?;
+            }
+        }
+        if self.eat("using") && self.group()?.is_empty() {
+            return Err("empty policy expression");
+        }
+        if self.phrase(&["with", "check"]) && self.group()?.is_empty() {
+            return Err("empty policy check");
+        }
+        self.end()
+    }
+    fn alter_policy(mut self) -> Parsed<Statement> {
+        let policy = self.ident()?;
+        self.need("on")?;
+        let table = self.name()?;
+        if self.phrase(&["rename", "to"]) {
+            let renamed = self.ident()?;
+            self.end()?;
+            return Ok(Statement::AlterPolicy(table, policy, Some(renamed)));
+        }
+        // PostgreSQL takes an ALTER POLICY that changes nothing; here it is a line somebody did not finish.
+        self.present()?;
+        self.policy_rule()?;
+        Ok(Statement::AlterPolicy(table, policy, None))
+    }
+    /// ALTER TYPE .. ADD VALUE. Any other change to a type is not read: it can rewrite a table.
+    fn new_value(mut self) -> Parsed<Statement> {
+        self.name()?;
+        self.need("add")?;
+        self.need("value")?;
+        self.phrase(&["if", "not", "exists"]);
+        self.literal()?;
+        if self.eat("before") || self.eat("after") {
+            self.literal()?;
+        }
+        self.end()?;
+        Ok(Statement::Other)
+    }
+    /// ALTER SEQUENCE .. OWNED BY a column. A new start or step is not read.
+    fn owned_sequence(mut self) -> Parsed<Statement> {
+        self.phrase(&["if", "exists"]);
+        self.name()?;
+        self.need("owned")?;
+        self.need("by")?;
+        self.name()?;
+        if self.symbol('.') {
+            self.ident()?;
+        }
+        self.end()?;
+        Ok(Statement::Other)
+    }
+    fn literal(&mut self) -> Parsed<()> {
+        match self.0.first() {
+            Some(Token::Literal | Token::One) => {
+                self.0 = &self.0[1..];
+                Ok(())
+            }
+            _ => Err("expected a quoted value"),
+        }
     }
     fn drop_stmt(mut self) -> Parsed<Statement> {
         self.eat("foreign");
@@ -754,7 +861,7 @@ impl<'a> Cursor<'a> {
             });
         }
         if self.eat("create") {
-            return self.create();
+            return self.create(depth);
         }
         if self.eat("drop") {
             return self.drop_stmt();
@@ -767,6 +874,23 @@ impl<'a> Cursor<'a> {
                     .position(|t| t.is("grant") || t.is("revoke"))
                     .ok_or("expected grant or revoke")?;
                 return Cursor(&self.0[at + 1..]).privilege(self.0[at].is("revoke"));
+            }
+            if self.eat("policy") {
+                return self.alter_policy();
+            }
+            if self.eat("type") {
+                return self.new_value();
+            }
+            if self.eat("sequence") {
+                return self.owned_sequence();
+            }
+            if self.eat("view") {
+                self.phrase(&["if", "exists"]);
+                self.name()?;
+                self.need("set")?;
+                self.settings()?;
+                self.end()?;
+                return Ok(Statement::Other);
             }
             self.eat("foreign");
             self.need("table")?;
@@ -931,6 +1055,104 @@ mod tests {
             stmt("DELETE FROM t USING (SELECT x FROM y WHERE z) q"),
             Ok(Statement::Delete(_, false))
         ));
+    }
+    #[test]
+    fn statements_that_valid_migrations_use() {
+        for good in [
+            "ALTER TYPE app.state ADD VALUE IF NOT EXISTS 'closed'",
+            "ALTER TYPE state ADD VALUE 'closed' BEFORE 'open'",
+            "ALTER SEQUENCE app.code_seq OWNED BY app.invoices.code",
+            "ALTER SEQUENCE code_seq OWNED BY NONE",
+            "ALTER VIEW app.recent SET (security_invoker = true)",
+        ] {
+            assert!(matches!(stmt(good), Ok(Statement::Other)), "{good}")
+        }
+        for good in [
+            "ALTER TABLE t ENABLE ALWAYS TRIGGER checked",
+            "ALTER TABLE t ENABLE TRIGGER checked",
+            "ALTER TABLE t SET (fillfactor = 70)",
+        ] {
+            assert!(matches!(stmt(good), Ok(Statement::Alter(_, _))), "{good}")
+        }
+        assert!(stmt("CREATE TABLE t (a int, b int, UNIQUE NULLS NOT DISTINCT (a, b))").is_ok());
+        for bad in [
+            "ALTER TYPE state ADD VALUE",
+            "ALTER TYPE state RENAME VALUE 'a' TO 'b'",
+            "ALTER TYPE state ALTER ATTRIBUTE a TYPE text",
+            "ALTER SEQUENCE code_seq OWNED BY",
+            "ALTER SEQUENCE code_seq RESTART",
+            "ALTER VIEW recent SET ()",
+            "ALTER VIEW recent RENAME TO old",
+            "ALTER TABLE t ENABLE ALWAYS TRIGGER",
+            "ALTER TABLE t DISABLE TRIGGER checked",
+            "ALTER TABLE t SET ()",
+            "ALTER TABLE t SET UNLOGGED",
+            "CREATE TABLE t (a int, UNIQUE NULLS (a))",
+        ] {
+            assert!(stmt(bad).is_err(), "{bad}")
+        }
+    }
+    #[test]
+    fn a_table_made_from_a_query_is_a_table_and_its_query_is_read() {
+        for good in [
+            "CREATE TEMP TABLE t ON COMMIT DROP AS SELECT 1",
+            "CREATE TABLE t WITH (fillfactor = 70) AS VALUES (1)",
+            "CREATE TEMP TABLE t ON COMMIT DROP AS WITH q AS (SELECT 1) SELECT x FROM q",
+        ] {
+            let Ok(Statement::With(parts)) = stmt(good) else {
+                panic!("{good}")
+            };
+            assert!(matches!(parts[0], Statement::Table { .. }), "{good}")
+        }
+        let Ok(Statement::With(parts)) =
+            stmt("CREATE TABLE t AS WITH gone AS (DELETE FROM x RETURNING id) SELECT id FROM gone")
+        else {
+            panic!()
+        };
+        assert!(
+            matches!(&parts[1], Statement::With(q) if matches!(q[0], Statement::Delete(_, false)))
+        );
+        for bad in [
+            "CREATE TABLE t",
+            "CREATE TABLE t AS",
+            "CREATE TABLE t AS nonsense",
+            "CREATE TABLE t AS DELETE FROM x",
+            "CREATE TEMP TABLE t ON COMMIT AS SELECT 1",
+        ] {
+            assert!(stmt(bad).is_err(), "{bad}")
+        }
+    }
+    #[test]
+    fn alter_policy() {
+        for good in [
+            "ALTER POLICY seen ON app.t USING (owner = (select app.me())) WITH CHECK (owner = (select app.me()))",
+            "ALTER POLICY seen ON app.t TO reader, public",
+            "ALTER POLICY seen ON app.t WITH CHECK (true)",
+        ] {
+            let Ok(Statement::AlterPolicy(table, policy, None)) = stmt(good) else {
+                panic!("{good}")
+            };
+            assert_eq!(
+                (table.to_string().as_str(), policy.as_str()),
+                ("app.t", "seen")
+            );
+        }
+        assert!(matches!(
+            stmt("ALTER POLICY seen ON app.t RENAME TO read"),
+            Ok(Statement::AlterPolicy(_, _, Some(new))) if new == "read"
+        ));
+        for bad in [
+            "ALTER POLICY seen",
+            "ALTER POLICY seen ON app.t",
+            "ALTER POLICY seen ON app.t USING ()",
+            "ALTER POLICY seen ON app.t WITH CHECK ()",
+            "ALTER POLICY seen ON app.t USING (true) nonsense",
+            "ALTER POLICY seen ON app.t FOR SELECT USING (true)",
+            "ALTER POLICY seen ON app.t RENAME TO",
+            "ALTER POLICY seen ON app.t RENAME TO read USING (true)",
+        ] {
+            assert!(stmt(bad).is_err(), "{bad}")
+        }
     }
     #[test]
     fn create_constraint_trigger() {
