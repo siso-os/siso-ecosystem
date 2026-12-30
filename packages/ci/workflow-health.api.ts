@@ -105,7 +105,7 @@ const runsOf = (all: readonly Record<string, unknown>[]): readonly (Run & { read
   .filter((r) => r.end !== 'skipped' && r.end !== 'neutral' && (r.event === 'schedule' || r.end !== 'cancelled'));
 
 async function flowOf(ask: Ask, branch: string, file: string, text: string, known: Record<string, unknown> | undefined): Promise<Flow> {
-  const triggers = triggersOf(text), state = String(known?.['state'] ?? 'active'), main = encodeURIComponent(branch);
+  const triggers = triggersOf(text), state = typeof known?.['state'] === 'string' ? known['state'] : 'active', main = encodeURIComponent(branch);
   const none = { file, state, triggers, landed: 0, touched: 0, total: 0, recent: [], pushes: [], clock: [], pass: 0, clockPass: 0 };
   if (state === 'disabled_manually' || (triggers !== null && triggers.events.every((e) => BY_HAND.has(e)))) return none;
   const runs = (query: string) => list(ask, `actions/workflows/${file}/runs?${query}`, 'workflow_runs'), nothing = { all: [], total: 0 };
