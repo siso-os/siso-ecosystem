@@ -216,6 +216,9 @@ test('a repair to a file other repos hold a copy of makes a release due: they fo
   assert.equal(await due(), false);
   land('packages/teeth/rule.ts', '1');
   assert.equal(await due(), true, 'and a change to a check, as before');
+  git('tag', '-f', 'v1.0.0');
+  land('crates/siso-sqlcheck/src/parser.rs', '1');
+  assert.equal(await due(), true, 'and a repair to a checker they build from the tag');
 });
 
 test('siso trace-compile and trace-lock front-door verbs forward to their CLIs', () => {

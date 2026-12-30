@@ -296,6 +296,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       ...(await import('../packages/teeth/index.ts')).PLANE_PATHS,
       // Repos hold copies of these files and follow tags: a repair to one reaches them only in a release.
       ...(await import('../packages/kit/index.ts')).GRAFTABLE_MODULES.flatMap((m) => m.sourceFiles),
+      'crates/', // and build these checkers from the tag they follow
     ]);
     case 'x': return runTool(rest);
     default:
