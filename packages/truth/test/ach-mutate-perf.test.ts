@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +84,21 @@ async function told(repo: string, log: string, iso: string, ...extra: string[]):
 const statuses = (l: Ledger): Record<string, string> => Object.fromEntries(l.mutants.map((m) => [m.id, m.status]));
 
 describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
+  it('clones share one compile cache, and a clone never runs the code kept for another clone\'s mutated file', async (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso'), kept = join(tmp(t, 'v8'), 'kept');
+    // P1 and P3 break the same file by different text of one length: a cache that went by the path alone would give one the other's code.
+    process.env['NODE_COMPILE_CACHE'] = kept;
+    t.after(() => { delete process.env['NODE_COMPILE_CACHE']; });
+    /** Finished ones: a run that is ended while it writes leaves `<name>.<six letters>` behind. */
+    const entries = (): number => readdirSync(kept, { recursive: true }).filter((f) => /\/[0-9a-f]+$/.test(String(f))).length;
+    const one = await run(repo, log, iso, '--no-cache', '--jobs', '1');
+    const byOne = entries();
+    assert.ok(byOne > 0, 'the clones keep their code in the folder the caller names');
+    const many = await run(repo, log, iso, '--no-cache', '--jobs', '4');
+    assert.ok(new Set(many.runs.map((l) => l.split(' ')[1])).size > 1, 'more than one clone ran');
+    assert.equal(entries(), byOne, 'a second clone finds what the first kept, and keeps nothing of its own');
+    for (const r of [one, many]) assert.deepEqual([r.status, statuses(r.ledger)], [0, { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' }], r.stderr);
+  });
   it('cold runs every mutant in at most --jobs clones under TZ=UTC; warm replays every verdict and runs no test', async (t) => {
     const { repo, log } = fixture(t);
     const iso = tmp(t, 'iso');

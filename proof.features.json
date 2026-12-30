@@ -1141,14 +1141,14 @@
     {
      "id": "M-W18",
      "file": "bin/siso-oss-check.ts",
-     "from": "  const forms = [line, decoded, splitWords(decoded), Array.from(decoded).toReversed().join(''), rot13(decoded), ...leets,\n    ...[decoded, ...leets].map(joinLetters), ...hiddenTexts(line).map(clean)]",
+     "from": "  const forms = [line, decoded, splitWords(decoded), reversed(decoded), mapped(decoded, ROT13), ...leets,\n    ...[decoded, ...leets].map(joinLetters), ...hiddenTexts(line).map(legible)]",
      "to": "  const forms = [line]"
     },
     {
      "id": "M-V113-V16-ROT13",
      "file": "bin/siso-oss-check.ts",
-     "from": "Array.from(decoded).toReversed().join(''), rot13(decoded), ...leets,",
-     "to": "Array.from(decoded).toReversed().join(''), ...leets,"
+     "from": "reversed(decoded), mapped(decoded, ROT13), ...leets,",
+     "to": "reversed(decoded), ...leets,"
     },
     {
      "id": "M-V113-V16-SPLIT",

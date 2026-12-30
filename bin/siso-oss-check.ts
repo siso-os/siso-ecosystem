@@ -79,7 +79,7 @@ const R2_BUCKET_LINE = /["']?bucket_name["']?\s*[:=]\s*["']([a-z0-9][a-z0-9-]{1,
 const placeholderId = (id: string): boolean => /^(.)\1*$/.test(id)
 
 const LETTERS: Readonly<Record<string, string>> = { 'đ': 'd', 'Đ': 'd', 'ø': 'o', 'Ø': 'o', 'ł': 'l', 'Ł': 'l', 'ß': 'ss', 'æ': 'ae', 'Æ': 'ae', 'œ': 'oe', 'Œ': 'oe', 'þ': 'th', 'Þ': 'th' }
-const NON_ASCII = /\P{ASCII}/u
+const NON_ASCII = /[\u0080-\uffff]/ // by code unit, for it is asked of every form of every text: each half of a pair is past 0x7f too
 /** Case- and accent-insensitive form (Øster Đam, oster dam and OSTER-DAM's letters all compare equal). */
 export const fold = (s: string): string => (
   NON_ASCII.test(s)
@@ -89,7 +89,8 @@ export const fold = (s: string): string => (
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const REGEX_SYNTAX = /[\\[\]()?*+|^${}]/
 const foldRegex = (src: string): string => (NON_ASCII.test(src) ? src.replace(/\P{ASCII}/gu, (c) => fold(c)) : src)
-export interface DenyTerm { readonly label: string; readonly re: RegExp }
+/** `letters`: a plain term's folded letters and digits alone, for `mayHold`; null for a regex, whose matches nothing cheaper foretells. */
+export interface DenyTerm { readonly label: string; readonly re: RegExp; readonly letters: string | null }
 function compileDenyTerm(raw: string, label: string): DenyTerm {
   const slash = /^\/(.+)\/$/.exec(raw)
   if (slash !== null || REGEX_SYNTAX.test(raw)) {
@@ -97,10 +98,11 @@ function compileDenyTerm(raw: string, label: string): DenyTerm {
     let re: RegExp
     try { re = new RegExp(src, 'iu') } catch { throw new Error(`invalid regex deny ${label}`) }
     if (re.test('')) throw new Error(`empty-matching regex deny ${label}`)
-    return { label, re }
+    return { label, re, letters: null }
   }
+  const letters = fold(raw).replace(/[\s_.-]+/g, '')
   return {
-    label,
+    label, letters: /^[a-z0-9]+$/.test(letters) ? letters : null,
     re: new RegExp(`(?<![\\p{L}\\p{N}])${fold(raw).split(/[\s_.-]+/).map(escapeRe).join('[\\s_.-]*')}(?![\\p{L}\\p{N}])`, 'u'),
   }
 }
@@ -139,8 +141,23 @@ function hasCtrl(buf: Buffer): boolean {
   }
   return false
 }
+/** Each base64 character's six bits. */
+const SIXTH = new Uint8Array(128)
+for (const digits of ['ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_']) {
+  for (let i = 0; i < 64; i++) SIXTH[digits.charCodeAt(i)] = i
+}
+/** Whether text can start with this byte: no control byte, and none that UTF-8 never starts a character with. */
+const startsText = (b: number): boolean => (b < 0x80 ? (b >= 0x20 && b !== 0x7f) || b === 9 || b === 10 || b === 13 : b >= 0xc2 && b <= 0xf4)
+/** Whether a run of 8+ base64 characters can be text or gzip, by its first three bytes alone: most words of a program cannot. */
+function mayHide(run: string): boolean {
+  const n = (SIXTH[run.charCodeAt(0)] ?? 0) << 18 | (SIXTH[run.charCodeAt(1)] ?? 0) << 12 | (SIXTH[run.charCodeAt(2)] ?? 0) << 6 | (SIXTH[run.charCodeAt(3)] ?? 0)
+  const a = n >> 16, b = (n >> 8) & 0xff, c = n & 0xff
+  if (a === 0x1f && b === 0x8b) return true
+  return startsText(a) && (a >= 0x80 || (startsText(b) && (b >= 0x80 || startsText(c))))
+}
 /** A base64 run's bytes as text: gunzipped when they are gzip (bounded), else read as UTF-8. */
 function base64Text(run: string): string | null {
+  if (!mayHide(run)) return null
   const raw = Buffer.from(run.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
   if (raw[0] === 0x1f && raw[1] === 0x8b) { try { return gunzipSync(raw, { maxOutputLength: 1 << 20 }).toString('utf8') } catch { return null } }
   if (hasCtrl(raw)) return null
@@ -161,26 +178,87 @@ function hiddenTexts(s: string, depth = 0): string[] {
   return out
 }
 const LEET: Readonly<Record<string, string>> = { '0': 'o', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' }
+/** What each ASCII character becomes; every other one stays. */
+const asciiTable = (of: (c: string) => string): Uint8Array => Uint8Array.from({ length: 128 }, (_, i) => of(String.fromCharCode(i)).charCodeAt(0))
+/** `s` with every ASCII character read through the table: over the bytes, not a call for each match. */
+function mapped(s: string, table: Uint8Array): string {
+  if (NON_ASCII.test(s)) {
+    const units = Buffer.from(s, 'utf16le')
+    for (let i = 0; i < units.length; i += 2) if (units[i + 1] === 0) units[i] = table[units[i] ?? 0] ?? units[i] ?? 0
+    return units.toString('utf16le')
+  }
+  const bytes = Buffer.from(s, 'latin1')
+  for (let i = 0; i < bytes.length; i++) bytes[i] = table[bytes[i] ?? 0] ?? 0
+  return bytes.toString('latin1')
+}
+const LEET_I = asciiTable((c) => (c === '1' ? 'i' : LEET[c] ?? c)), LEET_L = asciiTable((c) => (c === '1' ? 'l' : LEET[c] ?? c))
 /** Leet digits read as the letters they stand for; `1` is read as i or as l. */
-const leet = (s: string, one: 'i' | 'l'): string => s.replace(/[013457@$]/g, (c) => (c === '1' ? one : LEET[c] ?? c))
+const leet = (s: string, one: 'i' | 'l'): string => mapped(s, one === 'i' ? LEET_I : LEET_L)
 /** "W o r d", "W.o.r.d" and "Wo-rd-ing": letters spaced, dotted or hyphenated apart joined back into the word. */
 const stripSep = (m: string): string => m.replace(/[\s._·*-]+/g, '')
 const joinLetters = (s: string): string => (!NON_ASCII.test(s)
   ? s.replace(/(?<![A-Za-z0-9])[A-Za-z](?:[\s._·*-]{1,3}[A-Za-z](?![A-Za-z0-9])){3,}/g, stripSep).replace(/([A-Za-z])[._·-]+(?=[A-Za-z])/g, '$1')
   : s.replace(/(?<![\p{L}\p{N}])\p{L}(?:[\s._·*-]{1,3}\p{L}(?![\p{L}\p{N}])){3,}/gu, stripSep).replace(/(\p{L})[._·-]+(?=\p{L})/gu, '$1'))
-const rot13 = (s: string): string => s.replace(/[A-Za-z]/g, (c) => { const b = c <= 'Z' ? 65 : 97; return String.fromCodePoint(((c.charCodeAt(0) - b + 13) % 26) + b) })
+const ROT13 = asciiTable((c) => { const b = c <= 'Z' ? 65 : 97; return /[A-Za-z]/.test(c) ? String.fromCharCode(((c.charCodeAt(0) - b + 13) % 26) + b) : c })
+const reversed = (s: string): string => (NON_ASCII.test(s) ? Array.from(s).toReversed().join('') : reversedAscii(s))
+function reversedAscii(s: string): string {
+  const bytes = Buffer.from(s, 'latin1'), n = bytes.length, out = Buffer.allocUnsafe(n)
+  for (let i = 0; i < n; i++) out[n - 1 - i] = bytes[i] ?? 0
+  return out.toString('latin1')
+}
+const legible = (t: string): string => (
+  NON_ASCII.test(t)
+    ? t.normalize('NFKC').replace(INVISIBLE, '').replace(/\P{ASCII}/gu, (c) => HOMOGLYPHS[c] ?? HOMOGLYPHS[c.toLowerCase()] ?? c)
+    : t
+)
+const decode = (line: string): string => legible(joinLiterals(jsUnescape(safeDecode(legible(line)))))
 export function normalizedForms(line: string): string[] {
-  const clean = (t: string): string => (
-    NON_ASCII.test(t)
-      ? t.normalize('NFKC').replace(INVISIBLE, '').replace(/\P{ASCII}/gu, (c) => HOMOGLYPHS[c] ?? HOMOGLYPHS[c.toLowerCase()] ?? c)
-      : t
-  )
-  const decoded = clean(joinLiterals(jsUnescape(safeDecode(clean(line)))))
+  const decoded = decode(line)
   const leets = [leet(decoded, 'i'), leet(decoded, 'l')]
-  const forms = [line, decoded, splitWords(decoded), Array.from(decoded).toReversed().join(''), rot13(decoded), ...leets,
-    ...[decoded, ...leets].map(joinLetters), ...hiddenTexts(line).map(clean)]
+  const forms = [line, decoded, splitWords(decoded), reversed(decoded), mapped(decoded, ROT13), ...leets,
+    ...[decoded, ...leets].map(joinLetters), ...hiddenTexts(line).map(legible)]
   return [...new Set(forms.map(fold))]
 }
+
+/** Every separator `splitWords`, `joinLetters` and a term's own pattern add, drop or pass over: they change nothing else, so with these gone
+ *  a text, its split form and its joined form are one string. */
+const SEPARATORS = /[\s._·*-]+/g
+const LOWER_NO_SEPARATORS = asciiTable((c) => (/[\s._*-]/.test(c) ? '\0' : c.toLowerCase()))
+function bare(s: string): string {
+  if (NON_ASCII.test(s)) return fold(s).replace(SEPARATORS, '')
+  const bytes = Buffer.from(s, 'latin1')
+  let n = 0
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i] ?? 0, to = LOWER_NO_SEPARATORS[b] ?? 0
+    if (to !== 0 || b === 0) bytes[n++] = to
+  }
+  return bytes.toString('latin1', 0, n)
+}
+/** Two letters for one character: read backwards, the letters are not the form's. */
+const TWO_LETTERS = /[æÆœŒþÞ]/
+interface Bare { readonly any: RegExp; readonly turned: RegExp }
+const bares = new WeakMap<readonly DenyTerm[], Bare | null>()
+/** The terms' letters, as they stand and also backwards and in rot13; null when a term is a regex. */
+function bareTerms(deny: readonly DenyTerm[]): Bare | null {
+  const known = bares.get(deny)
+  if (known !== undefined) return known
+  const all = deny.map((d) => d.letters).filter((l) => l !== null), one = (l: readonly string[]): RegExp => new RegExp([...new Set(l)].join('|'))
+  const made = all.length < deny.length || all.length === 0 ? null
+    : { any: one(all), turned: one(all.flatMap((l) => [l, reversed(l), mapped(l, ROT13)])) }
+  bares.set(deny, made)
+  return made
+}
+/** False only when no form of the text holds a term: most text needs none of its forms made. True says nothing yet. */
+function mayHold(line: string, deny: readonly DenyTerm[]): boolean {
+  const terms = bareTerms(deny)
+  if (terms === null) return true
+  const decoded = decode(line), text = bare(decoded)
+  if (terms.turned.test(text) || terms.any.test(mapped(text, LEET_I)) || terms.any.test(mapped(text, LEET_L))) return true
+  // An accented letter is turned by no rot13 but folds to one that is, so there the form itself is read.
+  if (NON_ASCII.test(decoded) && (TWO_LETTERS.test(decoded) || terms.any.test(bare(mapped(decoded, ROT13))))) return true
+  return (line !== decoded && terms.any.test(bare(line))) || hiddenTexts(line).some((t) => terms.any.test(bare(legible(t))))
+}
+const termsOf = (line: string, deny: readonly DenyTerm[]): DenyTerm[] => (mayHold(line, deny) ? termsIn(normalizedForms(line), deny) : [])
 
 // One pass for "can any term be here at all?": the terms joined, without their word-boundary guards. A superset, so a
 // miss is a miss for every term; only a hit pays for the per-term regexes.
@@ -197,17 +275,17 @@ function termsIn(forms: readonly string[], deny: readonly DenyTerm[]): DenyTerm[
 
 function wholeHasDeny(lines: readonly string[], deny: readonly DenyTerm[]): boolean {
   const joined = lines.map((l) => l.replace(LEAD, '')).join(' ')
-  if (termsIn(normalizedForms(joined), deny).length > 0) return true
+  if (termsOf(joined, deny).length > 0) return true
   const rx = /(\p{L})-\s+(?=\p{L})/gu
-  return rx.test(joined) && termsIn(normalizedForms(joined.replace(rx, '$1')), deny).length > 0
+  return rx.test(joined) && termsOf(joined.replace(rx, '$1'), deny).length > 0
 }
 
 const LEAD = /^\s*(?:\/\/+|#+|\*+|--|;+|>+|<!--)?\s*/
 /** The forms of a line's tail joined to the next line's head (comment markers dropped): a term split across the break. */
-export function joinedForms(prev: string, cur: string): string[] {
+export const joinedForms = (prev: string, cur: string): string[] => joinedTexts(prev, cur).flatMap(normalizedForms)
+function joinedTexts(prev: string, cur: string): string[] {
   const tail = prev.slice(-120), head = cur.replace(LEAD, '').slice(0, 120)
-  const joins = [`${tail} ${head}`, ...(/-\s*$/.test(tail) ? [`${tail.replace(/-\s*$/, '')}${head}`] : [])]
-  return joins.flatMap(normalizedForms)
+  return [`${tail} ${head}`, ...(/-\s*$/.test(tail) ? [`${tail.replace(/-\s*$/, '')}${head}`] : [])]
 }
 
 /** Is position `at` inside a URL (user:pw@host or template user:${pw}@host userinfo, or a home-like path on some web host)? */
@@ -253,10 +331,10 @@ export function scanText(text: string, where: string, deny: readonly DenyTerm[],
     }
     if (hasR2Buckets) for (const m of line.matchAll(R2_BUCKET_LINE)) out.push({ rule: 'r2-id', where, line: ln, hint: `R2 bucket in an r2_buckets binding (${redact(m[1] ?? '')})` })
     if (denyActive) {
-      const hits = new Set(termsIn(normalizedForms(line), deny).map((d) => d.label))
+      const hits = new Set(termsOf(line, deny).map((d) => d.label))
       for (const label of hits) out.push({ rule: 'private-term', where, line: ln, hint: label })
       if (i > 0 && prev.trim() !== '' && line.trim() !== '') {
-        for (const d of termsIn(joinedForms(prev, line), deny)) {
+        for (const d of joinedTexts(prev, line).some((t) => mayHold(t, deny)) ? termsIn(joinedForms(prev, line), deny) : []) {
           if (hits.has(d.label) || prevHits.has(d.label)) continue
           out.push({ rule: 'private-term', where, line: ln, hint: `${d.label} (split across lines)` })
         }
@@ -276,7 +354,7 @@ function binaryFindings(body: Buffer, where: string, deny: readonly DenyTerm[]):
   if (deny.length === 0) return []
   const runs = body.toString('latin1').match(/[\x20-\x7e]{4,}/g) ?? []
   const hits = new Set<string>()
-  for (const r of runs) for (const d of termsIn(normalizedForms(r), deny)) hits.add(d.label)
+  for (const r of runs) for (const d of termsOf(r, deny)) hits.add(d.label)
   return [...hits].map((label) => ({ rule: 'private-term', where: `${where} (binary strings)`, line: 0, hint: label }))
 }
 
