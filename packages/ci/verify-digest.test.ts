@@ -52,6 +52,8 @@ thread 'math::adds' panicked at src/lib.rs:7:5:
 assertion \`left == right\` failed`), [{ kind: 'cargo', name: 'math::adds', at: 'src/lib.rs:7:5', message: 'assertion `left == right` failed' }]);
   assert.deepEqual(red('error[E0308]: mismatched types\n  --> src/lib.rs:3:9'),
     [{ kind: 'cargo', name: 'E0308', at: 'src/lib.rs:3:9', message: 'mismatched types' }]);
+  // Any program may write `error:`. Without a code, what it says is the only name it has.
+  assert.deepEqual(red('error: the database went away'), [{ kind: 'cargo', name: 'the database went away' }]);
   assert.deepEqual(red('--- FAIL: TestAdds (0.00s)\n    sum_test.go:8: got 1'), [{ kind: 'go', name: 'TestAdds', at: 'sum_test.go:8', message: 'got 1' }]);
   assert.deepEqual(red('src/a.ts(3,5): error TS2322: Type A is not B'), [{ kind: 'compiler', name: 'TS2322: Type A is not B', at: 'src/a.ts:3' }]);
   // Our own runner, siso-test: the file and what it says below it. A parent test only counts its children.

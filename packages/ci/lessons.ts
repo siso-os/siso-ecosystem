@@ -62,6 +62,18 @@ const run = promisify(execFile);
 /** The job name of a run that never got as far as its jobs. */
 const EVERY_JOB = '*';
 const reason = (error: unknown): string => String(error instanceof Error ? error.message : error);
+/** The last line: before it, Node says which command failed, and only then the command says why. */
+const cause = (error: unknown): string => reason(error).trim().split('\n').at(-1) ?? '';
+const LATER = 'left for the next call';
+/** GitHub's hourly limit belongs to everybody on the same login. Its first refusal ends all reading: asking on only takes from them. */
+const untilRefused = (read: Read): Read => {
+  let refused = false;
+  return async (path) => {
+    if (refused) throw new Error(LATER);
+    try { return await read(path); }
+    catch (error) { refused ||= /rate limit/i.test(reason(error)); throw error; }
+  };
+};
 /** gh prints nothing for a log with colour codes in it unless it is told to, and older versions do not know the flag. */
 export const readGitHub: Read = async (path) => {
   const ask = async (flags: readonly string[]) => (await run('gh', ['api', ...flags, path], { maxBuffer: 256 * 1024 * 1024 })).stdout;
@@ -105,13 +117,17 @@ export interface CollectOptions {
   readonly days: number;
   readonly now: Date;
   readonly read: Read;
+  /** How many red runs to read at most, the newest first. */
+  readonly most: number;
 }
+/** `unread` says what is missing, in words. `told` is how many red runs were read. */
+interface Collected { readonly ledger: Ledger; readonly unread: readonly string[]; readonly told: number }
 
 const EMPTY: Ledger = { schema: LESSONS_SCHEMA, runs: [], notes: {}, guards: {} };
 const rowKey = ({ repo, id, attempt }: Pick<RunRow, 'repo' | 'id' | 'attempt'>): string => `${repo}#${String(id)}.${String(attempt)}`;
 
 /** Adds the runs the ledger does not have yet. A run it has is never read again, so one that could not be read whole is left out and counted. */
-async function collect(before: Ledger, options: CollectOptions): Promise<{ readonly ledger: Ledger; readonly unread: readonly string[] }> {
+async function collect(before: Ledger, options: CollectOptions): Promise<Collected> {
   const { read, now, repo, logs } = options;
   const rows = new Map(before.runs.map(row => [rowKey(row), row])), notes: Record<string, Note> = { ...before.notes }, unread: string[] = [];
   const from = new Date(now.getTime() - options.days * DAY).toISOString().slice(0, 10);
@@ -132,7 +148,6 @@ async function collect(before: Ledger, options: CollectOptions): Promise<{ reado
     return rows.has(rowKey(row)) || (green && !row.main && attempt === 1) ? [] : [{ row, green }];
   });
   const tell = async ({ row, green }: (typeof fresh)[number]): Promise<RunRow> => {
-    if (green && row.attempt === 1) return row;
     // A run that passed on a retry: what failed the time before is what is flaky.
     const attempt = green ? row.attempt - 1 : row.attempt;
     const jobs = list(parseJson(await read(`repos/${repo}/actions/runs/${String(row.id)}/attempts/${String(attempt)}/jobs?per_page=100`)), 'jobs');
@@ -155,15 +170,20 @@ async function collect(before: Ledger, options: CollectOptions): Promise<{ reado
     return { ...row, failed: [...new Set(keys)].toSorted(), ...(echo.length ? { echo } : {}),
       ...(green ? { retried: true as const } : silent.length ? { silent } : {}) };
   };
-  await mapBounded(fresh, AT_ONCE, async (one) => {
+  // A run that passed at once says all there is to say in the list.
+  const plain = fresh.filter(({ row, green }) => green && row.attempt === 1), costly = fresh.filter(one => !plain.includes(one));
+  for (const { row } of plain) rows.set(rowKey(row), row);
+  const told = costly.toSorted((a, b) => b.row.at.localeCompare(a.row.at)).slice(0, options.most);
+  if (costly.length > told.length) unread.push(`${repo}: ${String(costly.length - told.length)} red runs ${LATER}`);
+  await mapBounded(told, AT_ONCE, async (one) => {
     try { rows.set(rowKey(one.row), await tell(one)); }
-    catch (error) { unread.push(`${repo} run ${String(one.row.id)}: ${reason(error).trim().split('\n').at(-1) ?? ''}`); }
+    catch (error) { unread.push(`could not read ${repo} run ${String(one.row.id)}: ${cause(error)}`); }
   });
   const oldest = new Date(now.getTime() - KEEP_DAYS * DAY).toISOString();
   const runs = [...rows.values()].filter(row => row.at >= oldest).toSorted((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
   const used = new Set([...runs.flatMap(row => row.failed), ...Object.keys(before.guards)]);
   const kept = Object.fromEntries(Object.entries(notes).filter(([key]) => used.has(key)).toSorted(([a], [b]) => a.localeCompare(b)));
-  return { ledger: { ...before, runs, notes: kept }, unread };
+  return { ledger: { ...before, runs, notes: kept }, unread, told: told.length };
 }
 
 const groups = <T>(items: readonly T[], by: (item: T) => string): T[][] => {
@@ -276,20 +296,23 @@ function readLedger(file: string): Ledger {
 }
 const writeLedger = (file: string, ledger: Ledger): void => { writeFileWhole(file, `${JSON.stringify(ledger)}\n`, { mode: 0o600 }); };
 
-const USAGE = `usage: siso ci lessons --ledger FILE [--repos OWNER/A,OWNER/B] [--no-logs OWNER/C] [--days 2] [--json] [--fail-on standing,came-back]
+const USAGE = `usage: siso ci lessons --ledger FILE [--repos OWNER/A,OWNER/B] [--no-logs OWNER/C] [--days 2] [--max-runs 150] [--json]
+                       [--fail-on standing,came-back]
        siso ci lessons --ledger FILE --guard KEY --by "the rule or test that stops it"
 Without --repos it only reads the ledger. --no-logs reads job and step names of those repositories, never their logs.
+A red run costs about four calls of the hourly limit that everybody on one login shares: --max-runs reads the newest, the next call goes on.
 Exit 1 when --fail-on finds one, 2 on a wrong call or a repository that could not be read. Keep the ledger out of public repositories.
 `;
 export async function lessonsMain(args: readonly string[], cwd: string, out: (s: string) => void, read: Read = readGitHub, now = new Date()): Promise<number> {
   const { values: v } = parseArgs({ args: [...args], options: {
     'ledger': { type: 'string' }, 'repos': { type: 'string', default: '' }, 'no-logs': { type: 'string', default: '' },
     'days': { type: 'string', default: '2' }, 'guard': { type: 'string' }, 'by': { type: 'string' }, 'fail-on': { type: 'string', default: '' },
-    'json': { type: 'boolean' }, 'help': { type: 'boolean', short: 'h' } } });
+    'max-runs': { type: 'string', default: '150' }, 'json': { type: 'boolean' }, 'help': { type: 'boolean', short: 'h' } } });
   if (v.help) { out(USAGE); return 0; }
   const split = (value: string): string[] => value.split(',').map(one => one.trim()).filter(Boolean);
   const noLogs = split(v['no-logs']), repos = [...new Set([...split(v.repos), ...noLogs])], failOn = split(v['fail-on']), days = Number(v.days);
-  if (!v.ledger || !(days > 0 && days <= KEEP_DAYS) || (v.guard !== undefined) !== (v.by !== undefined)
+  let most = Number(v['max-runs']);
+  if (!v.ledger || !(days > 0 && days <= KEEP_DAYS) || !(Number.isInteger(most) && most >= 0) || (v.guard !== undefined) !== (v.by !== undefined)
     || repos.some(one => !/^[\w.-]+\/[\w.-]+$/.test(one)) || failOn.some(one => !(one in TITLES))) { out(USAGE); return 2; }
   const file = resolve(cwd, v.ledger);
   let ledger = readLedger(file);
@@ -299,14 +322,15 @@ export async function lessonsMain(args: readonly string[], cwd: string, out: (s:
   }
   if (v.guard !== undefined) writeLedger(file, ledger);
   // Saved after each repository, so a stop loses one at most. One that cannot be read never hides the others.
-  const unread: string[] = [];
+  const unread: string[] = [], ask = untilRefused(read);
   for (const repo of repos) {
     try {
-      const got = await collect(ledger, { repo, logs: !noLogs.includes(repo), days, now, read });
+      const got = await collect(ledger, { repo, logs: !noLogs.includes(repo), days, now, read: ask, most });
+      most -= got.told;
       ledger = got.ledger;
       writeLedger(file, ledger);
-      unread.push(...got.unread.map(one => `could not read ${one}`));
-    } catch (error) { unread.push(`could not read ${repo}: ${reason(error).split('\n')[0] ?? ''}`); }
+      unread.push(...got.unread);
+    } catch (error) { unread.push(`could not read ${repo}: ${cause(error)}`); }
   }
   const found = lessons(ledger);
   out(v.json ? `${JSON.stringify({ schema: LESSONS_SCHEMA, runs: ledger.runs.length, unread, lessons: found }, null, 2)}\n`

@@ -133,7 +133,7 @@ function findFailures(lines: readonly string[]): Found[] {
       else start({ kind: 'tap', name: (tap[1] ?? '').replace(/\s+# (?:time|duration)\b.*$/i, '') || 'unnamed test' });
     } else if (node) { if (!/^failing tests:?$/.test(node[1] ?? '')) start({ kind: 'node', name: node[1] ?? '' }); }
     else if (rust && !/^(?:test failed|could not compile|aborting due)/.test(rust[2] ?? '')) {
-      start({ kind: 'cargo', name: rust[1] ?? 'error', message: rust[2] ?? '' });
+      start({ kind: 'cargo', ...(rust[1] ? { name: rust[1], message: rust[2] ?? '' } : { name: rust[2] ?? 'error' }) });
     } else if (panic) {
       const known = all.find(one => one.kind === 'cargo' && one.name === panic[1]);
       if (known) open = known; else start({ kind: 'cargo', name: panic[1] ?? 'panic' });
