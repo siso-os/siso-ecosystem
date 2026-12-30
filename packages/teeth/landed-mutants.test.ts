@@ -65,51 +65,71 @@ test('a landing is told beside what its pull request saw: under the bar as an is
   const none = tell({ ...STOOD, run: 0 }, [], [])
   assert.equal(none.state, 'error')
   assert.match(none.body, /^not measured: /)
+  const routine = tell({ ...STOOD, run: 0 }, [share(dir, 'n.json', Array.from({ length: 30 }, () => 'survived'))], [])
+  assert.match(routine.body, /neither its pull request nor the queue measured it/)
+  assert.deepEqual([routine.body.match(/survived: /g)?.length, routine.unnoticed?.length], [25, 30])
+  assert.match(routine.body, /and 5 more, in told\.json/)
 })
 
 /** `gh api` as far as the job uses it. */
 const GH = `const { appendFileSync, readFileSync } = require('node:fs')
 const a = process.argv.slice(2), dir = process.env.HUB
 if (a[1].includes('/issues?')) process.stdout.write(readFileSync(dir + '/hub.json'))
-else if (a[1] === 'repos/me/tool/issues' && a[2] === '--input') appendFileSync(dir + '/opened', readFileSync(a[3], 'utf8') + '\\n')
+else if (a[1].startsWith('repos/me/tool/issues/5/comments?')) process.stdout.write(readFileSync(dir + '/comments.json'))
+else if (/^repos.me.tool.issues(.5.comments)?$/.test(a[1]) && a[2] === '--input') {
+  appendFileSync(dir + '/opened', JSON.stringify({ to: a[1].slice(14), ...JSON.parse(readFileSync(a[3], 'utf8')) }) + '\\n')
+}
 else process.exit(9)`
 
-async function landed(t: TestContext, statuses: readonly string[], expectedExit: number): Promise<{ dir: string; done: string; opened: () => unknown[] }> {
+async function landed(t: TestContext, statuses: readonly string[], expectedExit: number, tells = 0):
+  Promise<{ dir: string; done: string; opened: () => unknown[] }> {
   const dir = makeTmp(t, 'landed'), out: string[] = [], late = { ...STOOD, sha: 'c'.repeat(40), number: 8 }
   put(dir, { 'landed.json': JSON.stringify([STOOD, late]), 'done.json': '["old"]' })
   share(join(dir, 'main', SHA), '0.json', statuses)
   assert.equal(await landedMain(dir, ['--landed', 'tell', dir], { out: (s) => out.push(s), err: () => {} }, async () => null), expectedExit)
-  put(dir, { 'told.json': out.join('\n'), 'hub.json': '[]', 'gh.cjs': GH })
+  put(dir, { 'told.json': out.join('\n'), 'hub.json': '[]', 'comments.json': '[]', 'gh.cjs': GH })
   writeFileSync(join(dir, 'gh'), `#!/bin/sh\nexec "${process.execPath}" "${join(dir, 'gh.cjs')}" "$@"\n`, { mode: 0o755 })
   const flow = at('landed-mutants.yml'), job = flow.slice(flow.indexOf('\n  tell:')), mark = '        run: |\n'
   const script = job.slice(job.indexOf(mark) + mark.length).split('\n').map((l) => l.slice(10)).join('\n')
   const opened = (): unknown[] => {
     const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { TZ: 'UTC', PATH: `${dir}:${process.env['PATH'] ?? ''}`, HUB: dir,
       GITHUB_REPOSITORY: 'me/tool', GITHUB_SERVER_URL: 'https://hub', GITHUB_RUN_ID: '9' } })
-    assert.equal(r.status, expectedExit, r.stderr)
+    assert.equal(r.status, tells, r.stderr)
     const file = join(dir, 'opened')
     return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((l): unknown => JSON.parse(l)) : []
   }
   return { dir, done: readFileSync(join(dir, 'done.json'), 'utf8'), opened }
 }
 
-test('a landing under the bar on main opens one issue, with its lines and its commit; one at the bar opens none', async (t) => {
-  const red = await landed(t, ['survived', 'killed'], 1), [issue, ...more] = red.opened() as { title: string; body: string }[]
-  assert.equal(more.length, 0)
-  assert.equal(issue?.title, 'The mutants of #7 on main')
-  assert.match(issue.body, /^https:\/\/hub\/me\/tool\/actions\/runs\/9\n\n1 of 2 caught, 50%[^]*`a\.ts:1` survived/)
-  assert.ok(issue.body.includes(SHA))
-  assert.equal(red.done, '["old"]', 'the failed landing stays due')
+const ISSUE = { number: 5, title: 'Changes on main whose tests notice too little', body: 'Run: https://hub/me/tool/actions/runs/8' }
+interface Said { to: string; title?: string; body: string }
+
+test('a landing under the bar is told once in one issue, with its lines and its commit, and is done; one at the bar tells nothing', async (t) => {
+  const red = await landed(t, ['survived', 'killed'], 1), [issue, ...more] = red.opened() as Said[]
+  assert.deepEqual([more.length, issue?.to, issue?.title], [0, 'issues', ISSUE.title])
+  assert.match(issue?.body ?? '', /^Run: https:\/\/hub\/me\/tool\/actions\/runs\/9\n\n## The mutants of #7 on main\n\n1 of 2 caught, 50%[^]*`a\.ts:1` survived/)
+  assert.ok(issue?.body.includes(SHA))
+  assert.equal(red.done, JSON.stringify(['old', SHA]), 'a commit does not change: measured once is enough')
   const green = await landed(t, ['killed', 'killed'], 0)
   assert.equal(green.done, JSON.stringify(['old', SHA]), 'the landing that had no time stays due')
   assert.deepEqual(green.opened(), [])
 })
 
-test('a run that starts again opens no second issue', async (t) => {
-  const red = await landed(t, ['survived'], 1)
+test('an open issue gets a comment, and a run that starts again writes nothing twice', async (t) => {
+  const red = await landed(t, ['survived'], 1), pull = { ...ISSUE, number: 4, pull_request: {} }
+  put(red.dir, { 'hub.json': JSON.stringify([{ number: 3, title: 'another', body: '' }, pull, ISSUE]) })
+  const said = red.opened() as Said[]
+  assert.deepEqual(said.map((s) => [s.to, s.title]), [['issues/5/comments', undefined]])
+  put(red.dir, { 'comments.json': JSON.stringify([{ body: said[0]?.body }]) })
   assert.equal(red.opened().length, 1)
-  put(red.dir, { 'hub.json': JSON.stringify([{ title: 'The mutants of #7 on main' }]) })
-  assert.equal(red.opened().length, 1)
+  put(red.dir, { 'comments.json': '[]', 'hub.json': JSON.stringify([{ ...ISSUE, body: said[0]?.body }]) })
+  assert.equal(red.opened().length, 1, 'or when this run opened the issue')
+})
+
+test('PLANTED: what could not be measured stays due and turns the run red, without a word in the issue', async (t) => {
+  const none = await landed(t, ['killed'], 0, 1)
+  put(none.dir, { 'told.json': JSON.stringify([tell(STOOD, [], [])]) })
+  assert.deepEqual(none.opened(), [])
 })
 
 test('main measures with the tools the queue measures with', () => {
