@@ -287,8 +287,7 @@ function readDeclaredRules(scar: Record<string, unknown>): readonly string[] {
   return out;
 }
 
-function loadAstGrepRules(rulesDir: string): readonly { readonly id: string; readonly file: string; readonly text: string }[] {
-  if (!existsSync(rulesDir)) throw new ScarUsageError(`ast-grep rules directory not found: ${rulesDir}`);
+function readRuleDir(rulesDir: string): readonly { readonly id: string; readonly file: string; readonly text: string }[] {
   return readdirSync(rulesDir)
     .filter((f) => /\.ya?ml$/.test(f))
     .toSorted()
@@ -297,6 +296,12 @@ function loadAstGrepRules(rulesDir: string): readonly { readonly id: string; rea
       const id = /^id:\s*['"]?([a-z0-9-]+)['"]?\s*$/m.exec(text)?.[1] ?? basename(file).replace(/\.ya?ml$/, '');
       return { id, file, text };
     });
+}
+
+function loadAstGrepRules(rulesDir: string): readonly { readonly id: string; readonly file: string; readonly text: string }[] {
+  if (!existsSync(rulesDir)) throw new ScarUsageError(`ast-grep rules directory not found: ${rulesDir}`);
+  const optInDir = join(rulesDir, '..', 'opt-in', 'rules');
+  return existsSync(optInDir) ? [...readRuleDir(rulesDir), ...readRuleDir(optInDir)] : readRuleDir(rulesDir);
 }
 
 function loadMistakeRules(mistakesFile: string): { readonly ids: readonly string[]; readonly text: string } {
@@ -355,7 +360,7 @@ export function auditScars(opts: ScarAuditOptions = {}): ScarAuditReport {
       else if (mistakeIds.has(declared)) matchedMistakes.add(declared);
       else missingDeclared.add(declared);
     }
-    if (machineGuard.startsWith('packages/lint/ast-grep/rules/')) {
+    if (machineGuard.startsWith('packages/lint/ast-grep/rules/') || machineGuard.startsWith('packages/lint/ast-grep/opt-in/rules/')) {
       const ruleId = astByFile.get(basename(machineGuard));
       if (ruleId !== undefined) matchedAst.add(ruleId);
     }

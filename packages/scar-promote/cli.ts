@@ -26,9 +26,15 @@ export interface PromoteIo {
 }
 
 const ROOT = resolve(import.meta.dirname, '../..');
+function readRuleIds(dir: string): readonly string[] {
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)) : [];
+}
 function readBedrock(root: string): Bedrock {
   return {
-    ruleIds: readdirSync(join(root, 'packages/lint/ast-grep/rules')).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)).toSorted(),
+    ruleIds: [...new Set([
+      ...readRuleIds(join(root, 'packages/lint/ast-grep/rules')),
+      ...readRuleIds(join(root, 'packages/lint/ast-grep/opt-in/rules')),
+    ])].toSorted(),
     primitives: PRIMITIVES.filter((p) => existsSync(join(root, p.module))),
   };
 }

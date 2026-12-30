@@ -570,7 +570,7 @@
       "astGrepRule": "scar-046-tls-env-check-disabled",
       "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
       "plant": {
-        "file": "packages/lint/ast-grep/rules/scar-046-tls-env-check-disabled.yml",
+        "file": "packages/lint/ast-grep/opt-in/rules/scar-046-tls-env-check-disabled.yml",
         "search": "process.env.NODE_TLS_REJECT_UNAUTHORIZED = $VALUE",
         "replace": "process.env.NODE_TLS_NEVER_DISABLED = $VALUE"
       },
@@ -582,7 +582,7 @@
       "astGrepRule": "scar-047-async-foreach-dropped",
       "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
       "plant": {
-        "file": "packages/lint/ast-grep/rules/scar-047-async-foreach-dropped.yml",
+        "file": "packages/lint/ast-grep/opt-in/rules/scar-047-async-foreach-dropped.yml",
         "search": "$LIST.forEach(async ($$$ARGS) => { $$$BODY })",
         "replace": "$LIST.neverForEach(async ($$$ARGS) => { $$$BODY })"
       },
@@ -594,7 +594,7 @@
       "astGrepRule": "scar-048-interval-overlaps-itself",
       "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
       "plant": {
-        "file": "packages/lint/ast-grep/rules/scar-048-interval-overlaps-itself.yml",
+        "file": "packages/lint/ast-grep/opt-in/rules/scar-048-interval-overlaps-itself.yml",
         "search": "setInterval(async ($$$ARGS) => { $$$BODY }, $$$REST)",
         "replace": "setNeverInterval(async ($$$ARGS) => { $$$BODY }, $$$REST)"
       },
