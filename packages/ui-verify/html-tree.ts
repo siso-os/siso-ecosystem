@@ -2,7 +2,9 @@
 export interface Node { tag: string; attrs: Record<string, string>; kids: Node[]; text: string; parent: Node | null }
 const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'area', 'col', 'wbr'])
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-const decodeEnt = (s: string): string => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => (e[0] === '#' ? String.fromCodePoint(e.charAt(1).toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e.toLowerCase()] ?? m))
+const decodeEnt = (s: string): string => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => e[0] === '#'
+  ? String.fromCodePoint(e.charAt(1).toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10))
+  : ENT[e.toLowerCase()] ?? m)
 export const squeeze = (s: string): string => decodeEnt(s).replace(/\s+/g, ' ').trim()
 
 // Keep raw values for lexical checks. The tree decodes entities for accessible names.
