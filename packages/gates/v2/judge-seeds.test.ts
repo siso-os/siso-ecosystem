@@ -12,7 +12,8 @@ const NAME = "'a thousand planted mistakes'";
 function judge(t: TestContext, body: string): { status: number | null; out: string } {
   const dir = makeTmp(t, 'judge-seeds'), file = join(dir, 'judge.test.mjs');
   writeFileSync(file, `import assert from 'node:assert/strict'; import { describe, test } from 'node:test';\n${body}\n`);
-  writeFileSync(join(dir, 'node'), `#!/bin/sh\nexec "${process.execPath}" --test --test-reporter=tap --test-name-pattern='a thousand' "${file}"\n`, { mode: 0o755 });
+  const tap = `"${process.execPath}" --test --test-reporter=tap --test-name-pattern='a thousand' "${file}"`;
+  writeFileSync(join(dir, 'node'), `#!/bin/sh\nexec ${tap}\n`, { mode: 0o755 });
   writeFileSync(join(dir, 'getconf'), '#!/bin/sh\necho 2\n', { mode: 0o755 });
   // The third look at the clock is past the end: one seed exactly, and no second is waited for.
   writeFileSync(join(dir, 'date'), `#!/bin/sh\necho x >> "${dir}/looks"\n[ "$(wc -l < "${dir}/looks")" -gt 2 ] && echo 900 || echo 100\n`, { mode: 0o755 });
