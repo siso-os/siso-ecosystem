@@ -11,7 +11,7 @@ import { blank, lexJs, walk } from '../scan/scan.api.ts';
 
 export const CI_REASON_SCHEMA = 'siso.ci-reason/1';
 export type Lens = 'delete' | 'skip' | 'parallelize' | 'native';
-export const LENSES: Readonly<Record<Lens, string>> = {
+const LENSES: Readonly<Record<Lens, string>> = {
   delete: 'Delete and question the requirement',
   skip: 'Skip work before speeding it up',
   parallelize: 'Parallelize and reuse warm processes',

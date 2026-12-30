@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { ciMain } from './cli.ts';
-import { formatReason, hydratedTools, migrationDirs, readWorkflow, reason, REASON_IDS, reasonMain, type ReasonOptions } from './first-principles.ts';
+import { formatReason, hydratedTools, migrationDirs, readWorkflow, reason, REASON_IDS, REASON_RULES, reasonMain, type ReasonOptions } from './first-principles.ts';
 import { CONTRACT_FILE, INIT_PROFILES, planInit } from './init.ts';
 
 type Files = Readonly<Record<string, string>>;
@@ -235,6 +235,11 @@ test('there are 24 questions, each with a planted case', () => {
     Array.from({ length: 24 }, (_, i) => `FP-${String(i + 1).padStart(2, '0')}`),
   );
   assert.deepEqual(Object.keys(CASES), REASON_IDS);
+});
+
+test('the README asks the same 24 questions', () => {
+  const readme = readFileSync(join(import.meta.dirname, 'README.md'), 'utf8');
+  for (const { id, key, question } of REASON_RULES) assert.ok(readme.includes(`| \`${id}\` \`${key}\` | ${question} |`), id);
 });
 
 for (const [id, { slow, fine, options }] of Object.entries(CASES)) {
