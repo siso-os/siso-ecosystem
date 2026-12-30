@@ -76,3 +76,14 @@ test('standalone costs map relocated paths, including short passes, to a complet
   assert.deepEqual(share(repo, files, '1/2'), ['a.test.ts']);
   assert.deepEqual(share(repo, files, '2/2').toSorted(), ['b.test.ts', 'c.test.ts']);
 });
+
+test('an empty log, which is what gh gives without its flag, is refused with the flag in the answer', () => {
+  const repo = mkdtempSync(join(dir, 'empty-log-')), log = join(repo, 'log'), run = () => runTs('packages/testloop/bin/test-costs.ts', ['--repo', repo, log]);
+  writeFileSync(join(repo, 'a.test.ts'), '');
+  writeFileSync(log, '');
+  const empty = run();
+  assert.equal(empty.status, 2);
+  assert.match(empty.stderr, /--allow-escape-sequences/);
+  writeFileSync(log, 'FAIL a.test.ts 7 ms\n');
+  assert.doesNotMatch(run().stderr, /--allow-escape-sequences/, 'a log of a red run is another matter');
+});
