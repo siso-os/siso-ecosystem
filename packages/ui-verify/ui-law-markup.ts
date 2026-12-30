@@ -1,4 +1,5 @@
 // Use the linter's offset-preserving masks so tag-like strings and comments cannot manufacture controls.
+import { htmlAttributes } from './html-tree.ts';
 import type { AppLawSource } from './ui-law-app.ts';
 
 export const MARKUP_RULES = [
@@ -20,10 +21,7 @@ function tagEnd(code: string, start: number): number {
 }
 
 function attribute(tag: string, name: string): string | undefined {
-  for (const m of tag.matchAll(/\s+([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
-    if (m[1]?.toLowerCase() === name) return (m[2] ?? m[3] ?? m[4])?.toLowerCase();
-  }
-  return undefined;
+  return [...htmlAttributes(tag)].find(([key]) => key === name)?.[1].toLowerCase();
 }
 
 function appPage({ path, raw }: AppLawSource, hits: Hit[]): void {
