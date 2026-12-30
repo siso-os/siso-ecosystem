@@ -2906,11 +2906,21 @@
       "id": "M-LANDED-LATE-IS-DONE",
       "invariant": "teeth.locks",
       "file": "packages/teeth/landed-mutants.ts",
-      "search": "all.filter((l) => existsSync(join(dir, 'main', l.sha)))",
+      "search": "all.filter((l) => tried(join(dir, 'main', l.sha)))",
       "replace": "all",
       "test": "node --test packages/teeth/landed-mutants.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
+    },
+    {
+      "id": "M-LANDED-PART-IS-TOLD",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/landed-mutants.ts",
+      "search": "shares.length >= count",
+      "replace": "shares.length > 0",
+      "test": "node --test packages/teeth/landed-mutants.test.ts",
+      "tier": "unit",
+      "author": "bedrock"
     },
     {
       "id": "M-LANDED-FAILED-IS-DONE",
