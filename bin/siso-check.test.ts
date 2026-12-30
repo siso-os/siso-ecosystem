@@ -150,7 +150,12 @@ test('--fast: typecheck, oxlint and ast-grep on the named files, their sibling t
 test('--pr: the tests that hold a rule over the whole repository run on the request, every one of them and only where it is there', (t) => {
   const rules = (repo: string): readonly string[] | undefined => prSteps(repo).find((s) => s.name === 'repo-rules')?.cmd.slice(1);
   assert.deepEqual(rules(KIT_ROOT), ['--test', ...REPO_RULES], 'a renamed one would drop out without a word');
-  assert.ok(REPO_RULES.includes('test/repo.test.ts'));
+  assert.deepEqual(REPO_RULES, [
+    'test/repo.test.ts', 'test/artifacts-manifest.test.ts', 'test/ci-preflight-and-scar-rule.test.ts', 'packages/app/app.test.ts',
+    'packages/contract/write-file-callers.test.ts', 'packages/rewrite-gates/bedrock-feedback.test.ts',
+    'packages/teeth/workflow-credentials.test.ts', 'bin/siso-basics-elapsed.test.ts', 'bin/siso-frontdoor-counts.test.ts',
+    'bin/siso-bedrock-mcp.test.ts',
+  ]);
   const consumer = makeTmp(t, 'no-rules');
   assert.equal(rules(consumer), undefined);
   put(consumer, { 'test/repo.test.ts': '' });
