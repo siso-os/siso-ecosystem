@@ -169,4 +169,14 @@ export const PRIMITIVES: readonly Primitive[] = [
     cli: 'packages/testloop/bin/siso-test-value.ts',
     classes: ['redundant-test-bloat'],
   },
+  {
+    module: 'packages/security-os/index.ts',
+    cli: 'packages/security-os/bin/siso-security.ts',
+    classes: ['webhook-missing-signature', 'shared-env-secret'],
+  },
+  {
+    module: 'packages/comms-gate/index.ts',
+    cli: 'packages/comms-gate/bin/siso-comms-gate.ts',
+    classes: ['silent-alert-channel'],
+  },
 ];

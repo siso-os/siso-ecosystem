@@ -1,0 +1,9 @@
+id: scar-047-async-foreach-dropped
+valid:
+  - "for (const row of rows) { await save(row); }"
+  - "rows.forEach((row) => { count(row); });"
+  - "await mapBounded(rows, 4, async (row) => save(row));"
+invalid:
+  - "rows.forEach(async (row) => { await save(row); });"
+  - "items.forEach(async (item, idx) => { await sync(item, idx); });"
+  - "getJobs().forEach(async () => { await ping(); });"

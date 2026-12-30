@@ -1,0 +1,12 @@
+id: scar-046-tls-env-check-disabled
+language: typescript
+severity: error
+message: "NODE_TLS_REJECT_UNAUTHORIZED disables TLS certificate validation for the entire process, exposing every HTTPS client to MITM."
+note: "SCAR-046. Fix: pass the explicit `ca` certificate bundle to the single HTTPS client or agent instead of disabling verification process-wide."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = $VALUE

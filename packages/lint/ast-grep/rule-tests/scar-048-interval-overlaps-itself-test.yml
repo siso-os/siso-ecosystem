@@ -1,0 +1,9 @@
+id: scar-048-interval-overlaps-itself
+valid:
+  - "setInterval(() => { tick(); }, 1000);"
+  - "setTimeout(async () => { await poll(); }, 1000);"
+  - "const timer = setInterval(checkHealth, 5000);"
+invalid:
+  - "setInterval(async () => { await poll(); }, 1000);"
+  - "const id = setInterval(async (tag) => { await flush(tag); }, 5000, 'metrics');"
+  - "setInterval(async () => { await syncState(); }, intervalMs);"

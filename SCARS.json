@@ -563,6 +563,42 @@
         "replace": "regex: \"^neverIdempotencyKey$\""
       },
       "safeToDeleteWhen": "IdempotencyKey is a branded type produced only by the intent store or entity-version key builder."
+    },
+    {
+      "id": "SCAR-046",
+      "title": "Disabling TLS certificate verification process-wide via NODE_TLS_REJECT_UNAUTHORIZED left every HTTPS client open to MITM",
+      "astGrepRule": "scar-046-tls-env-check-disabled",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-046-tls-env-check-disabled.yml",
+        "search": "process.env.NODE_TLS_REJECT_UNAUTHORIZED = $VALUE",
+        "replace": "process.env.NODE_TLS_NEVER_DISABLED = $VALUE"
+      },
+      "safeToDeleteWhen": "Runtime sandbox policies make process.env immutable and TLS CA bundles are injected strictly per HTTP client."
+    },
+    {
+      "id": "SCAR-047",
+      "title": "Passing an async callback to Array.prototype.forEach silently dropped awaited work and swallowed unhandled rejections",
+      "astGrepRule": "scar-047-async-foreach-dropped",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-047-async-foreach-dropped.yml",
+        "search": "$LIST.forEach(async ($$$ARGS) => { $$$BODY })",
+        "replace": "$LIST.neverForEach(async ($$$ARGS) => { $$$BODY })"
+      },
+      "safeToDeleteWhen": "TypeScript forbids Promise-returning callbacks on void-callback collection methods across every workspace."
+    },
+    {
+      "id": "SCAR-048",
+      "title": "Passing an async callback to setInterval allowed slow runs to overlap and pile up concurrent polling storms",
+      "astGrepRule": "scar-048-interval-overlaps-itself",
+      "machineGuard": "packages/lint/ast-grep/scar-rules.test.ts",
+      "plant": {
+        "file": "packages/lint/ast-grep/rules/scar-048-interval-overlaps-itself.yml",
+        "search": "setInterval(async ($$$ARGS) => { $$$BODY }, $$$REST)",
+        "replace": "setNeverInterval(async ($$$ARGS) => { $$$BODY }, $$$REST)"
+      },
+      "safeToDeleteWhen": "All periodic jobs run through the non-overlapping scheduler primitive instead of raw setInterval."
     }
   ]
 }

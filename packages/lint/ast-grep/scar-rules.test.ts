@@ -39,6 +39,9 @@ export const PROMOTED_SCAR_RULES: Readonly<Record<string, string>> = {
   'SCAR-043': 'scar-043-default-random-idempotency-key',
   'SCAR-044': 'scar-044-random-money-or-metric',
   'SCAR-045': 'scar-045-static-idempotency-key',
+  'SCAR-046': 'scar-046-tls-env-check-disabled',
+  'SCAR-047': 'scar-047-async-foreach-dropped',
+  'SCAR-048': 'scar-048-interval-overlaps-itself',
 };
 
 const RULE_IDS = Object.values(PROMOTED_SCAR_RULES);
@@ -61,7 +64,7 @@ function caseCounts(yml: string): { readonly valid: number; readonly invalid: nu
 }
 
 describe('promoted SCARS.json ast-grep rules', () => {
-  test('all 23 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
+  test('all 26 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
     const raw = parseJson(readFileSync(join(repoRoot, 'SCARS.json'), 'utf8'));
     assert.ok(isRecord(raw) && Array.isArray(raw['scars']), 'SCARS.json has a scars array');
     const byId = new Map<string, Record<string, unknown>>();
@@ -168,6 +171,12 @@ describe('promoted SCARS.json ast-grep rules', () => {
     plant('src/good-random-money.ts', 'export const skeletonWidth = `${Math.floor(Math.random() * 40) + 50}%`;\n');
     plant('src/bad-static-idem.ts', "send({ idempotencyKey: 'bootstrap-default-team' });\n");
     plant('src/good-static-idem.ts', 'send({ idempotencyKey: `bootstrap:${workspaceId}:v${version}` });\n');
+    plant('src/bad-tls-env.ts', "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\n");
+    plant('src/good-tls-env.ts', 'export const tlsMode = process.env.NODE_TLS_REJECT_UNAUTHORIZED;\n');
+    plant('src/bad-async-foreach.ts', 'rows.forEach(async (row) => { await save(row); });\n');
+    plant('src/good-async-foreach.ts', 'export async function run(rows: string[]) { for (const row of rows) await save(row); }\n');
+    plant('src/bad-async-interval.ts', 'setInterval(async () => { await poll(); }, 1000);\n');
+    plant('src/good-async-interval.ts', 'setInterval(() => { tick(); }, 1000);\n');
     plant(
       'src/sample.test.ts',
       [
@@ -192,6 +201,9 @@ describe('promoted SCARS.json ast-grep rules', () => {
         'export const send = (id: string, idempotencyKey = crypto.randomUUID()) => idempotencyKey;',
         'export const tips = Math.floor(Math.random() * 150);',
         "send({ idempotencyKey: 'bootstrap-default-team' });",
+        "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';",
+        'rows.forEach(async (row) => { await save(row); });',
+        'setInterval(async () => { await poll(); }, 1000);',
       ].join('\n') + '\n',
     );
     plant('packages/live-types/race/lint.ts', "chmodSync('fixture.ts', 0);\nchmodSync('fixture.ts', 0o644);\n");
@@ -231,6 +243,9 @@ describe('promoted SCARS.json ast-grep rules', () => {
       'scar-043-default-random-idempotency-key src/bad-default-idem.ts',
       'scar-044-random-money-or-metric src/bad-random-money.ts',
       'scar-045-static-idempotency-key src/bad-static-idem.ts',
+      'scar-046-tls-env-check-disabled src/bad-tls-env.ts',
+      'scar-047-async-foreach-dropped src/bad-async-foreach.ts',
+      'scar-048-interval-overlaps-itself src/bad-async-interval.ts',
       'stream-021-ssh-setsid-attached-stdio src/bad-ssh.ts',
     ]);
   });

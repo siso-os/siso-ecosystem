@@ -1,0 +1,9 @@
+id: scar-046-tls-env-check-disabled
+valid:
+  - "const checkTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED;"
+  - "const agent = new https.Agent({ ca: customCaPem });"
+  - "const mode = process.env.NODE_ENV;"
+invalid:
+  - "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';"
+  - "process.env.NODE_TLS_REJECT_UNAUTHORIZED = \"0\";"
+  - "process.env.NODE_TLS_REJECT_UNAUTHORIZED = disabled;"

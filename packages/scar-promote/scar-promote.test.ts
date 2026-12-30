@@ -311,3 +311,22 @@ test('cleanRoomScrub accepts clean generic scars and refuses private paths, doma
   }
   assert.equal(cleanRoomScrub('not-an-object', { denyTerms: DENY }).ok, false);
 });
+
+test('security-os and comms-gate primitives guard webhook, shared-env, and silent-alert classes in default PRIMITIVES', () => {
+  const bedrock = { ruleIds: ['ban-empty-catch'] };
+  const scars = [
+    { id: 'P-1', title: 'Webhook endpoint missing HMAC signature verification', severity: 'P0' },
+    { id: 'P-2', title: 'Cross-tenant shared environment secret leaked across workers', severity: 'P0' },
+    { id: 'P-3', title: 'Pager alert channel went silent with zero subscribers configured', severity: 'P0' },
+  ];
+  const res = scanScarsForPromotion({ schema: 'siso.scars/1', scars }, bedrock);
+  assert.ok(res.ok);
+  assert.deepEqual(
+    res.value.map((r) => [r.id, r.verdict, r.guard]),
+    [
+      ['P-1', 'guarded', 'packages/security-os/index.ts'],
+      ['P-2', 'guarded', 'packages/security-os/index.ts'],
+      ['P-3', 'guarded', 'packages/comms-gate/index.ts'],
+    ],
+  );
+});

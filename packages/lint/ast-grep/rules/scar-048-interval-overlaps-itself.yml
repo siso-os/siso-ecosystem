@@ -1,0 +1,12 @@
+id: scar-048-interval-overlaps-itself
+language: typescript
+severity: error
+message: "setInterval with an async callback starts the next run before a slow one finishes, causing overlapping polling storms."
+note: "SCAR-048. Fix: await the async task to completion and schedule the next run with `setTimeout` inside a loop or `finally` block."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  pattern: setInterval(async ($$$ARGS) => { $$$BODY }, $$$REST)
