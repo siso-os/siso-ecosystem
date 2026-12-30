@@ -31,7 +31,7 @@ import { warmEvictMain } from './warm-evict.ts';
 export const CI_VERBS = ['physics', 'supply', 'audit', 'proof', 'status', 'check', 'test', 'mutants', 'train',
   'pr-bench', 'matrix', 'bench', 'hygiene', 'preflight', 'local', 'prove-trunk', 'verify',
   'doctor', 'parallel', 'early-red', 'barrels', 'migrations', 'land', 'static-cache', 'schedule', 'warm-evict', 'run',
-  'init', 'lane-gate', 'digest', 'fast-env', 'shard', 'reason'] as const;
+  'init', 'lane-gate', 'digest', 'fast-env', 'shard', 'reason', 'lessons'] as const;
 export type CiVerb = (typeof CI_VERBS)[number];
 
 export interface CiCliOptions {
@@ -159,6 +159,7 @@ export async function ciMain(argv: readonly string[], opts: CiCliOptions = {}): 
     if (verb === 'fast-env') return await fastEnvMain(rest, repo, env, out);
     if (verb === 'shard') return shardMain(rest, out);
     if (verb === 'reason') return (await import('./first-principles.ts')).reasonMain(rest, repo, env, out);
+    if (verb === 'lessons') return await (await import('./lessons.ts')).lessonsMain(rest, repo, out);
   } catch (e) {
     err(`${verb}: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
 //   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR] [--config-path FILE] [--require-scars]
-//   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, then their sibling tests
+//   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, their sibling tests, the v2 gate and shape
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
 //   siso-check.ts --push                  before a push: every wall but bench; proofs checked fresh
 //   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its tests jobs run them); proofs fresh
@@ -38,6 +38,7 @@ export interface StepResult {
 
 const NODE = process.execPath;
 const GUARD_RUNNER = 'packages/vaccines/bin/siso-scar-guards.ts';
+const GATES = 'packages/gates/bin/siso-gates.ts';
 const LIVE_FAST_SH = 'packages/live-types/bin/live-types-fast.sh';
 const LIVE_PIN = 'packages/live-types/pin.json';
 const SISO_TYPES = 'bin/siso-types.ts';
@@ -184,7 +185,7 @@ export function steps(repo: string): Step[] {
     { name: 'tool-catalog', cmd: [NODE, 'bin/siso-tool-catalog.ts'] },
     { name: 'ast-grep-test', cmd: [sg, 'test', '--skip-snapshot-tests'] },
     { name: 'ast-grep-scan', cmd: [sg, 'scan', '--error', '--globs', '!**/fixtures/**', '--globs', '!node_modules/**', '.', '.agents'] },
-    { name: 'gates', cmd: [NODE, 'packages/gates/bin/siso-gates.ts', '--repo', '.', '--fail-below', 'T3'] },
+    { name: 'gates', cmd: [NODE, GATES, '--repo', '.', '--fail-below', 'T3'] },
     // Every `@requires` / `@ensures` comment, proved for every input; a file unchanged since its proof costs nothing.
     { name: 'every-input', cmd: [NODE, 'packages/formal/every-input.ts'] },
     { name: 'every-test-runs', cmd: [NODE, 'packages/truth/bin/siso-every-test-runs.ts', '--repo', '.'] },
@@ -338,7 +339,10 @@ function neverThere(repo: string, files: readonly string[]): string[] {
   return files.filter((f) => !existsSync(join(repo, f)) && !known(f));
 }
 
-/** typecheck always; oxlint, ast-grep and sibling tests over `files` only (none when no code file changed). */
+/**
+ * typecheck always; oxlint, ast-grep and sibling tests over `files` only (none when no code file changed). With code, also the two
+ * quick walls that most often turned a pull request red on their own (`siso ci lessons`): the v2 gate on what changed, and shape.
+ */
 export function fastSteps(repo: string, files: readonly string[], env: NodeJS.ProcessEnv = process.env): Step[] {
   const all = steps(repo);
   const pick = (n: string): Step | undefined => all.find((s) => s.name === n);
@@ -359,6 +363,10 @@ export function fastSteps(repo: string, files: readonly string[], env: NodeJS.Pr
   }
   const tests = [...new Set(files.flatMap((f) => siblingTests(repo, f)))].filter((f) => existsSync(join(repo, f)));
   if (tests.length) out.push({ name: 'tests', cmd: [NODE, '--test', ...tests] });
+  const gates = pick('gates'), shape = pick('shape');
+  // A consumer may call another tool `gates`: only ours knows these flags.
+  if (gates?.cmd.includes(GATES) && code.length) out.push({ name: gates.name, cmd: [...gates.cmd, '--only', 'v2', '--changed'] });
+  if (shape && code.length) out.push(shape);
   return out;
 }
 
