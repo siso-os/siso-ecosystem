@@ -37,6 +37,14 @@ test at src/sum.test.ts:4:1
 AssertionError: expected 1 to be 2
  ❯ src/sum.test.ts:9:11`),
   [{ kind: 'vitest', name: 'src/sum.test.ts > math > adds', at: 'src/sum.test.ts:9:11', message: 'AssertionError: expected 1 to be 2' }]);
+  // With more than one project, Vitest puts the project between FAIL and the file: a coloured badge on GitHub, |name| without colour.
+  for (const label of ['\u001B[30m\u001B[46m web \u001B[49m\u001B[39m ', '|web| ', ' web (chromium)  ']) {
+    assert.deepEqual(red(`\u001B[41m\u001B[1m FAIL \u001B[22m\u001B[49m ${label}src/sum.test.ts\u001B[2m > \u001B[22madds
+AssertionError: expected 1 to be 2
+FAIL notes: notes.json is older than the code`),
+    [{ kind: 'vitest', name: 'src/sum.test.ts > adds', message: 'AssertionError: expected 1 to be 2' },
+      { kind: 'check', name: 'notes', message: 'notes.json is older than the code' }], label);
+  }
   assert.deepEqual(red('FAILED tests/test_sum.py::test_adds - assert 1 == 2\n==== 1 failed, 3 passed in 0.1s ===='),
     [{ kind: 'pytest', name: 'tests/test_sum.py::test_adds', message: 'assert 1 == 2' }]);
   assert.deepEqual(red(`test math::adds ... FAILED
