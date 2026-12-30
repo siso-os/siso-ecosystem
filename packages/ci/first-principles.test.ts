@@ -4,7 +4,17 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { ciMain } from './cli.ts';
-import { formatReason, hydratedTools, migrationDirs, readWorkflow, reason, REASON_IDS, REASON_RULES, reasonMain, type ReasonOptions } from './first-principles.ts';
+import {
+  formatReason,
+  hydratedTools,
+  migrationDirs,
+  readWorkflow,
+  reason,
+  REASON_IDS,
+  REASON_RULES,
+  reasonMain,
+  type ReasonOptions,
+} from './first-principles.ts';
 import { CONTRACT_FILE, INIT_PROFILES, planInit } from './init.ts';
 
 type Files = Readonly<Record<string, string>>;
