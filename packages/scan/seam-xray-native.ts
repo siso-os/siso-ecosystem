@@ -191,6 +191,7 @@ export function resolveSeamXrayBinary(override?: string, env: NodeJS.ProcessEnv 
   }
   candidates.push(
     join(repoRoot, '.out', 'bin', BIN_NAME),
+    join(repoRoot, 'crates', 'target', 'release', BIN_NAME),
     join(repoRoot, 'crates', 'siso-seam-xray', 'target', 'release', BIN_NAME),
   );
   for (const c of candidates) {

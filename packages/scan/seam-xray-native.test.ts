@@ -339,7 +339,7 @@ describe('resolveSeamXrayBinary order', () => {
       appendFileSync(inXdg, '# one byte more\n');
       assert.throws(() => resolved(), /SHA-256 mismatch/);
 
-      const built = plant(join(repo, 'crates/siso-seam-xray/target/release/siso-seam-xray'));
+      const built = plant(join(repo, 'crates/target/release/siso-seam-xray'));
       assert.equal(resolved(), built, 'a build of this checkout comes before the cache');
       const named = plant(join(dir, 'named'));
       assert.equal(resolved({ SISO_SEAM_XRAY_BIN: named }), named);
