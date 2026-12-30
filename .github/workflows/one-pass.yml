@@ -137,8 +137,9 @@ jobs:
   # GitHub cancels a job that no Mac took within 15 minutes, before its first step and whatever its timeout, and Macs are scarce at night. The same
   # sources on the same machine need one proof a week: a night asks only for the Macs that still owe it, so one that was not to be had is asked for
   # again the next night, and stays red until then. A push, a release and a run by hand ask for all of them.
+  # Not on a push to main: GitHub often gives it no Mac, and the run was red for that alone. The night asks again until this source is proven.
   mac-plan:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:

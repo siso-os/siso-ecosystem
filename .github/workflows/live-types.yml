@@ -113,8 +113,9 @@ jobs:
       - name: The pinned program is this build
         run: node bin/siso-types.ts same "$RUNNER_TEMP/live-types-$MACHINE" "$MACHINE"
   # macOS uses its own runner pool and no longer queues behind Linux builds; Intel Mac (darwin-x64) ships resident Rust siso types to x86_64 macOS boxes.
+  # Not on a push to main: GitHub often gives it no Mac, and the run was red for that alone. The nightly run builds it.
   build-macos:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/'))
     strategy:
       fail-fast: false
       max-parallel: 2 # landings wait for the same machines
