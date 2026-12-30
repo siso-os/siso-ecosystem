@@ -2,6 +2,7 @@
 // multi-driver support (chromium-cdp, orlok, native-kit), and planted cross-test cookie/localStorage/sessionStorage leak rejection.
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { delimiter, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { makeTmp } from '../../test-support/harness.ts';
@@ -204,6 +205,9 @@ function makeLeakyDriver(
             targetId: `t-${contextId}`,
             sessionId: `s-${contextId}`,
             viewport: opts.viewport,
+            send: () => Promise.resolve({}),
+            say: () => undefined,
+            onEvent: () => () => undefined,
             navigate: () => Promise.resolve(null),
             evaluate: () => Promise.resolve(null),
             setCookie(cookie: PoolCookie): Promise<void> {
@@ -559,9 +563,9 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
     assert.ok(Array.isArray(nArgv) && nArgv.includes('--nk-extra'));
     await nLease.release();
 
-    // findChromiumBinary discovery order (all installed candidates + headless-shell numeric sort)
+    // findChromiumBinary discovery order (named, newest headless shell, installed)
     const fakeHome = join(dir, 'fake-home');
-    const shellDir = join(fakeHome, '.t3', 'tools', 'chrome-headless-shell', 'x64');
+    const shellDir = join(fakeHome, '.t3', 'tools', 'chrome-headless-shell', `${process.platform}-${process.arch}`);
     mkdirSync(join(shellDir, '128.0'), { recursive: true });
     mkdirSync(join(shellDir, '132.0'), { recursive: true });
     assert.equal(findChromiumBinary({ BEDROCK_CHROMIUM: '/opt/custom-chrome' }, fakeHome, () => false), '/opt/custom-chrome');
@@ -574,10 +578,57 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
     ]) {
       assert.equal(findChromiumBinary({}, fakeHome, (p) => p === installed), installed);
     }
-    assert.equal(
-      findChromiumBinary({}, fakeHome, (p) => p.startsWith(fakeHome)),
-      join(shellDir, '132.0', 'chrome-headless-shell'),
-    );
-    assert.throws(() => findChromiumBinary({}, fakeHome, () => false), /set BEDROCK_CHROMIUM/);
+    assert.equal(findChromiumBinary({}, fakeHome, () => true), join(shellDir, '132.0', 'chrome-headless-shell'));
+    assert.equal(findChromiumBinary({ PATH: pathBinDir }, fakeHome, () => true), join(pathBinDir, 'chrome-headless-shell'));
+    assert.equal(findChromiumBinary({ SISO_CHROME_BIN: '/opt/first', BEDROCK_CHROMIUM: '/opt/custom-chrome' }, fakeHome, () => false), '/opt/first');
+    assert.throws(() => findChromiumBinary({}, fakeHome, () => false), /set SISO_CHROME_BIN or BEDROCK_CHROMIUM/);
+  });
+
+  test('REAL Chrome: asBrowser() pages are phones or desktops, share nothing, and closing one view leaves the browser warm', async (t) => {
+    const server = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(req.url === '/dialog' ? '<script>alert("stop"); document.title = "went on"</script>' : '<meta name="viewport" content="width=device-width"><p>hi');
+    });
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    const pool = new ChromePoolDaemon({ driver: createChromiumCdpDriver(), maxActiveContexts: 3 });
+    t.after(async () => {
+      await pool.close();
+      server.closeAllConnections();
+      server.close();
+    });
+    const at = server.address();
+    if (at === null || typeof at === 'string') throw new Error('expected TCP address');
+    const url = `http://127.0.0.1:${String(at.port)}/`;
+
+    const first = pool.asBrowser();
+    const second = pool.asBrowser();
+    const [phone, desktop] = await Promise.all([
+      first.newCdpPage({ width: 390, height: 844, mobile: true }),
+      second.newCdpPage({ width: 1280, height: 800 }),
+    ]);
+    assert.deepEqual([await phone.open(url, 5000), await desktop.open(url, 5000)], [null, null]);
+    assert.deepEqual([await phone.read('[innerWidth, matchMedia("(pointer: coarse)").matches || screen.width === 390]'), await desktop.read('innerWidth')], [[390, true], 1280]);
+
+    await phone.read('document.cookie = "who=phone"; localStorage.setItem("who", "phone"); true');
+    assert.equal(await phone.read('document.cookie + localStorage.getItem("who")'), 'who=phonephone');
+    assert.equal(await desktop.read('document.cookie + localStorage.getItem("who")'), 'null', 'nothing crosses to another visitor of the same address');
+
+    assert.equal(await desktop.open(`${url}dialog`, 5000), null, 'a dialog does not hold the page up');
+    assert.equal(await desktop.read('document.title'), 'went on');
+    const asked: string[] = [];
+    await desktop.guard((r) => { asked.push(`${r.method} ${r.kind}`); return false; });
+    assert.match(String(await desktop.open(url, 5000)), /ERR_CONNECTION_FAILED/);
+    assert.deepEqual(asked, ['GET document']);
+
+    await first.close();
+    assert.equal(pool.health().activeLeases, 1);
+    await desktop.close();
+    const again = await first.newCdpPage({ width: 390, height: 844, mobile: true });
+    await again.open(url, 5000);
+    assert.equal(await again.read('document.cookie + localStorage.getItem("who")'), 'null', 'the next visitor starts clean');
+    await again.close();
+    const { coldBoots, warmLeases, activeLeases, disposedContexts, isolationViolations } = pool.health();
+    assert.deepEqual({ coldBoots, warmLeases, activeLeases, disposedContexts, isolationViolations },
+      { coldBoots: 1, warmLeases: 3, activeLeases: 0, disposedContexts: 3, isolationViolations: 0 });
   });
 });

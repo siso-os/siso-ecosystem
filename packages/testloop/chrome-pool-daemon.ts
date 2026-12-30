@@ -13,6 +13,8 @@ export type BrowserDriverKind = 'chromium-cdp' | 'orlok' | 'native-kit';
 export interface ViewportSize {
   readonly width: number;
   readonly height: number;
+  /** Lay the page out as a phone does (viewport meta tag, overlay scrollbars). Default: false. */
+  readonly mobile?: boolean | undefined;
 }
 
 export interface PoolCookie {
@@ -71,6 +73,12 @@ export interface IsolatedContextHandle {
   readonly targetId: string;
   readonly sessionId: string;
   readonly viewport: ViewportSize;
+  /** Send any CDP command on this page's session and wait for its answer. */
+  send(method: string, params?: CdpFields): Promise<CdpFields>;
+  /** Send without waiting, for a page that may have dropped the request by itself. */
+  say(method: string, params?: CdpFields): void;
+  /** Hear every CDP event of this page's session. Returns the way to stop. */
+  onEvent(fn: (method: string, params: CdpFields) => void): () => void;
   navigate(url: string, timeoutMs?: number): Promise<string | null>;
   evaluate(expression: string): Promise<unknown>;
   setCookie(cookie: PoolCookie): Promise<void>;
@@ -134,6 +142,28 @@ export interface ContextLease {
   release(): Promise<void>;
 }
 
+interface PooledRequest { readonly url: string; readonly method: string; readonly kind: string }
+
+/** A pooled page with the methods of ui-verify's `CdpPage`. */
+interface PooledPage {
+  guard(pass: (r: PooledRequest) => boolean): Promise<void>;
+  open(url: string, limitMs: number): Promise<string | null>;
+  wait(ms: number): Promise<void>;
+  read(expression: string): Promise<unknown>;
+  close(): Promise<void>;
+  send(method: string, params?: CdpFields): Promise<CdpFields>;
+  say(method: string, params?: CdpFields): void;
+  on(event: string, fn: (params: CdpFields) => void): () => void;
+  once(event: string, limitMs: number): Promise<CdpFields>;
+}
+
+/** The pool with the methods of ui-verify's `Browser`, for whatever takes one. */
+interface PooledBrowser {
+  newPage(size: ViewportSize): Promise<PooledPage>;
+  newCdpPage(size: ViewportSize): Promise<PooledPage>;
+  close(): Promise<void>;
+}
+
 export interface ChromePoolHealth {
   readonly started: boolean;
   readonly closed: boolean;
@@ -185,24 +215,35 @@ const CHROME_INSTALLED = [
   '/usr/bin/chromium-browser',
 ];
 
-/** Discovers a Chromium binary via BEDROCK_CHROMIUM, installed locations, or headless-shell cache. */
+const HEADLESS_SHELL = 'chrome-headless-shell';
+const namesIn = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir) : []);
+const newestFirst = (names: readonly string[]): string[] => names.toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+
+/** Headless-shell places for this machine: PATH, then the newest that T3 Code, Puppeteer or Playwright keeps. Same order as ui-verify's `findChrome`. */
+function headlessShells(env: Readonly<Record<string, string | undefined>>, home: string): string[] {
+  const t3 = join(home, '.t3', 'tools', HEADLESS_SHELL, `${process.platform}-${process.arch}`);
+  const puppeteer = join(home, '.cache', 'puppeteer', HEADLESS_SHELL);
+  const playwright = [join(home, '.cache', 'ms-playwright'), join(home, 'Library', 'Caches', 'ms-playwright')];
+  return [
+    ...(env['PATH'] ?? '').split(delimiter).filter((d) => d !== '').map((d) => join(d, HEADLESS_SHELL)),
+    ...newestFirst(namesIn(t3)).map((v) => join(t3, v, HEADLESS_SHELL)),
+    ...newestFirst(namesIn(puppeteer)).flatMap((v) => namesIn(join(puppeteer, v)).map((build) => join(puppeteer, v, build, HEADLESS_SHELL))),
+    ...playwright.flatMap((dir) => newestFirst(namesIn(dir).filter((v) => v.startsWith('chromium_headless_shell-')))
+      .flatMap((v) => namesIn(join(dir, v)).flatMap((build) => [join(dir, v, build, HEADLESS_SHELL), join(dir, v, build, 'headless_shell')]))),
+  ];
+}
+
+/** Discovers a Chromium binary: SISO_CHROME_BIN, BEDROCK_CHROMIUM, a headless shell, then the installed locations. */
 export function findChromiumBinary(
   env: Readonly<Record<string, string | undefined>> = process.env,
   home: string = homedir(),
   there: (p: string) => boolean = existsSync,
 ): string {
-  const named = env['BEDROCK_CHROMIUM']?.trim() ?? '';
-  if (named !== '') return named;
-  const shells = join(home, '.t3', 'tools', 'chrome-headless-shell');
-  const kept = existsSync(shells)
-    ? readdirSync(shells).flatMap((cpu) => readdirSync(join(shells, cpu)).map((v) => ({ cpu, v })))
-    : [];
-  const newest = kept
-    .toSorted((a, b) => b.v.localeCompare(a.v, 'en', { numeric: true }))
-    .map((k) => join(shells, k.cpu, k.v, 'chrome-headless-shell'));
-  const found = [...CHROME_INSTALLED, ...newest].find(there);
+  const named = [env['SISO_CHROME_BIN'], env['BEDROCK_CHROMIUM']].find((v) => v !== undefined && v.trim() !== '');
+  if (named !== undefined) return named.trim();
+  const found = [...headlessShells(env, home), ...CHROME_INSTALLED].find(there);
   if (found === undefined) {
-    throw new Error('chrome-pool: no Chrome or Chromium found; set BEDROCK_CHROMIUM');
+    throw new Error('chrome-pool: no Chrome or Chromium found; set SISO_CHROME_BIN or BEDROCK_CHROMIUM');
   }
   return found;
 }
@@ -238,6 +279,7 @@ function findNamedBinary(
 type CdpFields = Readonly<Record<string, unknown>>;
 interface CdpWire {
   ask(method: string, params?: CdpFields, sessionId?: string): Promise<CdpFields>;
+  say(method: string, params: CdpFields, sessionId?: string): void;
   readonly ears: Map<string, (method: string, params: CdpFields) => void>;
   end(why: string): void;
   readonly ended: () => boolean;
@@ -288,6 +330,9 @@ function openCdpWire(write: Writable, read: Readable, limitMs: number): CdpWire 
   return {
     ears,
     end,
+    say: (method, params, sessionId) => {
+      if (endedWhy === '') send(++nextId, method, params, sessionId);
+    },
     ended: () => endedWhy !== '',
     ask: (method, params = {}, sessionId) =>
       new Promise((resolve, reject) => {
@@ -341,6 +386,9 @@ function parseStorageMap(raw: unknown): Readonly<Record<string, string>> {
   return out;
 }
 
+/** A page with no origin of its own (about:blank, data:) refuses storage: there is none to leak or to clear. Any other failure still throws. */
+const NO_STORAGE_HERE = "if (e.name !== 'SecurityError') throw e;";
+
 const CDP_BASE_FLAGS = [
   '--headless',
   '--remote-debugging-pipe',
@@ -349,6 +397,11 @@ const CDP_BASE_FLAGS = [
   '--mute-audio',
   '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding',
+  '--disable-extensions',
+  '--disable-sync',
+  '--disable-background-networking',
+  '--disable-component-update',
+  '--disable-site-isolation-trials', // a frame from another company then stays in the page's own process, where its requests are seen
 ];
 
 async function launchCdpPipeSession(
@@ -415,8 +468,10 @@ async function launchCdpPipeSession(
       const sessionId = asText(attachRes['sessionId']);
       const ready = new Set<string>();
       let onOpened: () => void = () => undefined;
+      const listeners = new Set<(method: string, params: CdpFields) => void>();
 
       wire.ears.set(sessionId, (method, p) => {
+        for (const fn of listeners) fn(method, p);
         if (method === 'Page.lifecycleEvent' && p['name'] === 'DOMContentLoaded') {
           ready.add(asText(p['loaderId']));
           onOpened();
@@ -428,7 +483,7 @@ async function launchCdpPipeSession(
         wire.ask('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId),
         wire.ask(
           'Emulation.setDeviceMetricsOverride',
-          { width: ctxOpts.viewport.width, height: ctxOpts.viewport.height, deviceScaleFactor: 1, mobile: false },
+          { width: ctxOpts.viewport.width, height: ctxOpts.viewport.height, deviceScaleFactor: 1, mobile: ctxOpts.viewport.mobile === true },
           sessionId,
         ),
       ]);
@@ -451,11 +506,11 @@ async function launchCdpPipeSession(
 
       const readStorageObj = async (which: 'localStorage' | 'sessionStorage'): Promise<Readonly<Record<string, string>>> => {
         const script = [
-          '(() => { const out = {};',
+          '(() => { const out = {}; try {',
           `for (let i = 0; i < ${which}.length; i++) {`,
           `const k = ${which}.key(i);`,
           `if (k !== null) out[k] = ${which}.getItem(k) ?? '';`,
-          '} return out; })()',
+          `} } catch (e) { ${NO_STORAGE_HERE} } return out; })()`,
         ].join(' ');
         const val = await evaluate(script);
         return parseStorageMap(val);
@@ -466,6 +521,16 @@ async function launchCdpPipeSession(
         targetId,
         sessionId,
         viewport: ctxOpts.viewport,
+        send: (method, params = {}) => wire.ask(method, params, sessionId),
+        say: (method, params = {}) => {
+          wire.say(method, params, sessionId);
+        },
+        onEvent(fn) {
+          listeners.add(fn);
+          return () => {
+            listeners.delete(fn);
+          };
+        },
         async navigate(url: string, timeoutMs = 15_000): Promise<string | null> {
           const nav = await wire.ask('Page.navigate', { url }, sessionId);
           if (asText(nav['errorText']) !== '') return asText(nav['errorText']);
@@ -540,7 +605,7 @@ async function launchCdpPipeSession(
         async clearStorage(): Promise<void> {
           await Promise.all([
             wire.ask('Network.clearBrowserCookies', {}, sessionId),
-            evaluate('(() => { localStorage.clear(); sessionStorage.clear(); })()'),
+            evaluate(`(() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) { ${NO_STORAGE_HERE} } })()`),
           ]);
         },
       };
@@ -639,6 +704,70 @@ export async function assertCleanContextIsolation(
   if (leakedCookies.length > 0 || leakedLocal.length > 0 || leakedSession.length > 0) {
     throw new IsolationLeakError(context.contextId, leakedCookies, leakedLocal, leakedSession);
   }
+}
+
+const NO_WORKERS = 'if (navigator.serviceWorker) navigator.serviceWorker.register = () => new Promise(() => {});';
+
+/** A leased context as a page that acts like ui-verify's own: workers off, dialogs dismissed, every request guardable. */
+async function pooledPage(context: IsolatedContextHandle, close: () => Promise<void>): Promise<PooledPage> {
+  const listeners = new Map<string, Set<(params: CdpFields) => void>>();
+  let pass: (r: PooledRequest) => boolean = () => true;
+  let guarded = false;
+  const on = (event: string, fn: (params: CdpFields) => void): (() => void) => {
+    const set = listeners.get(event) ?? new Set<(params: CdpFields) => void>();
+    listeners.set(event, set.add(fn));
+    return () => {
+      set.delete(fn);
+    };
+  };
+  context.onEvent((method, p) => {
+    const heard = [...(listeners.get(method) ?? [])];
+    for (const fn of heard) fn(p);
+    if (method === 'Fetch.requestPaused' && (guarded || heard.length === 0)) {
+      const r = asFields(p['request']);
+      const through = pass({ url: asText(r['url']), method: asText(r['method']), kind: asText(p['resourceType']).toLowerCase() });
+      if (through) context.say('Fetch.continueRequest', { requestId: p['requestId'] });
+      else context.say('Fetch.failRequest', { requestId: p['requestId'], errorReason: 'ConnectionFailed' });
+    } else if (method === 'Page.javascriptDialogOpening' && heard.length === 0) {
+      context.say('Page.handleJavaScriptDialog', { accept: false }); // it stops the whole page
+    }
+  });
+  await context.send('Page.addScriptToEvaluateOnNewDocument', { source: NO_WORKERS });
+  return {
+    send: context.send,
+    say: context.say,
+    on,
+    once: (event, limitMs) => new Promise<CdpFields>((resolve, reject) => {
+      const off = on(event, (p) => {
+        clearTimeout(timer);
+        off();
+        resolve(p);
+      });
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error(`Chrome did not emit ${event} in ${String(limitMs)} ms`));
+      }, limitMs);
+    }),
+    async guard(decide) {
+      guarded = true;
+      pass = decide;
+      await context.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+    },
+    open: (url, limitMs) => context.navigate(url, limitMs),
+    wait: (ms) => new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
+    async read(expression) {
+      const answer = await context.send('Runtime.evaluate', { expression, returnByValue: true }).catch((e: unknown): CdpFields => {
+        if (e instanceof Error && /context|navigated/.test(e.message)) return {}; // the page is moving to another address
+        throw e;
+      });
+      const thrown = answer['exceptionDetails'];
+      if (thrown !== undefined) throw new Error(`the page could not be read: ${asText(asFields(thrown)['text'])}`);
+      return asFields(answer['result'])['value'];
+    },
+    close,
+  };
 }
 
 /**
@@ -751,16 +880,46 @@ export class ChromePoolDaemon {
   async release(leaseId: string): Promise<void> {
     const entry = this.#activeLeases.get(leaseId);
     if (entry === undefined) return;
+    try {
+      if (this.#session !== null) await entry.context.clearStorage();
+    } finally {
+      await this.#drop(leaseId);
+    }
+  }
+
+  /** Disposing a context throws away everything in it, and unlike clearing it asks nothing of a page that may be stuck or gone. */
+  async #drop(leaseId: string): Promise<void> {
+    const entry = this.#activeLeases.get(leaseId);
+    if (entry === undefined) return;
     this.#activeLeases.delete(leaseId);
     this.#activeContextIds.delete(entry.contextId);
-    const session = this.#session;
-    if (session === null) return;
-    try {
-      await entry.context.clearStorage();
-    } finally {
-      await session.disposeContext(entry.contextId);
-      this.#disposedContexts++;
-    }
+    if (this.#session === null) return;
+    await this.#session.disposeContext(entry.contextId);
+    this.#disposedContexts++;
+  }
+
+  /**
+   * The warm browser for code that takes a ui-verify `Browser`: each page is a lease of its own, given back when the page closes.
+   * Closing this view gives back its pages and leaves the pool running for the next one.
+   */
+  asBrowser(): PooledBrowser {
+    const mine = new Set<string>();
+    const giveBack = async (leaseId: string): Promise<void> => {
+      mine.delete(leaseId);
+      await this.#drop(leaseId);
+    };
+    const newCdpPage = async (viewport: ViewportSize): Promise<PooledPage> => {
+      const { leaseId, context } = await this.acquire({ viewport });
+      mine.add(leaseId);
+      return pooledPage(context, () => giveBack(leaseId));
+    };
+    return {
+      newPage: newCdpPage,
+      newCdpPage,
+      close: async () => {
+        for (const leaseId of mine) await giveBack(leaseId);
+      },
+    };
   }
 
   /** Returns live pool telemetry and isolation audit counts. */

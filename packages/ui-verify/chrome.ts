@@ -1,9 +1,9 @@
 // Chrome over its own pipe: no package to install, and no port that anything else on the machine could reach.
-//   BEDROCK_CHROMIUM=<path> names the browser. Without it: an installed one, then the newest one T3 Code keeps under ~/.t3.
+//   SISO_CHROME_BIN=<path> (or BEDROCK_CHROMIUM) names the browser. Without it: a chrome-headless-shell, which starts quicker, then an installed one.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 
@@ -40,14 +40,29 @@ const INSTALLED = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ];
+const SHELL = 'chrome-headless-shell';
+const inside = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir) : []);
+const newestFirst = (names: readonly string[]): string[] => names.toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+
+/** Where a chrome-headless-shell for this machine may be: on PATH, then the newest one that T3 Code, Puppeteer or Playwright keeps. */
+function headlessShells(env: NodeJS.ProcessEnv, home: string): string[] {
+  const t3 = join(home, '.t3/tools', SHELL, `${process.platform}-${process.arch}`);
+  const puppeteer = join(home, '.cache/puppeteer', SHELL);
+  const playwright = [join(home, '.cache/ms-playwright'), join(home, 'Library/Caches/ms-playwright')];
+  return [
+    ...(env['PATH'] ?? '').split(delimiter).filter((d) => d !== '').map((d) => join(d, SHELL)),
+    ...newestFirst(inside(t3)).map((v) => join(t3, v, SHELL)),
+    ...newestFirst(inside(puppeteer)).flatMap((v) => inside(join(puppeteer, v)).map((build) => join(puppeteer, v, build, SHELL))),
+    ...playwright.flatMap((dir) => newestFirst(inside(dir).filter((v) => v.startsWith('chromium_headless_shell-')))
+      .flatMap((v) => inside(join(dir, v)).flatMap((build) => [join(dir, v, build, SHELL), join(dir, v, build, 'headless_shell')]))),
+  ];
+}
+
 export function findChrome(env: NodeJS.ProcessEnv = process.env, home = homedir(), there: (p: string) => boolean = existsSync): string {
-  const named = env['BEDROCK_CHROMIUM'] ?? '';
-  if (named !== '') return named;
-  const shells = join(home, '.t3/tools/chrome-headless-shell');
-  const kept = existsSync(shells) ? readdirSync(shells).flatMap((cpu) => readdirSync(join(shells, cpu)).map((v) => ({ cpu, v }))) : [];
-  const newest = kept.toSorted((a, b) => b.v.localeCompare(a.v, 'en', { numeric: true })).map((k) => join(shells, k.cpu, k.v, 'chrome-headless-shell'));
-  const found = [...INSTALLED, ...newest].find(there);
-  if (found === undefined) throw new Error('no Chrome or Chromium found: name one in BEDROCK_CHROMIUM');
+  const named = [env['SISO_CHROME_BIN'], env['BEDROCK_CHROMIUM']].find((v) => v !== undefined && v.trim() !== '');
+  if (named !== undefined) return named.trim();
+  const found = [...headlessShells(env, home), ...INSTALLED].find(there);
+  if (found === undefined) throw new Error('no Chrome or Chromium found: name one in SISO_CHROME_BIN or BEDROCK_CHROMIUM');
   return found;
 }
 

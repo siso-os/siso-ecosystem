@@ -6,18 +6,16 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { main as runPressMain } from '../bin/run-press.ts';
-import { openChrome, type Browser } from '../chrome.ts';
+import { ChromePoolDaemon, createChromiumCdpDriver } from '../../testloop/chrome-pool.api.ts';
+import type { Browser } from '../chrome.ts';
 import { PRESS_FLAGS } from './clock.ts';
 import { comparePress, pressAll, type ComparePressOptions, type PressAllOptions } from './index.ts';
 
-/** One Chrome for every direct press here: each visitor gets a browser context (cookies, storage, sockets) of its own, so tests share a
+/** One warm Chrome for every direct press here: each visitor gets a browser context (cookies, storage, sockets) of its own, so tests share a
  *  process and nothing else. The command's test opens its own, as a user's run does. Started by the first test that asks. */
-let chrome: Promise<Browser> | undefined;
-const openBrowser = async (): Promise<Browser> => {
-  const shared = await (chrome ??= openChrome(undefined, 30_000, PRESS_FLAGS));
-  return { ...shared, close: () => Promise.resolve() };
-};
-after(async () => { await (await chrome)?.close(); });
+const pool = new ChromePoolDaemon({ driver: createChromiumCdpDriver(), maxActiveContexts: 32, launchOptions: { extraFlags: PRESS_FLAGS } });
+const openBrowser = (): Promise<Browser> => Promise.resolve(pool.asBrowser());
+after(() => pool.close());
 const press = (opts: PressAllOptions): ReturnType<typeof pressAll> => pressAll({ ...opts, openBrowser });
 const compare = (opts: ComparePressOptions): ReturnType<typeof comparePress> => comparePress({ ...opts, openBrowser });
 
@@ -357,9 +355,10 @@ test('browser: run-press CLI writes --json report for clean (exit 0) and planted
   const io = { out: (s: string) => { out.push(s); }, err: (s: string) => { err.push(s); } };
 
   const cleanJson = join(dir, 'clean.json'), plantedJson = join(dir, 'planted.json');
-  const [cleanCode, plantedCode] = await Promise.all([
+  const [cleanCode, plantedCode, pooled] = await Promise.all([
     runPressMain(['--url', app.origin, '--pages', '/clean', '--json', cleanJson], io),
     runPressMain(['--url', app.origin, '--pages', '/planted', '--json', plantedJson], io),
+    press({ url: app.origin, pages: ['/planted'] }),
   ]);
   assert.equal(cleanCode, 0, `expected exit 0, stderr=${err.join('')}`);
   const cleanReport = parseJson(readFileSync(cleanJson, 'utf8'));
@@ -372,6 +371,11 @@ test('browser: run-press CLI writes --json report for clean (exit 0) and planted
   assert.ok(isRecord(plantedReport));
   assert.equal(plantedReport['ok'], false);
   assert.ok(Number(plantedReport['totalFaults']) >= 7);
+  // The shared warm browser finds what the command finds in a browser of its own: no more, no less.
+  const named = (faults: unknown): string[] => (Array.isArray(faults) ? faults : [])
+    .map((f: unknown) => (isRecord(f) ? `${String(f['code'])} ${String(f['viewport'])} ${String(f['step'])}` : '')).toSorted();
+  assert.deepEqual(named(pooled.faults), named(plantedReport['faults']));
+  assert.equal(named(pooled.faults).length, pooled.totalFaults);
 });
 
 const pressPath = (report: Awaited<ReturnType<typeof pressAll>>, code: string, last: string): boolean =>

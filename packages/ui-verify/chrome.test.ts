@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isRecord } from '../contract/contract.api.ts';
 import { findChrome, openChrome, type Page, type PageRequest } from './chrome.ts';
@@ -99,15 +99,29 @@ test('after it is closed, a question is refused at once', async () => {
   await assert.rejects(p.read('words'), /Chrome stopped \(killed\)/);
 });
 
-test('findChrome: the one that is named, an installed one, then the newest that is kept', (t) => {
+test('findChrome: the one that is named, then the newest headless shell, then an installed one', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'chrome-home-'));
   t.after(() => { rmSync(home, { recursive: true, force: true }); });
-  const kept = join(home, '.t3/tools/chrome-headless-shell/some-cpu');
-  assert.throws(() => findChrome({}, home, () => false), /name one in BEDROCK_CHROMIUM/);
-  for (const v of ['99.0', '158.0', '157.9']) mkdirSync(join(kept, v), { recursive: true });
-  assert.equal(findChrome({}, home, (p) => p.startsWith(home)), join(kept, '158.0/chrome-headless-shell'));
-  const places = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'];
-  for (const place of places) assert.equal(findChrome({}, home, (p) => p.startsWith(home) || p === place), place);
-  assert.equal(findChrome({ BEDROCK_CHROMIUM: '/opt/mine' }, home, () => false), '/opt/mine');
+  const shell = 'chrome-headless-shell';
+  const [t3, puppeteer, playwright] = [join(home, '.t3/tools', shell), join(home, '.cache/puppeteer', shell), join(home, '.cache/ms-playwright')];
+  const own = `${process.platform}-${process.arch}`;
+  assert.throws(() => findChrome({}, home, () => false), /name one in SISO_CHROME_BIN or BEDROCK_CHROMIUM/);
+  for (const dir of [...['99.0', '158.0', '157.9'].map((v) => join(t3, own, v)), join(t3, 'other-cpu', '999.0'), join(puppeteer, 'linux-140.0', 'shell-linux64'),
+    join(playwright, 'chromium_headless_shell-1200', 'chrome-linux'), join(playwright, 'chromium-1300', 'chrome-linux')]) mkdirSync(dir, { recursive: true });
+
+  // Best first. Each round takes the winner away, so the next one must be found: that is both the order and the fallback.
+  const order = [
+    join(home, 'bin', shell), join(t3, own, '158.0', shell), join(t3, own, '157.9', shell), join(t3, own, '99.0', shell),
+    join(puppeteer, 'linux-140.0/shell-linux64', shell), join(playwright, 'chromium_headless_shell-1200/chrome-linux/headless_shell'),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  ];
+  const env = { PATH: `${delimiter}${join(home, 'bin')}` };
+  for (const [i, best] of order.entries()) assert.equal(findChrome(env, home, (p) => order.slice(i).includes(p)), best);
+  // One built for another processor would not start, so it never hides an installed browser that does.
+  assert.throws(() => findChrome({}, home, (p) => p.includes('other-cpu')), /no Chrome or Chromium found/);
+
+  assert.equal(findChrome({ BEDROCK_CHROMIUM: '/opt/mine' }, home, () => true), '/opt/mine');
+  assert.equal(findChrome({ SISO_CHROME_BIN: '/opt/first', BEDROCK_CHROMIUM: '/opt/mine' }, home, () => true), '/opt/first');
+  assert.equal(findChrome({ SISO_CHROME_BIN: ' ', BEDROCK_CHROMIUM: '/opt/mine' }, home, () => true), '/opt/mine');
 });
