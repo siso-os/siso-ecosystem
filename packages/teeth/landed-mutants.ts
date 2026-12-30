@@ -1,6 +1,6 @@
 // What landed on the word of its pull request's run (measured-once.ts) is measured on main afterwards, and nobody waits for it: landed-mutants.yml,
-// one machine. Each run hands the next the commits that are done. Under the bar, or not to be measured, opens an issue; a line that differs
-// from what its pull request saw without that is only written down.
+// one machine. Each run hands the next the commits that are done. What is under the bar is told once, in one issue: a commit does not change,
+// so to measure it again says the same. What could not be measured stays due and turns the run red.
 import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRecord, mapBounded, parseJson } from '../contract/contract.api.ts'
@@ -10,6 +10,8 @@ import { git, listIn, stoodFor, type Stood } from './measured-once.ts'
 import { mergeShares } from './mutant-shares.ts'
 
 const BACK = 100, BAR = 80
+/** So many lines of a landing stand in the issue; told.json, which the run keeps, has them all. */
+const SHOWN = 25
 
 /** The commits of main that landed without the queue's measuring and have not been measured since, the oldest first.
  *  One that the queue measured goes into `done`, so that nobody asks GitHub about it again. */
@@ -41,7 +43,7 @@ export async function due(repo: string, done: Set<string>, ask: Ask): Promise<re
 /** One landing as the summary tells it, and as an issue when there is a `body`. */
 export interface Told {
   readonly sha: string; readonly state: 'success' | 'failure' | 'error'
-  readonly description: string; readonly title: string; readonly body: string
+  readonly description: string; readonly title: string; readonly body: string; readonly unnoticed?: readonly string[]
 }
 
 /** Each mutant under a name that a moved line keeps. */
@@ -59,9 +61,10 @@ const line = (m: MutantResult): string =>
 /** What main's own measuring says of one landing, beside what its pull request saw. */
 export function tell(landed: Stood, main: readonly string[], request: readonly string[]): Told & { readonly differ: readonly string[] } {
   const { sha, number } = landed, title = `The mutants of #${number} on main`, whole = mergeShares(main, BAR), before = mergeShares(request, BAR)
-  const by = landed.run === 0 ? 'its pull request' : `run ${landed.run} of its pull request`
-  const after = `It landed as ${sha} without being measured in the queue, because ${by} had measured it. Two such landings among the first 60: `
-    + 'write `false` for `ONCE` in packages/teeth/measured-once.ts, and the queue measures every change again.\n'
+  const by = `run ${landed.run} of its pull request`
+  const after = landed.run === 0 ? `It landed as ${sha}; neither its pull request nor the queue measured it.\n`
+    : `It landed as ${sha} without being measured in the queue, because ${by} had measured it. Two such landings among the first 60: `
+      + 'write `false` for `ONCE` in packages/teeth/measured-once.ts, and the queue measures every change again.\n'
   if (!whole.ok) {
     const why = `not measured: ${whole.error}`
     return { sha, state: 'error', description: why, title, body: `${why}\n\n${after}`, differ: [] }
@@ -77,8 +80,9 @@ export function tell(landed: Stood, main: readonly string[], request: readonly s
   const beside = before.ok ? `${differ.length} line(s) other than on its pull request` : 'the report of its pull request is gone'
   const left = r.mutants.filter((m) => !CAUGHT.has(m.status)).map(line)
   const red = r.plan.missed === 0 ? `under the bar of ${BAR}%` : `${r.plan.missed} file(s) had no line drawn`
-  const body = [`${score}: ${red}.`, '', after, 'Lines that no test noticed:', ...left.slice(0, 200), '', `${beside}.`, ...differ, '']
-  return { sha, state: r.ok ? 'success' : 'failure', description: `${score}; ${beside}`, title, differ, body: r.ok ? '' : body.join('\n') }
+  const more = left.length > SHOWN ? [`- and ${left.length - SHOWN} more, in told.json of the run`] : []
+  const body = [`${score}: ${red}.`, '', after, 'Lines that no test noticed:', ...left.slice(0, SHOWN), ...more, '', `${beside}.`, ...differ, '']
+  return { sha, state: r.ok ? 'success' : 'failure', description: `${score}; ${beside}`, title, differ, body: r.ok ? '' : body.join('\n'), unnoticed: left }
 }
 
 /** The commits a file of an earlier run names as done; none when there is no such file. */
@@ -88,7 +92,7 @@ function doneIn(file: string): readonly string[] {
 }
 
 /** `--landed list DIR`: what is due, without the commits of DIR/done.json. `--landed tell DIR`:
- *  add only successful measurements to DIR/done.json. Exit 1 after reporting failures and errors. */
+ *  add what was measured to DIR/done.json, whatever it says. Exit 1 after reporting failures and errors. */
 export async function landedMain(repo: string, argv: readonly string[], io: CliIo, ask: Ask): Promise<number> {
   const [verb, ...rest] = argv.filter((a) => a !== '--landed'), dir = rest[0] ?? ''
   const ledger = join(dir, 'done.json'), done = new Set(doneIn(ledger))
@@ -102,7 +106,7 @@ export async function landedMain(repo: string, argv: readonly string[], io: CliI
   // A landing this run had no time for has no folder: it is not done, and the next run measures it.
   const told = all.filter((l) => existsSync(join(dir, 'main', l.sha))).map((l) => tell(l, files(`main/${l.sha}`), files(`request/${l.run}`)))
   for (const t of told) io.err([`${t.title} (${t.sha.slice(0, 8)}): ${t.state}, ${t.description}`, ...t.differ].join('\n'))
-  for (const t of told) if (t.state === 'success') done.add(t.sha)
+  for (const t of told) if (t.state !== 'error') done.add(t.sha)
   keep()
   io.out(JSON.stringify(told))
   return told.every((t) => t.state === 'success') ? 0 : 1

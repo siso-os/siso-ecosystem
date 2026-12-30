@@ -1,6 +1,8 @@
 # What the queue did not measure, because its pull request had (`plan` in verify.yml) or because it was a routine merge, is measured on
 # nightly schedule, release/* branches and workflow_dispatch (instead of firing a 350m job on every push to main). Nobody waits for it.
-# One machine at a time: each run measures a bounded batch (newest first) and supersedes stale blocked runs instead of deadlocking.
+# One machine at a time, for a bounded time, the newest landing first. A new run waits for the one before it: when it cancelled that one,
+# 8 of 12 runs ended with nothing told. A landing whose tests notice too little is told once, in one issue; red is only what could not be
+# measured, and workflow-health.yml says so.
 name: landed-mutants
 on:
   schedule:
@@ -12,7 +14,7 @@ permissions:
   contents: read
 concurrency:
   group: landed-mutants
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   measure:
     runs-on: ubuntu-24.04
@@ -76,8 +78,8 @@ jobs:
       - if: steps.list.outputs.due != '0'
         name: The tools of verify.yml
         run: bash .github/ci-tools.sh baseline && bash .github/ci-tools.sh integration
-      # No token here: the tests of what landed run in this step. Measure a bounded batch (newest first, up to 5 landings or 30 minutes)
-      # so each run finishes and publishes done.json instead of blocking newer runs for 4+ hours; what is left stays due for the next run.
+      # No token here: the tests of what landed run in this step. Start no landing after 30 minutes (newest first), so each run
+      # finishes and publishes done.json instead of blocking newer runs for 4+ hours; what is left stays due for the next run.
       - if: steps.list.outputs.due != '0'
         name: Measure each landing on its own
         env:
@@ -86,7 +88,7 @@ jobs:
         run: |
           set -eu
           work=$RUNNER_TEMP/landed packages= measured=0
-          max_batch=${MAX_BATCH:-5}
+          max_batch=${MAX_BATCH:-60} # most have nothing to break and take seconds
           max_seconds=${MAX_SECONDS:-1800}
           if [ "$NM_CACHE_HIT" = true ]; then packages=$NM_KEY; fi
           while read -r sha; do
@@ -98,6 +100,8 @@ jobs:
               npm ci --ignore-scripts --no-audit --no-fund && npm rebuild @ast-grep/cli
               packages=$lock
             fi
+            # Behind the wall a test cannot fetch the engine itself: without it here #749 and #777 could not be measured.
+            node bin/siso-one-pass.ts fetch < /dev/null || echo "$sha has no engine"
             git diff --name-only --diff-filter=d "$sha^1" "$sha" -- '*.ts' '*.tsx' > .pr-files
             opts=()
             # As the queue does it: the contract is under everything, and its tests run in groups.
@@ -148,10 +152,25 @@ jobs:
         run: |
           set -euo pipefail
           repo=repos/$GITHUB_REPOSITORY LINK=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-          export LINK
-          gh api "$repo/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" > open.json # a run that starts again opens none twice
-          jq -c '.[] | select(.body != "") | {title, body: (env.LINK + "\n\n" + .body)[:60000]}' told.json | while read -r one; do
-            printf '%s' "$one" > issue.json
-            jq -e --slurpfile i issue.json 'any(.[]; .title == $i[0].title)' open.json > /dev/null || gh api "$repo/issues" --input issue.json --silent
-          done
-          jq -e 'all(.[]; .state == "success")' told.json > /dev/null
+          export LINK TITLE='Changes on main whose tests notice too little'
+          # One issue for all of them: 41 of their own, one for each landing, nobody read.
+          jq '[.[] | select(.state == "failure") | "## \(.title)\n\n\(.body)"]
+            | {title: env.TITLE, body: ((["Run: " + env.LINK] + .) | join("\n\n"))[:60000], some: (length > 0)}' told.json > issue.json
+          if jq -e .some issue.json > /dev/null; then
+            gh api "$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" > open.json
+            issue=$(jq -r '[.[] | select(.title == env.TITLE and .pull_request == null)] | min_by(.number) // empty | .number' open.json)
+            if [ -z "$issue" ]; then
+              jq '{title, body}' issue.json > new.json
+              gh api "$repo/issues" --input new.json --silent
+            else
+              # A run that starts again writes nothing twice.
+              gh api "$repo/issues/$issue/comments?per_page=100&since=$(date -u -d '3 days ago' +%FT%TZ)" > said.json
+              jq -r --arg n "$issue" '.[] | select(.number == ($n | tonumber)) | {body}' open.json >> said.json
+              if ! jq -es 'flatten | any(.[]; .body // "" | contains(env.LINK))' said.json > /dev/null; then
+                jq '{body}' issue.json > new.json
+                gh api "$repo/issues/$issue/comments" --input new.json --silent
+              fi
+            fi
+          fi
+          jq -r '.[] | select(.state == "error") | "::error::\(.title): \(.description)"' told.json
+          jq -e 'all(.[]; .state != "error")' told.json > /dev/null
