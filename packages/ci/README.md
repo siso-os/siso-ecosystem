@@ -50,7 +50,9 @@ It reads `package.json`, `pyproject.toml`, `Cargo.toml` and `go.mod`, and a mixe
 | `local-only-pdpl` | For personal data that may not leave your machines: the fence with `noEgress` and a list of files that carry data or keys. |
 
 `node` and `python` also measure `.github/ci-bench.baseline.json`, which the workflow lets only improve. `--shards N` spreads their test files
-over N machines. A profile says so when it cannot set a part up. `--ref SHA` chooses the pinned commit. A file with other content is never replaced. The same package has these commands, which also run as `siso ci <name>`:
+over N machines. `init` turns on `pgPoolMode: "recycle"` when the project depends on a PostgreSQL client and runs on a hosted runner,
+and `sql-safety` with its built-in guard when it finds a migrations folder. A `sandbox` gate needs an entry that only you can name.
+A profile says so when it cannot set a part up. `--ref SHA` chooses the pinned commit. A file with other content is never replaced. The same package has these commands, which also run as `siso ci <name>`:
 
 | Command | What it answers |
 | --- | --- |
@@ -59,6 +61,7 @@ over N machines. A profile says so when it cannot set a part up. `--ref SHA` cho
 | `shard --shard 2/4 --files -` | Which files does machine 2 of 4 run? Each file lands on exactly one machine. |
 | `fast-env -- COMMAND` | Runs a command in the environment described below. |
 | `doctor` | Does this machine have the needed Node, Git and tools? With `--config-path bedrock-ci.json` it checks the contract and what its `doctor` gate asks for. |
+| `reason --json` | What makes this CI slow, should the work exist at all, and what fixes it? See [below](#ask-why-the-ci-is-slow). |
 | `run --clock edit\|pr` | Runs the contract without the kit: checks, tests, `doctor` and the data fence. |
 
 **`run` without the kit.** `fast-gates` and the other gates need the whole kit, so the published `run` stops before any check when the contract
@@ -401,6 +404,83 @@ A `ReaderPin` with a list of commits in `auditedKitHeads` stops hitting at every
 - `siso ci migrations`: pre-merge SQL migration sequence collision detector (`pr-vs-trunk`, `pr-vs-pr`, `pr-internal`).
 - `siso ci land`: cross-seat fail-closed PR merge gate requiring exact-head green checks or a verified fresh `siso.ci-local-proof/1` over speculative `merge-tree`, refusing any failed remote check on the head. A required check counts only when it ran and succeeded (`skipped` and `neutral` are refused); with no `--require`, every reported check must succeed.
 - Exported library modules: `merge-tree.ts`, `warm.ts`, `bisect.ts` (O(log N) culprit isolation + verified surgical revert).
+
+## Ask why the CI is slow
+
+```sh
+npx siso-ci reason                 # in any repository: a table and a checklist
+npx siso-ci reason --repo . --json # siso.ci-reason/1, largest estimate first
+node bin/siso.ts ci reason --repo "$repo"  # from a Bedrock checkout
+```
+
+It reads workflows, manifests, tests, shell scripts and agent hooks. It runs no test, starts no process and calls no network. Each finding is a
+question with the file and line, a rough size of the win, the primitive, a command and the guard that keeps the fix honest. The size is an estimate
+for that one step and not a measurement of your repository, so measure before and after with `siso-ci audit`. It always exits 0: it advises and
+does not gate. `clear` in the JSON means nothing was found, which includes parts that the repository does not have.
+`ci-bench` and `speed-audit --scan-suite` count and time what is there. `reason` comes first and asks whether it has to be there.
+
+**Delete and question the requirement**
+
+| Check | Question |
+| --- | --- |
+| `FP-01` `HEAVY_IN_FAST_CLOCK` | Must every pull request wait for this heavy check, or only the merge or the nightly run? |
+| `FP-02` `REDUNDANT_CLOCK_DUPLICATION` | Why test the same tree again on the queue, the push and the release when it was already green? |
+| `FP-03` `CHECKS_IN_DEPLOY` | Why does a deploy repeat checks that the merge already passed? It also makes a rollback slow. |
+| `FP-04` `COLD_CLONE_OR_INSTALL` | Why fetch the whole history, or install everything again, in every job? |
+| `FP-05` `GENERATED_MERGE_MAGNET` | Why is a file in git that a command can write, when every branch changes it? |
+| `FP-06` `ZERO_SIGNAL_TESTS` | What change to the product would turn this test red? If none would, why run it? |
+
+**Skip work before speeding it up**
+
+| Check | Question |
+| --- | --- |
+| `FP-07` `COLD_TYPECHECK` | Why check the types of files that did not change? |
+| `FP-08` `NO_VERDICT_CACHE` | Why run a test again when nothing it reads has changed? |
+| `FP-09` `NO_LANE_GATE` | Which of these jobs can this change break? Why start the others? |
+| `FP-10` `MEGA_BARREL` | Why does a pure unit test load the database and the browser through one index file? |
+| `FP-11` `NO_ROUTE_CLOSURE_CACHE` | Which pages did this change touch? Why open the others in a browser? |
+| `FP-12` `UNCACHED_RUST_OR_PROVER` | Why compile dependencies that did not change, or check a proof that already holds? |
+
+**Parallelize and reuse warm processes**
+
+| Check | Question |
+| --- | --- |
+| `FP-13` `SLEEP_OR_SERIAL_BROWSER` | What is the test waiting for? Why wait for a clock, or for one page after another? |
+| `FP-14` `BROWSER_PER_TEST_FILE` | Why start a whole browser for each test file, when a fresh context gives the same isolation? |
+| `FP-15` `COLD_DATABASE_PER_FILE` | Why build the same empty database again for each test file? |
+| `FP-16` `COLD_PYTHON_PER_FILE` | Why import the same Python modules again for each test file? |
+| `FP-17` `COLD_NODE_PER_FILE` | Why start Node for each test file, when most of them share nothing? |
+| `FP-18` `STARVED_SHARDS` | Why do free runners wait while one machine works through every test? |
+
+**Native hot paths and the agent loop**
+
+| Check | Question |
+| --- | --- |
+| `FP-19` `NATIVE_BYPASSED` | The compiled tool is already here. Why does the contract not use it? |
+| `FP-20` `COLD_AGENT_HOOK` | Why start an interpreter before and after every tool call of an agent? |
+| `FP-21` `POLLING_SCHEDULER` | Why ask the API again and again for something it can tell you once? |
+| `FP-22` `MUTANTS_BY_TREE_COPY` | Why copy the whole repository to change one line? |
+| `FP-23` `NO_DIFFERENTIAL_ORACLE` | How do you know that the fast rewrite gives the same answers as the slow tool? |
+| `FP-24` `NO_SPEED_RATCHET` | What stops this from getting slow again next month? |
+
+### The browser pyramid
+
+Do the cheap tier first and send up only what it cannot decide.
+
+| Tier | What it does | What it may sign off |
+| --- | --- | --- |
+| 0 | Hash the JavaScript, CSS and data that a page loads. The same hash with the same harness, browser and seed data reuses a signed receipt. | A page that did not change |
+| 1 | Mount every page in `happy-dom` or `linkedom` inside Node (both external and permissive). | Crashes, console errors, empty pages, missing labels |
+| 2 | One warm `chrome-headless-shell` in `ChromePoolDaemon`, a context for each test, virtual time and `FREEZE_CSS`. | Layout, overlap, contrast and tap size |
+
+A page with the same picture still gets its empty-page and console checks. Bedrock ships Tier 2; Tiers 0 and 1 are yours to add.
+
+### Three native programs, one for each domain
+
+Many small Rust programs each carry the same libraries and each need a download. Put the tools of one domain in one program that picks the tool
+by its first argument. Keep one program for each domain (checks, agents, machine), so that a server which only runs checks never carries agent code. Build all of
+them in one Cargo workspace with one pinned toolchain, and keep the slow tool as the reference that the fast one is compared with. This is a design rule:
+Bedrock's own crates are still separate programs.
 
 ## Why a CI is slow, and what fixed it
 

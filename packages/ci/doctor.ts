@@ -282,6 +282,8 @@ export function doctorMain(
   const ms = Math.round((performance.now() - t0) * 100) / 100;
   if (json) out(`${JSON.stringify(sortKeys({ schema: DOCTOR_SCHEMA, ok: missing.length === 0, hash: verdict.hash, ms, missing, facts: verdict.facts }))}\n`);
   for (const m of missing) err(`ci doctor: MISSING ${m.component}: ${m.detail}. Fix: ${m.fix}\n`);
-  if (!json) out(missing.length === 0 ? `ci doctor: ready ${verdict.hash} in ${ms} ms\n` : `ci doctor: NOT READY (${missing.length} missing) in ${ms} ms\n`);
+  if (!json) out(missing.length === 0
+    ? `ci doctor: ready ${verdict.hash} in ${ms} ms\nnext: siso ci reason asks what makes this CI slow\n`
+    : `ci doctor: NOT READY (${missing.length} missing) in ${ms} ms\n`);
   return missing.length === 0 ? 0 : 1;
 }

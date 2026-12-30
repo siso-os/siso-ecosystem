@@ -5,7 +5,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { walk } from '../scan/scan.api.ts';
 import { gitHeadOf } from './doctor.ts';
+import { migrationDirs } from './first-principles.ts';
 
 export const INIT_PROFILES = ['auto', 'ts-node', 'python', 'rust', 'go', 'local-only', 'node', 'local-only-pdpl'] as const;
 export type InitProfile = (typeof INIT_PROFILES)[number];
@@ -84,13 +86,25 @@ export interface InitOptions {
   readonly profile: InitProfile; readonly ref: string; readonly branch: string;
   /** Machines that share the test files. */ readonly shards?: number;
   /** Sign a green trunk push and skip a commit that has the proof. */ readonly passport?: boolean;
+  /** The folder of SQL migrations, when the repository has one. */ readonly migrations?: string;
 }
 /** Kinds of file that carry real people's data or keys and have no place in a checkout. */
 const SENSITIVE = ['**/*.{dump,bak,sql.gz,csv,xls,xlsx,parquet,sqlite,sqlite3,db,mdb}', '**/*.{key,p12,pfx,jks}', '**/.env', '**/.env.{local,production}'];
 
+/** A client that talks to a real PostgreSQL server. PGlite runs inside Node and gains nothing from a pool. */
+function usesPostgres(read: ReadRepoFile): boolean {
+  const pkg = parseJson(read('package.json') ?? '{}');
+  const deps = ['dependencies', 'devDependencies'].flatMap(key => {
+    const group = isRecord(pkg) ? pkg[key] : undefined;
+    return isRecord(group) ? Object.keys(group) : [];
+  });
+  return deps.some(name => name === 'pg' || name === 'postgres')
+    || /\b(?:psycopg2?|asyncpg|pg8000)\b/.test((read('pyproject.toml') ?? '') + (read('requirements.txt') ?? ''));
+}
+
 /** Pure: both files for what the repository holds. */
 export function planInit(read: ReadRepoFile, options: InitOptions): InitPlan {
-  const { profile, ref, branch, shards = 1, passport = false } = options, found = detectStacks(read);
+  const { profile, ref, branch, shards = 1, passport = false, migrations } = options, found = detectStacks(read);
   const strict = profile === 'local-only-pdpl', local = strict || profile === 'local-only';
   const stacks: readonly Stack[] = profile === 'auto' || local ? found : profile === 'node' ? ['ts-node'] : [profile];
   if (!stacks.length) throw new Error('found no package.json, pyproject.toml, Cargo.toml or go.mod: choose a --profile');
@@ -107,6 +121,12 @@ export function planInit(read: ReadRepoFile, options: InitOptions): InitPlan {
   const doctor = profile === 'node' ? { node: NODE_PIN.replace(/\.\d+$/, '') }
     : profile === 'python' ? { tools: [read('uv.lock') === null ? 'python3' : 'uv'] } : null;
   const ratchet = profile === 'node' || profile === 'python';
+  // A hosted Ubuntu runner has PostgreSQL 16, which the pool needs. Your own machine may not.
+  const postgres = usesPostgres(read), pool = postgres && !local ? 'recycle' : 'off';
+  if (postgres && local) notes.push('pgPoolMode stays off: set it to "recycle" once PostgreSQL 16 is on your runner');
+  // The built-in guard needs no tool. A folder name that the contract does not take is left to the reader.
+  const named = migrations?.split('/').every(part => /^[\w.-]+$/.test(part) && part !== '.' && part !== '..') === true, sql = named ? migrations : null;
+  if (sql !== null) notes.push(`sql-safety reads the migrations in ${sql} with the built-in guard: drop "staticOnly" once pgfence and squawk are installed`);
   const names = checks.map(check => check.name);
   const quick = names.filter(name => !name.endsWith('test')), list = JSON.stringify;
   const globs = node ? node.globs : !local && stacks.includes('ts-node') ? nodeTestGlobs(read) : [];
@@ -116,8 +136,9 @@ export function planInit(read: ReadRepoFile, options: InitOptions): InitPlan {
     `"checks": [${checks.map(({ name, cmd }) => `{ "name": ${list(name)}, "cmd": ${list(cmd)} }`).join(', ')}]`,
     ...(globs.length ? [`"testGlobs": ${list(globs)}`] : []),
     `"clocks": { "edit": ${list(quick.length ? quick : names)}, "pr": ${list(names)}, "trunk": ${list(names)} }`,
-    `"runner": { "runsOn": ${list(runsOn)}, "cacheDir": "build", "pgPoolMode": "off"${tests} }`,
-    `"gates": { "static": true, "fast-gates": true${doctor ? `, "doctor": ${list(doctor)}` : ''} }`,
+    `"runner": { "runsOn": ${list(runsOn)}, "cacheDir": "build", "pgPoolMode": ${list(pool)}${tests} }`,
+    `"gates": { "static": true, "fast-gates": true${
+      sql === null ? '' : `, "sql-safety": { "migrations": ${list(sql)}, "staticOnly": true }`}${doctor ? `, "doctor": ${list(doctor)}` : ''} }`,
     ...(strict ? [`"residency": { "mode": "local_only", "noEgress": true, "forbiddenPaths": ${list(SENSITIVE)} }`]
       : local ? [`"residency": { "mode": "local_only", "forbiddenPaths": ["**/*.dump", "**/*.sql.gz"] }`] : []),
     `"cachePolicy": { "edit": "read-only", "pr": "read-only", "trunk": ${list(local ? 'read-only' : 'on-success')} }`,
@@ -187,7 +208,10 @@ export function initMain(args: readonly string[], cwd: string, kitRoot: string |
   const read: ReadRepoFile = path => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), 'utf8') : null);
   const ref = v.ref ?? (kitRoot === null ? null : gitHeadOf(kitRoot)) ?? (v.write ? publishedRef() : PLACEHOLDER);
   if (ref === null) throw new Error('cannot find the published commit: pass --ref SHA');
-  const { stacks, files, notes } = planInit(read, { profile, ref, branch: defaultBranch(repo), shards: Number(v.shards), passport: v.passport === true });
+  const [migrations] = migrationDirs(walk(repo));
+  const { stacks, files, notes } = planInit(read, {
+    profile, ref, branch: defaultBranch(repo), shards: Number(v.shards), passport: v.passport === true, ...(migrations === undefined ? {} : { migrations }),
+  });
   const ratchet = (profile === 'node' || profile === 'python') && read(BASELINE_FILE) === null;
   for (const note of notes) out(`note: ${note}\n`);
   if (!v.write) {
@@ -202,7 +226,7 @@ export function initMain(args: readonly string[], cwd: string, kitRoot: string |
     writeFileSync(join(repo, path), text);
     out(`wrote ${path}\n`);
   }
-  const next = 'next: siso-ci run --clock edit\n';
+  const next = 'next: siso-ci reason, then siso-ci run --clock edit\n';
   if (ratchet) return writeRatchet(repo).then(smells => { out(`wrote ${BASELINE_FILE} (${String(smells)} smells, may only fall)\n${next}`); return 0; });
   out(next);
   return 0;

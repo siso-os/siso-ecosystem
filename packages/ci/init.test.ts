@@ -114,3 +114,33 @@ test('node and python also get a measured ratchet, and one that exists stays', a
   assert.equal(await init('--write'), 0);
   assert.equal(readFileSync(join(repo, BASELINE_FILE), 'utf8'), 'mine');
 });
+
+test('PostgreSQL turns the pool on and migrations turn sql-safety on, only where they are found', t => {
+  const load = (files: Record<string, string>, profile: InitProfile, migrations?: string) => {
+    const repo = makeTmp(t, 'init-db'), read = (path: string) => files[path] ?? null;
+    const { files: written, notes } = planInit(read, { profile, ref: REF, branch: 'main', ...(migrations === undefined ? {} : { migrations }) });
+    put(repo, written);
+    assert.ok((written[CONTRACT_FILE] ?? '').trimEnd().split('\n').length <= 10);
+    const { runner, gates } = loadCiFastConfig(repo);
+    return { pool: runner.pgPoolMode, sql: gates.sql, fast: gates.fast, notes: notes.join(' ') };
+  };
+  const deps = (name: string) => ({ 'package.json': JSON.stringify({ devDependencies: { [name]: '1' } }) });
+  const plain = load({ 'package.json': '{}' }, 'node');
+  assert.deepEqual([plain.pool, plain.sql, plain.fast, plain.notes], ['off', undefined, ['doc-links', 'secrets'], '']);
+  assert.equal(load(deps('@electric-sql/pglite'), 'node').pool, 'off');
+  assert.equal(load({ 'requirements.txt': 'psycopg==3' }, 'python').pool, 'recycle');
+  const full = load(deps('pg'), 'node', 'db/migrations');
+  assert.deepEqual([full.pool, full.sql?.migrations, full.sql?.staticOnly], ['recycle', 'db/migrations', true]);
+  const local = load(deps('pg'), 'local-only');
+  assert.equal(local.pool, 'off');
+  assert.match(local.notes, /PostgreSQL 16 is on your runner/);
+  assert.equal(load({ 'package.json': '{}' }, 'node', 'my db/migrations').sql, undefined, 'a folder the contract cannot name');
+});
+
+test('init finds the migrations folder itself', t => {
+  const repo = makeTmp(t, 'init-find');
+  put(repo, { 'go.mod': 'module x', 'db/migrations/001_a.sql': 'select 1;', 'fixtures/migrations/9.sql': '', 'docs/x.sql': '' });
+  let log = '';
+  assert.equal(initMain(['--ref', REF], repo, null, s => { log += s; }, () => {}), 0);
+  assert.match(log, /"sql-safety": \{ "migrations": "db\/migrations", "staticOnly": true \}/);
+});

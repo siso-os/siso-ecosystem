@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { sha256 } from '../contract/contract.api.ts';
 import {
   resolveSeamXrayBinary,
   runSeamXray,
@@ -39,7 +40,8 @@ function withTempFixture(files: Readonly<Record<string, string>>, fn: (dir: stri
 }
 
 before(() => {
-  const existing = resolveSeamXrayBinary();
+  // This suite proves the source of this checkout, so a binary from the cache or PATH does not stand in for it.
+  const existing = resolveSeamXrayBinary(undefined, { ...process.env, SISO_NATIVE_OFF: '1' });
   if (existing !== null) {
     binaryPath = existing;
     return;
@@ -304,5 +306,44 @@ describe('siso-seam-xray native engine', () => {
         assert.ok((bad.error ?? '').includes('does not exist'));
       },
     );
+  });
+});
+
+describe('resolveSeamXrayBinary order', () => {
+  it('goes override, repo build, hydrated cache, PATH, null, and refuses a cached binary that changed', () => {
+    withTempFixture({}, (dir) => {
+      const name = `siso-seam-xray-${process.platform}-${process.arch}`, repo = join(dir, 'repo'), home = join(dir, 'home');
+      const plant = (path: string): string => {
+        mkdirSync(join(path, '..'), { recursive: true });
+        writeFileSync(path, '#!/bin/sh\necho "siso-seam-xray 0.1.0"\n');
+        chmodSync(path, 0o755);
+        return path;
+      };
+      const pin = (path: string, file: string): void => { writeFileSync(join(path, '..', 'checksums.sha256'), `${sha256(readFileSync(path))}  ${file}\n`); };
+      const env: NodeJS.ProcessEnv = { HOME: home, XDG_CACHE_HOME: join(dir, 'xdg'), PATH: `${join(dir, 'path')}:/usr/bin:/bin` };
+      const resolved = (over: NodeJS.ProcessEnv = {}, bin?: string) => resolveSeamXrayBinary(bin, { ...env, ...over }, repo);
+      assert.equal(resolved(), null, 'nothing anywhere');
+
+      const onPath = plant(join(dir, 'path', 'siso-seam-xray'));
+      pin(onPath, 'siso-seam-xray');
+      assert.equal(resolved(), onPath);
+      const inHome = plant(join(home, '.cache/siso-ecosystem/bin', name));
+      pin(inHome, name);
+      assert.equal(resolved(), inHome, 'the home cache, though XDG_CACHE_HOME names an empty one');
+      const inXdg = plant(join(dir, 'xdg/siso-ecosystem/bin', name));
+      pin(inXdg, name);
+      assert.equal(resolved(), inXdg);
+      assert.equal(resolved({ SISO_NATIVE_OFF: '1' }), null);
+      assert.equal(resolved({ SISO_SEAM_XRAY_BIN: join(dir, 'gone') }), inXdg, 'a named binary that is missing is passed over');
+
+      appendFileSync(inXdg, '# one byte more\n');
+      assert.throws(() => resolved(), /SHA-256 mismatch/);
+
+      const built = plant(join(repo, 'crates/target/release/siso-seam-xray'));
+      assert.equal(resolved(), built, 'a build of this checkout comes before the cache');
+      const named = plant(join(dir, 'named'));
+      assert.equal(resolved({ SISO_SEAM_XRAY_BIN: named }), named);
+      assert.equal(resolved({ SISO_SEAM_XRAY_BIN: named }, onPath), onPath);
+    });
   });
 });
