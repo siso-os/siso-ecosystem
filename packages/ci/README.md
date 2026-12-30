@@ -567,6 +567,24 @@ It checks only what the pull request adds:
 A repository with checks of its own takes only the mistakes: `uses: siso-os/siso-ecosystem/.github/workflows/mistakes.yml@<commit> # <tag>`. It reads
 the change from git and checks nothing out, so it takes seconds in a repository of any size.
 
+Is a workflow red for days, or silent, and nobody noticed? `workflow-health.yml` looks every day and keeps one issue with what it found: a
+scheduled run that did not pass or never came, three red pushes in a row on the default branch, a workflow that never ran in the 48 hours
+after it landed, one that GitHub switched off, and one that ran this week but has not passed in 7 days. A Mac job that GitHub gave no machine
+counts only after a week without a green run. A new fault is a comment, and a look without any closes the issue. To switch it on, add this file:
+
+```yaml
+name: workflow-health
+on:
+  schedule: [{ cron: '37 6 * * *' }]
+  push: { branches: [main], paths: ['.github/workflows/**'] } # tells you when the schedule itself is dead
+jobs:
+  health:
+    permissions: { actions: read, contents: read, issues: write }
+    uses: siso-os/siso-ecosystem/.github/workflows/workflow-health.yml@<commit> # <tag>
+```
+
+`with: { except: 'a.yml b.yml' }` leaves files out. By hand: `node bin/siso-workflow-health.ts --repo . --branch main`.
+
 And it tries to get in, on the running program: when the change touches a sign-in, it installs the packages (`npm ci`), starts the program,
 finds its pages by trying them, and attacks 23 things that a sign-in gets wrong (`siso drills`). What it did wrong is red, with what it
 answered and how to mend it. A program that cannot be started there (it needs a database, or another package manager) is a warning, never red:

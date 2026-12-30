@@ -262,6 +262,7 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
     'proved-cores.yml',
     'rust-crates-release.yml',
     'verify.yml',
+    'workflow-health.yml',
   ]);
   assert.deepEqual(
     realPlan.steps.map((s) => s.category),
