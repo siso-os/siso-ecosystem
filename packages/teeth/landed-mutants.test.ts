@@ -1,7 +1,7 @@
 // What the queue did not measure is found, told and, under the bar, written up; the job that writes is played as it stands in its workflow.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fakeBin, git, makeTmp, put, ROOT } from '../../test-support/harness.ts'
@@ -11,13 +11,13 @@ const at = (f: string): string => readFileSync(new URL(`../../.github/workflows/
 const SHA = 'a'.repeat(40), STOOD = { sha: SHA, number: 7, head: 'b'.repeat(40), run: 70 }
 
 /** The report of one share: a line of a.ts for each status. */
-function share(dir: string, name: string, statuses: readonly string[], from = 1): string {
-  const mutants = statuses.map((status, i) => ({ id: `m${i}`, kind: 'line', file: 'a.ts', line: from + i, place: i + 1, original: `x${i}`,
+function share(dir: string, name: string, statuses: readonly string[], from = 1, [index, count, whole] = [1, 1, statuses.length]): string {
+  const mutants = statuses.map((status, i) => ({ id: `m${from + i}`, kind: 'line', file: 'a.ts', line: from + i, place: i + 1, original: `x${i}`,
     mutated: `y${i} @cam`, status, killedBy: null, ms: 1 }))
   const plan = { suppressed: {}, changedTsLines: mutants.length, testLines: 0, otherLines: 0, noOperator: 0, deleted: 0, capped: 0, missed: 0,
     seed: '', unsafe: [], stale: 0 }
   put(dir, { [name]: JSON.stringify({ schema: 'siso.diff-mutants/1', mode: 'base', base: 'x', head: 'y', threshold: 80, ok: true, score: 100,
-    shard: { index: 1, count: 1, mutants: mutants.length }, plan, counts: {}, baseline: { tests: [], ms: 1 }, mutants }) })
+    shard: { index, count, mutants: whole }, plan, counts: {}, baseline: { tests: [], ms: 1 }, mutants }) })
   return join(dir, name)
 }
 
@@ -150,7 +150,9 @@ test('each checkout supplies its own changed TypeScript files before invoking gr
   }
   put(repo, { 'package-lock.json': {}, 'gone.ts': 'old', 'bin/siso-diff-mutants.ts': `
     import { readFileSync } from 'node:fs'
-    console.log(readFileSync('.pr-files', 'utf8') + process.argv.includes('--test-cmd'))
+    const files = readFileSync('.pr-files', 'utf8'), at = process.argv.indexOf('--shard') + 1
+    if (files.includes('red.ts')) process.exit(2)
+    console.log(files + process.argv[at] + ' ' + process.argv.includes('--test-cmd'))
   ` })
   commit('base')
   git(repo, 'rm', '-q', 'gone.ts')
@@ -158,16 +160,33 @@ test('each checkout supplies its own changed TypeScript files before invoking gr
   const first = commit('contract')
   put(repo, { 'other.ts': 'other' })
   const second = commit('other')
-  put(tmp, { 'landed/landed.json': [{ sha: first }, { sha: second }] })
+  put(repo, { 'red.ts': 'red' })
+  const third = commit('red')
+  put(tmp, { 'landed/landed.json': [{ sha: first }, { sha: second }, { sha: third }] })
   fakeBin(tmp, 'npm', 'exit 0')
-  const flow = at('landed-mutants.yml'), start = flow.indexOf('        run: |\n', flow.indexOf('name: Measure each landing'))
-  const script = flow.slice(start, flow.indexOf('      - id: tell', start)).split('\n').slice(1).join('\n')
+  const flow = at('landed-mutants.yml'), start = flow.indexOf('        run: |\n', flow.indexOf('name: Measure this share'))
+  const script = flow.slice(start, flow.indexOf('      - uses: ', start)).split('\n').slice(1).join('\n')
   const r = spawnSync('bash', ['-e', '-c', script], { cwd: repo, encoding: 'utf8', env: { TZ: 'UTC', PATH: `${tmp}:${process.env['PATH'] ?? ''}`,
-    RUNNER_TEMP: tmp, GITHUB_WORKSPACE: repo, GITHUB_SHA: second, NM_CACHE_HIT: 'false' } })
+    RUNNER_TEMP: tmp, GITHUB_WORKSPACE: repo, SHARE: '2', SHARES: '6', NM_CACHE_HIT: 'false' } })
   assert.equal(r.status, 0, r.stderr)
-  const result = (sha: string): string => readFileSync(join(tmp, 'landed/main', sha, '0.json'), 'utf8')
-  assert.equal(result(first), 'packages/contract/a.ts\nview.tsx\ntrue\n')
-  assert.equal(result(second), 'other.ts\nfalse\n')
+  const result = (sha: string): string => readFileSync(join(tmp, 'landed/main', sha, '2-of-6.json'), 'utf8')
+  assert.equal(result(first), 'packages/contract/a.ts\nview.tsx\n2/6 true\n')
+  assert.equal(result(second), 'other.ts\n2/6 false\n')
+  assert.deepEqual(readdirSync(join(tmp, 'landed/main', third)), ['2-of-6.failed'], 'a share that could not be measured is handed over as that')
+})
+
+test('a landing is told when every machine had its share, stays due while one had no time, and is red when one could not measure it', async (t) => {
+  const dir = makeTmp(t, 'landed-shares'), out: string[] = [], all = ['a', 'b', 'c'].map((c, i) => ({ ...STOOD, sha: c.repeat(40), number: i + 1 }))
+  const [whole, part, broken] = all.map((l) => join(dir, 'main', l.sha))
+  put(dir, { 'landed.json': all })
+  for (const i of [1, 2, 3]) share(whole ?? '', `${i}-of-3.json`, ['killed'], i, [i, 3, 3])
+  for (const i of [1, 3]) for (const at of [part, broken]) share(at ?? '', `${i}-of-3.json`, ['killed'], i, [i, 3, 3])
+  put(broken ?? '', { '2-of-3.failed': 'could not be measured' })
+  assert.equal(await landedMain(dir, ['--landed', 'tell', dir], { out: (s) => out.push(s), err: () => {} }, async () => null), 1)
+  const told = JSON.parse(out.join('')) as { sha: string; state: string; description: string }[]
+  assert.deepEqual(told.map((l) => [l.sha[0], l.state]), [['a', 'success'], ['c', 'error']])
+  assert.match(told[0]?.description ?? '', /^3 of 3 caught/)
+  assert.equal(readFileSync(join(dir, 'done.json'), 'utf8'), JSON.stringify([all[0]?.sha]))
 })
 
 test('missing or empty reports fail the gate and only a successful sibling enters done.json', async (t) => {

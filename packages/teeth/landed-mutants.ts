@@ -1,7 +1,7 @@
 // What landed on the word of its pull request's run (measured-once.ts) is measured on main afterwards, and nobody waits for it: landed-mutants.yml,
-// one machine. Each run hands the next the commits that are done. What is under the bar is told once, in one issue: a commit does not change,
-// so to measure it again says the same. What could not be measured stays due and turns the run red.
-import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
+// six machines, each with its share of every landing. Each run hands the next the commits that are done. What is under the bar is told once, in
+// one issue: a commit does not change, so to measure it again says the same. What could not be measured stays due and turns the run red.
+import { existsSync, globSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRecord, mapBounded, parseJson } from '../contract/contract.api.ts'
 import type { Ask } from '../host/index.ts'
@@ -91,6 +91,14 @@ function doneIn(file: string): readonly string[] {
   return Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []
 }
 
+/** Whether every machine had its turn with a landing: all of `1-of-6.json` to `6-of-6.json` are there, or the note of one that could not
+ *  measure its share. Of a landing that some machine had no time for nothing is said: it is not done, and the next run measures it. */
+function tried(at: string): boolean {
+  const left = existsSync(at) ? readdirSync(at) : [], shares = left.filter((f) => f.endsWith('.json'))
+  const count = Number(/-of-(\d+)\.json$/.exec(shares[0] ?? '')?.[1] ?? 1)
+  return left.length > shares.length || shares.length >= count
+}
+
 /** `--landed list DIR`: what is due, without the commits of DIR/done.json. `--landed tell DIR`:
  *  add what was measured to DIR/done.json, whatever it says. Exit 1 after reporting failures and errors. */
 export async function landedMain(repo: string, argv: readonly string[], io: CliIo, ask: Ask): Promise<number> {
@@ -103,8 +111,7 @@ export async function landedMain(repo: string, argv: readonly string[], io: CliI
   const all = (Array.isArray(raw) ? raw.filter(isRecord) : []).map((l): Stood =>
     ({ sha: String(l['sha']), number: Number(l['number']), head: String(l['head']), run: Number(l['run']) }))
   const files = (sub: string): readonly string[] => globSync(`${sub}/**/*.json`, { cwd: dir }).toSorted().map((f) => join(dir, f))
-  // A landing this run had no time for has no folder: it is not done, and the next run measures it.
-  const told = all.filter((l) => existsSync(join(dir, 'main', l.sha))).map((l) => tell(l, files(`main/${l.sha}`), files(`request/${l.run}`)))
+  const told = all.filter((l) => tried(join(dir, 'main', l.sha))).map((l) => tell(l, files(`main/${l.sha}`), files(`request/${l.run}`)))
   for (const t of told) io.err([`${t.title} (${t.sha.slice(0, 8)}): ${t.state}, ${t.description}`, ...t.differ].join('\n'))
   for (const t of told) if (t.state !== 'error') done.add(t.sha)
   keep()

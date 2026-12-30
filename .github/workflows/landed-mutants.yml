@@ -1,8 +1,9 @@
 # What the queue did not measure, because its pull request had (`plan` in verify.yml) or because it was a routine merge, is measured on
 # nightly schedule, release/* branches and workflow_dispatch (instead of firing a 350m job on every push to main). Nobody waits for it.
-# One machine at a time, for a bounded time, the newest landing first. A new run waits for the one before it: when it cancelled that one,
-# 8 of 12 runs ended with nothing told. A landing whose tests notice too little is told once, in one issue; red is only what could not be
-# measured, and workflow-health.yml says so.
+# Six machines, two at a time, each with its share of every landing, for a bounded time and the newest landing first. On one machine 86
+# landings waited, with 35 more a day, and #769 alone took over half an hour: that run reached its limit and told nothing. A new run waits
+# for the one before it: when it cancelled that one, 8 of 12 runs ended with nothing told. A landing whose tests notice too little is told
+# once, in one issue; red is only what could not be measured, and workflow-health.yml says so.
 name: landed-mutants
 on:
   schedule:
@@ -12,24 +13,22 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  TZ: UTC
+  NODE_COMPILE_CACHE: ${{ github.workspace }}/../.siso-node-compile-cache
 concurrency:
   group: landed-mutants
   cancel-in-progress: false
 jobs:
-  measure:
+  list:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     permissions:
       actions: read # which runs left the measuring out, and what the pull requests' own runs reported
       contents: read
       pull-requests: read
     outputs:
-      issues: ${{ steps.tell.outputs.issues }}
-    env:
-      TZ: UTC
-      NODE_COMPILE_CACHE: ${{ github.workspace }}/../.siso-node-compile-cache
-      PG_BIN: /usr/lib/postgresql/16/bin
-      SISO_PG_TMP: /dev/shm
+      due: ${{ steps.list.outputs.due }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -46,9 +45,11 @@ jobs:
           set -eu
           work=$RUNNER_TEMP/landed
           mkdir -p "$work"
-          # A red run can still have successful landings in its ledger. Without it we may measure some twice.
-          last=$(gh run list --workflow landed-mutants.yml --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          [ -z "$last" ] || gh run download "$last" --name landed-mutants --dir "$work" || echo "run $last left no word"
+          # A red run can still have successful landings in its ledger, and a cancelled one has none: then the one before it counts.
+          runs=$(gh run list --workflow landed-mutants.yml --status completed --limit 9 --json databaseId --jq '.[].databaseId')
+          for last in $runs; do
+            gh run download "$last" --name landed-mutants --dir "$work" && break || echo "run $last left no word"
+          done
           rm -f "$work/told.json"
           node bin/siso-diff-mutants.ts --landed list "$work" > "$work/landed.json"
           jq -r '.[] | "due: #\(.number) \(.sha)"' "$work/landed.json"
@@ -56,33 +57,64 @@ jobs:
             gh run download "$run" --pattern 'mutants-*' --dir "$work/request/$run" || echo "run $run has no report left"
           done
           echo "due=$(jq length "$work/landed.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: landed-list
+          path: ${{ runner.temp }}/landed/
+          if-no-files-found: error
+          retention-days: 3
+  measure:
+    needs: [list]
+    if: needs.list.outputs.due != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # landings wait for the same machines
+      matrix:
+        share: [1, 2, 3, 4, 5, 6]
+    permissions:
+      contents: read
+    env:
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: landed-list
+          path: ${{ runner.temp }}/landed
       - id: nm_key
-        if: steps.list.outputs.due != '0'
         run: |
           set -eu
           packages=$(jq -cS 'del(.version, .packages[""].version)' package-lock.json)
           echo "key=$(printf '%s' "$packages" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - id: nm_cache
-        if: steps.list.outputs.due != '0' && runner.environment != 'self-hosted'
+        if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: node_modules
           key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ steps.nm_key.outputs.key }}
       - id: tools_cache
-        if: steps.list.outputs.due != '0'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cache/siso-ci-tools
           key: siso-tools-v6-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/ci-tools.sh', 'packages/formal/every-input.ts') }}
-      - if: steps.list.outputs.due != '0'
-        name: The tools of verify.yml
+      - name: The tools of verify.yml
         run: bash .github/ci-tools.sh baseline && bash .github/ci-tools.sh integration
-      # No token here: the tests of what landed run in this step. Start no landing after 30 minutes (newest first), so each run
-      # finishes and publishes done.json instead of blocking newer runs for 4+ hours; what is left stays due for the next run.
-      - if: steps.list.outputs.due != '0'
-        name: Measure each landing on its own
+      # No token here: the tests of what landed run in this step. Start no landing after 30 minutes and give a share 20 (the slowest the
+      # queue had took 15), so each machine ends before its limit and hands over what it has; what is left stays due for the next run.
+      - name: Measure this share of each landing
         env:
+          SHARE: ${{ matrix.share }}
+          SHARES: ${{ strategy.job-total }}
           NM_CACHE_HIT: ${{ steps.nm_cache.outputs.cache-hit }}
           NM_KEY: ${{ steps.nm_key.outputs.key }}
         run: |
@@ -109,10 +141,45 @@ jobs:
               opts=(--jobs 4 --timeout-ms 300000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
             fi
             mkdir -p "$work/main/$sha"
-            SISO_TIME_SCALE=$([ "${#opts[@]}" = 0 ] && echo 1 || echo 4) node bin/siso-diff-mutants.ts --base "$sha^1" --direct --json --shard 1/1 \
-              "${opts[@]}" > "$RUNNER_TEMP/one.json" < /dev/null && mv "$RUNNER_TEMP/one.json" "$work/main/$sha/0.json" || echo "$sha could not be measured"
+            mine=$work/main/$sha/$SHARE-of-$SHARES began=$SECONDS
+            SISO_TIME_SCALE=$([ "${#opts[@]}" = 0 ] && echo 1 || echo 4) timeout -k 10 "${MAX_SHARE:-20m}" \
+              node bin/siso-diff-mutants.ts --base "$sha^1" --direct --json --shard "$SHARE/$SHARES" \
+              "${opts[@]}" > "$RUNNER_TEMP/one.json" < /dev/null && mv "$RUNNER_TEMP/one.json" "$mine.json" || echo "could not be measured" | tee "$mine.failed"
+            echo "$sha took $((SECONDS - began)) s"
           done < <(jq -r 'reverse | .[].sha' "$work/landed.json")
-          git checkout -q --force --detach "$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: landed-share-${{ matrix.share }}
+          path: ${{ runner.temp }}/landed/main/
+          if-no-files-found: error
+          retention-days: 3
+  # A machine that was lost turns the run red by itself. What the others measured is still told here, and its landings stay due.
+  score:
+    needs: [list, measure]
+    if: ${{ !cancelled() && needs.list.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      issues: ${{ steps.tell.outputs.issues }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: landed-list
+          path: ${{ runner.temp }}/landed
+      - if: needs.measure.result != 'skipped'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: landed-share-*
+          path: ${{ runner.temp }}/landed/main
+          merge-multiple: true
       - id: tell
         name: What main says beside what the pull requests saw
         run: |
@@ -136,8 +203,8 @@ jobs:
           retention-days: 30
   # This job holds a token that writes, so it checks nothing out and runs no code of ours; what the reports say reaches GitHub in a file.
   tell:
-    needs: [measure]
-    if: needs.measure.result == 'success' && needs.measure.outputs.issues != '0'
+    needs: [score]
+    if: ${{ !cancelled() && needs.score.result == 'success' && needs.score.outputs.issues != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
