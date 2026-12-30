@@ -40,7 +40,8 @@ export async function guardCounts(events: AsyncIterable<TestEvent>, file: string
 }
 
 /** What differs from one run of a guard to the next without being a different run: where it may write, and what the shell keeps for itself. */
-const OWN = new Set(['TMPDIR', 'NODE_COMPILE_CACHE', 'SISO_SCAR_VERDICTS', 'PWD', 'OLDPWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING']);
+const OWN = new Set(['TMPDIR', 'NODE_COMPILE_CACHE', 'NODE_COMPILE_CACHE_PORTABLE', 'SISO_SCAR_VERDICTS',
+  'PWD', 'OLDPWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING']);
 /** Node's TAP, and the runner's own, which it starts in its place (truth/bin/tap-ended.ts). They only print, so the run is the same. */
 const TAP = /^--test-reporter=(?:tap|\/.*\/truth\/bin\/tap-ended\.ts)$/;
 /** One mark for how a guard was run: node's own arguments and the environment. A verdict got in another way does not answer for this one. */

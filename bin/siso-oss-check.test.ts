@@ -354,3 +354,34 @@ test('license deny-list: SDKs and sub-modules under a trap vendor are not flagge
   const from = lic.manifestDeps('Dockerfile', 'FROM --platform=linux/amd64 docker.io/library/node:22 AS b\n')
   assert.deepEqual(from.map((d) => d.dep), ['docker:node', 'docker:node:22'])
 })
+
+test('a text is only passed over when none of its forms holds a term: each way to hide one says what its written-out forms say', () => {
+  const rot13 = (s: string): string => s.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 84) % 26) + 97))
+  const accents = (s: string): string => s.replace(/[aeo]/g, (c) => ({ a: 'á', e: 'é', o: 'ø' })[c] ?? c)
+  const b64 = (s: string): string => Buffer.from(s).toString('base64'), backwards = (s: string): string => Array.from(s).toReversed().join('')
+  const ways: Readonly<Record<string, (s: string) => string>> = {
+    plain: (s) => s, upper: (s) => s.toUpperCase(), rot13, accents, 'rot13 of accents': (s) => rot13(accents(s)), 'accents on rot13': (s) => accents(rot13(s)),
+    backwards, 'accents backwards': (s) => backwards(accents(s)), 'ligature backwards': (s) => backwards(s.replace('ae', 'æ')),
+    leet: (s) => s.replace(/[aeos]/g, (c) => ({ a: '4', e: '3', o: '0', s: '5' })[c] ?? c).replace('i', '1').replace('l', '1'),
+    spaced: (s) => s.split('').join(' '), dotted: (s) => s.split('').join('.'), starred: (s) => s.split('').join('*'),
+    'full width': (s) => s.replace(/[a-z]/g, (c) => String.fromCodePoint(c.charCodeAt(0) + 0xfee0)),
+    cyrillic: (s) => s.replace(/[aeo]/g, (c) => ({ a: 'а', e: 'е', o: 'о' })[c] ?? c), invisible: (s) => `${s.slice(0, 2)}\u200b${s.slice(2)}`,
+    joined: (s) => `'${s.slice(0, 3)}' + '${s.slice(3)}'`, percent: (s) => s.replace(/a/g, '%61'), 'js escape': (s) => s.replace(/a/g, '\\x61'),
+    'html entity': (s) => s.replace(/a/g, '&#97;'), base64: b64, 'base64 twice': (s) => b64(b64(s)), gzip: (s) => gzipSync(s).toString('base64'),
+    'base64 of accents': (s) => b64(accents(s)), hex: (s) => Buffer.from(s).toString('hex'), 'part of a word': (s) => `x${s}x`,
+    'camel case': (s) => `get${s.slice(0, 1).toUpperCase()}${s.slice(1)}Now9`,
+    'half of it': (s) => s.slice(0, 4),
+  }
+  const found: string[] = []
+  for (const raw of ['michaelo oster', 'praesolda', 'Đam-Øvella.nine', 'silvano7']) {
+    const deny = oss.denyTerms([raw]), term = oss.fold(raw)
+    for (const [way, hide] of Object.entries(ways)) for (const around of [['', ''], ['say ', ' twice'], ['→ (', '), é']]) {
+      const line = `${around[0] ?? ''}${hide(term)}${around[1] ?? ''}`
+      const holds = oss.normalizedForms(line).some((f) => deny[0]?.re.test(f) === true)
+      assert.equal(oss.scanText(line, 'x', deny).length > 0, holds, `${way} of ${raw}: ${line}`)
+      if (holds) found.push(way)
+    }
+  }
+  const missed = Object.keys(ways).filter((w) => !found.includes(w))
+  assert.deepEqual(missed, ['accents on rot13', 'part of a word', 'half of it'], 'no written-out form undoes these three; every other way is found')
+})
