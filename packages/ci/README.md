@@ -482,7 +482,7 @@ A red run tells you what failed once. This tells you what fails again, which is 
 
 A red run whose log is lost, or whose job was cancelled, does not say whether a test failed, so it neither ends a streak nor counts in one. Each lesson shows when it was last seen: one last seen before its fix landed needs nobody.
 
-It needs `gh`, signed in. Each run is read once and kept for 30 days in the ledger, a file only you can read. The ledger names repositories and tests, so keep it out of public ones. For a repository whose logs may not leave it, use `--no-logs you/shop`: only job and step names are read.
+It needs `gh`, signed in. Each run is read once and kept for 30 days in the ledger, a file only you can read. A red run costs about four calls of the 5,000 an hour that GitHub gives a login, shared by everything signed in to it. So one call reads at most 150 red runs (`--max-runs`), the newest first, and stops when GitHub refuses. It then says what is left and exits 2; the next call goes on from there. Until nothing is left, a first bad commit may be too late a one. The ledger names repositories and tests, so keep it out of public ones. For a repository whose logs may not leave it, use `--no-logs you/shop`: only job and step names are read.
 
 ### The browser pyramid
 

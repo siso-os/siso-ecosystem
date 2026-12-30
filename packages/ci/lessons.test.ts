@@ -96,6 +96,38 @@ test('a run whose log could not be fetched this time is not kept, so it is read 
   assert.equal((await ask(ledger, gitHub({ 'us/app': runs }).read, '--repos', 'us/app')).found[0]?.runs, 2);
 });
 
+test('one call reads only so many red runs: the newest first, the rest next time, and none twice', async () => {
+  const ledger = newLedger(), log = vitest('a.test.ts > one'), hub = gitHub({ 'us/app': [1, 2, 3, 4].map(id => ({ id, log })) });
+  const call = async () => {
+    let said = '';
+    const code = await lessonsMain(['--ledger', ledger, '--repos', 'us/app', '--max-runs', '2'], '/', (s) => { said += s; }, hub.read, NOW);
+    return { code, said };
+  };
+  // Five reads name the runs, and each red run costs two more.
+  const first = await call();
+  assert.equal(first.code, 2);
+  assert.equal(hub.asked.length, 9);
+  assert.match(first.said, /2 runs, since 2026-05-03T03:00Z, last 2026-05-03T04:00Z/);
+  assert.match(first.said, /us\/app: 2 red runs left for the next call/);
+  const second = await call();
+  assert.deepEqual([second.code, /4 runs, since 2026-05-03T01:00Z/.test(second.said)], [0, true]);
+  const logs = hub.asked.filter(path => path.includes('/jobs/')).map(path => Number(path.split('/').at(-2)));
+  assert.deepEqual(logs.toSorted((a, b) => a - b), [1, 2, 3, 4]);
+});
+
+test('the first answer that GitHub has had enough ends the call, and is told as it is', async () => {
+  const asked: string[] = [];
+  const spent: Read = (path) => {
+    asked.push(path);
+    return Promise.reject(new Error(`Command failed: gh api ${path}\ngh: API rate limit exceeded for user ID 1. Ask with ID 7F:22 (HTTP 403)\n`));
+  };
+  let said = '';
+  assert.equal(await lessonsMain(['--ledger', newLedger(), '--repos', 'us/app,us/site'], '/', (s) => { said += s; }, spent, NOW), 2);
+  assert.deepEqual(asked, ['repos/us/app']);
+  assert.match(said, /could not read us\/app: gh: API rate limit exceeded/);
+  assert.match(said, /could not read us\/site: left for the next call/);
+});
+
 test('a green run on main ends it, and red pull requests never start it', async () => {
   const log = vitest('a.test.ts > one');
   const mended = gitHub({ 'us/app': [{ id: 1, log }, { id: 2, log }, { id: 3, ok: true }, { id: 4, log, branch: 'work' },
@@ -170,7 +202,7 @@ test('a run is read once, a private log never, and the ledger is for its owner a
 test('a wrong call and a broken ledger stop, and leave the ledger as it was', async () => {
   const ledger = newLedger(), hub = gitHub({});
   assert.equal(await lessonsMain([], '/', () => undefined, hub.read, NOW), 2);
-  for (const args of [['--repos', 'nonsense'], ['--guard', 'k'], ['--fail-on', 'sometimes'], ['--days', '0']]) {
+  for (const args of [['--repos', 'nonsense'], ['--guard', 'k'], ['--fail-on', 'sometimes'], ['--days', '0'], ['--max-runs', '1.5']]) {
     assert.equal(await lessonsMain(['--ledger', ledger, ...args], '/', () => undefined, hub.read, NOW), 2, args.join(' '));
   }
   writeFileSync(ledger, '{"schema":"something else"}');
