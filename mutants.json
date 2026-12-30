@@ -2926,8 +2926,18 @@
       "id": "M-LANDED-FAILED-IS-DONE",
       "invariant": "teeth.locks",
       "file": "packages/teeth/landed-mutants.ts",
-      "search": "if (t.state !== 'error') done.add(t.sha)",
+      "search": "if (t.state !== 'error') { done.add(t.sha); continue }",
       "replace": "done.add(t.sha)",
+      "test": "node --test packages/teeth/landed-mutants.test.ts",
+      "tier": "unit",
+      "author": "bedrock"
+    },
+    {
+      "id": "M-LANDED-SAME-DRAW-AGAIN",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/landed-mutants.ts",
+      "search": "    draws.set(t.sha, next)\n",
+      "replace": "",
       "test": "node --test packages/teeth/landed-mutants.test.ts",
       "tier": "unit",
       "author": "bedrock"

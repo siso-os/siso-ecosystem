@@ -1,15 +1,18 @@
 // What landed on the word of its pull request's run (measured-once.ts) is measured on main afterwards, and nobody waits for it: landed-mutants.yml,
 // six machines, each with its share of every landing. Each run hands the next the commits that are done. What is under the bar is told once, in
-// one issue: a commit does not change, so to measure it again says the same. What could not be measured stays due and turns the run red.
+// one issue: a commit does not change, so to measure it again says the same. What could not be measured stays due and turns the run red. What ran
+// out of time would do so again: #769 took 20 minutes of all six machines, for nothing. The next run draws a quarter of its lines, and says less.
 import { existsSync, globSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRecord, mapBounded, parseJson } from '../contract/contract.api.ts'
 import type { Ask } from '../host/index.ts'
-import { CAUGHT, type CliIo, type MutantResult, type Report } from './diff-mutants.ts'
+import { CAUGHT, type CliIo, LARGEST, type MutantResult, type Report } from './diff-mutants.ts'
 import { git, listIn, stoodFor, type Stood } from './measured-once.ts'
 import { mergeShares } from './mutant-shares.ts'
 
 const BACK = 100, BAR = 80
+/** What a share writes when its time was up (landed-mutants.yml), and as few lines as a landing is measured by. */
+const LATE = 'out of time', FEWEST = 25
 /** So many lines of a landing stand in the issue; told.json, which the run keeps, has them all. */
 const SHOWN = 25
 
@@ -99,13 +102,31 @@ function tried(at: string): boolean {
   return left.length > shares.length || shares.length >= count
 }
 
-/** `--landed list DIR`: what is due, without the commits of DIR/done.json. `--landed tell DIR`:
- *  add what was measured to DIR/done.json, whatever it says. Exit 1 after reporting failures and errors. */
+/** The landings an earlier run had no time for, each with how many of its lines the next one draws. */
+function drawsIn(file: string): Map<string, number> {
+  const v: unknown = existsSync(file) ? parseJson(readFileSync(file, 'utf8')) : null
+  const all = isRecord(v) ? Object.entries(v) : []
+  return new Map(all.flatMap(([sha, n]) => typeof n === 'number' && Number.isInteger(n) && n >= FEWEST && n < LARGEST ? [[sha, n] as const] : []))
+}
+const wasLate = (at: string): boolean =>
+  globSync('*.failed', { cwd: at }).some((f) => readFileSync(join(at, f), 'utf8').trim() === LATE)
+
+/** `--landed list DIR`: what is due, without the commits of DIR/done.json. `--landed tell DIR`: add what was measured to DIR/done.json,
+ *  whatever it says, and what ran out of time to DIR/draws.json. Exit 1 after reporting failures and errors. */
 export async function landedMain(repo: string, argv: readonly string[], io: CliIo, ask: Ask): Promise<number> {
   const [verb, ...rest] = argv.filter((a) => a !== '--landed'), dir = rest[0] ?? ''
   const ledger = join(dir, 'done.json'), done = new Set(doneIn(ledger))
-  const keep = (): void => { writeFileSync(ledger, JSON.stringify([...done].slice(-4 * BACK))) }
-  if (verb === 'list') { io.out(JSON.stringify(await due(repo, done, ask))); keep(); return 0 }
+  const fewer = join(dir, 'draws.json'), draws = drawsIn(fewer)
+  const keep = (left: readonly { readonly sha: string }[]): void => {
+    writeFileSync(ledger, JSON.stringify([...done].slice(-4 * BACK)))
+    writeFileSync(fewer, JSON.stringify(Object.fromEntries(left.flatMap(({ sha }) => done.has(sha) ? [] : [[sha, draws.get(sha)]]))))
+  }
+  if (verb === 'list') {
+    const found = await due(repo, done, ask)
+    io.out(JSON.stringify(found.map((l) => ({ ...l, draw: draws.get(l.sha) }))))
+    keep(found)
+    return 0
+  }
   if (verb !== 'tell' || !existsSync(join(dir, 'landed.json'))) { io.err('usage: --landed list DIR | tell DIR'); return 2 }
   const raw: unknown = parseJson(readFileSync(join(dir, 'landed.json'), 'utf8'))
   const all = (Array.isArray(raw) ? raw.filter(isRecord) : []).map((l): Stood =>
@@ -113,8 +134,14 @@ export async function landedMain(repo: string, argv: readonly string[], io: CliI
   const files = (sub: string): readonly string[] => globSync(`${sub}/**/*.json`, { cwd: dir }).toSorted().map((f) => join(dir, f))
   const told = all.filter((l) => tried(join(dir, 'main', l.sha))).map((l) => tell(l, files(`main/${l.sha}`), files(`request/${l.run}`)))
   for (const t of told) io.err([`${t.title} (${t.sha.slice(0, 8)}): ${t.state}, ${t.description}`, ...t.differ].join('\n'))
-  for (const t of told) if (t.state !== 'error') done.add(t.sha)
-  keep()
+  for (const t of told) {
+    if (t.state !== 'error') { done.add(t.sha); continue }
+    if (!wasLate(join(dir, 'main', t.sha))) continue
+    const next = Math.max(FEWEST, Math.floor((draws.get(t.sha) ?? LARGEST) / 4))
+    draws.set(t.sha, next)
+    io.err(`${t.title}: out of time; the next run draws ${next} of its lines`)
+  }
+  keep(all)
   io.out(JSON.stringify(told))
   return told.every((t) => t.state === 'success') ? 0 : 1
 }

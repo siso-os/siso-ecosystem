@@ -1,7 +1,7 @@
 // What the queue did not measure is found, told and, under the bar, written up; the job that writes is played as it stands in its workflow.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fakeBin, git, makeTmp, put, ROOT } from '../../test-support/harness.ts'
@@ -152,7 +152,9 @@ test('each checkout supplies its own changed TypeScript files before invoking gr
     import { readFileSync } from 'node:fs'
     const files = readFileSync('.pr-files', 'utf8'), at = process.argv.indexOf('--shard') + 1
     if (files.includes('red.ts')) process.exit(2)
-    console.log(files + process.argv[at] + ' ' + process.argv.includes('--test-cmd'))
+    if (files.includes('slow.ts')) process.exit(124)
+    const few = process.argv.indexOf('--max-mutants')
+    console.log(files + process.argv[at] + ' ' + process.argv.includes('--test-cmd') + (few < 0 ? '' : ' ' + process.argv[few + 1]))
   ` })
   commit('base')
   git(repo, 'rm', '-q', 'gone.ts')
@@ -162,7 +164,11 @@ test('each checkout supplies its own changed TypeScript files before invoking gr
   const second = commit('other')
   put(repo, { 'red.ts': 'red' })
   const third = commit('red')
-  put(tmp, { 'landed/landed.json': [{ sha: first }, { sha: second }, { sha: third }] })
+  put(repo, { 'slow.ts': 'slow' })
+  const fourth = commit('slow')
+  put(repo, { 'few.ts': 'few' })
+  const fifth = commit('few')
+  put(tmp, { 'landed/landed.json': [{ sha: first }, { sha: second }, { sha: third }, { sha: fourth }, { sha: fifth, draw: 100 }] })
   fakeBin(tmp, 'npm', 'exit 0')
   const flow = at('landed-mutants.yml'), start = flow.indexOf('        run: |\n', flow.indexOf('name: Measure this share'))
   const script = flow.slice(start, flow.indexOf('      - uses: ', start)).split('\n').slice(1).join('\n')
@@ -173,6 +179,9 @@ test('each checkout supplies its own changed TypeScript files before invoking gr
   assert.equal(result(first), 'packages/contract/a.ts\nview.tsx\n2/6 true\n')
   assert.equal(result(second), 'other.ts\n2/6 false\n')
   assert.deepEqual(readdirSync(join(tmp, 'landed/main', third)), ['2-of-6.failed'], 'a share that could not be measured is handed over as that')
+  const failed = (sha: string): string => readFileSync(join(tmp, 'landed/main', sha, '2-of-6.failed'), 'utf8')
+  assert.deepEqual([failed(third), failed(fourth)], ['could not be measured\n', 'out of time\n'], 'timeout(1) exits 124')
+  assert.equal(result(fifth), 'few.ts\n2/6 false 100\n', 'what ran out of time before has fewer lines drawn')
 })
 
 test('a landing is told when every machine had its share, stays due while one had no time, and is red when one could not measure it', async (t) => {
@@ -187,6 +196,42 @@ test('a landing is told when every machine had its share, stays due while one ha
   assert.deepEqual(told.map((l) => [l.sha[0], l.state]), [['a', 'success'], ['c', 'error']])
   assert.match(told[0]?.description ?? '', /^3 of 3 caught/)
   assert.equal(readFileSync(join(dir, 'done.json'), 'utf8'), JSON.stringify([all[0]?.sha]))
+})
+
+test('what ran out of time stays due and red, and each next run draws a quarter of its lines, never fewer than 25', async (t) => {
+  const dir = makeTmp(t, 'landed-late'), other = { ...STOOD, sha: 'd'.repeat(40), number: 9 }, waits = { ...STOOD, sha: 'e'.repeat(40), number: 10 }
+  put(dir, { 'landed.json': [STOOD, other, waits], 'draws.json': { [waits.sha]: 100, gone: 100 },
+    [`main/${SHA}/1-of-2.failed`]: 'out of time\n', [`main/${other.sha}/1-of-2.failed`]: 'could not be measured\n' })
+  const tells = async (): Promise<string> => {
+    const out: string[] = []
+    await landedMain(dir, ['--landed', 'tell', dir], { out: (s) => out.push(s), err: () => {} }, async () => null)
+    return out.join('')
+  }
+  const draws = (): unknown => JSON.parse(readFileSync(join(dir, 'draws.json'), 'utf8'))
+  for (const next of [100, 25, 25]) {
+    assert.match(await tells(), /"state":"error"/)
+    assert.deepEqual(draws(), { [SHA]: next, [waits.sha]: 100 }, 'one that broke is no slower for it, and one that waits keeps its draw')
+    assert.equal(readFileSync(join(dir, 'done.json'), 'utf8'), '[]')
+  }
+  rmSync(join(dir, 'main', SHA), { recursive: true })
+  share(join(dir, 'main', SHA), '1-of-1.json', ['killed'])
+  await tells()
+  assert.deepEqual(draws(), { [waits.sha]: 100 }, 'once measured it is done')
+})
+
+test('the list says how many lines to draw of what ran out of time, and forgets a draw that says nonsense', async (t) => {
+  const repo = makeTmp(t, 'draw-repo'), dir = makeTmp(t, 'draw-list'), out: string[] = []
+  git(repo, 'init', '-q', '-b', 'main', '.')
+  const [late, fresh, odd] = ['a (#1)', 'b (#2)', 'c (#3)'].map((title) => {
+    git(repo, 'commit', '-q', '--allow-empty', '-m', title)
+    return git(repo, 'rev-parse', 'HEAD').trim()
+  })
+  put(dir, { 'draws.json': { [late ?? '']: 100, [odd ?? '']: '1; true' } })
+  const ask = async (path: string): Promise<string> => JSON.stringify(path.includes('merge_group')
+    ? { workflow_runs: [{ id: 1, conclusion: 'success' }] } : { jobs: [{ name: 'queue-mutants', conclusion: 'skipped' }] })
+  assert.equal(await landedMain(repo, ['--landed', 'list', dir], { out: (s) => out.push(s), err: () => {} }, ask), 0)
+  const found = JSON.parse(out.join('')) as { sha: string; draw?: number }[]
+  assert.deepEqual(found.map((l) => [l.sha, l.draw]), [[late, 100], [fresh, undefined], [odd, undefined]])
 })
 
 test('missing or empty reports fail the gate and only a successful sibling enters done.json', async (t) => {

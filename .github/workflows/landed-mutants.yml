@@ -123,7 +123,7 @@ jobs:
           max_batch=${MAX_BATCH:-60} # most have nothing to break and take seconds
           max_seconds=${MAX_SECONDS:-1800}
           if [ "$NM_CACHE_HIT" = true ]; then packages=$NM_KEY; fi
-          while read -r sha; do
+          while read -r sha draw; do
             [ "$measured" -lt "$max_batch" ] && [ "$SECONDS" -lt "$max_seconds" ] || break
             measured=$((measured + 1))
             git checkout -q --force --detach "$sha"
@@ -140,13 +140,17 @@ jobs:
             if grep -q '^packages/contract/' .pr-files; then
               opts=(--jobs 4 --timeout-ms 300000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
             fi
+            # An earlier run had no time for this one, so fewer of its lines are drawn: the same ones on every machine.
+            few=()
+            [ -z "$draw" ] || few=(--max-mutants "$draw")
             mkdir -p "$work/main/$sha"
             mine=$work/main/$sha/$SHARE-of-$SHARES began=$SECONDS
             SISO_TIME_SCALE=$([ "${#opts[@]}" = 0 ] && echo 1 || echo 4) timeout -k 10 "${MAX_SHARE:-20m}" \
               node bin/siso-diff-mutants.ts --base "$sha^1" --direct --json --shard "$SHARE/$SHARES" \
-              "${opts[@]}" > "$RUNNER_TEMP/one.json" < /dev/null && mv "$RUNNER_TEMP/one.json" "$mine.json" || echo "could not be measured" | tee "$mine.failed"
+              "${few[@]}" "${opts[@]}" > "$RUNNER_TEMP/one.json" < /dev/null && mv "$RUNNER_TEMP/one.json" "$mine.json" \
+              || { [ "$?" = 124 ] && echo "out of time" || echo "could not be measured"; } | tee "$mine.failed"
             echo "$sha took $((SECONDS - began)) s"
-          done < <(jq -r 'reverse | .[].sha' "$work/landed.json")
+          done < <(jq -r 'reverse | .[] | "\(.sha) \(.draw // "")"' "$work/landed.json")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: landed-share-${{ matrix.share }}
@@ -199,6 +203,7 @@ jobs:
           path: |
             ${{ runner.temp }}/landed/told.json
             ${{ runner.temp }}/landed/done.json
+            ${{ runner.temp }}/landed/draws.json
           if-no-files-found: error
           retention-days: 30
   # This job holds a token that writes, so it checks nothing out and runs no code of ours; what the reports say reaches GitHub in a file.
