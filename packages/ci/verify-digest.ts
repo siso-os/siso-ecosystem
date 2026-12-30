@@ -12,7 +12,7 @@ export const MAX_DIGEST_BYTES = 4096;
 const MAX_LINE = 2000, MAX_FAILURES = 5000;
 
 export type DigestVerdict = 'green' | 'red' | 'invalid';
-export type FailureKind = 'tap' | 'node' | 'vitest' | 'pytest' | 'cargo' | 'go' | 'compiler' | 'actions' | 'check' | 'output';
+export type FailureKind = 'tap' | 'node' | 'vitest' | 'pytest' | 'unittest' | 'cargo' | 'go' | 'compiler' | 'actions' | 'check' | 'output';
 
 export interface Failure {
   readonly kind: FailureKind;
@@ -94,6 +94,13 @@ function row(line: string): Found | undefined {
   return undefined;
 }
 
+/** `test (module.Class.test)`; older versions of Python leave the test out of the brackets, and a set-up that broke has none. */
+function unitTest(line: string): Found | undefined {
+  const [, test = '', place = '', values = ''] = /^(?:FAIL|ERROR): (\w+) \((\w+(?:\.\w+)*)\)( [([].*)?$/.exec(line) ?? [];
+  if (!test || !(place.includes('.') || /^(?:setUp|tearDown)Module$/.test(test))) return undefined;
+  return { kind: 'unittest', name: `${place}${place.endsWith(`.${test}`) ? '' : `.${test}`}${values}` };
+}
+
 const SAID = new RegExp(String.raw`^(?:error: (?!\|)|(?:[A-Z]\w*)?(?:Error|Exception)\b.*?: ?|E {3,}|assertion \S.* failed`
   + String.raw`|[\w./-]+_test\.go:\d+: )(.*)$`);
 /** What a line below a failure adds to it. */
@@ -114,7 +121,8 @@ function detail(found: Found, line: string): void {
 /** Every failure the known runners report, in order. */
 function findFailures(lines: readonly string[]): Found[] {
   const all: Found[] = [];
-  let open: Found | undefined, block = false;
+  // `block`: the message is on the next line. `before`: how many failures were known when this file of a runner of files began.
+  let open: Found | undefined, block = false, before = 0;
   const start = (found: Found): void => { open = found; if (all.length < MAX_FAILURES) all.push(found); };
   for (const line of lines) {
     const tap = /^\s*not ok \d+(?: - |\s+)?(.*)$/.exec(line), node = /^\s*✖ (.+?)(?: \([\d.]+ms\))?$/.exec(line);
@@ -131,9 +139,15 @@ function findFailures(lines: readonly string[]): Found[] {
       if (known) open = known; else start({ kind: 'cargo', name: panic[1] ?? 'panic' });
       if (open) detail(open, line);
     } else {
-      const found = row(line);
+      const found = unitTest(line) ?? row(line), file = /^[.\w]*?FAILED: (\w[\w ./#-]*)$/.exec(line)?.[1];
       if (found) start(found);
-      else if (/^\s*(?:ok \d+|# Subtest|✔ |PASS |=== |test .* \.\.\. ok$)/.test(line)) open = undefined;
+      else if (file) {
+        // The file is the name of last resort: what failed inside it says more.
+        if (all.length === before) start({ kind: 'check', name: file });
+        before = all.length;
+        open = undefined;
+      } else if (/^== \S/.test(line)) { before = all.length; open = undefined; }
+      else if (/^\s*(?:ok \d+|# Subtest|✔ |PASS |=== |Ran \d+ tests? |test .* \.\.\. ok$)/.test(line)) open = undefined;
       else if (open?.kind === 'tap' && /^\s*error: [|>]-?\s*$/.test(line)) block = true;
       else if (open && block && line.trim() !== '') { open.message ??= line.trim(); block = false; }
       else if (open) detail(open, line);

@@ -6,11 +6,18 @@ import { test } from 'node:test';
 import { ciMain } from './cli.ts';
 import { lessonsMain, readGitHub, type Lesson, type Read } from './lessons.ts';
 
-interface FakeRun { id: number; name?: string; branch?: string; event?: string; sha?: string; attempt?: number; ok?: boolean; at?: string; job?: 'log' | 'died' | 'unstarted' | 'cancelled'; log?: string | Error;
-  /** The log of a second job in the same run, red as well. */ other?: string; /** The second job started only once the first had ended. */ after?: boolean }
+interface FakeRun {
+  id: number; name?: string; branch?: string; event?: string; sha?: string; attempt?: number; ok?: boolean; at?: string;
+  job?: 'log' | 'died' | 'unstarted' | 'cancelled'; log?: string | Error;
+  /** The log of a second job in the same run, red as well. */
+  other?: string;
+  /** The second job started only once the first had ended. */
+  after?: boolean;
+}
 const NOW = new Date('2026-05-03T12:00:00Z');
 const at = (hour: number): string => new Date(Date.UTC(2026, 4, 3, hour)).toISOString();
-const vitest = (...names: string[]): string => names.map(name => `2026-05-03T01:00:00.000Z  FAIL  |web| ${name}\n2026-05-03T01:00:00.000Z AssertionError: expected 1 to be 2`).join('\n');
+const vitest = (...names: string[]): string => names.flatMap(name => [` FAIL  |web| ${name}`, 'AssertionError: expected 1 to be 2'])
+  .map(line => `2026-05-03T01:00:00.000Z ${line}`).join('\n');
 
 /** GitHub with these runs in it, and every path that was asked for. */
 function gitHub(repos: Record<string, FakeRun[]>) {
@@ -26,13 +33,18 @@ function gitHub(repos: Record<string, FakeRun[]>) {
     }
     if (id && !id.includes('=')) {
       const run = runs.find(one => String(one.id) === id), job = run?.job ?? 'log';
-      const steps = job === 'unstarted' || job === 'cancelled' ? [] : [{ name: 'Set up', conclusion: 'success' }, { name: 'Run tests', conclusion: job === 'died' ? null : 'failure' }];
-      return Promise.resolve(JSON.stringify({ jobs: [{ id: Number(id), name: 'suite', conclusion: job === 'cancelled' ? 'cancelled' : 'failure', started_at: at(1), completed_at: at(2), steps }, { id: 1, name: 'lint', conclusion: 'success', steps: [] },
-        ...(run?.other ? [{ id: Number(id) + 1000, name: 'other', conclusion: 'failure', started_at: at(run.after ? 2 : 1), completed_at: at(3), steps: [{ name: 'Run tests', conclusion: 'failure' }] }] : [])] }));
+      const failed = (jobId: number, called: string, from: number, to: number, steps: readonly object[], conclusion = 'failure') =>
+        ({ id: jobId, name: called, conclusion, started_at: at(from), completed_at: at(to), steps });
+      const tests = { name: 'Run tests', conclusion: job === 'died' ? null : 'failure' };
+      const steps = job === 'unstarted' || job === 'cancelled' ? [] : [{ name: 'Set up', conclusion: 'success' }, tests];
+      const other = failed(Number(id) + 1000, 'other', run?.after ? 2 : 1, 3, [{ name: 'Run tests', conclusion: 'failure' }]);
+      return Promise.resolve(JSON.stringify({ jobs: [failed(Number(id), 'suite', 1, 2, steps, job === 'cancelled' ? 'cancelled' : 'failure'),
+        { id: 1, name: 'lint', conclusion: 'success', steps: [] }, ...(run?.other ? [other] : [])] }));
     }
     const status = /status=(\w+)/.exec(path)?.[1], page = Number(/&page=(\d+)/.exec(path)?.[1]);
-    const rows = runs.filter(run => (run.ok ? 'success' : 'failure') === status).map(run => ({ id: run.id, name: run.name ?? 'full', head_branch: run.branch ?? 'main',
-      event: run.event ?? 'push', head_sha: run.sha ?? `sha${String(run.id)}`, run_attempt: run.attempt ?? 1, conclusion: run.ok ? 'success' : 'failure', created_at: run.at ?? at(run.id) }));
+    const rows = runs.map(run => ({ id: run.id, name: run.name ?? 'full', head_branch: run.branch ?? 'main', event: run.event ?? 'push',
+      head_sha: run.sha ?? `sha${String(run.id)}`, run_attempt: run.attempt ?? 1, conclusion: run.ok ? 'success' : 'failure',
+      created_at: run.at ?? at(run.id) })).filter(run => run.conclusion === status);
     return Promise.resolve(JSON.stringify({ total_count: rows.length, workflow_runs: rows.slice((page - 1) * 100, page * 100) }));
   };
   return { read, asked };
@@ -61,8 +73,11 @@ test('the same tests red on main in every run are one lesson, with the commit th
 
 test('a red run that cannot say whether the test failed neither ends the streak nor counts in it', async () => {
   const log = vitest('a.test.ts > one'), gone = new Error('Command failed: gh api\ngh: HTTP 404'), other = vitest('b.test.ts > else');
-  const streak = async (...runs: FakeRun[]) => (await ask(newLedger(), gitHub({ 'us/app': [{ id: 1, ok: true }, { id: 2, log }, { id: 3, log }, ...runs] }).read, '--repos', 'us/app'))
-    .found.filter(one => one.why === 'standing').map(one => [one.names, one.runs, one.firstBad, one.last]);
+  const streak = async (...runs: FakeRun[]) => {
+    const hub = gitHub({ 'us/app': [{ id: 1, ok: true }, { id: 2, log }, { id: 3, log }, ...runs] });
+    return (await ask(newLedger(), hub.read, '--repos', 'us/app')).found.filter(one => one.why === 'standing')
+      .map(one => [one.names, one.runs, one.firstBad, one.last]);
+  };
   const still = [[['a.test.ts > one'], 2, 'sha2', at(3)]];
   assert.deepEqual(await streak({ id: 4, log: gone }), still, 'GitHub lost the log');
   assert.deepEqual(await streak({ id: 4, job: 'cancelled', other }), still, 'its job was cancelled while another failed');
@@ -82,13 +97,15 @@ test('a run whose log could not be fetched this time is not kept, so it is read 
 
 test('a green run on main ends it, and red pull requests never start it', async () => {
   const log = vitest('a.test.ts > one');
-  const mended = gitHub({ 'us/app': [{ id: 1, log }, { id: 2, log }, { id: 3, ok: true }, { id: 4, log, branch: 'work' }, { id: 5, log, event: 'pull_request' }] });
+  const mended = gitHub({ 'us/app': [{ id: 1, log }, { id: 2, log }, { id: 3, ok: true }, { id: 4, log, branch: 'work' },
+    { id: 5, log, event: 'pull_request' }] });
   assert.deepEqual(await ask(newLedger(), mended.read, '--repos', 'us/app', '--fail-on', 'standing'), { code: 0, found: [] });
 });
 
 test('one cause in two repositories is shared, whatever their tests are called', async () => {
   const why = (name: string, path: string) => `not ok 1 - ${name}\n  ---\n  error: 'the browser in ${path} closed before the page was ready'\n  ...`;
-  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'a', log: why('checkout', '/opt/one/chrome') }], 'them/site': [{ id: 2, branch: 'b', log: why('login', '/srv/two/chrome') }],
+  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'a', log: why('checkout', '/opt/one/chrome') }],
+    'them/site': [{ id: 2, branch: 'b', log: why('login', '/srv/two/chrome') }],
     'them/other': [{ id: 3, branch: 'c', log: 'not ok 1 - login page\n  ---\n  error: "the price list has no currency for this country"\n  ...' }] });
   const { found } = await ask(newLedger(), hub.read, '--repos', 'us/app,them/site,them/other');
   assert.deepEqual(found.map(one => [one.why, one.repos, one.names]), [['shared', ['them/site', 'us/app'], ['checkout', 'login']]]);
@@ -96,17 +113,16 @@ test('one cause in two repositories is shared, whatever their tests are called',
 
 test('a failure that hits one change after another is common, and the job that only repeats it is not', async () => {
   const log = vitest('a.test.ts > one'), gate = { other: "FAIL gate: suite is 'failure'", after: true };
-  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'x', log, ...gate }, { id: 2, branch: 'x', log, ...gate }, { id: 3, branch: 'gh-readonly-queue/main/pr-7-abc', log, ...gate },
-    { id: 4, branch: 'gh-readonly-queue/main/pr-7-def', log, ...gate }] });
+  const hit = (...branches: string[]) => gitHub({ 'us/app': branches.map((branch, id) => ({ id: id + 1, branch, log, ...gate })) });
+  const hub = hit('x', 'x', 'gh-readonly-queue/main/pr-7-abc', 'gh-readonly-queue/main/pr-7-def');
   assert.deepEqual((await ask(newLedger(), hub.read, '--repos', 'us/app')).found, [], 'two changes, one of them tried twice');
-  const more = gitHub({ 'us/app': [{ id: 1, branch: 'x', log, ...gate }, { id: 3, branch: 'gh-readonly-queue/main/pr-7-abc', log, ...gate }, { id: 5, branch: 'z', log, ...gate }] });
-  const { found } = await ask(newLedger(), more.read, '--repos', 'us/app');
+  const { found } = await ask(newLedger(), hit('x', 'gh-readonly-queue/main/pr-7-abc', 'z').read, '--repos', 'us/app');
   assert.deepEqual(found.map(one => [one.why, one.names, one.runs, one.changes]), [['common', ['a.test.ts > one'], 3, 3]]);
 });
 
 test('a pass on a retry names what failed before it, and a dead machine is not a flaky test', async () => {
-  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'work', attempt: 2, ok: true, log: vitest('slow.test.ts > waits') }, { id: 2, branch: 'work', attempt: 2, ok: true, job: 'unstarted' },
-    { id: 3, branch: 'work', job: 'unstarted' }] });
+  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'work', attempt: 2, ok: true, log: vitest('slow.test.ts > waits') },
+    { id: 2, branch: 'work', attempt: 2, ok: true, job: 'unstarted' }, { id: 3, branch: 'work', job: 'unstarted' }] });
   const { found } = await ask(newLedger(), hub.read, '--repos', 'us/app');
   assert.deepEqual(found.map(one => [one.why, one.names, one.runs]), [['flaky', ['slow.test.ts > waits'], 1], ['machine', ['suite: never started'], 2]]);
   assert.ok(hub.asked.includes('repos/us/app/actions/runs/1/attempts/1/jobs?per_page=100'));
@@ -116,7 +132,8 @@ test('a red run with no failed job names the job that was cancelled, and it is n
   const log = vitest('a.test.ts > one');
   const hub = gitHub({ 'us/app': [{ id: 1, log }, { id: 2, log }, { id: 3, job: 'cancelled' }, { id: 4, branch: 'work', job: 'cancelled' }] });
   const { found } = await ask(newLedger(), hub.read, '--repos', 'us/app');
-  assert.deepEqual(found.map(one => [one.why, one.names, one.runs]), [['standing', ['a.test.ts > one'], 2], ['machine', ['suite: cancelled before it finished'], 2]]);
+  assert.deepEqual(found.map(one => [one.why, one.names, one.runs]),
+    [['standing', ['a.test.ts > one'], 2], ['machine', ['suite: cancelled before it finished'], 2]]);
 });
 
 test('a guarded failure is quiet until it comes back', async () => {
@@ -133,7 +150,8 @@ test('a guarded failure is quiet until it comes back', async () => {
 });
 
 test('a run is read once, a private log never, and the ledger is for its owner alone', async () => {
-  const ledger = newLedger(), hub = gitHub({ 'us/app': [{ id: 1, log: vitest('a.test.ts > one') }], 'law/shop': [{ id: 2, log: 'not ok 1 - words from a private record' }] });
+  const ledger = newLedger(), hub = gitHub({ 'us/app': [{ id: 1, log: vitest('a.test.ts > one') }],
+    'law/shop': [{ id: 2, log: 'not ok 1 - words from a private record' }] });
   await ask(ledger, hub.read, '--repos', 'us/app', '--no-logs', 'law/shop');
   const logs = () => hub.asked.filter(path => path.includes('/jobs/'));
   assert.deepEqual(logs(), ['repos/us/app/actions/jobs/1/logs']);
@@ -148,8 +166,9 @@ test('a run is read once, a private log never, and the ledger is for its owner a
 
 test('a wrong call and a broken ledger stop, and leave the ledger as it was', async () => {
   const ledger = newLedger(), hub = gitHub({});
-  for (const args of [[], ['--ledger', ledger, '--repos', 'nonsense'], ['--ledger', ledger, '--guard', 'k'], ['--ledger', ledger, '--fail-on', 'sometimes'], ['--ledger', ledger, '--days', '0']]) {
-    assert.equal(await lessonsMain(args, '/', () => undefined, hub.read, NOW), 2, args.join(' '));
+  assert.equal(await lessonsMain([], '/', () => undefined, hub.read, NOW), 2);
+  for (const args of [['--repos', 'nonsense'], ['--guard', 'k'], ['--fail-on', 'sometimes'], ['--days', '0']]) {
+    assert.equal(await lessonsMain(['--ledger', ledger, ...args], '/', () => undefined, hub.read, NOW), 2, args.join(' '));
   }
   writeFileSync(ledger, '{"schema":"something else"}');
   await assert.rejects(ask(ledger, hub.read), /is not a siso\.ci-lessons\/1 ledger/);
@@ -160,7 +179,8 @@ test('a repository that cannot be read is an error, and the others are still ans
   const ledger = newLedger(), log = vitest('a.test.ts > one'), hub = gitHub({ 'us/app': [{ id: 1, log }, { id: 2, log }] });
   let said = '';
   assert.equal(await lessonsMain(['--ledger', ledger, '--repos', 'us/gone,us/app'], '/', (s) => { said += s; }, hub.read, NOW), 2);
-  assert.match(said, /us\/app · full: 1 failing, 2 runs, since 2026-05-03T01:00Z, last 2026-05-03T02:00Z[\s\S]*could not read us\/gone: no repository us\/gone/);
+  assert.match(said, /us\/app · full: 1 failing, 2 runs, since 2026-05-03T01:00Z, last 2026-05-03T02:00Z/);
+  assert.match(said, /could not read us\/gone: no repository us\/gone/);
   assert.match(readFileSync(ledger, 'utf8'), /us\/app/);
 });
 

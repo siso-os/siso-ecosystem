@@ -55,14 +55,48 @@ assertion \`left == right\` failed`), [{ kind: 'cargo', name: 'math::adds', at: 
   assert.deepEqual(red('--- FAIL: TestAdds (0.00s)\n    sum_test.go:8: got 1'), [{ kind: 'go', name: 'TestAdds', at: 'sum_test.go:8', message: 'got 1' }]);
   assert.deepEqual(red('src/a.ts(3,5): error TS2322: Type A is not B'), [{ kind: 'compiler', name: 'TS2322: Type A is not B', at: 'src/a.ts:3' }]);
   // Our own runner, siso-test: the file and what it says below it. A parent test only counts its children.
+  const verdictMessage = 'precision: the pack gives no finding: Expected values to be strictly deep-equal: | + actual - expected';
   assert.deepEqual(red(`PASS test/a.test.ts 12 ms (--mode=cold)
 FAIL test/b.test.ts 22307 ms (--mode=cold; red: never stored)  [own process: src/x.ts:8 spawns processes or threads]
   x the whole battery: 1 subtest failed
-  x precision: the pack gives no finding: Expected values to be strictly deep-equal: | + actual - expected
+  x ${verdictMessage}
 PASS test/c.test.ts 218 ms
   x not about b
-FAIL 1 red file(s): a red verdict is never cached`), [{ kind: 'node', name: 'test/b.test.ts', message: 'precision: the pack gives no finding: Expected values to be strictly deep-equal: | + actual - expected' }]);
-  assert.deepEqual(red('FAIL test/d.test.ts (41ms)\n  x adds: expected 1 to be 2'), [{ kind: 'node', name: 'test/d.test.ts', message: 'adds: expected 1 to be 2' }]);
+FAIL 1 red file(s): a red verdict is never cached`), [{ kind: 'node', name: 'test/b.test.ts', message: verdictMessage }]);
+  assert.deepEqual(red('FAIL test/d.test.ts (41ms)\n  x adds: expected 1 to be 2'),
+    [{ kind: 'node', name: 'test/d.test.ts', message: 'adds: expected 1 to be 2' }]);
+  // Python's unittest. A class that could not be set up has no test name, and older versions leave the test out of the brackets.
+  assert.deepEqual(red(`..F.E
+======================================================================
+FAIL: test_adds (test_sum.Sum.test_adds) (sign='minus')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/srv/app/test_sum.py", line 7, in test_adds
+AssertionError: 1 != 2
+ERROR: setUpClass (test_db.Db)
+ConnectionError: refused
+FAIL: test_old (test_old.Old)
+Ran 5 tests in 0.1s
+
+AssertionError: not about a test
+FAILED (failures=2, errors=1)`), [{ kind: 'unittest', name: "test_sum.Sum.test_adds (sign='minus')", message: 'AssertionError: 1 != 2' },
+    { kind: 'unittest', name: 'test_db.Db.setUpClass', message: 'ConnectionError: refused' }, { kind: 'unittest', name: 'test_old.Old.test_old' }]);
+  // A runner of whole files: a file is named only when nothing in its own block was, as when it is killed half way.
+  assert.deepEqual(red(`== unittest test_sum.py
+FAIL: test_adds (test_sum.Sum.test_adds)
+FAILED (failures=1)
+FAILED: test_sum.py
+
+== unittest test_ok.py
+OK
+
+== unittest test_killed.py
+.......FAILED: kit/tests/test_killed.py
+
+== seat.sh
+FAILED: seat.sh
+FAILED (3): test_sum.py kit/tests/test_killed.py seat.sh
+CI FAIL`), [{ kind: 'unittest', name: 'test_sum.Sum.test_adds' }, { kind: 'check', name: 'kit/tests/test_killed.py' }, { kind: 'check', name: 'seat.sh' }]);
   assert.deepEqual(red('::error file=src/a.ts,line=3::bad name'), [{ kind: 'actions', name: 'bad name', at: 'src/a.ts' }]);
 });
 
