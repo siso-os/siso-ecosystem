@@ -1,0 +1,253 @@
+// `siso ci lessons`: which failures keep coming back, in which repositories, since which commit, and whether a fix held.
+// It reads GitHub Actions, keeps what it read in one private ledger file, and works every answer out from that ledger.
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseArgs, promisify } from 'node:util';
+import { field, isRecord, mapBounded, parseJson, parseStrictJson, sha256, writeFileWhole } from '../contract/contract.api.ts';
+import { logFailures, steady } from './verify-digest.ts';
+
+export const LESSONS_SCHEMA = 'siso.ci-lessons/1';
+const DAY = 86_400_000, KEEP_DAYS = 30, MAX_PAGES = 10, AT_ONCE = 4, MAX_LEDGER = 64 * 1024 * 1024;
+
+/** What failed. `machine` is a job that stopped without a failing step: its runner died or never started. */
+export interface Note { readonly kind: string; readonly name: string; readonly message?: string }
+export interface RunRow {
+  readonly repo: string;
+  readonly id: number;
+  readonly attempt: number;
+  readonly workflow: string;
+  readonly branch: string;
+  readonly main: boolean;
+  readonly sha: string;
+  readonly at: string;
+  /** Keys into `notes`. Empty when the run passed. */
+  readonly failed: readonly string[];
+  /** Passed only after a retry on the same commit. */
+  readonly retried?: true;
+}
+export interface Ledger {
+  readonly schema: typeof LESSONS_SCHEMA;
+  readonly runs: readonly RunRow[];
+  readonly notes: Readonly<Record<string, Note>>;
+  /** Failures somebody has fixed for good: what guards each, and since when. */
+  readonly guards: Readonly<Record<string, { readonly by: string; readonly at: string }>>;
+}
+export interface Lesson {
+  readonly why: 'standing' | 'came-back' | 'shared' | 'flaky' | 'machine';
+  readonly repos: readonly string[];
+  readonly workflow?: string;
+  readonly runs: number;
+  readonly since: string;
+  /** The first red commit, and the last one before it that did not fail this way. */
+  readonly firstBad?: string;
+  readonly lastGood?: string;
+  readonly keys: readonly string[];
+  readonly names: readonly string[];
+  readonly guard?: string;
+}
+
+/** Reads one GitHub API path. Any failure to read must throw: a missing answer is not an empty one. */
+export type Read = (path: string) => Promise<string>;
+const run = promisify(execFile);
+/** gh prints nothing for a log with colour codes in it unless it is told to, and older versions do not know the flag. */
+export const readGitHub: Read = async (path) => {
+  const ask = async (flags: readonly string[]) => (await run('gh', ['api', ...flags, path], { maxBuffer: 256 * 1024 * 1024 })).stdout;
+  if (!path.endsWith('/logs')) return ask([]);
+  try { return await ask(['--allow-escape-sequences']); }
+  catch (error) { if (/unknown flag/.test(String(field(error, 'stderr')))) return ask([]); throw error; }
+};
+
+const text = (value: unknown, key: string): string => { const found = field(value, key); return typeof found === 'string' ? found : ''; };
+const count = (value: unknown, key: string): number => { const found = field(value, key); return typeof found === 'number' ? found : 0; };
+const list = (value: unknown, key: string): Record<string, unknown>[] => {
+  const found = field(value, key);
+  if (!Array.isArray(found)) throw new Error(`GitHub sent no ${key}`);
+  return found.filter(isRecord);
+};
+/** A test keeps its key when its message, its line or its place in the log changes. */
+export const noteKey = ({ kind, name }: Note): string => sha256(JSON.stringify([kind, steady(name)])).slice(0, 16);
+
+/** What one red job says: the tests its log names, else its failing step, else that its machine stopped. */
+async function jobNotes(read: Read, repo: string, job: Record<string, unknown>, logs: boolean): Promise<Note[]> {
+  const name = text(job, 'name'), steps = Array.isArray(job['steps']) ? job['steps'].filter(isRecord) : [];
+  const broken = steps.find(step => text(step, 'conclusion') === 'failure' || text(step, 'conclusion') === 'timed_out');
+  if (!broken) return [{ kind: 'machine', name: `${name}: ${steps.length ? 'its machine stopped' : 'never started'}` }];
+  const step: Note = { kind: 'step', name: `${name} / ${text(broken, 'name')}` };
+  if (!logs) return [step];
+  let log: string;
+  // GitHub deletes old logs. The failing step is still known.
+  try { log = await read(`repos/${repo}/actions/jobs/${String(count(job, 'id'))}/logs`); } catch { return [step]; }
+  // An annotation repeats what the log says, or only that a step failed.
+  const named = logFailures(log).filter(one => one.kind !== 'actions');
+  return named.length ? named.map(({ kind, name: what, message }) => ({ kind, name: what, ...(message ? { message } : {}) })) : [step];
+}
+
+export interface CollectOptions {
+  readonly repo: string;
+  /** False for a repository whose logs must stay where they are: only job and step names are read. */
+  readonly logs: boolean;
+  readonly days: number;
+  readonly now: Date;
+  readonly read: Read;
+}
+
+const EMPTY: Ledger = { schema: LESSONS_SCHEMA, runs: [], notes: {}, guards: {} };
+const rowKey = ({ repo, id, attempt }: Pick<RunRow, 'repo' | 'id' | 'attempt'>): string => `${repo}#${String(id)}.${String(attempt)}`;
+
+/** Adds the runs the ledger does not have yet. A run it has is never read again. */
+export async function collect(before: Ledger, options: CollectOptions): Promise<Ledger> {
+  const { read, now, repo, logs } = options;
+  const rows = new Map(before.runs.map(row => [rowKey(row), row])), notes: Record<string, Note> = { ...before.notes };
+  const from = new Date(now.getTime() - options.days * DAY).toISOString().slice(0, 10);
+  const main = text(parseJson(await read(`repos/${repo}`)), 'default_branch');
+  const found: Record<string, unknown>[] = [];
+  for (const status of ['failure', 'timed_out', 'startup_failure', 'success']) {
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const batch = list(parseJson(await read(`repos/${repo}/actions/runs?status=${status}&created=%3E%3D${from}&per_page=100&page=${String(page)}`)), 'workflow_runs');
+      found.push(...batch);
+      if (batch.length < 100) break;
+    }
+  }
+  const fresh = found.flatMap((one) => {
+    const green = text(one, 'conclusion') === 'success', attempt = Math.max(1, count(one, 'run_attempt')), branch = text(one, 'head_branch');
+    const row: RunRow = { repo, id: count(one, 'id'), attempt, workflow: text(one, 'name') || text(one, 'path'), branch,
+      main: branch === main && text(one, 'event') !== 'pull_request', sha: text(one, 'head_sha'), at: text(one, 'created_at'), failed: [] };
+    return rows.has(rowKey(row)) || (green && !row.main && attempt === 1) ? [] : [{ row, green }];
+  });
+  const told = await mapBounded(fresh, AT_ONCE, async ({ row, green }): Promise<RunRow> => {
+    if (green && row.attempt === 1) return row;
+    // A run that passed on a retry: what failed the time before is what is flaky.
+    const attempt = green ? row.attempt - 1 : row.attempt;
+    const jobs = list(parseJson(await read(`repos/${repo}/actions/runs/${String(row.id)}/attempts/${String(attempt)}/jobs?per_page=100`)), 'jobs');
+    const red = jobs.filter(job => ['failure', 'timed_out', 'startup_failure'].includes(text(job, 'conclusion')));
+    const said = (await mapBounded(red, AT_ONCE, job => jobNotes(read, repo, job, logs))).flat();
+    if (!green && !said.length) said.push({ kind: 'step', name: `${row.workflow}: did not start` });
+    const keys = said.map((note) => { const key = noteKey(note); notes[key] = note; return key; });
+    return { ...row, failed: [...new Set(keys)].toSorted(), ...(green ? { retried: true as const } : {}) };
+  });
+  for (const one of told) rows.set(rowKey(one), one);
+  const oldest = new Date(now.getTime() - KEEP_DAYS * DAY).toISOString();
+  const runs = [...rows.values()].filter(row => row.at >= oldest).toSorted((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
+  const used = new Set([...runs.flatMap(row => row.failed), ...Object.keys(before.guards)]);
+  return { ...before, runs, notes: Object.fromEntries(Object.entries(notes).filter(([key]) => used.has(key)).toSorted(([a], [b]) => a.localeCompare(b))) };
+}
+
+const groups = <T>(items: readonly T[], by: (item: T) => string): T[][] => {
+  const out = new Map<string, T[]>();
+  for (const item of items) { const key = by(item), group = out.get(key); if (group) group.push(item); else out.set(key, [item]); }
+  return [...out.values()];
+};
+/** The message without the names in it, so that two repositories can be seen to fail for one reason. */
+const shape = (note: Note): string => {
+  const said = steady(note.message ?? '').replace(/(['"`]).*?\1/g, '*').replace(/[\w.-]*\/[\w./-]+/g, '*');
+  return said.replace(/[^a-z]/gi, '').length >= 20 ? said : `${note.kind}: ${steady(note.name)}`;
+};
+
+/** Everything worth somebody's time, the most urgent first. */
+export function lessons(ledger: Ledger): Lesson[] {
+  const { runs, notes, guards } = ledger, out: Lesson[] = [];
+  const name = (key: string): string => notes[key]?.name ?? key;
+  const isMachine = (key: string): boolean => notes[key]?.kind === 'machine';
+  const lesson = (why: Lesson['why'], unsorted: readonly string[], rows: readonly RunRow[], more: Partial<Lesson> = {}): Lesson => {
+    const keys = unsorted.toSorted((a, b) => name(a).localeCompare(name(b)));
+    return { why, repos: [...new Set(rows.map(row => row.repo))].toSorted(), runs: rows.length, since: rows[0]?.at ?? '', keys, names: keys.map(name), ...more };
+  };
+
+  for (const line of groups(runs.filter(row => row.main), row => `${row.repo}\0${row.workflow}`)) {
+    // A run whose machine died says nothing about the code, for or against.
+    const told = line.filter(row => row.retried || !row.failed.length || !row.failed.every(isMachine));
+    const last = told.at(-1);
+    if (!last?.failed.length || last.retried) continue;
+    const streaks = last.failed.filter(key => !isMachine(key))
+      .map(key => ({ key, from: told.findLastIndex(row => row.retried === true || !row.failed.includes(key)) + 1 }));
+    for (const together of groups(streaks, one => String(one.from))) {
+      const from = together[0]?.from ?? 0, rows = told.slice(from), good = told[from - 1]?.sha;
+      if (rows.length < 2) continue;
+      out.push(lesson('standing', together.map(one => one.key), rows, { workflow: last.workflow, firstBad: rows[0]?.sha ?? '', ...(good ? { lastGood: good } : {}) }));
+    }
+  }
+  const byKey = groups(runs.flatMap(row => row.failed.map(key => ({ key, row }))), one => one.key);
+  for (const seen of byKey) {
+    const key = seen[0]?.key ?? '', guard = guards[key], after = guard ? seen.map(one => one.row).filter(row => row.at > guard.at) : [];
+    if (guard && after.length) out.push(lesson('came-back', [key], after, { guard: guard.by }));
+    const retried = seen.map(one => one.row).filter(row => row.retried);
+    if (retried.length && !isMachine(key)) out.push(lesson('flaky', [key], retried));
+  }
+  for (const alike of groups(byKey, seen => { const note = notes[seen[0]?.key ?? '']; return note ? shape(note) : ''; })) {
+    const keys = alike.map(seen => seen[0]?.key ?? ''), rows = [...new Set(alike.flat().map(one => one.row))].toSorted((a, b) => a.at.localeCompare(b.at));
+    if (keys.every(key => guards[key])) continue;
+    if (keys.every(isMachine)) { if (rows.length > 1) out.push(lesson('machine', keys, rows)); }
+    else if (new Set(rows.map(row => row.repo)).size > 1) out.push(lesson('shared', keys, rows));
+  }
+  const order: readonly Lesson['why'][] = ['standing', 'came-back', 'shared', 'flaky', 'machine'];
+  return out.toSorted((a, b) => order.indexOf(a.why) - order.indexOf(b.why) || b.runs - a.runs || a.since.localeCompare(b.since));
+}
+
+const TITLES: Readonly<Record<Lesson['why'], string>> = {
+  'standing': 'Red on the main branch right now', 'came-back': 'Came back after it was guarded',
+  'shared': 'The same failure in more than one repository', 'flaky': 'Passed only on a retry', 'machine': 'The machine stopped, not the code' };
+
+export function formatLessons(found: readonly Lesson[], ledger: Ledger, top = 10): string {
+  const lines = [`CI lessons from ${String(ledger.runs.length)} runs in ${String(new Set(ledger.runs.map(row => row.repo)).size)} repositories. Private: it names repositories and tests.`];
+  for (const same of groups(found, one => one.why)) {
+    const why = same[0]?.why ?? 'machine';
+    lines.push('', `${TITLES[why]} (${String(same.length)})`);
+    for (const one of same.slice(0, top)) {
+      const where = `${one.repos.join(', ')}${one.workflow ? ` · ${one.workflow}` : ''}`;
+      const from = one.firstBad ? `, first at ${one.firstBad.slice(0, 10)}${one.lastGood ? ` (${one.lastGood.slice(0, 10)} did not fail this way)` : ''}` : '';
+      lines.push(`- ${where}: ${String(one.keys.length)} failing, ${String(one.runs)} runs, since ${one.since}${from}${one.guard ? `, guarded by ${one.guard}` : ''}`);
+      for (const [at, name] of one.names.slice(0, 3).entries()) lines.push(`    ${one.keys[at] ?? ''} ${name}`);
+      if (one.names.length > 3) lines.push(`    and ${String(one.names.length - 3)} more`);
+    }
+    if (same.length > top) lines.push(`- and ${String(same.length - top)} more`);
+  }
+  if (!found.length) lines.push('', 'Nothing repeats.');
+  return `${lines.join('\n')}\n`;
+}
+
+const isLedger = (value: unknown): value is Ledger => isRecord(value) && value['schema'] === LESSONS_SCHEMA
+  && Array.isArray(value['runs']) && value['runs'].every(row => isRecord(row) && typeof row['at'] === 'string' && Array.isArray(row['failed']))
+  && isRecord(value['notes']) && isRecord(value['guards']);
+export function readLedger(file: string): Ledger {
+  if (!existsSync(file)) return EMPTY;
+  const read = parseStrictJson(readFileSync(file, 'utf8'), { maxBytes: MAX_LEDGER });
+  // A ledger that cannot be read must not be replaced by an empty one: it holds what was guarded.
+  if (!read.ok || !isLedger(read.value)) throw new Error(`${file} is not a ${LESSONS_SCHEMA} ledger`);
+  return read.value;
+}
+const writeLedger = (file: string, ledger: Ledger): void => { writeFileWhole(file, `${JSON.stringify(ledger)}\n`, { mode: 0o600 }); };
+
+const USAGE = `usage: siso ci lessons --ledger FILE [--repos OWNER/A,OWNER/B] [--no-logs OWNER/C] [--days 2] [--json] [--fail-on standing,came-back]
+       siso ci lessons --ledger FILE --guard KEY --by "the rule or test that stops it"
+Without --repos it only reads the ledger. --no-logs reads job and step names of those repositories, never their logs.
+Exit 1 when --fail-on finds one, 2 on a wrong call or a repository that could not be read. Keep the ledger out of public repositories.
+`;
+export async function lessonsMain(args: readonly string[], cwd: string, out: (s: string) => void, read: Read = readGitHub, now = new Date()): Promise<number> {
+  const { values: v } = parseArgs({ args: [...args], options: {
+    'ledger': { type: 'string' }, 'repos': { type: 'string', default: '' }, 'no-logs': { type: 'string', default: '' }, 'days': { type: 'string', default: '2' },
+    'guard': { type: 'string' }, 'by': { type: 'string' }, 'fail-on': { type: 'string', default: '' }, 'json': { type: 'boolean' }, 'help': { type: 'boolean', short: 'h' } } });
+  if (v.help) { out(USAGE); return 0; }
+  const split = (value: string): string[] => value.split(',').map(one => one.trim()).filter(Boolean);
+  const noLogs = split(v['no-logs']), repos = [...new Set([...split(v.repos), ...noLogs])], failOn = split(v['fail-on']), days = Number(v.days);
+  if (!v.ledger || !(days > 0 && days <= KEEP_DAYS) || (v.guard !== undefined) !== (v.by !== undefined)
+    || repos.some(one => !/^[\w.-]+\/[\w.-]+$/.test(one)) || failOn.some(one => !(one in TITLES))) { out(USAGE); return 2; }
+  const file = resolve(cwd, v.ledger);
+  let ledger = readLedger(file);
+  if (v.guard !== undefined && v.by !== undefined) {
+    if (!ledger.notes[v.guard]) { out(`${v.guard} is not in the ledger\n`); return 2; }
+    ledger = { ...ledger, guards: { ...ledger.guards, [v.guard]: { by: v.by, at: now.toISOString() } } };
+  }
+  if (v.guard !== undefined) writeLedger(file, ledger);
+  // Saved after each repository, so a stop loses one at most. One that cannot be read never hides the others.
+  const unread: string[] = [];
+  for (const repo of repos) {
+    try { ledger = await collect(ledger, { repo, logs: !noLogs.includes(repo), days, now, read }); writeLedger(file, ledger); }
+    catch (error) { unread.push(`could not read ${repo}: ${String(error instanceof Error ? error.message : error).split('\n')[0] ?? ''}`); }
+  }
+  const found = lessons(ledger);
+  out(v.json ? `${JSON.stringify({ schema: LESSONS_SCHEMA, runs: ledger.runs.length, unread, lessons: found }, null, 2)}\n`
+    : formatLessons(found, ledger) + unread.map(one => `${one}\n`).join(''));
+  if (unread.length) return 2;
+  return found.some(one => failOn.includes(one.why)) ? 1 : 0;
+}

@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { ciMain } from './cli.ts';
+import { lessonsMain, readGitHub, type Lesson, type Read } from './lessons.ts';
+
+interface FakeRun { id: number; name?: string; branch?: string; event?: string; sha?: string; attempt?: number; ok?: boolean; at?: string; job?: 'log' | 'died' | 'unstarted'; log?: string }
+const NOW = new Date('2026-05-03T12:00:00Z');
+const at = (hour: number): string => new Date(Date.UTC(2026, 4, 3, hour)).toISOString();
+const vitest = (...names: string[]): string => names.map(name => `2026-05-03T01:00:00.000Z  FAIL  |web| ${name}\n2026-05-03T01:00:00.000Z AssertionError: expected 1 to be 2`).join('\n');
+
+/** GitHub with these runs in it, and every path that was asked for. */
+function gitHub(repos: Record<string, FakeRun[]>) {
+  const asked: string[] = [];
+  const read: Read = (path) => {
+    asked.push(path);
+    const [, owner = '', name = '', , kind = '', id = ''] = path.split(/[/?]/), runs = repos[`${owner}/${name}`];
+    if (!runs) return Promise.reject(new Error(`no repository ${owner}/${name}`));
+    if (!kind) return Promise.resolve(JSON.stringify({ default_branch: 'main' }));
+    if (kind === 'jobs') return Promise.resolve(runs.find(run => String(run.id) === id)?.log ?? '');
+    if (id && !id.includes('=')) {
+      const run = runs.find(one => String(one.id) === id), job = run?.job ?? 'log';
+      const steps = job === 'unstarted' ? [] : [{ name: 'Set up', conclusion: 'success' }, { name: 'Run tests', conclusion: job === 'died' ? null : 'failure' }];
+      return Promise.resolve(JSON.stringify({ jobs: [{ id: Number(id), name: 'suite', conclusion: 'failure', steps }, { id: 1, name: 'lint', conclusion: 'success', steps: [] }] }));
+    }
+    const status = /status=(\w+)/.exec(path)?.[1], page = Number(/&page=(\d+)/.exec(path)?.[1]);
+    const rows = runs.filter(run => (run.ok ? 'success' : 'failure') === status).map(run => ({ id: run.id, name: run.name ?? 'full', head_branch: run.branch ?? 'main',
+      event: run.event ?? 'push', head_sha: run.sha ?? `sha${String(run.id)}`, run_attempt: run.attempt ?? 1, conclusion: run.ok ? 'success' : 'failure', created_at: run.at ?? at(run.id) }));
+    return Promise.resolve(JSON.stringify({ total_count: rows.length, workflow_runs: rows.slice((page - 1) * 100, page * 100) }));
+  };
+  return { read, asked };
+}
+
+const newLedger = (): string => join(mkdtempSync(join(tmpdir(), 'lessons-')), 'ledger.json');
+async function ask(ledger: string, read: Read, ...args: string[]) {
+  let said = '';
+  const code = await lessonsMain(['--ledger', ledger, '--json', ...args], '/', (s) => { said += s; }, read, NOW);
+  return { code, found: (JSON.parse(said) as { lessons: Lesson[] }).lessons };
+}
+
+test('the same tests red on main in every run are one lesson, with the commit that broke them', async () => {
+  const both = vitest('a.test.ts > one', 'a.test.ts > two');
+  const hub = gitHub({ 'us/app': [{ id: 1, ok: true }, { id: 2, log: both }, { id: 3, job: 'died' }, { id: 4, log: both },
+    { id: 5, log: vitest('a.test.ts > one', 'a.test.ts > two', 'b.test.ts > new today') }] });
+  const { code, found } = await ask(newLedger(), hub.read, '--repos', 'us/app', '--fail-on', 'standing');
+  assert.equal(code, 1);
+  const { keys, ...lesson } = found[0] ?? { keys: [] };
+  assert.equal(keys.length, 2);
+  // The run whose machine died is no evidence, and a failure seen once is not a lesson yet.
+  assert.deepEqual(lesson, { why: 'standing', repos: ['us/app'], workflow: 'full', runs: 3, since: at(2), firstBad: 'sha2', lastGood: 'sha1',
+    names: ['a.test.ts > one', 'a.test.ts > two'] });
+  assert.equal(found.length, 1);
+});
+
+test('a green run on main ends it, and red pull requests never start it', async () => {
+  const log = vitest('a.test.ts > one');
+  const mended = gitHub({ 'us/app': [{ id: 1, log }, { id: 2, log }, { id: 3, ok: true }, { id: 4, log, branch: 'work' }, { id: 5, log, event: 'pull_request' }] });
+  assert.deepEqual(await ask(newLedger(), mended.read, '--repos', 'us/app', '--fail-on', 'standing'), { code: 0, found: [] });
+});
+
+test('one cause in two repositories is shared, whatever their tests are called', async () => {
+  const why = (name: string, path: string) => `not ok 1 - ${name}\n  ---\n  error: 'the browser in ${path} closed before the page was ready'\n  ...`;
+  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'a', log: why('checkout', '/opt/one/chrome') }], 'them/site': [{ id: 2, branch: 'b', log: why('login', '/srv/two/chrome') }],
+    'them/other': [{ id: 3, branch: 'c', log: 'not ok 1 - login page\n  ---\n  error: "the price list has no currency for this country"\n  ...' }] });
+  const { found } = await ask(newLedger(), hub.read, '--repos', 'us/app,them/site,them/other');
+  assert.deepEqual(found.map(one => [one.why, one.repos, one.names]), [['shared', ['them/site', 'us/app'], ['checkout', 'login']]]);
+});
+
+test('a pass on a retry names what failed before it, and a dead machine is not a flaky test', async () => {
+  const hub = gitHub({ 'us/app': [{ id: 1, branch: 'work', attempt: 2, ok: true, log: vitest('slow.test.ts > waits') }, { id: 2, branch: 'work', attempt: 2, ok: true, job: 'unstarted' },
+    { id: 3, branch: 'work', job: 'unstarted' }] });
+  const { found } = await ask(newLedger(), hub.read, '--repos', 'us/app');
+  assert.deepEqual(found.map(one => [one.why, one.names, one.runs]), [['flaky', ['slow.test.ts > waits'], 1], ['machine', ['suite: never started'], 2]]);
+  assert.ok(hub.asked.includes('repos/us/app/actions/runs/1/attempts/1/jobs?per_page=100'));
+});
+
+test('a guarded failure is quiet until it comes back', async () => {
+  const ledger = newLedger(), log = vitest('a.test.ts > one'), runs: FakeRun[] = [{ id: 1, branch: 'x', log }, { id: 2, branch: 'y', log }];
+  const repos = { 'us/app': runs, 'them/site': [{ id: 3, branch: 'z', log }] };
+  const first = await ask(ledger, gitHub(repos).read, '--repos', 'us/app,them/site');
+  const key = first.found[0]?.keys[0] ?? '';
+  assert.equal(first.found[0]?.why, 'shared');
+  assert.deepEqual((await ask(ledger, gitHub({}).read, '--guard', key, '--by', 'rule no-one')).found, []);
+  runs.push({ id: 4, branch: 'x', log, at: '2026-05-03T13:00:00.000Z' });
+  const back = await ask(ledger, gitHub(repos).read, '--repos', 'us/app,them/site', '--fail-on', 'came-back');
+  assert.equal(back.code, 1);
+  assert.deepEqual(back.found.map(one => [one.why, one.repos, one.runs, one.guard]), [['came-back', ['us/app'], 1, 'rule no-one']]);
+});
+
+test('a run is read once, a private log never, and the ledger is for its owner alone', async () => {
+  const ledger = newLedger(), hub = gitHub({ 'us/app': [{ id: 1, log: vitest('a.test.ts > one') }], 'law/shop': [{ id: 2, log: 'not ok 1 - words from a private record' }] });
+  await ask(ledger, hub.read, '--repos', 'us/app', '--no-logs', 'law/shop');
+  const logs = () => hub.asked.filter(path => path.includes('/jobs/'));
+  assert.deepEqual(logs(), ['repos/us/app/actions/jobs/1/logs']);
+  const kept = readFileSync(ledger, 'utf8');
+  assert.match(kept, /suite \/ Run tests/);
+  assert.doesNotMatch(kept, /private record/);
+  assert.equal(statSync(ledger).mode & 0o777, 0o600);
+  const before = hub.asked.length;
+  await ask(ledger, hub.read, '--repos', 'us/app', '--no-logs', 'law/shop');
+  assert.ok(hub.asked.slice(before).every(path => !path.includes('/attempts/') && !path.includes('/jobs/')));
+});
+
+test('a wrong call and a broken ledger stop, and leave the ledger as it was', async () => {
+  const ledger = newLedger(), hub = gitHub({});
+  for (const args of [[], ['--ledger', ledger, '--repos', 'nonsense'], ['--ledger', ledger, '--guard', 'k'], ['--ledger', ledger, '--fail-on', 'sometimes'], ['--ledger', ledger, '--days', '0']]) {
+    assert.equal(await lessonsMain(args, '/', () => undefined, hub.read, NOW), 2, args.join(' '));
+  }
+  writeFileSync(ledger, '{"schema":"something else"}');
+  await assert.rejects(ask(ledger, hub.read), /is not a siso\.ci-lessons\/1 ledger/);
+  assert.equal(readFileSync(ledger, 'utf8'), '{"schema":"something else"}');
+});
+
+test('a repository that cannot be read is an error, and the others are still answered and kept', async () => {
+  const ledger = newLedger(), log = vitest('a.test.ts > one'), hub = gitHub({ 'us/app': [{ id: 1, log }, { id: 2, log }] });
+  let said = '';
+  assert.equal(await lessonsMain(['--ledger', ledger, '--repos', 'us/gone,us/app'], '/', (s) => { said += s; }, hub.read, NOW), 2);
+  assert.match(said, /us\/app · full: 1 failing, 2 runs[\s\S]*could not read us\/gone: no repository us\/gone/);
+  assert.match(readFileSync(ledger, 'utf8'), /us\/app/);
+});
+
+test('logs are asked for in the way gh prints them, and an older gh still answers', async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'gh-')), path = process.env['PATH'];
+  const gh = (body: string) => { writeFileSync(join(bin, 'gh'), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, 'gh'), 0o755); };
+  process.env['PATH'] = `${bin}:${path ?? ''}`;
+  try {
+    gh('echo "$@"');
+    assert.equal(await readGitHub('repos/us/app/actions/jobs/1/logs'), 'api --allow-escape-sequences repos/us/app/actions/jobs/1/logs\n');
+    assert.equal(await readGitHub('repos/us/app'), 'api repos/us/app\n');
+    gh('case "$2" in --*) echo "unknown flag: $2" >&2; exit 1;; esac; echo "$@"');
+    assert.equal(await readGitHub('repos/us/app/actions/jobs/1/logs'), 'api repos/us/app/actions/jobs/1/logs\n');
+    gh('echo "HTTP 404" >&2; exit 1');
+    await assert.rejects(readGitHub('repos/us/app/actions/jobs/1/logs'), /404/);
+  } finally { process.env['PATH'] = path; }
+});
+
+test('siso ci lessons is a command', async () => {
+  let said = '';
+  assert.equal(await ciMain(['lessons', '--help'], { stdout: (s) => { said += s; } }), 0);
+  assert.match(said, /--fail-on standing,came-back/);
+});

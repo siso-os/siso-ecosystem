@@ -463,6 +463,24 @@ does not gate. `clear` in the JSON means nothing was found, which includes parts
 | `FP-23` `NO_DIFFERENTIAL_ORACLE` | How do you know that the fast rewrite gives the same answers as the slow tool? |
 | `FP-24` `NO_SPEED_RATCHET` | What stops this from getting slow again next month? |
 
+### Ask which failures keep coming back
+
+```sh
+siso-ci lessons --ledger ~/.local/state/ci-lessons.json --repos you/app,you/site   # read the last two days, then answer
+siso-ci lessons --ledger ~/.local/state/ci-lessons.json --json --fail-on standing  # exit 1 while a main branch stays red
+siso-ci lessons --ledger ~/.local/state/ci-lessons.json --guard KEY --by "the rule that stops it"
+```
+
+A red run tells you what failed once. This tells you what fails again, which is what is worth fixing:
+
+- **standing**: red on the main branch in two or more runs in a row, with the first bad commit and the last one that did not fail this way.
+- **came-back**: failed again after somebody recorded a guard for it.
+- **shared**: one cause in more than one repository, so the fix belongs in the shared package.
+- **flaky**: passed only on a retry of the same commit.
+- **machine**: the runner died or never started. It counts neither for nor against the code.
+
+It needs `gh`, signed in. Each run is read once and kept for 30 days in the ledger, a file only you can read. The ledger names repositories and tests, so keep it out of public ones. For a repository whose logs may not leave it, use `--no-logs you/shop`: only job and step names are read.
+
 ### The browser pyramid
 
 Do the cheap tier first and send up only what it cannot decide.

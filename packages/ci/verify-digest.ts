@@ -153,7 +153,11 @@ function merge(found: readonly Found[], root?: string): Failure[] {
   return [...byName.values()].map(({ kind, name, at, message }) => ({ kind, name, ...(at ? { at } : {}), ...(message ? { message } : {}) }));
 }
 
-const steady = (text: string): string => text.replace(/0x[\da-f]+/gi, '#').replace(/:\d+(?::\d+)?\b/g, '').replace(/\d+(?:\.\d+)?/g, '#');
+/** Every failure in a log, with no size limit: for a tool that counts them, not for one that shows them. */
+export const logFailures = (text: string, root?: string): Failure[] => merge(findFailures(plainLines(text)), root);
+
+/** The same text without what moves from run to run: addresses, line numbers, counts. */
+export const steady = (text: string): string => text.replace(/0x[\da-f]+/gi, '#').replace(/:\d+(?::\d+)?\b/g, '').replace(/\d+(?:\.\d+)?/g, '#');
 /** SHA-256 over what failed. Times, counts, line numbers and the order of parallel jobs do not change it. */
 export function failureFingerprint(failures: readonly Failure[], stage = ''): string {
   const rows = failures.map(({ kind, name, at = '', message = '' }) => JSON.stringify([kind, name, steady(at), steady(message)]));
