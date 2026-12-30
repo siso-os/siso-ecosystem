@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RetryBudget, retry, withWideEvent, type RetryOptions, type WideEventRecord } from '../contract/reliability.api.ts'
+import { reapPgMarkers, rememberPgMarker } from './pg-markers.ts'
 import { stopWhenGone } from './stop-when-gone.ts'
 
 export interface Conn { exec(sql: string): Promise<string> }
@@ -159,11 +160,13 @@ export class TempCluster {
       const r = spawnSync(join(this.bin, cmd), args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }) // macOS: no locale = multithreaded postmaster
       if (r.status !== 0) throw new Error(`${cmd} failed: ${r.stderr}${r.stdout}`)
     }
+    reapPgMarkers()
     stopWhenGone(this.bin, this.dir, this.socketDir)
     run('initdb', ['-D', this.dir, '-A', 'trust', '-U', 'postgres', '--no-sync'])
     const opts = `-c listen_addresses='' -c unix_socket_directories=${this.socketDir} -c port=${this.port} `
       + '-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=40'
     run('pg_ctl', ['-D', this.dir, '-o', opts, '-w', '-l', join(this.socketDir, 'log'), 'start'])
+    rememberPgMarker(this.dir)
   }
   open(db: string): PsqlSession { const s = PsqlSession.open(this.bin, this.socketDir, db, { port: this.port }); this.#sessions.push(s); return s }
   async cloneTemplate(admin: Conn, template: string, worker: number, o: RetryOptions = CLONE_RETRY): Promise<void> {

@@ -38,6 +38,28 @@ test('missing launcher never executes the requested command', () => {
   assert.equal(existsSync(outside), false);
 });
 
+test('the launcher is found in the hydrated cache, after the named, built and installed ones', () => {
+  const dir = (name: string): string => { const path = join(root, 'find', name); mkdirSync(path, { recursive: true }); return path; };
+  const put = (path: string): string => { writeFileSync(path, '#!/bin/sh\nexit 0\n', { mode: 0o700 }); return path; };
+  const cache = dir('cache'), repoRoot = dir('repo'), bin = dir('bin');
+  const find = (env: NodeJS.ProcessEnv = {}) => findSandboxBinary({ PATH: bin, SISO_NATIVE_BIN_DIR: cache, ...env }, { repoRoot });
+  assert.equal(find(), null);
+  const own = put(join(dir('repo/crates/siso-sandbox/target/release'), 'siso-sandbox'));
+  assert.equal(find(), own);
+  const name = `siso-sandbox-${process.platform}-${process.arch}`, cached = put(join(cache, name));
+  assert.equal(find(), cached);
+  assert.equal(find({ SISO_NATIVE_OFF: '1' }), null);
+  const installed = put(join(bin, 'siso-sandbox'));
+  assert.equal(find(), installed);
+  const built = put(join(dir('target/release'), 'siso-sandbox'));
+  assert.equal(find({ CARGO_TARGET_DIR: join(root, 'find/target') }), built);
+  assert.equal(find({ SISO_SANDBOX_BIN: join(root, 'absent') }), null);
+  assert.equal(find({ SISO_SANDBOX_BIN: cached }), cached);
+  rmSync(installed);
+  writeFileSync(join(cache, 'checksums.sha256'), `${'0'.repeat(64)}  ${name}\n`);
+  assert.throws(() => find(), /SHA-256 mismatch/);
+});
+
 if (process.platform === 'linux') {
   test('kernel accepts Landlock and seccomp', () => {
     assert.ok(binary);

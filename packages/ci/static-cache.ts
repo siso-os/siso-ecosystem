@@ -44,14 +44,13 @@ export const DEFAULT_VOLATILE_ENV: ReadonlySet<string> = new Set([
   'SISO_PG_POOL_SHARDS',
 ]);
 
-/** Host tools that static checks may invoke. The first on PATH (realpath:size:mtimeMs) enters the key; of our own `siso-*` binaries
+/** Host tools that static checks may invoke. The first on PATH (realpath:size:mtimeMs) enters the key; of every binary of crates/
  *  also the bytes of the one that checks really start, which is seldom on PATH. One that is not installed is null. */
 export const DEFAULT_PATH_TOOLS: readonly string[] = [
   'git', 'sh', 'bash', 'python3', 'actionlint', 'zizmor', 'dotenv-linter', 'betterleaks',
   'gitleaks', 'osv-scanner', 'squawk', 'pgfence', 'semgrep', 'sqlfluff', 'shellcheck',
   'hadolint', 'typos', 'trivy', 'oxlint', 'tsgo', 'tsgolint', 'ast-grep', 'knip', 'tsc',
-  'siso-fast-gates', 'siso-fast-cas', 'siso-sqlcheck', 'siso-seam-xray', 'siso-pg-proxy', 'siso-git-guard', 'siso-leak-scan',
-  'siso-oss-check-native',
+  ...nativeTools, 'siso-oss-check-native',
 ];
 
 

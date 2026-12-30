@@ -182,7 +182,7 @@ test('hydrate-native checks every cached executable against a mandatory manifest
     join(import.meta.dirname, '../../bin/siso.ts'), 'hydrate-native', '--check', '--dir', root,
   ], { encoding: 'utf8' })
   assert.equal(check().status, 1)
-  assert.equal(nativeTools.length, 9)
+  assert.equal(nativeTools.length, 11)
   const pins = nativeTools.map(tool => {
     const name = `${tool}-${process.platform}-${process.arch}`
     executable(join(root, name))

@@ -1,6 +1,7 @@
 //! Load expectations before the scan. Hash the same bytes the other gates read.
+//! A path is read from the repository root, or else from the folder of the lock, where `sha256sum` was run.
 use super::{Finding, GateId, GateReport};
-use crate::{config::valid_relative, walker::WalkedFile};
+use crate::walker::WalkedFile;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::{
@@ -8,6 +9,24 @@ use std::{
     fs,
     path::Path,
 };
+
+/// The path without `.` and `..`, or None when it leaves the repository.
+fn normal(path: &str) -> Option<String> {
+    if path.starts_with('/') || path.contains('\\') {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
 
 #[derive(Default)]
 pub struct Lock {
@@ -43,24 +62,41 @@ impl Lock {
                 continue;
             };
             let rel = raw.trim_start().trim_start_matches('*');
-            if !valid_relative(rel) {
+            let beside = path
+                .rsplit_once('/')
+                .filter(|_| !rel.starts_with('/'))
+                .and_then(|(dir, _)| normal(&format!("{dir}/{rel}")));
+            let from_root = normal(rel);
+            if from_root.is_none() && beside.is_none() {
                 lock.record(
                     idx + 1,
                     "outside-repo",
-                    "expected a repository-relative path",
+                    format!("{rel} leaves the repository"),
                 );
-            } else if !names.contains(rel) {
+                continue;
+            }
+            let Some(target) = [from_root, beside]
+                .into_iter()
+                .flatten()
+                .find(|t| names.contains(t.as_str()))
+            else {
                 lock.record(
                     idx + 1,
                     "missing-file",
-                    "locked file is missing or excluded",
+                    format!("{rel} is locked, but missing or excluded"),
                 );
-            } else if lock
+                continue;
+            };
+            if lock
                 .targets
-                .insert(rel.into(), (idx + 1, hash.into()))
+                .insert(target, (idx + 1, hash.into()))
                 .is_some()
             {
-                lock.record(idx + 1, "duplicate", "file is listed more than once");
+                lock.record(
+                    idx + 1,
+                    "duplicate",
+                    format!("{rel} is listed more than once"),
+                );
             }
         }
         if lock.findings.is_empty() && lock.targets.is_empty() {
@@ -68,7 +104,7 @@ impl Lock {
         }
         lock
     }
-    fn record(&mut self, line: usize, rule: &str, message: &str) {
+    fn record(&mut self, line: usize, rule: &str, message: impl Into<String>) {
         self.findings.push(Finding::new(
             &self.path,
             line,
@@ -80,14 +116,19 @@ impl Lock {
         self.targets.contains_key(path)
     }
     pub fn check(&self, path: &str, bytes: &[u8], out: &mut Vec<Finding>) {
-        if let Some((line, want)) = self.targets.get(path)
-            && sha256_hex(bytes) != *want
-        {
+        let Some((line, want)) = self.targets.get(path) else {
+            return;
+        };
+        let got = sha256_hex(bytes);
+        if got != *want {
             out.push(Finding::new(
                 &self.path,
                 *line,
                 "conformance-lock/drifted",
-                "locked file digest changed",
+                format!(
+                    "{path} changed (lock {:.12}, file {got:.12})",
+                    want.as_str()
+                ),
             ));
         }
     }

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
+import { nativeTools } from '../host/native-bin.api.ts';
 import { ciMain } from './cli.ts';
 import {
   auditedKitHeads, computeReaderDigest, globMatch, sameArgs, treeIndex,
@@ -169,7 +170,7 @@ test('planted fix in a native binary: the same tree gets a new key, wherever the
   const none = key(), seen = new Set([none]);
   assert.equal(key(), none);
   const tools = DEFAULT_PATH_TOOLS.filter((name) => name.startsWith('siso-'));
-  assert.equal(tools.length, 8);
+  assert.deepEqual(tools, [...nativeTools, 'siso-oss-check-native'], 'every crate is in the key');
   for (const tool of tools) {
     if (tool !== 'siso-oss-check-native') {
       const shared = join(bins, `${tool}-${process.platform}-${process.arch}`), set = { SISO_FAST_GATES_BIN: join(own, tool) };
@@ -182,7 +183,7 @@ test('planted fix in a native binary: the same tree gets a new key, wherever the
     rmSync(join(path, tool));
     assert.equal(key(), none, `${tool} is gone again`);
   }
-  assert.equal(seen.size, 1 + 7 * 2 + 2 + 8, 'every binary and every version has a key of its own');
+  assert.equal(seen.size, 1 + nativeTools.length * 2 + 2 + tools.length, 'every binary and every version has a key of its own');
   install(join(bins, `siso-sqlcheck-${process.platform}-${process.arch}`), 'a');
   writeFileSync(join(bins, 'checksums.sha256'), `${'1'.repeat(64)}  siso-sqlcheck-${process.platform}-${process.arch}\n`);
   assert.ok(!seen.has(key()), 'one that is refused is not one that is absent');

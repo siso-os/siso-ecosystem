@@ -1,0 +1,32 @@
+[package]
+name = "siso-fast-graph"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Zero-dependency parallel Rust import lexer, module resolver, wire-graph, and impact-graph builder"
+
+[lib]
+name = "siso_fast_graph"
+path = "src/lib.rs"
+
+[[bin]]
+name = "siso-fast-graph"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[dependencies]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

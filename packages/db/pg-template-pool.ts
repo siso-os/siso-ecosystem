@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { reapPgMarkers, rememberPgMarker } from './pg-markers.ts';
 import { findPgBin } from './pg-rollback-harness.ts';
 import { stopWhenGone } from './stop-when-gone.ts';
 export type PgTool = 'initdb' | 'pg_ctl' | 'psql';
@@ -69,10 +70,11 @@ export class TemplatePool {
     const pool = new TemplatePool(mkdtempSync(join(o.baseDir ?? tmpdir(), 'pg-tpl-')), names, exec, o.port ?? 5432, o.strategy ?? 'FILE_COPY');
     try {
       const args = clusterArgs(pool.root, pool.#port);
-      if (bin !== null) stopWhenGone(bin, join(pool.root, 'data'), pool.root);
+      if (bin !== null) { reapPgMarkers(); stopWhenGone(bin, join(pool.root, 'data'), pool.root); }
       pool.#exec('initdb', args.initdb);
       pool.#exec('pg_ctl', args.start);
       pool.#started = true;
+      if (bin !== null) rememberPgMarker(join(pool.root, 'data'));
       for (const name of names) {
         const s = templateSql(name);
         pool.sql('postgres', s.create);

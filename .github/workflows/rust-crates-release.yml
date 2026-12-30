@@ -7,11 +7,15 @@ on:
   pull_request:
     paths:
       - 'crates/**'
+      - '.agents/hooks/command-guard.ts' # siso-command-guard holds a copy of both and answers for no other
+      - '.agents/hooks/shell-normalize.ts'
       - '.github/workflows/rust-crates-release.yml'
   push:
     branches: [main]
     paths:
       - 'crates/**'
+      - '.agents/hooks/command-guard.ts' # siso-command-guard holds a copy of both and answers for no other
+      - '.agents/hooks/shell-normalize.ts'
       - '.github/workflows/rust-crates-release.yml'
   schedule:
     - cron: '11 6 * * *' # nightly UTC
@@ -27,7 +31,7 @@ jobs:
     timeout-minutes: 20
     env:
       TZ: UTC
-      RUSTUP_TOOLCHAIN: 1.95.0
+      RUSTUP_TOOLCHAIN: 1.97.1
       MACHINE: linux-x64
       TARGET: x86_64-unknown-linux-musl
       CARGO_TERM_COLOR: never
@@ -78,7 +82,7 @@ jobs:
     timeout-minutes: 20
     env:
       TZ: UTC
-      RUSTUP_TOOLCHAIN: 1.95.0
+      RUSTUP_TOOLCHAIN: 1.97.1
       MACHINE: linux-arm64
       TARGET: aarch64-unknown-linux-musl
       CARGO_TERM_COLOR: never
@@ -142,7 +146,7 @@ jobs:
       - name: What a proof is good for
         id: inputs
         env:
-          SOURCES: ${{ hashFiles('crates/**', '.github/workflows/rust-crates-release.yml') }}
+          SOURCES: ${{ hashFiles('crates/**', '.agents/hooks/*.ts', '.github/workflows/rust-crates-release.yml') }}
         run: echo "key=$(date -u +%G-%V)-$SOURCES" >> "$GITHUB_OUTPUT"
       - name: Was darwin-arm64 proven this week
         id: darwin-arm64
@@ -181,7 +185,7 @@ jobs:
     timeout-minutes: 20
     env:
       TZ: UTC
-      RUSTUP_TOOLCHAIN: 1.95.0
+      RUSTUP_TOOLCHAIN: 1.97.1
       MACHINE: ${{ matrix.machine }}
       TARGET: ${{ matrix.target }}
       CARGO_TERM_COLOR: never
