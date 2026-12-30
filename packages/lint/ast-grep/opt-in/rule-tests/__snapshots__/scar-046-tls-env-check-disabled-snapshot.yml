@@ -1,0 +1,20 @@
+id: scar-046-tls-env-check-disabled
+snapshots:
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";:
+    labels:
+    - source: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+      style: primary
+      start: 0
+      end: 46
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';:
+    labels:
+    - source: process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+      style: primary
+      start: 0
+      end: 46
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = disabled;:
+    labels:
+    - source: process.env.NODE_TLS_REJECT_UNAUTHORIZED = disabled
+      style: primary
+      start: 0
+      end: 51

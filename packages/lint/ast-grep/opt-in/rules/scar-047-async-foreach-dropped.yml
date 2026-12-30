@@ -1,0 +1,12 @@
+id: scar-047-async-foreach-dropped
+language: typescript
+severity: error
+message: "Array.prototype.forEach does not await async callbacks, silently dropping in-flight work and swallowing rejections."
+note: "SCAR-047. Fix: use a `for (const item of list)` loop with `await`, or a bounded async concurrency helper."
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+rule:
+  pattern: $LIST.forEach(async ($$$ARGS) => { $$$BODY })

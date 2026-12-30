@@ -1,0 +1,20 @@
+id: scar-048-interval-overlaps-itself
+snapshots:
+  "const id = setInterval(async (tag) => { await flush(tag); }, 5000, 'metrics');":
+    labels:
+    - source: setInterval(async (tag) => { await flush(tag); }, 5000, 'metrics')
+      style: primary
+      start: 11
+      end: 77
+  "setInterval(async () => { await poll(); }, 1000);":
+    labels:
+    - source: setInterval(async () => { await poll(); }, 1000)
+      style: primary
+      start: 0
+      end: 48
+  "setInterval(async () => { await syncState(); }, intervalMs);":
+    labels:
+    - source: setInterval(async () => { await syncState(); }, intervalMs)
+      style: primary
+      start: 0
+      end: 59

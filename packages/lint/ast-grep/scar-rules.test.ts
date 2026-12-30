@@ -12,6 +12,7 @@ import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { findAstGrep } from './ast-grep-bin.ts';
 
 const packRoot = fileURLToPath(new URL('..', import.meta.url));
+const optInRoot = join(packRoot, 'ast-grep', 'opt-in');
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Promoted SCARS.json entries linked to default cross-repo ast-grep floor rules. */
@@ -41,7 +42,24 @@ export const PROMOTED_SCAR_RULES: Readonly<Record<string, string>> = {
   'SCAR-045': 'scar-045-static-idempotency-key',
 };
 
-const RULE_IDS = Object.values(PROMOTED_SCAR_RULES);
+/** Promoted SCARS.json entries in the opt-in pack (default floor is at the 60-rule Tricorder cap). */
+const PROMOTED_OPT_IN_SCAR_RULES: Readonly<Record<string, string>> = {
+  'SCAR-046': 'scar-046-tls-env-check-disabled',
+  'SCAR-047': 'scar-047-async-foreach-dropped',
+  'SCAR-048': 'scar-048-interval-overlaps-itself',
+};
+
+const FLOOR_RULE_IDS = Object.values(PROMOTED_SCAR_RULES);
+const OPT_IN_RULE_IDS = Object.values(PROMOTED_OPT_IN_SCAR_RULES);
+const RULE_SETS: readonly {
+  readonly entries: Readonly<Record<string, string>>;
+  readonly ids: readonly string[];
+  readonly dir: string;
+  readonly configCwd: string;
+}[] = [
+  { entries: PROMOTED_SCAR_RULES, ids: FLOOR_RULE_IDS, dir: join(packRoot, 'ast-grep'), configCwd: packRoot },
+  { entries: PROMOTED_OPT_IN_SCAR_RULES, ids: OPT_IN_RULE_IDS, dir: optInRoot, configCwd: optInRoot },
+];
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const mentionsId = (text: string, id: string): boolean => new RegExp(`(?<![A-Za-z0-9-])${escapeRe(id)}(?![A-Za-z0-9-])`).test(text);
 
@@ -61,7 +79,7 @@ function caseCounts(yml: string): { readonly valid: number; readonly invalid: nu
 }
 
 describe('promoted SCARS.json ast-grep rules', () => {
-  test('all 23 promoted rules exist, match SCARS.json bidirectionally, and carry required metadata', () => {
+  test('all 26 promoted rules (23 floor + 3 opt-in) exist, match SCARS.json bidirectionally, and carry required metadata', () => {
     const raw = parseJson(readFileSync(join(repoRoot, 'SCARS.json'), 'utf8'));
     assert.ok(isRecord(raw) && Array.isArray(raw['scars']), 'SCARS.json has a scars array');
     const byId = new Map<string, Record<string, unknown>>();
@@ -69,44 +87,50 @@ describe('promoted SCARS.json ast-grep rules', () => {
       if (isRecord(item) && typeof item['id'] === 'string') byId.set(item['id'], item);
     }
     const declaredCount = [...byId.values()].filter((s) => typeof s['astGrepRule'] === 'string').length;
-    assert.equal(declaredCount, RULE_IDS.length, 'every SCARS.json astGrepRule must be registered in PROMOTED_SCAR_RULES');
-    for (const [scarId, ruleId] of Object.entries(PROMOTED_SCAR_RULES)) {
-      const scar = byId.get(scarId);
-      assert.ok(scar !== undefined, `SCARS.json missing ${scarId}`);
-      assert.equal(scar['astGrepRule'], ruleId, `${scarId}.astGrepRule must link to ${ruleId}`);
-      const yml = readFileSync(join(packRoot, 'ast-grep', 'rules', `${ruleId}.yml`), 'utf8');
-      assert.match(yml, new RegExp(`^id: ${escapeRe(ruleId)}$`, 'm'));
-      assert.match(yml, /^language: typescript$/m);
-      assert.match(yml, /^severity: error$/m);
-      assert.match(yml, /^message: /m);
-      assert.match(yml, /^note: /m);
-      assert.equal(mentionsId(yml, scarId), true, `${ruleId}.yml must mention ${scarId} as a whole token`);
+    assert.equal(declaredCount, FLOOR_RULE_IDS.length + OPT_IN_RULE_IDS.length, 'every SCARS.json astGrepRule must be registered in PROMOTED_*_SCAR_RULES');
+    for (const { entries, dir } of RULE_SETS) {
+      for (const [scarId, ruleId] of Object.entries(entries)) {
+        const scar = byId.get(scarId);
+        assert.ok(scar !== undefined, `SCARS.json missing ${scarId}`);
+        assert.equal(scar['astGrepRule'], ruleId, `${scarId}.astGrepRule must link to ${ruleId}`);
+        const yml = readFileSync(join(dir, 'rules', `${ruleId}.yml`), 'utf8');
+        assert.match(yml, new RegExp(`^id: ${escapeRe(ruleId)}$`, 'm'));
+        assert.match(yml, /^language: typescript$/m);
+        assert.match(yml, /^severity: error$/m);
+        assert.match(yml, /^message: /m);
+        assert.match(yml, /^note: /m);
+        assert.equal(mentionsId(yml, scarId), true, `${ruleId}.yml must mention ${scarId} as a whole token`);
+      }
     }
   });
 
   test('every promoted rule has >=3 valid and >=3 invalid single-line cases plus a snapshot', () => {
-    for (const ruleId of RULE_IDS) {
-      const yml = readFileSync(join(packRoot, 'ast-grep', 'rule-tests', `${ruleId}-test.yml`), 'utf8');
-      assert.match(yml, new RegExp(`^id: ${escapeRe(ruleId)}$`, 'm'));
-      const c = caseCounts(yml);
-      assert.ok(c.valid >= 3 && c.invalid >= 3, `${ruleId}: ${c.valid} valid / ${c.invalid} invalid`);
-      const invalidPart = yml.split(/^invalid:$/m)[1] ?? '';
-      for (const line of invalidPart.split('\n').filter((l) => l.startsWith('  - '))) {
-        assert.doesNotMatch(line.slice(4).trim(), /^[|>]/, `${ruleId} invalid case must stay single-line`);
+    for (const { ids, dir } of RULE_SETS) {
+      for (const ruleId of ids) {
+        const yml = readFileSync(join(dir, 'rule-tests', `${ruleId}-test.yml`), 'utf8');
+        assert.match(yml, new RegExp(`^id: ${escapeRe(ruleId)}$`, 'm'));
+        const c = caseCounts(yml);
+        assert.ok(c.valid >= 3 && c.invalid >= 3, `${ruleId}: ${c.valid} valid / ${c.invalid} invalid`);
+        const invalidPart = yml.split(/^invalid:$/m)[1] ?? '';
+        for (const line of invalidPart.split('\n').filter((l) => l.startsWith('  - '))) {
+          assert.doesNotMatch(line.slice(4).trim(), /^[|>]/, `${ruleId} invalid case must stay single-line`);
+        }
+        assert.equal(existsSync(join(dir, 'rule-tests', '__snapshots__', `${ruleId}-snapshot.yml`)), true, `${ruleId} snapshot`);
       }
-      assert.equal(existsSync(join(packRoot, 'ast-grep', 'rule-tests', '__snapshots__', `${ruleId}-snapshot.yml`)), true, `${ruleId} snapshot`);
     }
   });
 
   const bin = findAstGrep();
 
   test('`ast-grep test` passes every promoted rule with snapshots', () => {
-    const filter = `^(${RULE_IDS.map(escapeRe).join('|')})$`;
-    const r = spawnSync(bin, ['test', '-c', 'sgconfig.yml', '--filter', filter], { cwd: packRoot, encoding: 'utf8' });
-    const out = `${r.stdout}${r.stderr}`;
-    assert.equal(r.status, 0, out);
-    assert.match(out, new RegExp(`${RULE_IDS.length} passed; 0 failed`));
-    for (const ruleId of RULE_IDS) assert.match(out, new RegExp(`PASS ${escapeRe(ruleId)} `));
+    for (const { ids, configCwd } of RULE_SETS) {
+      const filter = `^(${ids.map(escapeRe).join('|')})$`;
+      const r = spawnSync(bin, ['test', '-c', 'sgconfig.yml', '--filter', filter], { cwd: configCwd, encoding: 'utf8' });
+      const out = `${r.stdout}${r.stderr}`;
+      assert.equal(r.status, 0, out);
+      assert.match(out, new RegExp(`${ids.length} passed; 0 failed`));
+      for (const ruleId of ids) assert.match(out, new RegExp(`PASS ${escapeRe(ruleId)} `));
+    }
   });
 
   test('real `ast-grep scan` catches planted bugs, passes safe code, and respects ignore scoping', () => {
@@ -168,6 +192,12 @@ describe('promoted SCARS.json ast-grep rules', () => {
     plant('src/good-random-money.ts', 'export const skeletonWidth = `${Math.floor(Math.random() * 40) + 50}%`;\n');
     plant('src/bad-static-idem.ts', "send({ idempotencyKey: 'bootstrap-default-team' });\n");
     plant('src/good-static-idem.ts', 'send({ idempotencyKey: `bootstrap:${workspaceId}:v${version}` });\n');
+    plant('src/bad-tls-env.ts', "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\n");
+    plant('src/good-tls-env.ts', 'export const tlsMode = process.env.NODE_TLS_REJECT_UNAUTHORIZED;\n');
+    plant('src/bad-async-foreach.ts', 'rows.forEach(async (row) => { await save(row); });\n');
+    plant('src/good-async-foreach.ts', 'export async function run(rows: string[]) { for (const row of rows) await save(row); }\n');
+    plant('src/bad-async-interval.ts', 'setInterval(async () => { await poll(); }, 1000);\n');
+    plant('src/good-async-interval.ts', 'setInterval(() => { tick(); }, 1000);\n');
     plant(
       'src/sample.test.ts',
       [
@@ -192,6 +222,9 @@ describe('promoted SCARS.json ast-grep rules', () => {
         'export const send = (id: string, idempotencyKey = crypto.randomUUID()) => idempotencyKey;',
         'export const tips = Math.floor(Math.random() * 150);',
         "send({ idempotencyKey: 'bootstrap-default-team' });",
+        "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';",
+        'rows.forEach(async (row) => { await save(row); });',
+        'setInterval(async () => { await poll(); }, 1000);',
       ].join('\n') + '\n',
     );
     plant('packages/live-types/race/lint.ts', "chmodSync('fixture.ts', 0);\nchmodSync('fixture.ts', 0o644);\n");
@@ -200,15 +233,18 @@ describe('promoted SCARS.json ast-grep rules', () => {
       "export const f = { a: 'truncate -s 0 ha.stderr.log', b: 'set -a; source ./prod.env; set +a', c: '.lima/example-vm/sock/docker.sock' };\n",
     );
 
-    const filter = `^(${RULE_IDS.map(escapeRe).join('|')})$`;
-    const r = spawnSync(bin, ['scan', '-c', join(packRoot, 'sgconfig.yml'), '--filter', filter, '--json=compact', dir], { encoding: 'utf8' });
-    assert.ok(r.status === 0 || r.status === 1, r.stderr);
-    const parsed = parseJson(r.stdout);
-    assert.ok(Array.isArray(parsed), r.stdout);
-    const hits = parsed
-      .map((item) => (isRecord(item) ? `${String(item['ruleId'])} ${String(item['file']).slice(dir.length + 1)}` : 'invalid'))
-      .toSorted();
-    assert.deepEqual(hits, [
+    const hits: string[] = [];
+    for (const { ids, configCwd } of RULE_SETS) {
+      const filter = `^(${ids.map(escapeRe).join('|')})$`;
+      const r = spawnSync(bin, ['scan', '-c', join(configCwd, 'sgconfig.yml'), '--filter', filter, '--json=compact', dir], { encoding: 'utf8' });
+      assert.ok(r.status === 0 || r.status === 1, r.stderr);
+      const parsed = parseJson(r.stdout);
+      assert.ok(Array.isArray(parsed), r.stdout);
+      for (const item of parsed) {
+        hits.push(isRecord(item) ? `${String(item['ruleId'])} ${String(item['file']).slice(dir.length + 1)}` : 'invalid');
+      }
+    }
+    assert.deepEqual(hits.toSorted(), [
       'bos-013-hardcoded-dev-public-url src/bad-public-url.ts',
       'bos-015-newest-ascending-sort src/bad-sort.ts',
       'bos-017-sheet-wide-clear src/bad-sheet.ts',
@@ -231,6 +267,9 @@ describe('promoted SCARS.json ast-grep rules', () => {
       'scar-043-default-random-idempotency-key src/bad-default-idem.ts',
       'scar-044-random-money-or-metric src/bad-random-money.ts',
       'scar-045-static-idempotency-key src/bad-static-idem.ts',
+      'scar-046-tls-env-check-disabled src/bad-tls-env.ts',
+      'scar-047-async-foreach-dropped src/bad-async-foreach.ts',
+      'scar-048-interval-overlaps-itself src/bad-async-interval.ts',
       'stream-021-ssh-setsid-attached-stdio src/bad-ssh.ts',
     ]);
   });

@@ -1,0 +1,20 @@
+id: scar-047-async-foreach-dropped
+snapshots:
+  "getJobs().forEach(async () => { await ping(); });":
+    labels:
+    - source: getJobs().forEach(async () => { await ping(); })
+      style: primary
+      start: 0
+      end: 48
+  "items.forEach(async (item, idx) => { await sync(item, idx); });":
+    labels:
+    - source: items.forEach(async (item, idx) => { await sync(item, idx); })
+      style: primary
+      start: 0
+      end: 62
+  "rows.forEach(async (row) => { await save(row); });":
+    labels:
+    - source: rows.forEach(async (row) => { await save(row); })
+      style: primary
+      start: 0
+      end: 49
