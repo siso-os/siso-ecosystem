@@ -1,0 +1,128 @@
+# Which workflows of this repository are red or have gone quiet: a scheduled run that did not pass, one that never came, pushes to the
+# default branch that stay red, a workflow that never ran since it landed. One issue names them all, and a day without any closes it.
+# Any repository can switch it on. It reads the workflow files and asks GitHub about their runs, so it takes under a minute:
+#   on:
+#     schedule: [{ cron: '37 6 * * *' }]
+#     push: { branches: [main], paths: ['.github/workflows/**'] } # so that somebody hears of it when the schedule itself is dead
+#   jobs:
+#     health:
+#       permissions: { actions: read, contents: read, issues: write }
+#       uses: siso-os/siso-ecosystem/.github/workflows/workflow-health.yml@<commit> # <tag>
+name: workflow-health
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label for both jobs
+        type: string
+        default: ubuntu-24.04
+      except:
+        description: 'Workflow files to leave out, with a space between them'
+        type: string
+        default: ''
+  schedule:
+    - cron: '37 6 * * *' # nightly UTC
+  push:
+    branches: [main]
+    paths: ['.github/workflows/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ${{ inputs.runs-on || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      actions: read # how the runs ended
+      contents: read
+    outputs:
+      faults: ${{ steps.look.outputs.faults }}
+      code: ${{ steps.look.outputs.code }}
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: here
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: .github
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: bedrock
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - id: look
+        name: Which workflows are red or quiet?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          EXCEPT: ${{ inputs.except }}
+        run: |
+          set -euo pipefail
+          code=0
+          node bedrock/bin/siso-workflow-health.ts --repo here --branch "$BRANCH" --except "$EXCEPT" > "$RUNNER_TEMP/faults.md" || code=$?
+          cat "$RUNNER_TEMP/faults.md"
+          cat "$RUNNER_TEMP/faults.md" >> "$GITHUB_STEP_SUMMARY"
+          end=$(node -p 'crypto.randomUUID()')
+          { echo "code=$code"; echo "faults<<$end"; head -c 50000 "$RUNNER_TEMP/faults.md"; echo; echo "$end"; } >> "$GITHUB_OUTPUT"
+          exit "$code"
+  # This job holds a token that writes issues, so it checks nothing out and runs no code of ours.
+  tell:
+    needs: [look]
+    if: always()
+    runs-on: ${{ inputs.runs-on || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    concurrency: { group: workflow-health-tell }
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ needs.look.outputs.code }}
+          FAULTS: ${{ needs.look.outputs.faults }}
+          TITLE: Workflows that are red or have gone quiet
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          repo=repos/$GITHUB_REPOSITORY link=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          # Only a look that came to its end says "none"; one that did not is a fault of its own.
+          case "$CODE" in
+            0) FAULTS= ;;
+            1) ;;
+            *) FAULTS='- `workflow-health` itself could not look, so nothing here is known to be healthy' ;;
+          esac
+          gh api "$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" > open.json # only an issue this job opened
+          jq '[.[] | select(.title == env.TITLE and .pull_request == null)] | min_by(.number) // empty' open.json > issue.json
+          issue=$(jq -r '.number // empty' issue.json)
+          if [ -z "$FAULTS$issue" ]; then
+            echo 'no fault, and no issue is open'
+          elif [ -z "$FAULTS" ]; then
+            jq -n --arg link "$link" '{body: "None is left: \($link)"}' > text.json
+            gh api "$repo/issues/$issue/comments" --input text.json --silent
+            gh api -X PATCH "$repo/issues/$issue" -f state=closed --silent
+            echo "closed issue $issue"
+          else
+            # The list is the issue's text, so that it is never out of date; a comment, which mails people, comes only with a new line.
+            export FAULTS
+            jq -n --arg link "$link" '{title: env.TITLE, body: "\(env.FAULTS | rtrimstr("\n"))\n\nLast look: \($link)"}' > now.json
+            if [ -z "$issue" ]; then
+              gh api "$repo/issues" --input now.json --silent
+              echo 'opened an issue'
+            else
+              jq -r --slurpfile was issue.json '($was[0].body // "" | split("\n")) as $old | env.FAULTS | split("\n") | map(select(startswith("- ")) | select(. as $l | $old | index($l) == null)) | join("\n")' <<< null > new.md
+              gh api -X PATCH "$repo/issues/$issue" --input now.json --silent
+              if [ -s new.md ] && [ -n "$(tr -d '\n' < new.md)" ]; then
+                jq -n --rawfile new new.md '{body: "New:\n\n\($new)"}' > text.json
+                gh api "$repo/issues/$issue/comments" --input text.json --silent
+              fi
+              echo "wrote into issue $issue"
+            fi
+          fi
