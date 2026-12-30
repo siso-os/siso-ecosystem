@@ -130,16 +130,17 @@ test('treeKey: the content key survives a touch (same bytes, new mtime) and move
   assert.notEqual(treeKey(repo, k2).content, k1.content);
 });
 
-test('--fast: typecheck, oxlint and ast-grep on the named files plus their sibling tests', (t) => {
+test('--fast: typecheck, oxlint and ast-grep on the named files, their sibling tests, the gates on what changed, and shape', (t) => {
   const repo = makeTmp(t, 'fast');
   put(repo, { 'p/x.ts': '', 'p/x.test.ts': '', 'q/src/y.ts': '', 'q/test/y.test.ts': '', 'r/z.ts': '' });
   assert.deepEqual(siblingTests(repo, 'p/x.ts'), ['p/x.test.ts']);
   assert.deepEqual(siblingTests(repo, 'q/src/y.ts'), ['q/test/y.test.ts']);
   assert.deepEqual(siblingTests(repo, 'r/z.ts'), []);
   const steps = fastSteps(repo, ['p/x.ts']);
-  assert.deepEqual(steps.map((s) => s.name), ['typecheck', 'oxlint', 'ast-grep-scan', 'tests']);
+  assert.deepEqual(steps.map((s) => s.name), ['typecheck', 'oxlint', 'ast-grep-scan', 'tests', 'gates', 'shape']);
   assert.equal(steps[1]?.cmd.at(-1), 'p/x.ts');
   assert.deepEqual(steps[3]?.cmd.slice(1), ['--test', 'p/x.test.ts']);
+  assert.deepEqual(steps[4]?.cmd.slice(-3), ['--only', 'v2', '--changed'], 'the gate that turned the most pull requests red, on changed files only');
   put(repo, { 'p/data.json': {} });
   assert.deepEqual(fastSteps(repo, ['p/data.json']).map((s) => s.name), ['typecheck', 'ast-grep-scan'], 'oxlint cannot lint only JSON');
   assert.deepEqual(fastSteps(repo, ['p/data.json', 'p/x.ts'])[1]?.cmd.slice(-1), ['p/x.ts'], 'beside code, the JSON is left out');
