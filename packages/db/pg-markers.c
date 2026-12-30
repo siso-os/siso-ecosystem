@@ -12,7 +12,7 @@
 
 typedef struct {
     int32_t magic;
-    pid_t creator;
+    pid_t postmaster;
     size_t total, free_offset;
     uint32_t dsm;
     void *index;
@@ -52,7 +52,7 @@ static void reap(const char *name, dev_t volume) {
     if (p == (void *)-1) return;
     Header h;
     memcpy(&h, p, sizeof h);
-    if (shmdt(p) < 0 || h.magic != 679834894 || h.creator != pid ||
+    if (shmdt(p) < 0 || h.magic != 679834894 || h.postmaster != pid ||
         h.device != dev || h.inode != ino || h.free_offset > h.total) return;
     if (shmctl(id, IPC_STAT, &s) == 0 && idle(&s, pid) && shmctl(id, IPC_RMID, NULL) == 0)
         unlink(name);
