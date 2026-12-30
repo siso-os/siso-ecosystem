@@ -67,6 +67,7 @@ test('a red run that cannot say whether the test failed neither ends the streak 
   assert.deepEqual(await streak({ id: 4, log: gone }), still, 'GitHub lost the log');
   assert.deepEqual(await streak({ id: 4, job: 'cancelled', other }), still, 'its job was cancelled while another failed');
   assert.deepEqual(await streak({ id: 4, job: 'died', other }), still, 'its machine died while another job failed');
+  assert.deepEqual(await streak({ id: 4, log: gone }, { id: 5, branch: 'work', log: other, other: log }), still, 'another job names the same test on a branch');
   assert.deepEqual(await streak({ id: 4, log: other }), [], 'its job ran and named another test');
   assert.deepEqual(await streak({ id: 4, log: gone }, { id: 5, ok: true }), [], 'a green run');
 });

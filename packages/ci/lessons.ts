@@ -10,8 +10,8 @@ import { logFailures, steady } from './verify-digest.ts';
 export const LESSONS_SCHEMA = 'siso.ci-lessons/1';
 const DAY = 86_400_000, KEEP_DAYS = 30, MAX_PAGES = 10, AT_ONCE = 4, MAX_LEDGER = 64 * 1024 * 1024;
 
-/** What failed. `machine` is a job that stopped without a failing step: its runner died, never started, or it was cancelled. */
-export interface Note { readonly kind: string; readonly name: string; readonly message?: string; readonly job?: string }
+/** What failed, and in which jobs it was ever seen. `machine` is a job that stopped without a failing step: its runner died, never started, or it was cancelled. */
+export interface Note { readonly kind: string; readonly name: string; readonly message?: string; readonly jobs: readonly string[] }
 export interface RunRow {
   readonly repo: string;
   readonly id: number;
@@ -73,7 +73,7 @@ const list = (value: unknown, key: string): Record<string, unknown>[] => {
   return found.filter(isRecord);
 };
 /** A test keeps its key when its message, its line or its place in the log changes. */
-export const noteKey = ({ kind, name }: Note): string => sha256(JSON.stringify([kind, steady(name)])).slice(0, 16);
+export const noteKey = ({ kind, name }: Pick<Note, 'kind' | 'name'>): string => sha256(JSON.stringify([kind, steady(name)])).slice(0, 16);
 
 const namesTest = (note: Note | undefined): boolean => note !== undefined && note.kind !== 'machine' && note.kind !== 'step';
 
@@ -81,8 +81,8 @@ const namesTest = (note: Note | undefined): boolean => note !== undefined && not
 async function jobNotes(read: Read, repo: string, job: Record<string, unknown>, logs: boolean): Promise<Note[]> {
   const name = text(job, 'name'), steps = Array.isArray(job['steps']) ? job['steps'].filter(isRecord) : [];
   const broken = steps.find(step => text(step, 'conclusion') === 'failure' || text(step, 'conclusion') === 'timed_out');
-  if (!broken) return [{ kind: 'machine', job: name, name: `${name}: ${steps.length ? 'its machine stopped' : 'never started'}` }];
-  const step: Note = { kind: 'step', job: name, name: `${name} / ${text(broken, 'name')}` };
+  if (!broken) return [{ kind: 'machine', jobs: [name], name: `${name}: ${steps.length ? 'its machine stopped' : 'never started'}` }];
+  const step: Note = { kind: 'step', jobs: [name], name: `${name} / ${text(broken, 'name')}` };
   if (!logs) return [step];
   let log: string;
   // GitHub deletes old logs, and loses one when the machine dies while sending it. The failing step is still known.
@@ -90,7 +90,7 @@ async function jobNotes(read: Read, repo: string, job: Record<string, unknown>, 
   catch (error) { if (/HTTP 4(?:04|10)\b/.test(reason(error))) return [step]; throw error; }
   // An annotation repeats what the log says, or only that a step failed.
   const named = logFailures(log).filter(one => one.kind !== 'actions');
-  return named.length ? named.map(({ kind, name: what, message }) => ({ kind, job: name, name: what, ...(message ? { message } : {}) })) : [step];
+  return named.length ? named.map(({ kind, name: what, message }) => ({ kind, jobs: [name], name: what, ...(message ? { message } : {}) })) : [step];
 }
 
 export interface CollectOptions {
@@ -134,10 +134,10 @@ export async function collect(before: Ledger, options: CollectOptions): Promise<
     const cancelled = green ? [] : jobs.filter(job => text(job, 'conclusion') === 'cancelled').map(job => text(job, 'name'));
     const said = (await mapBounded(red, AT_ONCE, job => jobNotes(read, repo, job, logs))).flat();
     // GitHub also calls a run failed when no job failed but one was cancelled, as when no runner ever took it.
-    if (!said.length) said.push(...cancelled.map(job => ({ kind: 'machine', job, name: `${job}: cancelled before it finished` })));
-    if (!green && !said.length) said.push({ kind: 'step', job: EVERY_JOB, name: `${row.workflow}: did not start` });
-    const keys = said.map((note) => { const key = noteKey(note); notes[key] = note; return key; });
-    const silent = [...new Set([...cancelled, ...said.flatMap(note => namesTest(note) || !note.job ? [] : [note.job])])].toSorted();
+    if (!said.length) said.push(...cancelled.map(job => ({ kind: 'machine', jobs: [job], name: `${job}: cancelled before it finished` })));
+    if (!green && !said.length) said.push({ kind: 'step', jobs: [EVERY_JOB], name: `${row.workflow}: did not start` });
+    const keys = said.map((note) => { const key = noteKey(note); notes[key] = { ...note, jobs: [...new Set([...notes[key]?.jobs ?? [], ...note.jobs])].toSorted() }; return key; });
+    const silent = [...new Set([...cancelled, ...said.flatMap(note => namesTest(note) ? [] : note.jobs)])].toSorted();
     return { ...row, failed: [...new Set(keys)].toSorted(), ...(green ? { retried: true as const } : silent.length ? { silent } : {}) };
   };
   await mapBounded(fresh, AT_ONCE, async (one) => {
@@ -176,7 +176,7 @@ export function lessons(ledger: Ledger): Lesson[] {
     const told = line.filter(row => row.retried || !row.failed.length || !row.failed.every(isMachine));
     const streaks = [...new Set(told.flatMap(row => row.failed))].filter(key => !isMachine(key)).flatMap((key) => {
       // Only a run that would have named this test says that it did not fail.
-      const heard = !namesTest(notes[key]) ? told : told.filter(row => row.failed.includes(key) || !row.silent?.some(job => job === EVERY_JOB || job === notes[key]?.job));
+      const heard = !namesTest(notes[key]) ? told : told.filter(row => row.failed.includes(key) || !row.silent?.some(job => job === EVERY_JOB || notes[key]?.jobs.includes(job) === true));
       const from = heard.findLastIndex(row => row.retried === true || !row.failed.includes(key)) + 1, rows = heard.slice(from);
       return rows.length < 2 ? [] : [{ key, rows, good: heard[from - 1]?.sha }];
     });
