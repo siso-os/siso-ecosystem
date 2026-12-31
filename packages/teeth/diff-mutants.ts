@@ -269,8 +269,8 @@ export function errorBlock(tap: string): string {
 }
 
 /** A red test may still write why it is red, for this long or until its block ends, before the run is ended: that memory ran out is said in the
- *  lines after `not ok`. */
-const LAST_WORDS_MS = 100
+ *  lines after `not ok`. On a full machine they can come late, so this is long; a report that ends its block, as Node's does, never waits for it. */
+const LAST_WORDS_MS = 2000
 const FAST_KILL_RE = /AssertionError|ERR_ASSERTION|^\s*not ok \d+ - /m
 
 /** Run argv as its own process group; the whole group is SIGKILLed on timeout, fail-fast kill, or leader exit, and
