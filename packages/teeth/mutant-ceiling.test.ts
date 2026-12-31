@@ -68,6 +68,8 @@ test('the tool: the mistake that takes the check away is caught as crowded, and 
   const report: Report = JSON.parse(r.stdout), text = formatReport(report).join('\n')
   assert.match(text, /CROWDED +src\/family\.ts:3 .*started processes without end, and the same tests finished without it/)
   assert.match(text, /SURVIVED +src\/family\.ts:6 /)
+  // Said first and in short: a log keeps only the first lines of a red test, and there the whole report hides this verdict.
+  assert.equal(report.mutants.find((m) => m.file === 'src/grow.ts' && m.line === 4)?.status, 'bloated')
   assert.match(text, /BLOATED +src\/grow\.ts:4 .*took memory without end, and the same tests finished without it/)
   assert.match(text, /INFRA +src\/refused\.ts:2 /, 'the machine gave it no process: no verdict')
   const { crowded, bloated, killed } = report.counts
@@ -118,6 +120,9 @@ test('memory without end: ended by the clock as `bloated`, and what V8 or the ke
     i=0; while [ $i -lt 200 ]; do i=$((i+1)); echo '    at a line of the trace, and another one of them'; done; exit ${code}`], dir, process.env, 60_000, true)
   const [red, green] = [await said(1), await said(0)]
   assert.deepEqual([red.over, red.byWords, green.over, over.byWords], ['bloated', true, null, false])
+  // A full machine lets it say so late. That is still no ordinary kill.
+  const late = await runGroup(['sh', '-c', "echo 'not ok 1 - x'; sleep 0.4; echo '  error: heap out of memory'; echo '  ...'; exit 1"], dir, process.env, 60_000, true)
+  assert.deepEqual([late.over, late.byWords], ['bloated', true])
   const slow = await runGroup(['sh', '-c', "echo 'not ok 1 - x'; exec sleep 30"], dir, process.env, 60_000, true)
   assert.deepEqual([slow.code, slow.over], [1, null]); assert.ok(slow.ms < 10_000, `${slow.ms}`)
   // Its block has ended, so nobody waits for more: what comes 60 ms later is not heard.
