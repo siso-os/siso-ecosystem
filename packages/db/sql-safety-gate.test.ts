@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, test } from 'node:test'
 import type { TestContext } from 'node:test'
-import { checkSqlSafety, guardMigration, main, splitSql, squawkFindings, type SqlSafetyOptions, type SqlSafetyReport } from './sql-safety-gate.ts'
+import { applyAllowMarkers, checkSqlSafety, guardMigration, main, splitSql, squawkFindings } from './sql-safety-gate.ts'
+import type { SqlSafetyOptions, SqlSafetyReport } from './sql-safety-gate.ts'
 
 const CLI = fileURLToPath(new URL('./sql-safety-gate.ts', import.meta.url))
 const PLANTED = `SET lock_timeout = '3s';
@@ -212,6 +213,23 @@ describe('sql-safety-gate', () => {
     const ok = checked({ repo: repoWith(t, { 'migrations/0001_idx.sql': `${markers}\n${INDEX}` }) })
     assert.deepEqual([ok.ok, ok.exit, ok.findings], [true, 0, []])
     assert.equal(ok.allowed.length, red.findings.length)
+  })
+
+  // Two checks of this repo ask why an index is not built concurrently. A shipped migration is pinned by its hash, so the answer the forward lint
+  // took cannot be written into it a second time: a repo was told it "cannot land" a release over two files it may never touch (31 Dec 2026).
+  test('allow marker: what the forward lint took as the reason for an index counts here, for that rule and that line only', () => {
+    const index = 'CREATE INDEX IF NOT EXISTS i ON t (id);', why = 'the table is created empty in this same transaction'
+    const said = (marker: string, rule = 'INDEX_NOT_CONCURRENTLY', line = 2) => applyAllowMarkers(
+      [{ tool: 'guard', rule, file: 'a.sql', line, message: 'blocks writes' }], [{ f: 'a.sql', sql: [marker, index, index].join('\n') }], '/repo')
+    const lint = `-- sql-lint: allow index-not-concurrent ${why}`, taken = said(lint)
+    assert.deepEqual([taken.kept, taken.allowed.map((f) => f.reason)], [[], [why]])
+    for (const [what, r] of Object.entries({
+      'no reason': said('-- sql-lint: allow index-not-concurrent'),
+      'a reason too short for the lint': said('-- sql-lint: allow index-not-concurrent small'),
+      'another rule of the lint': said(`-- sql-lint: allow drop-table ${why}`),
+      'another finding': said(lint, 'epoch-bump'),
+      'another line': said(lint, undefined, 3),
+    })) assert.deepEqual([r.kept.length, r.allowed.length], [1, 0], what)
   })
 
   test('cli: --migrations names a folder outside the defaults, and each accepted finding is printed', (t) => {
