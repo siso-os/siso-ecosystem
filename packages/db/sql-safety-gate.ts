@@ -29,6 +29,10 @@ export interface SqlSafetyReport {
 }
 
 const ALLOW = /--\s*sql-safety:\s*allow\s+([a-z]+\/[\w-]+)[ \t]*(.*)$/
+/** The forward lint asks the same question of the same line and takes its answer as `sql-lint: allow <its rule> <why, 12 letters>`. An answer given
+ *  there counts here: a shipped migration is pinned by its hash, so nobody can write a second one into it. */
+const LINT_ALLOW = /--\s*sql-lint:\s*allow\s+([\w-]+)[ \t]+(\S.{11,})$/
+const SAME_QUESTION: Readonly<Record<string, string>> = { 'index-not-concurrent': 'guard/INDEX_NOT_CONCURRENTLY' }
 interface AllowMarker { readonly line: number; readonly rule: string; readonly reason: string }
 
 /**
@@ -36,6 +40,7 @@ interface AllowMarker { readonly line: number; readonly rule: string; readonly r
  * a function body pgfence cannot read) by naming it, with a reason: `-- sql-safety: allow <tool>/<rule> <reason>`,
  * on the statement's line or in the comment lines right above it; a file-level finding (line 0) takes a marker anywhere
  * in the file. An accepted finding is listed, never dropped. A marker with no reason accepts nothing and is a finding.
+ * What the forward lint already took as an answer (`SAME_QUESTION`) is one here too.
  */
 export function applyAllowMarkers(findings: readonly SqlFinding[], sources: readonly { f: string; sql: string }[], repo: string):
   { kept: SqlFinding[]; allowed: AllowedFinding[] } {
@@ -45,6 +50,8 @@ export function applyAllowMarkers(findings: readonly SqlFinding[], sources: read
     const lines = s.sql.split('\n')
     const markers: AllowMarker[] = []
     for (const [i, text] of lines.entries()) {
+      const said = LINT_ALLOW.exec(text), same = SAME_QUESTION[said?.[1] ?? '']
+      if (said && same) { markers.push({ line: i + 1, rule: same, reason: (said[2] ?? '').trim() }); continue }
       const m = ALLOW.exec(text)
       if (m === null) continue
       const reason = (m[2] ?? '').trim()
