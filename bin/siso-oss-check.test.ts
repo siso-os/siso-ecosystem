@@ -284,6 +284,33 @@ test('V16: the allow lists: resolvers, private and documentation ranges (never T
   assert.equal(oss.deobfuscateEmail('a(at)example(dot)com'), ['a', 'example.com'].join('@'))
 })
 
+test('a clean repo is not refused for its own folders, its code, or the numbers and addresses kept for samples', () => {
+  const seen = (text: string): string[] => oss.scanText(text, 'x', []).map((f) => f.rule)
+  const folder = (...parts: string[]): string => ['', ...parts].join('/')
+  // a folder of the repo called home, and code that reads a variable called `at`
+  const fine = [`src${folder('home', 'shop.css')}`, `import { Card } from '..${folder('home', 'card.tsx')}'`, `\`@acme${folder('home', 'x')}\``,
+    ...['if (#) many.set(#, 1)', 'while (line.length < #) line.push(1)', 'if (# > acc.now || # < acc.was) return', 'if (# > steps.length) throw #']
+      .map((code) => code.replaceAll('#', 'at'))]
+  for (const one of fine) assert.deepEqual(seen(one), [], one)
+  const own = [folder('home', 'ann', 'notes'), `cd ${folder('Users', 'ann')}`, `"${folder('home', 'ann')}"`, `..${folder('home', 'ann', 'keys')}`,
+    `\${root}${folder('home', 'ann')}`, `file:${folder('home', 'ann')}`]
+  for (const one of own) assert.deepEqual(seen(one), ['personal-path'], one)
+  const host = ['mail', 'host'].join('')
+  for (const hidden of [`ops(at)${host}.org`, `ops <at> ${host}.org`, `ops[at]${host}(dot)org`, `mail us if ops ( at ) ${host}.org is down`]) {
+    assert.deepEqual(seen(hidden), ['email'], hidden)
+  }
+  assert.equal(oss.allowedEmail('nilo', 'inbox.local'), true)
+  assert.equal(oss.allowedEmail('nilo', `inbox.local.${host}.org`), false)
+  for (const ip of [[192, 0, 0, 8], [192, 88, 99, 1]].map((p) => p.join('.'))) assert.equal(oss.allowedIp(ip), true, ip)
+  for (const ip of [[192, 0, 1, 1], [192, 88, 98, 1], [172, 15, 255, 255]].map((p) => p.join('.'))) assert.equal(oss.allowedIp(ip), false, ip)
+  const samples = [['+44', '20', '7946', '0123'], ['+44', '(0)20', '7946', '0123'], ['+44', '20', '7946'], ['+44', '1632', '960114'],
+    ['+44', '113', '496', '0123'], ['+44', '191', '498', '0123'], ['+353', '20', '915', '0112']].map((p) => p.join(' ')).concat(['+2026', '11', '05'].join('-'))
+  for (const p of samples) assert.equal(oss.allowedPhone(p), true, p)
+  const real = [['+44', '20', '7947', '0123'], ['+44', '20', '7946', '1234'], ['+44', '113', '497', '0123'], ['+353', '20', '815', '0112'],
+    ['+44', '112', '496', '0123']].map((p) => p.join(' '))
+  for (const p of real) assert.equal(oss.allowedPhone(p), false, p)
+})
+
 // ------------------------------------------------------------------------------------------------- licenses
 const lockOf = (pkgs: Record<string, string>): string => JSON.stringify({ name: 'demo', lockfileVersion: 3, packages: {
   '': { name: 'demo', license: 'MIT' },

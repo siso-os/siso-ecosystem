@@ -32,7 +32,8 @@ export interface Limits { readonly maxFileBytes: number; readonly maxTotalBytes:
 export const LIMITS: Limits = { maxFileBytes: KIT_LIMITS.blobBytes, maxTotalBytes: KIT_LIMITS.repoBytes }
 
 const EMAIL = /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})@((?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24})(?![A-Za-z0-9-])/g
-const RESERVED = /(?:^|\.)(?:invalid|test|example|localhost)$|(?:^|\.)example\.(?:com|net|org)$/
+// .local is the machine's own network (RFC 6762): no mail can be sent there
+const RESERVED = /(?:^|\.)(?:invalid|test|example|localhost|local)$|(?:^|\.)example\.(?:com|net|org)$/
 // file names (icon@2x.png) and systemd template instances (app@blue.service) look like addresses but are not
 const FILE_EXT = /\.(?:png|jpe?g|gif|svg|webp|ico|avif|ts|tsx|js|mjs|cjs|jsx|json|css|scss|html?|txt|ya?ml|toml|lock|map|wasm|service|socket|timer|target|mount|path|slice|scope|swap)$/i
 
@@ -44,8 +45,10 @@ export function allowedEmail(local: string, domain: string): boolean {
 const redactEmail = (local: string, domain: string): string => `${local.slice(0, 1)}***@${domain.slice(0, 1)}***.${domain.split('.').at(-1) ?? ''}`
 
 const MAIL_OBFUSCATED = /%40|[[({<]\s*at\s*[\])}>]/i
+/** Both brackets are of one kind and no keyword opens them: a condition on a variable called `at` is code, not an address. */
+const AT_WORD = /(?<!\b(?:if|while|for|switch|return|catch)\s*)(?:\s*\[\s*at\s*\]\s*|\s*\(\s*at\s*\)\s*|\s*\{\s*at\s*\}\s*|\s*<\s*at\s*>\s*)/gi
 export const deobfuscateEmail = (s: string): string => safeDecode(s)
-  .replace(/\s*[[({<]\s*at\s*[\])}>]\s*/gi, '@').replace(/\s*[[({<]\s*dot\s*[\])}>]\s*/gi, '.')
+  .replace(AT_WORD, '@').replace(/\s*[[({<]\s*dot\s*[\])}>]\s*/gi, '.')
 
 const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`
 const IPV4 = new RegExp(String.raw`(?<![\d.])(${OCTET}(?:\.${OCTET}){3})(?![\d.]*\d)`, 'g')
@@ -56,16 +59,24 @@ export const ALLOWED_IPS: ReadonlySet<string> = new Set(['1.1.1.1', '1.0.0.1', '
 export function allowedIp(ip: string): boolean {
   const [a = 0, b = 0, c = 0] = ip.split('.').map(Number)
   return ALLOWED_IPS.has(ip) || a === 0 || a === 10 || a === 127 || a >= 224 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-    (a === 169 && b === 254) || (a === 192 && b === 0 && c === 2) || (a === 198 && b === 51 && c === 100) ||
+    (a === 169 && b === 254) || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && b === 51 && c === 100) ||
     (a === 203 && b === 0 && c === 113) || (a === 198 && (b === 18 || b === 19))
 }
 const PHONE = /(?<![\w+.:/-])(\+\d{1,3}(?:[\s.-]?\(\d{1,4}\))?(?:[\s.-]?\d{2,5}){2,5})(?![\w.:/-]*\d)|(?<![\w(])(\(\d{3}\)\s?\d{3}[\s.-]\d{4})(?!\w)/g
+/** Numbers the regulators keep for films and samples, never given to anyone. UK (Ofcom): 020 7946 0xxx, 01632 960xxx, 0113 to 0118, 0121, 0131, 0141, 0151
+ *  and 0161 496 0xxx, 0191 498 0xxx. Ireland (ComReg): 020 91x xxxx. A 0 kept after the country code, as in +44 (0)20, is the same number, and the
+ *  London one may be half typed. */
+const FICTION_PHONE = /^(?:440?(?:207946(?:0\d{0,3})?|1632960\d{3}|1(?:1[3-8]|[2-6]1)4960\d{3}|1914980\d{3})|3530?2091\d{5})$/
 export function allowedPhone(raw: string): boolean {
   const d = raw.replace(/\D/g, '')
-  return d.length < 8 || d.length > 15 || /555/.test(d) || /7700900/.test(d) || /^(\d)\1+$/.test(d.slice(1)) || /^\+?1?(?:0123456789|1234567890)/.test(d)
+  return d.length < 8 || d.length > 15 || /^\+20\d\d-\d\d-\d\d$/.test(raw) || /555/.test(d) || /7700900/.test(d) || FICTION_PHONE.test(d) ||
+    /^(\d)\1+$/.test(d.slice(1)) || /^\+?1?(?:0123456789|1234567890)/.test(d)
 }
 
-const PERSONAL = /(?:\/home\/|\/Users\/|[A-Za-z]:\\{1,2}Users\\{1,2})([A-Za-z0-9._-]+)/g
+// A home folder starts at the root: one inside a longer path is a folder of the repo that happens to be called home, not somebody's.
+// After a dot or a closing brace it still counts, unless what follows is a source file, which is an import.
+const PERSONAL = /(?:(?<![A-Za-z0-9_@*-])\/(?:home|Users)\/|[A-Za-z]:\\{1,2}Users\\{1,2})([A-Za-z0-9._-]+)/g
 export const PLACEHOLDER_USERS: ReadonlySet<string> = new Set(['runner', 'user', 'username', 'you', 'yourname', 'your-name', 'your_name', 'me', 'node', 'app', 'nobody', 'someone', 'example'])
 
 const R2: readonly { readonly re: RegExp; readonly what: string }[] = [
@@ -322,7 +333,7 @@ export function scanText(text: string, where: string, deny: readonly DenyTerm[],
     }
     if (maybePersonal && PERSONAL_HINT.test(line)) for (const m of line.matchAll(PERSONAL)) {
       const name = m[1] ?? ''
-      if (PLACEHOLDER_USERS.has(name.toLowerCase()) || inUrl(line, m.index)) continue
+      if (PLACEHOLDER_USERS.has(name.toLowerCase()) || FILE_EXT.test(name) || inUrl(line, m.index)) continue
       out.push({ rule: 'personal-path', where, line: ln, hint: `${(m[0] ?? '').slice(0, -name.length)}${name.slice(0, 1)}***` })
     }
     if (maybeR2) for (const r of R2) for (const m of line.matchAll(r.re)) {
