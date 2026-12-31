@@ -2603,6 +2603,86 @@
       "author": "v3.2.0 planter"
     },
     {
+      "id": "M-USAGE-SPOOF",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/usage.ts",
+      "search": "!only(message, ['app', 'width', 'events'])",
+      "replace": "false",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
+      "id": "M-USAGE-PAGE",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/usage.ts",
+      "search": "?? pages.find(same) ?? OTHER_PAGE;",
+      "replace": "?? pages.find(same) ?? address;",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
+      "id": "M-USAGE-NAME",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/usage.ts",
+      "search": "said === null || holdsName(said, names) ?",
+      "replace": "said === null ?",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
+      "id": "M-USAGE-READ",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/usage.ts",
+      "search": "if ((await settings.mayRead(person)) !== true)",
+      "replace": "if ((await settings.mayRead(person)) === undefined)",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
+      "id": "M-USAGE-LOST",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/usage.ts",
+      "search": "} catch (error) { settings.onLost?.(error); }",
+      "replace": "} catch (error) { settings.onLost?.(error); throw error; }",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
+      "id": "M-USAGE-TWICE",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/usage.ts",
+      "search": "delete from usage_event where daily = 0 and",
+      "replace": "delete from usage_event where",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
+      "id": "M-USAGE-QUIET",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/recorder.ts",
+      "search": "(typeof o.pagesOnly === 'function' ? o.pagesOnly() : o.pagesOnly) === true",
+      "replace": "o.pagesOnly === true",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
+      "id": "M-USAGE-ROW",
+      "invariant": "usage-recorder.walls",
+      "file": "packages/usage-recorder/recorder.ts",
+      "search": "const hidden = data || ",
+      "replace": "const hidden = ",
+      "test": "node --test packages/usage-recorder/usage.test.ts",
+      "tier": "unit",
+      "author": "usage-recorder planter"
+    },
+    {
       "id": "M-V330-HEAR-ADDRESS",
       "invariant": "hear-users.walls",
       "file": "packages/hear-users/hear-users.ts",

@@ -984,6 +984,30 @@
       ]
     },
     {
+      "id": "usage-recorder.walls",
+      "module": "usage-recorder",
+      "kind": "invariant",
+      "title": "Who pressed what comes from the server's session, no typed text, id or person's name is kept, only the allowed read it, and a lost count costs nobody the page",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/usage-recorder/recorder.ts",
+        "packages/usage-recorder/usage.ts",
+        "packages/usage-recorder/usage.test.ts"
+      ],
+      "verifier": "node --test packages/usage-recorder/usage.test.ts",
+      "planted": [
+        "M-USAGE-SPOOF",
+        "M-USAGE-PAGE",
+        "M-USAGE-NAME",
+        "M-USAGE-READ",
+        "M-USAGE-LOST",
+        "M-USAGE-TWICE",
+        "M-USAGE-QUIET",
+        "M-USAGE-ROW"
+      ]
+    },
+    {
       "id": "hear-users.walls",
       "module": "hear-users",
       "kind": "invariant",

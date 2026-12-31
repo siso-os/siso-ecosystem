@@ -33,6 +33,7 @@ except the final `--apply`.
 | Approvals: one person proposes, another approves exactly that, it happens once | `bin/siso.ts adopt --add approvals` | Copied to `packages/approvals` with its database tables, pinned by `.upstream-graft.json` |
 | A form, booking or payment that is sent twice happens once | `bin/siso.ts adopt --add do-once` | Copied to `packages/do-once` with its SQLite store, pinned by `.upstream-graft.json`. The Postgres store is in `packages/db`, from a checkout |
 | Hear when something fails for a real visitor | `bin/siso.ts adopt --add hear-users` | Copied to `packages/hear-users`, pinned by `.upstream-graft.json` |
+| See which pages people open and which buttons they press | `bin/siso.ts adopt --add usage-recorder` | Copied to `packages/usage-recorder` with its one table, pinned by `.upstream-graft.json` |
 | Rules for a ledger and permissions | `bin/siso.ts adopt --add business-core` | Copied to `packages/business-core`, pinned by `.upstream-graft.json` |
 | The data model, read exactly as the compiler reads it | `bin/siso.ts adopt --add edg-spec` | Copied to `packages/edg`, pinned by `.upstream-graft.json`; each release that changes the reader brings it along |
 | Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
