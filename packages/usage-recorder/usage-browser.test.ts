@@ -43,7 +43,7 @@ test('a page and its presses go from real Chrome to the table and back out of th
   db.exec(file('usage.sql'));
   const usage = createUsage({ query: (sql, values) => Promise.resolve(db.prepare(sql.replaceAll('$', '?')).all(...values)) }, {
     apps: { shop: { pages: ['/', '/orders/:id', '/never'] } },
-    who: (r) => ({ id: 'p1', role: r.headers.get('authorization') === 'Bearer reader' ? 'owner' : 'staff' }), mayRead: (p) => p.role === 'owner',
+    who: (r) => ({ id: r.headers.get('authorization') ?? 'p1', role: 'staff' }), mayRead: (p) => p.id === 'Bearer reader',
   });
   const rows = (): Record<string, unknown>[] => db.prepare('select kind, page, control, role from usage_event order by at_ms, rowid').all();
   let worked: (said: string) => void = () => {};

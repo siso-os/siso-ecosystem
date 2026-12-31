@@ -82,6 +82,7 @@
 - `packages/truth/index.ts`: The truth package's door: the names other packages import. Reach nothing
 - `packages/ui-recipes/index.ts`: Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Orga
 - `packages/ui-verify/index.ts`: Front door for UI verification gates: dev-fuzz-guard (origin safety), Bo
+- `packages/usage-recorder/index.ts`: 4 ts files
 - `packages/vaccines/index.ts`: 8 ts files
 - `packages/vault/index.ts`: The Immortal Vault's front door (Blueprint §3): check specs/, ingest aud
 - `packages/wiring-gate/index.ts`: Validate shard evidence, check consumer pins and callers, and flag mispl

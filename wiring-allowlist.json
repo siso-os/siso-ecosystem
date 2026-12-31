@@ -9,5 +9,6 @@
   "lint/oxlint-v22/refresh-known-rules.ts": { "reviewBy": "2027-01-08" },
   "screen-check/backdrop-contrast.ts": { "reviewBy": "2027-01-12" },
   "security-os/crucible.ts": { "reviewBy": "2027-01-12" },
-  "testloop/chrome-pool-daemon.ts": { "reviewBy": "2027-01-08" }
+  "testloop/chrome-pool-daemon.ts": { "reviewBy": "2027-01-08" },
+  "usage-recorder": { "reviewBy": "2027-02-28" }
 }

@@ -21,13 +21,14 @@ const batch = (app: string, ...events: Said[]): Said => ({ app, width: 'desktop'
 const PEOPLE: Record<string, Person> = {
   olive: { id: 'p1', role: 'owner', scope: 'north' }, sam: { id: 'p2', role: 'staff', scope: 'north' }, zed: { id: 'p3', role: 'owner', scope: 'south' },
 };
+const READERS = new Set(['p1', 'p3']);
 const settings: Settings = {
   apps: {
     office: { pages: ['/', '/orders', '/orders/:id', '/reports/2026', '/never'] },
     join: { pages: ['/join', '/join/address'], pagesOnly: true, signedOut: true },
   },
   who: (r) => PEOPLE[r.headers.get('authorization') ?? ''] ?? null,
-  mayRead: (p) => p.role === 'owner',
+  mayRead: (p) => READERS.has(p.id),
   people: (scope) => (scope === 'north' ? [{ id: 'p1', name: 'Olive Stone' }, { id: 'p2', name: 'Sam Đặng' }] : []),
   signedOutScope: 'north', now: () => NOW,
 };

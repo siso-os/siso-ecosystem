@@ -1701,6 +1701,69 @@
    ]
   },
   {
+   "id": "usage-recorder.walls",
+   "paths": [
+    "packages/usage-recorder/recorder.ts",
+    "packages/usage-recorder/usage.ts",
+    "packages/usage-recorder/usage.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/usage-recorder/usage.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-USAGE-SPOOF",
+     "file": "packages/usage-recorder/usage.ts",
+     "from": "!only(message, ['app', 'width', 'events'])",
+     "to": "false"
+    },
+    {
+     "id": "M-USAGE-PAGE",
+     "file": "packages/usage-recorder/usage.ts",
+     "from": "?? pages.find(same) ?? OTHER_PAGE;",
+     "to": "?? pages.find(same) ?? address;"
+    },
+    {
+     "id": "M-USAGE-NAME",
+     "file": "packages/usage-recorder/usage.ts",
+     "from": "said === null || holdsName(said, names) ?",
+     "to": "said === null ?"
+    },
+    {
+     "id": "M-USAGE-READ",
+     "file": "packages/usage-recorder/usage.ts",
+     "from": "if ((await settings.mayRead(person)) !== true)",
+     "to": "if ((await settings.mayRead(person)) === undefined)"
+    },
+    {
+     "id": "M-USAGE-LOST",
+     "file": "packages/usage-recorder/usage.ts",
+     "from": "} catch (error) { settings.onLost?.(error); }",
+     "to": "} catch (error) { settings.onLost?.(error); throw error; }"
+    },
+    {
+     "id": "M-USAGE-TWICE",
+     "file": "packages/usage-recorder/usage.ts",
+     "from": "delete from usage_event where daily = 0 and",
+     "to": "delete from usage_event where"
+    },
+    {
+     "id": "M-USAGE-QUIET",
+     "file": "packages/usage-recorder/recorder.ts",
+     "from": "(typeof o.pagesOnly === 'function' ? o.pagesOnly() : o.pagesOnly) === true",
+     "to": "o.pagesOnly === true"
+    },
+    {
+     "id": "M-USAGE-ROW",
+     "file": "packages/usage-recorder/recorder.ts",
+     "from": "const hidden = data || ",
+     "to": "const hidden = "
+    }
+   ]
+  },
+  {
    "id": "hear-users.walls",
    "paths": [
     "packages/hear-users/hear-users.ts",
