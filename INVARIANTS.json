@@ -1116,6 +1116,18 @@
       },
       "owner": "bedrock",
       "reviewBy": "2027-03-24"
+    },
+    {
+      "id": "usage-recorder.walls",
+      "module": "usage-recorder",
+      "statement": "Who pressed what comes from the server's session, no typed text, id or person's name is kept, only the allowed read it, and a lost count costs nobody the page",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: usage-recorder.walls"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-31"
     }
   ]
 }
