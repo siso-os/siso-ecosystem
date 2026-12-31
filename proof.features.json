@@ -1129,7 +1129,7 @@
     {
      "id": "M-T02",
      "file": "bin/siso-oss-check.ts",
-     "from": "      if (PLACEHOLDER_USERS.has(name.toLowerCase()) || inUrl(line, m.index)) continue",
+     "from": "      if (PLACEHOLDER_USERS.has(name.toLowerCase()) || FILE_EXT.test(name) || inUrl(line, m.index)) continue",
      "to": "      continue"
     },
     {
