@@ -434,6 +434,12 @@
       "shipsToClients": true,
       "reason": "UI verification gates: dev-fuzz-guard, Bombadil, odiff, and CSP lint."
     },
+    "packages/usage-recorder": {
+      "bucket": "parts",
+      "artifact": "bedrock-parts",
+      "shipsToClients": true,
+      "reason": "Zero-dep recorder of pages and presses copied into apps, with its server half and one table."
+    },
     "packages/vaccines": {
       "bucket": "check",
       "artifact": "bedrock-check",

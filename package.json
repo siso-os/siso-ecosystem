@@ -12,6 +12,7 @@
     "./agent-kit": "./packages/agent-kit/index.ts",
     "./approvals": "./packages/approvals/index.ts",
     "./hear-users": "./packages/hear-users/index.ts",
+    "./usage-recorder": "./packages/usage-recorder/index.ts",
     "./bench": "./packages/bench/index.ts",
     "./boundary-contract": "./packages/boundary-contract/index.ts",
     "./cap-box": "./packages/host/cap.api.ts",
