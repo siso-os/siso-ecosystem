@@ -121,7 +121,8 @@ test('memory without end: ended by the clock as `bloated`, and what V8 or the ke
   const [red, green] = [await said(1), await said(0)]
   assert.deepEqual([red.over, red.byWords, green.over, over.byWords], ['bloated', true, null, false])
   // A full machine lets it say so late. That is still no ordinary kill.
-  const late = await runGroup(['sh', '-c', "echo 'not ok 1 - x'; sleep 0.4; echo '  error: heap out of memory'; echo '  ...'; exit 1"], dir, process.env, 60_000, true)
+  const late = await runGroup(['sh', '-c',
+    "echo 'not ok 1 - x'; sleep 0.4; echo '  error: heap out of memory'; echo '  ...'; exit 1"], dir, process.env, 60_000, true)
   assert.deepEqual([late.over, late.byWords], ['bloated', true])
   const slow = await runGroup(['sh', '-c', "echo 'not ok 1 - x'; exec sleep 30"], dir, process.env, 60_000, true)
   assert.deepEqual([slow.code, slow.over], [1, null]); assert.ok(slow.ms < 10_000, `${slow.ms}`)
