@@ -38,11 +38,23 @@ export function readClaims(root: string, file: string | null): Claim[] {
   return out;
 }
 
+/**
+ * A configured list of real people must give secret-scan somebody to look for: a missing file, no `hashes`, an empty list
+ * or a value that is no sha256 throws. Each of them once passed a test that named a person, having looked for nobody.
+ * A value, and a parse error that quotes the file, is never printed: it may be a name somebody pasted.
+ */
 function readHashes(root: string, file: string): string[] {
-  if (!existsSync(join(root, file))) return [];
-  const doc = readJsonFile(join(root, file));
+  const list = `secrets.realCreators.listFile ${file}`, nobody = 'the secret-scan gate would look for nobody';
+  if (!existsSync(join(root, file))) throw new Error(`${list} does not exist: ${nobody}`);
+  let doc: unknown;
+  try { doc = readJsonFile(join(root, file)); } catch { throw new Error(`${list} is not valid JSON: ${nobody}`); }
   const hashes = isRecord(doc) ? doc['hashes'] : doc;
-  return Array.isArray(hashes) ? hashes.filter((h): h is string => typeof h === 'string') : [];
+  if (!Array.isArray(hashes)) throw new Error(`${list} has no "hashes" list: ${nobody}`);
+  if (hashes.length === 0) throw new Error(`${list} lists nobody: add a hash, or take secrets.realCreators out`);
+  return hashes.map((h: unknown, i) => {
+    if (typeof h === 'string' && /^[0-9a-f]{64}$/.test(h)) return h;
+    throw new Error(`${list} hash ${i + 1} is not a sha256 (64 characters, 0-9 and a-f): it would match nobody`);
+  });
 }
 
 export function buildSpec(root: string, config: EngineConfig, claims: readonly Claim[]): ScanSpec {
