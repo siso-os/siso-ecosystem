@@ -707,6 +707,8 @@ function prepareShare(o: Options, env: NodeJS.ProcessEnv, plan: Plan, view: Tree
   const testsFor = (file: string): string[] => o.allTests ? allTests : nearest?.(file) ?? tests.filter(t => reach.get(t)?.has(file))
   const childEnv: NodeJS.ProcessEnv = { ...env }
   delete childEnv['NODE_TEST_CONTEXT'] // a parent `node --test` must not capture the runs below
+  // Nor does the mutant a parent is measuring name one here: each run below that has one sets its own.
+  delete childEnv['SISO_DIFF_MUTANT']; delete childEnv['SISO_DIFF_MUTANT_TIMEOUT_MS']
   const jobs = o.jobs ?? defaultJobs(env, o.testCmd)
   const needed = [...new Set(plan.mutants.flatMap(m => m.operator === 'none' ? [] : testsFor(m.file)))].toSorted()
   if (!needed.length) return { covered: false as const, testsFor }
