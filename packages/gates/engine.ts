@@ -94,6 +94,8 @@ export async function runGates(rootIn: string, config: EngineConfig, options: Ru
   const root = resolve(rootIn);
   const only = options.only ? new Set(options.only) : null;
   const claims = !only || only.has('retired-claims') ? readClaims(root, config.claims.file) : [];
+  // Like the claims file, the list of real people is read only for the gate that asks.
+  const words = !only || only.has('secret-scan') ? config : { ...config, secrets: { ...config.secrets, realCreators: null } };
   const all: Gate[] = [sliceLayout, floatMoney, capabilityNotRole, migrationsForward, retiredClaims(claims),
     docLinks, secretScan, potetoAudit(GATE_IDS), anchorLock];
   const unknown = options.only?.filter((g) => !all.some((x) => x.id === g)) ?? [];
@@ -103,7 +105,7 @@ export async function runGates(rootIn: string, config: EngineConfig, options: Ru
   const gates = all.filter(g => (!only || only.has(g.id)) && (!paths || local.has(g.id)));
   const trackedP = gates.some((g) => g.id === 'doc-links') && config.docLinks.tracked ? gitTracked(root) : Promise.resolve(null);
   const exclude = paths ? [...config.exclude, ...scopeExcludes(root, paths, config.layout.manifests)] : config.exclude;
-  const scanned = await scan(root, { spec: buildSpec(root, config, claims), exclude, ...(options.read ? { read: options.read } : {}),
+  const scanned = await scan(root, { spec: buildSpec(root, words, claims), exclude, ...(options.read ? { read: options.read } : {}),
     ...(options.listed ? { listed: options.listed } : {}) });
   const files = paths ? scanned.files.filter(f => paths.has(f.path)) : scanned.files;
   const needsLinkTargets = paths && gates.some(g => g.id === 'doc-links') && files.some(f => f.links.length > 0);

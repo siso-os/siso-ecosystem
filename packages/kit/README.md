@@ -23,6 +23,26 @@ import { checkMatrix, pgRoleFindings, TempCluster, generateTypes } from '@siso/e
 import { replay, verifyPostCompaction } from '@siso/ecosystem/harness';
 ```
 
+## Real people out of tests
+
+`secret-scan` refuses a test that names a real person: in code, a comment or a data file, by name or by id. It is off until
+`gates.local.json` names your list and your own salt:
+
+```json
+{ "secrets": { "realCreators": { "listFile": "locks/real-people.json", "salt": "my-app:" } } }
+```
+
+The list holds hashes, never names: `{ "hashes": ["<64 characters>"] }`. Text is read as runs of letters and digits in lower
+case, so a name of two words is two hashes and a UUID is known by its first 8 digits. Leave out short and everyday words. To
+make one hash, run this with your salt, type the word, then press Enter and Ctrl-D, so that it stays out of your shell history:
+
+```sh
+node -e 'const w = require("node:fs").readFileSync(0, "utf8").trim().toLowerCase(); console.log(require("node:crypto").createHash("sha256").update(process.argv[1] + w).digest("hex"))' my-app:
+```
+
+A finding (`secret/real-creator`) gives the file and line, not the name. A list that is missing, empty or malformed stops the
+gate. Files under a `fixtures/` folder are not read. To switch it off, take `realCreators` out.
+
 ## Kit upgrades
 
 ```sh

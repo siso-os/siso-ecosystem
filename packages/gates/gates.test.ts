@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
+import { inspect } from 'node:util';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { ConfigError, DEFAULTS, loadConfig, loadRepoConfig, parseConfig } from './config.ts';
 import type { EngineConfig } from './config.ts';
@@ -219,6 +220,49 @@ test('secrets.allFiles: real creators are looked for in every file, not only tes
   assert.equal(hits.length, 1);
   assert.match(hits[0] ?? '', /real-creator src\/page\.ts$/);
   assert.ok(!hits.join('').includes(token), 'the name is never printed');
+});
+
+const PASTED = 'zzqqdrillname', A_HASH = createHash('sha256').update(`drill-salt:${PASTED}`).digest('hex');
+/** Runs the gates on a repo whose list of real people holds `text` (null: the setting names a file that is not there). */
+const withPeople = (text: string | null, only?: readonly string[]): Promise<unknown> => {
+  const files = { 'src/a.test.ts': 'export const a = 1;\n', ...(text === null ? {} : { 'people.json': text }) };
+  const cfg = parseConfig({ secrets: { realCreators: { listFile: 'people.json', salt: 'drill-salt:' } } });
+  return runGates(repo(files), cfg, { today: TODAY, ...(only ? { only } : {}) });
+};
+const refused = (why: RegExp) => (e: unknown): boolean => {
+  const said = inspect(e);
+  assert.match(said, why);
+  assert.match(said, /secrets\.realCreators\.listFile people\.json/, 'it names the setting and the file');
+  assert.ok(!said.includes(PASTED), 'whatever was pasted into the list is never printed');
+  return true;
+};
+
+test('a list of real people that is missing is refused, not read as nobody', async () => {
+  await assert.rejects(withPeople(null), refused(/does not exist/));
+});
+
+test('a list of real people with no hashes in it is refused', async () => {
+  for (const text of ['{}', '{"hash": []}', '{"hashes": "x"}', '"x"', 'null']) await assert.rejects(withPeople(text), refused(/has no "hashes" list/), text);
+});
+
+test('an empty list of real people is refused, in either shape', async () => {
+  for (const text of ['{"hashes": []}', '[]']) await assert.rejects(withPeople(text), refused(/lists nobody/), text);
+});
+
+test('a value that is not a sha256 is refused by its place in the list, and never printed', async () => {
+  for (const bad of [PASTED, '', A_HASH.slice(1), `${A_HASH}0`, A_HASH.toUpperCase(), `${A_HASH}\n`, 7, null, { name: PASTED }]) {
+    await assert.rejects(withPeople(JSON.stringify({ hashes: [A_HASH, bad] })), refused(/hash 2 is not a sha256/), JSON.stringify(bad));
+  }
+});
+
+test('a list of real people that is not JSON is refused without printing what is in it', async () => {
+  await assert.rejects(withPeople(`${PASTED}\n`), refused(/is not valid JSON/));
+});
+
+test('a good list loads in either shape, and only secret-scan asks for one', async () => {
+  for (const text of [JSON.stringify({ hashes: [A_HASH] }), JSON.stringify([A_HASH])]) await assert.doesNotReject(withPeople(text));
+  await assert.doesNotReject(withPeople(null, ['float-money']));
+  await assert.rejects(withPeople(null, ['secret-scan']), refused(/does not exist/));
 });
 
 test('gates.local.json: the repo vocabulary merges on top of the kit config, and may only add or tighten', () => {
