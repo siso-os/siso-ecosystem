@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { makeTmp } from '../../test-support/support.ts';
 import {
   PRIMITIVES, UNIVERSAL_CLASSES, checkOssFence, cleanRoomScrub, isProvenProductionScar,
-  readDenyList, runScarPromote, scaffoldAstGrepRule, scanScarsForPromotion, type ScarRow,
+  lessonFromScar, readDenyList, runScarPromote, scaffoldAstGrepRule, scanScarsForPromotion, type ScarRow,
 } from './index.ts';
 
 const DENY = ['Marrowgate Partners', 'Velkhorn', 'Bo'];
@@ -329,4 +329,60 @@ test('security-os and comms-gate primitives guard webhook, shared-env, and silen
       ['P-3', 'guarded', 'packages/comms-gate/index.ts'],
     ],
   );
+});
+
+const TIMER = {
+  patterns: ['setTimeout($JOB, Infinity)'], message: 'Infinity is read as no wait at all', fix: 'Leave the timer out.',
+  bad: ['setTimeout(stop, Infinity);', 'const t = setTimeout(() => { stop(a, b); }, Infinity)'],
+  good: ['setTimeout(stop, 5_000);', 'setTimeout(stop, Math.min(wait, MOST));'],
+};
+const ROW = { id: 'VK-77', title: 'The night porter switched the lamps off while guests were still at dinner', universalClass: 'timer-without-end' };
+
+test('a row that brings its rule is promoted, one that says it is its own is not, and a muddle is malformed', () => {
+  const brings = one({ universalClass: 'timer-without-end', universalRule: TIMER, severity: 'low' });
+  assert.deepEqual([brings.verdict, brings.hasRule, brings.bringsRule], ['promote', true, true]);
+  assert.equal(one({ universalRule: TIMER }).verdict, 'malformed', 'a rule without a class');
+  assert.equal(one({ own: true, severity: 'P0' }).verdict, 'local');
+  assert.equal(one({ own: true, universalClass: 'timer-without-end' }).verdict, 'malformed');
+  assert.equal(one({ own: 'yes' }).verdict, 'malformed');
+});
+
+test('a lesson holds nothing of the row it came from', () => {
+  const why = (row: Readonly<Record<string, unknown>>, deny = DENY): string => {
+    const r = lessonFromScar({ ...ROW, universalRule: TIMER, ...row }, deny);
+    return r.ok ? '' : r.error;
+  };
+  const rule = (over: Readonly<Record<string, unknown>>): Record<string, unknown> => ({ universalRule: { ...TIMER, ...over } });
+  assert.equal(why({}), '');
+  assert.match(why({}, []), /needs a deny list/);
+  assert.match(why(rule({ message: 'Velkhorn waited for ever' })), /the fence refused it: private-term/);
+  assert.match(why(rule({ fix: 'See VK-77.' })), /repeats the row's own `id`/);
+  assert.match(why(rule({ message: 'switched the lamps off while guests were still at dinner' })), /own `title`/);
+  const planted = why({ plant: { file: 'src/a.ts', search: 'x', replace: 'const t = setTimeout(() => { stop(a, b); }, Infinity)' } });
+  assert.match(planted, /own `plant`: write the rule and its examples anew/);
+  assert.doesNotMatch(planted, /Infinity/, 'the reason does not repeat it either');
+  assert.match(why(rule({ good: [TIMER.good[0], TIMER.bad[0]] })), /blames correct code/);
+  const known = { patterns: ['fetch($URL).then($DONE)'], bad: ['fetch(a).then(b)', 'fetch(c).then(d)'], good: ['fetch(a, b).then(c)', 'fetch(a, c)'] };
+  assert.match(why(rule(known)), /no-time-limit finds every one/);
+});
+
+test('the command writes one file for each lesson, says why it refused one, and a guarded class is not written again', (t) => {
+  const repo = makeTmp(t), bedrock = smallBedrock(t), deny = join(repo, 'deny.txt'), lessons = join(bedrock, 'packages/gates/lessons');
+  writeFileSync(deny, DENY.join('\n'));
+  const scars = [{ ...ROW, universalRule: TIMER }, { ...ROW, id: 'VK-78', universalRule: TIMER },
+    { ...ROW, id: 'VK-79', universalClass: 'timer-with-a-name', universalRule: { ...TIMER, fix: 'Ask Oskarsholm Hotel.' } }];
+  writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ scars }));
+  const args = ['--repo', repo, '--bedrock', bedrock, '--lessons', lessons], wrote = join(lessons, 'timer-without-end.json');
+  assert.match(run(args).err, /needs --deny-file/);
+  const first = run([...args, '--deny-file', deny, '--deny', 'Oskarsholm']);
+  assert.deepEqual([first.code, first.out.split('\n').filter((l) => l.startsWith('wrote '))], [1, [`wrote ${wrote}`]]);
+  assert.match(first.err, /timer-without-end: not written, a lesson of this class is there already\ntimer-with-a-name: not written, the fence refused/);
+  const text = readFileSync(wrote, 'utf8');
+  assert.doesNotMatch(text, /VK-7|porter/);
+  const again = parseJson(run([...args, '--json', '--deny-file', deny, '--deny', 'Oskarsholm']).out);
+  assert.ok(isRecord(again) && Array.isArray(again['scars']) && Array.isArray(again['lessons']));
+  const of = (list: readonly unknown[], key: string): unknown[] => list.map((r) => (isRecord(r) ? r[key] : null));
+  assert.deepEqual(of(again['scars'], 'verdict'), ['guarded', 'guarded', 'promote']);
+  assert.deepEqual([of(again['lessons'], 'id'), of(again['lessons'], 'file')], [['VK-79'], [null]]);
+  assert.equal(readFileSync(wrote, 'utf8'), text);
 });

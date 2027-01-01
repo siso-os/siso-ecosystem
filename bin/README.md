@@ -16,6 +16,7 @@ Run `node bin/siso.ts verify-routes --url http://127.0.0.1:3000 --config routes.
 
 Run these through `node bin/siso.ts` from a full checkout. Each forwards its arguments and exit code to the underlying tool.
 
+- `scar-promote --repo DIR --lessons packages/gates/lessons --deny-file FILE` turns the lessons a repo hands in into [rules of the shared check](../packages/gates/lessons/README.md).
 - `edg-compile graph.edg.json --check` proves a graph. Use `--all --out DIR` for contracts and database tests in a fresh directory, adding `--previous old.edg.json` to plan a forward migration.
 - `screen-matrix --trace receipt.json --json` checks viewport coverage. `structure-lock verify --json` checks the screen structure fixture.
 - `structural-gates --repo . --config gates.json --json` checks configured migration, schema, service and route rules. `workflow-credentials .` checks workflow permissions.

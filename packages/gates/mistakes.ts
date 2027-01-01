@@ -4,9 +4,13 @@
 import { runInNewContext } from 'node:vm';
 import { blank, lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
 import { lintMigration, statements } from './gates/migrations-forward.ts';
+import { findLesson, readLessons, type Lesson } from './lessons.ts';
+
+let lessons: readonly Lesson[] | undefined; // read once, and only when there is code to look at
 
 export interface Mistake {
-  readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
+  readonly rule: `lesson/${string}`
+    | 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
     | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins' | 'never-starts'
     | 'two-hold-the-lock' | 'missing-setting-default' | 'weak-signature-check' | 'cache-without-ttl' | 'says-sent'
     | 'reader-waits-for-ever' | 'lost-when-the-page-closes' | 'not-a-number-gets-in' | 'percent-stops-it'
@@ -466,6 +470,9 @@ function inCode(file: string, text: string): Mistake[] {
   const add = (rule: Mistake['rule'], from: number, to: number, message: string, fix: string): void => {
     found.push({ rule, file, line: lineAt(starts, from), end: lineAt(starts, to), message, fix });
   };
+  for (const one of lessons ??= readLessons()) {
+    for (const { from, to } of findLesson(one, text, file.endsWith('x'))) add(`lesson/${one.id}`, from, to, one.message, one.fix);
+  }
   for (const m of code.matchAll(/(?<![\w$.]|function\s+)(?:globalThis\.)?fetch\s*\(/g)) {
     const { list, close } = args(code, m.index + m[0].length - 1);
     const handler = /^\s*(?::\s*[\w.]+(?:<[^;{]*>)?\s*)?\{/.test(code.slice(close + 1, close + 200)); // `fetch(request): Response {` makes one
