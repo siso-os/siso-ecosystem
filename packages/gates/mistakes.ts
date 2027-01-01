@@ -663,6 +663,21 @@ export const PROVEN: Readonly<Partial<Record<Mistake['rule'], 'stop' | 'lead'>>>
   'overlaps-itself': 'lead', 'open-redirect': 'lead', 'csv-formula': 'lead', 'no-bound': 'lead', 'no-cap': 'lead',
 };
 
+/**
+ * Effective enforcement for any rule: `stop` refuses a change, `warn` reports without blocking, `lead` stays silent unless asked.
+ * Promoted lessons start at `warn` and escalate to `stop` once graduated to `block` with verified zero-FP corpus evidence.
+ */
+export function enforcementOf(rule: Mistake['rule'], loaded?: readonly Lesson[]): 'stop' | 'warn' | 'lead' {
+  const builtin = PROVEN[rule];
+  if (builtin !== undefined) return builtin;
+  if (rule.startsWith('lesson/')) {
+    const id = rule.slice('lesson/'.length);
+    const hit = (loaded ?? (lessons ??= readLessons())).find((l) => l.id === id);
+    return hit?.enforcement === 'block' ? 'stop' : 'warn';
+  }
+  return 'warn';
+}
+
 /** What one file holds of the mistakes above, in the order they appear. Tests and generated files are left alone. */
 export function knownMistakes(file: string, text: string): Mistake[] {
   if (MIGRATION.test(file)) return TEST.test(file) ? [] : inMigration(file, text);

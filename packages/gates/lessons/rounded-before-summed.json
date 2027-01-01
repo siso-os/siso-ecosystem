@@ -1,0 +1,28 @@
+{
+  "patterns": [
+    ".reduce(($ACC, $ITEM) => $SUM + Math.round($EXPR), 0)",
+    ".reduce(($ACC, $ITEM) => $SUM + Math.ceil($EXPR), 0)",
+    ".reduce(($ACC, $ITEM) => $SUM + Math.floor($EXPR), 0)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "rounding every line item before summing accumulates rounding drift across many small rows",
+  "fix": "Accumulate exact minor units or unrounded values inside reduce and apply rounding once to the final total.",
+  "bad": [
+    "const total = lines.reduce((acc, line) => acc + Math.round(line.qty * line.unitPrice), 0);",
+    "const total = charges.reduce((sum, row) => sum + Math.ceil(row.feeRate * row.amount), 0);",
+    "const total = splits.reduce((acc, part) => acc + Math.floor(part.weight * share), 0);"
+  ],
+  "good": [
+    "const total = Math.round(lines.reduce((acc, line) => acc + line.qty * line.unitPrice, 0));",
+    "const total = Math.ceil(charges.reduce((sum, row) => sum + row.feeRate * row.amount, 0));"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-01",
+    "filesScanned": 1258,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

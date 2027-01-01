@@ -8,3 +8,5 @@ export { buildIndex } from './src/query.ts';
 export { audit } from './src/audit.ts';
 export { buildCiWiringPlan, renderCiWiringPlan, scanModuleWiringDepth } from './src/ci-wiring-plan.ts';
 export type { CiWiringPlan, ModuleDepthReport, ModuleStatus, ModuleWiring, RunCost, ShelvedPackage, WiringAction, WiringStep } from './src/ci-wiring-plan.ts';
+export { auditUnwired, problemsOf, toMarkdown } from './unwired-ferraris.ts';
+export type { PackageWiring, Start, Texts, UnwiredReport, Wiring } from './unwired-ferraris.ts';

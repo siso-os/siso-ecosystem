@@ -1,0 +1,33 @@
+{
+  "patterns": [
+    "for (let $I = 0; $$$) { $$$ }",
+    "while ($$$) { $$$ }"
+  ],
+  "needs": [
+    "'Idempotency-Key': randomUUID()",
+    "'Idempotency-Key': crypto.randomUUID()",
+    "'idempotency-key': randomUUID()",
+    "'idempotency-key': crypto.randomUUID()"
+  ],
+  "unless": [],
+  "message": "a new idempotency key is generated on every retry attempt, so retries can execute the same write twice",
+  "fix": "Generate the idempotency key once before the retry loop and reuse that same key across every attempt.",
+  "bad": [
+    "for (let attempt = 0; attempt < 3; attempt++) { try { return await post(order, { headers: { 'Idempotency-Key': randomUUID() } }); } catch { await wait(100); } }",
+    "for (let i = 0; i < maxRetries; i++) { try { return await sendCharge(body, { headers: { 'Idempotency-Key': crypto.randomUUID() } }); } catch { await backoff(i); } }",
+    "while (attempt < 3) { attempt++; try { return await post(order, { headers: { 'idempotency-key': randomUUID() } }); } catch { continue; } }",
+    "while (retries > 0) { retries--; try { return await post(order, { headers: { 'idempotency-key': crypto.randomUUID() } }); } catch { await wait(50); } }"
+  ],
+  "good": [
+    "const key = randomUUID(); for (let attempt = 0; attempt < 3; attempt++) { try { return await post(order, { headers: { 'Idempotency-Key': key } }); } catch { await backoff(attempt); } }",
+    "for (const order of orders) { await post(order, { headers: { 'Idempotency-Key': randomUUID() } }); }"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-01",
+    "filesScanned": 1258,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

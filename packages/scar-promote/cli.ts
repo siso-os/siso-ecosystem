@@ -8,18 +8,23 @@
 //                       on its own examples first, and nothing that exists is written over.
 //   --lessons <dir>     write <class>.json for every scar that brings its own rule (`universalRule`), as the shared check reads it. Each is proved
 //                       on its own examples, and refused when it holds a private name or the row's own words or code.
+//   --graduate <file>   verify a lesson JSON across --corpus repo(s) and graduate it from `warn` to `block` when falsePositives === 0
+//   --corpus <dir>      repository directory scanned by --graduate (repeat for multiple repos)
+//   --verified-at <day> ISO YYYY-MM-DD date recorded on graduation (default: UTC today)
+//   --true-positives N  number of corpus hits manually verified as real bugs (default: 0; any extra hit counts as a false positive)
 //   --deny <name>       one more private name (repeat it): the client's own, say
 //   --deny-file <file>  the private names (or $SISO_OSS_DENY_FILE); --out and --lessons need one
 // Exit 0 done, 1 something waits or was refused, 2 wrong use.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { generateScarRule } from '../compound/scar-to-rule.api.ts';
 import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
+import { parseLesson } from '../gates/index.ts';
 import { PRIMITIVES } from './classes.ts';
 import { readDenyList } from './fence.ts';
-import { lessonFromScar } from './lessons.ts';
+import { evaluateLessonCorpus, graduateLesson, lessonFromScar } from './lessons.ts';
 import { scaffoldAstGrepRule, type Scaffold } from './scaffold.ts';
 import { scanScarsForPromotion, type Bedrock, type ScarRow } from './scan.ts';
 
@@ -84,6 +89,74 @@ function handIn(rows: readonly ScarRow[], scars: unknown, dir: string, denyTerms
   });
 }
 
+const CORPUS_SKIP_DIR = new Set(['.git', 'node_modules', '.out', 'dist', 'build', 'coverage', 'scratch', 'worktrees', '.next', 'target']);
+const CORPUS_CODE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+
+function collectCorpusFiles(root: string, prefix: string, out: Map<string, string>, dir = ''): void {
+  for (const item of readdirSync(join(root, dir), { withFileTypes: true })) {
+    if (CORPUS_SKIP_DIR.has(item.name)) continue;
+    const rel = dir === '' ? item.name : `${dir}/${item.name}`;
+    if (item.isDirectory()) collectCorpusFiles(root, prefix, out, rel);
+    else if (item.isFile() && CORPUS_CODE.test(item.name)) out.set(`${prefix}/${rel}`, readFileSync(join(root, rel), 'utf8'));
+  }
+}
+
+function runGraduate(
+  lessonFile: string,
+  corpora: readonly string[],
+  verifiedAt: string,
+  truePositives: number,
+  jsonMode: boolean,
+  io: PromoteIo,
+): 0 | 1 | 2 {
+  if (corpora.length === 0) { io.err('--graduate requires at least one --corpus <dir>'); return 2; }
+  if (!Number.isSafeInteger(truePositives) || truePositives < 0) { io.err('--true-positives must be a non-negative integer'); return 2; }
+  const fullPath = resolve(lessonFile);
+  if (!fullPath.endsWith('.json')) { io.err('--graduate expects a <class>.json lesson file'); return 2; }
+  const id = basename(fullPath, '.json');
+  let parsedLesson;
+  try {
+    parsedLesson = parseLesson(id, parseJson(readFileSync(fullPath, 'utf8')));
+  } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
+  if (!parsedLesson.ok) { io.err(`${id}: ${parsedLesson.error}`); return 1; }
+  const files = new Map<string, string>();
+  try {
+    for (const [i, dir] of corpora.entries()) collectCorpusFiles(resolve(dir), `repo${i}`, files);
+  } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
+  const evalRes = evaluateLessonCorpus(parsedLesson.value, files);
+  const falsePositives = Math.max(0, evalRes.hits.length - truePositives);
+  const effectiveTruePositives = Math.min(truePositives, evalRes.hits.length);
+  const grad = graduateLesson(parsedLesson.value, {
+    verifiedAt,
+    filesScanned: evalRes.filesScanned,
+    reposScanned: corpora.length,
+    falsePositives,
+    truePositives: effectiveTruePositives,
+  });
+  if (!grad.ok) {
+    if (jsonMode) {
+      io.out(JSON.stringify({
+        schema: 'siso.scar-graduate/1', id, ok: false, filesScanned: evalRes.filesScanned,
+        reposScanned: corpora.length, hits: evalRes.hits.length, falsePositives, error: grad.error,
+      }, null, 2));
+    } else {
+      for (const h of evalRes.hits.slice(0, 10)) io.err(`  hit ${h.file} @${h.from}`);
+      io.err(`${id}: graduation refused, ${grad.error}`);
+    }
+    return 1;
+  }
+  writeFileWhole(fullPath, grad.value.text);
+  if (jsonMode) {
+    io.out(JSON.stringify({
+      schema: 'siso.scar-graduate/1', id, ok: true, enforcement: 'block',
+      filesScanned: evalRes.filesScanned, reposScanned: corpora.length, falsePositives: 0, truePositives: effectiveTruePositives,
+    }, null, 2));
+  } else {
+    io.out(`graduated ${id} to block (${evalRes.filesScanned} files across ${corpora.length} repo(s), 0 false positives)`);
+  }
+  return 0;
+}
+
 export function runScarPromote(argv: readonly string[], io: PromoteIo): 0 | 1 | 2 {
   let v;
   try {
@@ -92,8 +165,15 @@ export function runScarPromote(argv: readonly string[], io: PromoteIo): 0 | 1 | 
       check: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
       out: { type: 'string' }, lessons: { type: 'string' }, 'deny-file': { type: 'string' },
       deny: { type: 'string', multiple: true, default: [] }, own: { type: 'string', multiple: true, default: [] },
+      graduate: { type: 'string' }, corpus: { type: 'string', multiple: true, default: [] },
+      'verified-at': { type: 'string' }, 'true-positives': { type: 'string', default: '0' },
     } }).values;
   } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
+  if (v.graduate !== undefined) {
+    const day = v['verified-at'] ?? new Date().toISOString().slice(0, 10);
+    const tp = Number(v['true-positives']);
+    return runGraduate(v.graduate, v.corpus, day, tp, v.json, io);
+  }
   const denyFile = v['deny-file'] ?? io.env['SISO_OSS_DENY_FILE'];
   const writes = v.out !== undefined || v.lessons !== undefined;
   if (writes && !denyFile) { io.err('--out or --lessons needs --deny-file (or $SISO_OSS_DENY_FILE): the names that must not get out'); return 2; }

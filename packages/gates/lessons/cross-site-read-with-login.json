@@ -1,0 +1,26 @@
+{
+  "patterns": [
+    "{ $$$ origin: '*', $$$ credentials: true $$$ }",
+    "{ $$$ credentials: true, $$$ origin: '*' $$$ }"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "wildcard CORS origin combined with credentials: true is invalid per fetch spec and signals overly broad credentialed cross-site access",
+  "fix": "Allow only an explicit list of trusted origins when credentials: true is enabled, or set credentials: false for public wildcard endpoints.",
+  "bad": [
+    "app.use(cors({ origin: '*', credentials: true }));",
+    "const corsConfig = { methods: ['GET', 'POST'], credentials: true, origin: '*' };"
+  ],
+  "good": [
+    "app.use(cors({ origin: 'https://app.example.com', credentials: true }));",
+    "const corsConfig = { origin: '*', credentials: false };"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-01",
+    "filesScanned": 1258,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

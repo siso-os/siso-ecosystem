@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { field, parseJson } from '../packages/contract/contract.api.ts';
-import { checkWorkflowPhysics, knownMistakes, PROVEN } from '../packages/gates/index.ts';
+import { checkWorkflowPhysics, enforcementOf, knownMistakes } from '../packages/gates/index.ts';
 import { inspectEveryTestRuns as inspectTests } from '../packages/truth/index.ts';
 
 const CHECKS = ['secrets', 'tests', 'workflows', 'hygiene', 'mistakes'] as const;
@@ -309,8 +309,9 @@ function checkMistakes(repo: string, added: ReadonlyMap<string, readonly AddedLi
     const { status, stdout } = git(repo, ['show', `HEAD:${file}`]); // from git: a large repository checks out only what it needs
     if (status !== 0) throw new Error(`cannot read ${file} at HEAD`);
     for (const m of knownMistakes(file, stdout)) {
-      if (PROVEN[m.rule] === 'lead' || !lines.some((l) => l.line >= m.line && l.line <= m.end)) continue;
-      const severity = PROVEN[m.rule] === 'stop' ? 'error' : 'warning';
+      const mode = enforcementOf(m.rule);
+      if (mode === 'lead' || !lines.some((l) => l.line >= m.line && l.line <= m.end)) continue;
+      const severity = mode === 'stop' ? 'error' : 'warning';
       findings.push({ check: 'mistakes', severity, rule: `mistakes/${m.rule}`, file, line: m.line, message: m.message, fix: m.fix });
     }
   }

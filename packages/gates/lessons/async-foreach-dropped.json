@@ -1,0 +1,26 @@
+{
+  "patterns": [
+    ".forEach(async ($$$) => { $$$ })",
+    ".forEach(async $ITEM => { $$$ })"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "Array.prototype.forEach ignores returned promises, so async work runs unawaited and rejections are dropped",
+  "fix": "Use a `for (const item of list)` loop with `await`, or map promises with bounded concurrency and await them.",
+  "bad": [
+    "items.forEach(async (item) => { await saveRecord(item); });",
+    "tasks.forEach(async task => { await dispatch(task); });"
+  ],
+  "good": [
+    "for (const item of items) { await saveRecord(item); }",
+    "items.forEach((item) => { seen.add(item.id); });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-01",
+    "filesScanned": 1258,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

@@ -283,7 +283,7 @@ export function scanModuleWiringDepth(root: string): ModuleDepthReport {
     return [...new Set([...doors, ...own])].toSorted((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))[0] ?? null;
   };
 
-  const wired = new Set(packages.filter((p) => p.status === 'WIRED').map((p) => p.name));
+  const wired = new Set(packages.filter((p) => p.status === 'runtime-plug' || p.status === 'consumer-used').map((p) => p.name));
   const modules = programs.flatMap((file): ModuleWiring[] => {
     const name = packageOf(file) ?? '', lines = (texts.get(file) ?? '').trimEnd().split('\n').length;
     if (!wired.has(name) || !JS.test(file) || NOT_A_MODULE.test(file) || lines <= MIN_LINES || read.isDoor(file)) return [];
@@ -293,7 +293,9 @@ export function scanModuleWiringDepth(root: string): ModuleDepthReport {
       entrypoint: hot.get(file) ?? typed.get(file) ?? hotEntry(name),
     }];
   }).toSorted((a, b) => (a.file < b.file ? -1 : 1));
-  const cliOnly = packages.filter((p) => p.status === 'CLI_ONLY_NO_CI').map((p): ShelvedPackage => {
+  const cliOnly = packages
+    .filter((p) => (p.status === 'unused' || p.status === 'synthetic-only') && p.cli.length > 0)
+    .map((p): ShelvedPackage => {
     const entrypoint = typedEntry(p.name, p.cli.filter((c) => JS.test(c) && texts.has(c)));
     const mine = inPackage(p.name).filter((f) => typed.has(f));
     return { package: p.name, entrypoint, tests: files.filter((f) => packageOf(f) === p.name && /\.(?:test|spec)\./.test(f)).toSorted(), cost: costOf(mine) };

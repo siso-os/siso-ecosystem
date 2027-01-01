@@ -44,6 +44,15 @@ export type {
   TenantBoundary,
 } from './human-send-wall.ts';
 export {
+  DEFAULT_LINK_SAFETY_POLICY,
+  checkOutboundLinkSafety,
+  classifyInternalHost,
+  extractUrls,
+  findCredentialQueryParams,
+  isSignInUrl,
+} from './link-safety.ts';
+export type { LinkSafetyPolicy } from './link-safety.ts';
+export {
   COMMS_SUPPORT_MEETING_SCHEMA,
   DEFAULT_MEETING_GOVERNANCE_POLICY,
   DEFAULT_SUPPORT_SLA_POLICY,

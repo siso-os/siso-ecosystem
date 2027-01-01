@@ -1,0 +1,28 @@
+{
+  "patterns": [
+    "catch ($ERR) { $$$ console.error($$$) $$$ process.exit(0) $$$ }",
+    "catch ($ERR) { $$$ process.stderr.write($$$) $$$ process.exit(0) $$$ }",
+    "catch ($ERR) { $$$ console.error($$$) $$$ process.exitCode = 0 $$$ }"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "this catch block prints an error to stderr and exits 0, so callers and CI treat a failure as a clean pass",
+  "fix": "Exit with a non-zero status code (such as `process.exitCode = 1`) after reporting the error.",
+  "bad": [
+    "try { await runJob(); } catch (err) { console.error('job failed', err); process.exit(0); }",
+    "try { await syncAll(); } catch (error) { process.stderr.write(String(error)); process.exit(0); }",
+    "try { await migrate(); } catch (err) { console.error(err); process.exitCode = 0; }"
+  ],
+  "good": [
+    "try { await runJob(); } catch (err) { console.error('job failed', err); process.exit(1); }",
+    "try { await migrate(); } catch (err) { process.stderr.write(String(err)); process.exitCode = 1; }"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-01",
+    "filesScanned": 1258,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

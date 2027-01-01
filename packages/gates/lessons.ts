@@ -1,11 +1,27 @@
 // Lessons as data. A mistake one repo paid for becomes one file in `lessons/`, and the next release looks for it in every repo that runs the
 // shared check. There is no code to write, so a client's repo can hand one in by itself (packages/scar-promote). Each file carries its proof:
-// code that has the mistake and correct code like it, both run by lessons.test.ts. A lesson warns. It never refuses a change.
+// code that has the mistake and correct code like it, both run by lessons.test.ts. A lesson starts at `warn` and graduates to `block` only
+// with recorded zero-false-positive corpus verification evidence (`graduation`).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { err, ok, type Parsed } from '../contract/index.ts';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { lexJs } from '../scan/scan.api.ts';
+
+export type LessonEnforcement = 'warn' | 'block';
+
+export interface LessonGraduation {
+  /** ISO calendar date (YYYY-MM-DD) when the corpus check verified zero false positives. */
+  readonly verifiedAt: string;
+  /** Number of non-test source files scanned during verification (>= MIN_GRADUATION_FILES). */
+  readonly filesScanned: number;
+  /** Number of distinct repositories scanned (>= 1). */
+  readonly reposScanned: number;
+  /** Verified false positives across the corpus scan; MUST be 0 to graduate to `block`. */
+  readonly falsePositives: number;
+  /** Verified true positives caught during the corpus scan (>= 0). */
+  readonly truePositives: number;
+}
 
 export interface LessonText {
   /** Code as it is written. `$NAME` is one expression, `$$$` any amount of code, both with their brackets closed. Any of them is a hit. */
@@ -16,9 +32,16 @@ export interface LessonText {
   readonly unless: readonly string[];
   readonly message: string; readonly fix: string;
   readonly bad: readonly string[]; readonly good: readonly string[];
+  readonly enforcement?: LessonEnforcement;
+  readonly graduation?: LessonGraduation;
 }
-export interface Lesson extends LessonText { readonly id: string }
+export interface Lesson extends LessonText {
+  readonly id: string;
+  readonly enforcement: LessonEnforcement;
+}
 export interface LessonHit { readonly from: number; readonly to: number }
+
+export const MIN_GRADUATION_FILES = 500;
 
 interface Token { readonly text: string; readonly from: number; readonly to: number }
 /** `close[i]` is the place of the bracket that closes the one at `i`, or -1. */
@@ -30,7 +53,8 @@ const CLOSES: Readonly<Record<string, string>> = { ')': '(', ']': '[', '}': '{' 
 /** One expression does not run on into the next statement, also where nobody writes semicolons. */
 const ENDS_ONE = new Set([',', ';', 'const', 'let', 'var', 'return', 'if', 'for', 'while', 'throw']);
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,7}$/;
-const FIELDS = new Set(['patterns', 'needs', 'unless', 'message', 'fix', 'bad', 'good']);
+const FIELDS = new Set(['patterns', 'needs', 'unless', 'message', 'fix', 'bad', 'good', 'enforcement', 'graduation']);
+const GRAD_FIELDS = new Set(['verifiedAt', 'filesScanned', 'reposScanned', 'falsePositives', 'truePositives']);
 const MOST = { patterns: 6, needs: 12, unless: 12, bad: 8, good: 8 } as const;
 
 /** Comments, spaces, a last comma and the kind of quote make no difference. */
@@ -127,12 +151,69 @@ function patternProblem(pattern: string): string | null {
   return fixed.length >= 4 && fixed.some((t) => NAME.test(t)) ? null : 'it names too little of the code, so it would be found everywhere';
 }
 
+function nonNegInt(v: unknown): number | null {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+}
+
+function validIsoDate(v: unknown): string | null {
+  if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(v)) return null;
+  const ms = Date.parse(v);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(v) ? v : null;
+}
+
+/** Validate graduation evidence fail-closed. */
+export function parseGraduation(raw: unknown): Parsed<LessonGraduation> {
+  if (!isRecord(raw)) return err('graduation must be an object with verifiedAt, filesScanned, reposScanned, falsePositives and truePositives');
+  const odd = Object.keys(raw).find((k) => !GRAD_FIELDS.has(k));
+  if (odd !== undefined) return err(`graduation.${odd} is not a recognized field`);
+  const verifiedAt = validIsoDate(raw['verifiedAt']);
+  if (verifiedAt === null) return err('graduation.verifiedAt must be a valid YYYY-MM-DD calendar date');
+  const filesScanned = nonNegInt(raw['filesScanned']);
+  const reposScanned = nonNegInt(raw['reposScanned']);
+  const falsePositives = nonNegInt(raw['falsePositives']);
+  const truePositives = nonNegInt(raw['truePositives']);
+  if (filesScanned === null || reposScanned === null || falsePositives === null || truePositives === null) {
+    return err('graduation counts (filesScanned, reposScanned, falsePositives, truePositives) must be non-negative integers');
+  }
+  return ok({ verifiedAt, filesScanned, reposScanned, falsePositives, truePositives });
+}
+
+/** Reason graduation to `block` is refused, or null when proven zero-FP on enough files. */
+export function checkGraduationReady(graduation: LessonGraduation): string | null {
+  if (graduation.falsePositives > 0) {
+    return `cannot graduate to block with ${graduation.falsePositives} false positive(s): must be 0`;
+  }
+  if (graduation.filesScanned < MIN_GRADUATION_FILES) {
+    return `cannot graduate to block after scanning only ${graduation.filesScanned} files (minimum ${MIN_GRADUATION_FILES})`;
+  }
+  if (graduation.reposScanned < 1) {
+    return 'cannot graduate to block without scanning at least 1 repository';
+  }
+  return null;
+}
+
 /** A lesson from a file or from a client's row, with its proof run. The error says what to mend. */
 export function parseLesson(id: string, raw: unknown): Parsed<Lesson> {
   if (!ID.test(id)) return err('the class must be two or more words, kebab-case');
   if (!isRecord(raw)) return err('a lesson is an object with patterns, message, fix, bad and good');
   const odd = Object.keys(raw).find((k) => !FIELDS.has(k));
   if (odd !== undefined) return err(`${odd} is no field of a lesson`);
+  const rawEnforcement = raw['enforcement'];
+  if (rawEnforcement !== undefined && rawEnforcement !== 'warn' && rawEnforcement !== 'block') {
+    return err('enforcement must be `warn` or `block`');
+  }
+  const enforcement: LessonEnforcement = rawEnforcement ?? 'warn';
+  let graduation: LessonGraduation | undefined;
+  if (raw['graduation'] !== undefined) {
+    const parsedGrad = parseGraduation(raw['graduation']);
+    if (!parsedGrad.ok) return err(parsedGrad.error);
+    graduation = parsedGrad.value;
+  }
+  if (enforcement === 'block') {
+    if (graduation === undefined) return err('enforcement `block` requires graduation proof with 0 false positives');
+    const notReady = checkGraduationReady(graduation);
+    if (notReady !== null) return err(notReady);
+  }
   const patterns = lines(raw['patterns'], MOST.patterns), needs = lines(raw['needs'] ?? [], MOST.needs), unless = lines(raw['unless'] ?? [], MOST.unless);
   const bad = lines(raw['bad'], MOST.bad), good = lines(raw['good'], MOST.good), message = line(raw['message']), fix = line(raw['fix']);
   if (!patterns?.length || needs === null || unless === null) {
@@ -141,7 +222,10 @@ export function parseLesson(id: string, raw: unknown): Parsed<Lesson> {
   if (message === '' || fix === '') return err('message and fix are one line each, of at most 300 characters');
   if (bad === null || good === null || bad.length < 2 || good.length < 2) return err('bad and good need two examples each, at most 8');
   for (const p of patterns) { const no = patternProblem(p); if (no !== null) return err(`the pattern \`${p}\`: ${no}`); }
-  const lesson: Lesson = { id, patterns, needs, unless, message, fix, bad, good };
+  const lesson: Lesson = {
+    id, patterns, needs, unless, message, fix, bad, good, enforcement,
+    ...(graduation === undefined ? {} : { graduation }),
+  };
   const missed = bad.findIndex((one) => findLesson(lesson, one).length === 0), blamed = good.findIndex((one) => findLesson(lesson, one).length > 0);
   if (missed >= 0) return err(`it does not see its own mistake: bad example ${missed + 1}`);
   if (blamed >= 0) return err(`it blames correct code: good example ${blamed + 1}`);

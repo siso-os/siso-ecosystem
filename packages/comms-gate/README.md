@@ -23,7 +23,10 @@ Exit `0` is clean, `1` has findings, `2` is bad usage or unreadable config. `--j
   drops (`sent`/`delivered` with empty `providerMessageId`), missing `ackedAtMs`, unacknowledged sends past criticality SLA, failed/bounced
   transactional/critical messages without dead-letter capture, per-message/window retry storms, and channel SPOF (`< 2` healthy critical channels).
 - **`human-send-wall.ts`**: Blocks autonomous external/first-contact sends without explicit human `approvedBy` + `approvalToken`, enforces
-  canonical UTC timestamps and client-local quiet hours via IANA timezones, and rejects secret, cross-tenant brand, tenant ID, or PII leaks.
+  canonical UTC timestamps and client-local quiet hours via IANA timezones, rejects secret, cross-tenant brand, tenant ID, or PII leaks,
+  and runs outbound link-safety checks on external messages.
+- **`link-safety.ts`**: Pure guard refusing sign-in/magic-link URLs, credential/token query/fragment/userinfo parameters (without echoing secret
+  values), and internal/private host URLs (localhost, RFC1918, tailnet/CGNAT, link-local, internal staging) in outbound client messages.
 - **`support-meeting-gate.ts`**: Audits support ticket queues for first-response/resolution SLA breaches, silent orphaned tickets (no owner or
   stale past escalation threshold), priority misrouting, and `>= 3` reopen loops without root-cause escalation; and enforces meeting/call
   recording & transcript consent proof (all-party / jurisdiction-aware, failing closed on missing or post-start consent), raw recording TTL

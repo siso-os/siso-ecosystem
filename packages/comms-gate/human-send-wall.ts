@@ -5,6 +5,8 @@
 import { findSecrets } from '../contract/contract.api.ts';
 import { finding } from './finding.ts';
 import type { Finding } from './finding.ts';
+import { checkOutboundLinkSafety } from './link-safety.ts';
+import type { LinkSafetyPolicy } from './link-safety.ts';
 import type { CommsChannel } from './receipt-reconciler.ts';
 
 export type MessageAudience = 'internal' | 'client' | 'prospect' | 'external';
@@ -51,6 +53,7 @@ export interface SendWallPolicy {
   readonly quietHours: QuietHoursWindow;
   readonly allowEmergencyQuietOverride: boolean;
   readonly minApprovalTokenLength: number;
+  readonly linkSafety?: LinkSafetyPolicy;
 }
 
 export const DEFAULT_SEND_WALL_POLICY: SendWallPolicy = {
@@ -311,9 +314,11 @@ function checkBoundaryLeaks(msg: OutboundMessage, at: string): Finding[] {
 
 export function checkHumanSendWall(msg: OutboundMessage, policy: SendWallPolicy = DEFAULT_SEND_WALL_POLICY): Finding[] {
   const at = `messages.${msg.id}`;
+  const combined = `${msg.subject ?? ''}\n${msg.body}`;
   return [
     ...checkApproval(msg, policy, at),
     ...checkQuietHours(msg, policy, at),
     ...checkBoundaryLeaks(msg, at),
+    ...(EXTERNAL_AUDIENCES.has(msg.audience) ? checkOutboundLinkSafety(combined, at, policy.linkSafety) : []),
   ];
 }

@@ -9,8 +9,13 @@ import { main } from './bin/siso-comms-gate.ts';
 import {
   checkHumanSendWall,
   checkMailAuth,
+  checkOutboundLinkSafety,
+  classifyInternalHost,
   countSpfLookups,
   createReconcilePolicy,
+  extractUrls,
+  findCredentialQueryParams,
+  isSignInUrl,
   reconcileReceipts,
 } from './index.ts';
 import type { ChannelHealth, MailAuthFixture, OutboundMessage, SendRecord } from './index.ts';
@@ -401,4 +406,91 @@ test('CLI siso-comms-gate exits 0 on clean combined config and 1 on planted faul
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('outbound link-safety guard allows clean public URLs and refuses sign-in, credential-param, and internal/private host links', () => {
+  // Clean public links pass with zero findings (including public .dev TLD).
+  const cleanBody = 'View your summary at https://portal.example.com/invoices/2026-12?month=2026-12&page=2 '
+    + 'and read the guide at https://web.dev/articles/performance.';
+  assert.deepEqual(extractUrls(cleanBody), [
+    'https://portal.example.com/invoices/2026-12?month=2026-12&page=2',
+    'https://web.dev/articles/performance',
+  ]);
+  assert.deepEqual(checkOutboundLinkSafety(cleanBody, 'messages.clean'), []);
+  assert.deepEqual(checkHumanSendWall({ ...CLEAN_OUTBOUND, body: cleanBody }), []);
+
+  // Planted sign-in / magic-link / OAuth / password-reset URLs fail closed.
+  const signInUrls = [
+    'https://portal.example.com/login',
+    'https://portal.example.com/sign-in?next=/billing',
+    'https://portal.example.com/auth/magic-link?email=buyer@acme.example',
+    'https://sso.example.com/oauth/authorize?client_id=public-web',
+    'https://portal.example.com/reset-password/step-1',
+  ];
+  for (const url of signInUrls) {
+    assert.equal(isSignInUrl(new URL(url)), true, url);
+    const findings = checkOutboundLinkSafety(`Open ${url}`, 'messages.signin');
+    assert.ok(rules(findings).includes('comms/link-signin-url'), url);
+  }
+  const sendWallSignIn = checkHumanSendWall({
+    ...CLEAN_OUTBOUND,
+    body: 'Please continue here: https://portal.example.com/login',
+  });
+  assert.ok(rules(sendWallSignIn).includes('comms/link-signin-url'));
+
+  // Planted credential/token query params, fragments, and embedded userinfo fail closed without echoing the secret.
+  const secretVal = ['opaque', 'test', 'val', '123456'].join('_');
+  const jwtVal = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJ1c2VyLTEyMyJ9', 'a1b2c3d4e5f6g7h8i9j0'].join('.');
+  const credUrls = [
+    `https://portal.example.com/reports?access_token=${secretVal}`,
+    `https://portal.example.com/reports?api_key=${secretVal}`,
+    `https://portal.example.com/reports?inviteToken=${secretVal}`,
+    `https://portal.example.com/reports#id_token=${secretVal}`,
+    `https://admin:${secretVal}@portal.example.com/reports`,
+    `https://portal.example.com/reports?payload=${jwtVal}`,
+  ];
+  for (const url of credUrls) {
+    assert.ok(findCredentialQueryParams(new URL(url)).length > 0, url);
+    const findings = checkOutboundLinkSafety(`See ${url}`, 'messages.cred');
+    assert.ok(rules(findings).includes('comms/link-credential-query'), url);
+    for (const f of findings) {
+      assert.equal(f.message.includes(secretVal), false, 'finding message must never echo secret values');
+      assert.equal(f.message.includes(jwtVal), false, 'finding message must never echo JWT values');
+    }
+  }
+
+  // Planted internal/private/loopback/RFC1918/tailnet/staging hosts fail closed.
+  const rfc10 = [10, 0, 1, 5].join('.');
+  const rfc172 = [172, 16, 4, 2].join('.');
+  const rfc192 = [192, 168, 1, 50].join('.');
+  const tailIp = [100, 64, 12, 34].join('.');
+  const metaIp = [169, 254, 169, 254].join('.');
+  const internalUrls = [
+    'http://localhost:3000/dashboard',
+    'http://app.localhost/panel',
+    'http://127.0.0.1:8080/health',
+    'http://[::1]:4000/status',
+    `http://[::ffff:${rfc10}]/internal`,
+    `https://${rfc10}/billing`,
+    `https://${rfc172}/billing`,
+    `https://${rfc192}/billing`,
+    `https://${tailIp}/metrics`,
+    `http://${metaIp}/latest/meta-data/`,
+    'https://box.tail1234.ts.net/dashboard',
+    'https://staging.example.com/invoices',
+    'https://api.internal.example.com/v1/export',
+    'https://dev.example.com/preview',
+    'http://admin-panel.local/settings',
+    'http://postgres:5432/app',
+  ];
+  for (const url of internalUrls) {
+    assert.notEqual(classifyInternalHost(new URL(url).hostname), null, url);
+    const findings = checkOutboundLinkSafety(`Click ${url}`, 'messages.host');
+    assert.ok(rules(findings).includes('comms/link-internal-host'), url);
+  }
+  const sendWallHost = checkHumanSendWall({
+    ...CLEAN_OUTBOUND,
+    body: 'Preview your invoice at https://staging.example.com/invoices/42',
+  });
+  assert.ok(rules(sendWallHost).includes('comms/link-internal-host'));
 });
