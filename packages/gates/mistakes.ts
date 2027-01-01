@@ -4,13 +4,14 @@
 import { runInNewContext } from 'node:vm';
 import { blank, lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
 import { lintMigration, statements } from './gates/migrations-forward.ts';
+import { findLesson, readLessons, type Lesson } from './lessons.ts';
 
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
     | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins' | 'never-starts'
     | 'two-hold-the-lock' | 'missing-setting-default' | 'weak-signature-check' | 'cache-without-ttl' | 'says-sent'
     | 'reader-waits-for-ever' | 'lost-when-the-page-closes' | 'not-a-number-gets-in' | 'percent-stops-it'
-    | 'locks-of-every-database';
+    | 'locks-of-every-database' | `lesson/${string}`;
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -460,6 +461,8 @@ function endsOnAPercent(code: string, said: string): readonly number[] {
   }).map((m) => m.index);
 }
 
+let lessons: readonly Lesson[] | undefined; // read once, and only when there is code to look at
+
 function inCode(file: string, text: string): Mistake[] {
   const { code, comments } = lexJs(text, file.endsWith('x')), starts = lineStarts(text), found: Mistake[] = [];
   const said = without(text, comments);
@@ -607,6 +610,9 @@ function inCode(file: string, text: string): Mistake[] {
       'Add `AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`.');
   }
   inText(text, code, add);
+  for (const one of lessons ??= readLessons()) {
+    for (const { from, to } of findLesson(one, text, file.endsWith('x'))) add(`lesson/${one.id}`, from, to, one.message, one.fix);
+  }
   return found;
 }
 

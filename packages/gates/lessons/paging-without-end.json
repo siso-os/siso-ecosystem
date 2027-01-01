@@ -1,0 +1,24 @@
+{
+  "patterns": [
+    "do { $$$ } while (cursor)",
+    "do { $$$ } while (nextCursor)",
+    "do { $$$ } while (pageToken)",
+    "do { $$$ } while (nextPageToken)"
+  ],
+  "needs": ["await"],
+  "unless": [".has", "++", "+= 1"],
+  "message": "this reads pages until the other side says stop: an answer that names a page it named before is read again and again, without end",
+  "fix": "Keep the cursors you have seen in a Set and stop with an error when one comes back, or count the pages and stop at a number you chose.",
+  "bad": [
+    "async function books() { let cursor; do { const page = await list(cursor); all.push(...page.books); cursor = page.next; } while (cursor); }",
+    "let nextCursor = ''\ndo {\n  const r = await shelf.read({ after: nextCursor })\n  nextCursor = r.after\n} while (nextCursor)",
+    "do { const r = await files.list({ pageToken }); pageToken = r.pageToken; } while (pageToken);",
+    "do { ({ nextPageToken, items } = await ask(nextPageToken)); keep(items); } while (nextPageToken);"
+  ],
+  "good": [
+    "do { if (seen.has(cursor)) throw new Error('the same page again'); seen.add(cursor); cursor = (await list(cursor)).next; } while (cursor);",
+    "let pages = 0; do { if (++pages > 200) throw new Error('too many pages'); cursor = (await list(cursor)).next; } while (cursor);",
+    "do { turns += 1; if (turns > LIMIT) break; cursor = (await list(cursor)).next; } while (cursor);",
+    "do { cursor = tree.parent(cursor); } while (cursor);"
+  ]
+}

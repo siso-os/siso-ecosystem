@@ -20,6 +20,8 @@ export interface ScarRow {
   readonly guard: string | null;
   /** A rule for this class is ready to be scaffolded; without one the caller brings the pattern and its examples. */
   readonly hasRule: boolean;
+  /** The row brings that rule itself, as `universalRule`. */
+  readonly bringsRule: boolean;
   readonly why: string;
 }
 export interface Bedrock {
@@ -56,21 +58,32 @@ export const isProvenProductionScar = (scar: Record<string, unknown>): boolean =
 function judge(raw: unknown, at: number, bedrock: Bedrock, own: readonly string[]): ScarRow {
   const scar = isRecord(raw) ? raw : {}, id = said(scar['id']) || `row ${at + 1}`, title = said(scar['title']);
   const row = (verdict: ScarVerdict, why: string, more: Partial<ScarRow> = {}): ScarRow =>
-    ({ id, verdict, rating: null, universalClass: null, classFrom: null, guard: null, hasRule: false, why, ...more });
+    ({ id, verdict, rating: null, universalClass: null, classFrom: null, guard: null, hasRule: false, bringsRule: false, why, ...more });
   if (said(scar['id']) === '' || title === '') return row('malformed', 'it has no id or no title');
   const declared = scar['universalClass'];
   if (declared !== undefined && !CLASS_ID.test(said(declared))) return row('malformed', 'universalClass must be two or more words, kebab-case');
+  const bringsRule = scar['universalRule'] !== undefined;
+  if (bringsRule && declared === undefined) return row('malformed', 'universalRule needs a universalClass, which names the mistake');
+  if (scar['own'] !== undefined && typeof scar['own'] !== 'boolean') return row('malformed', '`own` is true or false');
+  if (scar['own'] === true) {
+    return declared === undefined ? row('local', "it says itself that it is this repo's own business")
+      : row('malformed', 'it cannot be this repo\'s own and have a universalClass');
+  }
   const severity = (said(scar['severity']) || said(scar['priority'])).toLowerCase().replaceAll(/[\s_-]/g, '');
   const known = UNIVERSAL_CLASSES.find((c) => (declared === undefined ? c.title.test(title) : c.id === said(declared)));
   const cls = declared === undefined ? known?.id ?? null : said(declared);
   const classFrom = cls === null ? null : declared === undefined ? 'title' : 'declared';
-  const its = { universalClass: cls, classFrom, hasRule: known?.rule !== undefined } as const;
+  const its = { universalClass: cls, classFrom, hasRule: bringsRule || known?.rule !== undefined, bringsRule } as const;
   const linked = said(scar['astGrepRule']);
   const guard = bedrock.ruleIds.includes(linked) ? linked : cls === null ? null : guardOf(cls, bedrock);
   const proven = severity === '' && isProvenProductionScar(scar);
   if (guard !== null) {
     const rating: ScarRating = severity !== '' ? (HIGH.has(severity) ? 'high' : 'minor') : proven ? 'proven-scar' : null;
     return row('guarded', `${guard} guards it`, { ...its, guard, rating });
+  }
+  if (bringsRule) {
+    const rated = severity === '' ? null : HIGH.has(severity) ? 'high' : 'minor';
+    return row('promote', `nothing guards ${said(declared)} yet, and it brings its rule`, { ...its, rating: rated });
   }
   if (severity !== '' && !HIGH.has(severity)) return row('minor', `its severity is ${severity}`, { ...its, rating: 'minor' });
   const file = plantedIn(scar);
