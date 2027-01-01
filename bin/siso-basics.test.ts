@@ -245,6 +245,21 @@ test('a mistake we already paid for warns or refuses by how often its rule was r
     'warning mistakes/no-time-limit src/b.js:1', 'error mistakes/never-starts src/start.mjs:1']);
 });
 
+test('promoted lessons warn until graduated to block, then refuse a change', () => {
+  const warnOnly = pullRequest({}, {
+    'src/pages.ts': 'async function f() { let cursor; do { const p = await list(cursor); cursor = p.next; } while (cursor); }\n',
+  });
+  assert.deepEqual(said({ ...warnOnly, only: 'mistakes', gitleaksBin: 'missing' }), [0, 'warning mistakes/lesson/paging-without-end src/pages.ts:1']);
+
+  const graduatedBlock = pullRequest({}, {
+    'src/job.ts': 'export function run(items: string[]) { items.forEach(async (item) => { await save(item); }); }\n',
+  });
+  assert.deepEqual(
+    said({ ...graduatedBlock, only: 'mistakes', gitleaksBin: 'missing' }),
+    [1, 'error mistakes/lesson/async-foreach-dropped src/job.ts:1'],
+  );
+});
+
 test('one check alone, for a repository with checks of its own, reads the change from git and not from the folder', () => {
   const pr = pullRequest({}, { 'src/start.mjs': 'if (process.argv[1] === import.meta.filename) main();\n', 'test_new.py': '', 'a.txt': `${TOKEN}\n` });
   rmSync(join(pr.repo, 'src/start.mjs'));

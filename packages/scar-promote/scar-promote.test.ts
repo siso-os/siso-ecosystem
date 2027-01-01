@@ -5,9 +5,11 @@ import { test, type TestContext } from 'node:test';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { makeTmp } from '../../test-support/support.ts';
 import {
-  PRIMITIVES, UNIVERSAL_CLASSES, checkOssFence, cleanRoomScrub, isProvenProductionScar,
-  lessonFromScar, readDenyList, runScarPromote, scaffoldAstGrepRule, scanScarsForPromotion, type ScarRow,
+  PRIMITIVES, UNIVERSAL_CLASSES, checkOssFence, cleanRoomScrub, evaluateLessonCorpus, graduateLesson,
+  isProvenProductionScar, lessonFromScar, readDenyList, runScarPromote, scaffoldAstGrepRule,
+  scanScarsForPromotion, type ScarRow,
 } from './index.ts';
+import { MIN_GRADUATION_FILES, parseLesson } from '../gates/index.ts';
 
 const DENY = ['Marrowgate Partners', 'Velkhorn', 'Bo'];
 const BEDROCK = { ruleIds: ['ban-empty-catch', 'scar-034-ignored-git-push-failure'] };
@@ -385,4 +387,62 @@ test('the command writes one file for each lesson, says why it refused one, and 
   assert.deepEqual(of(again['scars'], 'verdict'), ['guarded', 'guarded', 'promote']);
   assert.deepEqual([of(again['lessons'], 'id'), of(again['lessons'], 'file')], [['VK-79'], [null]]);
   assert.equal(readFileSync(wrote, 'utf8'), text);
+});
+
+test('scar graduation escalates warn to block only with verified zero-FP corpus evidence', (t) => {
+  const validGrad = {
+    verifiedAt: '2027-01-01', filesScanned: MIN_GRADUATION_FILES, reposScanned: 1, falsePositives: 0, truePositives: 0,
+  };
+  // A scar cannot bypass graduation directly into `block`.
+  const directBlock = lessonFromScar({ ...ROW, universalRule: { ...TIMER, enforcement: 'block', graduation: validGrad } }, DENY);
+  assert.equal(directBlock.ok, false);
+  assert.match(directBlock.error, /must start at warn/);
+
+  const parsed = parseLesson('timer-without-end', TIMER);
+  assert.ok(parsed.ok);
+  assert.equal(parsed.value.enforcement, 'warn');
+
+  // Corpus evaluation catches hits in non-test code and ignores tests.
+  const corpus = new Map<string, string>([
+    ['src/a.ts', 'setTimeout(stop, Infinity);'],
+    ['src/a.test.ts', 'setTimeout(stop, Infinity);'],
+    ['src/b.ts', 'setTimeout(stop, 5_000);'],
+  ]);
+  const evaluated = evaluateLessonCorpus(parsed.value, corpus);
+  assert.equal(evaluated.filesScanned, 2);
+  assert.equal(evaluated.hits.length, 1);
+  assert.equal(evaluated.hits[0]?.file, 'src/a.ts');
+
+  // Graduation refuses non-zero false positives and undersized corpora.
+  const fpRefused = graduateLesson(parsed.value, { ...validGrad, falsePositives: 1 });
+  assert.equal(fpRefused.ok, false);
+  assert.match(fpRefused.error, /false positive/);
+  const smallRefused = graduateLesson(parsed.value, { ...validGrad, filesScanned: 42 });
+  assert.equal(smallRefused.ok, false);
+  assert.match(smallRefused.error, /minimum 500/);
+
+  // Graduation succeeds with zero false positives and sufficient files.
+  const graduated = graduateLesson(parsed.value, validGrad);
+  assert.ok(graduated.ok);
+  const reParsed = parseLesson('timer-without-end', parseJson(graduated.value.text));
+  assert.ok(reParsed.ok);
+  assert.equal(reParsed.value.enforcement, 'block');
+  assert.deepEqual(reParsed.value.graduation, validGrad);
+
+  // CLI --graduate refuses when a corpus file triggers a hit and succeeds on a clean >= 500-file corpus.
+  const dir = makeTmp(t, 'graduate'), lessonPath = join(dir, 'timer-without-end.json');
+  writeFileSync(lessonPath, `${JSON.stringify(TIMER, null, 2)}\n`);
+  const dirtyCorpus = join(dir, 'dirty');
+  mkdirSync(dirtyCorpus, { recursive: true });
+  writeFileSync(join(dirtyCorpus, 'hit.ts'), 'setTimeout(stop, Infinity);\n');
+  const refusedCli = run(['--graduate', lessonPath, '--corpus', dirtyCorpus, '--verified-at', '2027-01-01']);
+  assert.equal(refusedCli.code, 1);
+  assert.match(refusedCli.err, /graduation refused/);
+
+  const okCli = run(['--graduate', lessonPath, '--corpus', join(import.meta.dirname, '../..'), '--verified-at', '2027-01-01', '--json']);
+  assert.equal(okCli.code, 0, okCli.err);
+  const report = parseJson(okCli.out);
+  assert.ok(isRecord(report) && report['ok'] === true && report['enforcement'] === 'block' && report['falsePositives'] === 0);
+  const written = parseLesson('timer-without-end', parseJson(readFileSync(lessonPath, 'utf8')));
+  assert.ok(written.ok && written.value.enforcement === 'block');
 });

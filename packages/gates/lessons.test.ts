@@ -4,8 +4,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
-import { findLesson, parseLesson, readLessons } from './lessons.ts';
-import { knownMistakes, PROVEN } from './mistakes.ts';
+import {
+  checkGraduationReady, findLesson, MIN_GRADUATION_FILES, parseGraduation, parseLesson, readLessons,
+} from './lessons.ts';
+import { enforcementOf, knownMistakes } from './mistakes.ts';
 
 const TORN = {
   patterns: ['setTimeout($JOB, Infinity)'], needs: [], message: 'Infinity is read as no wait at all', fix: 'Leave the timer out.',
@@ -19,14 +21,44 @@ const why = (over: Record<string, unknown>, id = 'timer-without-end'): string =>
 const hits = (pattern: string, code: string, unless: readonly string[] = []): string[] =>
   findLesson({ ...TORN, patterns: [pattern], unless }, code).map((h) => code.slice(h.from, h.to + 1));
 
-test('every lesson that ships is found by the shared check in code that has it, and not in its correct code', () => {
+test('every lesson that ships is found by the shared check, fails if removed, and enforces warn vs graduated block', () => {
   const all = readLessons();
-  assert.ok(all.length > 0);
-  for (const { id, bad, good } of all) {
+  assert.ok(all.length >= 8, `expected initial promoted lesson batch, got ${all.length}`);
+  for (const lesson of all) {
+    const { id, bad, good, enforcement, graduation } = lesson;
     const found = (code: string): boolean => knownMistakes('src/a.ts', code).some((m) => m.rule === `lesson/${id}`);
     assert.deepEqual([bad.map(found), good.map(found)], [bad.map(() => true), good.map(() => false)], id);
-    assert.equal(PROVEN[`lesson/${id}`], undefined, 'a lesson warns: it refuses nobody\'s change');
+    // Planted-fault removal check: removing this lesson must leave its planted bad examples uncaught by any other lesson.
+    const others = all.filter((o) => o.id !== id);
+    for (const sample of bad) {
+      const caughtWithoutSelf = others.some((o) => findLesson(o, sample).length > 0);
+      assert.equal(caughtWithoutSelf, false, `${id}: planted fault must fail detection when ${id} is removed`);
+    }
+    if (enforcement === 'block') {
+      assert.ok(graduation !== undefined, `${id}: block lesson must carry graduation evidence`);
+      assert.equal(checkGraduationReady(graduation), null, id);
+      assert.equal(enforcementOf(`lesson/${id}`, all), 'stop', `${id}: graduated lesson must escalate to stop`);
+    } else {
+      assert.equal(enforcementOf(`lesson/${id}`, all), 'warn', `${id}: ungraduated lesson must stay warn`);
+    }
   }
+  assert.equal(enforcementOf('lesson/paging-without-end', all), 'warn');
+  assert.equal(enforcementOf('lesson/async-foreach-dropped', all), 'stop');
+});
+
+test('graduation to block fails closed without zero-FP corpus evidence', () => {
+  const validGrad = {
+    verifiedAt: '2027-01-01', filesScanned: MIN_GRADUATION_FILES, reposScanned: 1, falsePositives: 0, truePositives: 0,
+  };
+  assert.equal(why({ enforcement: 'warn' }), '');
+  assert.equal(why({ enforcement: 'block', graduation: validGrad }), '');
+  assert.match(why({ enforcement: 'strict' }), /must be `warn` or `block`/);
+  assert.match(why({ enforcement: 'block' }), /requires graduation proof/);
+  assert.match(why({ enforcement: 'block', graduation: { ...validGrad, falsePositives: 1 } }), /false positive/);
+  assert.match(why({ enforcement: 'block', graduation: { ...validGrad, filesScanned: 100 } }), /minimum 500/);
+  assert.match(why({ enforcement: 'block', graduation: { ...validGrad, reposScanned: 0 } }), /at least 1 repository/);
+  assert.match(why({ enforcement: 'block', graduation: { ...validGrad, verifiedAt: '2027-02-30' } }), /calendar date/);
+  assert.equal(parseGraduation({ ...validGrad, extra: 1 }).ok, false);
 });
 
 test('a hole is one expression or any amount of code, with its brackets closed', () => {

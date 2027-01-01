@@ -1,0 +1,28 @@
+{
+  "patterns": [
+    "{ $$$ sameSite: 'none' $$$ }",
+    "{ $$$ sameSite: 'None' $$$ }"
+  ],
+  "needs": [],
+  "unless": [
+    "secure: true"
+  ],
+  "message": "a cookie with sameSite: 'none' and without secure: true is rejected by modern browsers or exposed over plain HTTP",
+  "fix": "Set `secure: true` whenever `sameSite: 'none'` is used, or use `sameSite: 'lax'` / `'strict'`.",
+  "bad": [
+    "res.cookie('sid', token, { httpOnly: true, sameSite: 'none', path: '/' });",
+    "cookies.set('session', value, { httpOnly: true, sameSite: 'None', secure: false });"
+  ],
+  "good": [
+    "res.cookie('sid', token, { httpOnly: true, sameSite: 'none', secure: true, path: '/' });",
+    "cookies.set('session', value, { httpOnly: true, sameSite: 'lax', path: '/' });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-01",
+    "filesScanned": 1258,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

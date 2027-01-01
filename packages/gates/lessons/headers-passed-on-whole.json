@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "fetch($URL, { $$$ headers: req.headers $$$ })",
+    "fetch($URL, { $$$ headers: request.headers $$$ })",
+    "fetch($URL, { $$$ headers: { ...req.headers } $$$ })",
+    "fetch($URL, { $$$ headers: { ...request.headers } $$$ })"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "forwarding all incoming request headers passes the caller's cookies and authorization tokens to an upstream host",
+  "fix": "Copy only an explicit allowlist of safe headers (such as content-type or accept) instead of forwarding req.headers whole.",
+  "bad": [
+    "const upstream = await fetch(targetUrl, { method: 'POST', headers: req.headers, signal: AbortSignal.timeout(5_000) });",
+    "const upstream = await fetch(targetUrl, { headers: request.headers, signal: AbortSignal.timeout(5_000) });",
+    "const upstream = await fetch(targetUrl, { method: 'GET', headers: { ...req.headers }, signal: AbortSignal.timeout(5_000) });",
+    "const upstream = await fetch(targetUrl, { headers: { ...request.headers }, signal: AbortSignal.timeout(5_000) });"
+  ],
+  "good": [
+    "const upstream = await fetch(targetUrl, { method: 'POST', headers: { 'content-type': req.headers['content-type'] ?? 'application/json' }, signal: AbortSignal.timeout(5_000) });",
+    "const upstream = await fetch(targetUrl, { headers: { accept: 'application/json', 'x-request-id': requestId }, signal: AbortSignal.timeout(5_000) });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-01",
+    "filesScanned": 1258,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

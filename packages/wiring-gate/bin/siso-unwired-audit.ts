@@ -26,8 +26,13 @@ function run(argv: readonly string[]): 0 | 1 | 2 {
     if (values.json) process.stdout.write(`${JSON.stringify(report, null, 1)}\n`);
     else if (values.markdown) process.stdout.write(toMarkdown(report));
     else {
-      for (const p of packages) if (p.status !== 'WIRED') process.stdout.write(`${p.status} ${p.name}\n`);
-      process.stdout.write(`${packages.length} packages: ${counts.WIRED} wired, ${counts.CLI_ONLY_NO_CI} by hand only, ${counts.ORPHAN_PALLET} orphaned\n`);
+      for (const p of packages) {
+        if (p.status === 'unused' || p.status === 'synthetic-only') process.stdout.write(`${p.status} ${p.name}\n`);
+      }
+      process.stdout.write(
+        `${packages.length} packages: ${counts['runtime-plug']} runtime-plug, ${counts['consumer-used']} consumer-used, `
+          + `${counts['synthetic-only']} synthetic-only, ${counts.unused} unused\n`,
+      );
     }
     if (!values.strict) return 0;
     for (const problem of problems) process.stderr.write(`${problem}\n`);

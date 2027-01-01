@@ -1,6 +1,6 @@
 # Lessons
 
-One file here is one mistake that the shared check looks for in every repo that runs it (`mistakes.yml`, or `node bin/siso-mistakes.ts <dir>`). It warns; it never refuses a change. The file's name is the class of the mistake.
+One file here is one mistake that the shared check looks for in every repo that runs it (`mistakes.yml`, or `node bin/siso-mistakes.ts <dir>`). A new lesson starts at `warn`, and escalates to `block` only once zero-false-positive corpus verification evidence (`graduation`) is recorded. The file's name is the class of the mistake.
 
 | Field | What it holds |
 |---|---|
@@ -10,8 +10,18 @@ One file here is one mistake that the shared check looks for in every repo that 
 | `message`, `fix` | One line each: what goes wrong, and what to write instead. |
 | `bad` | Two to eight examples the rule must find. |
 | `good` | Two to eight correct ones it must leave alone, alike enough that they could be taken for the mistake. |
+| `enforcement` | Optional: `"warn"` (default) or `"block"`. `"block"` requires valid `graduation` evidence with `falsePositives: 0`. |
+| `graduation` | Required for `"block"`: `{ verifiedAt, filesScanned, reposScanned, falsePositives, truePositives }`. |
 
 A file that does not prove itself on its own examples stops the check, and `lessons.test.ts` runs them all.
+
+## Graduating a lesson (`warn` -> `block`)
+
+Verify zero false positives across at least 500 non-test source files before escalating a lesson to `block`:
+
+```sh
+node bin/siso.ts scar-promote --graduate packages/gates/lessons/<class>.json --corpus .
+```
 
 ## From a client's repo
 
