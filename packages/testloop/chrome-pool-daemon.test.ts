@@ -1,7 +1,7 @@
 // Tests for chrome-pool-daemon: real CDP pipe protocol, warm pool reuse, virtual-time hook,
 // multi-driver support (chromium-cdp, orlok, native-kit), and planted cross-test cookie/localStorage/sessionStorage leak rejection.
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { delimiter, join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -44,6 +44,23 @@ const { createReadStream, createWriteStream } = require('node:fs');
 const out = createWriteStream('', { fd: 4 });
 const send = (msg) => out.write(JSON.stringify(msg) + '\\0');
 const argv = process.argv.slice(2);
+
+if (process.env.PRETEND_HELPER_PID_FILE) {
+  const { spawn } = require('node:child_process');
+  const { writeFileSync } = require('node:fs');
+  const profile = (argv.find((a) => a.startsWith('--user-data-dir=')) || '').slice('--user-data-dir='.length);
+  if (process.env.PRETEND_PROFILE_FILE) writeFileSync(process.env.PRETEND_PROFILE_FILE, profile, 'utf8');
+  const helperCode = [
+    "const { mkdirSync, writeFileSync } = require('node:fs');",
+    "const { join } = require('node:path');",
+    'const dir = join(' + JSON.stringify(profile) + ", 'Default');",
+    'mkdirSync(dir, { recursive: true });',
+    'let n = 0;',
+    "setInterval(() => { try { writeFileSync(join(dir, 'w-' + String(n++)), 'x'); } catch { return; } }, 5);",
+  ].join('\\n');
+  const helper = spawn(process.execPath, ['-e', helperCode], { stdio: 'ignore' });
+  writeFileSync(process.env.PRETEND_HELPER_PID_FILE, String(helper.pid), 'utf8');
+}
 
 let ctxSeq = 0;
 let targetSeq = 0;
@@ -587,8 +604,10 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
   test('REAL Chrome: asBrowser() pages are phones or desktops, share nothing, and closing one view leaves the browser warm', async (t) => {
     const server = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' });
-      const plain = '<meta name="viewport" content="width=device-width"><p>hi';
-      res.end(req.url === '/dialog' ? '<script>alert("stop"); document.title = "went on"</script>' : plain);
+      // Inline empty favicon so full Chrome (--headless=new on CI) never races an unsolicited GET /favicon.ico (`GET other`) into desktop.guard().
+      const icon = '<link rel="icon" href="data:,">';
+      const plain = `${icon}<meta name="viewport" content="width=device-width"><p>hi`;
+      res.end(req.url === '/dialog' ? `${icon}<script>alert("stop"); document.title = "went on"</script>` : plain);
     });
     await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     const pool = new ChromePoolDaemon({ driver: createChromiumCdpDriver(), maxActiveContexts: 3 });
@@ -632,4 +651,59 @@ describe('chrome-pool-daemon', { concurrency: true }, () => {
     assert.deepEqual({ coldBoots, warmLeases, activeLeases, disposedContexts, isolationViolations },
       { coldBoots: 1, warmLeases: 3, activeLeases: 0, disposedContexts: 3, isolationViolations: 0 });
   });
+});
+
+test('chrome-pool-daemon: close() kills browser helper subprocesses and removes profileDir cleanly', async (t) => {
+  const dir = makeTmp(t, 'chrome-pool-helper');
+  const cdpBin = writePretendCdpBrowser(dir);
+  const pidFile = join(dir, 'helper.pid');
+  const profileFile = join(dir, 'profile.path');
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let helperPid = 0;
+  t.after(() => {
+    if (helperPid > 0 && alive(helperPid)) {
+      try {
+        process.kill(helperPid, 'SIGKILL');
+      } catch {
+        return;
+      }
+    }
+  });
+
+  const pool = new ChromePoolDaemon({
+    driver: createBrowserPoolDriver('chromium-cdp', { bin: cdpBin, timeoutMs: 15_000 }),
+    launchOptions: { env: { PRETEND_HELPER_PID_FILE: pidFile, PRETEND_PROFILE_FILE: profileFile } },
+  });
+  const lease = await pool.acquire({ testId: 'cleanup/helper' });
+  const profileDir = readFileSync(profileFile, 'utf8').trim();
+  helperPid = Number(readFileSync(pidFile, 'utf8').trim());
+  assert.ok(helperPid > 0, 'helper subprocess pid recorded');
+
+  const defaultDir = join(profileDir, 'Default');
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline && (!existsSync(defaultDir) || readdirSync(defaultDir).length === 0)) {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  }
+  assert.ok(existsSync(defaultDir) && readdirSync(defaultDir).length > 0, 'helper actively writing into profileDir/Default');
+
+  await lease.release();
+  await pool.close();
+  assert.equal(existsSync(profileDir), false, 'profileDir removed after process group kill');
+
+  const exitDeadline = Date.now() + 1000;
+  while (Date.now() < exitDeadline && alive(helperPid)) {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  }
+  assert.equal(alive(helperPid), false, 'helper subprocess terminated with browser process group');
 });
