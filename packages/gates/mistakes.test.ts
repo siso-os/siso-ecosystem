@@ -520,3 +520,67 @@ it('leaves alone a mailer that sends, may send, tells the truth or only pretends
     assert.deepEqual(rules(bad, file), [], file);
   }
 });
+
+it('finds an answer piped on that tells its reader nothing when the server behind dies', () => {
+  const front = (body: string, from = "import http, { request } from 'node:http';"): string => `${from}\n${body}`;
+  each(['reader-waits-for-ever'],
+    front('const up = http.request({ host, timeout }, (answer) => {\n  res.writeHead(answer.statusCode, answer.headers);\n'
+      + '  answer.pipe(res);\n});\nup.on("error", () => res.destroy());'),
+    front('request(url, { signal }, r => { r.pipe(res); });'), front('http.get(url, { signal }, function (back) { back.pipe(reply.raw); });'),
+    front('export function passOn(answer: IncomingMessage, res: ServerResponse): void {\n  res.on("close", () => answer.destroy());\n  answer.pipe(res);\n}'));
+  each([], front('http.get(url, { signal }, (answer) => { pipeline(answer, res, () => {}); });'),
+    front("http.get(url, { signal }, (answer) => { answer.on('close', () => { if (!answer.complete) res.destroy(); }); answer.pipe(res); });"),
+    front("http.get(url, { signal }, (answer) => { finished(answer, (e) => { if (e) res.destroy(); }); answer.pipe(res); });"),
+    front('http.get(url, { signal }, (answer) => { answer.pipe(file); });'),
+    front('http.get(url, { signal }, (answer) => { // answer.pipe(res)\n  answer.resume(); });'),
+    front('function echo(req: IncomingMessage, res: ServerResponse): void { req.pipe(res); }'),
+    "import { get } from './client.js';\nget(url, (answer) => { answer.pipe(res); });", front('createReadStream(path).pipe(res);'));
+  const [hit] = knownMistakes('src/a.js', front('http.get(url, { signal }, (answer) => {\n  answer.pipe(res);\n});'));
+  assert.deepEqual([hit?.line, hit?.end], [3, 3]);
+  assert.match(hit?.fix ?? '', /pipeline\(answer, res/);
+});
+
+it('finds a request sent while the page closes that the browser may end with it', () => {
+  each(['lost-when-the-page-closes'], "addEventListener('pagehide', () => { fetch('/left', { method: 'POST', signal }); });",
+    "window.addEventListener('beforeunload', function () { window.fetch('/left', { signal, body }); });",
+    "const leave = () => { void fetch('/left', { method: 'POST', signal }); };\nwindow.addEventListener('pagehide', leave);",
+    "window.onpagehide = () => { fetch('/left', { signal }); };");
+  each([], "addEventListener('pagehide', () => { fetch('/left', { method: 'POST', keepalive: true, signal }); });",
+    "addEventListener('pagehide', () => { navigator.sendBeacon('/left', body); });", "addEventListener('pagehide', () => { fetch('/left', options); });",
+    "addEventListener('pagehide', () => { fetch('/left', { ...options }); });", "addEventListener('pageshow', () => { fetch('/back', { signal }); });",
+    "addEventListener('pagehide', () => { stop(); });\nfetch('/now', { signal });", "// addEventListener('pagehide', () => { fetch('/left', { signal }); });",
+    "import { leave } from './leave.js';\naddEventListener('pagehide', leave);");
+});
+
+it('finds a limit that what is not a number gets past', () => {
+  each(['not-a-number-gets-in'], "if (Number(body.seats) > 8) throw new Error('too many');",
+    "const seats = Number(req.query.seats);\nif (seats < 1 || seats > 8) return res.status(400).end();",
+    "const size = parseInt(params.get('size'), 10);\nif (size > MOST) { return false; }");
+  each([], "const seats = Number(body.seats);\nif (!Number.isSafeInteger(seats) || seats > 8) throw new Error('no');",
+    "const seats = Number(body.seats);\nif (Number.isNaN(seats)) return bad();\nif (seats > 8) throw new Error('no');",
+    "const seats = Number(body.seats);\nif (!(seats <= 8)) throw new Error('no');",
+    "if (Number(req.headers['content-length'] ?? 0) > MOST) return res.status(413).end();",
+    "const n = Number((await db.query('SELECT count(*) FROM beds', [id])).rows[0].n);\nif (n < 2) throw new Error('none free');",
+    "const seats = Number(body.seats);\nif (seats > 8) warn = true;", "if (body.seats.length > 8) throw new Error('no');",
+    "const seats = Math.min(8, Number(body.seats));\nif (seats > 8) throw new Error('no');");
+});
+
+it('finds a server that one percent sign in an address stops', () => {
+  const server = (body: string, rest = ''): string => `http.createServer((req, res) => {\n  ${body}\n}).listen(PORT);${rest}`;
+  each(['percent-stops-it'], server("const at = decodeURIComponent(new URL(req.url, 'http://x').pathname);"), server('const at = decodeURI(req.url);'),
+    server('for (const c of cookies) jar.set(c.name, decodeURIComponent(c.cookie));'));
+  each([], server("let at; try { at = decodeURIComponent(req.url); } catch { return res.writeHead(400).end(); }"),
+    server('handle(req, res).catch(() => res.destroy()); const at = decodeURIComponent(req.url);'), server("const at = decodeURIComponent('%41');"),
+    server('const at = decodeURIComponent(req.url);', "\nprocess.on('uncaughtException', log);"),
+    "http.createServer((req, res) => { res.end(decodeURIComponent(req.url)); }).listen(0, '127.0.0.1');",
+    'export default { fetch(req) { return decodeURIComponent(new URL(req.url).pathname); } };', '// http.createServer((req) => decodeURIComponent(req.url))');
+});
+
+it('finds a question about locks that hears of every database on the server', () => {
+  each(['locks-of-every-database'], "db.query(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = $1`);",
+    "db.query(`SELECT a.pid FROM pg_catalog.pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid\n  WHERE l.locktype = 'advisory' AND l.database = a.datid`);");
+  each([], "db.query(`SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE locktype = 'advisory' AND d.datname = current_database()`);",
+    "db.query(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()`);",
+    "db.query(`SELECT 1 FROM pg_locks WHERE pid = $1 AND locktype = 'advisory'`);",
+    "db.query(`SELECT 1 FROM pg_locks WHERE mode = 'RowExclusiveLock'`);", "// `SELECT 1 FROM pg_locks WHERE locktype = 'advisory'`");
+});
