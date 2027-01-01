@@ -1,8 +1,9 @@
 // chrome-pool-daemon: persistent warm browser/CDP page-pool manager with virtual-time hook,
 // multi-driver abstraction (chromium-cdp, orlok, native-kit), and strict per-test BrowserContext/storage/cookie isolation.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -404,6 +405,22 @@ const CDP_BASE_FLAGS = [
   '--disable-site-isolation-trials', // a frame from another company then stays in the page's own process, where its requests are seen
 ];
 
+function stopChildProcess(child: ChildProcess): void {
+  if (process.platform !== 'win32' && child.pid !== undefined && child.pid > 0) {
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+      return;
+    } catch {
+      child.kill('SIGKILL');
+      return;
+    }
+  }
+  child.kill('SIGKILL');
+}
+
+const removeProfileDir = (profileDir: string): Promise<void> =>
+  rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+
 async function launchCdpPipeSession(
   driverKind: BrowserDriverKind,
   binPath: string,
@@ -417,11 +434,12 @@ async function launchCdpPipeSession(
   const child = spawn(binPath, flags, {
     env: { ...process.env, ...launchOpts.env },
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
   });
   const [, , , write, read] = child.stdio;
   if (!(write instanceof Writable && read instanceof Readable)) {
-    child.kill('SIGKILL');
-    rmSync(profileDir, { recursive: true, force: true });
+    stopChildProcess(child);
+    await removeProfileDir(profileDir);
     throw new Error(`chrome-pool(${driverKind}): no CDP pipe`);
   }
   const wire = openCdpWire(write, read, limitMs);
@@ -441,9 +459,9 @@ async function launchCdpPipeSession(
   });
 
   const close = async (): Promise<void> => {
-    child.kill('SIGKILL');
+    stopChildProcess(child);
     await exited;
-    rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await removeProfileDir(profileDir);
   };
 
   try {
