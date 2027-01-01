@@ -78,14 +78,14 @@
   {
     "id": "pgfence",
     "bin": "pgfence",
-    "repo": "https://github.com/pgfence/pgfence",
-    "license": "Apache-2.0",
+    "repo": "https://github.com/flvmnt/pgfence",
+    "license": "MIT",
     "fence": "PROCESS",
     "devOnly": false,
     "tracks": ["sql"],
     "versionArgs": ["--version"],
     "versionPattern": "(\\d+\\.\\d+\\.\\d+)",
-    "install": { "darwin": "brew install pgfence", "linux": "cargo install pgfence" }
+    "install": { "darwin": "npm i -g @flvmnt/pgfence@0.9.0", "linux": "npm i -g @flvmnt/pgfence@0.9.0" }
   },
   {
     "id": "gitleaks",

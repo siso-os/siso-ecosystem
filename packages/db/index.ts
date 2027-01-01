@@ -46,6 +46,8 @@ export { checkForUpdateLockSafety, findPgBin as findPg16Tool, pgBinCandidates } 
 export type { FindPgBinOptions, LockFinding, LockSafety, PgBinTool } from './find-pg-bin.ts';
 export { checkSqlSafety, EPOCH_COLUMN, guardMigration, migrationFiles, PROTECTED as PROTECTED_TABLES, splitSql, SQUAWK_EXCLUDED } from './sql-safety-gate.ts'
 export type { SqlFinding, SqlSafetyOptions, SqlSafetyReport } from './sql-safety-gate.ts'
+export { findSqlTool, installSqlTools, sqlToolsDir, SQL_TOOLS_INSTALL } from './sql-tools.ts'
+export type { SqlToolFound, SqlToolInstaller, SqlToolName } from './sql-tools.ts'
 export { onceTableSql, pgOnceStore } from './once-store.ts';
 export type { OnceQuery } from './once-store.ts';
 export {

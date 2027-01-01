@@ -5,8 +5,9 @@
 //   3. the built-in protected-table guard: neither linter knows which table holds sign-ins. Squawk 2.75 passes
 //      `DELETE FROM sessions; TRUNCATE auth_tokens; UPDATE users SET capability_epoch = ...` with 0 issues; this guard
 //      fails it (the class of a migration that signs every user out).
-// Both binaries are required whenever a .sql migration exists: a missing or broken one is exit 2, never a pass.
-// pgfence runs with PGFENCE_TELEMETRY=0 and DO_NOT_TRACK=1: the gate makes no network call.
+// Both binaries are required whenever a .sql migration exists. A machine without one gets the pinned pair in its cache
+// (sql-tools.ts); one that cannot be installed, or is broken, is exit 2, never a pass.
+// pgfence runs with PGFENCE_TELEMETRY=0 and DO_NOT_TRACK=1: that first install is the gate's only network call.
 //   sql-safety-gate.ts --repo DIR [--migrations DIR] [--protect TABLE]... [--json]
 // Migrations: --migrations DIR (must hold >= 1 .sql, else exit 2), or every .sql under a `migrations` or `migrate` dir.
 // Exit: 0 clean, 1 findings, 2 usage, a required binary missing or broken, or a tool that checked nothing.
@@ -18,7 +19,8 @@ import { isRecord, parseJson } from '../contract/contract.api.ts'
 import { resolveNativeBinary } from '../host/native-bin.api.ts'
 import { assertAdditiveMigration } from './block-migrations.ts'
 import { checkSqlNative, type AllowedFinding, type SqlFinding } from './sqlcheck-native.ts'
-import { findOnPath, keptRun, upwards } from '../host/index.ts'
+import { keptRun, upwards } from '../host/index.ts'
+import { findSqlTool, SQL_TOOLS, SQL_TOOLS_INSTALL, type SqlToolInstaller } from './sql-tools.ts'
 
 export type { AllowedFinding, SqlFinding }
 export interface SqlSafetyReport {
@@ -81,6 +83,8 @@ export interface SqlSafetyOptions {
   readonly nativeBinary?: string
   /** Only callers explicitly requesting the static guard may omit pgfence and squawk. */
   readonly staticOnly?: boolean
+  /** How a missing tool is installed; `npm ci` from the pinned lock by default. */
+  readonly install?: SqlToolInstaller
   readonly additive?: boolean
   readonly protectedTables?: readonly string[]
   readonly requireRls?: boolean
@@ -246,11 +250,6 @@ export function squawkFindings(stdout: string): ToolRun {
     file: str(v['file'], '?'), line: typeof v['line'] === 'number' ? v['line'] + 1 : 0, message: str(v['message'], '') })) }
 }
 
-const tool = (name: string, envVar: string, env: NodeJS.ProcessEnv): string | null => {
-  const o = env[envVar]
-  return o !== undefined && o !== '' ? findOnPath(resolve(o)) : findOnPath(name, env['PATH'] ?? '')
-}
-
 // Follow top-level CREATE/ALTER statements across the same ordered files as the static guard.
 function missingRls(sources: readonly { f: string; sql: string }[], exempt: readonly string[]): SqlFinding[] {
   const pending = new Map<string, SqlFinding>()
@@ -330,10 +329,12 @@ export function checkSqlSafety(o: SqlSafetyOptions): SqlSafetyReport {
     const { kept, allowed } = applyAllowMarkers(findings, sources, repo)
     return done(kept, problems, files.length, statements, allowed)
   }
-  const pgfence = tool('pgfence', 'PGFENCE', env), squawk = tool('squawk', 'SQUAWK', env)
-  const missing = [pgfence === null ? 'pgfence is MISSING: npm install -g @flvmnt/pgfence@0.9.0 (or set PGFENCE)' : '',
-    squawk === null ? 'squawk is MISSING: install squawk 2.x (npm install -g squawk-cli, or set SQUAWK)' : ''].filter((s) => s !== '')
-  if (pgfence === null || squawk === null) return done([], missing, 0, 0)
+  const tools = (['pgfence', 'squawk'] as const).map((name) => ({ name, ...findSqlTool(name, env, o.install) }))
+  const [pgfence, squawk] = tools.map((t) => t.path)
+  if (!pgfence || !squawk) {
+    return done([], tools.filter((t) => t.path === null)
+      .map((t) => `${t.name} is MISSING: ${t.why}. Run ${SQL_TOOLS_INSTALL}, or set ${SQL_TOOLS[t.name]}`), 0, 0)
+  }
   const settings = upwards(repo, ['.squawk.toml', '.pgfence.toml', '.pgfence.json'])
   const run = (bin: string, args: readonly string[]): { out: string; err: string; status: number | null } => {
     // Settings can name more files to read (a baseline, a plugin): with any of them there, the tools run each time.

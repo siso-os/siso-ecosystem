@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseJson } from '../contract/contract.api.ts';
+import { findSqlTool, type SqlToolInstaller } from '../db/index.ts';
 
 export type ToolchainTrack = 'ui' | 'api' | 'sql' | 'ci' | 'merge' | 'lint' | 'context';
 export type LicenseFence = 'DIRECT' | 'PROCESS';
@@ -75,8 +76,11 @@ function semverGte(actual: string, min: string): boolean {
   return true;
 }
 
+const isSqlTool = (bin: string): bin is 'pgfence' | 'squawk' => bin === 'pgfence' || bin === 'squawk';
 export const defaultProbe: ToolProbeFn = (bin, args) => {
-  const r = spawnSync(bin, [...args], { encoding: 'utf8', timeout: 10_000 });
+  // The SQL pair may live in the cache the gate installs into, where PATH does not look. A probe only looks: it installs nothing.
+  const at = isSqlTool(bin) ? findSqlTool(bin, { ...process.env, SISO_SQL_TOOLS: 'off' }).path : null;
+  const r = spawnSync(at ?? bin, [...args], { encoding: 'utf8', timeout: 10_000 });
   if (isMissing(r.error)) return null;
   return { code: args[0] === '--help' ? r.status : r.status ?? 1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 };
@@ -147,7 +151,15 @@ export function requireTools(track: ToolchainTrack, probe: ToolProbeFn = default
 
 const VALID_TRACKS = new Set<string>(['ui', 'api', 'sql', 'ci', 'merge', 'lint', 'context']);
 
+/** `siso-kit.ts tools install`: the SQL gate's two linters, now, instead of when it first needs them. Exit 0 both there, 2 not. */
+export function installMain(out: (s: string) => void, env: NodeJS.ProcessEnv = process.env, install?: SqlToolInstaller): number {
+  const got = (['pgfence', 'squawk'] as const).map((name) => ({ name, ...findSqlTool(name, env, install) }));
+  for (const t of got) out(t.path === null ? `MISSING ${t.name}: ${t.why}\n` : `OK ${t.name} (${t.from}): ${t.path}\n`);
+  return got.every((t) => t.path !== null) ? 0 : 2;
+}
+
 export function main(argv: readonly string[], out: (s: string) => void = (s) => void process.stdout.write(s), probe: ToolProbeFn = defaultProbe): number {
+  if (argv[0] === 'install') return installMain(out);
   const json = argv.includes('--json');
   const strict = argv.includes('--strict');
   const trackArg = argv.find((a) => a.startsWith('--track='))?.slice(8);
