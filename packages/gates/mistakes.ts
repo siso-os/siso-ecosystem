@@ -8,7 +8,9 @@ import { lintMigration, statements } from './gates/migrations-forward.ts';
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
     | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins' | 'never-starts'
-    | 'two-hold-the-lock' | 'missing-setting-default' | 'weak-signature-check' | 'cache-without-ttl' | 'says-sent';
+    | 'two-hold-the-lock' | 'missing-setting-default' | 'weak-signature-check' | 'cache-without-ttl' | 'says-sent'
+    | 'reader-waits-for-ever' | 'lost-when-the-page-closes' | 'not-a-number-gets-in' | 'percent-stops-it'
+    | 'locks-of-every-database';
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -351,6 +353,113 @@ function saysSent(file: string, code: string, said: string): readonly number[] {
   });
 }
 
+const ASKS_OVER_HTTP = /(?<![\w$.])(?:https?\.)?(?:request|get|https?Request|https?Get)\s*\(/g;
+/** `(answer: IncomingMessage, res: ServerResponse) {` */
+const HANDED_BOTH = /\(\s*([\w$]+)\s*:\s*(?:http\.)?IncomingMessage\s*,\s*[\w$]+\s*:\s*(?:http\.)?ServerResponse\b[^(){}]*\)[^(){};]*\{/g;
+/** Ends the reader, or hears of the end, some other way than the one `pipe` gives. */
+const hearsTheEnd = (name: string): RegExp =>
+  new RegExp(`(?<![\\w$.])${literal(name)}\\s*\\.(?:on|once|addListener)\\(\\s*['"](?:close|aborted|error)['"]`
+    + `|\\b(?:pipeline|finished)\\s*\\([^;]*(?<![\\w$.])${literal(name)}(?![\\w$])`);
+
+/**
+ * `http.get(url, (answer) => answer.pipe(res))`. When the server behind dies in the middle of its answer, `pipe` neither ends nor closes `res`, and
+ * whoever reads it waits for ever. Tried on Node 24: still waiting after 3 s, and told after 54 ms with `pipeline`.
+ */
+function leavesTheReaderWaiting(code: string, said: string): readonly (readonly [number, number])[] {
+  if (!NODE_HTTP.test(said)) return [];
+  /** Where `name` is piped into a response between `from` and `to`, and nothing there hears of its end. */
+  const piped = (name: string, from: number, to: number): readonly (readonly [number, number])[] => {
+    if (hearsTheEnd(name).test(said.slice(from, to))) return [];
+    const at = new RegExp(`(?<![\\w$.])${literal(name)}\\.pipe\\(\\s*(?:\\w+\\.)*(?:res|response|reply|raw)\\s*[,)]`).exec(code.slice(from, to));
+    return at === null ? [] : [[from + at.index, from + at.index + at[0].length]];
+  };
+  const asked = [...code.matchAll(ASKS_OVER_HTTP)].flatMap((m) => {
+    const open = m.index + m[0].length - 1, { list, close } = args(code, open);
+    const name = /^(?:async\s+)?(?:\(\s*([\w$]+)\s*(?::[^(),]*)?\)\s*=>|([\w$]+)\s*=>|function\b[^(]*\(\s*([\w$]+))/.exec(list.at(-1) ?? '');
+    return piped(name?.[1] ?? name?.[2] ?? name?.[3] ?? '-', open, close);
+  });
+  const handed = [...code.matchAll(HANDED_BOTH)].flatMap((m) => {
+    const open = m.index + m[0].length - 1, name = m[1] ?? '';
+    return /^req/i.test(name) ? [] : piped(name, open, args(code, open).close); // a request sent back is an echo
+  });
+  return [...new Map([...asked, ...handed].map((one) => [one[0], one])).values()];
+}
+
+const PAGE_CLOSES = /\b(?:addEventListener\s*\(\s*(['"])(?:pagehide|beforeunload|unload)\1\s*,|on(?:pagehide|beforeunload|unload)\s*=(?!=))\s*/g;
+
+/** A `fetch` in what runs while the page closes: the browser ends it with the page, unless it says `keepalive`. */
+function cutOffWithThePage(code: string, said: string): readonly (readonly [number, number])[] {
+  const found = [...said.matchAll(PAGE_CLOSES)].filter((m) => code[m.index] !== ' ').flatMap((m) => { // ' ': in a comment or a string
+    const from = m.index + m[0].length, name = /^([A-Za-z_$][\w$]*)\s*[,);\n]/.exec(code.slice(from))?.[1];
+    const open = m[1] === undefined ? code.indexOf('{', from) : code.indexOf('(', m.index), body = name === undefined ? '' : local(code, name);
+    const [start, end] = name === undefined ? [from, args(code, open).close] : [code.indexOf(body), code.indexOf(body) + body.length];
+    return [...code.slice(start, end).matchAll(/(?<![\w$.])(?:(?:globalThis|window)\.)?fetch\s*\(/g)].flatMap((f) => {
+      const at = start + f.index, { list, close } = args(code, at + f[0].length - 1), options = list[1];
+      const kept = options !== undefined && (!options.startsWith('{') || args(options, 0).list.some((one) => /^(?:keepalive\b|\.\.\.|\[)/.test(one)));
+      return list.length === 0 || kept ? [] : [[at, close] as const];
+    });
+  });
+  return [...new Map(found.map((one) => [one[0], one])).values()];
+}
+
+/** What a caller typed or sent. A count from a database is a number, and a web server has read `content-length` before we do. */
+const OUTSIDE = /\b(?:req|request|query|params|searchParams|body|formData)\b(?!\s*\()/, SURE = /content-length|\.query\s*\(|\brows\b|\.(?:length|size)\b/i;
+const READ_AS_NUMBER = String.raw`(?:Number|parseFloat|(?:Number\.)?parse(?:Int|Float))`;
+/** Anything that tells a number from no number, or puts one in its place. */
+const KNOWS_NUMBERS = /isNaN|isFinite|is(?:Safe)?Integer|\\d|\bz\.|\bMath\.(?:min|max)\b/;
+
+/**
+ * `if (Number(body.seats) > 8) refuse`. NaN is not more than anything, nor less, so what is no number at all gets past every such limit.
+ */
+function letsNaNIn(said: string, code: string, open: number, close: number): boolean {
+  const asks = code.slice(open + 1, close), then = branch(said, code, close);
+  if (!/[<>]/.test(asks.replaceAll('=>', '')) || !/\bthrow\b|\b4[0-2]\d\b|\breturn\s+false\b/.test(then)) return false;
+  const start = Math.max(0, open - 600), before = code.slice(start, open), around = said.slice(Math.max(0, open - 600), close);
+  if (KNOWS_NUMBERS.test(around) || /!/.test(asks.replaceAll(/!==?/g, ''))) return false;
+  const inline = [...asks.matchAll(new RegExp(`(?<![\\w$.])${READ_AS_NUMBER}\\s*\\(`, 'g'))].some((m) => {
+    const from = m.index + m[0].length - 1, end = args(asks, from).close;
+    const given = said.slice(open + 1 + from, open + 1 + end);
+    return OUTSIDE.test(given) && !SURE.test(given) && (/^\)\s*[<>]/.test(asks.slice(end)) || /[<>]=?\s*$/.test(asks.slice(0, m.index)));
+  });
+  if (inline) return true;
+  return [...before.matchAll(new RegExp(`\\b(?:const|let)\\s+([\\w$]+)\\s*=\\s*(${READ_AS_NUMBER}\\s*\\([^;\\n]*\\))\\s*(?:;|\\n)`, 'g'))]
+    .some((m) => {
+      const [all, name = '', read = ''] = m, given = said.slice(start + m.index, start + m.index + all.length);
+      return OUTSIDE.test(given) && !SURE.test(given) && args(read, read.indexOf('(')).close === read.length - 1
+      && new RegExp(`(?<![\\w$.])${literal(name)}\\s*[<>]|[<>]=?\\s*${literal(name)}(?![\\w$.(])`).test(asks);
+    });
+}
+
+/** The whole string around a place in it: `code` holds nothing there. */
+function wholeString(code: string, said: string, at: number): readonly [number, number] {
+  let from = at, to = at;
+  while (from > 0 && (code[from - 1] ?? '').trim() === '') from--;
+  while (to < code.length && (code[to] ?? '').trim() === '') to++;
+  return [from + said.slice(from, to).search(/\S/), from + said.slice(from, to).trimEnd().length];
+}
+
+/** Whether an error thrown at `at` is caught by a `try` around it in this file. */
+function caught(code: string, at: number): boolean {
+  for (let i = at - 1, depth = 0; i >= 0; i--) {
+    if (code[i] === '}') depth++;
+    else if (code[i] === '{' && depth-- === 0) { depth = 0; if (/\btry\s*$/.test(code.slice(Math.max(0, i - 12), i))) return true; }
+  }
+  return false;
+}
+
+/** `decodeURIComponent(url.pathname)` in a server of node:http that catches nothing: it throws on `/%`, and an error nobody catches ends the program. */
+function endsOnAPercent(code: string, said: string): readonly number[] {
+  const made = /\bcreateServer\s*\(/.exec(code);
+  if (!made || HERE.test(said)) return []; // on this computer alone, only its owner can ask for `/%`
+  const handler = code.slice(made.index, args(code, made.index + made[0].length - 1).close);
+  if (!handler.includes('=>') && !/\bfunction\b/.test(handler)) return []; // made elsewhere, and so may the net be
+  if (/\btry\b|\.catch\s*\(/.test(handler) || /\buncaughtException\b/.test(said)) return [];
+  return [...code.matchAll(/(?<![\w$.])decodeURI(?:Component)?\s*\(/g)].filter((m) => {
+    const open = m.index + m[0].length - 1;
+    return /\bpathname\b|\b(?:req|request)\.url\b|\bcookie/i.test(code.slice(open, args(code, open).close)) && !caught(code, m.index);
+  }).map((m) => m.index);
+}
+
 function inCode(file: string, text: string): Mistake[] {
   const { code, comments } = lexJs(text, file.endsWith('x')), starts = lineStarts(text), found: Mistake[] = [];
   const said = without(text, comments);
@@ -471,6 +580,31 @@ function inCode(file: string, text: string): Mistake[] {
         'this compares a signature with a plain equality operator instead of a constant-time comparison',
         'Compare the expected and received signatures as text of equal length with `crypto.timingSafeEqual`.');
     }
+  }
+  for (const [from, to] of leavesTheReaderWaiting(code, said)) {
+    add('reader-waits-for-ever', from, to,
+      'when the server behind this dies in the middle of its answer, `pipe` tells nobody, and whoever reads here waits for ever',
+      'Use `pipeline(answer, res, () => {})` from node:stream in place of `answer.pipe(res)`: it closes each side when the other one goes.');
+  }
+  for (const [from, to] of cutOffWithThePage(code, said)) {
+    add('lost-when-the-page-closes', from, to, 'this is sent while the page closes, and the browser ends it together with the page, so it may never arrive',
+      'Pass `keepalive: true` (up to 64 KB), or use `navigator.sendBeacon`.');
+  }
+  for (const m of code.matchAll(/\bif\s*\(/g)) {
+    const open = m.index + m[0].length - 1, { close } = args(code, open);
+    if (!letsNaNIn(said, code, open, close)) continue;
+    add('not-a-number-gets-in', m.index, close, 'what is not a number becomes NaN, every comparison with NaN is false, and so it gets past this limit',
+      'Refuse it first: `if (!Number.isFinite(n) || n > MOST)`. For a whole number use `Number.isSafeInteger(n)`.');
+  }
+  for (const at of endsOnAPercent(code, said)) {
+    add('percent-stops-it', at, at, 'an address with a single `%` in it makes this throw, nothing catches it, and the server stops for everybody',
+      'Put it in a `try` and answer 400 when it throws.');
+  }
+  for (const m of said.matchAll(/\bfrom\s+(?:pg_catalog\.)?pg_locks\b/gi)) {
+    const [from, to] = wholeString(code, said, m.index), sql = said.slice(from, to);
+    if (!/\badvisory\b/i.test(sql) || /current_database|\bdatname\b|pg_backend_pid|\bpid\s*=\s*(?:\$|any\b)/i.test(sql)) continue;
+    add('locks-of-every-database', from, to, 'pg_locks shows the locks of every database on the server, so a lock held in another one counts as held here',
+      'Add `AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`.');
   }
   inText(text, code, add);
   return found;
