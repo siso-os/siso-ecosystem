@@ -3,7 +3,8 @@
 # Six machines, two at a time, each with its share of every landing, for a bounded time and the newest landing first. On one machine 86
 # landings waited, with 35 more a day, and #769 alone took over half an hour: that run reached its limit and told nothing. A new run waits
 # for the one before it: when it cancelled that one, 8 of 12 runs ended with nothing told. A landing whose tests notice too little is told
-# once, in one issue; red is only what could not be measured, and workflow-health.yml says so.
+# once, in one issue, and so is one whose own tests are red at its commit on all six; red is only what else could not be measured, and
+# workflow-health.yml says so.
 name: landed-mutants
 on:
   schedule:
@@ -133,7 +134,8 @@ jobs:
               packages=$lock
             fi
             # Behind the wall a test cannot fetch the engine itself: without it here #749 and #777 could not be measured.
-            node bin/siso-one-pass.ts fetch < /dev/null || echo "$sha has no engine"
+            engine=1
+            node bin/siso-one-pass.ts fetch < /dev/null || { engine=0; echo "$sha has no engine"; }
             git diff --name-only --diff-filter=d "$sha^1" "$sha" -- '*.ts' '*.tsx' > .pr-files
             opts=()
             # As the queue does it: the contract is under everything, and its tests run in groups.
@@ -145,10 +147,18 @@ jobs:
             [ -z "$draw" ] || few=(--max-mutants "$draw")
             mkdir -p "$work/main/$sha"
             mine=$work/main/$sha/$SHARE-of-$SHARES began=$SECONDS
+            code=0
             SISO_TIME_SCALE=$([ "${#opts[@]}" = 0 ] && echo 1 || echo 4) timeout -k 10 "${MAX_SHARE:-20m}" \
               node bin/siso-diff-mutants.ts --base "$sha^1" --direct --json --shard "$SHARE/$SHARES" \
-              "${few[@]}" "${opts[@]}" > "$RUNNER_TEMP/one.json" < /dev/null && mv "$RUNNER_TEMP/one.json" "$mine.json" \
-              || { [ "$?" = 124 ] && echo "out of time" || echo "could not be measured"; } | tee "$mine.failed"
+              "${few[@]}" "${opts[@]}" > "$RUNNER_TEMP/one.json" 2> "$RUNNER_TEMP/one.err" < /dev/null || code=$?
+            cat "$RUNNER_TEMP/one.err" >&2
+            # The line after this one names the first failing test. A run that timed out or was killed says something else.
+            red=$(grep -A1 -m1 '^diff-mutants: baseline is red (exit [0-9]*) for ' "$RUNNER_TEMP/one.err" | sed -n 2p) || red=
+            if [ "$code" = 0 ] && mv "$RUNNER_TEMP/one.json" "$mine.json"; then :
+            elif [ "$code" = 124 ]; then echo "out of time" | tee "$mine.failed"
+            elif [ -n "$red" ] && [ "$engine" = 1 ]; then echo "red baseline: $red" | tee "$mine.failed"
+            else echo "could not be measured" | tee "$mine.failed"
+            fi
             echo "$sha took $((SECONDS - began)) s"
           done < <(jq -r 'reverse | .[] | "\(.sha) \(.draw // "")"' "$work/landed.json")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

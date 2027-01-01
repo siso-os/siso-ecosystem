@@ -198,6 +198,44 @@ test('a landing is told when every machine had its share, stays due while one ha
   assert.equal(readFileSync(join(dir, 'done.json'), 'utf8'), JSON.stringify([all[0]?.sha]))
 })
 
+test('a baseline that every machine finds red by one test is told once and done; anything else stays due', async (t) => {
+  const repo = makeTmp(t, 'landed-red'), tmp = makeTmp(t, 'landed-red-work'), dir = join(tmp, 'landed')
+  git(repo, 'init', '-q')
+  put(repo, { 'package-lock.json': {}, 'a.ts': 'a', 'bin/siso-diff-mutants.ts': `
+    console.error('diff-mutants: baseline is red (' + process.env.HOW + ') for a.test.ts: fix the tests before measuring mutants\\n' + process.env.NAME)
+    process.exit(2)
+  `, 'bin/siso-one-pass.ts': 'process.exit(Number(process.env.NO_ENGINE ?? 0))' })
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-qm', 'base')
+  git(repo, 'commit', '-qm', 'landed', '--allow-empty')
+  const sha = git(repo, 'rev-parse', 'HEAD').trim()
+  fakeBin(tmp, 'npm', 'exit 0')
+  const flow = at('landed-mutants.yml'), start = flow.indexOf('        run: |\n', flow.indexOf('name: Measure this share'))
+  const script = flow.slice(start, flow.indexOf('      - uses: ', start)).split('\n').slice(1).join('\n')
+  const measured = async (machines: readonly Record<string, string>[]): Promise<{ told: string; done: string }> => {
+    rmSync(dir, { recursive: true, force: true })
+    put(tmp, { 'landed/landed.json': [{ ...STOOD, sha }] })
+    for (const [i, env] of machines.entries()) {
+      const r = spawnSync('bash', ['-c', script], { cwd: repo, encoding: 'utf8', env: { TZ: 'UTC', PATH: `${tmp}/bin:${process.env['PATH']}`,
+        RUNNER_TEMP: tmp, SHARE: String(i + 1), SHARES: '2', NM_CACHE_HIT: 'false', NM_KEY: '', HOW: 'exit 1', NAME: 'a loop stops', ...env } })
+      assert.equal(r.status, 0, r.stderr)
+      assert.match(r.stderr, /baseline is red/, 'the log still says why')
+    }
+    const out: string[] = []
+    await landedMain(dir, ['--landed', 'tell', dir], { out: (s) => out.push(s), err: () => {} }, async () => null)
+    return { told: out.join(''), done: readFileSync(join(dir, 'done.json'), 'utf8') }
+  }
+  const red = await measured([{}, {}])
+  assert.match(red.told, /"state":"failure","description":"not measured: its own tests are red at that commit on every machine, first `a loop stops`"/)
+  assert.equal(red.done, JSON.stringify([sha]))
+  const others: readonly (readonly Record<string, string>[])[] = [[{}, { NAME: 'another test' }], [{ HOW: 'timed out' }, { HOW: 'timed out' }],
+    [{ HOW: 'exit signal' }, { HOW: 'exit signal' }], [{ NO_ENGINE: '1' }, { NO_ENGINE: '1' }], [{ NAME: '' }, { NAME: '' }], [{}]]
+  for (const machines of others) {
+    const due = await measured(machines)
+    assert.deepEqual([/"state":"(\w+)"/.exec(due.told)?.[1], due.done], ['error', '[]'], JSON.stringify(machines))
+  }
+})
+
 test('what ran out of time stays due and red, and each next run draws a quarter of its lines, never fewer than 25', async (t) => {
   const dir = makeTmp(t, 'landed-late'), other = { ...STOOD, sha: 'd'.repeat(40), number: 9 }, waits = { ...STOOD, sha: 'e'.repeat(40), number: 10 }
   put(dir, { 'landed.json': [STOOD, other, waits], 'draws.json': { [waits.sha]: 100, gone: 100 },

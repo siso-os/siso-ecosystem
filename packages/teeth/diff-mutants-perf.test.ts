@@ -350,7 +350,8 @@ test('a looping batch is discarded and both cold timeouts are confirmed beside a
       if (r.timedOut) expired.push(id ?? 'batch')
       return r
     }
-    const report = await measure({ ...opts, group, multiplex }, noPreloads)
+    // As on main, where this file is part of the baseline of a mutant run.
+    const report = await measure({ ...opts, group, multiplex }, { ...noPreloads, SISO_DIFF_MUTANT: 'baseline' })
     const stuck = report.mutants.at(-1)
     assert.equal(stuck?.status, 'hung')
     assert.deepEqual(expired, [...(multiplex ? ['batch'] : []), stuck?.id, stuck?.id])
