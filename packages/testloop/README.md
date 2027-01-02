@@ -80,3 +80,38 @@ globals. Do not expect a faster suite: all
 
 **Warm pool.** A worker runs one file and ends, so a crash, an early exit or a blocked thread costs
 that file only. `timeoutMs` (30 s by default) limits each test. A blocked worker is killed 5 s later.
+
+# Auditing what a selector skipped
+
+A changed-files selector is trusted only while a sample of what it skipped keeps passing.
+`shadowSample(skipped, headSha)` picks 500 basis points (5% [DERIVED: 500 / 10000]) of the skipped tests, seeded by the head commit: a rerun of
+one head audits the same files, a new head audits others. `shadowCanary(sample)` splits off ceil(n/8) of them to run with
+every cache off. `judgeShadow(plan, runs)` fails the run on any false skip, names a cache gap when a canary file holds a
+verified receipt but fails fresh (the observer missed an input), and counts a sampled file that never ran fresh as red.
+
+```ts
+import { judgeShadow, shadowCanary, shadowSample } from '@siso/ecosystem/testloop';
+
+const plan = shadowCanary(shadowSample(skipped, process.env.GITHUB_SHA ?? headSha));
+// run plan.canary with the cache off, plan.cached normally, then:
+const verdict = judgeShadow(plan, runs); // verdict.ok, verdict.lines
+```
+
+# Strict observed-input cache (Linux and macOS)
+
+`observed-cas.api.ts` keys a test file's pass on what its process tree was seen to read, in pure JS with no kernel tracer.
+Start each test process with `observerEnv({ obsDir })`: it adds `NODE_OPTIONS=--import=observe-hook.ts`, which records every
+module, read, stat, listing, glob and env name with its digest at that moment, and follows node children. Then
+`aggregate(readObsLogs(obsDir).logs, { root, file, env })` gives the manifest, or the reason there is none: a write outside the
+test's own `mkdtemp` dirs, a shell or other program, a lost child log, a socket to anything but its own server, DNS past
+localhost, or an input that changed during the run. `recordReceipt(dir, prekey, manifest)` stores a pass;
+`lookupReceipt([dir, trunkDir], prekey, file, { root, env, cur })` reuses it only when `manifestHolds` re-digests every input
+the same. `manifestHolds` fails fast: environment first, then inputs already digested in this lookup, then the test file itself.
+
+# Partitioned UI suites
+
+`surfaceUses(config, files, read)` and `surfaceTestsFor(config, uses, changed)` say which of a UI suite's test files a change can
+reach, counting quoted paths, built names (`./styles/${name}`), the `@/` alias and workspace package exports as uses; a change
+the map cannot bound returns null and everything runs. `definePartition(parts, rules, fallback)` splits the suite into parts
+with one runner test each, and `shortParts` leaves parts the change does not reach for main. `partsBelowFloor`,
+`browserRegistration` and `askedTests` keep a part from running nothing and staying green.

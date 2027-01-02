@@ -146,3 +146,15 @@ export { runIsolated } from './module-isolator.ts';
 export type { SharedOptions } from './module-isolator.ts';
 export { warmPool } from './zygote-worker.ts';
 export type { WarmPool, WarmPoolOptions } from './zygote-worker.ts';
+export {
+  DEFAULT_SHADOW_BPS, judgeShadow, SHADOW_CANARY_DIVISOR, shadowCanary, shadowSample,
+} from './selection-audit.ts';
+export type { ShadowRun, ShadowSplit, ShadowVerdict } from './selection-audit.ts';
+export {
+  aggregate, envDigest, lookupReceipt, manifestHolds, OBSERVE_HOOK, observerEnv, parseObsLog, prekeyOf, readObsLogs, recordReceipt,
+} from './observed-cas.api.ts';
+export type { HoldsOptions, Manifest as ObservedManifest, ObsLog, Observed } from './observed-cas.api.ts';
+export {
+  askedTests, browserRegistration, definePartition, partsBelowFloor, shortParts, surfaceTestsFor, surfaceUses,
+} from './screen-impact.ts';
+export type { Partition, SurfaceConfig, SurfaceUses } from './screen-impact.ts';
