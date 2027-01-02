@@ -1,6 +1,9 @@
 // The front door of finops-os: budgets, ledger entries, bank days, adversarial money harness, tax e-invoicing, and revenue close.
+// Also the per-process daily provider ceiling (dailyBudget), the backstop in front of a metered API.
 export { evaluateBudget } from './budget-circuit-breaker.ts';
 export type { BudgetLevel, BudgetPolicy, BudgetReason, BudgetReport, SpendReading } from './budget-circuit-breaker.ts';
+export { BudgetExceeded, dailyBudget } from './daily-budget.ts';
+export type { DailyBudget, DailyBudgetOptions } from './daily-budget.ts';
 export { checkFreshness, checkLedger, checkQuote, convertMinor } from './fx-ledger-checks.ts';
 export type { Conversion, FxPolicy, FxQuote, LedgerEntry, LedgerLine } from './fx-ledger-checks.ts';
 export { checkInvoiceSequence, reconcileDay } from './bank-reconcile.ts';

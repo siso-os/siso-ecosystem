@@ -15,7 +15,7 @@ node bin/siso.ts finops close --config close.json
 Exit 0 is clean (`WARN` included), 1 has findings, or a budget at `THROTTLE` or `HARD_STOP`, 2 is bad usage. `--json` prints
 `siso.finops/1`, `siso.money-harness/1` (`harness`), `siso.tax-einvoice/1` (`tax`), or `siso.revenue-close/1` (`close`).
 
-In code: `import { evaluateBudget, checkLedger, reconcileDay, runAdversarialMoneyHarness, evaluateIdiotIndex, evaluateTaxEinvoiceBatch, evaluateRevenueClose } from '../finops-os/index.ts'`.
+In code: `import { evaluateBudget, dailyBudget, checkLedger, reconcileDay, runAdversarialMoneyHarness, evaluateIdiotIndex, evaluateTaxEinvoiceBatch, evaluateRevenueClose } from '../finops-os/index.ts'`.
 
 ## budget
 
@@ -27,6 +27,13 @@ In code: `import { evaluateBudget, checkLedger, reconcileDay, runAdversarialMone
 - A bad reading or policy is a `HARD_STOP`, and an old meter is a `THROTTLE`. Neither reads as zero spend.
 
 It decides; it does not switch anything off. Call it from the job that can.
+
+## daily provider ceiling
+
+`dailyBudget({ limit, what, code })` is the backstop in front of a metered provider (voice, ID checks, model calls, SMS). Call
+`admit(units, key?)` **before** the paid request: past today's `limit` it throws `BudgetExceeded` (`status` 429, your `code`), so a
+retry loop or stuck queue is refused before it costs anything. A `key` admitted today is free (the provider's own idempotent
+session), a refusal counts nothing, and the count starts again at 00:00 UTC. The ceiling is per process: run one per host.
 
 ## ledger
 
