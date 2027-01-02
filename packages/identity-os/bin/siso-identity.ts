@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // siso-identity: CLI door for packages/identity-os. Exit 0 clean, 1 findings, 2 bad usage or unreadable input.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -36,11 +37,13 @@ import type {
 const USAGE = [
   'usage: siso-identity <auth|offboard|keys|matrix> --config FILE [--now ISO-TIME] [--json]',
   '     | siso-identity scan --dir DIR [--json]',
+  '     | siso-identity repo <checkout> [--json]',
   '  auth      redirect addresses, passkey origins and one-time-code limits',
   '  offboard  replays an event log: nobody who left holds a session or token',
   '  keys      one active key, one previous key, and no sealed record left behind',
   '  matrix    OpenAPI / route-table principal x route auth matrix and UTC signature boundaries',
   '  scan      keys written into code, and fallbacks for a missing key',
+  '  repo      scan on a real checkout, its openapi.json, and the policies it keeps in .siso/identity/<check>.json',
 ].join('\n');
 const CODE = /\.[cm]?[jt]sx?$/,
   TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/,
@@ -303,6 +306,59 @@ function scan(root: string, dir = root): Finding[] {
     });
 }
 
+// --- A whole checkout -----------------------------------------------------------------------------------------------
+/** Where a repo keeps its own policies: auth.json, keys.json, matrix.json and offboard.json. */
+const POLICIES = '.siso/identity';
+const ASIDE = /(?:^|\/)(?:node_modules|dist|build|coverage|fixtures|tests?|__tests__|e2e)\//, OPENAPI = /(?:^|\/)openapi(?:[.-][\w-]+)?\.json$/i;
+const POLICY_CHECKS = ['auth', 'keys', 'offboard', 'matrix'] as const;
+type RepoCheck = 'scan' | (typeof POLICY_CHECKS)[number];
+
+export interface RepoReport {
+  readonly schema: 'siso.identity-repo/1';
+  readonly ok: boolean;
+  readonly files: number;
+  readonly checks: readonly { readonly check: RepoCheck; readonly state: 'clean' | 'findings' | 'not-checked'; readonly from: string }[];
+  readonly findings: readonly Finding[];
+}
+/** Every file git knows in the checkout, so build output and anything ignored stay out. */
+function repoFiles(root: string): string[] {
+  const ran = spawnSync('git', ['-C', root, 'ls-files', '-z', '-co', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (ran.status !== 0) throw new Error(`${root} is not a git checkout`);
+  return [...new Set(ran.stdout.split('\0'))].filter((path) => path !== '' && !ASIDE.test(path) && !TEST.test(path) && existsSync(join(root, path))).toSorted();
+}
+function judge(check: Exclude<RepoCheck, 'scan'>, raw: unknown, nowMs: number): Finding[] {
+  const read = shape(), found = { auth, keys, offboard, matrix }[check](read, raw, nowMs);
+  return read.problems.length > 0 ? configProblems(read) : found;
+}
+export function scanRepo(root: string, nowMs: number): RepoReport {
+  const paths = repoFiles(root), code = paths.filter((path) => CODE.test(path)), findings: Finding[] = [], checks: RepoReport['checks'][number][] = [];
+  const add = (check: RepoCheck, from: string, found: readonly Finding[]): void => {
+    checks.push({ check, state: found.length > 0 ? 'findings' : 'clean', from });
+    findings.push(...found);
+  };
+  if (code.length > 0) add('scan', `${code.length} files`, code.flatMap((path) => scanKeyFallbacks(path, readFileSync(join(root, path), 'utf8'))));
+  for (const path of paths.filter((one) => OPENAPI.test(one))) {
+    add('matrix', path, judge('matrix', { openapi: readJsonFile(join(root, path)) }, nowMs).map((one) => ({ ...one, at: `${path} ${one.at}` })));
+  }
+  for (const check of POLICY_CHECKS) {
+    const policy = `${POLICIES}/${check}.json`;
+    if (existsSync(join(root, policy))) {
+      add(check, policy, judge(check, readJsonFile(join(root, policy)), nowMs).map((one) => ({ ...one, at: `${policy} ${one.at}` })));
+    } else if (!checks.some((one) => one.check === check)) {
+      checks.push({ check, state: 'not-checked', from: `it needs ${policy}${check === 'matrix' ? ' or an openapi.json' : ''}` });
+    }
+  }
+  if (checks.every((one) => one.state === 'not-checked')) throw new Error(`${root} has no file that any check reads`);
+  return { schema: 'siso.identity-repo/1', ok: findings.length === 0, files: code.length, checks, findings };
+}
+const lineOf = (f: Finding): string => `${f.at}  ${f.rule}\n  ${f.message}\n  fix: ${f.fix}\n`;
+const formatRepo = (report: RepoReport): string =>
+  [...report.checks.map((one) => `${one.check}: ${one.state === 'not-checked' ? 'NOT CHECKED' : one.state} (${one.from})\n`),
+    ...report.findings.map(lineOf)].join('');
+/** A config with a problem is refused whole: findings from half-read input would mislead. */
+const configProblems = (read: Shape): Finding[] =>
+  read.problems.map((p) => ({ rule: 'identity/config', at: 'config', message: p, fix: 'Correct the config.' }));
+
 export function main(
   argv: readonly string[],
   write: (text: string) => void = (t) => {
@@ -329,6 +385,11 @@ export function main(
       nowMs = values.now === undefined ? Date.now() : Date.parse(values.now),
       read = shape();
     if (Number.isNaN(nowMs)) throw new Error('--now is not a time');
+    if (verb === 'repo' && extra.length <= 1 && values.config === undefined && values.dir === undefined) {
+      const report = scanRepo(resolve(extra[0] ?? '.'), nowMs);
+      write(values.json === true ? `${JSON.stringify(report, null, 2)}\n` : formatRepo(report));
+      return report.ok ? 0 : 1;
+    }
     let findings: Finding[];
     if (verb === 'scan' && extra.length === 0 && values.dir !== undefined) findings = scan(resolve(values.dir));
     else if (
@@ -348,14 +409,12 @@ export function main(
       write(`${USAGE}\n`);
       return 2;
     }
-    // A config with a problem is refused whole: findings from half-read input would mislead.
-    if (read.problems.length > 0)
-      findings = read.problems.map((p) => ({ rule: 'identity/config', at: 'config', message: p, fix: 'Correct the config.' }));
+    if (read.problems.length > 0) findings = configProblems(read);
     if (values.json === true)
       write(`${JSON.stringify({ schema: 'siso.identity/1', check: verb, ok: findings.length === 0, findings }, null, 2)}\n`);
     else
       write(
-        findings.length === 0 ? `${verb}: clean\n` : findings.map((f) => `${f.at}  ${f.rule}\n  ${f.message}\n  fix: ${f.fix}\n`).join(''),
+        findings.length === 0 ? `${verb}: clean\n` : findings.map(lineOf).join(''),
       );
     return findings.length === 0 ? 0 : 1;
   } catch (e) {

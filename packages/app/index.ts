@@ -17,6 +17,47 @@ export interface Events {
   trouble: { source: 'visitor' | 'server'; status?: number };
   job: { name: string; outcome: string };
   version: { phase: 'start' | 'worked' | 'rollback'; version: string };
+  /** `before` inside the transaction that queues the message, `after` when the provider answers. */
+  send: ({ phase: 'before' } & SendAsk) | { phase: 'after'; id: string; status: SendResult; providerId?: string };
+  /** `before` a model call or paid job, with the most it can cost. `after` with what it did cost; 0 gives the money back. */
+  spend: ({ phase: 'before' } & SpendAsk) | { phase: 'after'; id: string; amountMinor: number };
+}
+export type SendResult = 'sent' | 'delivered' | 'bounced' | 'failed' | 'dead_letter';
+export interface SendAsk {
+  id: string;
+  channel: 'email' | 'whatsapp' | 'zalo' | 'sms' | 'webhook';
+  audience: 'internal' | 'client' | 'prospect' | 'external';
+  criticality: 'critical' | 'transactional' | 'bulk';
+  recipient: string;
+  /** The reader's IANA time zone. */
+  timeZone: string;
+  subject?: string;
+  body: string;
+  sender?: string;
+  /** Left out counts as a first contact. */
+  firstContact?: boolean;
+  emergency?: boolean;
+  tenant: { id: string; brand: string; otherBrands: readonly string[]; otherTenantIds?: readonly string[]; otherPeople?: readonly string[] };
+}
+export interface SpendAsk {
+  id: string;
+  /** Who or what pays: a tenant, a project, a whole app. */
+  scope: string;
+  kind: 'compute' | 'egress' | 'storage' | 'model' | 'other';
+  /** Whole minor units, rounded up. */
+  amountMinor: number;
+  currency: string;
+  /** What a prepaid wallet holds now, read in the same transaction. */
+  wallet?: () => { availableMinor: number; currency: string };
+}
+/** A guard said no. Show the reasons; they never hold the words of a message or who it was for. */
+export class Refused extends Error {
+  override readonly name = 'Refused';
+  readonly reasons: readonly string[];
+  constructor(what: string, reasons: readonly string[]) {
+    super(what + ' stopped: ' + reasons.join(', '));
+    this.reasons = reasons;
+  }
 }
 export type Socket = keyof Events;
 export type Hooks = { [K in Socket]?: (value: Events[K], ports: Ports) => Events[K] | void };
@@ -24,6 +65,8 @@ export interface Plug {
   readonly id: string;
   readonly does: Words;
   readonly guard: boolean;
+  /** An app may switch it off by name. Every other plug is always on. */
+  readonly optional?: true;
   readonly sockets: Hooks;
   readonly tables?: readonly Step[];
   evidence(ports: Ports): readonly Evidence[];
@@ -56,8 +99,10 @@ export function ordered(input: readonly Plug[]): Plug[] {
   }
   return sorted;
 }
-export function connect(input: readonly Plug[], ports: Ports) {
-  const plugs = ordered(input), off = new Set<string>(), unreported = new Set<string>();
+const switchedOff: Words = { en: 'Switched off by this app', vi: 'Ứng dụng này đã tắt' };
+export function connect(input: readonly Plug[], ports: Ports, options: { readonly off?: readonly string[] } = {}) {
+  const plugs = ordered(input), chosen = new Set(options.off), off = new Set(chosen), unreported = new Set<string>();
+  for (const id of chosen) if (!plugs.find(plug => plug.id === id)?.optional) throw Error('Cannot switch off: ' + id);
   function failed(plug: Plug, socket: string): void {
     if (!plug.guard) off.add(plug.id);
     try { ports.report(plug.id, socket); } catch { unreported.add(plug.id); }
@@ -82,6 +127,7 @@ export function connect(input: readonly Plug[], ports: Ports) {
   }
   function describe(): RecordOfWork[] {
     return plugs.map((plug) => {
+      if (chosen.has(plug.id)) return { id: plug.id, does: plug.does, evidence: [{ ...switchedOff, alert: true }], unavailable: true };
       let evidence: readonly Evidence[] = [], unavailable = off.has(plug.id) || unreported.has(plug.id);
       if (!unavailable) {
         try { evidence = plug.evidence(ports); } catch { failed(plug, 'evidence'); unavailable = true; }

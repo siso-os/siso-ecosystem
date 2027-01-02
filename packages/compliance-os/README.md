@@ -5,6 +5,7 @@ They run in milliseconds, need no network, model or account, and give the same a
 not legal advice.
 
 ```
+node bin/siso.ts compliance repo ../my-app               # every check on a real checkout
 node bin/siso.ts compliance sovereignty --config residency.json --dir src
 node bin/siso.ts compliance erasure --config erasure.json --dir .
 node bin/siso.ts compliance consent --config consent.json --dir src
@@ -18,6 +19,13 @@ wrong and how to fix it. A config with a typo, or one that would check nothing, 
 
 In code:
 `import { auditSovereignty, checkErasure, auditConsent, auditSchemaPiiInventory, auditAccessibility, contrastRatio, evaluateBreachNotice } from '../compliance-os/index.ts'`.
+
+## repo
+
+Reads the files git knows in a checkout, tests and build output left out, and runs the five checks that read code. Policies live in the repo
+itself: `.siso/compliance/<check>.json`, in the formats below. Without one, `a11y` still runs, and `schema-pii` lists every personal column
+as undeclared, which is the list to write the first inventory from. The others say `NOT CHECKED` and which file they need; nothing is called
+clean that was not read. `--json` prints `siso.compliance-repo/1` with every finding. The text shows five of each rule.
 
 ## sovereignty
 

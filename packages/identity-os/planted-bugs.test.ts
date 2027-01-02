@@ -376,6 +376,10 @@ test('keys: fallbacks and keys written into code are found, and safe code is lef
     'const mac = createHmac("sha256", secret);',
     'const key = process.env.API_KEY ?? readKey();',
     "const API_KEY_NAME = 'APP_API_KEY';",
+    "const KEY = 'ws-drafts';",
+    "const STORAGE_KEY = 'find-opened-2';",
+    'const key = `webhook/${provider}/${event.id}`;',
+    'const token = `sbx_${id}_${sum}`;',
     "const HELP_KEY = 'Read it from the environment, and stop when it is missing.';",
   ])
     assert.deepEqual(scanKeyFallbacks('a.ts', text), [], text);
@@ -389,6 +393,8 @@ test('keys: fallbacks and keys written into code are found, and safe code is lef
     assert.deepEqual(rules(scanKeyFallbacks('a.ts', text)), ['keys/insecure-fallback'], text);
   for (const text of [
     "const signingKey = 'hunter2hunter2';",
+    `const KEY = '${'a1b2c3d4'.repeat(4)}';`,
+    `const access_token = '${'Zx9-'.repeat(6)}';`,
     "createHmac('sha256', 'abc').update(x);",
     "jwt.sign(claims, 'abc');",
     "createCipheriv('aes-256-gcm', Buffer.alloc(32), iv);",

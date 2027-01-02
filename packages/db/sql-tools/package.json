@@ -1,0 +1,11 @@
+{
+  "name": "@siso/sql-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The two SQL linters the gold SQL gate runs, each at one version. packages/db/sql-tools.ts installs this lock into the cache.",
+  "license": "MIT",
+  "dependencies": {
+    "@flvmnt/pgfence": "0.9.0",
+    "squawk-cli": "2.75.0"
+  }
+}
