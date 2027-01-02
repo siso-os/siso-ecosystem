@@ -17,6 +17,7 @@ import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
 import { arrivedTypes } from './arrived.ts';
 import { oldBugsFor, oldBugsMain } from './old-bugs.ts';
+import { applyUpgradeHeld, CAPTURE, UPGRADE_HELD, upgradedMain } from './upgrade-held.ts';
 import { main as toolchainMain } from './toolchain.ts';
 import { checkDrift, checkReachabilityAt, scanHarnessSources } from '../rewrite-gates/index.ts';
 import { checkLocks, childEnv, PLANE_PATHS, proveMain, tapFailures } from '../teeth/index.ts';
@@ -60,6 +61,7 @@ export interface KitParams {
   readonly allowedWorkflows?: readonly string[];
   readonly repoSize?: RepoSize;
   readonly movedIn?: readonly MovedIn[]; // Folders that arrived with old faults: gates.held.json holds those, and only shrinks.
+  readonly upgradeHeld?: true; // gates.upgrade.json holds what a newer Bedrock found in old code; only `upgraded` writes this.
   readonly skills?: readonly string[]; // Kit skills this repo uses: one line each in AGENTS.md, printed by `siso-kit skill <name>`.
   readonly laid?: LaidPin; // The list of files a generator laid here (packages/gates/laid.ts): only init and `laid` write it.
   readonly guide?: 'own'; // AGENTS.md was here before the kit: it stays the repo's own, and the kit holds only its section of it.
@@ -94,7 +96,7 @@ const kitBody = (rel: string): string => readFileSync(join(KIT_ROOT, rel), 'utf8
 const finding = (rule: string, file: string, line: number, message: string, fix: string, see = SEE): Finding =>
   ({ gate: 'kit', rule, file, line, message, fix, see, severity: 'error', kind: 'safety' });
 
-function workflow(bedrockRef: string, pushOnly: boolean, daemon: boolean, movedIn: boolean): string {
+function workflow(bedrockRef: string, pushOnly: boolean, daemon: boolean, lists: readonly string[]): string {
   const triggers = daemon ? '\n  workflow_dispatch:' : (pushOnly ? '' : '\n  pull_request:') + '\n  push:\n    branches: [main]';
   const ref = bedrockRef || 'UNPINNED';
   const runner = pushOnly ? "    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}\n" :
@@ -133,11 +135,11 @@ ${runner}    timeout-minutes: 20
       - run: test -n "$REPO" || { echo "::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)"; exit 1; }
         env:
           REPO: \${{ vars.SISO_BEDROCK_REPO }}
-      ${movedIn ? "# The whole history: the held list (gates.held.json) is compared with the one where this change left the trunk."
+      ${lists.length ? `# The whole history: the held list (${lists.join(', ')}) is compared with the one where this change left the trunk.`
     : '# Two commits: the second is what this change is compared with (a row that left SCARS.json).'}
       - uses: ${PINS.checkout}
         with:
-          fetch-depth: ${movedIn ? 0 : 2}
+          fetch-depth: ${lists.length ? 0 : 2}
           persist-credentials: false
       - id: bedrock_store
         env:
@@ -251,9 +253,12 @@ export function kitFiles(p: KitParams, bedrockRef: string): Stamp[] {
   const dispatchOnly = daemon || p.ciMode === 'any-device';
   if (daemon) owned.add('.siso/ci-daemon.json');
   const movedIn = p.movedIn ?? [];
-  if (movedIn.length) owned.add(HELD_FILE);
+  const lists = [...(movedIn.length ? [HELD_FILE] : []), ...(p.upgradeHeld ? [UPGRADE_HELD] : [])];
+  for (const list of lists) owned.add(list);
   const heldNote = movedIn.length ? `- Old findings of ${movedIn.map((m) => m.dir).join(', ')} are held in ${HELD_FILE}, which only goes down:
   \`node .agents/siso-kit.ts held . --lower\`.\n` : '';
+  const upgradeNote = p.upgradeHeld ? `- What a newer Bedrock found in code that was here before is held in ${UPGRADE_HELD}, which only goes down:
+  \`node .agents/siso-kit.ts upgraded . --lower\`.\n` : '';
   const laidNote = p.laid ? `- The files ${p.laid.list} lists are ${laidBy(p.laid)}'s. While nobody changes one, the rules about how code is written leave it out.
   After its own update: \`node .agents/siso-kit.ts laid . --generator <its folder>\`.\n` : '';
   const own = [...new Set(p.protectedPaths)].filter(path => !owned.has(path));
@@ -280,7 +285,7 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
 - This repo's own map (modules, owners, routes) is [MAP.md](MAP.md): repo-owned, never written by the kit. Its own
   gates vocabulary (slices, process roots, money and role words, frozen lists) is gates.local.json, merged on top of
   gates.config.json; it may only add or tighten.
-${heldNote}${laidNote}${skillIndex(KIT_ROOT, p.skills ?? [])}`;
+${heldNote}${upgradeNote}${laidNote}${skillIndex(KIT_ROOT, p.skills ?? [])}`;
   return [
     p.guide === 'own' ? { path: 'AGENTS.md', body: `${SECTION.open}
 ${page}${SECTION.close}`, section: true } : { path: 'AGENTS.md', body: page },
@@ -294,7 +299,7 @@ ${page}${SECTION.close}`, section: true } : { path: 'AGENTS.md', body: page },
     ...HOOK_FILES.map((f): Stamp => (f.endsWith('.sh') ? { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`), mode: 0o755 } : { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`) })),
     { path: '.claude/settings.json', body: kitBody(KIT_SOURCE['claude-settings.json'] ?? '') },
     { path: 'gates.config.json', body: `${JSON.stringify(gates, null, 2)}\n` },
-    { path: '.github/workflows/verify.yml', body: workflow(bedrockRef, dispatchOnly || p.verifyTriggers === 'push-only', dispatchOnly, movedIn.length > 0) },
+    { path: '.github/workflows/verify.yml', body: workflow(bedrockRef, dispatchOnly || p.verifyTriggers === 'push-only', dispatchOnly, lists) },
     { path: '.github/workflows/kit-freshness.yml', body: freshness(bedrockRef) },
     { path: '.github/CODEOWNERS', body: `# The enforcement plane (stamped by siso-kit): an edit here needs an owner's review.\n${ownerLines(owned)}\n${repoOwned}` },
   ];
@@ -336,13 +341,14 @@ export function readLock(dir: string): KitLock | string {
     hashes[k] = v;
   }
   const str = (k: string): string => (typeof raw[k] === 'string' ? raw[k] : '');
-  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, movedIn, laid, guide, proofsOff, skills } = p;
+  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, movedIn, laid, guide, proofsOff, skills, upgradeHeld } = p;
   if (ciMode !== undefined && (!isCiMode(ciMode) || verifyTriggers !== undefined)) return `${LOCK}: invalid params.ciMode or conflicting triggers`;
   if (verifyTriggers !== undefined && verifyTriggers !== 'push-only') return `${LOCK}: invalid params.verifyTriggers (expected push-only)`;
   if (strictWorkflows !== undefined && typeof strictWorkflows !== 'boolean') return `${LOCK}: invalid params.strictWorkflows (expected boolean)`;
   if (allowedWorkflows !== undefined && !validEntries(allowedWorkflows)) return `${LOCK}: invalid params.allowedWorkflows`;
   if (repoSize !== undefined && !validRepoSize(repoSize)) return `${LOCK}: params.repoSize needs positive integer bytes and a non-empty reason`;
   if (movedIn !== undefined && !validMovedIn(movedIn)) return `${LOCK}: ${movedInProblem(movedIn) ?? ''}`;
+  if (upgradeHeld !== undefined && upgradeHeld !== true) return `${LOCK}: invalid params.upgradeHeld (expected true, or leave it out)`;
   if (laid !== undefined && !validLaidPin(laid)) return `${LOCK}: ${laidPinProblem(laid) ?? ''}`;
   if (guide !== undefined && guide !== 'own') return `${LOCK}: invalid params.guide (expected own)`;
   if (proofsOff !== undefined && !validReason(proofsOff)) return `${LOCK}: params.proofsOff needs a reason (a non-empty string)`;
@@ -364,6 +370,7 @@ export function readLock(dir: string): KitLock | string {
       ...(allowedWorkflows === undefined ? {} : { allowedWorkflows }),
       ...(repoSize === undefined ? {} : { repoSize }),
       ...(movedIn === undefined ? {} : { movedIn }),
+      ...(upgradeHeld === undefined ? {} : { upgradeHeld }),
       ...(laid === undefined ? {} : { laid }),
       ...(guide === undefined ? {} : { guide }),
       ...(skills === undefined ? {} : { skills: strings(skills) }),
@@ -479,12 +486,13 @@ function repin(dir: string, from: string, to: string, owned: ReadonlySet<string>
     return true;
   });
 }
-export function sync(dir: string, force = false, skills?: readonly string[], laid?: LaidPin): SyncReport {
+export function sync(dir: string, force = false, skills?: readonly string[], laid?: LaidPin, upgradeHeld?: boolean): SyncReport {
   const current = readLock(dir);
   if (typeof current === 'string') throw new Error(current);
   const badSkills = skills === undefined ? null : skillsProblem(KIT_ROOT, skills);
   if (badSkills !== null) throw new Error(badSkills);
-  const lock = { ...current, params: { ...current.params, ...(skills ? { skills } : {}), ...(laid ? { laid } : {}) } };
+  const { upgradeHeld: had, ...rest } = current.params, listed = upgradeHeld ?? had === true;
+  const lock = { ...current, params: { ...rest, ...(listed ? { upgradeHeld: true as const } : {}), ...(skills ? { skills } : {}), ...(laid ? { laid } : {}) } };
   const report: SyncReport = { updated: [], unchanged: [], kept: [], removed: [], left: [], repinned: [] };
   // sync re-pins: the stamped launcher refuses any kit whose commit is not kit.lock's bedrockRef, so keeping in step records this kit's HEAD.
   const bedrockRef = gitHead(KIT_ROOT) || lock.bedrockRef;
@@ -856,15 +864,20 @@ function typesOfArrived(dir: string, arrived: Arrived, bedrock: string): Finding
     return [...found, ...crashed];
   } finally { base?.done(); }
 }
-/** Doctor without the findings on files a generator laid, and with the moved-in folders' held findings taken out and counted (packages/gates/held.ts). */
-export async function doctorReport(dir: string, opts: DoctorOptions = {}): Promise<DoctorReport> {
+/** This repo's own findings, before the upgrade list: nothing a generator or a release laid, nothing a moved-in folder holds. */
+async function ownFindings(dir: string, opts: DoctorOptions) {
   const laid = readLaid(dir), arrived = arrivedIn(dir, opts), mine = laid.split(await rawFindings(dir, opts, withArrived(laid, arrived)));
   const came = await lessArrived(arrived, mine.own, (base) => rawFindings(base, opts, withArrived(readLaid(base), arrivedIn(base, opts))));
-  const old = applyHeld(dir, came.own), types = typesOfArrived(dir, arrived, opts.toolRoot ?? KIT_ROOT);
-  const findings = foldTwins([...laid.problems, ...arrived.problems, ...old.findings, ...old.problems, ...types])
+  return { laid, arrived, mine, came, old: applyHeld(dir, came.own) };
+}
+/** Doctor without the findings on files a generator laid, and with the moved-in folders' held findings taken out and counted (packages/gates/held.ts). */
+export async function doctorReport(dir: string, opts: DoctorOptions = {}): Promise<DoctorReport> {
+  const { laid, arrived, mine, came, old } = await ownFindings(dir, opts), types = typesOfArrived(dir, arrived, opts.toolRoot ?? KIT_ROOT);
+  const upgrade = applyUpgradeHeld(dir, old.findings), held = old.held + upgrade.held;
+  const findings = foldTwins([...laid.problems, ...arrived.problems, ...upgrade.findings, ...old.problems, ...upgrade.problems, ...types])
     .toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
-  return { findings, held: old.held, beside: old.beside, heldLines: old.lines, laid, notOurs: foldTwins(mine.out),
-    arrived, arrivedLine: arrived.line(foldTwins(came.out)) };
+  return { findings, held, beside: held ? `, ${held} held and not counted` : '', heldLines: [...old.lines, ...upgrade.lines], laid,
+    notOurs: foldTwins(mine.out), arrived, arrivedLine: arrived.line(foldTwins(came.out)) };
 }
 export const doctor = async (dir: string, opts: DoctorOptions = {}): Promise<Finding[]> => (await doctorReport(dir, opts)).findings;
 
@@ -1090,6 +1103,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     return heldMain(dir, argv[2], async () => [...(await lessArrived(arrived, laid.split(await rawFindings(dir, {}, withArrived(laid, arrived))).own,
       (base) => rawFindings(base, {}, readLaid(base)))).own]);
   }
+  if (argv[0] === 'upgraded') {
+    const dir = resolve(argv[1] ?? '.');
+    return upgradedMain(dir, argv[2], async () => (await ownFindings(dir, {})).old.findings, (listed) => { sync(dir, false, undefined, undefined, listed); });
+  }
   if (argv[0] === 'ci') return ciMain(argv.slice(1), { kitRoot: KIT_ROOT });
   const dd = argv.indexOf('--');
   const head = dd >= 0 ? argv.slice(0, dd) : [...argv];
@@ -1114,7 +1131,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const COMMANDS = ['init', 'sync', 'doctor', 'laid', 'laws', 'typecheck', 'verify', 'strict-test-assert', 'prove', 'gold'];
   if (!cmd || !target || !COMMANDS.includes(cmd)) {
     process.stderr.write('usage: siso-kit.ts init|sync|doctor|laws|typecheck|verify|gold|prove <dir> ... '
-      + '| old-bugs <dir> [--only ID] | held <dir> --init|--lower | laid <dir> --generator <folder> | skill [name]\n');
+      + '| old-bugs <dir> [--only ID] | held <dir> --init|--lower | upgraded <dir> --capture|--lower | tools [install] | laid <dir> --generator <folder> | skill [name]\n');
     return 2;
   }
   const dir = resolve(target);
@@ -1142,6 +1159,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         process.stdout.write(`  left ${k}: the kit no longer ships it, but it was edited here or sits outside the kit's own folders, so it stays;`
           + ' delete it if nothing uses it\n');
       }
+      if (r.updated.length) process.stdout.write(`  new checks may find faults in code nobody touched; to hold those on a list that only shrinks: ${CAPTURE}\n`);
       return r.kept.length ? 1 : 0;
     }
     if (cmd === 'laid') {

@@ -21,13 +21,13 @@ export interface UpdateOptions { readonly upstreamVersion?: string; readonly rem
 export interface EdgeRef { readonly ref: string; readonly findings: UpdateFinding[] }
 export interface DeliverOptions {
   readonly kitRoot?: string; readonly ref?: string | undefined; readonly dryRun?: boolean | undefined; readonly syncCmds?: readonly (readonly string[])[]
-  readonly doctorCmd?: readonly string[]; readonly frozen?: readonly string[]
+  readonly doctorCmd?: readonly string[]; readonly captureCmd?: readonly string[]; readonly frozen?: readonly string[]
   /** Leave the client's own tests to its pull request: the result is then never `readyToAutoMerge` by itself. */
   readonly skipVerify?: boolean | undefined
 }
 export interface DeliverResult {
   readonly ok: boolean; readonly reason?: string; readonly ref?: string; readonly from?: string; readonly base?: string
-  readonly branch?: string; readonly ms?: number; readonly findings?: number; readonly topRules?: readonly (readonly [string, number])[]
+  readonly branch?: string; readonly ms?: number; readonly findings?: number; readonly held?: number; readonly topRules?: readonly (readonly [string, number])[]
   /** The first finding of each rule, whole: who has to mend it reads the file and the fix here, and runs nothing to learn them. */
   readonly first?: readonly Readonly<Record<string, string>>[]
   readonly kept?: readonly string[]; readonly readyToAutoMerge?: boolean; readonly existing?: boolean
@@ -205,7 +205,8 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
           return fail(formatFailure('SYNC_FAILED', x, 10));
         }
       }
-      const { touched, blocked } = frozenPaths(stage, [...(opts.frozen ?? []), ...(lock.params.protectedPaths ?? [])]);
+      const frozenNow = () => frozenPaths(stage, [...(opts.frozen ?? []), ...(lock.params.protectedPaths ?? [])]);
+      const { touched, blocked } = frozenNow();
       if (blocked.length > 0) return fail(`FROZEN_PATH_BLOCKED: ${blocked.slice(0, 5).join(', ')}`);
       if (touched.length === 0) {
         if (revOk(repo, `refs/heads/${branch}^{tree}`).out === git(repo, 'rev-parse', `${baseRes.sha}^{tree}`).out) git(repo, 'branch', '-D', '-q', branch);
@@ -215,9 +216,19 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
         const inst = run(stage, ['npm', 'ci', '--ignore-scripts'], env);
         if (!inst.ok) return fail(formatFailure('INSTALL_FAILED', inst));
       }
-      const d = run(stage, opts.doctorCmd ?? [node, join(stage, '.agents', 'siso-kit.ts'), 'doctor', '.', '--json'], env, { maxBuffer: 1 << 28 });
-      const report = readJsonText(d.stdout), found = isRecord(report) && Array.isArray(report['findings']) ? report['findings'] : null;
+      const kitCmd = [node, join(stage, '.agents', 'siso-kit.ts')];
+      const ask = () => {
+        const d = run(stage, opts.doctorCmd ?? [...kitCmd, 'doctor', '.', '--json'], env, { maxBuffer: 1 << 28 }), report = readJsonText(d.stdout);
+        return { d, report, found: isRecord(report) && Array.isArray(report['findings']) ? report['findings'] : null };
+      };
+      let { d, report, found } = ask();
+      // Nothing but the kit changed here, so a finding is a new check on old code: held on a list that only shrinks, it stops no
+      // upgrade. What may never be held stays a finding. A refusal leaves every finding standing, as without a list.
+      if (found !== null && found.length > 0 && run(stage, opts.captureCmd ?? [...kitCmd, 'upgraded', '.', '--capture'], env).ok) ({ d, report, found } = ask());
       if (found === null || (d.status !== 0 && d.status !== 1) || d.error !== undefined) return fail(formatFailure('DOCTOR_CRASHED', d));
+      const after = frozenNow().blocked;
+      if (after.length > 0) return fail(`FROZEN_PATH_BLOCKED: ${after.slice(0, 5).join(', ')}`);
+      const held = isRecord(report) && typeof report['held'] === 'number' ? report['held'] : 0;
       for (const f of found) { const r = isRecord(f) && typeof f['rule'] === 'string' ? f['rule'] : '?'; counts.set(r, (counts.get(r) ?? 0) + 1); }
       const total = found.length, clean = d.status === 0 && isRecord(report) && report['ok'] === true && total === 0 && kept.length === 0;
       git(stage, 'add', '-A', '--', '.', ':!node_modules');
@@ -245,7 +256,7 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
         if (!upd.ok) return fail(formatFailure('UPDATE_REF_FAILED', upd, 5));
       }
       const topRules = [...counts].toSorted((x, y) => y[1] - x[1]).slice(0, 5);
-      return done({ ok: true, ...meta, findings: total, topRules, kept, ms: Math.round(performance.now() - t0),
+      return done({ ok: true, ...meta, findings: total, ...(held ? { held } : {}), topRules, kept, ms: Math.round(performance.now() - t0),
         first: firstOfEach(found),
         readyToAutoMerge, proven, testCount, ...(existing ? { existing: true } : {}), ...(verifyReason ? { verifyReason } : {}) });
     } catch (err) { return fail(`UNEXPECTED_ERROR: ${err instanceof Error ? err.message : String(err)}`); }

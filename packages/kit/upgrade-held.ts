@@ -10,11 +10,12 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { field, isRecord, parseJson, readJsonOrNull, strings } from '../contract/contract.api.ts';
+import { field, parseJson, readJsonOrNull, strings } from '../contract/contract.api.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
 
 export const UPGRADE_HELD = 'gates.upgrade.json', UPGRADE_HELD_SCHEMA = 'siso.upgrade-held/1';
-const LOCK = 'kit.lock', CAPTURE = 'node .agents/siso-kit.ts upgraded . --capture', LOWER = 'node .agents/siso-kit.ts upgraded . --lower';
+export const CAPTURE = 'node .agents/siso-kit.ts upgraded . --capture';
+const LOCK = 'kit.lock', LOWER = 'node .agents/siso-kit.ts upgraded . --lower';
 /** Families that are never held. A leak, money or a way in does not get safer by being old, and a check that did not run or an
  *  enforcement file that moved says nothing about old code. Any other family may be: a release's new ones have no list to be on. */
 const NEVER = new Set(['secret', 'live', 'money', 'security', 'roles', 'identity', 'pii', 'exemptions', 'suppress', 'config', 'kit', 'law', 'locks', 'lint',
@@ -50,8 +51,8 @@ const fileOf = (entry: string): string => entry.split('|')[1] ?? '';
 
 interface Trunk { readonly pin: string; readonly entries: readonly string[]; readonly same: (file: string) => boolean }
 const pinOf = (lock: unknown): string => [field(lock, 'kitVersion'), field(lock, 'bedrockRef')].map(String).join('@');
-/** Where this change left each trunk. On the trunk itself it is HEAD while the list is still being edited, else the commit before it. */
-function trunkPoints(repo: string, now: string | null): readonly Trunk[] | string {
+/** Where this change left each trunk. On the trunk itself it is HEAD, or the commit before it once HEAD `holds` this change. */
+function trunkPoints(repo: string, holds: (git: Git) => boolean): readonly Trunk[] | string {
   const git = gitIn(repo), head = git('rev-parse', '-q', '--verify', 'HEAD^{commit}')?.trim();
   if (head === undefined) return 'this folder has no git commit';
   const named = strings(field(readJsonOrNull(join(repo, 'gates.config.json')), 'trunks'));
@@ -63,7 +64,8 @@ function trunkPoints(repo: string, now: string | null): readonly Trunk[] | strin
   for (const ref of refs) {
     let base = git('merge-base', 'HEAD', ref)?.trim();
     if (!base) return `this clone is too shallow to find where HEAD left ${ref}`;
-    if (base === head && git('show', `${head}:${UPGRADE_HELD}`) === now) {
+    const landed = base === head && holds(git);
+    if (landed) {
       // `cat-file` names the parent even where a shallow clone cut it off; a first commit really has none.
       const parent = /^parent ([0-9a-f]+)$/m.exec((git('cat-file', 'commit', head) ?? '').split('\n\n')[0] ?? '')?.[1];
       if (parent === undefined) return 'the first commit already holds a list, and no Bedrock upgrade came before it';
@@ -75,7 +77,8 @@ function trunkPoints(repo: string, now: string | null): readonly Trunk[] | strin
       points.set(was, { pin: pinOf(parseJson(git('show', `${was}:${LOCK}`) ?? '{}')), entries: list === null ? [] : readEntries(list),
         same: (file) => {
           const there = git('rev-parse', '-q', '--verify', `${was}:${file}`)?.trim();
-          return there !== undefined && there === git('hash-object', '--', file)?.trim();
+          // Once HEAD is the upgrade, what the upgrade touched is read from HEAD: an edit made since then is a later change.
+          return there !== undefined && there === (landed ? git('rev-parse', '-q', '--verify', `HEAD:${file}`) : git('hash-object', '--', file))?.trim();
         } });
     } catch (e) { return `${LOCK} or ${UPGRADE_HELD} at ${was.slice(0, 12)} cannot be read (${e instanceof Error ? e.message : String(e)})`; }
   }
@@ -110,13 +113,14 @@ export function applyUpgradeHeld(repo: string, findings: readonly Finding[]): Up
   try { list = readEntries(text); } catch (e) {
     return { ...none, problems: [problem('invalid', UPGRADE_HELD, `${UPGRADE_HELD}: ${e instanceof Error ? e.message : String(e)}.`, 'restore it from the trunk.')] };
   }
-  const trunks = trunkPoints(repo, text);
+  const committed = (git: Git): boolean => [UPGRADE_HELD, LOCK].every((f) => git('show', `HEAD:${f}`) === readFileSync(join(repo, f), 'utf8'));
+  const trunks = trunkPoints(repo, committed);
   if (typeof trunks === 'string') return { ...none, problems: [noBase(trunks)] };
   const pin = pinOf(readJsonOrNull(join(repo, LOCK))), grown = new Set<string>();
   for (const t of trunks) for (const e of beyond(list, t.entries)) if (t.pin === pin || !t.same(fileOf(e))) grown.add(e);
   const problems = grown.size === 0 ? [] : [problem('raised', UPGRADE_HELD,
     `the list grew by ${grown.size} that no Bedrock upgrade brought to untouched code: ${some([...grown].map((e) => e.replace(/\|[^|]*$/, '').replace('|', ' ')))}.`,
-    'mend those findings and restore the list from the trunk; it only goes down.')];
+    'mend those findings and restore the list from the trunk; it only goes down. A file the upgrade itself edits is judged whole.')];
   const usable = list.filter((e) => !grown.has(e)), entry = entryMaker(repo), left = new Map<string, number>();
   for (const e of usable) left.set(e, (left.get(e) ?? 0) + 1);
   const kept = findings.filter((f) => {
@@ -129,14 +133,17 @@ export function applyUpgradeHeld(repo: string, findings: readonly Finding[]): Up
   return { findings: kept, problems, held, lines: held ? [`upgrade: ${held} finding(s) a newer Bedrock brought to old code, on ${UPGRADE_HELD}, which only goes down`] : [] };
 }
 
-/** `siso-kit.ts upgraded <dir> --capture|--lower`. `raw` runs doctor without this list. Exit 0 written or nothing to do, 1 refused, 2 usage. */
-export async function upgradedMain(repo: string, mode: string | undefined, raw: () => Promise<readonly Finding[]>): Promise<number> {
+/** `siso-kit.ts upgraded <dir> --capture|--lower`. `raw` runs doctor without this list; `mark` puts in kit.lock whether there is one,
+ *  so that CI fetches the history the list is compared with. Exit 0 written or nothing to do, 1 refused, 2 usage. */
+export async function upgradedMain(
+  repo: string, mode: string | undefined, raw: () => Promise<readonly Finding[]>, mark: (listed: boolean) => void,
+): Promise<number> {
   const say = (line: string): void => { process.stdout.write(`upgraded: ${line}\n`); };
   if (mode !== '--capture' && mode !== '--lower') { process.stderr.write('usage: siso-kit.ts upgraded <dir> --capture|--lower\n'); return 2; }
   const at = join(repo, UPGRADE_HELD), text = existsSync(at) ? readFileSync(at, 'utf8') : null;
   let list: string[];
   try { list = text === null ? [] : readEntries(text); } catch (e) { say(`refused: ${UPGRADE_HELD}: ${e instanceof Error ? e.message : String(e)}`); return 1; }
-  const trunks = mode === '--capture' ? trunkPoints(repo, null) : [];
+  const trunks = mode === '--capture' ? trunkPoints(repo, () => false) : [];
   if (typeof trunks === 'string') { say(`refused: ${trunks}`); return 1; }
   const pin = pinOf(readJsonOrNull(join(repo, LOCK)));
   if (trunks.some((t) => t.pin === pin)) { say(`refused: ${LOCK} names the trunk's own Bedrock (${pin}); only an upgrade brings findings to hold`); return 1; }
@@ -148,11 +155,10 @@ export async function upgradedMain(repo: string, mode: string | undefined, raw: 
   const next = [...kept, ...took].toSorted();
   if (next.length === 0) rmSync(at, { force: true });
   else writeFileSync(at, `${JSON.stringify({ schema: UPGRADE_HELD_SCHEMA, entries: next }, null, 2)}\n`);
+  mark(next.length > 0);
   say(next.length === 0 ? 'nothing to hold' : `${next.length} held in ${UPGRADE_HELD} (${took.length} new, ${list.length - kept.length} taken off); commit it with ${LOCK}`);
   const open = new Map<string, number>(), holds = new Set(next);
   for (const f of all) { const e = entry(f); if (e === null || !holds.has(e)) open.set(f.rule, (open.get(f.rule) ?? 0) + 1); }
   if (open.size) say(`not held, mend these: ${[...open].toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([rule, n]) => `${rule} ${n}`).join(', ')}`);
   return 0;
 }
-export const isUpgradeList = (v: unknown): boolean => isRecord(v) && v['schema'] === UPGRADE_HELD_SCHEMA;
-void CAPTURE;
