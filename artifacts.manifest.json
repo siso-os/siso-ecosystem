@@ -71,31 +71,13 @@
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Wall-clock and token-weight budget ratchets run in verify."
-    },
-    "packages/boundary-contract": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Test-time boundary assertion checking server alert kinds against UI remedies."
-    },
-    "packages/cachelint": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Static cache-hygiene linter enforced in verify."
+      "reason": "Wall-clock and token-weight budget ratchets, arena/miner benchmarks, and static cache-hygiene linter (cachelint) run in verify."
     },
     "packages/ci": {
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Signed proof-store helpers, volatility policy, and CI preflight checks."
-    },
-    "packages/cockpit": {
-      "bucket": "extract-agent-os",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Re-export the pinned Agent OS cockpit compiler and Exit Drill packaged with the runtime."
     },
     "packages/code-grader": {
       "bucket": "check",
@@ -191,13 +173,7 @@
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Core T3 static gate engine, layer-order checks, and strictness ratchets."
-    },
-    "packages/god-questions": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Research question registry, falsifier, and judge calibration experiments."
+      "reason": "Core T3 static gate engine, layer-order checks, strictness ratchets, and consumer app-checks."
     },
     "packages/healer": {
       "bucket": "check",
@@ -223,23 +199,17 @@
       "shipsToClients": true,
       "reason": "Sign-in, passkey, one-time-code, offboarding and key-rotation contracts, with probes for your own code."
     },
-    "packages/kb": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Local corpus knowledge-base CLI; research/reference tooling."
-    },
     "packages/kit": {
       "bucket": "ship",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Repo stamper, kit.lock sync, doctor, federated laws, and adopt tooling."
+      "reason": "Repo stamper, kit.lock sync, doctor, federated laws, adopt tooling, and trace-compile sealed spells."
     },
     "packages/knowledge": {
       "bucket": "lab",
       "artifact": "none",
       "shipsToClients": false,
-      "reason": "Corpus compiler and forensic inventory indexer."
+      "reason": "Corpus compiler, forensic inventory indexer, local knowledge-base CLI (kb), and God Questions registry/falsifier."
     },
     "packages/labs-gen": {
       "bucket": "lab",
@@ -289,12 +259,6 @@
       "shipsToClients": true,
       "reason": "Single-pass repo walker, JS/SQL lexer, and unsourced-number scanner."
     },
-    "packages/app-checks": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Ten common application mistakes as checks an app plugs its own parts into."
-    },
     "packages/scar-promote": {
       "bucket": "check",
       "artifact": "bedrock-check",
@@ -305,13 +269,7 @@
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Screen rules on a running app and a guard on approving screenshots."
-    },
-    "packages/screen-map": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Deterministic headless browser screen walker, with the role and form walks."
+      "reason": "Screen rules, screenshot approval guard, deterministic screen-map role/form walks, and server-to-UI boundary-contract assertions."
     },
     "packages/security-os": {
       "bucket": "check",
@@ -331,12 +289,6 @@
       "shipsToClients": true,
       "reason": "Three-way wire diff for shadow cutovers."
     },
-    "packages/spells": {
-      "bucket": "extract-agent-os",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Agent spell manifests, realm prompts, and skill projections belong in Agent OS."
-    },
     "packages/teeth": {
       "bucket": "check",
       "artifact": "bedrock-check",
@@ -353,13 +305,7 @@
       "bucket": "extract-agent-os",
       "artifact": "none",
       "shipsToClients": false,
-      "reason": "Problem graph, Prompting IR, and agent dispatch guards belong in Agent OS."
-    },
-    "packages/trace-compile": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Token-to-Code Ratchet compiler turning repeated traces into zero-LLM-token spells."
+      "reason": "Problem graph, Prompting IR, agent dispatch guards, sealed spell manifests (spells), and pinned Agent OS cockpit compiler."
     },
     "packages/truth": {
       "bucket": "check",

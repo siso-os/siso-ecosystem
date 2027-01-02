@@ -41,7 +41,7 @@ const META = {
 
 type CliName = keyof typeof META;
 /** Tools whose public part is smaller than the one in this repository. */
-const PUBLIC_ENTRY: Partial<Record<CliName, string>> = { 'siso-cache-lint': 'packages/cachelint/public.ts', 'siso-ci': 'packages/ci/public.api.ts' };
+const PUBLIC_ENTRY: Partial<Record<CliName, string>> = { 'siso-cache-lint': 'packages/bench/cachelint/public.ts', 'siso-ci': 'packages/ci/public.api.ts' };
 interface Manifest {
   readonly name: CliName;
   readonly version: string;

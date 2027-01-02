@@ -7,7 +7,7 @@
 //   5 Feature & Receipt Matrix            feature-map.json + .siso/receipts/features/*.json
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadRegistry, type Question } from '../../god-questions/index.ts';
+import { loadRegistry, type Question } from '../../knowledge/god-questions/index.ts';
 import { featureProven, isRecord, parseFeatureMap, parseJson, parseReceipt, RECEIPTS_DIR } from '../../contract/contract.api.ts';
 import type { Feature, Receipt } from '../../contract/contract.api.ts';
 import { inputsSha, walk } from '../../truth/index.ts';

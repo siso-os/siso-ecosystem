@@ -1,1 +1,0 @@
-Validates operator roles in development.

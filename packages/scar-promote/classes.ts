@@ -1,6 +1,6 @@
 // The classes of failure that are nobody's in particular: how a scar's title gives one away, and a rule for those a rule can catch.
 // Order counts: the first class whose words are in the title is taken, so the narrow ones come first.
-import { BOUNDARY_CLASSES } from '../boundary-contract/index.ts';
+import { BOUNDARY_CLASSES } from '../screen-check/boundary-contract/index.ts';
 import { RESILIENCE_CATALOG } from '../contract/resilience/index.ts';
 
 /** An ast-grep rule with the examples that prove it. */
@@ -144,7 +144,7 @@ export const UNIVERSAL_CLASSES: readonly UniversalClass[] = [
 export interface Primitive { readonly module: string; readonly cli?: string; readonly classes: readonly string[] }
 export const PRIMITIVES: readonly Primitive[] = [
   ...RESILIENCE_CATALOG,
-  { module: 'packages/boundary-contract/index.ts', classes: BOUNDARY_CLASSES },
+  { module: 'packages/screen-check/boundary-contract/index.ts', classes: BOUNDARY_CLASSES },
   {
     module: 'packages/truth/egress-trap.ts',
     cli: 'packages/truth/bin/siso-egress-trap.ts',

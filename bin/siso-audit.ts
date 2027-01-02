@@ -112,7 +112,7 @@ async function check(command: string, file: string, args: readonly string[]) {
   }
   if (args.length) throw new Error(usage);
   switch (command) {
-    case 'kv': return (await import('../packages/cachelint/index.ts')).lintKvPrefixRepo(file);
+    case 'kv': return (await import('../packages/bench/cachelint/index.ts')).lintKvPrefixRepo(file);
     case 'mutants': return (await import('../packages/truth/index.ts')).evaluateMutantRun(outcomes(json(file)));
     case 'parity': {
       const { buildLedger, verifyLedger } = await import('../packages/rewrite-gates/index.ts');

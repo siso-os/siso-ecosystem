@@ -68,7 +68,7 @@ async function reports(command: string, file: string) {
       return { ok: Object.values(open).every(items => !items.length), findings: open, allowed: allowed.length };
     }
     case 'plants': {
-      const { parseScreenMap, parseScreenPlants } = await import('../../packages/screen-map/index.ts');
+      const { parseScreenMap, parseScreenPlants } = await import('../../packages/screen-check/screen-map/index.ts');
       const plan = record(json(file), ['map', 'plants']);
       const map = parseScreenMap(plan['map']), plants = parseScreenPlants(plan['plants']);
       if (!map.ok) return map;

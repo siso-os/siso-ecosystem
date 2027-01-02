@@ -209,7 +209,7 @@
     {
      "says": "When nothing fits, say so, and show what is nearest.",
      "sure": "held",
-     "from": "packages/kb/map.ts"
+     "from": "packages/knowledge/kb/map.ts"
     },
     {
      "says": "Read what people searched for and did not find. It is a list of what is missing.",

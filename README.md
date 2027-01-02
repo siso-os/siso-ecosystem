@@ -25,7 +25,7 @@ Bedrock — live counts from disk (`node bin/siso.ts frontdoor-counts --check`; 
 
 | Held | Count | Source |
 |---|---:|---|
-| [Packages](packages) | 58 | `packages/` |
+| [Packages](packages) | 49 | `packages/` |
 | [CLI commands](bin) | 69 | `bin/*.ts` (non-test) |
 | [Proved cores](packages/formal/catalog.ts) & [gates](packages/gates/gates) | 15 cores, 10 gates | `packages/formal/*-core`, `packages/gates/gates/` |
 | [Scars](SCARS.json) & [rules](rules.json) | 48 scars, 27 rules | `SCARS.json`, `rules.json` |
@@ -128,7 +128,7 @@ Docker, restic, and sqlite3. See [the kit guide](packages/kit/README.md#the-cruc
 | Job | Where |
 |---|---|
 | Parse untrusted input, redact logs, integer money, retry budgets | `packages/contract` |
-| Gates, planted-fault proofs, and consumer app checks | `packages/gates`, `packages/scan`, `packages/teeth`, `packages/app-checks` |
+| Gates, planted-fault proofs, and consumer app checks | `packages/gates`, `packages/scan`, `packages/teeth` |
 | Cached tests (skips are red), mutants, receipts, formal cores | `packages/testloop`, `packages/truth`, `packages/formal` |
 | Stamp a repo, standardize packs, keep kits in step | `packages/kit`, `packages/agent-kit`, `packs/` |
 | Postgres grants/types, deploy, cap-box sandbox, shadow diff | `packages/db`, `packages/deploy`, `packages/host`, `packages/shadow` |
@@ -139,7 +139,7 @@ Root JSON files are the ledgers. [`AGENTS.md`](AGENTS.md) is the agent's first p
 ## Put Bedrock's kit in your own repo
 
 `node bin/siso-kit.ts init ../my-app --name my-app` stamps checks, hooks, and agent files ([kit guide](packages/kit/README.md),
-[basics workflow](packages/ci/README.md#basics-for-any-repository), [consumer checks](bin/README.md), [app-checks](packages/app-checks/index.ts)).
+[basics workflow](packages/ci/README.md#basics-for-any-repository), [consumer checks](bin/README.md), [app-checks](packages/gates/app-checks/index.ts)).
 ```sh
 node bin/siso-provenance.ts --strict-unclassified --map provenance.json README.md LICENSE
 node bin/siso-check.ts --repo ../your-project --require-scars --only old-bugs

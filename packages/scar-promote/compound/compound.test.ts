@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { query } from '../../kb/index.ts';
+import { query } from '../../knowledge/kb/index.ts';
 import { compileCorpusBrief } from '../../think/index.ts';
 import {
   type CompoundPacket, LEDGER_FILE, distill, extractPackets, lastAssistantText, parsePacket, runCli, scanIntake, stopCheck, validatePacket,

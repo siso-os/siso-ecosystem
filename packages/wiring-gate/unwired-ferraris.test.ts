@@ -166,7 +166,7 @@ test('this repo has no orphan without an allowance and honestly flags synthetic-
   assert.deepEqual(report.problems.filter((p) => p.includes('nothing imports, offers or runs it')), []);
   const folders = readdirSync(join(KIT_ROOT, 'packages'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
   assert.deepEqual(report.packages.map((p) => p.name).toSorted(), folders.toSorted(), 'every package is judged');
-  for (const name of ['compliance-os', 'identity-os', 'screen-map']) {
+  for (const name of ['compliance-os', 'identity-os']) {
     const pkg = report.packages.find((p) => p.name === name);
     assert.ok(pkg, name);
     assert.equal(pkg.status, 'synthetic-only', `${name} must be flagged synthetic-only, not wired`);

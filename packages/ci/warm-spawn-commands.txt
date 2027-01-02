@@ -39,8 +39,8 @@ packages/fleet/map-gen.ts --repo . --check
 packages/scar-promote/flywheel/bin/siso-shipped-hash.ts
 packages/formal/bin/siso-formal.ts scan
 packages/formal/bin/siso-formal.ts status
-packages/god-questions/bin/siso-gq-falsify.ts
-packages/god-questions/bin/siso-gq-project.ts --registry GOD-QUESTIONS/registry --check
+packages/knowledge/god-questions/bin/siso-gq-falsify.ts
+packages/knowledge/god-questions/bin/siso-gq-project.ts --registry GOD-QUESTIONS/registry --check
 packages/lint/rule-pruner.ts --repo .
 packages/lint/typeaware-and-deadcode.ts rule-tests sgconfig.yml packages/lint/ast-grep/opt-in/sgconfig.yml
 packages/radar/bin/siso-radar-bench.ts --check

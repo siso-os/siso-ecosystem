@@ -100,5 +100,5 @@ export function unreadCorpus(root: string): Finding[] {
   }
   return [...unread].map((f) => ({ code: 'unread-corpus', file: `corpus/${f}`, line: 1,
     message: `no non-test .ts file names corpus/${f} in code (a comment is not a reader): nothing reads it`,
-    fix: 'wire a reader that names the file (packages/kb/hot.ts CORPUS_FILES is the usual one), or git rm it' }));
+    fix: 'wire a reader that names the file (packages/knowledge/kb/hot.ts CORPUS_FILES is the usual one), or git rm it' }));
 }

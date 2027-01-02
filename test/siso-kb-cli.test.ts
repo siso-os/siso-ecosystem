@@ -9,8 +9,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { field, parseJson } from '../packages/contract/contract.api.ts';
-import { propose, query } from '../packages/kb/index.ts';
-import type { Proposal } from '../packages/kb/index.ts';
+import { propose, query } from '../packages/knowledge/kb/index.ts';
+import type { Proposal } from '../packages/knowledge/kb/index.ts';
 
 const here = join(import.meta.dirname, '..');
 const BEDROCK = here; // this repo: the tests run against the tree they sit in

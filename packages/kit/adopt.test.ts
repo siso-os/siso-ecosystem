@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { addGraftModule, GRAFT_LOCK, GRAFTABLE_MODULES, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
-import type * as TraceCompile from '../trace-compile/index.ts';
+import type * as TraceCompile from './trace-compile/index.ts';
 
 test('adopt --scan measures brownfield baseline counts accurately in <1s without modifying repo', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'adopt-scan-'));

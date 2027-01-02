@@ -35,8 +35,8 @@
     ]
   },
   "counterspell": {
-    "machineGate": "packages/spells/spells.test.ts",
-    "falsifierCmd": "node --test packages/spells/spells.test.ts",
+    "machineGate": "packages/think/spells/spells.test.ts",
+    "falsifierCmd": "node --test packages/think/spells/spells.test.ts",
     "exitContract": "0=pass,1=falsified,2=unmeasurable",
     "realArtifactTier": "cli"
   },

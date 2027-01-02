@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { checkNoShadowParsers } from '../../boundary-contract/index.ts';
+import { checkNoShadowParsers } from '../../screen-check/boundary-contract/index.ts';
 import { parseJson } from '../../contract/contract.api.ts';
 import { runCssCensus } from '../css-census.ts';
 import { lintUiLaws, UI_LAW_RULES } from '../ui-law-lint.ts';

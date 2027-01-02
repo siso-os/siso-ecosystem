@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { bootPrefix, estimateTokens } from '../packages/cachelint/index.ts';
+import { bootPrefix, estimateTokens } from '../packages/bench/cachelint/index.ts';
 
 const here = join(import.meta.dirname, '..');
 const BEDROCK = here; // this repo: the tests run against the tree they sit in
@@ -224,7 +224,8 @@ describe('standalone cache lint', () => {
 
   it('makes budgets opt-in and prices both providers at the long-context boundary', () => {
     const repo = fixture({ 'AGENTS.md': rows(101, 'Stable') });
-    const run = (...args: string[]) => spawnSync(process.execPath, [join(here, 'packages/cachelint/public.ts'), '--repo', repo, ...args], { encoding: 'utf8' });
+    const pub = join(here, 'packages/bench/cachelint/public.ts');
+    const run = (...args: string[]) => spawnSync(process.execPath, [pub, '--repo', repo, ...args], { encoding: 'utf8' });
     for (const tokens of [272000, 272001]) {
       const r = run('--cost-report', '--tokens', String(tokens), '--json');
       assert.equal(r.status, 0, r.stderr);

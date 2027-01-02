@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { costs, estimateTokens, extent, isPromptName, lintCode, maskCode, maskMarkdown } from '../packages/cachelint/index.ts';
+import { costs, estimateTokens, extent, isPromptName, lintCode, maskCode, maskMarkdown } from '../packages/bench/cachelint/index.ts';
 const tmp = mkdtempSync(join(tmpdir(), 'speed-kb-cachelint-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 

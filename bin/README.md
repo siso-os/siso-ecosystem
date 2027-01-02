@@ -100,7 +100,7 @@ In code: `rehearseMigrations` from `packages/db/index.ts`.
 
 ### Screen evidence
 
-- `plants` checks a [screen map](../packages/screen-map/map.core.ts) under `map` and its [fault list](../packages/screen-map/plants.ts) under `plants`. It checks coverage without modifying files or walking screens.
+- `plants` checks a [screen map](../packages/screen-check/screen-map/map.core.ts) under `map` and its [fault list](../packages/screen-check/screen-map/plants.ts) under `plants`. It checks coverage without modifying files or walking screens.
 - `visual` consumes Bloodshot lint JSON with `passed` and `findings`. Error findings fail even with a pass flag.
 - `motion` consumes motion-judge/1 JSON. Every video must have frames and a clean verdict.
 
