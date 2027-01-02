@@ -214,20 +214,37 @@ interface ParsedAttr {
   /** Unquoted string literal value if statically known, or null for dynamic expressions / boolean attrs. */
   readonly literal: string | null;
   readonly isDynamic: boolean;
+  /** Inner slice bounds inside the scanned text for JSX braced expressions, or null otherwise. */
+  readonly exprStart: number | null;
+  readonly exprEnd: number | null;
 }
 
-interface ScannedTag {
+interface ScannedHost {
   readonly name: string;
   readonly lower: string;
-  readonly start: number;
-  readonly end: number;
   readonly selfClosing: boolean;
   readonly attrs: ReadonlyMap<string, ParsedAttr>;
   /** Inner content bounds for non-self-closing tags with a matching closing tag. */
   innerStart: number;
   innerEnd: number;
+  readonly isListbox: boolean;
+}
+
+interface ScannedTag extends ScannedHost {
+  readonly start: number;
+  readonly end: number;
   /** Whether this tag is nested inside a `<label>` element. */
   readonly insideLabel: boolean;
+  /** Whether this tag is nested inside an element with `role="listbox"`. */
+  readonly insideListbox: boolean;
+  /** Enclosing JSX host element when this tag is a root element of its `render={...}` prop. */
+  readonly renderHost: ScannedHost | null;
+}
+
+interface ScanMarkupResult {
+  readonly tags: readonly ScannedTag[];
+  /** True when the file contains a `role="combobox"` element or an element with `aria-activedescendant`. */
+  readonly hasComboboxControl: boolean;
 }
 
 const INTRINSIC_HTML = new Set([
@@ -304,6 +321,179 @@ function scanBraced(text: string, open: number, end: number): number {
   return end;
 }
 
+const SPREAD_LABEL_KEYS: Readonly<Record<string, 'aria-label' | 'aria-labelledby'>> = {
+  'aria-label': 'aria-label',
+  arialabel: 'aria-label',
+  'aria-labelledby': 'aria-labelledby',
+  arialabelledby: 'aria-labelledby',
+};
+
+const EMPTY_JS_LITERAL_RE = /^(?:undefined|null|false)$/;
+
+function parseJsxExprValue(rawExpr: string): { readonly raw: string; readonly literal: string | null; readonly isDynamic: boolean } {
+  const expr = rawExpr.trim();
+  if (expr === '' || EMPTY_JS_LITERAL_RE.test(expr)) {
+    return { raw: expr, literal: '', isDynamic: false };
+  }
+  const strMatch = /^(?:'([^'\\]*)'|"([^"\\]*)"|`([^`\\${}]*)`)$/.exec(expr);
+  if (strMatch !== null) {
+    const literal = strMatch[1] ?? strMatch[2] ?? strMatch[3] ?? '';
+    return { raw: expr, literal, isDynamic: false };
+  }
+  return { raw: expr, literal: null, isDynamic: true };
+}
+
+function splitTopLevel(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      i = scanQuoted(text, i, text.length) - 1;
+      continue;
+    }
+    if (ch === '(') parenDepth++;
+    else if (ch === ')' && parenDepth > 0) parenDepth--;
+    else if (ch === '{') braceDepth++;
+    else if (ch === '}' && braceDepth > 0) braceDepth--;
+    else if (ch === '[') bracketDepth++;
+    else if (ch === ']' && bracketDepth > 0) bracketDepth--;
+    else if (ch === sep && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function scanBalancedJsParen(text: string, open: number): number {
+  let depth = 1;
+  let j = open + 1;
+  while (j < text.length && depth > 0) {
+    const ch = text[j];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      j = scanQuoted(text, j, text.length);
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    j++;
+  }
+  return depth === 0 ? j : -1;
+}
+
+function scanBalancedAngles(text: string, open: number): number {
+  let depth = 1;
+  let j = open + 1;
+  while (j < text.length && depth > 0) {
+    const ch = text[j];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      j = scanQuoted(text, j, text.length);
+      continue;
+    }
+    if (ch === '<') depth++;
+    else if (ch === '>') depth--;
+    j++;
+  }
+  return depth === 0 ? j : -1;
+}
+
+function extractSpreadObjectBodies(spreadExpr: string): string[] {
+  const trimmed = spreadExpr.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}') && scanBraced(trimmed, 0, trimmed.length) === trimmed.length) {
+    return [trimmed.slice(1, -1)];
+  }
+  const calleeMatch = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*(?:\?\.)?\s*/.exec(trimmed);
+  if (calleeMatch === null) return [];
+  let p = calleeMatch[0].length;
+  if (trimmed[p] === '<') {
+    const afterAngles = scanBalancedAngles(trimmed, p);
+    if (afterAngles === -1) return [];
+    p = skipWs(trimmed, afterAngles, trimmed.length);
+  }
+  if (trimmed[p] !== '(' || scanBalancedJsParen(trimmed, p) !== trimmed.length) return [];
+  const bodies: string[] = [];
+  for (const arg of splitTopLevel(trimmed.slice(p + 1, -1), ',')) {
+    const item = arg.trim();
+    if (item.startsWith('{') && item.endsWith('}') && scanBraced(item, 0, item.length) === item.length) {
+      bodies.push(item.slice(1, -1));
+    }
+  }
+  return bodies;
+}
+
+function findPropColon(entry: string): number {
+  let bracketDepth = 0;
+  for (let i = 0; i < entry.length; i++) {
+    const ch = entry[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      i = scanQuoted(entry, i, entry.length) - 1;
+      continue;
+    }
+    if (ch === '[') bracketDepth++;
+    else if (ch === ']' && bracketDepth > 0) bracketDepth--;
+    else if (ch === ':' && bracketDepth === 0) return i;
+  }
+  return -1;
+}
+
+function normalizeSpreadPropKey(rawKey: string): 'aria-label' | 'aria-labelledby' | null {
+  const key = rawKey.trim();
+  if (key.startsWith('[') && key.endsWith(']')) {
+    const inner = key.slice(1, -1).trim();
+    const quoted = /^(?:'([^'\\]*)'|"([^"\\]*)")$/.exec(inner);
+    if (quoted === null) return null;
+    return SPREAD_LABEL_KEYS[(quoted[1] ?? quoted[2] ?? '').toLowerCase()] ?? null;
+  }
+  const quoted = /^(?:'([^'\\]*)'|"([^"\\]*)")$/.exec(key);
+  const unquoted = quoted !== null ? (quoted[1] ?? quoted[2] ?? '') : key;
+  return SPREAD_LABEL_KEYS[unquoted.toLowerCase()] ?? null;
+}
+
+function extractSpreadLabelAttrs(spreadText: string, attrs: Map<string, ParsedAttr>): void {
+  const inner = spreadText.trim();
+  if (!inner.startsWith('...')) return;
+  for (const objBody of extractSpreadObjectBodies(inner.slice(3))) {
+    for (const entry of splitTopLevel(objBody, ',')) {
+      const trimmed = entry.trim();
+      if (trimmed === '' || trimmed.startsWith('...')) continue;
+      const colonIdx = findPropColon(trimmed);
+      if (colonIdx === -1) {
+        if (!/^[A-Za-z_$][\w$]*$/.test(trimmed)) continue;
+        const mapped = SPREAD_LABEL_KEYS[trimmed.toLowerCase()];
+        if (mapped !== undefined) {
+          attrs.set(mapped, {
+            name: trimmed,
+            lower: mapped,
+            raw: trimmed,
+            literal: null,
+            isDynamic: true,
+            exprStart: null,
+            exprEnd: null,
+          });
+        }
+        continue;
+      }
+      const mapped = normalizeSpreadPropKey(trimmed.slice(0, colonIdx));
+      if (mapped === null) continue;
+      const parsed = parseJsxExprValue(trimmed.slice(colonIdx + 1));
+      attrs.set(mapped, {
+        name: mapped,
+        lower: mapped,
+        raw: parsed.raw,
+        literal: parsed.literal,
+        isDynamic: parsed.isDynamic,
+        exprStart: null,
+        exprEnd: null,
+      });
+    }
+  }
+}
+
 function parseAttributes(text: string, start: number, end: number, isJsx: boolean): ReadonlyMap<string, ParsedAttr> {
   const attrs = new Map<string, ParsedAttr>();
   let i = start;
@@ -311,7 +501,9 @@ function parseAttributes(text: string, start: number, end: number, isJsx: boolea
     i = skipWs(text, i, end);
     if (i >= end) break;
     if (isJsx && text[i] === '{') {
-      i = scanBraced(text, i, end);
+      const braceEnd = scanBraced(text, i, end);
+      extractSpreadLabelAttrs(text.slice(i + 1, Math.max(i + 1, braceEnd - 1)), attrs);
+      i = braceEnd;
       continue;
     }
     const nameStart = i;
@@ -326,31 +518,33 @@ function parseAttributes(text: string, start: number, end: number, isJsx: boolea
     if (afterName < end && text[afterName] === '=') {
       const valStart = skipWs(text, afterName + 1, end);
       if (valStart >= end) {
-        attrs.set(lower, { name, lower, raw: '', literal: '', isDynamic: false });
+        attrs.set(lower, { name, lower, raw: '', literal: '', isDynamic: false, exprStart: null, exprEnd: null });
         break;
       }
       const ch = text[valStart];
       if (ch === '"' || ch === "'") {
         const valEnd = scanQuoted(text, valStart, end);
         const literal = text.slice(valStart + 1, Math.max(valStart + 1, valEnd - 1));
-        attrs.set(lower, { name, lower, raw: literal, literal, isDynamic: false });
+        attrs.set(lower, { name, lower, raw: literal, literal, isDynamic: false, exprStart: null, exprEnd: null });
         i = valEnd;
       } else if (isJsx && ch === '{') {
         const valEnd = scanBraced(text, valStart, end);
-        const expr = text.slice(valStart + 1, Math.max(valStart + 1, valEnd - 1)).trim();
+        const exprStart = valStart + 1;
+        const exprEnd = Math.max(exprStart, valEnd - 1);
+        const expr = text.slice(exprStart, exprEnd).trim();
         const strMatch = /^(?:'([^'\\]*)'|"([^"\\]*)"|`([^`\\${}]*)`)$/.exec(expr);
         const literal = strMatch === null ? null : (strMatch[1] ?? strMatch[2] ?? strMatch[3] ?? '');
-        attrs.set(lower, { name, lower, raw: expr, literal, isDynamic: literal === null });
+        attrs.set(lower, { name, lower, raw: expr, literal, isDynamic: literal === null, exprStart, exprEnd });
         i = valEnd;
       } else {
         let valEnd = valStart;
         while (valEnd < end && !/[\s/>]/.test(text[valEnd] ?? '')) valEnd++;
         const rawVal = text.slice(valStart, valEnd);
-        attrs.set(lower, { name, lower, raw: rawVal, literal: rawVal, isDynamic: false });
+        attrs.set(lower, { name, lower, raw: rawVal, literal: rawVal, isDynamic: false, exprStart: null, exprEnd: null });
         i = valEnd;
       }
     } else {
-      attrs.set(lower, { name, lower, raw: null, literal: null, isDynamic: false });
+      attrs.set(lower, { name, lower, raw: null, literal: null, isDynamic: false, exprStart: null, exprEnd: null });
       i = afterName;
     }
   }
@@ -387,12 +581,14 @@ function findTagClose(text: string, from: number, isJsx: boolean): number {
 }
 
 const JSX_EXPRESSION_KEYWORDS = new Set(['return', 'yield', 'await', 'else', 'default', 'throw', 'case', 'in', 'of']);
+const VALID_JSX_TAG_NAME = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)*$/;
 
 function isLikelyJsxGeneric(text: string, ltIndex: number): boolean {
   let p = ltIndex - 1;
   while (p >= 0 && /\s/.test(text[p] ?? '')) p--;
   if (p < 0) return false;
   const prev = text[p] ?? '';
+  if (prev === ']' || prev === ')') return true;
   if (!/[A-Za-z0-9_$]/.test(prev)) return false;
   let start = p;
   while (start > 0 && /[A-Za-z0-9_$]/.test(text[start - 1] ?? '')) start--;
@@ -401,19 +597,73 @@ function isLikelyJsxGeneric(text: string, ltIndex: number): boolean {
   return true;
 }
 
-function scanTags(text: string, isJsx: boolean): readonly ScannedTag[] {
-  const tags: ScannedTag[] = [];
-  const stack: ScannedTag[] = [];
-  let labelDepth = 0;
+interface ScanState {
+  readonly tags: ScannedTag[];
+  hasComboboxControl: boolean;
+}
+
+function scanJsxAttrExpressions(
+  text: string,
+  baseOffset: number,
+  host: ScannedHost,
+  labelDepth: number,
+  listboxDepth: number,
+  state: ScanState,
+): void {
+  for (const attr of host.attrs.values()) {
+    if (!attr.isDynamic || attr.exprStart === null || attr.exprEnd === null) continue;
+    const attrSlice = text.slice(attr.exprStart, attr.exprEnd);
+    if (!attrSlice.includes('<')) continue;
+    scanMarkupSlice(
+      attrSlice,
+      baseOffset + attr.exprStart,
+      true,
+      labelDepth,
+      listboxDepth,
+      attr.lower === 'render' ? host : null,
+      true,
+      state,
+    );
+  }
+}
+
+function scanMarkupSlice(
+  text: string,
+  baseOffset: number,
+  isJsx: boolean,
+  initLabelDepth: number,
+  initListboxDepth: number,
+  renderHost: ScannedHost | null,
+  inExpr: boolean,
+  state: ScanState,
+): void {
+  const stack: ScannedHost[] = [];
+  const nameChar = isJsx ? /[A-Za-z0-9_.-]/ : /[A-Za-z0-9_-]/;
+  let labelDepth = initLabelDepth;
+  let listboxDepth = initListboxDepth;
   let i = 0;
   while (i < text.length) {
-    const lt = text.indexOf('<', i);
-    if (lt === -1) break;
+    let lt: number;
+    if (inExpr && stack.length === 0) {
+      const ch = text[i];
+      if (ch === '"' || ch === "'" || ch === '`') {
+        i = scanQuoted(text, i, text.length);
+        continue;
+      }
+      if (ch !== '<') {
+        i++;
+        continue;
+      }
+      lt = i;
+    } else {
+      lt = text.indexOf('<', i);
+      if (lt === -1) break;
+    }
     const next = text[lt + 1];
     if (next === '/') {
       const nameStart = lt + 2;
       let nameEnd = nameStart;
-      while (nameEnd < text.length && /[A-Za-z0-9_-]/.test(text[nameEnd] ?? '')) nameEnd++;
+      while (nameEnd < text.length && nameChar.test(text[nameEnd] ?? '')) nameEnd++;
       const closeGt = text.indexOf('>', nameEnd);
       if (closeGt === -1) break;
       const closeLower = text.slice(nameStart, nameEnd).toLowerCase();
@@ -421,8 +671,11 @@ function scanTags(text: string, isJsx: boolean): readonly ScannedTag[] {
         if (stack[s]?.lower === closeLower) {
           const popped = stack.splice(s);
           const matched = popped[0];
-          if (matched !== undefined) matched.innerEnd = lt;
-          for (const item of popped) if (item.lower === 'label') labelDepth = Math.max(0, labelDepth - 1);
+          if (matched !== undefined) matched.innerEnd = baseOffset + lt;
+          for (const item of popped) {
+            if (item.lower === 'label') labelDepth = Math.max(initLabelDepth, labelDepth - 1);
+            if (item.isListbox) listboxDepth = Math.max(initListboxDepth, listboxDepth - 1);
+          }
           break;
         }
       }
@@ -438,61 +691,118 @@ function scanTags(text: string, isJsx: boolean): readonly ScannedTag[] {
       continue;
     }
     let nameEnd = lt + 1;
-    while (nameEnd < text.length && /[A-Za-z0-9_-]/.test(text[nameEnd] ?? '')) nameEnd++;
+    while (nameEnd < text.length && nameChar.test(text[nameEnd] ?? '')) nameEnd++;
     const delim = text[nameEnd];
     if (delim !== undefined && !/[\s/>]/.test(delim)) {
       i = lt + 1;
       continue;
     }
+    const name = text.slice(lt + 1, nameEnd);
+    if (isJsx && !VALID_JSX_TAG_NAME.test(name)) {
+      i = lt + 1;
+      continue;
+    }
     const gt = findTagClose(text, nameEnd, isJsx);
     if (gt === -1) break;
-    const name = text.slice(lt + 1, nameEnd);
     const lower = name.toLowerCase();
-    // Skip non-intrinsic PascalCase components in JSX (e.g. <CloseIcon />) except tracking nothing for them.
-    if (isJsx && name !== lower && !INTRINSIC_HTML.has(lower)) {
-      i = gt + 1;
-      continue;
-    }
-    if (!INTRINSIC_HTML.has(lower)) {
-      i = gt + 1;
-      continue;
-    }
     const selfClosing = text[gt - 1] === '/' || (!isJsx && VOID_ELEMENTS.has(lower));
     const attrEnd = text[gt - 1] === '/' ? gt - 1 : gt;
+    const isIntrinsic = INTRINSIC_HTML.has(lower);
+    if (!isIntrinsic && text.slice(nameEnd, attrEnd).trim() === '') {
+      i = gt + 1;
+      continue;
+    }
     const attrs = parseAttributes(text, nameEnd, attrEnd, isJsx);
-    const tag: ScannedTag = {
-      name,
-      lower,
-      start: lt,
-      end: gt + 1,
-      selfClosing,
-      attrs,
-      innerStart: gt + 1,
-      innerEnd: gt + 1,
-      insideLabel: labelDepth > 0,
-    };
-    tags.push(tag);
-    if (!selfClosing) {
-      stack.push(tag);
+    const ariaWidget = attrTextMap(attrs, 'role')?.trim().toLowerCase() ?? '';
+    const isListbox = ariaWidget === 'listbox';
+    if (ariaWidget === 'combobox' || hasNonEmptyAttrMap(attrs, 'aria-activedescendant')) {
+      state.hasComboboxControl = true;
+    }
+    let host: ScannedHost;
+    if (isIntrinsic) {
+      const tag: ScannedTag = {
+        name,
+        lower,
+        start: baseOffset + lt,
+        end: baseOffset + gt + 1,
+        selfClosing,
+        attrs,
+        innerStart: baseOffset + gt + 1,
+        innerEnd: baseOffset + gt + 1,
+        insideLabel: labelDepth > 0,
+        insideListbox: listboxDepth > 0,
+        isListbox,
+        renderHost: stack.length === 0 ? renderHost : null,
+      };
+      state.tags.push(tag);
+      host = tag;
+    } else {
+      host = {
+        name,
+        lower,
+        selfClosing,
+        attrs,
+        innerStart: baseOffset + gt + 1,
+        innerEnd: baseOffset + gt + 1,
+        isListbox,
+      };
+    }
+    if (isJsx) {
+      scanJsxAttrExpressions(text, baseOffset, host, labelDepth, listboxDepth, state);
+    }
+    if (!selfClosing && (isIntrinsic || isListbox || (isJsx && attrs.has('render')))) {
+      stack.push(host);
       if (lower === 'label') labelDepth++;
+      if (isListbox) listboxDepth++;
     }
     i = gt + 1;
   }
-  return tags;
+}
+
+function scanMarkup(text: string, isJsx: boolean): ScanMarkupResult {
+  const state: ScanState = { tags: [], hasComboboxControl: false };
+  scanMarkupSlice(text, 0, isJsx, 0, 0, null, false, state);
+  return state;
+}
+
+function scanTags(text: string, isJsx: boolean): readonly ScannedTag[] {
+  return scanMarkup(text, isJsx).tags;
 }
 
 // --- Attribute and element helpers ---------------------------------------------------------------------------------
 
-function hasNonEmptyAttr(tag: ScannedTag, name: string): boolean {
-  const attr = tag.attrs.get(name);
+function hasNonEmptyAttrMap(attrs: ReadonlyMap<string, ParsedAttr>, name: string): boolean {
+  const attr = attrs.get(name);
   if (attr === undefined) return false;
-  if (attr.isDynamic) return attr.raw !== null && attr.raw.trim() !== '';
+  if (attr.isDynamic) {
+    const raw = attr.raw?.trim() ?? '';
+    return raw !== '' && !EMPTY_JS_LITERAL_RE.test(raw);
+  }
   return attr.literal !== null && attr.literal.trim() !== '';
 }
 
-function attrText(tag: ScannedTag, name: string): string | null {
-  const attr = tag.attrs.get(name);
+function hasNonEmptyAttr(tag: ScannedTag, name: string): boolean {
+  return hasNonEmptyAttrMap(tag.attrs, name);
+}
+
+function attrTextMap(attrs: ReadonlyMap<string, ParsedAttr>, name: string): string | null {
+  const attr = attrs.get(name);
   return attr === undefined ? null : attr.literal;
+}
+
+function attrText(tag: ScannedTag, name: string): string | null {
+  return attrTextMap(tag.attrs, name);
+}
+
+function hasInteractiveLabelAttr(attrs: ReadonlyMap<string, ParsedAttr>): boolean {
+  return hasNonEmptyAttrMap(attrs, 'aria-label') || hasNonEmptyAttrMap(attrs, 'aria-labelledby') || hasNonEmptyAttrMap(attrs, 'title');
+}
+
+function hasRenderHostAccessibleName(host: ScannedHost | null, clean: string, isJsx: boolean): boolean {
+  if (host === null) return false;
+  if (hasInteractiveLabelAttr(host.attrs)) return true;
+  if (host.selfClosing || host.innerEnd <= host.innerStart) return false;
+  return hasAccessibleInnerContent(clean.slice(host.innerStart, host.innerEnd), isJsx);
 }
 
 function attrTargetKey(tag: ScannedTag, ...attrNames: readonly string[]): string | null {
@@ -565,6 +875,9 @@ function findSelectTriggers(
         innerStart: innerOffset + gt + 1,
         innerEnd: innerOffset + gt + 1,
         insideLabel: labelDepth > 0,
+        insideListbox: false,
+        isListbox: false,
+        renderHost: null,
       });
     }
     i = gt + 1;
@@ -624,6 +937,82 @@ const INTERACTIVE_ARIA_WIDGETS = new Set([
   'spinbutton',
   'combobox',
 ]);
+
+const DIALOG_ARIA_CONTAINERS = new Set(['dialog', 'alertdialog']);
+
+const ARROW_STOP_PROP_RE =
+  /^\s*(?:\(\s*([A-Za-z_$][\w$]*)(?:\s*:\s*[^)=]+)?\s*\)|([A-Za-z_$][\w$]*))\s*=>\s*([\s\S]+)$/;
+const FN_STOP_PROP_RE =
+  /^\s*function(?:\s+[A-Za-z_$][\w$]*)?\s*\(\s*([A-Za-z_$][\w$]*)(?:\s*:\s*[^)=]+)?\s*\)(?:\s*:\s*void)?\s*(\{[\s\S]*\})$/;
+
+function isPureStopPropagationHandler(attr: ParsedAttr | undefined, isJsx: boolean): boolean {
+  if (!isJsx || attr === undefined || !attr.isDynamic || attr.raw === null) return false;
+  const raw = attr.raw.trim();
+  const arrowMatch = ARROW_STOP_PROP_RE.exec(raw);
+  const fnMatch = arrowMatch === null ? FN_STOP_PROP_RE.exec(raw) : null;
+  const param = arrowMatch !== null ? (arrowMatch[1] ?? arrowMatch[2] ?? '') : (fnMatch?.[1] ?? '');
+  const body = arrowMatch !== null ? (arrowMatch[3] ?? '').trim() : (fnMatch?.[2] ?? '').trim();
+  if (param === '' || body === '') return false;
+  const callOf = (stmt: string): 'stop' | 'prevent' | null => {
+    const clean = stmt.replace(/^void\s+/, '').trim();
+    if (!clean.startsWith(param)) return null;
+    const rest = clean.slice(param.length).trim();
+    if (/^\??\.\s*stopPropagation\s*\(\s*\)$/.test(rest)) return 'stop';
+    if (/^\??\.\s*preventDefault\s*\(\s*\)$/.test(rest)) return 'prevent';
+    return null;
+  };
+  if (body.startsWith('{') && body.endsWith('}')) {
+    const inner = body.slice(1, -1).trim();
+    if (inner === '') return false;
+    const statements = inner
+      .split(/[;\r\n]+/)
+      .map((part) => part.trim())
+      .filter((part) => part !== '');
+    if (statements.length === 0) return false;
+    let sawStop = false;
+    for (const stmt of statements) {
+      const kind = callOf(stmt);
+      if (kind === null) return false;
+      if (kind === 'stop') sawStop = true;
+    }
+    return sawStop;
+  }
+  return callOf(body) === 'stop';
+}
+
+function auditClickableNonInteractive(
+  tag: ScannedTag,
+  at: string,
+  isJsx: boolean,
+  hasComboboxControl: boolean,
+): Finding | null {
+  if (isPureStopPropagationHandler(tag.attrs.get('onclick'), isJsx)) return null;
+  const widgetAttr = tag.attrs.get('role');
+  const widgetKind = widgetAttr?.literal?.trim().toLowerCase() ?? '';
+  const hasKey = tag.attrs.has('onkeydown') || tag.attrs.has('onkeyup') || tag.attrs.has('onkeypress');
+  if (DIALOG_ARIA_CONTAINERS.has(widgetKind)) {
+    if (hasKey) return null;
+    return find(
+      'a11y/clickable-non-interactive',
+      at,
+      `clickable <${tag.name} onClick> is missing keyboard handler (onKeyDown/onKeyUp)`,
+      'Add an onKeyDown handler (e.g. Escape/focus trap) to the dialog container, or use a native <dialog> element.',
+    );
+  }
+  if (widgetKind === 'option' && (tag.insideListbox || hasComboboxControl)) return null;
+  const missing: string[] = [];
+  const hasInteractiveWidget = widgetAttr !== undefined && (widgetAttr.isDynamic || INTERACTIVE_ARIA_WIDGETS.has(widgetKind));
+  if (!hasInteractiveWidget) missing.push('interactive role');
+  if (!hasFocusableTabIndex(tag)) missing.push('tabIndex>=0');
+  if (!hasKey) missing.push('keyboard handler (onKeyDown/onKeyUp)');
+  if (missing.length === 0) return null;
+  return find(
+    'a11y/clickable-non-interactive',
+    at,
+    `clickable <${tag.name} onClick> is missing ${missing.join(', ')}`,
+    'Prefer a native <button> or <a>, or add role="button", tabIndex={0}, and an onKeyDown handler.',
+  );
+}
 
 function hasFocusableTabIndex(tag: ScannedTag): boolean {
   const attr = tag.attrs.get('tabindex');
@@ -1185,14 +1574,22 @@ function auditMarkupFile(
 ): Finding[] {
   const starts = lineStarts(file.text);
   const clean = blankMarkupComments(file.text, isJsx);
-  const tags = scanTags(clean, isJsx);
+  const { tags, hasComboboxControl } = scanMarkup(clean, isJsx);
   const out: Finding[] = [];
 
   const labelForKeys = new Set<string>();
+  const hostsWithNamedRenderTarget = new Set<ScannedHost>();
   for (const tag of tags) {
-    if (tag.lower !== 'label') continue;
-    const key = attrTargetKey(tag, 'htmlfor', 'for');
-    if (key !== null) labelForKeys.add(key);
+    if (tag.lower === 'label') {
+      const key = attrTargetKey(tag, 'htmlfor', 'for');
+      if (key !== null) labelForKeys.add(key);
+    }
+    if (tag.renderHost !== null) {
+      const inner = tag.selfClosing ? '' : clean.slice(tag.innerStart, tag.innerEnd);
+      if (hasInteractiveLabelAttr(tag.attrs) || hasAccessibleInnerContent(inner, isJsx)) {
+        hostsWithNamedRenderTarget.add(tag.renderHost);
+      }
+    }
   }
 
   let hasHtmlDoc = /<!doctype\s+html\b/i.test(clean);
@@ -1278,9 +1675,14 @@ function auditMarkupFile(
 
     // 2. <button> / <a> accessible name check
     if (tag.lower === 'button' || tag.lower === 'a') {
-      const hasLabelAttr = hasNonEmptyAttr(tag, 'aria-label') || hasNonEmptyAttr(tag, 'aria-labelledby') || hasNonEmptyAttr(tag, 'title');
+      const hasLabelAttr = hasInteractiveLabelAttr(tag.attrs);
       const inner = tag.selfClosing ? '' : clean.slice(tag.innerStart, tag.innerEnd);
-      if (!hasLabelAttr && !hasAccessibleInnerContent(inner, isJsx)) {
+      if (
+        !hasLabelAttr &&
+        !hasAccessibleInnerContent(inner, isJsx) &&
+        !hasRenderHostAccessibleName(tag.renderHost, clean, isJsx) &&
+        !hostsWithNamedRenderTarget.has(tag)
+      ) {
         out.push(
           find(
             'a11y/interactive-label',
@@ -1350,24 +1752,8 @@ function auditMarkupFile(
 
     // 4. Clickable <div> / <span> without role + tabIndex + keyboard handler
     if ((tag.lower === 'div' || tag.lower === 'span') && tag.attrs.has('onclick')) {
-      const missing: string[] = [];
-      const widgetAttr = tag.attrs.get('role');
-      const widgetKind = widgetAttr?.literal?.trim().toLowerCase() ?? '';
-      const hasInteractiveWidget = widgetAttr !== undefined && (widgetAttr.isDynamic || INTERACTIVE_ARIA_WIDGETS.has(widgetKind));
-      if (!hasInteractiveWidget) missing.push('interactive role');
-      if (!hasFocusableTabIndex(tag)) missing.push('tabIndex>=0');
-      const hasKey = tag.attrs.has('onkeydown') || tag.attrs.has('onkeyup') || tag.attrs.has('onkeypress');
-      if (!hasKey) missing.push('keyboard handler (onKeyDown/onKeyUp)');
-      if (missing.length > 0) {
-        out.push(
-          find(
-            'a11y/clickable-non-interactive',
-            at,
-            `clickable <${tag.name} onClick> is missing ${missing.join(', ')}`,
-            'Prefer a native <button> or <a>, or add role="button", tabIndex={0}, and an onKeyDown handler.',
-          ),
-        );
-      }
+      const clickableFinding = auditClickableNonInteractive(tag, at, isJsx, hasComboboxControl);
+      if (clickableFinding !== null) out.push(clickableFinding);
       continue;
     }
 

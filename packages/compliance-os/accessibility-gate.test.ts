@@ -646,6 +646,255 @@ test('a11y: CSS nesting flattens & selectors, supports nested @media and rings, 
   assert.match(badFound[2]?.message ?? '', /\.box button/);
 });
 
+test('a11y: pure stopPropagation bubbling barriers pass while side-effecting onClick handlers still fail', () => {
+  const cleanBarriers = src(
+    'src/Barriers.tsx',
+    [
+      'export const Barriers = () => (',
+      '  <div>',
+      '    <div onClick={(e) => e.stopPropagation()}><button type="button">Action</button></div>',
+      '    <div onClick={e => e.stopPropagation()}>Arrow no parens</div>',
+      '    <span onClick={(event) => { event.stopPropagation(); }}>Block barrier</span>',
+      '    <div onClick={(e: React.MouseEvent<HTMLDivElement>) => { e.stopPropagation(); e.preventDefault(); }}>Typed</div>',
+      '    <div onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>Prevent then stop</div>',
+      '    <div onClick={function (e) { e.stopPropagation(); }}>Function expression</div>',
+      '    <div',
+      '      onClick={(e) => {',
+      '        /* prevent backdrop close */',
+      '        e.stopPropagation();',
+      '      }}',
+      '    >Multiline</div>',
+      '    <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>Dialog card</div>',
+      '  </div>',
+      ');',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([cleanBarriers]), []);
+
+  const badHandlers = src(
+    'src/BadBarriers.tsx',
+    [
+      'export const BadBarriers = ({ doThing, other, stopPropagation }: Record<string, unknown>) => (',
+      '  <div>',
+      '    <div onClick={(e) => { e.stopPropagation(); doThing(); }}>After</div>',
+      '    <div onClick={(e) => { doThing(); e.stopPropagation(); }}>Before</div>',
+      '    <div onClick={(e) => e.stopPropagation() || doThing()}>Short-circuit</div>',
+      '    <div onClick={(e) => { e.preventDefault(); }}>Prevent only</div>',
+      '    <div onClick={(e) => other.stopPropagation()}>Wrong receiver</div>',
+      '    <div onClick={(e = doThing()) => e.stopPropagation()}>Default arg</div>',
+      '    <div onClick={(e) => e.stopPropagation(doThing())}>Call arg</div>',
+      '    <div onClick={stopPropagation}>Opaque ref</div>',
+      '  </div>',
+      ');',
+    ].join('\n'),
+  );
+  const found = auditAccessibility([badHandlers]);
+  assert.equal(found.length, 8);
+  assert.deepEqual(rules(found), ['a11y/clickable-non-interactive']);
+  assert.deepEqual(
+    found.map((f) => f.at),
+    [
+      'src/BadBarriers.tsx:3',
+      'src/BadBarriers.tsx:4',
+      'src/BadBarriers.tsx:5',
+      'src/BadBarriers.tsx:6',
+      'src/BadBarriers.tsx:7',
+      'src/BadBarriers.tsx:8',
+      'src/BadBarriers.tsx:9',
+      'src/BadBarriers.tsx:10',
+    ],
+  );
+});
+
+test('a11y: WAI-ARIA dialog/alertdialog with keyboard handler and listbox/combobox options pass while missing handlers or orphaned options fail', () => {
+  const cleanAria = src(
+    'src/AriaWidgets.tsx',
+    [
+      'export const AriaWidgets = ({ activeId, onKey, onClick, onPick }: Record<string, unknown>) => (',
+      '  <div>',
+      '    <div role="dialog" aria-modal="true" tabIndex={-1} onKeyDown={onKey} onClick={onClick}>Modal</div>',
+      '    <div role="alertdialog" aria-modal="true" tabIndex={-1} onKeyDown={onKey} onClick={onClick}>Confirm</div>',
+      '    <div role="dialog" onKeyUp={onKey} onClick={onClick}>Dialog with keyup</div>',
+      '    <input role="combobox" aria-controls="choices" aria-activedescendant={activeId} onKeyDown={onKey} aria-label="Search" />',
+      '    <div id="choices" role="listbox">',
+      '      <div id="opt-1" role="option" aria-selected={activeId === "opt-1"} onClick={() => onPick("opt-1")}>One</div>',
+      '    </div>',
+      '    <ul role="listbox">',
+      '      <li><div role="option" aria-selected={false} onClick={() => onPick("opt-2")}>Two</div></li>',
+      '    </ul>',
+      '    <Popover.Content role="listbox">',
+      '      <div role="option" tabIndex={-1} aria-selected={false} onClick={() => onPick("opt-3")}>Three</div>',
+      '    </Popover.Content>',
+      '  </div>',
+      ');',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([cleanAria]), []);
+
+  const cleanComboboxVirtual = src(
+    'src/ComboboxVirtual.tsx',
+    [
+      'export const ComboboxVirtual = ({ activeId, onKey, onPick }: { activeId: string; onKey: () => void; onPick: () => void }) => (',
+      '  <>',
+      '    <input role="combobox" aria-activedescendant={activeId} onKeyDown={onKey} aria-label="Filter" />',
+      '    <VirtualList>',
+      '      <div role="option" aria-selected={true} onClick={onPick}>Choice</div>',
+      '    </VirtualList>',
+      '  </>',
+      ');',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([cleanComboboxVirtual]), []);
+
+  const badAria = src(
+    'src/BadAriaWidgets.tsx',
+    [
+      'export const BadAriaWidgets = ({ onKey, onClick, onPick }: { onKey: () => void; onClick: () => void; onPick: (id: string) => void }) => (',
+      '  <div>',
+      '    <div role="dialog" aria-modal="true" tabIndex={-1} onClick={onClick}>Dialog without key</div>',
+      '    <div role="alertdialog" onClick={onClick}>Alertdialog without key</div>',
+      '    <div tabIndex={-1} onKeyDown={onKey} onClick={onClick}>Bare div without dialog role</div>',
+      '    <div role="option" aria-selected={false} onClick={() => onPick("orphan")}>Orphaned option</div>',
+      '    <div role="listbox">',
+      '      <div onClick={() => onPick("no-role")}>Div inside listbox without option role</div>',
+      '      <div role="button" onClick={() => onPick("btn")}>Button inside listbox without key</div>',
+      '    </div>',
+      '    <div role="option" onClick={() => onPick("after")}>Option after closed listbox</div>',
+      '  </div>',
+      ');',
+    ].join('\n'),
+  );
+  const found = auditAccessibility([badAria]);
+  assert.equal(found.length, 7);
+  assert.deepEqual(rules(found), ['a11y/clickable-non-interactive']);
+  assert.deepEqual(
+    found.map((f) => f.at),
+    [
+      'src/BadAriaWidgets.tsx:3',
+      'src/BadAriaWidgets.tsx:4',
+      'src/BadAriaWidgets.tsx:5',
+      'src/BadAriaWidgets.tsx:6',
+      'src/BadAriaWidgets.tsx:8',
+      'src/BadAriaWidgets.tsx:9',
+      'src/BadAriaWidgets.tsx:11',
+    ],
+  );
+});
+
+test('a11y: spread call args with non-empty aria-label/aria-labelledby satisfy form-label while missing or empty spreads still fail', () => {
+  const cleanSpread = src(
+    'src/Dropzone.tsx',
+    [
+      'export const Dropzone = ({ getInputProps, dropzone, labelId, ariaLabel, kind }: Record<string, unknown>) => (',
+      '  <form>',
+      "    <input {...getInputProps({ 'aria-label': 'Attach files' })} />",
+      '    <input {...getInputProps({ "aria-label": "Upload documents" })} />',
+      "    <input {...getInputProps({ 'aria-labelledby': labelId })} />",
+      '    <input {...getInputProps({ "aria-labelledby": "upload-heading" })} />',
+      "    <input {...getInputProps({ ariaLabel: 'Drop files' })} />",
+      '    <input {...getInputProps({ ariaLabel })} />',
+      "    <input {...dropzone.getInputProps({ accept: 'image/*', 'aria-label': `Upload ${kind}` })} />",
+      "    <input {...{ 'aria-label': 'Direct object spread' }} />",
+      "    <textarea {...getInputProps({ ['aria-label']: 'Notes' })} />",
+      '  </form>',
+      ');',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([cleanSpread]), []);
+
+  const badSpread = src(
+    'src/BadDropzone.tsx',
+    [
+      'export const BadDropzone = ({ getInputProps, inputProps, ariaLabel }: Record<string, unknown>) => (',
+      '  <form>',
+      '    <input {...getInputProps()} />',
+      '    <input {...getInputProps({})} />',
+      "    <input {...getInputProps({ accept: 'image/*' })} />",
+      "    <input {...getInputProps({ placeholder: 'Attach files' })} />",
+      "    <input {...getInputProps({ 'aria-label': '' })} />",
+      "    <input {...getInputProps({ 'aria-label': '   ' })} />",
+      '    <input {...getInputProps({ "aria-labelledby": "" })} />',
+      "    <input {...getInputProps({ ariaLabel: '' })} />",
+      "    <input {...getInputProps({ 'aria-label': undefined })} />",
+      "    <input {...getInputProps({ 'aria-label': null })} />",
+      '    <input {...getInputProps({ placeholder: "\'aria-label\': \'fake\'" })} />',
+      "    <input {...getInputProps({ nested: { 'aria-label': 'Nested only' } })} />",
+      "    <input {...getInputProps({ [ariaLabel]: 'Dynamic computed key' })} />",
+      '    <input {...inputProps} />',
+      "    <input {...getInputProps({ 'aria-label': 'Overridden' })} aria-label=\"\" />",
+      '  </form>',
+      ');',
+    ].join('\n'),
+  );
+  const found = auditAccessibility([badSpread]);
+  assert.equal(found.length, 15);
+  assert.deepEqual(rules(found), ['a11y/form-label']);
+  assert.deepEqual(
+    found.map((f) => f.at),
+    Array.from({ length: 15 }, (_, idx) => `src/BadDropzone.tsx:${idx + 3}`),
+  );
+});
+
+test('a11y: Base UI render-prop buttons inherit enclosing accessible names and dynamic title props while unlabeled buttons still fail', () => {
+  const cleanRender = src(
+    'src/RenderButtons.tsx',
+    [
+      'export const RenderButtons = ({ labelId, title, parse }: { labelId: string; title: string; parse: (s: string) => void }) => (',
+      '  <div>',
+      '    <DialogPrimitive.Close render={<Button variant="ghost" size="icon-sm" />}>',
+      '      <XIcon />',
+      '      <span className="sr-only">Close</span>',
+      '    </DialogPrimitive.Close>',
+      '    <DialogClose render={<Button variant="ghost" size="icon-sm" />}>',
+      '      <XIcon />',
+      '      <span className="sr-only">Dismiss</span>',
+      '    </DialogClose>',
+      '    <DialogPrimitive.Close render={<button type="button" />}>Close</DialogPrimitive.Close>',
+      '    <Popover.Trigger render={<Button size="icon" />} aria-label="Filters"><FilterIcon /></Popover.Trigger>',
+      '    <Menu.Trigger render={<Button size="icon" />} aria-labelledby={labelId} />',
+      '    <TooltipTrigger render={(props) => <Button {...props} size="icon" />} title={title}><InfoIcon /></TooltipTrigger>',
+      '    <DialogPrimitive.Close render={<Button size="icon" aria-label="Dismiss" />}><XIcon /></DialogPrimitive.Close>',
+      '    <Button render={<a href="/docs" />}>Docs</Button>',
+      '    <Button render={<a href="/docs" aria-label="Documentation" />}><BookIcon /></Button>',
+      '    <button title={title}><SaveIcon /></button>',
+      '    <Button title={title} size="icon"><HelpIcon /></Button>',
+      "    <button onClick={() => parse('<input>')}>Parse</button>",
+      '  </div>',
+      ');',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([cleanRender]), []);
+
+  const badRender = src(
+    'src/BadRenderButtons.tsx',
+    [
+      'export const BadRenderButtons = () => (',
+      '  <div>',
+      '    <DialogPrimitive.Close render={<Button size="icon" />}><XIcon /></DialogPrimitive.Close>',
+      '    <DialogClose render={<Button size="icon" />}><XIcon /></DialogClose>',
+      '    <DialogPrimitive.Close render={<Button size="icon" />} />',
+      '    <DialogPrimitive.Close render={(props) => <Button {...props} size="icon" />}><XIcon /></DialogPrimitive.Close>',
+      '    <DialogPrimitive.Close render={<Button size="icon" />}><XIcon /><span className="sr-only">   </span></DialogPrimitive.Close>',
+      '    <DialogPrimitive.Close render={<div><Button size="icon" /></div>}><span className="sr-only">Close</span></DialogPrimitive.Close>',
+      '    <Card.Root header={<Button size="icon" />}><p>Card body</p></Card.Root>',
+      '    <Card header={<Button size="icon" />}><p>Card body</p></Card>',
+      '    <Button size="icon" />',
+      '    <button title=""><SaveIcon /></button>',
+      '    <button title="   "><SaveIcon /></button>',
+      '    <Button title={undefined} size="icon"><SaveIcon /></Button>',
+      '  </div>',
+      ');',
+    ].join('\n'),
+  );
+  const found = auditAccessibility([badRender]);
+  assert.equal(found.length, 12);
+  assert.deepEqual(rules(found), ['a11y/interactive-label']);
+  assert.deepEqual(
+    found.map((f) => f.at),
+    Array.from({ length: 12 }, (_, idx) => `src/BadRenderButtons.tsx:${idx + 3}`),
+  );
+});
+
 test('a11y CLI: exits 0 when clean, 1 on planted findings with JSON output, and 2 on bad usage', () => {
   const dir = mkdtempSync(join(tmpdir(), 'siso-a11y-'));
   try {
