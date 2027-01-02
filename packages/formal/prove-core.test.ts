@@ -4,7 +4,8 @@
 // Also a promise that the prover named and prove-core.sh did not read, so that a refused mistake was said to be not refused.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, copyFileSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeTmp, put } from '../../test-support/harness.ts'
@@ -166,4 +167,55 @@ test('pre-installed cargo-rattle on PATH activates KEPT/verdicts and invalidates
   assert.match(run(scriptCopy), /^0 of them are remembered/m)
   assert.equal(readdirSync(verdictsDir).length, 3)
   assert.equal(readFileSync(logFile, 'utf8').trim().split('\n').length, 3)
+})
+
+test('check_sha256 works with sha256sum only, shasum only, and fails cleanly when neither exists', (t) => {
+  const scriptPath = join(import.meta.dirname, 'prove-core.sh')
+  const script = readFileSync(scriptPath, 'utf8')
+  assert.equal(spawnSync('bash', ['-n', scriptPath], { encoding: 'utf8' }).status, 0)
+  const helper = /^check_sha256\(\) \{\n[\s\S]*?\n\}/m.exec(script)?.[0]
+  assert.ok(helper, 'prove-core.sh defines check_sha256()')
+  const withoutHelper = script.replace(helper, '')
+  assert.doesNotMatch(withoutHelper, /\bshasum -a 256 -c\b/)
+  assert.doesNotMatch(withoutHelper, /\bsha256sum -c\b/)
+
+  const dir = makeTmp(t, 'sha256')
+  const target = join(dir, 'payload.bin')
+  writeFileSync(target, 'portable-digest-check\n')
+  const good = createHash('sha256').update('portable-digest-check\n').digest('hex')
+  const bad = '0'.repeat(64)
+  const nodeCheck = [
+    'const fs=require("fs"),c=require("crypto");',
+    'const line=fs.readFileSync(0,"utf8").trim(),i=line.indexOf("  ");',
+    'const sum=line.slice(0,i),file=line.slice(i+2);',
+    'const got=c.createHash("sha256").update(fs.readFileSync(file)).digest("hex");',
+    'if(got!==sum){console.log(file+": FAILED");process.exit(1)}',
+  ].join('')
+  const makeStub = (binDir: string, name: string, expectArgs: string) => {
+    const body = `#!/bin/sh\n[ "$*" = "${expectArgs}" ] || exit 99\nexec "${process.execPath}" -e '${nodeCheck}'\n`
+    put(dir, { [`${binDir}/${name}`]: body })
+    chmodSync(join(dir, binDir, name), 0o755)
+  }
+
+  const realSha256 = spawnSync('sh', ['-c', 'command -v sha256sum'], { encoding: 'utf8' }).stdout.trim()
+  put(dir, { 'only-sha256sum/.keep': '', 'only-shasum/.keep': '', 'empty-bin/.keep': '' })
+  if (realSha256) symlinkSync(realSha256, join(dir, 'only-sha256sum', 'sha256sum'))
+  else makeStub('only-sha256sum', 'sha256sum', '-c -')
+  makeStub('only-shasum', 'shasum', '-a 256 -c -')
+
+  const realBash = spawnSync('sh', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim()
+  const invoke = (binDir: string, digest: string) =>
+    spawnSync(realBash, ['-c', `${helper}\ncheck_sha256`], {
+      encoding: 'utf8',
+      input: `${digest}  ${target}\n`,
+      env: { PATH: join(dir, binDir) },
+    })
+
+  for (const binDir of ['only-sha256sum', 'only-shasum']) {
+    assert.equal(invoke(binDir, good).status, 0, `${binDir} should accept valid digest`)
+    assert.notEqual(invoke(binDir, bad).status, 0, `${binDir} should reject wrong digest`)
+  }
+  const missing = invoke('empty-bin', good)
+  assert.equal(missing.status, 2)
+  assert.match(missing.stderr, /neither sha256sum nor shasum found/)
 })
