@@ -52,10 +52,13 @@ if _sc_path and os.path.isfile(_sc_path):
         os.listdir = _patched_listdir
     _virtual_files = _sc.get("virtualFiles", {})
     _missing_files = set(_sc.get("missingFiles", []))
-    if _virtual_files or _missing_files:
+    _perm_files = set(_sc.get("permErrFiles", []))
+    if _virtual_files or _missing_files or _perm_files:
         _orig_open = builtins.open
         def _patched_open(file, *args, **kwargs):
             if isinstance(file, str):
+                if file in _perm_files:
+                    raise PermissionError(file)
                 if file in _missing_files:
                     raise FileNotFoundError(file)
                 if file in _virtual_files:
@@ -123,10 +126,12 @@ if _cmd_cfg_path and os.path.isfile(_cmd_cfg_path):
                 entry = _cfg.get("failedUser" if is_user else "failedSys", {"rc": 0, "out": ""})
                 return entry.get("rc", 0), entry.get("out", ""), ""
             if "show" in args:
-                unit = args[args.index("show") + 1]
+                unit = args[args.index("show") + 1] if "--timestamp=unix" not in args else args[args.index("show") + 2]
                 key = f"{'user:' if is_user else 'sys:'}{unit}"
                 if not unit.endswith(".slice"):
-                    for prop in ("ExecMainExitTimestampRealtime", "InactiveEnterTimestampRealtime", "LastTriggerUSecRealtime"):
+                    if "--timestamp=unix" not in args:
+                        return 5, "", "missing --timestamp=unix in systemctl show\n"
+                    for prop in ("LastTriggerUSec", "ExecMainExitTimestamp", "InactiveEnterTimestamp", "Triggers"):
                         if prop not in args:
                             return 5, "", f"missing systemctl show prop {prop}\n"
                 entry = _cfg.get("systemctlShow", {}).get(key)
@@ -178,7 +183,13 @@ if _cmd_cfg_path and os.path.isfile(_cmd_cfg_path):
             target = args[0] if args else ""
             fmap = _cfg.get("findDirs", {})
             if target in fmap:
-                return 0, fmap[target], ""
+                entry = fmap[target]
+                if isinstance(entry, dict):
+                    for tok in entry.get("expectArgs", []):
+                        if tok not in args:
+                            return 7, "", f"missing find arg {tok}\n"
+                    return entry.get("rc", 0), entry.get("out", ""), ""
+                return 0, entry, ""
             return 1, "", ""
 
         if cmd == "cat":
@@ -342,7 +353,7 @@ test('probeLiveHost executes REMOTE_HOST_COLLECTOR_PY end-to-end across all 6 ho
     statvfs: { f_blocks: 1000, f_frsize: 4096, f_bfree: 400, f_bavail: 200 },
     procEntries: ['self', '100', '101', '102', '103', '999'],
     permErrDirs: [permRelDir],
-    missingFiles: ['/proc/999/status'],
+    missingFiles: ['/proc/999/status', '/proc/102/smaps_rollup', '/proc/103/smaps_rollup'],
     virtualFiles: {
       '/proc/meminfo': [
         'MemTotal:       16777216 kB',
@@ -397,22 +408,22 @@ test('probeLiveHost executes REMOTE_HOST_COLLECTOR_PY end-to-end across all 6 ho
         out: [
           'ActiveState=active',
           'Result=success',
-          `ExecMainExitTimestampRealtime=${(FIXED_EPOCH - 7200) * 1_000_000}`,
-          `InactiveEnterTimestampRealtime=${(FIXED_EPOCH - 18000) * 1_000_000}`,
+          `ExecMainExitTimestamp=@${FIXED_EPOCH - 7200}`,
+          `InactiveEnterTimestamp=@${FIXED_EPOCH - 18000}`,
         ].join('\n') + '\n',
       },
       'user:t2.service': {
         rc: 0,
-        out: 'ActiveState=inactive\nResult=success\nExecMainExitTimestampRealtime=0\nInactiveEnterTimestampRealtime=0\nLastTriggerUSecRealtime=0\n',
+        out: 'ActiveState=inactive\nResult=success\nExecMainExitTimestamp=0\nInactiveEnterTimestamp=@0\nLastTriggerUSec=n/a\n',
       },
       'sys:backup.service': {
         rc: 0,
-        out: `ActiveState=inactive\nResult=success\nExecMainExitTimestampRealtime=${(FIXED_EPOCH - 14400) * 1_000_000}\n`,
+        out: `ActiveState=inactive\nResult=success\nExecMainExitTimestamp=@${FIXED_EPOCH - 14400}\n`,
       },
       'sys:doctor.service': { rc: 0, out: 'ActiveState=inactive\nResult=success\n' },
       'sys:restore.service': {
         rc: 0,
-        out: `ActiveState=inactive\nResult=success\nInactiveEnterTimestampRealtime=${(FIXED_EPOCH - 48 * 3600) * 1_000_000}\n`,
+        out: `ActiveState=inactive\nResult=success\nInactiveEnterTimestamp=@${FIXED_EPOCH - 48 * 3600}\n`,
       },
     },
     psql: {
@@ -605,7 +616,7 @@ test('probeLiveHost exercises Python fallbacks (sudo-denied, non-sudo, unit pars
     uid: 1001,
     statvfs: { f_blocks: 0, f_frsize: 4096, f_bfree: 0, f_bavail: 0 },
     procEntries: ['200'],
-    missingFiles: ['/proc/meminfo'],
+    missingFiles: ['/proc/meminfo', '/proc/200/smaps_rollup'],
     virtualFiles: {
       '/proc/200/status': 'Name:\tcustom-browser\nState:\tS (sleeping)\nVmRSS:\t4096 kB\n',
     },
@@ -621,7 +632,7 @@ test('probeLiveHost exercises Python fallbacks (sudo-denied, non-sudo, unit pars
       'sys:t-sudo-j.service': { rc: 0, out: 'ActiveState=active\nResult=success\n' },
       'sys:t-lasttrig.timer': {
         rc: 0,
-        out: `ActiveState=active\nResult=success\nLastTriggerUSecRealtime=${(FIXED_EPOCH - 3600) * 1_000_000}\n`,
+        out: `ActiveState=active\nResult=success\nLastTriggerUSec=${(FIXED_EPOCH - 3600) * 1_000_000}\n`,
       },
     },
     psql: {
@@ -797,6 +808,137 @@ test('probeLiveHost covers Python PG failure, run() exception, size units, UFW A
     }, () => probeLiveHost({ name: 'min-box', sshTarget: 'min-box', pg: { dbName: 'db1' } }));
     assert.equal(snap.pg?.sharedBuffersMb, expectedMb);
   }
+});
+
+test('probeLiveHost handles real-world Linux bugs: root-owned caddyDir, systemd timers, and smaps_rollup PSS', async (t) => {
+  const h = setupHarness(t);
+  const permCaddyDir = join(h.root, 'root-caddy');
+  mkdirSync(permCaddyDir);
+
+  const pyScenarioPath = join(h.root, 'py-real-linux.json');
+  writeFileSync(pyScenarioPath, JSON.stringify({
+    now: FIXED_EPOCH,
+    uid: 1000,
+    statvfs: { f_blocks: 100, f_frsize: 4096, f_bfree: 50, f_bavail: 50 },
+    procEntries: ['301', '302', '303', '304', '305'],
+    permErrDirs: [permCaddyDir],
+    permErrFiles: ['/proc/302/smaps_rollup'],
+    missingFiles: ['/proc/304/smaps_rollup'],
+    virtualFiles: {
+      '/proc/meminfo': 'MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\n',
+      // 301: readable smaps_rollup -> must use Pss (2000 kB), NOT inflated VmRSS (6000 kB)
+      '/proc/301/status': 'Name:\tchrome\nState:\tS (sleeping)\nVmRSS:\t6000 kB\nRssAnon:\t1500 kB\nRssShmem:\t100 kB\n',
+      '/proc/301/smaps_rollup': '0000-ffff ---p 0 00:00 0 [rollup]\nRss: 6000 kB\nPss: 2000 kB\n',
+      // 302: PermissionError on smaps_rollup -> must fall back to RssAnon + RssShmem (1200 + 300 = 1500 kB), NOT VmRSS
+      '/proc/302/status': 'Name:\tchromium\nState:\tS (sleeping)\nVmRSS:\t9000 kB\nRssAnon:\t1200 kB\nRssShmem:\t300 kB\n',
+      // 303: smaps_rollup present with Pss: 0 kB -> must keep 0 (not fall back to VmRSS)
+      '/proc/303/status': 'Name:\tchrome-zygote\nState:\tS (sleeping)\nVmRSS:\t4000 kB\n',
+      '/proc/303/smaps_rollup': 'Rss: 4000 kB\nPss: 0 kB\n',
+      // 304: missing smaps_rollup and no RssAnon/RssShmem -> falls back to VmRSS (500 kB)
+      '/proc/304/status': 'Name:\tchrome-helper\nState:\tS (sleeping)\nVmRSS:\t500 kB\n',
+      // 305: smaps_rollup without Pss line -> falls back to RssAnon only (250 kB)
+      '/proc/305/status': 'Name:\tchrome-gpu\nState:\tS (sleeping)\nVmRSS:\t3000 kB\nRssAnon:\t250 kB\n',
+      '/proc/305/smaps_rollup': 'Rss: 3000 kB\n',
+    },
+  }));
+
+  const cmdCfgPath = join(h.root, 'cmd-real-linux.json');
+  writeFileSync(cmdCfgPath, JSON.stringify({
+    oomJournal: '',
+    failedSys: { rc: 0, out: '' },
+    findDirs: {
+      [permCaddyDir]: {
+        rc: 0,
+        expectArgs: ['-mindepth', '1', '-maxdepth', '1', '-name', 'Caddyfile.bak*'],
+        out: `${permCaddyDir}/Caddyfile.bak.1\n${permCaddyDir}/Caddyfile.bak.2\n${permCaddyDir}/Caddyfile.bak.3\n`,
+      },
+    },
+    systemctlShow: {
+      // Active timer: must prefer LastTriggerUSec (@epoch) over stale InactiveEnterTimestamp and 80h boot journal
+      'sys:pulse.timer': {
+        rc: 0,
+        out: [
+          'ActiveState=active',
+          'Result=success',
+          `LastTriggerUSec=@${FIXED_EPOCH - 60}`,
+          `InactiveEnterTimestamp=@${FIXED_EPOCH - 80 * 3600}`,
+          'Triggers=pulse.service',
+        ].join('\n') + '\n',
+      },
+      // Timer with empty/human LastTriggerUSec -> must check Triggers=.service journal before .timer boot journal
+      'sys:trig-fallback.timer': {
+        rc: 0,
+        out: 'ActiveState=active\nResult=success\nLastTriggerUSec=Sat 2027-01-02 02:00:00 UTC\nTriggers=custom-worker.service\n',
+      },
+      // Timer with no Triggers= and no timestamps -> infers <name>.service journal before .timer boot journal
+      'sys:inferred.timer': {
+        rc: 0,
+        out: 'ActiveState=active\nResult=success\nLastTriggerUSec=@0\nExecMainExitTimestamp=\nInactiveEnterTimestamp=n/a\n',
+      },
+      // Timer whose .service has no journal entries -> falls back to .timer journal
+      'sys:timer-only.timer': {
+        rc: 0,
+        out: 'ActiveState=active\nResult=success\nLastTriggerUSec=\nTriggers=timer-only.service\n',
+      },
+    },
+    journals: {
+      'sys:pulse.timer': `${FIXED_EPOCH - 80 * 3600}.0 host systemd[1]: Started pulse.timer.\n`,
+      'sys:trig-fallback.timer': `${FIXED_EPOCH - 80 * 3600}.0 host systemd[1]: Started trig-fallback.timer.\n`,
+      'sys:custom-worker.service': `${FIXED_EPOCH - 180}.0 host worker[1]: done.\n`,
+      'sys:inferred.timer': `${FIXED_EPOCH - 80 * 3600}.0 host systemd[1]: Started inferred.timer.\n`,
+      'sys:inferred.service': `${FIXED_EPOCH - 360}.0 host inferred[1]: ok.\n`,
+      'sys:timer-only.service': '-- No entries --\n',
+      'sys:timer-only.timer': `${FIXED_EPOCH - 7200}.0 host systemd[1]: Started timer-only.timer.\n`,
+    },
+  }));
+
+  const snap = await withEnv({
+    PATH: `${h.sshDir}:${process.env['PATH'] ?? ''}`,
+    AUDIT_TEST_SSH_MODE: 'run_python',
+    AUDIT_TEST_SSH_TARGET: 'real-linux-box',
+    AUDIT_TEST_PY_DIR: h.pyDir,
+    AUDIT_TEST_PY_SCENARIO: pyScenarioPath,
+    AUDIT_TEST_CMD_CFG: cmdCfgPath,
+  }, () => probeLiveHost({
+    name: 'real-linux-box',
+    sshTarget: 'real-linux-box',
+    caddyDir: permCaddyDir,
+    timers: [
+      { name: 'pulse.timer', maxStaleHours: 1 },
+      { name: 'trig-fallback.timer', maxStaleHours: 1 },
+      { name: 'inferred.timer', maxStaleHours: 1 },
+      { name: 'timer-only.timer', maxStaleHours: 3 },
+    ],
+  }));
+
+  assert.equal(snap.reachable, true);
+  assert.equal(snap.staleCaddyBackupCount, 3);
+  assert.equal(snap.idleBrowserProcCount, 5);
+  // 2000 (PSS) + 1500 (RssAnon+RssShmem) + 0 (PSS=0) + 500 (VmRSS) + 250 (RssAnon) = 4250 kB
+  assert.equal(snap.idleBrowserRssBytes, 4250 * 1024);
+
+  const byName = new Map(snap.timers.map((tm) => [tm.name, tm.ageHours]));
+  assert.ok(Math.abs((byName.get('pulse.timer') ?? -1) - (60 / 3600)) < 1e-6);
+  assert.ok(Math.abs((byName.get('trig-fallback.timer') ?? -1) - (180 / 3600)) < 1e-6);
+  assert.ok(Math.abs((byName.get('inferred.timer') ?? -1) - (360 / 3600)) < 1e-6);
+  assert.ok(Math.abs((byName.get('timer-only.timer') ?? -1) - 2) < 1e-6);
+
+  // Also ensure sudo-denied on root-owned caddyDir does NOT crash host probe
+  writeFileSync(cmdCfgPath, JSON.stringify({ sudoFailAll: true, oomJournal: '', failedSys: { rc: 0, out: '' } }));
+  const snapNoSudo = await withEnv({
+    PATH: `${h.sshDir}:${process.env['PATH'] ?? ''}`,
+    AUDIT_TEST_SSH_MODE: 'run_python',
+    AUDIT_TEST_SSH_TARGET: 'real-linux-box',
+    AUDIT_TEST_PY_DIR: h.pyDir,
+    AUDIT_TEST_PY_SCENARIO: pyScenarioPath,
+    AUDIT_TEST_CMD_CFG: cmdCfgPath,
+  }, () => probeLiveHost({
+    name: 'real-linux-box',
+    sshTarget: 'real-linux-box',
+    caddyDir: permCaddyDir,
+  }));
+  assert.equal(snapNoSudo.reachable, true);
+  assert.equal(snapNoSudo.staleCaddyBackupCount, null);
 });
 
 test('probeLiveHost handles parseRemoteSnapshot edge cases, SSH failures, redaction, and timeout', async (t) => {
