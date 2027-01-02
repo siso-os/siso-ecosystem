@@ -27,42 +27,295 @@ export function readLayers(repo: string): Layers | null {
   return { order: strings(v['order']), packages, testsMayImportAnyLayer: v['testsMayImportAnyLayer'] !== false };
 }
 const lineAt = (text: string, offset: number): number => { let n = 1; for (let i = 0; i < offset; i++) if (text.charCodeAt(i) === 10) n++; return n; };
-function workspaceNames(repo: string, files: readonly string[]): Map<string, string> {
-  const out = new Map<string, string>();
+const BUILD_DIR_RE = /^(?:dist|build|lib|out)\//;
+const DECL_FILE_RE = /\.d\.[cm]?ts$/;
+const EXPORT_CONDITIONS: readonly string[] = ['import', 'module', 'default', 'require', 'node', 'types'];
+const MAX_EXTENDS_DEPTH = 16;
+
+function parseJsonc(raw: string): unknown {
+  let noComments = '';
+  let inStr = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i] ?? '';
+    if (inStr) {
+      noComments += ch;
+      if (ch === '\\' && i + 1 < raw.length) noComments += raw[++i] ?? '';
+      else if (ch === '"') inStr = false;
+    } else if (ch === '"') { inStr = true; noComments += ch; }
+    else if (ch === '/' && raw[i + 1] === '/') {
+      const end = raw.indexOf('\n', i + 2);
+      if (end < 0) break;
+      noComments += '\n';
+      i = end;
+    } else if (ch === '/' && raw[i + 1] === '*') {
+      const end = raw.indexOf('*/', i + 2);
+      if (end < 0) break;
+      i = end + 1;
+    } else noComments += ch;
+  }
+  let clean = '';
+  inStr = false;
+  for (let i = 0; i < noComments.length; i++) {
+    const ch = noComments[i] ?? '';
+    if (inStr) {
+      clean += ch;
+      if (ch === '\\' && i + 1 < noComments.length) clean += noComments[++i] ?? '';
+      else if (ch === '"') inStr = false;
+    } else if (ch === '"') { inStr = true; clean += ch; }
+    else if (ch === ',') {
+      let j = i + 1;
+      while (j < noComments.length && /\s/.test(noComments[j] ?? '')) j++;
+      if (noComments[j] !== '}' && noComments[j] !== ']') clean += ch;
+    } else clean += ch;
+  }
+  return parseJson(clean);
+}
+function readJsoncCached(repo: string, rel: string, cache: Map<string, unknown>): unknown {
+  if (cache.has(rel)) return cache.get(rel);
+  const full = join(repo, rel);
+  let val: unknown = null;
+  if (existsSync(full)) {
+    try { val = parseJsonc(readFileSync(full, 'utf8')); }
+    catch { val = null; }
+  }
+  cache.set(rel, val);
+  return val;
+}
+interface PatternRule {
+  readonly key: string; readonly star: number; readonly pre: string; readonly post: string; readonly targets: readonly string[];
+}
+function sortPatternRules(rules: PatternRule[]): PatternRule[] {
+  return rules.toSorted((a, b) => {
+    if ((a.star < 0) !== (b.star < 0)) return a.star < 0 ? -1 : 1;
+    return b.pre.length - a.pre.length || b.post.length - a.post.length;
+  });
+}
+function matchRule(spec: string, rule: PatternRule): string | null {
+  if (rule.star < 0) return spec === rule.key ? '' : null;
+  if (spec.length < rule.pre.length + rule.post.length) return null;
+  return spec.startsWith(rule.pre) && spec.endsWith(rule.post) ? spec.slice(rule.pre.length, spec.length - rule.post.length) : null;
+}
+function makeRule(key: string, targets: readonly string[]): PatternRule {
+  const star = key.indexOf('*');
+  return { key, star, pre: star < 0 ? key : key.slice(0, star), post: star < 0 ? '' : key.slice(star + 1), targets };
+}
+function collectExportTargets(value: unknown, out: string[]): void {
+  if (typeof value === 'string') { out.push(value); return; }
+  if (Array.isArray(value)) { for (const item of value) collectExportTargets(item, out); return; }
+  if (!isRecord(value)) return;
+  for (const cond of EXPORT_CONDITIONS) if (Object.hasOwn(value, cond)) collectExportTargets(value[cond], out);
+}
+function parseExports(raw: unknown): readonly PatternRule[] {
+  if (typeof raw === 'string') return [makeRule('.', [raw])];
+  if (!isRecord(raw)) return [];
+  const keys = Object.keys(raw);
+  if (!keys.some((k) => k.startsWith('.'))) {
+    const targets: string[] = [];
+    collectExportTargets(raw, targets);
+    return targets.length > 0 ? [makeRule('.', targets)] : [];
+  }
+  const rules: PatternRule[] = [];
+  for (const key of keys) {
+    const targets: string[] = [];
+    collectExportTargets(raw[key], targets);
+    if (targets.length > 0) rules.push(makeRule(key, targets));
+  }
+  return sortPatternRules(rules);
+}
+interface WorkspaceEntry {
+  readonly name: string; readonly prefix: string; readonly dir: string;
+  readonly exports: readonly PatternRule[]; readonly module: string | null; readonly main: string | null;
+}
+interface WorkspaceIndex {
+  readonly size: number; readonly byFirst: ReadonlyMap<string, readonly WorkspaceEntry[]>; readonly empty: WorkspaceEntry | null;
+}
+function workspaceEntries(repo: string, files: readonly string[], jsonCache: Map<string, unknown>): Map<string, WorkspaceEntry> {
+  const out = new Map<string, WorkspaceEntry>();
   for (const f of files) {
-    if (!f.endsWith('package.json') || f === 'package.json') continue;
-    const v = parseJson(readFileSync(join(repo, f), 'utf8'));
-    if (isRecord(v) && typeof v['name'] === 'string') out.set(v['name'], posix.dirname(f));
+    if (!f.endsWith('/package.json')) continue;
+    const v = readJsoncCached(repo, f, jsonCache);
+    if (!isRecord(v) || typeof v['name'] !== 'string') continue;
+    const name = v['name'];
+    out.set(name, {
+      name,
+      prefix: `${name}/`,
+      dir: posix.dirname(f),
+      exports: parseExports(v['exports']),
+      module: typeof v['module'] === 'string' ? v['module'] : null,
+      main: typeof v['main'] === 'string' ? v['main'] : null,
+    });
   }
   return out;
 }
-interface WorkspaceEntry { readonly name: string; readonly prefix: string; readonly dir: string }
-interface WorkspaceIndex { readonly size: number; readonly byFirst: ReadonlyMap<string, readonly WorkspaceEntry[]>; readonly empty: string | null }
-function indexWorkspaces(names: ReadonlyMap<string, string>): WorkspaceIndex {
+function indexWorkspaces(entries: ReadonlyMap<string, WorkspaceEntry>): WorkspaceIndex {
   const byFirst = new Map<string, WorkspaceEntry[]>();
-  let empty: string | null = null;
-  for (const [name, dir] of names) {
-    if (name === '') { empty = dir; continue; }
-    const slash = name.indexOf('/'), seg = slash < 0 ? name : name.slice(0, slash);
+  let empty: WorkspaceEntry | null = null;
+  for (const entry of entries.values()) {
+    if (entry.name === '') { empty = entry; continue; }
+    const slash = entry.name.indexOf('/'), seg = slash < 0 ? entry.name : entry.name.slice(0, slash);
     let list = byFirst.get(seg);
     if (!list) { list = []; byFirst.set(seg, list); }
-    list.push({ name, prefix: `${name}/`, dir });
+    list.push(entry);
   }
-  return { size: names.size, byFirst, empty };
+  return { size: entries.size, byFirst, empty };
 }
-function workspaceBase(spec: string, ws: WorkspaceIndex): string | null {
+function resolveTarget(dir: string, target: string, fileSet: ReadonlySet<string>): string | null {
+  const norm = posix.normalize(posix.join(dir, target));
+  if (norm.startsWith('..') || posix.isAbsolute(norm)) return null;
+  const direct = resolveBase(norm, fileSet);
+  if (direct !== null) return direct;
+  const cleanTarget = posix.normalize(target).replace(/^\.\//, '');
+  const srcTarget = cleanTarget.replace(BUILD_DIR_RE, 'src/').replace(/\.d\.([cm]?)ts$/, '.$1ts');
+  if (srcTarget === cleanTarget) return null;
+  const mapped = posix.normalize(posix.join(dir, srcTarget));
+  return mapped.startsWith('..') || posix.isAbsolute(mapped) ? null : resolveBase(mapped, fileSet);
+}
+function resolveWorkspace(spec: string, ws: WorkspaceIndex, fileSet: ReadonlySet<string>): string | null {
   if (ws.size === 0) return null;
-  if (spec === '') return ws.empty;
-  if (spec.startsWith('/')) return ws.empty === null ? null : posix.join(ws.empty, spec.slice(1));
-  const slash = spec.indexOf('/'), seg = slash < 0 ? spec : spec.slice(0, slash);
-  const candidates = ws.byFirst.get(seg);
-  if (!candidates) return null;
-  let base: string | null = null;
-  for (const entry of candidates) {
-    if (spec === entry.name) base = entry.dir;
-    else if (spec.startsWith(entry.prefix)) base = posix.join(entry.dir, spec.slice(entry.prefix.length));
+  let match: WorkspaceEntry | null = null, subpath = '';
+  if (spec === '') match = ws.empty;
+  else if (spec.startsWith('/')) { match = ws.empty; subpath = spec.slice(1); }
+  else {
+    const slash = spec.indexOf('/'), seg = slash < 0 ? spec : spec.slice(0, slash);
+    const candidates = ws.byFirst.get(seg);
+    if (!candidates) return null;
+    for (const entry of candidates) {
+      if (spec === entry.name) { match = entry; subpath = ''; }
+      else if (spec.startsWith(entry.prefix)) { match = entry; subpath = spec.slice(entry.prefix.length); }
+    }
   }
-  return base;
+  if (!match) return null;
+  if (match.exports.length > 0) {
+    const key = subpath === '' ? '.' : `./${subpath}`;
+    for (const rule of match.exports) {
+      const mid = matchRule(key, rule);
+      if (mid === null) continue;
+      for (const t of rule.targets) {
+        const hit = resolveTarget(match.dir, rule.star < 0 ? t : t.replace('*', mid), fileSet);
+        if (hit !== null) return hit;
+      }
+    }
+  }
+  if (subpath === '') {
+    if (match.module !== null) {
+      const hit = resolveTarget(match.dir, match.module, fileSet);
+      if (hit !== null) return hit;
+    }
+    if (match.main !== null) {
+      const hit = resolveTarget(match.dir, match.main, fileSet);
+      if (hit !== null) return hit;
+    }
+    return resolveBase(match.dir, fileSet);
+  }
+  return resolveBase(posix.join(match.dir, subpath), fileSet);
+}
+interface TsconfigPaths {
+  readonly dir: string; readonly pathsBase: string; readonly baseUrl: string | null;
+  readonly rules: readonly PatternRule[]; readonly cache: Map<string, string | null>;
+}
+function normDir(rel: string): string {
+  const d = posix.dirname(rel);
+  return d === '.' ? '' : d;
+}
+function normJoin(base: string, rel: string): string {
+  const joined = posix.normalize(posix.join(base, rel));
+  return joined === '.' ? '' : joined;
+}
+function resolveExtendsPath(repo: string, fromDir: string, ext: string): string | null {
+  if (!ext.startsWith('.') && !ext.startsWith('/')) return null;
+  const base = normJoin(fromDir, ext);
+  if (base === '' || base.startsWith('..') || posix.isAbsolute(base)) return null;
+  for (const cand of [base, `${base}.json`, `${base}/tsconfig.json`]) {
+    if (existsSync(join(repo, cand))) return cand;
+  }
+  return null;
+}
+function parsePathRules(raw: Record<string, unknown>): readonly PatternRule[] {
+  const rules: PatternRule[] = [];
+  for (const [key, val] of Object.entries(raw)) {
+    const targets = strings(val);
+    if (targets.length > 0) rules.push(makeRule(key, targets));
+  }
+  return sortPatternRules(rules);
+}
+function indexTsconfigs(repo: string, files: readonly string[], jsonCache: Map<string, unknown>): Map<string, TsconfigPaths> {
+  const resolved = new Map<string, TsconfigPaths>();
+  const load = (rel: string, visiting: Set<string>, depth: number): TsconfigPaths | null => {
+    if (depth > MAX_EXTENDS_DEPTH || visiting.has(rel)) return null;
+    const cached = resolved.get(rel);
+    if (cached) return cached;
+    const raw = readJsoncCached(repo, rel, jsonCache);
+    if (!isRecord(raw)) return null;
+    const dir = normDir(rel);
+    visiting.add(rel);
+    let inheritedBase: string | null = null, inheritedRules: readonly PatternRule[] = [], inheritedPathsBase = dir;
+    const ext = raw['extends'];
+    const extList = typeof ext === 'string' ? [ext] : strings(ext);
+    for (const item of extList) {
+      const parentRel = resolveExtendsPath(repo, dir, item);
+      if (parentRel === null) continue;
+      const parent = load(parentRel, visiting, depth + 1);
+      if (!parent) continue;
+      if (parent.baseUrl !== null) inheritedBase = parent.baseUrl;
+      if (parent.rules.length > 0) { inheritedRules = parent.rules; inheritedPathsBase = parent.pathsBase; }
+    }
+    visiting.delete(rel);
+    const opts = isRecord(raw['compilerOptions']) ? raw['compilerOptions'] : null;
+    const ownBase = opts && typeof opts['baseUrl'] === 'string' ? normJoin(dir, opts['baseUrl']) : null;
+    const baseUrl = ownBase ?? inheritedBase;
+    const rawPaths = opts && isRecord(opts['paths']) ? opts['paths'] : null;
+    const rules = rawPaths !== null ? parsePathRules(rawPaths) : inheritedRules;
+    const pathsBase = rawPaths !== null ? (ownBase ?? inheritedBase ?? dir) : (ownBase ?? inheritedPathsBase);
+    const cfg: TsconfigPaths = { dir, pathsBase, baseUrl, rules, cache: new Map() };
+    resolved.set(rel, cfg);
+    return cfg;
+  };
+  const byDir = new Map<string, TsconfigPaths>();
+  for (const f of files) {
+    if (f !== 'tsconfig.json' && !f.endsWith('/tsconfig.json')) continue;
+    const cfg = load(f, new Set(), 0);
+    if (cfg) byDir.set(cfg.dir, cfg);
+  }
+  return byDir;
+}
+function nearestTsconfig(
+  fromDir: string,
+  byDir: ReadonlyMap<string, TsconfigPaths>,
+  cache: Map<string, TsconfigPaths | null>,
+): TsconfigPaths | null {
+  if (byDir.size === 0) return null;
+  const hit = cache.get(fromDir);
+  if (hit !== undefined) return hit;
+  let cur = fromDir, found: TsconfigPaths | null = null;
+  for (let depth = 0; depth <= fromDir.length; depth++) {
+    const cfg = byDir.get(cur);
+    if (cfg) { found = cfg; break; }
+    if (cur === '') break;
+    const parent = posix.dirname(cur);
+    cur = parent === '.' || parent === cur ? '' : parent;
+  }
+  cache.set(fromDir, found);
+  return found;
+}
+function resolveTsconfigAlias(spec: string, cfg: TsconfigPaths, fileSet: ReadonlySet<string>): string | null {
+  if (cfg.rules.length === 0) return null;
+  const cached = cfg.cache.get(spec);
+  if (cached !== undefined) return cached;
+  let hit: string | null = null;
+  for (const rule of cfg.rules) {
+    const mid = matchRule(spec, rule);
+    if (mid === null) continue;
+    for (const t of rule.targets) {
+      const target = rule.star < 0 ? t : t.replace('*', mid);
+      const base = posix.normalize(posix.join(cfg.pathsBase, target));
+      if (base.startsWith('..') || posix.isAbsolute(base)) continue;
+      const cand = resolveBase(base, fileSet);
+      if (cand !== null) { hit = cand; break; }
+    }
+    if (hit !== null) break;
+  }
+  cfg.cache.set(spec, hit);
+  return hit;
 }
 function stripJsExt(base: string): string {
   if (base.endsWith('.js')) return base.slice(0, -3);
@@ -72,14 +325,14 @@ function stripJsExt(base: string): string {
 function resolveBase(base: string, fileSet: ReadonlySet<string>): string | null {
   if (fileSet.has(base)) return base;
   const stem = stripJsExt(base);
-  let cand = `${stem}.ts`; if (fileSet.has(cand)) return cand;
-  cand = `${stem}.tsx`; if (fileSet.has(cand)) return cand;
-  cand = `${stem}.mts`; if (fileSet.has(cand)) return cand;
-  cand = `${stem}.js`; if (fileSet.has(cand)) return cand;
-  cand = `${stem}.jsx`; if (fileSet.has(cand)) return cand;
-  cand = `${base}/index.ts`; if (fileSet.has(cand)) return cand;
-  cand = `${base}/index.tsx`; if (fileSet.has(cand)) return cand;
-  cand = `${base}/index.js`; if (fileSet.has(cand)) return cand;
+  for (const ext of ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']) {
+    const cand = `${stem}${ext}`;
+    if (fileSet.has(cand)) return cand;
+  }
+  for (const ext of ['.ts', '.tsx', '.js', '.mts', '.cts', '.mjs', '.cjs']) {
+    const cand = `${base}/index${ext}`;
+    if (fileSet.has(cand)) return cand;
+  }
   return null;
 }
 // node:module's register() hands Node a hook file by URL, and Node itself calls that file's initialize, resolve and load.
@@ -115,19 +368,28 @@ export function hookImports(text: string, code: string): RawImport[] {
   return out;
 }
 export function buildGraphFromFacts(repo: string, files: readonly string[], factsOf: (f: string) => FileGraphFacts): Graph {
-  const codeFiles = files.filter((f) => CODE.test(f)), fileSet = new Set(codeFiles), ws = indexWorkspaces(workspaceNames(repo, files));
+  const codeFiles = files.filter((f) => CODE.test(f)), fileSet = new Set(codeFiles);
+  const jsonCache = new Map<string, unknown>();
+  const ws = indexWorkspaces(workspaceEntries(repo, files, jsonCache));
+  const tsconfigs = indexTsconfigs(repo, files, jsonCache);
+  const nearestCache = new Map<string, TsconfigPaths | null>();
   const pkgCache = new Map<string, string | null>();
   const edges: ImportEdge[] = [], exports = new Map<string, Map<string, number>>();
   for (const f of codeFiles) {
-    const facts = factsOf(f), fromDir = facts.imports.length > 0 ? posix.dirname(f) : '';
+    const facts = factsOf(f), rawDir = facts.imports.length > 0 ? posix.dirname(f) : '', fromDir = rawDir === '.' ? '' : rawDir;
+    const tsconfig = facts.imports.length > 0 ? nearestTsconfig(fromDir, tsconfigs, nearestCache) : null;
     for (const imp of facts.imports) {
-      let to: string | null;
-      if (imp.spec.startsWith('.')) to = resolveBase(posix.normalize(posix.join(fromDir, imp.spec)), fileSet);
-      else if (pkgCache.has(imp.spec)) to = pkgCache.get(imp.spec) ?? null;
+      let to: string | null = null;
+      if (imp.spec.startsWith('.')) to = resolveBase(posix.normalize(posix.join(rawDir, imp.spec)), fileSet);
       else {
-        const base = workspaceBase(imp.spec, ws);
-        to = base === null ? null : resolveBase(base, fileSet);
-        pkgCache.set(imp.spec, to);
+        if (tsconfig) to = resolveTsconfigAlias(imp.spec, tsconfig, fileSet);
+        if (to === null) {
+          if (pkgCache.has(imp.spec)) to = pkgCache.get(imp.spec) ?? null;
+          else {
+            to = resolveWorkspace(imp.spec, ws, fileSet);
+            pkgCache.set(imp.spec, to);
+          }
+        }
       }
       if (to !== null) edges.push({ from: f, to, line: imp.line, names: imp.names, star: imp.star, typeOnly: imp.typeOnly });
     }
@@ -258,7 +520,7 @@ function entryTest(repo: string, hints: EntryHints): (f: string) => boolean {
   const declared = (hints.declared ?? []).map((d) => posix.normalize(d));
   const isEntryGlob = globAnyTest([
     '**/index.ts', '**/index.tsx', '**/index.js', 'bin/**', '**/bin/**', '**/*.config.ts', '**/*.config.js', '**/*.tla.ts',
-    'packages/*/app.ts', '**/*.d.ts', // the foundation builder bundles the first, the compiler reads the second
+    'packages/*/app.ts', // the foundation builder bundles this; declaration files (.d.ts/.d.mts/.d.cts) are checked below
     ...declared,
   ]);
   const named = new Set<string>(), pkg = existsSync(join(repo, 'package.json')) ? parseJson(readFileSync(join(repo, 'package.json'), 'utf8')) : null;
@@ -271,7 +533,7 @@ function entryTest(repo: string, hints: EntryHints): (f: string) => boolean {
     if (!WRANGLER.test(f)) continue; // Worker main from wrangler config
     for (const m of readFileSync(join(repo, f), 'utf8').matchAll(WRANGLER_MAIN)) named.add(posix.join(posix.dirname(f), m[1] ?? m[2] ?? ''));
   }
-  return (f) => !f.includes('/') || isTestFile(f) || named.has(f) || isEntryGlob(f) || dirname(f) === '.';
+  return (f) => !f.includes('/') || DECL_FILE_RE.test(f) || isTestFile(f) || named.has(f) || isEntryGlob(f) || dirname(f) === '.';
 }
 export function deadExportFindings(repo: string, g: Graph, hints: EntryHints = {}): Finding[] {
   const isEntry = entryTest(repo, hints), used = new Map<string, Set<string>>(), whole = new Set<string>(), out: Finding[] = [];
