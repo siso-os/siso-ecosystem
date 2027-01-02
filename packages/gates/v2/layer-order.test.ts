@@ -195,3 +195,237 @@ test('layerFindings memoizes longest-prefix layers, respects first-rank duplicat
     'pkg/core/a.ts:1', 'pkg/core/a.ts:2', 'pkg/core/a.test.ts:3',
   ]);
 });
+
+test('buildGraphFromFacts resolves tsconfig JSONC paths, baseUrl, nested scoping, extends, cycles, and layers', (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'v2-tsconfig-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const files: Record<string, string> = {
+    'tsconfig.base.json': [
+      '{',
+      '  // shared alias config',
+      '  "compilerOptions": {',
+      '    "baseUrl": ".",',
+      '    "paths": {',
+      '      "@shared/*": ["./packages/shared/src/*",],',
+      '    }, /* trailing comma ok */',
+      '  },',
+      '}',
+    ].join('\n'),
+    'tsconfig.json': [
+      '{',
+      '  "extends": "./tsconfig.base",',
+      '  "compilerOptions": {',
+      '    "paths": {',
+      '      "@/*": ["./src/*"],',
+      '      "@ui/*": ["./packages/ui/src/*"],',
+      '      "@utils": ["./src/utils/index.ts",],',
+      '      "@view/*/panel": ["./src/views/*/panel.ts"],',
+      '      "@multi/*": ["./src/missing/*", "./src/fallback/*"],',
+      '      "@url-like": ["./src/note.ts"],',
+      '    },',
+      '  },',
+      '}',
+    ].join('\n'),
+    'apps/web/tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}\n',
+    'apps/bare/tsconfig.json': '{"compilerOptions":{"strict":true}}\n',
+    'apps/web/src/entry.ts': '',
+    'apps/web/src/a.ts': '',
+    'apps/web/src/b.ts': '',
+    'apps/bare/src/main.ts': '',
+    'src/foo.ts': '',
+    'src/utils/index.ts': '',
+    'src/views/main/panel.ts': '',
+    'src/fallback/item.ts': '',
+    'src/note.ts': '',
+    'src/main.ts': '',
+    'src/unused.ts': '',
+    'packages/core/src/logic.ts': '',
+    'packages/ui/src/button.ts': '',
+    'packages/shared/src/help.ts': '',
+  };
+  for (const [f, text] of Object.entries(files)) { mkdirSync(join(repo, dirname(f)), { recursive: true }); writeFileSync(join(repo, f), text); }
+  const facts: Record<string, FileGraphFacts> = {
+    'src/main.ts': {
+      imports: [
+        { spec: '@/foo', line: 1, names: ['foo'], star: false, typeOnly: false },
+        { spec: '@utils', line: 2, names: ['util'], star: false, typeOnly: false },
+        { spec: '@view/main/panel', line: 3, names: ['panel'], star: false, typeOnly: false },
+        { spec: '@multi/item', line: 4, names: ['item'], star: false, typeOnly: false },
+        { spec: '@url-like', line: 5, names: ['note'], star: false, typeOnly: false },
+        { spec: '@/does-not-exist', line: 6, names: ['nope'], star: false, typeOnly: false },
+      ],
+      exports: [['start', 1]],
+    },
+    'src/foo.ts': { imports: [], exports: [['foo', 1]] },
+    'src/views/main/panel.ts': { imports: [], exports: [['panel', 1]] },
+    'src/fallback/item.ts': { imports: [], exports: [['item', 1]] },
+    'src/note.ts': { imports: [], exports: [['note', 1]] },
+    'src/unused.ts': { imports: [], exports: [['dead', 1]] },
+    'apps/web/src/entry.ts': {
+      imports: [
+        { spec: '@/a', line: 1, names: ['a'], star: false, typeOnly: false },
+        { spec: '@shared/help', line: 2, names: ['help'], star: false, typeOnly: false },
+      ],
+      exports: [],
+    },
+    'apps/web/src/a.ts': {
+      imports: [{ spec: '@/b', line: 1, names: ['b'], star: false, typeOnly: false }],
+      exports: [['a', 1]],
+    },
+    'apps/web/src/b.ts': {
+      imports: [{ spec: '@/a', line: 1, names: ['a'], star: false, typeOnly: false }],
+      exports: [['b', 1]],
+    },
+    'apps/bare/src/main.ts': {
+      imports: [{ spec: '@/foo', line: 1, names: ['foo'], star: false, typeOnly: false }],
+      exports: [],
+    },
+    'packages/core/src/logic.ts': {
+      imports: [{ spec: '@ui/button', line: 1, names: ['Button'], star: false, typeOnly: false }],
+      exports: [],
+    },
+    'packages/ui/src/button.ts': { imports: [], exports: [['Button', 1]] },
+  };
+  const g = buildGraphFromFacts(repo, Object.keys(files), (f) => facts[f] ?? { imports: [], exports: [] });
+  assert.deepEqual(g.edges.map((e) => `${e.from}:${e.line}->${e.to}`), [
+    'apps/web/src/entry.ts:1->apps/web/src/a.ts',
+    'apps/web/src/a.ts:1->apps/web/src/b.ts',
+    'apps/web/src/b.ts:1->apps/web/src/a.ts',
+    'src/main.ts:1->src/foo.ts',
+    'src/main.ts:2->src/utils/index.ts',
+    'src/main.ts:3->src/views/main/panel.ts',
+    'src/main.ts:4->src/fallback/item.ts',
+    'src/main.ts:5->src/note.ts',
+    'packages/core/src/logic.ts:1->packages/ui/src/button.ts',
+  ]);
+  const dead = deadExportFindings(repo, g).map((f) => `${f.file}:${f.line}`);
+  assert.deepEqual(dead, ['src/main.ts:1', 'src/unused.ts:1']);
+  const cycles = cycleFindings(g).map((f) => `${f.file}:${f.line}`);
+  assert.deepEqual(cycles, ['apps/web/src/a.ts:1', 'apps/web/src/b.ts:1']);
+  const layers = {
+    order: ['core', 'ui'],
+    packages: { 'packages/core': 'core', 'packages/ui': 'ui' },
+    testsMayImportAnyLayer: true,
+  };
+  assert.deepEqual(layerFindings(g, layers).map((f) => `${f.file}:${f.line}`), ['packages/core/src/logic.ts:1']);
+});
+
+test('buildGraphFromFacts inherits tsconfig paths through extends, tolerates cycles and malformed JSON', (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'v2-tscyc-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const files: Record<string, string> = {
+    'tsconfig.base.json': '{"compilerOptions":{"baseUrl":"./packages","paths":{"@lib/*":["lib/src/*"]}}}\n',
+    'apps/ext/tsconfig.json': '{"extends":"../../tsconfig.base.json"}\n',
+    'apps/cyc-a/tsconfig.json': '{"extends":"../cyc-b/tsconfig.json","compilerOptions":{"paths":{"@a/*":["./src/*"]}}}\n',
+    'apps/cyc-b/tsconfig.json': '{"extends":"../cyc-a/tsconfig.json","compilerOptions":{"paths":{"@b/*":["./src/*"]}}}\n',
+    'apps/esc/tsconfig.json': '{"compilerOptions":{"paths":{"@esc/*":["../../outside/*"]}}}\n',
+    'apps/bad/tsconfig.json': '{not valid json\n',
+    'apps/ext/src/main.ts': '',
+    'apps/cyc-a/src/main.ts': '',
+    'apps/cyc-a/src/x.ts': '',
+    'apps/cyc-b/src/main.ts': '',
+    'apps/cyc-b/src/y.ts': '',
+    'apps/esc/src/main.ts': '',
+    'apps/bad/src/main.ts': '',
+    'packages/lib/src/util.ts': '',
+  };
+  for (const [f, text] of Object.entries(files)) { mkdirSync(join(repo, dirname(f)), { recursive: true }); writeFileSync(join(repo, f), text); }
+  const facts: Record<string, FileGraphFacts> = {
+    'apps/ext/src/main.ts': { imports: [{ spec: '@lib/util', line: 1, names: ['u'], star: false, typeOnly: false }], exports: [] },
+    'apps/cyc-a/src/main.ts': {
+      imports: [
+        { spec: '@a/x', line: 1, names: ['x'], star: false, typeOnly: false },
+        { spec: '@b/y', line: 2, names: ['y'], star: false, typeOnly: false },
+      ],
+      exports: [],
+    },
+    'apps/cyc-b/src/main.ts': {
+      imports: [{ spec: '@b/y', line: 1, names: ['y'], star: false, typeOnly: false }],
+      exports: [],
+    },
+    'apps/esc/src/main.ts': { imports: [{ spec: '@esc/secret', line: 1, names: [], star: false, typeOnly: false }], exports: [] },
+    'apps/bad/src/main.ts': { imports: [{ spec: '@/missing', line: 1, names: [], star: false, typeOnly: false }], exports: [] },
+  };
+  const g = buildGraphFromFacts(repo, Object.keys(files), (f) => facts[f] ?? { imports: [], exports: [] });
+  assert.deepEqual(g.edges.map((e) => `${e.from}:${e.line}->${e.to}`), [
+    'apps/ext/src/main.ts:1->packages/lib/src/util.ts',
+    'apps/cyc-a/src/main.ts:1->apps/cyc-a/src/x.ts',
+    'apps/cyc-b/src/main.ts:1->apps/cyc-b/src/y.ts',
+  ]);
+});
+
+test('buildGraphFromFacts resolves package.json exports, wildcards, conditions, and main/module fallbacks', (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'v2-exports-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const files: Record<string, string> = {
+    'packages/ui/package.json': JSON.stringify({
+      name: '@pkg/ui',
+      exports: {
+        '.': { types: './dist/index.d.ts', import: './src/index.ts', default: './dist/index.js' },
+        './sub': './src/sub.ts',
+        './icons/*': './src/icons/*',
+        './built': { default: './dist/built.js' },
+      },
+    }),
+    'packages/ui/dist/index.d.ts': '',
+    'packages/ui/src/index.ts': '',
+    'packages/ui/src/sub.ts': '',
+    'packages/ui/src/icons/rail.tsx': '',
+    'packages/ui/src/built.ts': '',
+    'packages/ui/legacy.ts': '',
+    'packages/str/package.json': JSON.stringify({ name: '@pkg/str', exports: './src/entry.ts' }),
+    'packages/str/src/entry.ts': '',
+    'packages/mod/package.json': JSON.stringify({ name: '@pkg/mod', module: './src/mod.mts', main: './dist/main.js' }),
+    'packages/mod/src/mod.mts': '',
+    'packages/mainonly/package.json': JSON.stringify({ name: '@pkg/mainonly', main: './src/main.ts' }),
+    'packages/mainonly/src/main.ts': '',
+    'apps/web/main.ts': '',
+  };
+  for (const [f, text] of Object.entries(files)) { mkdirSync(join(repo, dirname(f)), { recursive: true }); writeFileSync(join(repo, f), text); }
+  const facts: Record<string, FileGraphFacts> = {
+    'apps/web/main.ts': {
+      imports: [
+        { spec: '@pkg/ui', line: 1, names: ['ui'], star: false, typeOnly: false },
+        { spec: '@pkg/ui/sub', line: 2, names: ['sub'], star: false, typeOnly: false },
+        { spec: '@pkg/ui/icons/rail', line: 3, names: ['Rail'], star: false, typeOnly: false },
+        { spec: '@pkg/ui/built', line: 4, names: ['built'], star: false, typeOnly: false },
+        { spec: '@pkg/ui/legacy', line: 5, names: ['legacy'], star: false, typeOnly: false },
+        { spec: '@pkg/str', line: 6, names: ['str'], star: false, typeOnly: false },
+        { spec: '@pkg/mod', line: 7, names: ['mod'], star: false, typeOnly: false },
+        { spec: '@pkg/mainonly', line: 8, names: ['main'], star: false, typeOnly: false },
+      ],
+      exports: [],
+    },
+    'packages/ui/src/icons/rail.tsx': { imports: [], exports: [['Rail', 1]] },
+    'packages/ui/src/sub.ts': { imports: [], exports: [['sub', 1]] },
+    'packages/ui/src/built.ts': { imports: [], exports: [['built', 1]] },
+    'packages/ui/legacy.ts': { imports: [], exports: [['legacy', 1]] },
+  };
+  const g = buildGraphFromFacts(repo, Object.keys(files), (f) => facts[f] ?? { imports: [], exports: [] });
+  assert.deepEqual(g.edges.map((e) => `${e.from}:${e.line}->${e.to}`), [
+    'apps/web/main.ts:1->packages/ui/src/index.ts',
+    'apps/web/main.ts:2->packages/ui/src/sub.ts',
+    'apps/web/main.ts:3->packages/ui/src/icons/rail.tsx',
+    'apps/web/main.ts:4->packages/ui/src/built.ts',
+    'apps/web/main.ts:5->packages/ui/legacy.ts',
+    'apps/web/main.ts:6->packages/str/src/entry.ts',
+    'apps/web/main.ts:7->packages/mod/src/mod.mts',
+    'apps/web/main.ts:8->packages/mainonly/src/main.ts',
+  ]);
+  assert.deepEqual(deadExportFindings(repo, g), []);
+});
+
+test('deadExportFindings skips .d.ts, .d.mts, and .d.cts declaration files while flagging unused runtime exports', (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'v2-dts-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const g: Graph = {
+    edges: [],
+    exports: new Map([
+      ['packages/types/global.d.ts', new Map([['GlobalThing', 1]])],
+      ['packages/types/env.d.mts', new Map([['EnvThing', 1]])],
+      ['packages/types/cjs.d.cts', new Map([['CjsThing', 1]])],
+      ['packages/types/runtime.ts', new Map([['unusedVal', 3]])],
+    ]),
+  };
+  assert.deepEqual(deadExportFindings(repo, g).map((f) => `${f.file}:${f.line}`), ['packages/types/runtime.ts:3']);
+});
