@@ -342,7 +342,7 @@ if (files !== null && dir !== undefined) {
       const host = rest.find((x) => typeof x === 'string') ?? '127.0.0.1';
       const port = rest.findLast((x) => typeof x === 'number');
       if (!here.has(host)) taint('a UDP socket that sends to another machine');
-      else if (typeof port === 'number') peer(`udp:${String(host)}:${String(port)}`);
+      else if (typeof port === 'number') peer(`udp:${host}:${String(port)}`);
       return Reflect.apply(real, this, args);
     });
   }
