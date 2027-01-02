@@ -13,10 +13,10 @@
 //   recordReceipt / lookupReceipt  digest-named receipts under <dir>/v1/<prekey>/; a tampered, foreign or stale one is a miss.
 //                 lookup reads a list of dirs (local first, then a read-only trunk store) and never writes
 // Only a pass is recorded; a miss is never a skip: every test without a valid receipt runs.
-import { globSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { globSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 import { OBS_DIR_ENV, OBS_FILES_ENV, digestOf, realIo, sha256 } from './observed-digest.ts';
 
 const CAS_VERSION = 1;
@@ -238,10 +238,7 @@ const newestFirst = (d: string): string[] => {
 /** Atomically publishes a pass and prunes past the newest KEEP; returns the receipt's digest. */
 export function recordReceipt(dir: string, prekey: string, m: Manifest): string {
   const body = JSON.stringify(m), digest = sha256(body), d = receiptDir(dir, prekey);
-  mkdirSync(d, { recursive: true });
-  const tmp = join(d, `.${digest}.${String(process.pid)}.tmp`);
-  writeFileSync(tmp, body);
-  renameSync(tmp, join(d, `${digest}.json`));
+  writeFileWhole(join(d, `${digest}.json`), body);
   for (const old of newestFirst(d).slice(KEEP)) rmSync(join(d, old), { force: true });
   return digest;
 }

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { git, makeTmp, put } from '../../test-support/harness.ts';
+import { main } from './bin/siso-screen-impact.ts';
 import {
   askedTests, browserRegistration, definePartition, partsBelowFloor, shortParts, surfaceTestsFor, surfaceUses,
 } from './screen-impact.ts';
@@ -134,4 +138,31 @@ test('a pre-merge list names tests by repo path, and a name written any other wa
   assert.deepEqual(askedTests(files, '\n'), files);
   assert.deepEqual(askedTests(files, 'web/b.test.ts\n'), ['web/b.test.ts']);
   for (const bad of ['./web/a.test.ts', '/abs/web/a.test.ts', 'web/a.ts', 'web/a b.test.ts']) assert.throws(() => askedTests(files, bad), /repo-relative/);
+});
+
+test('siso screen-impact names the reached tests of a real git repo, ALL for what nobody can bound, 2 on bad usage', (t) => {
+  const repo = makeTmp(t, 'screen-impact-cli');
+  put(repo, SUITE);
+  git(repo, 'init', '-q');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'suite');
+  const run = (...argv: string[]): readonly [number, string] => {
+    const out: string[] = [];
+    return [main(argv, repo, (s) => { out.push(s); }), out.join('')];
+  };
+  const flags = ['--suite', 'web', '--alias', 'web/apps/shop/src', '--package', '@acme/ui=web/packages/ui', '--everywhere', '^web/testing/'];
+  assert.deepEqual(run(...flags, '--base', 'HEAD'), [0, 'web/apps/admin/src/tree.test.ts\n'], 'nothing changed: only the test that lists folders');
+  writeFileSync(join(repo, 'web/apps/shop/src/widget.tsx'), 'export const W = 2;');
+  assert.deepEqual(run(...flags, '--base', 'HEAD'),
+    [0, ['web/apps/admin/src/tree.test.ts', 'web/apps/shop/src/alias.test.ts', 'web/apps/shop/src/page.test.ts'].map((f) => `${f}\n`).join('')]);
+  assert.deepEqual(run(...flags, '--changed', 'web/testing/harness.ts'), [0, 'ALL\n'], 'the harness reaches every test');
+  rmSync(join(repo, 'web/apps/shop/src/money/referrals.ts'));
+  assert.match(run(...flags, '--base', 'HEAD', '--json')[1], /"all": true/, 'a deleted suite file: the map no longer knows who used it');
+  // Planted: without --alias the @/widget use is lost, so alias.test.ts must drop out of the answer.
+  const blind = run('--suite', 'web', '--package', '@acme/ui=web/packages/ui', '--changed', 'web/apps/shop/src/widget.tsx')[1];
+  assert.doesNotMatch(blind, /alias\.test\.ts/);
+  assert.equal(run('--suite', 'web')[0], 2, 'neither --base nor --changed');
+  assert.equal(run(...flags, '--base', 'HEAD', '--changed', 'x.ts')[0], 2, 'both');
+  assert.equal(run('--suite', 'web', '--package', 'broken', '--changed', 'x.ts')[0], 2, 'a --package that is not NAME=DIR');
+  assert.equal(run('--suite', 'web', '--base', 'no-such-ref')[0], 2, 'a base git does not know');
 });

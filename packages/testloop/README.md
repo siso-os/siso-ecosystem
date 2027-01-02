@@ -108,6 +108,10 @@ localhost, or an input that changed during the run. `recordReceipt(dir, prekey, 
 `lookupReceipt([dir, trunkDir], prekey, file, { root, env, cur })` reuses it only when `manifestHolds` re-digests every input
 the same. `manifestHolds` fails fast: environment first, then inputs already digested in this lookup, then the test file itself.
 
+From the shell: `siso observed-test [--store DIR] [--trunk DIR] [--shadow SEED] FILE...` runs each file as `node FILE` under the
+recorder, skips a file whose receipt holds, and records a pass the recorder vouches for (receipts in `.out/observed-cas`). With
+`--shadow <head sha>` it also runs the shadow sample of the cached files fresh and exits 1 when one fails.
+
 # Partitioned UI suites
 
 `surfaceUses(config, files, read)` and `surfaceTestsFor(config, uses, changed)` say which of a UI suite's test files a change can
@@ -115,3 +119,6 @@ reach, counting quoted paths, built names (`./styles/${name}`), the `@/` alias a
 the map cannot bound returns null and everything runs. `definePartition(parts, rules, fallback)` splits the suite into parts
 with one runner test each, and `shortParts` leaves parts the change does not reach for main. `partsBelowFloor`,
 `browserRegistration` and `askedTests` keep a part from running nothing and staying green.
+
+From the shell: `siso screen-impact --suite web --base origin/main [--alias DIR] [--package NAME=DIR]` prints the reached tests,
+one a line, or `ALL`.

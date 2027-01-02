@@ -10,6 +10,7 @@ node bin/siso.ts finops reconcile --config day.json
 node bin/siso.ts finops harness --config harness.json
 node bin/siso.ts finops tax --config tax.json
 node bin/siso.ts finops close --config close.json
+node bin/siso.ts finops daily --config calls.json
 ```
 
 Exit 0 is clean (`WARN` included), 1 has findings, or a budget at `THROTTLE` or `HARD_STOP`, 2 is bad usage. `--json` prints
@@ -34,6 +35,10 @@ It decides; it does not switch anything off. Call it from the job that can.
 `admit(units, key?)` **before** the paid request: past today's `limit` it throws `BudgetExceeded` (`status` 429, your `code`), so a
 retry loop or stuck queue is refused before it costs anything. A `key` admitted today is free (the provider's own idempotent
 session), a refusal counts nothing, and the count starts again at 00:00 UTC. The ceiling is per process: run one per host.
+
+Before you set a limit, replay a call log through it: `siso finops daily --config calls.json`, where `calls.json` is
+`{ "limit", "what", "code", "calls": [{ "atMs", "units", "key"? }] }`. It prints what each UTC day admitted and every call it
+would have refused, and exits 1 when it refuses any.
 
 ## ledger
 

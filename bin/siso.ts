@@ -14,6 +14,7 @@ const TOOLS: ReadonlySet<string> = new Set([
 const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'
   + 'bench-matrix|edg-compile|ast-grep|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
+  + 'observed-test|screen-impact|proof-tier|'
   + 'compound|scar-promote|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|ci-costs|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
   + 'security|compliance|identity|finops|comms|usage|vaccines|merkle|guard|fence|spell|trace-compile|trace-lock|types|gq023|ship|release|'
@@ -226,6 +227,9 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'structural-gates': return runNode('packages/rewrite-gates/v22/bin/run-gates.ts', rest);
     case 'workflow-credentials': return runNode('packages/teeth/workflow-credentials.ts', rest);
     case 'warp-test': return runNode('packages/testloop/bin/siso-warp-test.ts', rest);
+    case 'observed-test': return runNode('packages/testloop/bin/siso-observed-test.ts', rest);
+    case 'screen-impact': return runNode('packages/testloop/bin/siso-screen-impact.ts', rest);
+    case 'proof-tier': return runNode('packages/rewrite-gates/bin/siso-proof-tier.ts', rest);
     case 'screen-matrix': return runNode('packages/ui-verify/bin/run-screen-matrix.ts', rest);
     case 'structure-lock': return runNode('packages/ui-verify/bin/run-structure-lock.ts', rest);
     case 'verify-routes': return runNode('packages/ui-verify/bin/siso-door-tester.ts', ['--contracts', ...rest]);

@@ -6,12 +6,13 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { makeTmp, put } from '../../test-support/harness.ts';
+import { main as observedTest } from './bin/siso-observed-test.ts';
 import {
   aggregate, envDigest, lookupReceipt, manifestHolds, OBSERVE_HOOK, observerEnv, parseManifest, parseObsLog, prekeyOf, readObsLogs,
   recordReceipt,
 } from './observed-cas.ts';
 import type { Manifest, ObsLog } from './observed-cas.ts';
-import { digestOf, OBS_DIR_ENV } from './observed-digest.ts';
+import { digestOf, OBS_DIR_ENV, realIo, sha256 } from './observed-digest.ts';
 
 const envMap = (env: NodeJS.ProcessEnv): Map<string, string> =>
   new Map(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
@@ -193,4 +194,46 @@ test('digests are plain node:fs, identical on every platform, and receipts round
   assert.deepEqual(parseManifest(JSON.parse(JSON.stringify(m))), m);
   assert.equal(parseManifest({ ...m, inputs: [['f @/a', null]] }), null, 'an input digest is never null');
   assert.equal(parseManifest({ ...m, envAll: 3 }), null);
+});
+
+test('siso observed-test skips a pass whose inputs hold, reruns on a changed byte, and the shadow audit catches a false skip', (t) => {
+  const root = makeTmp(t, 'obs-cli'), store = join(root, '.out/observed-cas');
+  put(root, {
+    'src/data.txt': 'one',
+    'a.test.ts': "import { readFileSync } from 'node:fs';\nif (readFileSync('src/data.txt', 'utf8') !== 'one') throw new Error('data changed');\n",
+    'b.test.ts': "throw new Error('b is red');\n",
+  });
+  const run = (...argv: string[]): readonly [number, string] => {
+    const out: string[] = [];
+    return [observedTest(argv, root, (s) => { out.push(s); }), out.join('\n')];
+  };
+  const [first, said] = run('a.test.ts');
+  assert.equal(first, 0, said);
+  assert.match(said, /^ok a\.test\.ts: pass, receipt [0-9a-f]{12}$/m);
+  assert.match(run('a.test.ts')[1], /^cached a\.test\.ts \(receipt [0-9a-f]{12}\)$/m, 'nothing it read changed: skipped');
+  writeFileSync(join(root, 'src/data.txt'), 'two');
+  const [red, why] = run('a.test.ts');
+  assert.equal(red, 1, 'a byte it read changed: it runs, and fails');
+  assert.match(why, /^FAIL a\.test\.ts: exit 1$/m);
+  writeFileSync(join(root, 'src/data.txt'), 'one');
+  assert.match(run('a.test.ts', '--shadow', 'head-sha', '--shadow-bps', '10000')[1], /shadow: 1 of 1 cached files ran fresh, all green/);
+
+  // Planted false skip: a receipt that holds (it names only b's own bytes) for a test that is red when it really runs.
+  const harness = sha256([OBSERVE_HOOK, join(import.meta.dirname, 'observed-cas.ts'), join(import.meta.dirname, 'observed-digest.ts')]
+    .map((f) => sha256(readFileSync(f))).join('\n'));
+  const own = digestOf(realIo, 'f', join(root, 'b.test.ts'));
+  recordReceipt(store, prekeyOf({ file: 'b.test.ts', harness, flags: [] }), { file: 'b.test.ts', inputs: [['f @/b.test.ts', own]], env: [], envAll: null });
+  assert.equal(run('b.test.ts')[0], 0, 'the cache alone trusts the receipt');
+  const [audited, report] = run('b.test.ts', '--shadow', 'head-sha', '--shadow-bps', '10000');
+  assert.equal(audited, 1, 'the shadow audit runs the sampled file fresh and turns the run red');
+  assert.match(report, /shadow-canary: b\.test\.ts holds a verified receipt but fails fresh/);
+  assert.equal(run('b.test.ts', '--shadow', 'head-sha', '--shadow-bps', '0')[0], 0, 'a 0 bps audit samples nothing');
+
+  const bare = makeTmp(t, 'obs-cli-none');
+  put(bare, { 'c.test.ts': "import { readFileSync } from 'node:fs'; readFileSync('c.test.ts');\n" });
+  assert.equal(observedTest(['--no-record', '--store', 's', 'c.test.ts'], bare, () => undefined), 0);
+  assert.deepEqual(readdirSync(bare), ['c.test.ts'], '--no-record writes no receipt');
+  assert.equal(run()[0], 2, 'no files');
+  assert.equal(run('a.test.ts', '--shadow-bps', '20000')[0], 2, 'bps past 10000');
+  assert.equal(run('a.test.ts', '--bogus')[0], 2, 'an unknown flag');
 });
