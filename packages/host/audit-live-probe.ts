@@ -71,6 +71,21 @@ def disk_used_pct():
     denom = used + avail
     return round((used / denom) * 100, 1) if denom > 0 else 0.0
 
+def proc_mem_bytes(pid, st):
+    try:
+        with open(f"/proc/{pid}/smaps_rollup", "r", errors="ignore") as sf:
+            m_pss = re.search(r"^Pss:\s*(\d+)\s*kB", sf.read(), re.M)
+            if m_pss:
+                return int(m_pss.group(1)) * 1024
+    except Exception:
+        pass
+    m_anon = re.search(r"^RssAnon:\s*(\d+)\s*kB", st, re.M)
+    m_shmem = re.search(r"^RssShmem:\s*(\d+)\s*kB", st, re.M)
+    if m_anon or m_shmem:
+        return ((int(m_anon.group(1)) if m_anon else 0) + (int(m_shmem.group(1)) if m_shmem else 0)) * 1024
+    m_rss = re.search(r"^VmRSS:\s*(\d+)\s*kB", st, re.M)
+    return int(m_rss.group(1)) * 1024 if m_rss else 0
+
 def scan_procs(browser_pat):
     zombies = 0
     b_cnt = 0
@@ -88,9 +103,7 @@ def scan_procs(browser_pat):
                 zombies += 1
             if m_name and pat.search(m_name.group(1)):
                 b_cnt += 1
-                m_rss = re.search(r"^VmRSS:\s*(\d+)\s*kB", st, re.M)
-                if m_rss:
-                    b_rss += int(m_rss.group(1)) * 1024
+                b_rss += proc_mem_bytes(name, st)
         except Exception:
             continue
     return zombies, b_cnt, b_rss
@@ -155,10 +168,25 @@ def failed_units(is_user=False):
             units.append(parts[0])
     return units
 
+def parse_systemd_ts(raw):
+    s = (raw or "").strip()
+    if not s or s in ("0", "@0", "n/a"):
+        return None
+    if s.startswith("@"):
+        try:
+            ts = float(s[1:])
+            return ts if ts > 0 else None
+        except ValueError:
+            return None
+    if s.isdigit():
+        n = int(s)
+        return (n / 1_000_000.0) if n > 0 else None
+    return None
+
 def unit_status(name, is_user=False):
     cmd = ["systemctl"] + (["--user"] if is_user else []) + [
-        "show", name, "-p", "ActiveState", "-p", "Result",
-        "-p", "ExecMainExitTimestampRealtime", "-p", "InactiveEnterTimestampRealtime", "-p", "LastTriggerUSecRealtime",
+        "show", "--timestamp=unix", name, "-p", "ActiveState", "-p", "Result",
+        "-p", "LastTriggerUSec", "-p", "ExecMainExitTimestamp", "-p", "InactiveEnterTimestamp", "-p", "Triggers",
     ]
     rc, out, _ = run(cmd, timeout=3, extra_env=user_env() if is_user else None)
     if rc != 0:
@@ -168,24 +196,36 @@ def unit_status(name, is_user=False):
         if "=" in line:
             k, v = line.split("=", 1)
             kv[k] = v.strip()
+    props = (
+        ("LastTriggerUSec", "ExecMainExitTimestamp", "InactiveEnterTimestamp")
+        if name.endswith(".timer")
+        else ("ExecMainExitTimestamp", "InactiveEnterTimestamp", "LastTriggerUSec")
+    )
     age_h = None
-    for k in ("ExecMainExitTimestampRealtime", "InactiveEnterTimestampRealtime", "LastTriggerUSecRealtime"):
-        raw = kv.get(k, "")
-        if raw.isdigit() and int(raw) > 0:
-            age_h = max(0.0, (now - int(raw) / 1_000_000.0) / 3600.0)
+    for k in props:
+        ts = parse_systemd_ts(kv.get(k, ""))
+        if ts is not None:
+            age_h = max(0.0, (now - ts) / 3600.0)
             break
     if age_h is None:
-        jcmd = ["journalctl"] + (["--user"] if is_user else []) + ["-u", name, "-n", "1", "--no-pager", "-o", "short-unix"]
-        jrc, jout, _ = run(jcmd, timeout=3, extra_env=user_env() if is_user else None)
-        if (jrc != 0 or not jout.strip() or "-- No entries --" in jout) and not is_user:
-            jrc, jout, _ = run(["sudo", "-n"] + jcmd, timeout=3)
-        if jrc == 0 and jout.strip():
-            last_ln = jout.strip().splitlines()[-1]
-            try:
-                ts = float(last_ln.split()[0])
-                age_h = max(0.0, (now - ts) / 3600.0)
-            except Exception:
-                pass
+        j_units = []
+        if name.endswith(".timer"):
+            trig = [u for u in kv.get("Triggers", "").split() if u.endswith(".service")]
+            j_units.extend(trig if trig else [name[:-6] + ".service"])
+        j_units.append(name)
+        for ju in j_units:
+            jcmd = ["journalctl"] + (["--user"] if is_user else []) + ["-u", ju, "-n", "1", "--no-pager", "-o", "short-unix"]
+            jrc, jout, _ = run(jcmd, timeout=3, extra_env=user_env() if is_user else None)
+            if (jrc != 0 or not jout.strip() or "-- No entries --" in jout) and not is_user:
+                jrc, jout, _ = run(["sudo", "-n"] + jcmd, timeout=3)
+            if jrc == 0 and jout.strip() and "-- No entries --" not in jout:
+                last_ln = jout.strip().splitlines()[-1]
+                try:
+                    ts = float(last_ln.split()[0])
+                    age_h = max(0.0, (now - ts) / 3600.0)
+                    break
+                except Exception:
+                    pass
     return {"name": name, "activeState": kv.get("ActiveState", "unknown"), "result": kv.get("Result", "unknown"), "ageHours": age_h}
 
 def parse_size_mb(raw):
@@ -406,8 +446,15 @@ if cfg.get("checkDocker"):
 caddy_baks = None
 if cfg.get("caddyDir"):
     cd = cfg["caddyDir"]
-    if os.path.isdir(cd):
-        caddy_baks = sum(1 for x in os.listdir(cd) if x.startswith("Caddyfile.bak"))
+    try:
+        if os.path.isdir(cd):
+            caddy_baks = sum(1 for x in os.listdir(cd) if x.startswith("Caddyfile.bak"))
+    except PermissionError:
+        pass
+    if caddy_baks is None:
+        rc, fout, _ = run(["sudo", "-n", "find", cd, "-mindepth", "1", "-maxdepth", "1", "-name", "Caddyfile.bak*"], timeout=3)
+        if rc == 0:
+            caddy_baks = len([ln for ln in fout.splitlines() if ln.strip()])
 
 timers_out = []
 for t in cfg.get("timers") or []:
