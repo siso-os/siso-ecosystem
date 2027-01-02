@@ -14,6 +14,7 @@ const TOOLS: ReadonlySet<string> = new Set([
 const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'
   + 'bench-matrix|edg-compile|ast-grep|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
+  + 'ops-wiring|wildcard-barrels|browser-faults|'
   + 'observed-test|screen-impact|proof-tier|'
   + 'compound|scar-promote|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|ci-costs|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
@@ -190,6 +191,9 @@ function runScriptVerb(verb: string, rest: readonly string[]): number | undefine
     case 'proof-tier': return runNode('packages/rewrite-gates/bin/siso-proof-tier.ts', rest);
     case 'screen-matrix': return runNode('packages/ui-verify/bin/run-screen-matrix.ts', rest);
     case 'structure-lock': return runNode('packages/ui-verify/bin/run-structure-lock.ts', rest);
+    case 'ops-wiring': return runNode('packages/gates/gates/ops-wiring-guard.ts', rest);
+    case 'wildcard-barrels': return runNode('packages/gates/gates/wildcard-barrel-gate.ts', rest);
+    case 'browser-faults': return runNode('packages/testloop/bin/run-browser-faults.ts', rest);
     default: return undefined;
   }
 }

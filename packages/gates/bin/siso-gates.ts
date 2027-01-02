@@ -27,6 +27,8 @@ import { readArrived } from '../arrived.ts';
 import { readLaid } from '../laid.ts';
 import { lintRatchetMain } from '../lint-ratchet.ts';
 import { logicalLocMain } from '../gates/logical-loc.ts';
+import { opsWiringMain } from '../gates/ops-wiring-guard.ts';
+import { wildcardBarrelMain } from '../gates/wildcard-barrel-gate.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
 import { runV2, type V2Result } from '../v2/engine.ts';
@@ -36,7 +38,7 @@ import { formatFinding as formatV2, type Finding as V2Finding } from '../v2/type
 
 const USAGE = 'usage: siso-gates.ts [check] [--repo DIR] [--config FILE] [--baseline PATH] [--write-baseline|--init-baseline] '
   + '[--only a,b] [--json] [--fail-below T3] [--changed [--base REF]] [--tree SHA --out FILE] [--record-events] [--no-v2] [--] [FILE ...]\n'
-  + '       siso-gates.ts --lint-ratchet ... | --logical-loc ...\n';
+  + '       siso-gates.ts --lint-ratchet ... | --logical-loc ... | --ops-wiring ... | --wildcard-barrels ...\n';
 
 function changedFilesOf(root: string, base: string): string[] {
   const git = (args: string[]) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -85,6 +87,8 @@ function whoRead(result: Pick<V2Result, 'read'> | null | undefined): string {
 export async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === '--lint-ratchet' || argv[0] === 'lint-ratchet') return lintRatchetMain(argv.slice(1));
   if (argv[0] === '--logical-loc' || argv[0] === 'logical-loc') return logicalLocMain(argv.slice(1));
+  if (argv[0] === '--ops-wiring' || argv[0] === 'ops-wiring') return opsWiringMain(argv.slice(1));
+  if (argv[0] === '--wildcard-barrels' || argv[0] === 'wildcard-barrels') return wildcardBarrelMain(argv.slice(1));
   return runCheck(argv);
 }
 

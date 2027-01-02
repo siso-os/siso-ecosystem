@@ -19,6 +19,7 @@ Run these through `node bin/siso.ts` from a full checkout. Each forwards its arg
 - `scar-promote --repo DIR --lessons packages/gates/lessons --deny-file FILE` turns the lessons a repo hands in into [rules of the shared check](../packages/gates/lessons/README.md).
 - `edg-compile graph.edg.json --check` proves a graph. Use `--all --out DIR` for contracts and database tests in a fresh directory, adding `--previous old.edg.json` to plan a forward migration.
 - `screen-matrix --trace receipt.json --json` checks viewport coverage. `structure-lock verify --json` checks the screen structure fixture.
+- `ops-wiring --repo . --json` checks for unreferenced operational scripts with shrink-only baseline support. `wildcard-barrels --repo . --json` blocks new `export * from` barrel re-exports. `browser-faults self-test --json` verifies loopback 503, slow-link, and network-cut fault injection.
 - `structural-gates --repo . --config gates.json --json` checks configured migration, schema, service and route rules. `workflow-credentials .` checks workflow permissions.
 - `bench-matrix --mode scan --out-dir .out` lists benchmarks. `radar-harvest --plan --limit 5` plans an offline review.
 - `ast-grep scan --config sgconfig.yml` runs syntax rules. `warp-test FILE` runs a declared clock test.
