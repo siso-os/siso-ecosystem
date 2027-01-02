@@ -252,6 +252,24 @@ test('6: protected paths block live/frozen in any case and kit.lock params.prote
     /^FROZEN_PATH_BLOCKED: db\/migrations\/1\.sql$/);
 });
 
+test('6b: a new check on old code is held and the upgrade goes out; what cannot be held, or a hold that touches a frozen path, stops it', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  const doctorCmd = node(`const there=require('fs').existsSync('gates.upgrade.json');
+    console.log(JSON.stringify(there ? {ok:true,findings:[],held:1} : {ok:false,findings:[{rule:'new/rule',path:'old.ts',line:1,message:'m'}]}));
+    process.exitCode=there?0:1`);
+  const write = (path: string): string => `require('fs').mkdirSync(require('path').dirname('${path}'),{recursive:true});require('fs').writeFileSync('${path}','{}')`;
+  const deliver = (captureCmd: string[]): ReturnType<typeof deliverEdge> => deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd, captureCmd });
+  const refused = deliver(node('process.exitCode=1'));
+  assert.deepEqual([refused.ok, refused.findings, refused.held], [true, 1, undefined]);
+  const sneaky = deliver(node(`${write('gates.upgrade.json')};${write('live/9.txt')}`));
+  assert.equal(sneaky.ok, false);
+  assert.match(sneaky.reason ?? '', /^FROZEN_PATH_BLOCKED: live\/9\.txt$/);
+  const held = deliver(node(write('gates.upgrade.json')));
+  assert.deepEqual([held.ok, held.findings, held.held], [true, 0, 1]);
+});
+
 test('7: re-runs return existing: true on identical tree, replace stale tree, and delete empty branch as UP_TO_DATE', (t) => {
   const k = kitRepo(t);
   k.push();

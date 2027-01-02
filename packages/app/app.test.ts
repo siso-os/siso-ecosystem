@@ -13,8 +13,8 @@ import { digestOf as original } from '../approvals/index.ts'
 // The built file itself, as an app takes it, made here from the source as it stands: a change to any plug is a change to it.
 await bundle()
 const built: typeof App & typeof Contract & {
-  catalog: Pick<App.Plug, 'id' | 'does' | 'guard' | 'tables'>[]; checkFoundation(): string[]; schema(): string; digestOf: typeof original;
-  createFoundation(ports: App.Ports): ReturnType<typeof App.connect>;
+  catalog: Pick<App.Plug, 'id' | 'does' | 'guard' | 'optional' | 'tables'>[]; checkFoundation(): string[]; schema(): string; digestOf: typeof original;
+  createFoundation(ports: App.Ports, options?: { off?: readonly string[] }): ReturnType<typeof App.connect>;
 } = await import(new URL('../../.out/app/foundation.js', import.meta.url).href)
 
 const asked = (db: DatabaseSync) => (text: string, ...args: (string | number | null)[]) => db.prepare(text).all(...args)
@@ -35,6 +35,7 @@ test('one plug reaches every socket in order and is absent on removal', () => {
   const events: App.Events = {
     action: { phase: 'before', kinds: [] }, answer: 'text', outside: 'message',
     job: { name: 'copy', outcome: 'ok' }, trouble: { source: 'server' }, version: { phase: 'start', version: '1' },
+    send: { phase: 'after', id: 'one', status: 'failed' }, spend: { phase: 'after', id: 'one', amountMinor: 0 },
   }
   const plug = { id: 'probe', does: {en:'Probe',vi:'Thử'}, guard:false, evidence: () => [],
     sockets: Object.fromEntries(Object.keys(events).map(key => [key, () => { calls.push(key) }])) }
@@ -77,6 +78,24 @@ test('the shipped guards retain legacy digests, rows, repeat detection and balan
     assert.throws(() => built.postEntry(built.emptyLedger('USD'), {id:'one',currency:'USD',lines:[{account:'cash',debitMinor:10}]}))
     assert.throws(() => app.run('answer',['-----BEGIN','PRIVATE KEY-----'].join(' ')), /Private key/)
     for (const id of ['do-once','horizontal-physics','secret-patterns']) assert.equal(app.describe().find(p => p.id===id)?.evidence.length,1)
+  } finally { db.close() }
+})
+test('the send wall and the spend breaker ship switched on, and are the only plugs an app can switch off', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(built.schema())
+    const all = {...ports, sql: asked(db)}
+    assert.deepEqual(built.catalog.filter(p => p.optional).map(p => p.id), ['send-wall','spend-breaker'])
+    const send: App.Events['send'] = {phase:'before',id:'one',channel:'email',audience:'client',criticality:'bulk',recipient:'a@example.com',
+      timeZone:'UTC',body:'Hello',tenant:{id:'one',brand:'One',otherBrands:[]}}
+    const spend: App.Events['spend'] = {phase:'before',id:'one',scope:'one',kind:'model',amountMinor:1,currency:'USD'}
+    const app = built.createFoundation(all)
+    assert.throws(() => app.run('send', send), {name:'Refused',message:/no-consent/})
+    assert.throws(() => app.run('spend', spend), {name:'Refused',message:/none-set/})
+    const without = built.createFoundation(all, {off:['send-wall']})
+    without.run('send', send)
+    assert.throws(() => without.run('spend', spend), {name:'Refused'})
+    for (const id of ['approvals','nothing']) assert.throws(() => built.createFoundation(all, {off:[id]}), /Cannot switch off/)
   } finally { db.close() }
 })
 test('an outside message cannot close a fence and only its count and reason are kept', () => {

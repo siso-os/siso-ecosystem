@@ -76,6 +76,29 @@ file for previous-release safety (drops, renames, `SET NOT NULL`, blocking index
 history can be frozen with `migrations.frozenLedger`: each file pinned by sha256 with the hits it shipped with, so
 old files stay quiet while a new hit, or an edit to a shipped file, is red.
 
+### What an upgrade finds in old code
+
+A newer Bedrock may check something the last one did not. An upgrade cannot be blocked for that, and the finding must not be lost either,
+so `kit auto-update` holds it on a list that only shrinks:
+
+```sh
+node .bedrock/bin/siso-kit.ts upgraded . --capture   # on the upgrade branch: writes gates.upgrade.json
+node .bedrock/bin/siso-kit.ts upgraded . --lower     # any time later: drops what has been repaired
+```
+
+- An entry is the rule, the file and a hash of the line. Change the line and the finding is back.
+- The list may grow only while `bedrockRef` in `kit.lock` differs from the trunk, and only for a file that is the same on both sides.
+  Anything else is `upgrade-held/raised`. An entry whose finding is gone is `upgrade-held/lower` until it is taken out.
+- Secrets, live hosts, money, sign-in, roles, migrations, the lockfile and every rule about switching checks off are never held.
+- It covers `doctor` and `verify`. Findings of `siso-gates` run by itself, oxlint and the SQL gate still stop an upgrade.
+
+### The SQL tools
+
+The SQL gate needs `pgfence` and `squawk`. Where they are missing it installs the versions locked in `packages/db/sql-tools`, checked by
+hash and without install scripts, into `~/.cache/siso-sql-tools`, and keeps them there. To do it ahead of time, such as in an image
+without a network: `node .bedrock/bin/siso-kit.ts tools install`. `SISO_SQL_TOOLS=off` forbids it; the gate then stops with
+the command to run. It never passes without them.
+
 ## The crucible
 
 ```sh

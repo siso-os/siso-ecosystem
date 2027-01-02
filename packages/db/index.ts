@@ -180,3 +180,8 @@ export type {
 } from './sync-offline-gate.ts';
 export { runDataResilienceCli } from './bin/siso-data-resilience.ts';
 export type { DataResilienceCliIo } from './bin/siso-data-resilience.ts';
+export { rehearseMigrations } from './rehearsal.ts';
+export type { RehearsalOptions, RehearsalReport } from './rehearsal.ts';
+export { RehearsalError } from './rehearsal-copy.ts';
+export type { RehearsalTarget } from './rehearsal-copy.ts';
+export type { RehearsalFinding, TableChange } from './rehearsal.core.ts';

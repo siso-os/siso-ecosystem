@@ -28,6 +28,27 @@ In code: `import { evaluateBudget, checkLedger, reconcileDay, runAdversarialMone
 
 It decides; it does not switch anything off. Call it from the job that can.
 
+## The breaker inside a running app
+
+The app library (`foundation.js`) ships this as the plug `spend-breaker`. It needs `ports.sql` and the tables from `schema()`.
+
+```ts
+setBudget(ports, { scope: 'tenant-7', capMinor: 50_000, currency: 'USD', startsAt, endsAt, setBy: owner });
+
+// Before the call, in a transaction: the most it can cost. Throws `Refused` when it may not run.
+app.run('spend', { phase: 'before', id, scope: 'tenant-7', kind: 'model', amountMinor: 120, currency: 'USD', wallet });
+// After it, in the transaction that debits the wallet: what it did cost. 0 gives the money back.
+app.run('spend', { phase: 'after', id, amountMinor: 87 });
+```
+
+- A scope needs a budget, a prepaid `wallet: () => ({ availableMinor, currency })`, or both. With neither, nothing may be spent.
+- What was allowed counts as spent until it is settled, so calls running at once cannot spend the same money twice. A job that died
+  keeps its money held until you settle it with 0; the app's record lists those after an hour.
+- No store, no budget, a budget for another time, another currency, or a wallet that cannot be read all stop the call.
+- `budgetReport(ports, scope)` gives the level, for a screen or for choosing a cheaper model at `THROTTLE`.
+
+An app that does not want it: `createFoundation(ports, { off: ['spend-breaker'] })`. Its record then says that it is switched off.
+
 ## ledger
 
 Every amount needs an ISO 4217 code and a whole number of minor units. Each entry balances in each currency by itself. A rate is text
