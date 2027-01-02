@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "new RegExp(req.query.$KEY)",
+    "new RegExp(req.query.$KEY, $$$)",
+    "new RegExp(req.body.$KEY)",
+    "new RegExp(req.body.$KEY, $$$)",
+    "new RegExp(req.params.$KEY)",
+    "new RegExp(request.query.$KEY)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "constructing a RegExp directly from untrusted request input enables ReDoS catastrophic backtracking and event-loop starvation",
+  "fix": "Use plain substring matching (`includes`/`startsWith`), escape metacharacters with a bounded length cap, or select from a static pattern allowlist.",
+  "bad": [
+    "const re = new RegExp(req.query.q);",
+    "const re = new RegExp(req.query.pattern, 'i');",
+    "const re = new RegExp(req.body.filter);",
+    "const re = new RegExp(req.body.search, 'gi');",
+    "const re = new RegExp(req.params.matcher);",
+    "const re = new RegExp(request.query.term);"
+  ],
+  "good": [
+    "const re = new RegExp(escapeRegExp(String(req.query.q).slice(0, 64)), 'i');",
+    "const matches = items.filter((item) => item.name.includes(String(req.query.q)));"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

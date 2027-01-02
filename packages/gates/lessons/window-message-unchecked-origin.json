@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "window.addEventListener('message', ($EV) => { $$$ })",
+    "window.addEventListener('message', async ($EV) => { $$$ })",
+    "window.addEventListener('message', function ($EV) { $$$ })"
+  ],
+  "needs": [],
+  "unless": [
+    ".origin"
+  ],
+  "message": "handling window message events without checking event.origin lets any untrusted origin forge cross-window messages",
+  "fix": "Verify `if (event.origin !== ALLOWED_ORIGIN) return;` at the top of every `window.addEventListener('message', ...)` handler.",
+  "bad": [
+    "window.addEventListener('message', (event) => { applySettings(event.data); });",
+    "window.addEventListener('message', async (event) => { await syncToken(event.data); });",
+    "window.addEventListener('message', function (event) { state.value = event.data; });"
+  ],
+  "good": [
+    "window.addEventListener('message', (event) => { if (event.origin !== ALLOWED_ORIGIN) return; applySettings(event.data); });",
+    "window.addEventListener('message', async (event) => { if (!TRUSTED_ORIGINS.has(event.origin)) return; await syncToken(event.data); });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

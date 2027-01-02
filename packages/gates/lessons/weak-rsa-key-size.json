@@ -1,0 +1,26 @@
+{
+  "patterns": [
+    "{ $$$ modulusLength: 512 $$$ }",
+    "{ $$$ modulusLength: 1024 $$$ }"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "generating RSA keys shorter than 2048 bits (512 or 1024 bits) leaves private keys vulnerable to practical factorization attacks",
+  "fix": "Use at least `modulusLength: 2048` (or `4096`) for RSA keys, or prefer modern elliptic-curve algorithms such as Ed25519.",
+  "bad": [
+    "const pair = generateKeyPairSync('rsa', { modulusLength: 512 });",
+    "const pair = generateKeyPairSync('rsa', { modulusLength: 1024, publicKeyEncoding: { type: 'spki', format: 'pem' } });"
+  ],
+  "good": [
+    "const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });",
+    "const pair = generateKeyPairSync('rsa', { modulusLength: 4096 });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

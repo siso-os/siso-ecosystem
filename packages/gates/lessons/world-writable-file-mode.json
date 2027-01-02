@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "chmod($PATH, 0o777, $$$)",
+    "chmodSync($PATH, 0o777)",
+    "chmod($PATH, 0o666, $$$)",
+    "chmodSync($PATH, 0o666)",
+    ".chmod($PATH, 0o777, $$$)",
+    ".chmodSync($PATH, 0o777)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "setting world-writable file permissions (0o777 or 0o666) lets any local user modify or tamper with files and executables",
+  "fix": "Grant least-privilege permissions such as `0o600` for secrets/state files, `0o644` for public read-only files, or `0o755` for executables.",
+  "bad": [
+    "chmod(workDir, 0o777, onDone);",
+    "chmodSync(configPath, 0o777);",
+    "chmod(stateFile, 0o666, onDone);",
+    "chmodSync(stateFile, 0o666);",
+    "fs.chmod(scriptPath, 0o777, onDone);",
+    "fs.chmodSync(scriptPath, 0o777);"
+  ],
+  "good": [
+    "chmodSync(configPath, 0o600);",
+    "fs.chmodSync(scriptPath, 0o755);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

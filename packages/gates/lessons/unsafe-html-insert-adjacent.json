@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    ".insertAdjacentHTML($POS, `${$VAL}`)",
+    ".createContextualFragment(`${$VAL}`)",
+    ".parseFromString(`${$VAL}`, 'text/html')"
+  ],
+  "needs": [],
+  "unless": [
+    "DOMPurify.sanitize",
+    "sanitizeHtml",
+    "escapeHtml"
+  ],
+  "message": "interpolating dynamic values into insertAdjacentHTML, createContextualFragment, or HTML DOMParser creates a direct DOM XSS sink",
+  "fix": "Insert plain text with `insertAdjacentText` / `textContent`, or sanitize untrusted HTML with `DOMPurify.sanitize(...)` or `escapeHtml(...)` first.",
+  "bad": [
+    "list.insertAdjacentHTML('beforeend', `<li>${itemTitle}</li>`);",
+    "const frag = range.createContextualFragment(`<span>${label}</span>`);",
+    "const doc = new DOMParser().parseFromString(`<div>${bio}</div>`, 'text/html');"
+  ],
+  "good": [
+    "list.insertAdjacentHTML('beforeend', `<li>${escapeHtml(itemTitle)}</li>`);",
+    "const frag = range.createContextualFragment(`<span>${sanitizeHtml(label)}</span>`);",
+    "const doc = new DOMParser().parseFromString(`<div>${DOMPurify.sanitize(bio)}</div>`, 'text/html');",
+    "list.insertAdjacentText('beforeend', itemTitle);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "patterns": [
+    ".deleteMany({})",
+    ".deleteMany()",
+    ".destroy({ where: {} })",
+    ".updateMany({}, $UPDATE)",
+    ".updateMany({ data: $DATA })"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "calling deleteMany, destroy, or updateMany with an empty or missing filter wipes or overwrites every row in the table or collection",
+  "fix": "Always supply a non-empty `where` / filter predicate scoped to the target tenant or record IDs before bulk deletes or updates.",
+  "bad": [
+    "await db.collection('orders').deleteMany({});",
+    "await prisma.session.deleteMany();",
+    "await Order.destroy({ where: {} });",
+    "await db.collection('users').updateMany({}, { $set: { active: false } });",
+    "await prisma.invoice.updateMany({ data: { status: 'void' } });"
+  ],
+  "good": [
+    "await prisma.session.deleteMany({ where: { expiresAt: { lt: cutoff } } });",
+    "await Order.destroy({ where: { tenantId, status: 'draft' } });",
+    "await prisma.invoice.updateMany({ where: { id: invoiceId }, data: { status: 'void' } });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

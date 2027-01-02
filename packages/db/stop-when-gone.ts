@@ -11,3 +11,8 @@ export function stopWhenGone(bin: string, data: string, root: string): void {
   // It keeps our stderr open until it is done, so whoever waits for our output to end waits for the clean-up too.
   spawn('/bin/sh', ['-c', STOP, join(bin, 'pg_ctl'), data, root], { detached: true, stdio: ['pipe', 'ignore', 'inherit'] }).unref();
 }
+
+/** Deletes `dir` once this process is gone, even when it was killed and ran no clean-up of its own. */
+export function removeWhenGone(dir: string): void {
+  spawn('/bin/sh', ['-c', 'cat >/dev/null; rm -rf "$0"', dir], { detached: true, stdio: ['pipe', 'ignore', 'inherit'] }).unref();
+}

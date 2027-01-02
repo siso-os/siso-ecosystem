@@ -151,6 +151,9 @@ export function checkEnvelopes(ring: KeyRing, envelopes: readonly Envelope[], no
 // --- Source: keys written into code, and fallbacks that quietly replace a missing one ------------------------------
 const SECRET_NAME =
   /secret|passphrase|password|private_?key|signing_?key|encrypt(?:ion)?_?key|master_?key|session_?key|api_?key|jwt_?key|hmac_?key|(?:^|_)(?:key|token)$/i;
+/** `const KEY = 'ws-drafts'` names a place in a store. A name that says no more than key or token needs a value that looks made by a machine. */
+const ONLY_KEY = /^(?!.*(?:secret|pass|private|sign|encrypt|master|session|api|jwt|hmac)).*(?:^|_)(?:key|token)$/i;
+const RANDOM = /^(?=[^\d]*\d)(?=.*[a-z])[\w+/=.-]{16,}$/i;
 const WEAK_VALUE = /^(?:['"`]|(?:Buffer|new\s+Uint8Array)\b|(?:[\w$]+\.)*\w*(?:default|fallback|dev|test|demo|dummy|insecure)\w*)/i;
 /** A call whose second argument is a key, up to that argument. */
 const KEYED_CALL =
@@ -185,6 +188,8 @@ export function scanKeyFallbacks(path: string, raw: string): Finding[] {
     if (
       real(m.index) &&
       SECRET_NAME.test(m[1] ?? '') &&
+      !(m[2] === '`' && value.includes('${')) &&
+      (!ONLY_KEY.test(m[1] ?? '') || RANDOM.test(value)) &&
       !/^[A-Z][A-Z0-9_]*$/.test(value) &&
       (/^[^\s./:]+$/.test(value) || /^\S{32,}$/.test(value))
     )

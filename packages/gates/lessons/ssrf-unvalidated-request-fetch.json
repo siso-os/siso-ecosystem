@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "fetch(req.query.$KEY)",
+    "fetch(req.query.$KEY, $$$)",
+    "fetch(req.body.$KEY)",
+    "fetch(req.body.$KEY, $$$)",
+    "axios.get(req.query.$KEY)",
+    "axios.get(req.body.$KEY)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "passing untrusted request input directly to server-side fetch or axios creates a Server-Side Request Forgery (SSRF) vulnerability",
+  "fix": "Parse the URL, enforce `https:`, verify the hostname against an explicit allowlist, and block private/loopback/metadata IP ranges before fetching.",
+  "bad": [
+    "const resp = await fetch(req.query.url);",
+    "const resp = await fetch(req.query.target, { signal: AbortSignal.timeout(5_000) });",
+    "const resp = await fetch(req.body.webhookUrl);",
+    "const resp = await fetch(req.body.endpoint, { method: 'POST', signal: AbortSignal.timeout(5_000) });",
+    "const resp = await axios.get(req.query.feed);",
+    "const resp = await axios.get(req.body.callback);"
+  ],
+  "good": [
+    "const safeUrl = assertAllowedHttpsUrl(req.query.url); const resp = await fetch(safeUrl, { signal: AbortSignal.timeout(5_000) });",
+    "const resp = await axios.get(ALLOWED_FEEDS[feedId]);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

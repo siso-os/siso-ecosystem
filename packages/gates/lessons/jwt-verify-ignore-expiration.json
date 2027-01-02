@@ -1,0 +1,26 @@
+{
+  "patterns": [
+    "{ $$$ ignoreExpiration: true $$$ }",
+    "{ $$$ ignoreNotBefore: true $$$ }"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "setting ignoreExpiration: true or ignoreNotBefore: true during JWT verification accepts expired or not-yet-valid tokens indefinitely",
+  "fix": "Remove `ignoreExpiration: true` and `ignoreNotBefore: true` so token lifetime claims (`exp` and `nbf`) are enforced on every request.",
+  "bad": [
+    "const claims = jwt.verify(token, secret, { algorithms: ['HS256'], ignoreExpiration: true });",
+    "const claims = jsonwebtoken.verify(token, pubKey, { ignoreNotBefore: true });"
+  ],
+  "good": [
+    "const claims = jwt.verify(token, secret, { algorithms: ['HS256'] });",
+    "const claims = jsonwebtoken.verify(token, pubKey, { algorithms: ['RS256'], ignoreExpiration: false });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "@siso/ecosystem",
-  "version": "3.51.0",
+  "version": "3.50.0",
   "private": true,
   "type": "module",
   "description": "Bedrock supplies checks, proofs and reusable TypeScript modules for apps and agents.",
@@ -72,6 +72,10 @@
     "siso-ci": "./.out/speed/siso-ci.mjs",
     "siso-ci-bench": "./.out/speed/siso-ci-bench.mjs",
     "siso-contract-lock": "./bin/siso-contract-lock.ts",
+    "siso-compliance": "./packages/compliance-os/bin/siso-compliance.ts",
+    "siso-identity": "./packages/identity-os/bin/siso-identity.ts",
+    "siso-db-rehearse": "./bin/siso-db-rehearse.ts",
+    "siso-walks": "./packages/screen-map/bin/siso-walks.ts",
     "siso-data-resilience": "./packages/db/bin/siso-data-resilience.ts",
     "siso-diff-mutants": "./.out/speed/siso-diff-mutants.mjs",
     "siso-disk": "./bin/siso-disk.ts",

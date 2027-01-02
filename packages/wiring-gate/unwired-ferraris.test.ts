@@ -164,9 +164,11 @@ test('this repo has no orphan without an allowance and honestly flags synthetic-
   const report = auditUnwired(KIT_ROOT, DAY);
   assert.deepEqual(report.problems.filter((p) => p.includes('nothing imports, offers or runs it')), []);
   assert.ok(report.packages.length >= 60);
-  for (const name of ['comms-gate', 'compliance-os', 'finops-os', 'identity-os']) {
+  for (const name of ['compliance-os', 'identity-os', 'screen-map']) {
     const pkg = report.packages.find((p) => p.name === name);
     assert.ok(pkg, name);
     assert.equal(pkg.status, 'synthetic-only', `${name} must be flagged synthetic-only, not wired`);
   }
+  assert.equal(report.packages.find((p) => p.name === 'finops-os')?.status, 'runtime-plug', 'finops-os is wired as a runtime-plug');
+  assert.equal(report.packages.find((p) => p.name === 'comms-gate')?.status, 'consumer-used', 'comms-gate is wired into foundation.js');
 });

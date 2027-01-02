@@ -1,0 +1,28 @@
+{
+  "patterns": [
+    ".postMessage($DATA, '*')",
+    "postMessage($DATA, '*')"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "calling postMessage with wildcard targetOrigin '*' broadcasts messages to any embedded or opener origin",
+  "fix": "Pass the exact expected receiver origin (for example `'https://app.example.com'` or `window.location.origin`) as the second argument to `postMessage`.",
+  "bad": [
+    "iframe.contentWindow.postMessage({ sessionToken }, '*');",
+    "window.parent.postMessage(payload, '*');",
+    "postMessage(authState, '*');"
+  ],
+  "good": [
+    "iframe.contentWindow.postMessage({ sessionToken }, 'https://app.example.com');",
+    "window.parent.postMessage(payload, window.location.origin);",
+    "postMessage(authState, trustedOrigin);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4940,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

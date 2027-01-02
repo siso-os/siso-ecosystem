@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    ".__proto__[$KEY] = $VAL",
+    ".constructor.prototype[$KEY] = $VAL",
+    "Object.assign(Object.prototype, $SRC)",
+    "Object.defineProperty(Object.prototype, $KEY, $DESC)",
+    "Object.setPrototypeOf($TARGET, req.body)",
+    "Object.setPrototypeOf($TARGET, req.body.$KEY)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "mutating __proto__, constructor.prototype, or Object.prototype causes process-wide prototype pollution and security bypasses",
+  "fix": "Store dynamic keys in a `Map` or `Object.create(null)` dictionary and reject `__proto__`, `constructor`, and `prototype` keys.",
+  "bad": [
+    "target.__proto__[key] = value;",
+    "obj.constructor.prototype[prop] = flag;",
+    "Object.assign(Object.prototype, defaults);",
+    "Object.defineProperty(Object.prototype, 'isAdmin', { value: true });",
+    "Object.setPrototypeOf(session, req.body);",
+    "Object.setPrototypeOf(session, req.body.proto);"
+  ],
+  "good": [
+    "const dict = Object.create(null); dict[safeKey] = value;",
+    "Object.assign(target, { role: 'viewer' });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}
