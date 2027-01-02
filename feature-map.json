@@ -1420,8 +1420,8 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/equiv/merkle-ddmin.ts",
-        "packages/equiv/index.ts",
+        "packages/shadow/equiv/merkle-ddmin.ts",
+        "packages/shadow/equiv/index.ts",
         "packages/evolve/wave2b-direct.test.ts"
       ],
       "verifier": "node --test packages/evolve/wave2b-direct.test.ts",

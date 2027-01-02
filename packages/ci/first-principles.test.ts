@@ -369,6 +369,9 @@ test('migration folders come largest first, and the cache lists tools of this pl
     here = `-${process.platform}-${process.arch}`;
   put(dir, { [`siso-sqlcheck${here}`]: '', 'siso-sandbox-other-cpu': '', 'checksums.sha256': '' });
   assert.deepEqual(hydratedTools({ HOME: home }), ['siso-sqlcheck']);
+  const own = join(home, 'own');
+  put(own, { [`siso-fast-gates${here}`]: '' });
+  assert.deepEqual(hydratedTools({ HOME: home, SISO_ECOSYSTEM_NATIVE_DIR: own }), ['siso-fast-gates', 'siso-sqlcheck']);
 });
 
 test('siso ci reason prints a checklist, or JSON that names no path of this machine', async t => {
