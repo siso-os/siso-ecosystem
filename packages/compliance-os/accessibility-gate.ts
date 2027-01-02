@@ -644,6 +644,24 @@ interface CssRuleBlock {
   readonly declarations: ReadonlyMap<string, { readonly value: string; readonly offset: number }>;
 }
 
+function parseDeclarationSegment(
+  segment: string,
+  segmentOffset: number,
+  decls: Map<string, { readonly value: string; readonly offset: number }>,
+): void {
+  const colon = segment.indexOf(':');
+  if (colon <= 0) return;
+  const rawProp = segment.slice(0, colon).trim();
+  const prop = rawProp.startsWith('--') ? rawProp : rawProp.toLowerCase();
+  const value = segment
+    .slice(colon + 1)
+    .replace(/!important\s*$/i, '')
+    .trim();
+  if (prop === '' || value === '') return;
+  const leadingWs = segment.length - segment.trimStart().length;
+  decls.set(prop, { value, offset: segmentOffset + leadingWs });
+}
+
 function parseCssDeclarations(
   body: string,
   bodyOffset: number,
@@ -653,63 +671,133 @@ function parseCssDeclarations(
   let parenDepth = 0;
   for (let i = 0; i <= body.length; i++) {
     const ch = body[i];
+    if (ch === '"' || ch === "'") {
+      i = scanQuoted(body, i, body.length) - 1;
+      continue;
+    }
     if (ch === '(') parenDepth++;
     else if (ch === ')' && parenDepth > 0) parenDepth--;
     if (i === body.length || (ch === ';' && parenDepth === 0)) {
-      const segment = body.slice(start, i);
-      const colon = segment.indexOf(':');
-      if (colon > 0) {
-        const rawProp = segment.slice(0, colon).trim();
-        const prop = rawProp.startsWith('--') ? rawProp : rawProp.toLowerCase();
-        const value = segment
-          .slice(colon + 1)
-          .replace(/!important\s*$/i, '')
-          .trim();
-        if (prop !== '' && value !== '') decls.set(prop, { value, offset: bodyOffset + start });
-      }
+      parseDeclarationSegment(body.slice(start, i), bodyOffset + start, decls);
       start = i + 1;
     }
   }
   return decls;
 }
 
-function extractCssRules(css: string, baseOffset: number): CssRuleBlock[] {
-  const rules: CssRuleBlock[] = [];
-  let cursor = 0;
-  while (cursor < css.length) {
-    const open = css.indexOf('{', cursor);
-    if (open === -1) break;
-    // Match closing brace respecting nested at-rules and strings.
-    let depth = 1;
-    let i = open + 1;
-    while (i < css.length && depth > 0) {
-      const ch = css[i];
-      if (ch === '"' || ch === "'") {
-        i = scanQuoted(css, i, css.length);
-        continue;
-      }
-      if (ch === '{') depth++;
-      else if (ch === '}') depth--;
-      i++;
+function replaceNestingAmpersand(selector: string, parent: string): string {
+  let out = '';
+  let i = 0;
+  while (i < selector.length) {
+    const ch = selector[i];
+    if (ch === '"' || ch === "'") {
+      const end = scanQuoted(selector, i, selector.length);
+      out += selector.slice(i, end);
+      i = end;
+      continue;
     }
-    const close = i - 1;
-    const rawHeader = css.slice(cursor, open);
-    const trimmedHeader = rawHeader.trim();
-    const headerOffset = baseOffset + cursor + (rawHeader.length - rawHeader.trimStart().length);
-    const body = css.slice(open + 1, close);
-    if (trimmedHeader.startsWith('@')) {
-      if (/^@(?:media|supports|layer|container|document|scope)\b/i.test(trimmedHeader)) {
-        rules.push(...extractCssRules(body, baseOffset + open + 1));
-      }
-    } else if (trimmedHeader !== '') {
-      rules.push({
-        selector: trimmedHeader,
-        start: headerOffset,
-        declarations: parseCssDeclarations(body, baseOffset + open + 1),
-      });
-    }
-    cursor = close + 1;
+    out += ch === '&' ? parent : (ch ?? '');
+    i++;
   }
+  return out;
+}
+
+function combineNestedSelector(parentSelector: string, childSelector: string): string {
+  const parents = splitSelectorList(parentSelector);
+  const children = splitSelectorList(childSelector);
+  const combined: string[] = [];
+  for (const child of children) {
+    if (child.includes('&')) {
+      for (const parent of parents) {
+        combined.push(replaceNestingAmpersand(child, parent));
+      }
+    } else {
+      for (const parent of parents) {
+        combined.push(`${parent} ${child}`);
+      }
+    }
+  }
+  return combined.join(', ');
+}
+
+function findClosingBrace(css: string, open: number): number {
+  let depth = 1;
+  let i = open + 1;
+  while (i < css.length && depth > 0) {
+    const ch = css[i];
+    if (ch === '"' || ch === "'") {
+      i = scanQuoted(css, i, css.length);
+      continue;
+    }
+    if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+    i++;
+  }
+  return depth === 0 ? i - 1 : css.length;
+}
+
+function extractCssRules(css: string, baseOffset: number, parentSelector: string | null = null): CssRuleBlock[] {
+  const rules: CssRuleBlock[] = [];
+  const nestedRules: CssRuleBlock[] = [];
+  const decls = new Map<string, { readonly value: string; readonly offset: number }>();
+  let segmentStart = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let firstDeclOffset: number | null = null;
+
+  for (let i = 0; i <= css.length; i++) {
+    const ch = css[i];
+    if (i < css.length && (ch === '"' || ch === "'")) {
+      i = scanQuoted(css, i, css.length) - 1;
+      continue;
+    }
+    if (i < css.length) {
+      if (ch === '(') parenDepth++;
+      else if (ch === ')' && parenDepth > 0) parenDepth--;
+      else if (ch === '[') bracketDepth++;
+      else if (ch === ']' && bracketDepth > 0) bracketDepth--;
+    }
+    if (parenDepth !== 0 || bracketDepth !== 0) continue;
+
+    if (i === css.length || ch === ';') {
+      if (parentSelector !== null) {
+        const segment = css.slice(segmentStart, i);
+        if (segment.trim() !== '') {
+          const offset = baseOffset + segmentStart + (segment.length - segment.trimStart().length);
+          if (firstDeclOffset === null) firstDeclOffset = offset;
+          parseDeclarationSegment(segment, baseOffset + segmentStart, decls);
+        }
+      }
+      segmentStart = i + 1;
+      continue;
+    }
+
+    if (ch === '{') {
+      const close = findClosingBrace(css, i);
+      const rawHeader = css.slice(segmentStart, i);
+      const trimmedHeader = rawHeader.trim();
+      const body = css.slice(i + 1, close);
+      if (trimmedHeader.startsWith('@')) {
+        if (/^@(?:media|supports|layer|container|document|scope)\b/i.test(trimmedHeader)) {
+          nestedRules.push(...extractCssRules(body, baseOffset + i + 1, parentSelector));
+        }
+      } else if (trimmedHeader !== '') {
+        const resolved = parentSelector === null ? trimmedHeader : combineNestedSelector(parentSelector, trimmedHeader);
+        nestedRules.push(...extractCssRules(body, baseOffset + i + 1, resolved));
+      }
+      segmentStart = close + 1;
+      i = close;
+    }
+  }
+
+  if (parentSelector !== null && decls.size > 0) {
+    rules.push({
+      selector: parentSelector,
+      start: firstDeclOffset ?? baseOffset,
+      declarations: decls,
+    });
+  }
+  rules.push(...nestedRules);
   return rules;
 }
 
@@ -759,6 +847,22 @@ function splitSelectorList(selector: string): string[] {
   return parts;
 }
 
+function scanBalancedParen(text: string, open: number): number {
+  let depth = 1;
+  let j = open + 1;
+  while (j < text.length && depth > 0) {
+    const ch = text[j];
+    if (ch === '"' || ch === "'") {
+      j = scanQuoted(text, j, text.length);
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    j++;
+  }
+  return j;
+}
+
 function stripBalancedPseudo(
   selector: string,
   name: string,
@@ -770,18 +874,7 @@ function stripBalancedPseudo(
   while (i < selector.length) {
     if (selector.startsWith(needle, i)) {
       const open = i + needle.length - 1;
-      let depth = 1;
-      let j = open + 1;
-      while (j < selector.length && depth > 0) {
-        const ch = selector[j];
-        if (ch === '"' || ch === "'") {
-          j = scanQuoted(selector, j, selector.length);
-          continue;
-        }
-        if (ch === '(') depth++;
-        else if (ch === ')') depth--;
-        j++;
-      }
+      const j = scanBalancedParen(selector, open);
       const inner = selector.slice(open + 1, Math.max(open + 1, j - 1));
       if (shouldStrip(inner)) {
         i = j;
@@ -797,8 +890,76 @@ function stripBalancedPseudo(
   return out;
 }
 
-function hasFocusPseudoOutsideNot(selector: string, pseudo: ':focus-visible' | ':focus-within'): boolean {
-  return stripBalancedPseudo(selector, 'not').includes(pseudo);
+function hasFocusPseudoOutsideNot(selector: string, pseudo: ':focus' | ':focus-visible' | ':focus-within'): boolean {
+  const stripped = stripBalancedPseudo(selector, 'not');
+  return pseudo === ':focus' ? /:focus(?![-\w])/.test(stripped) : stripped.includes(pseudo);
+}
+
+function normalizeSelectorSpacing(selector: string): string {
+  let out = '';
+  let bracketDepth = 0;
+  let i = 0;
+  while (i < selector.length) {
+    const ch = selector[i];
+    if (ch === '"' || ch === "'") {
+      const end = scanQuoted(selector, i, selector.length);
+      out += selector.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === '[') bracketDepth++;
+    else if (ch === ']' && bracketDepth > 0) bracketDepth--;
+    if (bracketDepth === 0 && (ch === '>' || ch === '+' || ch === '~')) {
+      out = `${out.trimEnd()} ${ch} `;
+      i++;
+      while (i < selector.length && /\s/.test(selector[i] ?? '')) i++;
+      continue;
+    }
+    if (bracketDepth === 0 && /\s/.test(ch ?? '')) {
+      if (out !== '' && !out.endsWith(' ')) out += ' ';
+      i++;
+      while (i < selector.length && /\s/.test(selector[i] ?? '')) i++;
+      continue;
+    }
+    out += ch ?? '';
+    i++;
+  }
+  return out.trim();
+}
+
+function extractFocusVisiblePrefix(selector: string): { readonly prefix: string; readonly isSelf: boolean } | null {
+  const norm = normalizeSelectorSpacing(selector);
+  const needle = ':focus-visible';
+  let i = 0;
+  while (i < norm.length) {
+    const ch = norm[i];
+    if (ch === '"' || ch === "'") {
+      i = scanQuoted(norm, i, norm.length);
+      continue;
+    }
+    if (norm.startsWith(':not(', i)) {
+      i = scanBalancedParen(norm, i + 4);
+      continue;
+    }
+    if (norm.startsWith(':has(', i)) {
+      i = scanBalancedParen(norm, i + 4);
+      continue;
+    }
+    if (norm.startsWith(needle, i)) {
+      const end = i + needle.length;
+      const tail = norm.slice(end);
+      if (tail === '' || /^(?:::|:(?:before|after)(?![-\w])|[\s>+~])/.test(tail)) {
+        return { prefix: norm.slice(0, end), isSelf: tail === '' };
+      }
+      if (/^[-\w]/.test(tail)) {
+        i = end;
+        continue;
+      }
+      return null;
+    }
+    i++;
+  }
+  return null;
 }
 
 function hasMatchingAncestor(bases: ReadonlySet<string>, target: string): boolean {
@@ -811,16 +972,16 @@ function hasMatchingAncestor(bases: ReadonlySet<string>, target: string): boolea
 }
 
 function normalizeSelectorBase(selector: string): string {
-  return stripBalancedPseudo(
-    stripBalancedPseudo(selector, 'not'),
-    'has',
-    (inner) => inner.includes(':focus-visible') || inner.includes(':focus-within') || inner.includes(':focus'),
-  )
-    .replaceAll(/:focus-visible\b/g, '')
-    .replaceAll(/:focus-within\b/g, '')
-    .replaceAll(/:focus\b/g, '')
-    .replaceAll(/\s+/g, ' ')
-    .trim();
+  return normalizeSelectorSpacing(
+    stripBalancedPseudo(
+      stripBalancedPseudo(selector, 'not'),
+      'has',
+      (inner) => inner.includes(':focus-visible') || inner.includes(':focus-within') || inner.includes(':focus'),
+    )
+      .replaceAll(/:focus-visible\b/g, '')
+      .replaceAll(/:focus-within\b/g, '')
+      .replaceAll(/:focus\b/g, ''),
+  );
 }
 
 function resolveCssValue(value: string, tokens: Readonly<Record<string, string>>): string {
@@ -862,6 +1023,7 @@ function auditCssText(
       if (prop.startsWith('--')) tokens[prop] = entry.value;
     }
   }
+  const focusVisiblePrefixes = new Set<string>();
   const focusVisibleBases = new Set<string>();
   const focusContainerBases = new Set<string>();
   let hasUniversalFocusVisible = false;
@@ -871,13 +1033,23 @@ function auditCssText(
       const hasVisible = hasFocusPseudoOutsideNot(part, ':focus-visible');
       const hasWithin = hasFocusPseudoOutsideNot(part, ':focus-within');
       if (!hasVisible && !hasWithin) continue;
-      const base = normalizeSelectorBase(part);
       const viaContainer = hasWithin || part.includes(':has(');
-      if (hasVisible && !viaContainer && (base === '' || base === '*')) {
-        hasUniversalFocusVisible = true;
-      } else if (base !== '' && base !== '*') {
-        if (hasVisible && !viaContainer) focusVisibleBases.add(base);
-        else focusContainerBases.add(base);
+      if (hasVisible && !viaContainer) {
+        const matched = extractFocusVisiblePrefix(part);
+        if (matched !== null) {
+          focusVisiblePrefixes.add(matched.prefix);
+          const prefixBase = normalizeSelectorBase(matched.prefix);
+          if (prefixBase === '' || prefixBase === '*') {
+            if (matched.isSelf) hasUniversalFocusVisible = true;
+          } else {
+            focusVisibleBases.add(prefixBase);
+          }
+          continue;
+        }
+      }
+      if (viaContainer) {
+        const base = normalizeSelectorBase(part);
+        if (base !== '' && base !== '*') focusContainerBases.add(base);
       }
     }
   }
@@ -888,7 +1060,10 @@ function auditCssText(
       const selectors = splitSelectorList(rule.selector);
       const missingReplacement = selectors.some((sel) => {
         if (hasFocusPseudoOutsideNot(sel, ':focus-visible')) {
-          return !hasVisibleFocusIndicator(rule.declarations);
+          return !hasVisibleFocusIndicator(rule.declarations) && !focusVisiblePrefixes.has(normalizeSelectorSpacing(sel));
+        }
+        if (hasFocusPseudoOutsideNot(sel, ':focus') && hasVisibleFocusIndicator(rule.declarations)) {
+          return false;
         }
         if (hasUniversalFocusVisible) return false;
         const base = normalizeSelectorBase(sel);
