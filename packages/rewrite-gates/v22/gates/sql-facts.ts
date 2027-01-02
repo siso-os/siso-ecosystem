@@ -75,6 +75,52 @@ function addKey(into: Map<string, Set<string>>, column: string, key: string): vo
   into.set(column, set);
 }
 
+const EMPTY_ALIASES: ReadonlySet<string> = new Set();
+const ROWSET_FN = /\b(jsonb?_array_elements|jsonb?_each)\s*\(/gi;
+const ROWSET_ALIAS = /^\s*(?:with\s+ordinality\s+)?(?:as\s+)?("[^"]+"|[\w$]+)(?:\s*\(([^)]*)\))?/i;
+const ROWSET_SKIP_WORDS = new Set([
+  'where', 'on', 'using', 'order', 'group', 'having', 'limit', 'offset', 'fetch',
+  'join', 'left', 'right', 'inner', 'outer', 'full', 'cross', 'natural', 'lateral',
+  'union', 'intersect', 'except', 'for', 'window', 'values', 'returning', 'set',
+  'and', 'or', 'end', 'else', 'when', 'then', 'from', 'select', 'into',
+]);
+
+function hasRowsetFn(lower: string): boolean {
+  return lower.includes('jsonb_array_elements')
+    || lower.includes('json_array_elements')
+    || lower.includes('jsonb_each')
+    || lower.includes('json_each');
+}
+
+/** Local element/value aliases introduced by JSON set-returning functions in the SQL string. */
+export function jsonRowsetAliases(sql: string, lower = sql.toLowerCase()): ReadonlySet<string> {
+  if (!hasRowsetFn(lower)) return EMPTY_ALIASES;
+  const clean = sql.replace(/'(?:[^']|'')*'/g, "''");
+  const aliases = new Set<string>();
+  for (const m of clean.matchAll(ROWSET_FN)) {
+    const fn = (m[1] ?? '').toLowerCase();
+    const open = m.index + m[0].length - 1;
+    const inner = balanced(clean, open);
+    const close = open + 1 + inner.length;
+    if (close >= clean.length || clean[close] !== ')') continue;
+    const am = ROWSET_ALIAS.exec(clean.slice(close + 1));
+    if (am === null) continue;
+    const rawAlias = am[1] ?? '';
+    const alias = normName(rawAlias);
+    if (alias === undefined || (!rawAlias.startsWith('"') && ROWSET_SKIP_WORDS.has(alias))) continue;
+    const colsRaw = am[2];
+    if (colsRaw !== undefined) {
+      const cols = colsRaw.split(',');
+      const target = fn.endsWith('_each') ? cols[1] : cols[0];
+      const colAlias = target !== undefined ? normName(target.trim()) : undefined;
+      if (colAlias !== undefined) aliases.add(colAlias);
+    } else {
+      aliases.add(alias);
+    }
+  }
+  return aliases;
+}
+
 const SET_PATH = /\bjsonb_set\s*\(\s*([\w."]+)\s*,\s*'\{([^}]*)\}'/gi;
 const BUILD = /([\w"]+)\s*(?:=|\|\||\bdefault)\s*(?:[\w."]+\s*\|\|\s*)?jsonb_build_object\s*\(/gi;
 const LITERAL = /([\w"]+)\s+(?:jsonb\s+)?(?:not\s+null\s+)?default\s+'(\{[^']*\})'/gi;
@@ -82,17 +128,18 @@ const LITERAL = /([\w"]+)\s+(?:jsonb\s+)?(?:not\s+null\s+)?default\s+'(\{[^']*\}
 /** JSONB keys written per column (jsonb_set paths, jsonb_build_object, JSON defaults). Keys are first-level. */
 export function jsonWrites(sql: string, into: Map<string, Set<string>>): void {
   const lower = sql.toLowerCase();
+  const rowsetAliases = jsonRowsetAliases(sql, lower);
   if (lower.includes('jsonb_set')) {
     for (const m of sql.matchAll(SET_PATH)) {
       const col = normName(m[1] ?? '');
       const first = (m[2] ?? '').split(',')[0]?.trim().replaceAll('"', '');
-      if (col !== undefined && first !== undefined && first !== '') addKey(into, col, first);
+      if (col !== undefined && !rowsetAliases.has(col) && first !== undefined && first !== '') addKey(into, col, first);
     }
   }
   if (lower.includes('jsonb_build_object')) {
     for (const m of sql.matchAll(BUILD)) {
       const col = normName(m[1] ?? '');
-      if (col === undefined) continue;
+      if (col === undefined || rowsetAliases.has(col)) continue;
       const args = balanced(sql, m.index + m[0].length - 1);
       for (const k of args.matchAll(/'([\w-]+)'\s*,/g)) addKey(into, col, k[1] ?? '');
     }
@@ -181,10 +228,11 @@ export interface JsonRead {
 
 export function jsonReads(sql: string): JsonRead[] {
   if (!sql.includes('->')) return [];
+  const rowsetAliases = jsonRowsetAliases(sql);
   const out: JsonRead[] = [];
   for (const m of sql.matchAll(/([\w."]+)\s*->>?\s*'([\w-]+)'/g)) {
     const col = normName(m[1] ?? '');
-    if (col !== undefined) out.push({ column: col, key: m[2] ?? '' });
+    if (col !== undefined && !rowsetAliases.has(col)) out.push({ column: col, key: m[2] ?? '' });
   }
   return out;
 }
