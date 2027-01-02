@@ -38,6 +38,7 @@
     "packages/radar": "foundation",
     "packages/rewrite-gates": "foundation",
     "packages/scan": "foundation",
+    "packages/send-wall": "foundation",
     "packages/shadow": "foundation",
     "packages/testloop": "foundation",
     "packages/think": "foundation",

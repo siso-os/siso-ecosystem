@@ -83,3 +83,4 @@ export type {
   RuntimeEolInput,
   RuntimeObservation,
 } from './release-lifecycle.ts';
+export { applyUpgradeHeld, mayHoldOnUpgrade, UPGRADE_HELD } from './upgrade-held.ts';

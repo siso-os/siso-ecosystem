@@ -64,7 +64,7 @@ test('probeToolchain flags missing binaries, version check errors, stale/exact v
   const pgf = sql.find((p) => p.id === 'pgfence');
   assert.equal(pgf?.found, true);
   assert.equal(pgf?.ok, false);
-  assert.equal(pgf?.install, 'cargo install pgfence');
+  assert.equal(pgf?.install, 'npm i -g @flvmnt/pgfence@0.9.0', 'there is no such crate or formula: a machine that followed the old hint stayed red');
   assert.match(pgf?.reason ?? '', /version check failed \(exit 1\)/);
 
   const lint = probeToolchain(['lint'], fake, 'linux');

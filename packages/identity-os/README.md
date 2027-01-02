@@ -9,9 +9,14 @@ node bin/siso.ts identity offboard --config events.json [--now 2026-01-01T00:00:
 node bin/siso.ts identity keys     --config ring.json   [--now 2026-01-01T00:00:00Z]
 node bin/siso.ts identity matrix   --config matrix.json [--now 2026-01-01T00:00:00Z]
 node bin/siso.ts identity scan     --dir src
+node bin/siso.ts identity repo     ../my-app
 ```
 
-Exit 0 is clean, 1 has findings, 2 is bad usage. `--json` prints `siso.identity/1`.
+Exit 0 is clean, 1 has findings, 2 is bad usage. `--json` prints `siso.identity/1`, and `siso.identity-repo/1` for `repo`.
+
+`repo` reads a real checkout: the files git knows, tests and build output left out. It looks for keys in the code, holds every `openapi.json`
+it finds to the route matrix, and runs the policies the repo keeps in `.siso/identity/auth.json`, `keys.json`, `offboard.json` and
+`matrix.json`. A check without its file says `NOT CHECKED` and which file it needs.
 
 ## Probe your own sign-in
 

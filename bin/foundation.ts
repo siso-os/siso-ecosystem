@@ -32,10 +32,10 @@ export async function bundle(): Promise<void> {
     export * from '../../packages/app/index.ts'
     ${imports.join('\n')}
     const plugs = ordered([${names.map((_, i) => 'p'+i).join(',')}].flat() as Plug[])
-    export const catalog = plugs.map(({id, does, guard, tables = []}) => ({id, does, guard, tables}))
+    export const catalog = plugs.map(({id, does, guard, optional = false, tables = []}) => ({id, does, guard, optional, tables}))
     export const schema = (dialect: 'sqlite' | 'postgres' = 'sqlite') =>
       [counts, ...catalog.flatMap(p => p.tables.map(t => t[dialect] ?? t.sqlite))].join('\\n')
-    export const createFoundation = (ports: Ports) => connect(plugs, ports)
+    export const createFoundation = (ports: Ports, options?: { readonly off?: readonly string[] }) => connect(plugs, ports, options)
     export function checkFoundation(): string[] {
       return plugs.filter(p => p.check).map(p => {
         if (!p.check?.()) throw Error('Check failed: ' + p.id)
@@ -43,17 +43,21 @@ export async function bundle(): Promise<void> {
       })
     }
   `)
-  await build({
-    entryPoints: [entry], outfile: file, platform: 'browser', format: 'esm', bundle: true, minify: true,
+  const { metafile } = await build({
+    metafile: true, entryPoints: [entry], outfile: file, platform: 'browser', format: 'esm', bundle: true, minify: true,
     banner: { js: '/*! @noble/hashes\n' + readFileSync('node_modules/@noble/hashes/LICENSE', 'utf8') + '*/' },
     target: 'es2022', loader: { '.sql': 'text' }, legalComments: 'inline',
     plugins: [{ name: 'portable-builtins', setup(b) {
-      b.onResolve({filter: /^node:(crypto|timers\/promises)$/}, ({path}) => ({path, namespace: 'web'}))
+      // A package door may also lead to Node-only files. They drop out unless a plug really uses one, and then the build stops below.
+      b.onResolve({filter: /^node:/}, ({path, namespace}) => namespace !== 'web' && /^node:(crypto|timers\/promises)$/.test(path)
+        ? {path, namespace: 'web', sideEffects: false} : {path, external: true, sideEffects: false})
+      b.onResolve({filter: /^\.\.?\/.*\.ts$/}, ({path, resolveDir}) => ({path: resolve(resolveDir, path), sideEffects: false}))
       b.onLoad({filter: /.*/, namespace: 'web'}, ({path}) => ({
         resolveDir: process.cwd(),
         contents: path === 'node:crypto' ? `
           import {sha256} from '@noble/hashes/sha2.js'
           import {bytesToHex} from '@noble/hashes/utils.js'
+          export {createHmac, randomBytes, timingSafeEqual} from 'node:crypto'
           export const randomUUID = () => globalThis.crypto.randomUUID()
           export const createHash = algorithm => {
             if (algorithm !== 'sha256') throw Error('Only SHA-256')
@@ -63,6 +67,8 @@ export async function bundle(): Promise<void> {
       }))
     }}]
   })
+  const needsNode = Object.values(metafile.outputs).flatMap(one => one.imports.map(({ path }) => path))
+  if (needsNode.length) throw Error('An app plug needs Node: ' + [...new Set(needsNode)].join(', '))
   const built: { checkFoundation(): string[]; catalog: { id: string }[] } = await import(pathToFileURL(file).href)
   const passed = built.checkFoundation()
   const [types] = generateDtsBundle([{ filePath: entry, output: { noBanner: true } }], { preferredConfigPath: resolve('tsconfig.json') })
