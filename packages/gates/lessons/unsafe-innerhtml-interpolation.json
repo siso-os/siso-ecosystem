@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    ".innerHTML = `${$VAL}`",
+    ".outerHTML = `${$VAL}`",
+    "dangerouslySetInnerHTML={{ __html: `${$VAL}` }}"
+  ],
+  "needs": [],
+  "unless": [
+    "DOMPurify.sanitize",
+    "sanitizeHtml",
+    "escapeHtml"
+  ],
+  "message": "interpolating dynamic values into innerHTML, outerHTML, or dangerouslySetInnerHTML creates a direct XSS injection sink",
+  "fix": "Use `textContent` or structured DOM nodes instead, or pass untrusted HTML through `DOMPurify.sanitize(...)` / `escapeHtml(...)` before insertion.",
+  "bad": [
+    "banner.innerHTML = `<p>Welcome ${userName}</p>`;",
+    "row.outerHTML = `<tr><td>${cellValue}</td></tr>`;",
+    "export const Card = ({ bio }) => <div dangerouslySetInnerHTML={{ __html: `<p>${bio}</p>` }} />;"
+  ],
+  "good": [
+    "banner.innerHTML = `<p>Welcome ${escapeHtml(userName)}</p>`;",
+    "row.outerHTML = `<tr><td>${sanitizeHtml(cellValue)}</td></tr>`;",
+    "export const Card = ({ bio }) => <div dangerouslySetInnerHTML={{ __html: `${DOMPurify.sanitize(bio)}` }} />;",
+    "banner.textContent = `Welcome ${userName}`;"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

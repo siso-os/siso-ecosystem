@@ -1,0 +1,32 @@
+{
+  "patterns": [
+    "setTimeout(`${$VAL}`, $MS)",
+    "setInterval(`${$VAL}`, $MS)",
+    "globalThis.eval($CODE)",
+    "window.eval($CODE)",
+    "new Function($ARG, $BODY)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "passing dynamic code strings to setTimeout, setInterval, eval, or new Function enables arbitrary code execution",
+  "fix": "Pass a function reference to `setTimeout`/`setInterval` and use structured parsers or lookup tables instead of `eval` or `new Function`.",
+  "bad": [
+    "setTimeout(`runTask(${taskName})`, 1000);",
+    "setInterval(`refresh(${panelId})`, 5000);",
+    "const out = globalThis.eval(expression);",
+    "const val = window.eval(formula);",
+    "const compiled = new Function('ctx', userExpression);"
+  ],
+  "good": [
+    "setTimeout(() => runTask(taskName), 1000);",
+    "setInterval(() => refresh(panelId), 5000);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

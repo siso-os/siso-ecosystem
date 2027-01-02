@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "res.status($CODE).json({ $$$ stack: $ERR.stack $$$ })",
+    "res.status($CODE).send($ERR.stack)",
+    "reply.code($CODE).send({ $$$ stack: $ERR.stack $$$ })",
+    "NextResponse.json({ $$$ stack: $ERR.stack $$$ }, $$$)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "sending error stack traces in HTTP responses leaks internal file paths, library versions, and control flow to untrusted callers",
+  "fix": "Log the stack trace server-side with a correlation ID and return a generic error message and request ID to the client.",
+  "bad": [
+    "res.status(500).json({ error: err.message, stack: err.stack });",
+    "res.status(500).send(err.stack);",
+    "reply.code(500).send({ message: 'failed', stack: error.stack });",
+    "NextResponse.json({ ok: false, stack: err.stack }, { status: 500 });"
+  ],
+  "good": [
+    "res.status(500).json({ error: 'Internal server error', requestId });",
+    "logger.error({ err, stack: err.stack }, 'request failed');"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "res.redirect(req.query.$KEY)",
+    "res.redirect(req.body.$KEY)",
+    "res.redirect(request.query.$KEY)",
+    "reply.redirect(req.query.$KEY)",
+    "Response.redirect(req.query.$KEY)",
+    "res.redirect(req.query[$KEY])"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "redirecting directly to a request parameter lets attackers send users to phishing or external domains",
+  "fix": "Validate the target with `new URL(target, baseOrigin)` and allow redirects only when `.origin` matches your trusted host or an explicit allowlist.",
+  "bad": [
+    "app.get('/go', (req, res) => { res.redirect(req.query.next); });",
+    "app.post('/login', (req, res) => { res.redirect(req.body.returnTo); });",
+    "export function handler(request, res) { return res.redirect(request.query.target); }",
+    "fastify.get('/cb', (req, reply) => { return reply.redirect(req.query.url); });",
+    "export function GET(req) { return Response.redirect(req.query.next); }",
+    "app.get('/jump', (req, res) => { res.redirect(req.query['dest']); });"
+  ],
+  "good": [
+    "app.get('/go', (req, res) => { const safe = resolveSafeRedirect(req.query.next, HOME); res.redirect(safe); });",
+    "app.post('/login', (req, res) => { res.redirect('/dashboard'); });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

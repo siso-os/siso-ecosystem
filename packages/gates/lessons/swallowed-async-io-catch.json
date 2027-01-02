@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "try { $$$ await fetch($$$) $$$ } catch ($ERR) {}",
+    "try { $$$ await fetch($$$) $$$ } catch {}",
+    "try { $$$ .query($$$) $$$ } catch ($ERR) {}",
+    "try { $$$ .query($$$) $$$ } catch {}"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "an empty catch block around a network fetch or database query silently hides failures and corrupts control flow",
+  "fix": "Log or propagate the failure, or return a typed error result instead of swallowing the exception.",
+  "bad": [
+    "try { await fetch(url, { signal: AbortSignal.timeout(5_000) }); } catch (err) {}",
+    "try { await fetch(url, { signal: AbortSignal.timeout(5_000) }); } catch {}",
+    "try { await db.query('INSERT INTO events(id) VALUES ($1)', [id]); } catch (e) {}",
+    "try { await pool.query('UPDATE jobs SET done = true WHERE id = $1', [id]); } catch {}"
+  ],
+  "good": [
+    "try { await fetch(url, { signal: AbortSignal.timeout(5_000) }); } catch (err) { logger.error(err); throw err; }",
+    "try { await db.query('INSERT INTO events(id) VALUES ($1)', [id]); } catch (err) { return { ok: false, err }; }"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

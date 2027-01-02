@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "<a $$$ target='_blank' $$$>",
+    "window.open($URL, '_blank')"
+  ],
+  "needs": [],
+  "unless": [
+    "rel='noopener'",
+    "rel='noopener noreferrer'",
+    "rel='noreferrer'",
+    "rel='noreferrer noopener'"
+  ],
+  "message": "opening a link in a new browsing context without rel='noopener' exposes window.opener to reverse tabnabbing and shared-process leaks",
+  "fix": "Add `rel=\"noopener noreferrer\"` to `<a target=\"_blank\">` elements and pass `'noopener,noreferrer'` as the third argument to `window.open`.",
+  "bad": [
+    "export const Link = ({ url }) => <a href={url} target=\"_blank\">Docs</a>;",
+    "function openExternal(url) { window.open(url, '_blank'); }"
+  ],
+  "good": [
+    "export const LinkA = ({ url }) => <a href={url} target=\"_blank\" rel=\"noopener\">Docs</a>;",
+    "export const LinkB = ({ url }) => <a href={url} target=\"_blank\" rel=\"noopener noreferrer\">Docs</a>;",
+    "export const LinkC = ({ url }) => <a href={url} target=\"_blank\" rel=\"noreferrer\">Docs</a>;",
+    "export const LinkD = ({ url }) => <a href={url} target=\"_blank\" rel=\"noreferrer noopener\">Docs</a>;",
+    "function openExternal(url) { window.open(url, '_blank', 'noopener,noreferrer'); }"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

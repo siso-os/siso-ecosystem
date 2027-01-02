@@ -23,7 +23,9 @@ const hits = (pattern: string, code: string, unless: readonly string[] = []): st
 
 test('every lesson that ships is found by the shared check, fails if removed, and enforces warn vs graduated block', () => {
   const all = readLessons();
-  assert.ok(all.length >= 8, `expected initial promoted lesson batch, got ${all.length}`);
+  assert.ok(all.length >= 28, `expected promoted lesson batch 2 (>= 28), got ${all.length}`);
+  const blocking = all.filter((l) => l.enforcement === 'block');
+  assert.ok(blocking.length >= 27, `expected at least 27 graduated blocking lessons, got ${blocking.length}`);
   for (const lesson of all) {
     const { id, bad, good, enforcement, graduation } = lesson;
     const found = (code: string): boolean => knownMistakes('src/a.ts', code).some((m) => m.rule === `lesson/${id}`);
@@ -44,6 +46,24 @@ test('every lesson that ships is found by the shared check, fails if removed, an
   }
   assert.equal(enforcementOf('lesson/paging-without-end', all), 'warn');
   assert.equal(enforcementOf('lesson/async-foreach-dropped', all), 'stop');
+  assert.equal(enforcementOf('lesson/unvalidated-redirect-from-request', all), 'stop');
+  assert.equal(enforcementOf('lesson/target-blank-without-noopener', all), 'stop');
+  assert.equal(enforcementOf('lesson/tls-verification-disabled', all), 'stop');
+  assert.equal(enforcementOf('lesson/shell-exec-template-interpolation', all), 'stop');
+  assert.equal(enforcementOf('lesson/sql-request-template-interpolation', all), 'stop');
+});
+
+test('JSX-mode lessons catch planted faults and allow safe code in .tsx files', () => {
+  const hasRule = (file: string, code: string, id: string): boolean =>
+    knownMistakes(file, code).some((m) => m.rule === `lesson/${id}`);
+  const badLink = 'export const A = ({ u }: { u: string }) => <a href={u} target="_blank">Go</a>;';
+  const goodLink = 'export const A = ({ u }: { u: string }) => <a href={u} target="_blank" rel="noopener noreferrer">Go</a>;';
+  const badCard = 'export const C = ({ bio }: { bio: string }) => <div dangerouslySetInnerHTML={{ __html: `<p>${bio}</p>` }} />;';
+  const goodCard = 'export const C = ({ bio }: { bio: string }) => <div dangerouslySetInnerHTML={{ __html: `${DOMPurify.sanitize(bio)}` }} />;';
+  assert.equal(hasRule('src/Link.tsx', badLink, 'target-blank-without-noopener'), true);
+  assert.equal(hasRule('src/Link.tsx', goodLink, 'target-blank-without-noopener'), false);
+  assert.equal(hasRule('src/Card.tsx', badCard, 'unsafe-innerhtml-interpolation'), true);
+  assert.equal(hasRule('src/Card.tsx', goodCard, 'unsafe-innerhtml-interpolation'), false);
 });
 
 test('graduation to block fails closed without zero-FP corpus evidence', () => {
