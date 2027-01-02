@@ -243,6 +243,6 @@ jobs:
       - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - run: >-
           node packages/teeth/strict-test-assert.ts --
-          packages/{vaccines,scar-promote,boundary-contract,healer,hear-users,screen-map,llm-fence,shadow,scar-promote/compound,evolve,radar,security-os,compliance-os,identity-os,finops-os,comms-gate}/*.test.ts
-          packages/{vaccines,screen-map,llm-fence}/bin/*.test.ts packages/radar/test/*.test.ts packages/wiring-gate/unwired-ferraris.test.ts packages/formal/authz-prover.test.ts
+          packages/{scar-promote/vaccines,scar-promote,screen-check/boundary-contract,lint/healer,app/hear-users,screen-check/screen-map,llm-fence,deploy/shadow,scar-promote/compound,radar/evolve,radar,security-os,compliance-os,identity-os,finops-os,comms-gate}/*.test.ts
+          packages/{scar-promote/vaccines,screen-check/screen-map,llm-fence}/bin/*.test.ts packages/radar/test/*.test.ts packages/wiring-gate/unwired-ferraris.test.ts packages/formal/authz-prover.test.ts
           packages/db/replication-failover.test.ts packages/db/data-quality-contracts.test.ts packages/kit/release-lifecycle.test.ts packages/truth/fault-injection.test.ts packages/truth/product-integrity.test.ts
