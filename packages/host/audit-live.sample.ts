@@ -1,0 +1,105 @@
+// Generic OSS-safe sample estate manifest for Audit OS (`siso audit live`).
+// Zero secrets, zero IPs, zero private domains: uses SSH config aliases and example.com domains.
+import type { LiveAuditManifest } from './audit-live-types.ts';
+
+export const SAMPLE_LIVE_ESTATE_MANIFEST: LiveAuditManifest = {
+  schema: 'siso.live-estate/1',
+  estate: 'sample-prod-estate',
+  hosts: [
+    {
+      name: 'edge-us-box',
+      sshTarget: 'edge-us-box',
+      checkUserUnits: false,
+      cgroupSlices: ['app-live.slice', 'app-umbrella.slice'],
+      maxCgroupRamRatio: 0.85,
+      maxIdleBrowserRamRatio: 0.25,
+      browserProcPattern: 'chrome|chromium',
+      diskWarnPct: 65,
+      diskFailPct: 80,
+      swapFailPct: 80,
+      releaseDirs: [{ path: '/opt/app/releases', maxCount: 10 }],
+      pg: {
+        dbName: 'app_prod',
+        sudoUser: 'postgres',
+        expectArchiveMode: 'on',
+        minMaxConnections: 200,
+        minSharedBuffersMb: 512,
+        maxIdleConnRatio: 0.3,
+      },
+      backups: {
+        backupUnit: 'app-backup.service',
+        doctorUnit: 'app-doctor.service',
+        restoreDrillUnit: 'app-restore-test.service',
+        maxBackupAgeHours: 36,
+        maxRestoreDrillDays: 14,
+        requireDeadman: true,
+        deadmanLogUnits: ['app-backup.service', 'app-doctor.service'],
+      },
+      security: {
+        requireUfw: true,
+        requireSshLimit: true,
+        publicPorts: [22, 80, 443],
+        lockFiles: ['/etc/app/live-manual', '/etc/app/live-hold'],
+      },
+      logs: {
+        units: ['app-api.service', 'app-media.service'],
+        noiseThreshold24h: 500,
+        probeConfigPaths: ['/etc/app/uptime-pager.json'],
+      },
+    },
+    {
+      name: 'core-eu-vps',
+      sshTarget: 'core-eu-vps',
+      checkUserUnits: true,
+      diskWarnPct: 65,
+      diskFailPct: 80,
+      releaseDirs: [{ path: '/srv/app/releases', maxCount: 10 }],
+      caddyDir: '/etc/caddy',
+      checkDocker: true,
+      maxExitedContainers: 5,
+      security: {
+        requireUfw: true,
+        requireSshLimit: true,
+        publicPorts: [22, 80, 443],
+        lockFiles: ['/etc/app/live-manual', '/etc/app/live-hold'],
+      },
+      logs: {
+        userUnits: ['app-stock-watch.service', 'app-door-watch.service'],
+        noiseThreshold24h: 500,
+        deadUpstreamUnits: ['app-door-watch.service'],
+        stockUnits: [
+          {
+            unit: 'app-stock-watch.service',
+            userUnit: true,
+            label: 'clean-ip-stock',
+            failPatterns: ['0 addresses clean', 'balance $0.'],
+          },
+        ],
+      },
+    },
+  ],
+  edge: [
+    {
+      hostname: 'app.example.com',
+      path: '/',
+      expectedStatus: 200,
+      requireHsts: true,
+      requireHstsIncludeSubDomains: true,
+      requireNosniff: true,
+      requireReferrerPolicy: true,
+      requireCsp: true,
+      certWarnDays: 30,
+      certFailDays: 14,
+    },
+    {
+      hostname: 'portal.example.com',
+      path: '/',
+      expectedStatus: 200,
+      requireHsts: true,
+      requireNosniff: true,
+      requireReferrerPolicy: true,
+      certWarnDays: 30,
+      certFailDays: 14,
+    },
+  ],
+};

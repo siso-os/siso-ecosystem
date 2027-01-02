@@ -195,3 +195,8 @@ export const HOST_SCAR_VACCINES: readonly ScarVaccine<HostScarState>[] = [
     },
   },
 ];
+
+export { DEFAULT_HEALTHY_LINUX_PROD_STATE, LINUX_PROD_HOST_VACCINES } from './host-scars-linux.ts';
+export type {
+  CgroupSliceSample, LinuxEdgeEndpointSample, LinuxPgRuntimeSample, LinuxProdHostState, LinuxSocketListenerSample,
+} from './host-scars-linux.ts';

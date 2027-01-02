@@ -10,5 +10,10 @@ export { businessVaccines, releasePassed } from './business.ts';
 export type { BusinessEvidence, ReleaseRun } from './business.ts';
 export { multistreamVaccines, runMultistreamGate } from './multistream-gate.ts';
 export type { MultistreamEvidence } from './multistream-gate.ts';
-export { DEFAULT_HEALTHY_HOST_STATE, HOST_SCAR_VACCINES } from './host-scars.ts';
-export type { HostScarState, WorkspaceCleanupSample } from './host-scars.ts';
+export {
+  DEFAULT_HEALTHY_HOST_STATE, DEFAULT_HEALTHY_LINUX_PROD_STATE, HOST_SCAR_VACCINES, LINUX_PROD_HOST_VACCINES,
+} from './host-scars.ts';
+export type {
+  CgroupSliceSample, HostScarState, LinuxEdgeEndpointSample, LinuxPgRuntimeSample, LinuxProdHostState,
+  LinuxSocketListenerSample, WorkspaceCleanupSample,
+} from './host-scars.ts';

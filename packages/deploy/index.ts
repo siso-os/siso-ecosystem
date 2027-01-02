@@ -51,3 +51,13 @@ export { createFlightRecorder, emitReplayTest, FLIGHT_BUNDLE_SCHEMA, FLIGHT_KIND
 export type {
   FlightBundle, FlightEvent, FlightEventInput, FlightKind, FlightRecorder, FlightRecorderOptions, FlightRedactor, FlightValue, ReplayTestOptions,
 } from './flight-recorder.ts';
+export { evaluateBedrockLiveGuard, runBedrockLiveGuard } from './release-box-guard.ts';
+export type {
+  LiveGuardAction, LiveGuardBlastRadius, LiveGuardHostTelemetry, LiveGuardProbeAdapter, LiveGuardRequest, LiveGuardStatus,
+  LiveGuardSurfacePolicy, LiveGuardVerdict,
+} from './release-box-guard.ts';
+export { evaluateRestoreDrill, evaluateWalkGate, oppositeSlot, planAtomicSlotSwitch, selectPrunableReleases } from './release-box.ts';
+export type {
+  AtomicSlotSwitchInput, AtomicSlotSwitchPlan, ReleaseBoxLockState, ReleaseSlot, RestoreDrillInput, RestoreDrillVerdict,
+  StandbyHealthProbe, WalkGateInput, WalkGateVerdict, WalkJourneyStep,
+} from './release-box.ts';

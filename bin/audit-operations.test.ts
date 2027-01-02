@@ -182,3 +182,48 @@ test('slo, duty, incident and fault-injection offline audits pass clean inputs a
   }, 1);
   assert.equal(prodBad['verdict'], 'BLOCK');
 });
+
+test('live-guard and release-box offline audits enforce fail-closed deploy-shield contracts', t => {
+  const dir = makeTmp(t);
+  const shaA = '1'.repeat(40);
+  const shaB = '2'.repeat(40);
+  const art = 'a'.repeat(64);
+  const now = Date.UTC(2027, 0, 2, 0, 0, 0);
+
+  const guardBase = {
+    hosts: [{ host: 'us-box', reachable: true, activeSessions: 0, activeUploadsOrPreps: 0, recentTrafficHits: 0, envDistDrift: false }],
+    policy: { surface: 'box', blastRadius: 'CRITICAL', requiredHosts: ['us-box'] },
+    request: { surface: 'box', action: 'deploy', devProof: 'dev-ok', inGit: true, rollback: 'release-box switch --slot a' },
+  };
+  assert.equal(audit(dir, 'live-guard', guardBase, 0)['status'], 'ALLOW_WINDOW_CLEAR');
+  assert.equal(
+    audit(dir, 'live-guard', { ...guardBase, hosts: [{ ...guardBase.hosts[0], activeSessions: 1 }] }, 1)['status'],
+    'BLOCK_LIVE_IN_USE',
+  );
+
+  const switchPayload = {
+    activeSlot: 'a', activeSha: shaA, targetSha: shaB, expectedArtifactSha256: art, verifiedArtifactSha256: art,
+    standbyHealth: { slot: 'b', httpStatus: 200, reportedSha: shaB, latencyMs: 50, dbOk: true },
+    locks: { liveManual: true, liveHold: true, signedOrderSha: shaB },
+    activeSessions: 0, existingReleaseShas: [shaB, shaA],
+  };
+  assert.equal(audit(dir, 'release-box', { kind: 'slot-switch', payload: switchPayload }, 0)['toSlot'], 'b');
+  assert.equal(audit(dir, 'release-box', { kind: 'slot-switch', payload: { ...switchPayload, activeSessions: 1 } }, 1)['ok'], false);
+
+  const walkPayload = {
+    targetSha: shaB, walkedSha: shaB, walkedAtMs: now - 60_000, nowMs: now,
+    steps: [{ name: 'healthz', httpStatus: 200, serverErrors: 0, passed: true }],
+    baselineSignedInSites: ['s1'], postWalkSignedInSites: ['s1'], rollbackSlotReady: true,
+  };
+  assert.equal(audit(dir, 'release-box', { kind: 'walk-gate', payload: walkPayload }, 0)['ok'], true);
+  assert.equal(audit(dir, 'release-box', { kind: 'walk-gate', payload: { ...walkPayload, postWalkSignedInSites: [] } }, 1)['ok'], false);
+
+  const drillPayload = {
+    runId: '20270101T183835Z', encrypted: true, checksumsVerified: true,
+    backupCompletedAtMs: now - 3_600_000, drillCompletedAtMs: now - 86_400_000, nowMs: now,
+    sourceTables: 10, restoredTables: 10, sourceRows: 100, restoredRows: 100, rowMismatchCount: 0,
+    deadmanConfigured: true, deadmanStatus: 'ok', deadmanLastPingAgeHours: 2, pgArchiveMode: 'on', requirePitr: true,
+  };
+  assert.equal(audit(dir, 'release-box', { kind: 'restore-drill', payload: drillPayload }, 0)['ok'], true);
+  assert.equal(audit(dir, 'release-box', { kind: 'restore-drill', payload: { ...drillPayload, pgArchiveMode: 'off' } }, 1)['ok'], false);
+});

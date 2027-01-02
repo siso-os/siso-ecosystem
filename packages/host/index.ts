@@ -52,3 +52,22 @@ export { DutySpecError, isWithinDutyHours } from './duty-hours.ts';
 export type { DutySpec, Weekday } from './duty-hours.ts';
 export { buildIncidentPacket, INCIDENT_PACKET_SCHEMA, redactIncidentText } from './incident-packet.ts';
 export type { IncidentInput, IncidentPacket, IncidentSeverity } from './incident-packet.ts';
+export {
+  LIVE_AUDIT_SCHEMA, parseLiveAuditManifest, resolveSshTarget,
+} from './audit-live-types.ts';
+export type {
+  AuditFinding, AuditLayer, AuditSeverity, BackupExpectationSpec, EdgeAuditResult, EdgeProbeSnapshot,
+  EdgeTargetSpec, EnvDistDriftSpec, HostAuditResult, HostProbeSnapshot, HostTargetSpec, LayerSummary,
+  LiveAuditDiff, LiveAuditManifest, LiveAuditReceipt, LogExpectationSpec, LogNoiseEntry, PgExpectationSpec,
+  RagStatus, ReleaseDirPolicy, SecurityExpectationSpec, SliceReading, SocketListenerReading, StockAlertHit,
+  StockUnitSpec, TimerPolicy, TimerReading,
+} from './audit-live-types.ts';
+export { redactAuditText, redactEdgeSnapshot, redactHostSnapshot } from './audit-live-redact.ts';
+export { diffLiveAuditReceipts, evaluateLiveAudit, formatLiveAuditTable } from './audit-live-eval.ts';
+export { collectLiveSnapshots, probeEdgeTarget, probeLiveHost } from './audit-live-probe.ts';
+export type { ProbeRuntimeOptions } from './audit-live-probe.ts';
+export {
+  exitCodeForReceipt, filterManifestByHost, LIVE_AUDIT_USAGE, parseLiveAuditArgs, runLiveAudit, runLiveAuditCli,
+} from './audit-live.ts';
+export type { LiveAuditCliOptions, LiveAuditDeps } from './audit-live.ts';
+export { SAMPLE_LIVE_ESTATE_MANIFEST } from './audit-live.sample.ts';
