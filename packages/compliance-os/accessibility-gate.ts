@@ -386,12 +386,19 @@ function findTagClose(text: string, from: number, isJsx: boolean): number {
   return -1;
 }
 
+const JSX_EXPRESSION_KEYWORDS = new Set(['return', 'yield', 'await', 'else', 'default', 'throw', 'case', 'in', 'of']);
+
 function isLikelyJsxGeneric(text: string, ltIndex: number): boolean {
   let p = ltIndex - 1;
   while (p >= 0 && /\s/.test(text[p] ?? '')) p--;
   if (p < 0) return false;
   const prev = text[p] ?? '';
-  return /[A-Za-z0-9_$]/.test(prev);
+  if (!/[A-Za-z0-9_$]/.test(prev)) return false;
+  let start = p;
+  while (start > 0 && /[A-Za-z0-9_$]/.test(text[start - 1] ?? '')) start--;
+  const word = text.slice(start, p + 1);
+  if ((start === 0 || text[start - 1] !== '.') && JSX_EXPRESSION_KEYWORDS.has(word)) return false;
+  return true;
 }
 
 function scanTags(text: string, isJsx: boolean): readonly ScannedTag[] {
@@ -486,6 +493,83 @@ function hasNonEmptyAttr(tag: ScannedTag, name: string): boolean {
 function attrText(tag: ScannedTag, name: string): string | null {
   const attr = tag.attrs.get(name);
   return attr === undefined ? null : attr.literal;
+}
+
+function attrTargetKey(tag: ScannedTag, ...attrNames: readonly string[]): string | null {
+  for (const name of attrNames) {
+    const attr = tag.attrs.get(name);
+    if (attr === undefined) continue;
+    if (attr.isDynamic) {
+      const expr = (attr.raw ?? '').replaceAll(/\s+/g, ' ').trim();
+      if (expr !== '') return `expr:${expr}`;
+    } else if (attr.literal !== null && attr.literal.trim() !== '') {
+      return `lit:${attr.literal.trim()}`;
+    }
+  }
+  return null;
+}
+
+const SELECT_TRIGGER_NAMES = new Set(['SelectTrigger', 'Select.Trigger', 'SelectPrimitive.Trigger']);
+
+function findSelectTriggers(
+  inner: string,
+  innerOffset: number,
+  outerInsideLabel: boolean,
+): readonly ScannedTag[] {
+  const found: ScannedTag[] = [];
+  let labelDepth = outerInsideLabel ? 1 : 0;
+  let i = 0;
+  while (i < inner.length) {
+    const lt = inner.indexOf('<', i);
+    if (lt === -1) break;
+    const next = inner[lt + 1];
+    if (next === '/') {
+      const nameStart = lt + 2;
+      let nameEnd = nameStart;
+      while (nameEnd < inner.length && /[A-Za-z0-9_.-]/.test(inner[nameEnd] ?? '')) nameEnd++;
+      const closeGt = inner.indexOf('>', nameEnd);
+      if (closeGt === -1) break;
+      if (inner.slice(nameStart, nameEnd).toLowerCase() === 'label') {
+        labelDepth = Math.max(0, labelDepth - 1);
+      }
+      i = closeGt + 1;
+      continue;
+    }
+    if (next === undefined || !/[A-Za-z]/.test(next) || isLikelyJsxGeneric(inner, lt)) {
+      i = lt + 1;
+      continue;
+    }
+    let nameEnd = lt + 1;
+    while (nameEnd < inner.length && /[A-Za-z0-9_.-]/.test(inner[nameEnd] ?? '')) nameEnd++;
+    const delim = inner[nameEnd];
+    if (delim !== undefined && !/[\s/>]/.test(delim)) {
+      i = lt + 1;
+      continue;
+    }
+    const gt = findTagClose(inner, nameEnd, true);
+    if (gt === -1) break;
+    const name = inner.slice(lt + 1, nameEnd);
+    const selfClosing = inner[gt - 1] === '/';
+    if (name.toLowerCase() === 'label' && !selfClosing) {
+      labelDepth++;
+    } else if (SELECT_TRIGGER_NAMES.has(name)) {
+      const attrEnd = selfClosing ? gt - 1 : gt;
+      const attrs = parseAttributes(inner, nameEnd, attrEnd, true);
+      found.push({
+        name,
+        lower: name.toLowerCase(),
+        start: innerOffset + lt,
+        end: innerOffset + gt + 1,
+        selfClosing,
+        attrs,
+        innerStart: innerOffset + gt + 1,
+        innerEnd: innerOffset + gt + 1,
+        insideLabel: labelDepth > 0,
+      });
+    }
+    i = gt + 1;
+  }
+  return found;
 }
 
 function isDecorativeMarker(tag: ScannedTag): boolean {
@@ -649,12 +733,92 @@ function hasVisibleFocusIndicator(decls: ReadonlyMap<string, { readonly value: s
   return false;
 }
 
+function splitSelectorList(selector: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i];
+    if (ch === '"' || ch === "'") {
+      i = scanQuoted(selector, i, selector.length) - 1;
+      continue;
+    }
+    if (ch === '(') parenDepth++;
+    else if (ch === ')' && parenDepth > 0) parenDepth--;
+    else if (ch === '[') bracketDepth++;
+    else if (ch === ']' && bracketDepth > 0) bracketDepth--;
+    else if (ch === ',' && parenDepth === 0 && bracketDepth === 0) {
+      const piece = selector.slice(start, i).trim();
+      if (piece !== '') parts.push(piece);
+      start = i + 1;
+    }
+  }
+  const tail = selector.slice(start).trim();
+  if (tail !== '') parts.push(tail);
+  return parts;
+}
+
+function stripBalancedPseudo(
+  selector: string,
+  name: string,
+  shouldStrip: (inner: string) => boolean = () => true,
+): string {
+  const needle = `:${name}(`;
+  let out = '';
+  let i = 0;
+  while (i < selector.length) {
+    if (selector.startsWith(needle, i)) {
+      const open = i + needle.length - 1;
+      let depth = 1;
+      let j = open + 1;
+      while (j < selector.length && depth > 0) {
+        const ch = selector[j];
+        if (ch === '"' || ch === "'") {
+          j = scanQuoted(selector, j, selector.length);
+          continue;
+        }
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        j++;
+      }
+      const inner = selector.slice(open + 1, Math.max(open + 1, j - 1));
+      if (shouldStrip(inner)) {
+        i = j;
+        continue;
+      }
+      out += selector.slice(i, j);
+      i = j;
+      continue;
+    }
+    out += selector[i] ?? '';
+    i++;
+  }
+  return out;
+}
+
+function hasFocusPseudoOutsideNot(selector: string, pseudo: ':focus-visible' | ':focus-within'): boolean {
+  return stripBalancedPseudo(selector, 'not').includes(pseudo);
+}
+
+function hasMatchingAncestor(bases: ReadonlySet<string>, target: string): boolean {
+  for (const base of bases) {
+    if (base === '' || base === '*' || target === base) continue;
+    if (!target.startsWith(base)) continue;
+    if (/^[\s>+~]/.test(target.slice(base.length))) return true;
+  }
+  return false;
+}
+
 function normalizeSelectorBase(selector: string): string {
-  return selector
+  return stripBalancedPseudo(
+    stripBalancedPseudo(selector, 'not'),
+    'has',
+    (inner) => inner.includes(':focus-visible') || inner.includes(':focus-within') || inner.includes(':focus'),
+  )
     .replaceAll(/:focus-visible\b/g, '')
     .replaceAll(/:focus-within\b/g, '')
     .replaceAll(/:focus\b/g, '')
-    .replaceAll(/:not\([^)]*\)/g, '')
     .replaceAll(/\s+/g, ' ')
     .trim();
 }
@@ -699,28 +863,36 @@ function auditCssText(
     }
   }
   const focusVisibleBases = new Set<string>();
+  const focusContainerBases = new Set<string>();
   let hasUniversalFocusVisible = false;
   for (const rule of rules) {
-    if (!rule.selector.includes(':focus-visible') || !hasVisibleFocusIndicator(rule.declarations)) continue;
-    for (const part of rule.selector.split(',')) {
-      if (!part.includes(':focus-visible')) continue;
+    if (!hasVisibleFocusIndicator(rule.declarations)) continue;
+    for (const part of splitSelectorList(rule.selector)) {
+      const hasVisible = hasFocusPseudoOutsideNot(part, ':focus-visible');
+      const hasWithin = hasFocusPseudoOutsideNot(part, ':focus-within');
+      if (!hasVisible && !hasWithin) continue;
       const base = normalizeSelectorBase(part);
-      if (base === '' || base === '*') hasUniversalFocusVisible = true;
-      else focusVisibleBases.add(base);
+      const viaContainer = hasWithin || part.includes(':has(');
+      if (hasVisible && !viaContainer && (base === '' || base === '*')) {
+        hasUniversalFocusVisible = true;
+      } else if (base !== '' && base !== '*') {
+        if (hasVisible && !viaContainer) focusVisibleBases.add(base);
+        else focusContainerBases.add(base);
+      }
     }
   }
   const out: Finding[] = [];
   for (const rule of rules) {
     const outlineOff = resolvesOutlineRemoval(rule.declarations);
     if (outlineOff !== null) {
-      const selectors = rule.selector.split(',').map((s) => s.trim());
+      const selectors = splitSelectorList(rule.selector);
       const missingReplacement = selectors.some((sel) => {
-        if (sel.includes(':focus-visible') && !sel.includes(':not(:focus-visible)')) {
+        if (hasFocusPseudoOutsideNot(sel, ':focus-visible')) {
           return !hasVisibleFocusIndicator(rule.declarations);
         }
         if (hasUniversalFocusVisible) return false;
         const base = normalizeSelectorBase(sel);
-        return !focusVisibleBases.has(base);
+        return !focusVisibleBases.has(base) && !focusContainerBases.has(base) && !hasMatchingAncestor(focusContainerBases, base);
       });
       if (missingReplacement) {
         out.push(
@@ -841,11 +1013,11 @@ function auditMarkupFile(
   const tags = scanTags(clean, isJsx);
   const out: Finding[] = [];
 
-  const labelForIds = new Set<string>();
+  const labelForKeys = new Set<string>();
   for (const tag of tags) {
     if (tag.lower !== 'label') continue;
-    const target = attrText(tag, 'htmlfor') ?? attrText(tag, 'for');
-    if (target !== null && target.trim() !== '') labelForIds.add(target.trim());
+    const key = attrTargetKey(tag, 'htmlfor', 'for');
+    if (key !== null) labelForKeys.add(key);
   }
 
   let hasHtmlDoc = /<!doctype\s+html\b/i.test(clean);
@@ -870,7 +1042,7 @@ function auditMarkupFile(
       continue;
     }
     if (tag.lower === 'body') {
-      hasHtmlDoc = true;
+      if (!isJsx || tag.name === 'body') hasHtmlDoc = true;
       continue;
     }
     if (tag.lower === 'main' || attrText(tag, 'role')?.trim().toLowerCase() === 'main') {
@@ -948,6 +1120,30 @@ function auditMarkupFile(
 
     // 3. <input> / <select> / <textarea> label check
     if (tag.lower === 'input' || tag.lower === 'select' || tag.lower === 'textarea') {
+      if (isJsx && tag.lower === 'select' && tag.name !== 'select' && !tag.selfClosing && tag.innerEnd > tag.innerStart) {
+        const triggers = findSelectTriggers(clean.slice(tag.innerStart, tag.innerEnd), tag.innerStart, tag.insideLabel);
+        if (triggers.length > 0) {
+          for (const trigger of triggers) {
+            const triggerKey = attrTargetKey(trigger, 'id');
+            const triggerHasLabel =
+              trigger.insideLabel ||
+              hasNonEmptyAttr(trigger, 'aria-label') ||
+              hasNonEmptyAttr(trigger, 'aria-labelledby') ||
+              (triggerKey !== null && labelForKeys.has(triggerKey));
+            if (!triggerHasLabel) {
+              out.push(
+                find(
+                  'a11y/form-label',
+                  `${file.path}:${lineAt(starts, trigger.start)}`,
+                  `<${trigger.name}> has no associated <label htmlFor/for>, wrapping <label>, aria-label, or aria-labelledby`,
+                  `Associate a <label htmlFor="..."> or add aria-label/aria-labelledby to <${trigger.name}>.`,
+                ),
+              );
+            }
+          }
+          continue;
+        }
+      }
       const inputType = tag.lower === 'input' ? (attrText(tag, 'type')?.trim().toLowerCase() ?? 'text') : '';
       if (tag.lower === 'input' && (inputType === 'hidden' || inputType === 'submit' || inputType === 'button' || inputType === 'reset')) {
         continue;
@@ -958,12 +1154,12 @@ function auditMarkupFile(
         }
         continue;
       }
-      const id = attrText(tag, 'id')?.trim() ?? '';
+      const idKey = attrTargetKey(tag, 'id');
       const hasLabel =
         tag.insideLabel ||
         hasNonEmptyAttr(tag, 'aria-label') ||
         hasNonEmptyAttr(tag, 'aria-labelledby') ||
-        (id !== '' && labelForIds.has(id));
+        (idKey !== null && labelForKeys.has(idKey));
       if (!hasLabel) {
         out.push(
           find(
