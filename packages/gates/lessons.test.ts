@@ -23,9 +23,9 @@ const hits = (pattern: string, code: string, unless: readonly string[] = []): st
 
 test('every lesson that ships is found by the shared check, fails if removed, and enforces warn vs graduated block', () => {
   const all = readLessons();
-  assert.ok(all.length >= 28, `expected promoted lesson batch 2 (>= 28), got ${all.length}`);
+  assert.ok(all.length >= 53, `expected promoted lesson batch 3 (>= 53), got ${all.length}`);
   const blocking = all.filter((l) => l.enforcement === 'block');
-  assert.ok(blocking.length >= 27, `expected at least 27 graduated blocking lessons, got ${blocking.length}`);
+  assert.ok(blocking.length >= 52, `expected at least 52 graduated blocking lessons, got ${blocking.length}`);
   for (const lesson of all) {
     const { id, bad, good, enforcement, graduation } = lesson;
     const found = (code: string): boolean => knownMistakes('src/a.ts', code).some((m) => m.rule === `lesson/${id}`);
@@ -64,6 +64,55 @@ test('JSX-mode lessons catch planted faults and allow safe code in .tsx files', 
   assert.equal(hasRule('src/Link.tsx', goodLink, 'target-blank-without-noopener'), false);
   assert.equal(hasRule('src/Card.tsx', badCard, 'unsafe-innerhtml-interpolation'), true);
   assert.equal(hasRule('src/Card.tsx', goodCard, 'unsafe-innerhtml-interpolation'), false);
+});
+
+test('batch 3 graduated blocking lessons enforce stop and fail planted-fault detection when removed', () => {
+  const all = readLessons();
+  const byId = new Map(all.map((lesson) => [lesson.id, lesson]));
+  const batch3Ids = [
+    'catch-returns-http-200',
+    'console-log-auth-credential',
+    'cors-wildcard-header-with-credentials',
+    'document-write-dynamic-sink',
+    'express-trust-proxy-boolean-true',
+    'git-force-push-unchecked',
+    'hardcoded-jwt-signing-secret',
+    'http-response-password-field-leak',
+    'jwt-verify-ignore-expiration',
+    'localstorage-stores-auth-secret',
+    'nosql-operator-injection-req',
+    'postmessage-wildcard-target-origin',
+    'prototype-pollution-mutation',
+    'request-direct-fs-access',
+    'request-path-traversal-join',
+    'ssrf-unvalidated-request-fetch',
+    'static-zero-cipher-iv',
+    'truncating-currency-to-cents',
+    'unfiltered-bulk-delete-update',
+    'unsafe-html-insert-adjacent',
+    'user-controlled-regex-redos',
+    'weak-rsa-key-size',
+    'weak-symmetric-cipher',
+    'window-message-unchecked-origin',
+    'world-writable-file-mode',
+  ] as const;
+  for (const id of batch3Ids) {
+    const lesson = byId.get(id);
+    assert.ok(lesson !== undefined, `missing batch 3 lesson ${id}`);
+    assert.equal(lesson.enforcement, 'block', `${id}: expected block enforcement`);
+    assert.ok(lesson.graduation !== undefined, `${id}: expected graduation proof`);
+    assert.equal(lesson.graduation.falsePositives, 0, `${id}: expected 0 false positives`);
+    assert.ok(lesson.graduation.filesScanned >= 1200, `${id}: expected >= 1200 files scanned`);
+    assert.equal(enforcementOf(`lesson/${id}`, all), 'stop', `${id}: expected stop enforcement`);
+    const others = all.filter((other) => other.id !== id);
+    for (const sample of lesson.bad) {
+      assert.equal(knownMistakes('src/a.ts', sample).some((m) => m.rule === `lesson/${id}`), true, `${id}: must catch planted fault`);
+      assert.equal(others.some((other) => findLesson(other, sample).length > 0), false, `${id}: planted fault must fail if removed`);
+    }
+    for (const safe of lesson.good) {
+      assert.equal(knownMistakes('src/a.ts', safe).some((m) => m.rule === `lesson/${id}`), false, `${id}: must allow safe code`);
+    }
+  }
 });
 
 test('graduation to block fails closed without zero-FP corpus evidence', () => {

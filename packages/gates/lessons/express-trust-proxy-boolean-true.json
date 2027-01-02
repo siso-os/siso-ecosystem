@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "app.set('trust proxy', true)",
+    "server.set('trust proxy', true)",
+    "fastify({ $$$ trustProxy: true $$$ })",
+    "Fastify({ $$$ trustProxy: true $$$ })"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "enabling permissive boolean trust proxy lets any client spoof X-Forwarded-For headers and bypass IP-based rate limiting or allowlists",
+  "fix": "Specify the exact hop count (for example `app.set('trust proxy', 1)`) or an explicit list of trusted proxy CIDRs instead of boolean `true`.",
+  "bad": [
+    "app.set('trust proxy', true);",
+    "server.set('trust proxy', true);",
+    "const srv = fastify({ logger: true, trustProxy: true });",
+    "const srv = Fastify({ trustProxy: true });"
+  ],
+  "good": [
+    "app.set('trust proxy', 1);",
+    "const srv = fastify({ trustProxy: ['127.0.0.1', '10.0.0.0/8'] });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

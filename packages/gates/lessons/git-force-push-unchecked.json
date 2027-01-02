@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "spawnSync('git', ['push', '--force', $$$])",
+    "spawn('git', ['push', '--force', $$$])",
+    "execFileSync('git', ['push', '--force', $$$])",
+    "execFile('git', ['push', '--force', $$$], $$$)",
+    "spawnSync('git', ['push', '-f', $$$])",
+    "execFileSync('git', ['push', '-f', $$$])"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "invoking git push --force or -f from code overwrites remote commits without verifying that the remote ref matches what you fetched",
+  "fix": "Avoid force-pushing from automation; when a rewritten feature branch must be updated, use `--force-with-lease` and never target main.",
+  "bad": [
+    "spawnSync('git', ['push', '--force', 'origin', branch]);",
+    "spawn('git', ['push', '--force', 'origin', branch]);",
+    "execFileSync('git', ['push', '--force', 'origin', branch]);",
+    "execFile('git', ['push', '--force', 'origin', branch], cb);",
+    "spawnSync('git', ['push', '-f', 'origin', branch]);",
+    "execFileSync('git', ['push', '-f', 'origin', branch]);"
+  ],
+  "good": [
+    "spawnSync('git', ['push', 'origin', branch]);",
+    "execFileSync('git', ['push', '--force-with-lease', 'origin', branch]);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

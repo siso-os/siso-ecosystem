@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "fs.readFile(req.query.$KEY, $$$)",
+    "fs.readFileSync(req.query.$KEY, $$$)",
+    "fs.readFile(req.params.$KEY, $$$)",
+    "fs.writeFile(req.body.$KEY, $$$)",
+    "fs.writeFileSync(req.body.$KEY, $$$)",
+    "fs.unlinkSync(req.params.$KEY)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "passing request input directly as a filesystem path enables arbitrary file read, overwrite, or deletion",
+  "fix": "Map request identifiers to an allowlist or resolve inside a fixed root directory and verify containment before calling `fs` APIs.",
+  "bad": [
+    "fs.readFile(req.query.file, 'utf8', onRead);",
+    "const raw = fs.readFileSync(req.query.path, 'utf8');",
+    "fs.readFile(req.params.doc, 'utf8', onRead);",
+    "fs.writeFile(req.body.dest, data, onWrite);",
+    "fs.writeFileSync(req.body.output, content);",
+    "fs.unlinkSync(req.params.target);"
+  ],
+  "good": [
+    "const raw = fs.readFileSync(resolveSafeAsset(req.query.path), 'utf8');",
+    "fs.writeFileSync(resolveSafeUpload(req.body.output), content);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

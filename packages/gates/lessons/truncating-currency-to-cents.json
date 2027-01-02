@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "Math.floor($OBJ.amount * 100)",
+    "Math.floor($OBJ.price * 100)",
+    "Math.floor($OBJ.total * 100)",
+    "Math.trunc($OBJ.amount * 100)",
+    "Math.trunc($OBJ.price * 100)",
+    "Math.trunc($OBJ.total * 100)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "truncating float currency * 100 with Math.floor or Math.trunc silently drops cents due to IEEE-754 representation (19.99 * 100 becomes 1998)",
+  "fix": "Store and transmit money as integer minor units; when converting a validated decimal input once at the boundary, use `Math.round(...)` or exact decimal parsing.",
+  "bad": [
+    "const cents = Math.floor(item.amount * 100);",
+    "const cents = Math.floor(product.price * 100);",
+    "const cents = Math.floor(invoice.total * 100);",
+    "const cents = Math.trunc(item.amount * 100);",
+    "const cents = Math.trunc(product.price * 100);",
+    "const cents = Math.trunc(invoice.total * 100);"
+  ],
+  "good": [
+    "const cents = Math.round(item.amount * 100);",
+    "const cents = parseMinorUnits(product.priceText);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}
