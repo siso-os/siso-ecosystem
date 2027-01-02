@@ -12,6 +12,7 @@ import { brief, quality, qualityUsage } from './audit/quality.ts';
 import { durabilityUsage, ownership, redelivery } from './audit/durability.ts';
 
 const usage = `usage: siso audit <check> <input> [args...]
+  live --manifest ESTATE.json    read-only 6-layer live host & edge audit (--host, --json, --diff, --strict)
   kv DIR                         lint prompt cache prefixes
   claims CLAIMS.json FILE...     scan documents for retired claims
   coverage RULES.json MAP.json   check rule gates and fixtures relative to MAP
@@ -167,6 +168,10 @@ async function check(command: string, file: string, args: readonly string[]) {
 
 export async function auditMain([command, file, ...rest]: readonly string[]): Promise<number> {
   if (command === '--help') { process.stdout.write(usage); return 0; }
+  if (command === 'live') {
+    const { runLiveAuditCli } = await import('../packages/host/index.ts');
+    return runLiveAuditCli(file === undefined ? [] : [file, ...rest]);
+  }
   try {
     if (!command || !file) throw new Error(usage);
     const report = await check(command, file, rest);

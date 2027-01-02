@@ -20,6 +20,8 @@ export const operationsUsage = `  waves CHANGES.json             check whether c
   incident INPUT.json            scrub and pack an incident report
   fault-injection PLAN.json      run deterministic chaos fault-injection gate
   product SPEC.json              audit content, analytics, localization and regulated trades
+  live-guard INPUT.json          evaluate fail-closed pre-flight live-change guard policy
+  release-box INPUT.json         evaluate atomic slot-switch, walk-gate or restore-drill contract
 `;
 
 function files(input: unknown) {
@@ -133,6 +135,8 @@ export async function operations(command: string, file: string) {
     case 'incident': return incident(json(file));
     case 'fault-injection': return faultInjection(json(file));
     case 'product': return product(json(file));
+    case 'live-guard': return liveGuard(json(file));
+    case 'release-box': return releaseBox(json(file));
     default: return undefined;
   }
 }
@@ -224,4 +228,176 @@ async function product(input: unknown) {
   const parsed = parseProductIntegrityInput(input);
   if (!parsed.ok) throw new Error(parsed.error);
   return auditProductIntegrity(parsed.value);
+}
+
+async function liveGuard(input: unknown) {
+  const row = record(input, ['hosts', 'policy', 'request']);
+  const policyRow = record(row['policy'], [
+    'surface', 'blastRadius', 'requiredHosts', 'isSharedSupervisor',
+    'protectsLiveSessions', 'protectsActiveUploads', 'protectsRecentTraffic',
+  ]);
+  const blast = policyRow['blastRadius'];
+  if (blast !== 'LOW' && blast !== 'MEDIUM' && blast !== 'HIGH' && blast !== 'CRITICAL') {
+    throw new Error('expected LOW, MEDIUM, HIGH or CRITICAL blastRadius');
+  }
+  const reqRow = record(row['request'], ['surface', 'action', 'devProof', 'inGit', 'rollback', 'emergencyOutage']);
+  const action = reqRow['action'];
+  if (action !== 'read' && action !== 'edit' && action !== 'restart' && action !== 'deploy') {
+    throw new Error('expected read, edit, restart or deploy action');
+  }
+  const hosts = rows(row['hosts']).map((item) => {
+    const h = record(item, [
+      'host', 'reachable', 'error', 'activeSessions', 'activeUploadsOrPreps',
+      'recentTrafficHits', 'envDistDrift', 'envDistDriftDetail', 'activeRelease',
+    ]);
+    if (typeof h['reachable'] !== 'boolean' || typeof h['envDistDrift'] !== 'boolean') {
+      throw new Error('host telemetry requires boolean reachable and envDistDrift');
+    }
+    return {
+      host: name(h['host']),
+      reachable: h['reachable'],
+      ...(h['error'] === undefined ? {} : { error: name(h['error']) }),
+      activeSessions: count(h['activeSessions']),
+      activeUploadsOrPreps: count(h['activeUploadsOrPreps']),
+      recentTrafficHits: count(h['recentTrafficHits']),
+      envDistDrift: h['envDistDrift'],
+      ...(h['envDistDriftDetail'] === undefined ? {} : { envDistDriftDetail: name(h['envDistDriftDetail']) }),
+      ...(h['activeRelease'] === undefined ? {} : { activeRelease: h['activeRelease'] === null ? null : name(h['activeRelease']) }),
+    };
+  });
+  const optBool = (v: unknown, label: string): boolean | undefined => {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'boolean') throw new Error(`expected boolean ${label}`);
+    return v;
+  };
+  const optStr = (v: unknown): string | null | undefined => {
+    if (v === undefined || v === null) return v;
+    return name(v);
+  };
+  const isShared = optBool(policyRow['isSharedSupervisor'], 'isSharedSupervisor');
+  const liveSessions = optBool(policyRow['protectsLiveSessions'], 'protectsLiveSessions');
+  const activeUploads = optBool(policyRow['protectsActiveUploads'], 'protectsActiveUploads');
+  const recentTraffic = optBool(policyRow['protectsRecentTraffic'], 'protectsRecentTraffic');
+  const inGit = optBool(reqRow['inGit'], 'inGit');
+  const devProof = optStr(reqRow['devProof']);
+  const rollback = optStr(reqRow['rollback']);
+  const emergencyOutage = optStr(reqRow['emergencyOutage']);
+  const { evaluateBedrockLiveGuard } = await import('../../packages/deploy/index.ts');
+  const verdict = evaluateBedrockLiveGuard(
+    hosts,
+    {
+      surface: name(policyRow['surface']),
+      blastRadius: blast,
+      requiredHosts: names(policyRow['requiredHosts']),
+      ...(isShared === undefined ? {} : { isSharedSupervisor: isShared }),
+      ...(liveSessions === undefined ? {} : { protectsLiveSessions: liveSessions }),
+      ...(activeUploads === undefined ? {} : { protectsActiveUploads: activeUploads }),
+      ...(recentTraffic === undefined ? {} : { protectsRecentTraffic: recentTraffic }),
+    },
+    {
+      surface: name(reqRow['surface']),
+      action,
+      ...(devProof === undefined ? {} : { devProof }),
+      ...(inGit === undefined ? {} : { inGit }),
+      ...(rollback === undefined ? {} : { rollback }),
+      ...(emergencyOutage === undefined ? {} : { emergencyOutage }),
+    },
+  );
+  return { ok: verdict.exitCode === 0, ...verdict };
+}
+
+async function releaseBox(input: unknown) {
+  const row = record(input, ['kind', 'payload']);
+  const kind = row['kind'];
+  const { evaluateRestoreDrill, evaluateWalkGate, planAtomicSlotSwitch } = await import('../../packages/deploy/index.ts');
+  if (kind === 'slot-switch') {
+    const p = record(row['payload']);
+    const activeSlot = p['activeSlot'];
+    if (activeSlot !== 'a' && activeSlot !== 'b') throw new Error('expected activeSlot a or b');
+    const sh = record(p['standbyHealth'], ['slot', 'httpStatus', 'reportedSha', 'latencyMs', 'dbOk']);
+    if ((sh['slot'] !== 'a' && sh['slot'] !== 'b') || typeof sh['dbOk'] !== 'boolean') {
+      throw new Error('invalid standbyHealth');
+    }
+    const lk = record(p['locks'], ['liveManual', 'liveHold', 'signedOrderSha']);
+    if (typeof lk['liveManual'] !== 'boolean' || typeof lk['liveHold'] !== 'boolean') {
+      throw new Error('invalid locks');
+    }
+    return planAtomicSlotSwitch({
+      activeSlot,
+      activeSha: name(p['activeSha']),
+      targetSha: name(p['targetSha']),
+      expectedArtifactSha256: name(p['expectedArtifactSha256']),
+      verifiedArtifactSha256: name(p['verifiedArtifactSha256']),
+      standbyHealth: {
+        slot: sh['slot'],
+        httpStatus: count(sh['httpStatus']),
+        reportedSha: name(sh['reportedSha']),
+        latencyMs: count(sh['latencyMs']),
+        dbOk: sh['dbOk'],
+      },
+      locks: {
+        liveManual: lk['liveManual'],
+        liveHold: lk['liveHold'],
+        signedOrderSha: lk['signedOrderSha'] === null ? null : name(lk['signedOrderSha']),
+      },
+      activeSessions: count(p['activeSessions']),
+      existingReleaseShas: names(p['existingReleaseShas']),
+      ...(p['keepReleases'] === undefined ? {} : { keepReleases: count(p['keepReleases'], 1) }),
+      ...(p['maxStandbyLatencyMs'] === undefined ? {} : { maxStandbyLatencyMs: count(p['maxStandbyLatencyMs'], 1) }),
+    });
+  }
+  if (kind === 'walk-gate') {
+    const p = record(row['payload']);
+    if (typeof p['rollbackSlotReady'] !== 'boolean') throw new Error('expected boolean rollbackSlotReady');
+    const steps = rows(p['steps']).map((s) => {
+      const st = record(s, ['name', 'httpStatus', 'serverErrors', 'passed']);
+      if (typeof st['passed'] !== 'boolean') throw new Error('step requires boolean passed');
+      return { name: name(st['name']), httpStatus: count(st['httpStatus']), serverErrors: count(st['serverErrors']), passed: st['passed'] };
+    });
+    return evaluateWalkGate({
+      targetSha: name(p['targetSha']),
+      walkedSha: name(p['walkedSha']),
+      walkedAtMs: count(p['walkedAtMs']),
+      nowMs: count(p['nowMs']),
+      ...(p['maxWalkAgeMs'] === undefined ? {} : { maxWalkAgeMs: count(p['maxWalkAgeMs'], 1) }),
+      steps,
+      baselineSignedInSites: names(p['baselineSignedInSites']),
+      postWalkSignedInSites: names(p['postWalkSignedInSites']),
+      rollbackSlotReady: p['rollbackSlotReady'],
+    });
+  }
+  if (kind === 'restore-drill') {
+    const p = record(row['payload']);
+    const dmStatus = p['deadmanStatus'];
+    if (dmStatus !== 'ok' && dmStatus !== 'not_configured' && dmStatus !== 'stale' && dmStatus !== 'error') {
+      throw new Error('invalid deadmanStatus');
+    }
+    if (typeof p['encrypted'] !== 'boolean' || typeof p['checksumsVerified'] !== 'boolean' || typeof p['deadmanConfigured'] !== 'boolean') {
+      throw new Error('restore-drill requires boolean encrypted, checksumsVerified and deadmanConfigured');
+    }
+    const dmAge = p['deadmanLastPingAgeHours'];
+    if (dmAge !== null && (typeof dmAge !== 'number' || !Number.isFinite(dmAge))) {
+      throw new Error('deadmanLastPingAgeHours must be number or null');
+    }
+    return evaluateRestoreDrill({
+      runId: name(p['runId']),
+      encrypted: p['encrypted'],
+      checksumsVerified: p['checksumsVerified'],
+      backupCompletedAtMs: count(p['backupCompletedAtMs']),
+      drillCompletedAtMs: count(p['drillCompletedAtMs']),
+      nowMs: count(p['nowMs']),
+      sourceTables: count(p['sourceTables']),
+      restoredTables: count(p['restoredTables']),
+      sourceRows: count(p['sourceRows']),
+      restoredRows: count(p['restoredRows']),
+      rowMismatchCount: count(p['rowMismatchCount']),
+      deadmanConfigured: p['deadmanConfigured'],
+      deadmanStatus: dmStatus,
+      deadmanLastPingAgeHours: dmAge,
+      ...(p['pgArchiveMode'] === undefined ? {} : { pgArchiveMode: name(p['pgArchiveMode']) }),
+      ...(p['pgArchiverFailedCount'] === undefined ? {} : { pgArchiverFailedCount: count(p['pgArchiverFailedCount']) }),
+      ...(p['requirePitr'] === undefined ? {} : { requirePitr: Boolean(p['requirePitr']) }),
+    });
+  }
+  throw new Error('expected release-box kind: slot-switch, walk-gate or restore-drill');
 }
