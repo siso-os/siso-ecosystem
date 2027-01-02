@@ -200,3 +200,50 @@ describe('schema-key-align-gate prose and literals', () => {
     assert.deepEqual(ro, afterMut);
   });
 });
+
+describe('schema-key-align-gate expression FROM and PL/pgSQL INTO', () => {
+  test('EXTRACT/TRIM/SUBSTRING/OVERLAY ignore argument FROM with nested parens, keeping subqueries', () => {
+    const okQueries = [
+      'SELECT EXTRACT(EPOCH FROM started_at) FROM app.rooms', 'SELECT EXTRACT(EPOCH FROM now() - started_at) FROM app.rooms',
+      'SELECT EXTRACT(DAY FROM COALESCE(ended_at, created_at)) FROM app.rooms', 'SELECT EXTRACT(EPOCH FROM EXTRACT(DAY FROM started_at)) FROM app.rooms',
+      "SELECT TRIM(BOTH ' ' FROM col), TRIM(LEADING '0' FROM lower(col)) FROM app.rooms",
+      'SELECT SUBSTRING(col FROM 1 FOR 3), SUBSTRING(lower(col) FROM start_pos FOR len) FROM app.rooms',
+      'SELECT OVERLAY(col PLACING replacement FROM start_pos FOR len) FROM app.rooms',
+    ];
+    for (const q of okQueries) assert.deepEqual(tableRefs(q), ['rooms'], q);
+    const nested = 'SELECT EXTRACT(EPOCH FROM started_at - (SELECT asked_at FROM app.rooms)) FROM app.items';
+    assert.deepEqual(tableRefs(nested), ['rooms', 'items']);
+    const r = checkSchemaKeyAlign(tree({
+      'db/migrations/0001_a.sql': 'CREATE TABLE app.rooms (id int, asked_at timestamptz); CREATE TABLE app.items (id int, started_at timestamptz, col text);',
+      'src/ok.ts': `export const q = \`${nested}\`;\nexport const t = "SELECT TRIM(BOTH ' ' FROM col), SUBSTRING(col FROM 1 FOR 3) FROM app.items";\n`,
+      'src/bad.ts': "export const q1 = `SELECT EXTRACT(EPOCH FROM started_at - (SELECT asked_at FROM missing_table)) FROM app.items`;\n"
+        + "export const q2 = `SELECT TRIM(' ' FROM (SELECT col FROM missing_trim)) FROM app.items`;\n",
+    }), opts);
+    assert.deepEqual(codes(r), ['unknown-table', 'unknown-table']);
+    assert.deepEqual(r.findings.map((f) => f.message.match(/"([^"]+)"/)?.[1]), ['missing_table', 'missing_trim']);
+  });
+  test('PL/pgSQL INTO variables are ignored; table-target INTO, DML and CTEs stay accurate', () => {
+    const plpgsql = ['DO $$ DECLARE v_a uuid; v_i uuid; BEGIN SELECT id INTO v_a FROM app.users;',
+      'INSERT INTO app.items (owner_id) VALUES (v_a) RETURNING id INTO v_i; END $$;'].join(' ');
+    const cases: [string, string[]][] = [
+      [plpgsql, ['users', 'items']], ['SELECT id INTO STRICT v_a FROM app.users', ['users']],
+      ['SELECT col INTO v_rec.field FROM app.users', ['users']], ['UPDATE app.items SET x = 1 WHERE id = $1 RETURNING id INTO v_i', ['items']],
+      ['DELETE FROM app.items WHERE id = $1 RETURNING id INTO STRICT v_i', ['items']], ['SELECT id INTO TABLE tbl_t FROM app.users', ['tbl_t', 'users']],
+      ['SELECT id INTO TEMP TABLE tmp_t FROM app.users', ['tmp_t', 'users']], ['SELECT id INTO UNLOGGED TABLE ul_t FROM app.users', ['ul_t', 'users']],
+      ['INSERT INTO missing_tbl VALUES (1)', ['missing_tbl']], ['MERGE INTO missing_tbl USING app.users ON true', ['missing_tbl']],
+      ['SELECT * FROM missing_tbl', ['missing_tbl']], ['UPDATE missing_tbl SET a = 1', ['missing_tbl']],
+      ['DELETE FROM missing_tbl', ['missing_tbl']], ['SELECT * FROM app.users JOIN missing_tbl ON true', ['users', 'missing_tbl']],
+      ['WITH recent AS (SELECT id FROM app.users) SELECT * FROM recent', ['users']],
+      ['WITH RECURSIVE t AS (SELECT id FROM app.users UNION ALL SELECT id FROM t) SELECT * FROM t', ['users']],
+      ['WITH a AS (SELECT id FROM app.users), b AS (SELECT id FROM a) INSERT INTO app.items SELECT id FROM b', ['users', 'items']],
+    ];
+    for (const [sql, expected] of cases) assert.deepEqual(tableRefs(sql), expected, sql);
+    assert.equal(tableRefs('FETCH NEXT FROM cur INTO v_row').includes('v_row'), false);
+    const r = checkSchemaKeyAlign(tree({
+      'db/migrations/0001_a.sql': 'CREATE TABLE app.users (id uuid); CREATE TABLE app.items (id uuid, owner_id uuid);',
+      'src/ok.ts': `export const q = \`${plpgsql}\`;\n`, 'src/bad.ts': `export const q = \`${plpgsql.replace('app.items', 'app.nonexistent')}\`;\n`,
+    }), opts);
+    assert.deepEqual(codes(r), ['unknown-table']);
+    assert.deepEqual(r.findings.map((f) => [f.subject, f.message.match(/"([^"]+)"/)?.[1]]), [['src/bad.ts:1', 'nonexistent']]);
+  });
+});
