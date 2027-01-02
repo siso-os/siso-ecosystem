@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { main } from './bin/siso-walks.ts';
-import { openChrome, type Browser } from './chrome.ts';
+import { openChrome, type Browser } from '../ui-verify/index.ts';
 import { walkForms } from './form-walk.ts';
 import { walkRoles, type WalkRole } from './role-walk.ts';
 

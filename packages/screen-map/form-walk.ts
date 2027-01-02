@@ -3,8 +3,7 @@
 // It waits half-way and at the end, because a save or a refresh that comes back late is what wipes a field. It presses no button and
 // submits nothing, but the page's own saving while typing does go out, so it opens loopback and dev.* only.
 import { isRecord } from '../contract/contract.api.ts';
-import { openChrome, type Browser, type CdpPage } from './chrome.ts';
-import { classifyOrigin } from './dev-fuzz-guard.ts';
+import { classifyOrigin, openChrome, type Browser, type CdpPage } from '../ui-verify/index.ts';
 import { judgeTyping, textFor, type FormProblem, type Sample } from './form-walk.core.ts';
 
 export interface FormWalkOptions {

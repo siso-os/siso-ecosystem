@@ -3,11 +3,8 @@
 // The screens come from the menu itself, so a new menu item is walked without anyone listing it. Every visit is a browser of its own, and
 // it only reads: a request that is not GET, HEAD or OPTIONS is refused, and a link that signs out is not followed.
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
-import { openChrome, type Browser, type CdpPage } from './chrome.ts';
-import { isWaiting } from './cut-off.core.ts';
-import { mayVisit } from './cut-off.ts';
+import { isDestructiveLabel, isWaiting, mayVisit, openChrome, type Browser, type CdpPage } from '../ui-verify/index.ts';
 import { judgeBlocked, judgeOffered, type Visit, type WalkProblem } from './role-walk.core.ts';
-import { isDestructiveLabel } from './smoke.ts';
 
 export interface WalkRole {
   readonly name: string;

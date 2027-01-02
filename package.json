@@ -75,7 +75,7 @@
     "siso-compliance": "./packages/compliance-os/bin/siso-compliance.ts",
     "siso-identity": "./packages/identity-os/bin/siso-identity.ts",
     "siso-db-rehearse": "./bin/siso-db-rehearse.ts",
-    "siso-walks": "./packages/ui-verify/bin/siso-walks.ts",
+    "siso-walks": "./packages/screen-map/bin/siso-walks.ts",
     "siso-data-resilience": "./packages/db/bin/siso-data-resilience.ts",
     "siso-diff-mutants": "./.out/speed/siso-diff-mutants.mjs",
     "siso-disk": "./bin/siso-disk.ts",

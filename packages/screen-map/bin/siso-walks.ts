@@ -6,8 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isRecord, readJsonFile, shape } from '../../contract/contract.api.ts';
-import { readCookieFileLines } from '../auth-headers.ts';
-import type { Browser } from '../chrome.ts';
+import { readCookieFileLines, type Browser } from '../../ui-verify/index.ts';
 import { formatForms, walkForms } from '../form-walk.ts';
 import { formatWalk, walkRoles, type RoleWalkOptions, type WalkRole } from '../role-walk.ts';
 
