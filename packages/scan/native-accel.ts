@@ -117,8 +117,8 @@ function verified(tool: NativeAccelTool, path: string, place: Place, crate: stri
 
 /**
  * The binary to use, or why there is none. Looks at: `binary`; the tool's variable; then, unless SISO_NATIVE_OFF is 1, SISO_ECOSYSTEM_NATIVE_DIR;
- * SISO_NATIVE_BIN_DIR or without it the two caches of this machine; crates/<tool>/target/release; PATH. The first that is there must be right: one that is not throws,
- * and no later place is tried. A digest shows that a cached binary is whole, not that its source is still the one here.
+ * SISO_NATIVE_BIN_DIR or without it the two caches of this machine; crates/<tool>/target/release; PATH. The first that is there must be
+ * right: one that is not throws, and no later place is tried. A digest shows that a cached binary is whole, not that its source is still the one here.
  */
 export function resolveNativeTool(tool: NativeAccelTool, o: NativeAccelOptions = {}): NativeResolution {
   const env = o.env ?? process.env, named = o.binary ?? env[NATIVE_ACCEL_TOOLS[tool]];

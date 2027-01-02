@@ -158,7 +158,10 @@ export function readTarGz(bytes: Uint8Array, limits: TarLimits = TAR_LIMITS): Pa
     const mode = octalField(h, 100, 8)
     if (size === null || mode === null) return err(`unreadable size or mode for ${JSON.stringify(path)}`)
     if (type !== '0' && type !== '\0' && type !== '5') {
-      const what: Record<string, string> = { '1': 'hard link', '2': 'symlink', '3': 'character device', '4': 'block device', '6': 'fifo', x: 'pax header', g: 'pax global header', L: 'GNU long name', K: 'GNU long link' }
+      const what: Record<string, string> = {
+        '1': 'hard link', '2': 'symlink', '3': 'character device', '4': 'block device', '6': 'fifo',
+        x: 'pax header', g: 'pax global header', L: 'GNU long name', K: 'GNU long link',
+      }
       return err(`${JSON.stringify(path)} is a ${what[type] ?? `type ${JSON.stringify(type)} entry`}: only files and directories are allowed`)
     }
     const isDir = type === '5'
@@ -167,7 +170,10 @@ export function readTarGz(bytes: Uint8Array, limits: TarLimits = TAR_LIMITS): Pa
     if (bad !== null) return err(`unsafe name ${JSON.stringify(path)}: ${bad}`)
     if (seen.has(path)) return err(`duplicate entry ${path}`)
     const segs = path.split('/')
-    for (let i = 1; i < segs.length; i++) if (files.has(segs.slice(0, i).join('/'))) return err(`${path} is nested under the file ${segs.slice(0, i).join('/')}`)
+    for (let i = 1; i < segs.length; i++) {
+      const parent = segs.slice(0, i).join('/')
+      if (files.has(parent)) return err(`${path} is nested under the file ${parent}`)
+    }
     if (!isDir && parents.has(path)) return err(`file ${path} would replace a directory of the same name`)
     if (isDir && size !== 0) return err(`directory ${path} claims ${size} bytes`)
     if (size > limits.maxFileBytes) return err(`${path} is ${size} bytes (max ${limits.maxFileBytes})`)
