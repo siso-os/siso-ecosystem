@@ -10,12 +10,13 @@ node bin/siso.ts finops reconcile --config day.json
 node bin/siso.ts finops harness --config harness.json
 node bin/siso.ts finops tax --config tax.json
 node bin/siso.ts finops close --config close.json
+node bin/siso.ts finops daily --config calls.json
 ```
 
 Exit 0 is clean (`WARN` included), 1 has findings, or a budget at `THROTTLE` or `HARD_STOP`, 2 is bad usage. `--json` prints
 `siso.finops/1`, `siso.money-harness/1` (`harness`), `siso.tax-einvoice/1` (`tax`), or `siso.revenue-close/1` (`close`).
 
-In code: `import { evaluateBudget, checkLedger, reconcileDay, runAdversarialMoneyHarness, evaluateIdiotIndex, evaluateTaxEinvoiceBatch, evaluateRevenueClose } from '../finops-os/index.ts'`.
+In code: `import { evaluateBudget, dailyBudget, checkLedger, reconcileDay, runAdversarialMoneyHarness, evaluateIdiotIndex, evaluateTaxEinvoiceBatch, evaluateRevenueClose } from '../finops-os/index.ts'`.
 
 ## budget
 
@@ -48,6 +49,17 @@ app.run('spend', { phase: 'after', id, amountMinor: 87 });
 - `budgetReport(ports, scope)` gives the level, for a screen or for choosing a cheaper model at `THROTTLE`.
 
 An app that does not want it: `createFoundation(ports, { off: ['spend-breaker'] })`. Its record then says that it is switched off.
+
+## daily provider ceiling
+
+`dailyBudget({ limit, what, code })` is the backstop in front of a metered provider (voice, ID checks, model calls, SMS). Call
+`admit(units, key?)` **before** the paid request: past today's `limit` it throws `BudgetExceeded` (`status` 429, your `code`), so a
+retry loop or stuck queue is refused before it costs anything. A `key` admitted today is free (the provider's own idempotent
+session), a refusal counts nothing, and the count starts again at 00:00 UTC. The ceiling is per process: run one per host.
+
+Before you set a limit, replay a call log through it: `siso finops daily --config calls.json`, where `calls.json` is
+`{ "limit", "what", "code", "calls": [{ "atMs", "units", "key"? }] }`. It prints what each UTC day admitted and every call it
+would have refused, and exits 1 when it refuses any.
 
 ## ledger
 
