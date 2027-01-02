@@ -13,7 +13,8 @@ import { join } from 'node:path';
 import { field, parseJson, readJsonOrNull, strings } from '../contract/contract.api.ts';
 import type { V2Finding as Finding } from '../gates/index.ts';
 
-export const UPGRADE_HELD = 'gates.upgrade.json', UPGRADE_HELD_SCHEMA = 'siso.upgrade-held/1';
+export const UPGRADE_HELD = 'gates.upgrade.json';
+const UPGRADE_HELD_SCHEMA = 'siso.upgrade-held/1';
 export const CAPTURE = 'node .agents/siso-kit.ts upgraded . --capture';
 const LOCK = 'kit.lock', LOWER = 'node .agents/siso-kit.ts upgraded . --lower';
 /** Families that are never held. A leak, money or a way in does not get safer by being old, and a check that did not run or an
