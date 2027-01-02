@@ -48,7 +48,7 @@
       "command": [
         "node",
         "--test",
-        "packages/compound/compound.test.ts"
+        "packages/scar-promote/compound/compound.test.ts"
       ],
       "exitCode": 0,
       "passed": true,

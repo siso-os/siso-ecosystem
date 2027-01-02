@@ -1,6 +1,6 @@
 // scaffoldAstGrepRule: the files that make a class of failure a Bedrock rule. The text is made from the class alone: no word of the
 // client's scar goes in, neither its id nor its title. What the caller brings (a pattern, examples) goes through the fence.
-import { renderRuleTestYaml, renderRuleYaml } from '../compound/scar-to-rule.api.ts';
+import { renderRuleTestYaml, renderRuleYaml } from './compound/scar-to-rule.api.ts';
 import { err, ok, type Parsed } from '../contract/index.ts';
 import { UNIVERSAL_CLASSES, type RuleSpec } from './classes.ts';
 import { checkOssFence, type FenceText } from './fence.ts';

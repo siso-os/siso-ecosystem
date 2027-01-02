@@ -19,7 +19,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { generateScarRule } from '../compound/scar-to-rule.api.ts';
+import { generateScarRule } from './compound/scar-to-rule.api.ts';
 import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 import { parseLesson } from '../gates/index.ts';
 import { PRIMITIVES } from './classes.ts';

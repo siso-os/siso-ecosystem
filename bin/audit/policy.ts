@@ -1,11 +1,12 @@
 // Replay evidence against policies. No HTTP requests, model calls or policy hooks.
 import { parseJson } from '../../packages/contract/contract.api.ts';
+import { ossGate } from './oss-gate.core.ts';
 import { count, findings, json, name, names, record, rows } from './input.ts';
 
 export const policyUsage = `  receipt SIGNED.json WANT.json  verify a release against independently pinned keys
   access RESPONSES.json          check allow/deny outcomes and forbidden canaries
   copy COPY.json                 check public fields for denied terms and domains
-  oss-fast PLAN.json             scan text and deny terms through oss_gate_fast
+  oss-fast PLAN.json             scan text and deny terms with the fast first-look rules
   slots TABLE.json               check host capability extensions for collisions
   actions TRANSITIONS.json       check proposal state changes against the action graph
 `;
@@ -61,12 +62,11 @@ async function ossFast(input: unknown) {
   if (terms.some(term => /[\r\n]/.test(term)) || typeof row['text'] !== 'string') {
     throw new Error('expected single-line denyTerms and string text');
   }
-  const { run } = await import('../../packages/blood-tools/index.ts');
   const envelope = `siso.oss-gate/1 terms=${terms.length}\n${[...terms, row['text']].join('\n')}`;
-  const result = run('oss_gate_fast', Buffer.from(envelope, 'utf8').toString('latin1'), { onUntrusted: 'ts' });
+  const result = ossGate(Buffer.from(envelope, 'utf8').toString('latin1'));
   if (result.exit !== 0 && result.exit !== 1) throw new Error('oss_gate_fast rejected input envelope');
   const parsed = record(parseJson(Buffer.from(result.out, 'latin1').toString('utf8')));
-  return { ok: result.exit === 0 && parsed['ok'] === true, by: result.by, bytes: parsed['bytes'], findings: parsed['findings'] };
+  return { ok: result.exit === 0 && parsed['ok'] === true, by: 'ts', bytes: parsed['bytes'], findings: parsed['findings'] };
 }
 
 export async function policy(command: string, file: string) {

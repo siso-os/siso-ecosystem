@@ -994,7 +994,7 @@ jobs:
           set -eu
           git diff --exit-code HEAD
           mkdir -p .siso/certify
-          node packages/flywheel/bin/siso-next-work.ts --repo . --tree "$CERTIFY_TREE" --json > .siso/certify/next-work.json
+          node packages/scar-promote/flywheel/bin/siso-next-work.ts --repo . --tree "$CERTIFY_TREE" --json > .siso/certify/next-work.json
       - id: record
         name: Write RUN record
         if: ${{ !cancelled() }}

@@ -56,7 +56,7 @@
     "siso-people-graph-data",
     "packages/radar/collect-labs.ts",
     "packages/radar/bin/siso-radar-harvest.ts",
-    "packages/flywheel/bin/siso-next-work.ts",
+    "packages/scar-promote/flywheel/bin/siso-next-work.ts",
     "packages/kit/auto-update.ts"
    ],
    "rule": "SPDX fence + n=5 cap-box falsifier + cross-family review before promotion."
@@ -128,7 +128,7 @@
    "physicalFloor": "weekly diff -> n=5 cap-box -> canary",
    "repoPaths": [
     "packages/radar/bin/siso-radar-harvest.ts",
-    "packages/flywheel/bin/siso-next-work.ts",
+    "packages/scar-promote/flywheel/bin/siso-next-work.ts",
     "packages/kit/auto-update.ts"
    ]
   }

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inputsSha } from '../../flywheel/lib/util.ts';
+import { inputsSha } from '../../scar-promote/flywheel/lib/util.ts';
 import { treeFresh, worldFresh } from '../lib/fresh.ts';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-truth-score.ts');

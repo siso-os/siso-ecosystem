@@ -2,10 +2,11 @@ import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { NATIVE_TSC } from '../contract/contract.api.ts';
-import { IMPROVEMENT_REL } from '../compound/index.ts';
 import { categories, higher, lower } from './categories.ts';
 import type { Category, Manifest, Polarity, Probe, Recipe, Unit } from './categories.ts';
 
+/** Where `siso compound promote` logs an iteration; matrix.test.ts holds the two to one path. */
+export const IMPROVEMENT_REL = 'docs/bench/IMPROVEMENT-LOG.jsonl';
 const omit = new Set(['node_modules', '.git', '.credentials', '.out']);
 function walk(root: string, rel: string): string[] {
   const files: string[] = [];

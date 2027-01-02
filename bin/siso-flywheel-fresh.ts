@@ -239,7 +239,7 @@ export function buildRunRecord(opts: {
   const refreshed = summarizeReceipts(join(opts.certDir, 'receipts'), opts.runId);
   const record: Record<string, unknown> = {
     schema: 'siso.flywheel-run/1', version, tree, planeSha256: opts.planeSha256,
-    now: next['now'], router: 'packages/flywheel/bin/siso-next-work.ts',
+    now: next['now'], router: 'packages/scar-promote/flywheel/bin/siso-next-work.ts',
     state: next['state'], counts: next['counts'], inputs: next['inputs'], refreshed, held: next['held'],
   };
   const outFile = join(opts.certDir, 'certify', `RUN-${version}.json`);

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
 import { buildDbMerkle, ddminShrink, diffDbMerkle } from '../shadow/equiv/index.ts';
 import { runVaccineSuite } from '../vaccines/index.ts';
-import { evaluateCostLedger } from '../flywheel/index.ts';
+import { evaluateCostLedger } from '../scar-promote/flywheel/index.ts';
 import { evaluateEvolutionCandidate, selectBestCandidate } from './index.ts';
 
 test('equiv: Merkle diff normalizes alpha-UUIDs & timestamps, flags real drift; ddmin shrinks 40->2 steps', () => {

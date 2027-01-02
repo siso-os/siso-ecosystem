@@ -1,6 +1,6 @@
-// The rule of edg_prove_fast.blood (packages/blood-tools) in TypeScript: is this data graph ("edg": 2) safe to compile? Four questions, in
+// Is this data graph ("edg": 2) safe to compile? Four questions, in
 // one read of its JSON: is every name used once, has every table a tenant and a rule, can a tier reach a field it must never see, does every
-// reference point somewhere. The compiler (packages/edg) stays the full gate; this answers without Node, and in a wasm that imports nothing.
+// reference point somewhere. The compiler (compiler.ts) asks it first and stays the full gate.
 
 /** 0: fine. 1: something was found. 2: the input could not be read, which is never a pass; nothing is printed then. */
 interface Answer { readonly exit: number; readonly out: string }

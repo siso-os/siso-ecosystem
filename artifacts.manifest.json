@@ -73,12 +73,6 @@
       "shipsToClients": true,
       "reason": "Wall-clock and token-weight budget ratchets run in verify."
     },
-    "packages/blood-tools": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Experimental native Blood/WASM companion tool prototypes."
-    },
     "packages/boundary-contract": {
       "bucket": "check",
       "artifact": "bedrock-check",
@@ -126,12 +120,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Static data-residency, erasure and consent checks; reads code and config without a model."
-    },
-    "packages/compound": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Deterministic scar distillation and promotion helpers."
     },
     "packages/contract": {
       "bucket": "parts",
@@ -193,12 +181,6 @@
       "shipsToClients": false,
       "reason": "Agent worktree admission, merge-train velocity, and fleet control belong in Agent OS."
     },
-    "packages/flywheel": {
-      "bucket": "extract-agent-os",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Agent token-cost ledger and task router belong in Agent OS."
-    },
     "packages/formal": {
       "bucket": "check",
       "artifact": "bedrock-check",
@@ -227,7 +209,7 @@
       "bucket": "parts",
       "artifact": "bedrock-parts",
       "shipsToClients": true,
-      "reason": "Zero-dep runtime user-feedback intake primitive."
+      "reason": "Zero-dep intake of what fails for real visitors, and the recorder of pages and presses copied into apps."
     },
     "packages/host": {
       "bucket": "ship",
@@ -317,7 +299,7 @@
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Promotes verified repo scars into universal Bedrock guards."
+      "reason": "Promotes verified repo scars into universal Bedrock guards, distils agent returns (compound) and routes the next work of this repo (flywheel)."
     },
     "packages/screen-check": {
       "bucket": "check",
@@ -396,12 +378,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "UI verification gates: dev-fuzz-guard, Bombadil, odiff, and CSP lint."
-    },
-    "packages/usage-recorder": {
-      "bucket": "parts",
-      "artifact": "bedrock-parts",
-      "shipsToClients": true,
-      "reason": "Zero-dep recorder of pages and presses copied into apps, with its server half and one table."
     },
     "packages/vaccines": {
       "bucket": "check",

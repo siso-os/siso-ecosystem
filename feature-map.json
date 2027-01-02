@@ -113,10 +113,10 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/flywheel/**/*.ts",
+        "packages/scar-promote/flywheel/**/*.ts",
         "packages/truth/lib/strip.ts"
       ],
-      "verifier": "node --test packages/flywheel/test/shipped-hash.test.ts packages/flywheel/test/shipped-hash-cli.test.ts",
+      "verifier": "node --test packages/scar-promote/flywheel/test/shipped-hash.test.ts packages/scar-promote/flywheel/test/shipped-hash-cli.test.ts",
       "planted": [
         "M-F01",
         "M-F02"
@@ -130,11 +130,11 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/flywheel/**/*.ts",
+        "packages/scar-promote/flywheel/**/*.ts",
         "packages/contract/*.ts",
         "packages/dst/*.ts"
       ],
-      "verifier": "node --test packages/flywheel/test/next-work.test.ts",
+      "verifier": "node --test packages/scar-promote/flywheel/test/next-work.test.ts",
       "planted": [
         "M-F03",
         "M-F04",
@@ -149,10 +149,10 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/flywheel/**/*.ts",
+        "packages/scar-promote/flywheel/**/*.ts",
         "packages/truth/**/*.ts"
       ],
-      "verifier": "node --test packages/flywheel/test/curator-monotone.test.ts",
+      "verifier": "node --test packages/scar-promote/flywheel/test/curator-monotone.test.ts",
       "planted": [
         "M-F06"
       ]
@@ -165,9 +165,9 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/flywheel/**/*.ts"
+        "packages/scar-promote/flywheel/**/*.ts"
       ],
-      "verifier": "node --test packages/flywheel/test/vault.test.ts",
+      "verifier": "node --test packages/scar-promote/flywheel/test/vault.test.ts",
       "planted": [
         "M-F07",
         "M-F08"
@@ -315,7 +315,7 @@
         "packages/contract/json.ts",
         "packages/contract/brand.ts",
         "packages/contract/parse.ts",
-        "packages/flywheel/lib/util.ts",
+        "packages/scar-promote/flywheel/lib/util.ts",
         "packages/god-questions/src/registry.ts",
         "test-support/*.ts"
       ],
@@ -991,11 +991,11 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/usage-recorder/recorder.ts",
-        "packages/usage-recorder/usage.ts",
-        "packages/usage-recorder/usage.test.ts"
+        "packages/hear-users/usage-recorder/recorder.ts",
+        "packages/hear-users/usage-recorder/usage.ts",
+        "packages/hear-users/usage-recorder/usage.test.ts"
       ],
-      "verifier": "node --test packages/usage-recorder/usage.test.ts",
+      "verifier": "node --test packages/hear-users/usage-recorder/usage.test.ts",
       "planted": [
         "M-USAGE-SPOOF",
         "M-USAGE-PAGE",
@@ -1517,8 +1517,8 @@
       "paths": [
         "packages/evolve/deflate.ts",
         "packages/evolve/index.ts",
-        "packages/flywheel/cost-ledger.ts",
-        "packages/flywheel/index.ts",
+        "packages/scar-promote/flywheel/cost-ledger.ts",
+        "packages/scar-promote/flywheel/index.ts",
         "packages/evolve/wave2b-direct.test.ts"
       ],
       "verifier": "node --test packages/evolve/wave2b-direct.test.ts",

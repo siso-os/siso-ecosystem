@@ -131,7 +131,7 @@
         "test/**",
         "evals/**",
         "packages/truth/**",
-        "packages/flywheel/**",
+        "packages/scar-promote/flywheel/**",
         "packages/radar/**",
         "packages/god-questions/**",
         "**/deploy/pull-deploy.ts",

@@ -118,7 +118,7 @@ async function runWorker(repo: string, env: NodeJS.ProcessEnv, args: string[]) {
 
 // Flywheel belongs to Agent OS. A check-only kit can run without it unless the profile opts in.
 async function flywheel(repo: string, kit: string, env: NodeJS.ProcessEnv, stage: 'curator-gate' | 'cost-ledger', files: string[]) {
-  const entry = join(kit, 'packages/flywheel/bin/siso-ci-gate.ts');
+  const entry = join(kit, 'packages/scar-promote/flywheel/bin/siso-ci-gate.ts');
   if (!existsSync(entry)) throw new Error('this kit does not include the optional flywheel worker');
   const loader = kit.includes('/node_modules/') ? ['--import', join(kit, '.out/speed/load.mjs')] : [];
   const child = await runWorker(repo, env, [...loader, entry, stage, ...files.map(path => inputFile(repo, path))]);

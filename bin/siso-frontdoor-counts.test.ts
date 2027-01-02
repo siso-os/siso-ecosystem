@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
@@ -74,7 +74,7 @@ describe('siso-frontdoor-counts', () => {
     assert.equal(res.countsStale, false, `expected fresh counts block:\n${res.expectedBlock}`);
     assert.deepEqual(res.brokenLinks, []);
     assert.equal(res.ok, true);
-    assert.ok(res.counts.packages >= 60);
+    assert.equal(res.counts.packages, readdirSync(new URL('../packages/', import.meta.url), { withFileTypes: true }).filter((e) => e.isDirectory()).length);
     assert.ok(res.counts.cliCommands >= 60);
     assert.ok(res.counts.provedCores >= 15);
     assert.ok(res.counts.gates >= 10);
