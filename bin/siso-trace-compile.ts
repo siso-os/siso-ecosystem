@@ -3,7 +3,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isRecord, parseStrictJson } from '../packages/contract/contract.api.ts';
-import { compileTrace, type Args, type TraceStep } from '../packages/trace-compile/index.ts';
+import { compileTrace, type Args, type TraceStep } from '../packages/kit/trace-compile/index.ts';
 
 // The strict parser already established finite JSON values throughout the tree.
 const args = (value: unknown): value is Args => isRecord(value);

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { scanText } from '../../bin/siso-oss-check.ts';
 import { runV2 } from '../gates/index.ts';
-import { query } from '../kb/index.ts';
+import { query } from '../knowledge/kb/index.ts';
 import { gitRun } from './worktree-spawn.ts';
 
 test('BL-005: SCARS.json T3 gate fails on missing machineGuard or missing safeToDeleteWhen, passes when valid', async (t) => {

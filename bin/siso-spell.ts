@@ -3,8 +3,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { field, isRecord, parseJson, readJsonOrNull } from '../packages/contract/contract.api.ts';
-import { loadRegistry } from '../packages/god-questions/index.ts';
-import { compileSpells, composeRealm, emitEcho, evaluateSteward, scanSpells, validOutput } from '../packages/spells/index.ts';
+import { loadRegistry } from '../packages/knowledge/god-questions/index.ts';
+import { compileSpells, composeRealm, emitEcho, evaluateSteward, scanSpells, validOutput } from '../packages/think/spells/index.ts';
 import { estimateTokens } from '../packages/think/index.ts';
 
 const USAGE = 'usage: spell validate | compile [target] [--verify] | cast <id> [realm] | cast superintelligence --check <json>\n'

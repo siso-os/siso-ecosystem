@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { maskCode } from '../../cachelint/index.ts';
+import { maskCode } from '../cachelint/index.ts';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { lexJs } from '../../scan/scan.api.ts';
 import { scanSuite } from '../scan-suite.ts';

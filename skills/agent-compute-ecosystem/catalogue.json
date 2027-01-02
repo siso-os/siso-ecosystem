@@ -20,7 +20,7 @@
     "corpus/strata/13-agent-compute-and-context-physics.json",
     "corpus/infra/oss-physics-breakers.json",
     "packages/radar/",
-    "packages/kb/cold.ts",
+    "packages/knowledge/kb/cold.ts",
     "packages/think/corpus-reasoner.ts",
     "skills/agent-compute-ecosystem/"
    ],

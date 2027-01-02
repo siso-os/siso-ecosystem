@@ -75,7 +75,11 @@ export function twinsHash(repo: string, today: readonly OnePassStep[]): string {
   const pkg = parseJson(readFileSync(join(repo, 'package.json'), 'utf8'));
   const dev = isRecord(pkg) && isRecord(pkg['devDependencies']) ? pkg['devDependencies'] : {};
   const calls = today.filter((s) => SIX.has(s.name) && s.name !== 'gitleaks').map((s) => `${s.name} ${basename(s.cmd[0] ?? '')} ${s.cmd.slice(1).join(' ')}`);
-  return hashOf(repo, [...TWINS, ...under(repo, 'packages/cachelint', /(?<!\.test)\.ts$/)], [`ast-grep ${String(dev['@ast-grep/cli'])}`, ...calls.toSorted()]);
+  return hashOf(
+    repo,
+    [...TWINS, ...under(repo, 'packages/bench/cachelint', /(?<!\.test)\.ts$/)],
+    [`ast-grep ${String(dev['@ast-grep/cli'])}`, ...calls.toSorted()],
+  );
 }
 
 export function readPin(repo: string): Pin | null {

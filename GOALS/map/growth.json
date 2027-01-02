@@ -185,17 +185,17 @@
     {
      "says": "Ask before you build, and get told honestly when nothing is known.",
      "sure": "held",
-     "from": "packages/kb/ask.ts"
+     "from": "packages/knowledge/kb/ask.ts"
     },
     {
      "says": "Follow people who were right before, and let their new words arrive by themselves.",
      "sure": "held",
-     "from": "packages/kb/feeds.ts"
+     "from": "packages/knowledge/kb/feeds.ts"
     },
     {
      "says": "Keep what somebody claimed apart from what somebody showed.",
      "sure": "held",
-     "from": "packages/kb/map.ts"
+     "from": "packages/knowledge/kb/map.ts"
     },
     {
      "says": "Order the field by problems and not by date. Then a new finding has a place to go.",

@@ -20,13 +20,9 @@
 
 - `packages/agent-kit/index.ts`: agent-kit: homes for agents. spawn births one home from a template, stor
 - `packages/app/index.ts`: The host owns transactions and business records. Hooks run synchronously
-- `packages/app-checks/index.ts`: The door of app-checks: ten mistakes any business app can have, each as
 - `packages/approvals/index.ts`: 3 ts files
 - `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out
-- `packages/boundary-contract/index.ts`: The door of boundary-contract: the server's alert kinds against what the
-- `packages/cachelint/index.ts`: The cache lint's door: everything bin/siso-cache-lint.ts and its tests i
 - `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005
-- `packages/cockpit/index.ts`: Door for @siso/platform/cockpit — client-owned roles.json -> real stock
 - `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
 - `packages/comms-gate/index.ts`: Front door of comms-gate: email authentication, delivery-receipt reconci
 - `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
@@ -43,12 +39,10 @@
 - `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard,
 - `packages/formal/index.ts`: Front door for Rattle cores, contract comments proved for every input, a
 - `packages/gates/index.ts`: The gate engine's front door.
-- `packages/god-questions/index.ts`: The god-questions door: the registry reader other packages use. Reach no
 - `packages/healer/index.ts`: The healer door: a deterministic, zero-LLM, single-file TypeScript auto-
 - `packages/hear-users/index.ts`: 3 ts files
 - `packages/host/index.ts`: The host door: read-only probes of the machine a check runs on. Tool loo
 - `packages/identity-os/index.ts`: The front door of identity-os: sign-in, offboarding and key rotation, ch
-- `packages/kb/index.ts`: The knowledge base's door: the names bin/siso-kb.ts and the tests import
 - `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold
 - `packages/knowledge/index.ts`: Public door for packages/knowledge — Layer-8 Compiled Knowledge Engine (
 - `packages/labs-gen/labs-gen.api.ts`: 1 ts files
@@ -61,15 +55,12 @@
 - `packages/scan/index.ts`: The scanner's front door: one walk, one read, one lex, every fact a gate
 - `packages/scar-promote/index.ts`: The door of scar-promote: a scar one repo paid for becomes a guard every
 - `packages/screen-check/index.ts`: The door: the screen rules and the screenshot approval guard. The comman
-- `packages/screen-map/index.ts`: Look at every screen of an app, and prove that the looking works. bin/si
 - `packages/security-os/index.ts`: Security OS: seven checks that read a repo without a model, and one scor
 - `packages/send-wall/index.ts`: The front door of send-wall: the owner's standing consent, and the recor
 - `packages/shadow/index.ts`: The shadow door: the 3-way wire diff for shadow cutovers (baseline A, ba
-- `packages/spells/index.ts`: Sealed spell manifests, native skill projections, realm prompts and evid
 - `packages/teeth/index.ts`: The teeth front door: the enforcement locks, the anti-forge proof and th
 - `packages/testloop/index.ts`: The test loop's door: the names bin/siso-test.ts and the tests import. R
 - `packages/think/index.ts`: Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch G
-- `packages/trace-compile/index.ts`: Mine trace dependencies and compile fully determined workflows to sealed
 - `packages/truth/index.ts`: The truth package's door: the names other packages import. Reach nothing
 - `packages/ui-recipes/index.ts`: Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Orga
 - `packages/ui-verify/index.ts`: Front door for UI verification gates: dev-fuzz-guard (origin safety), Bo
@@ -141,7 +132,7 @@
 - `bin/siso-test.ts` — siso-test: verdict-cached test runner (packages/testloop). Exit: 0 green
 - `bin/siso-tool-catalog.ts` — siso-tool-catalog: runs checkToolCatalog on this repo's UI Bank MCP tool
 - `bin/siso-trace-compile.ts` — Compile a JSON {trace, inputs?} from stdin. Coverage must come from the 
-- `bin/siso-trace-lock.ts` — siso-trace-lock: 0-LLM-token sealed spells over packages/trace-compile (
+- `bin/siso-trace-lock.ts` — siso-trace-lock: 0-LLM-token sealed spells over packages/kit/trace-compi
 - `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in m
 - `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed 
 - `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts

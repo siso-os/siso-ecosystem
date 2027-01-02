@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import {
   answerLines, askSure, formatAnswer, formatNext, formatOpen, formatQuery, formatStatus, loadAsked, loadMap, loadOpen, loadShelf,
   nextUp, openNear, propose, query, status, wantedHere, type Asked,
-} from '../packages/kb/index.ts';
+} from '../packages/knowledge/kb/index.ts';
 
 const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] [--near] [--feeds DIR]'
   + ' | ask --next'

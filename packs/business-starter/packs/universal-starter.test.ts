@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { parseRoles, renderCockpit, RENDERED_NAMES, runExitDrill } from "../../../packages/cockpit/index.ts";
+import { parseRoles, renderCockpit, RENDERED_NAMES, runExitDrill } from "../../../packages/think/cockpit/index.ts";
 import { parseJson } from "../../../packages/contract/contract.api.ts";
 import { checkSpec, compile, parseSpecText, verifyEmitted } from "../../../packages/edg/index.ts";
 import { runClientRealityChecks } from "../../../packages/kit/kit.ts";

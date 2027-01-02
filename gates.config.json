@@ -7,7 +7,7 @@
     "**/fixtures/**"
   ],
   "prodEntrypoints": [
-    "packages/cockpit/kit/*.ts"
+    "packages/think/cockpit/kit/*.ts"
   ],
   "layout": {
     "slices": [

@@ -293,11 +293,11 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/god-questions/**/*.ts",
+        "packages/knowledge/god-questions/**/*.ts",
         "GOD-QUESTIONS/**",
         "test-support/*.ts"
       ],
-      "verifier": "node --test packages/god-questions/test/god-questions.test.ts",
+      "verifier": "node --test packages/knowledge/god-questions/test/god-questions.test.ts",
       "planted": [
         "M-X07"
       ]
@@ -316,7 +316,7 @@
         "packages/contract/brand.ts",
         "packages/contract/parse.ts",
         "packages/scar-promote/flywheel/lib/util.ts",
-        "packages/god-questions/src/registry.ts",
+        "packages/knowledge/god-questions/src/registry.ts",
         "test-support/*.ts"
       ],
       "verifier": "node --test packages/labs-gen/test/labs-gen.test.ts",
@@ -712,7 +712,7 @@
       "harm": 2,
       "paths": [
         "bin/siso-kb.ts",
-        "packages/kb/**"
+        "packages/knowledge/kb/**"
       ],
       "verifier": "node --test test/siso-kb.test.ts test/siso-kb-cli.test.ts",
       "planted": [
@@ -728,9 +728,9 @@
       "harm": 2,
       "paths": [
         "bin/siso-cache-lint.ts",
-        "packages/cachelint/**"
+        "packages/bench/cachelint/**"
       ],
-      "verifier": "node --test test/siso-cache-lint.test.ts test/siso-cache-lint-cli.test.ts packages/cachelint/kv-prefix.test.ts",
+      "verifier": "node --test test/siso-cache-lint.test.ts test/siso-cache-lint-cli.test.ts packages/bench/cachelint/kv-prefix.test.ts",
       "planted": [
         "M-T05"
       ]
@@ -1743,17 +1743,17 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/screen-map/map.core.ts",
-        "packages/screen-map/look.core.ts",
-        "packages/screen-map/walk.ts",
-        "packages/screen-map/plants.ts",
-        "packages/screen-map/map.test.ts",
-        "packages/screen-map/look.test.ts",
-        "packages/screen-map/walk.test.ts",
-        "packages/screen-map/bin/siso-screen-map.ts",
-        "packages/screen-map/bin/siso-screen-map.test.ts"
+        "packages/screen-check/screen-map/map.core.ts",
+        "packages/screen-check/screen-map/look.core.ts",
+        "packages/screen-check/screen-map/walk.ts",
+        "packages/screen-check/screen-map/plants.ts",
+        "packages/screen-check/screen-map/map.test.ts",
+        "packages/screen-check/screen-map/look.test.ts",
+        "packages/screen-check/screen-map/walk.test.ts",
+        "packages/screen-check/screen-map/bin/siso-screen-map.ts",
+        "packages/screen-check/screen-map/bin/siso-screen-map.test.ts"
       ],
-      "verifier": "node --test packages/screen-map/map.test.ts packages/screen-map/look.test.ts packages/screen-map/walk.test.ts packages/screen-map/bin/siso-screen-map.test.ts",
+      "verifier": "node --test packages/screen-check/screen-map/map.test.ts packages/screen-check/screen-map/look.test.ts packages/screen-check/screen-map/walk.test.ts packages/screen-check/screen-map/bin/siso-screen-map.test.ts",
       "planted": [
         "M-MAP-UNSEEN",
         "M-MAP-GONE",

@@ -212,7 +212,7 @@ The following optional gates also run before static checks. Add individual entri
   Unsupported project shapes use the original headless request.
 - Mutation tests run in an isolated copy. List additional text inputs in `support`. Use UTF-16 offsets in the original source.
   Only assertion failures kill mutants. Successful trunk runs can share complete green results through the workflow cache.
-- The app adapter exports one or more named objects matching the [app check functions](../app-checks/index.ts).
+- The app adapter exports one or more named objects matching the [app check functions](../gates/app-checks/index.ts).
   For example, export `emptyBackupIsRefused` implementing `BackupApp`. Each check must return `held`. Keep stdout for the worker.
 - Action verification requires the exact set of observed stages, including `static`, any applicable wiring or speed gates
   and `pg-pool` when recycling. It verifies the signed observations before admitting their evidence families.

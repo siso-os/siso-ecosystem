@@ -85,7 +85,7 @@ async function handleStore(rest: readonly string[]): Promise<number> {
 async function handleCockpit(rest: readonly string[]): Promise<number> {
   const [sub, rolesPath, ...flags] = rest;
   if (!sub || !rolesPath || !existsSync(rolesPath)) { process.stderr.write('usage: siso cockpit <render|exit-drill> <roles.json> [--out DIR]\n'); return 2; }
-  const { parseRoles, renderCockpit, runExitDrill } = await import('../packages/cockpit/index.ts');
+  const { parseRoles, renderCockpit, runExitDrill } = await import('../packages/think/cockpit/index.ts');
   const raw = readFileSync(rolesPath, 'utf8'), parsed = parseRoles(raw);
   if (!parsed.ok) { for (const e of parsed.errors) process.stderr.write(`FAIL ${e}\n`); return 1; }
   const files = renderCockpit(parsed.roles);

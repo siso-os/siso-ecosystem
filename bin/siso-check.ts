@@ -27,7 +27,7 @@ import {
 import {
   anotherAccountIsRefused, deadServiceDoesNotHoldTheCaller, emptyBackupIsRefused, frontKeepsItsOwnSecrets, longWorkIsNotStartedTwice,
   oneKeyOneWrite, publishedPhotoHasNoPlace, signedOutStaysOut, strangersCannotLockTheOwnerOut, unknownOutcomeIsNotResent, type Verdict,
-} from '../packages/app-checks/index.ts';
+} from '../packages/gates/app-checks/index.ts';
 import { tapFailures } from '../packages/teeth/index.ts';
 
 export interface Step { readonly name: string; readonly cmd: readonly string[]; readonly cache?: boolean }
@@ -198,7 +198,7 @@ export function steps(repo: string): Step[] {
       'corpus/RETIRED-CLAIMS.json', 'AGENTS.md', 'GOALS', 'GOD-QUESTIONS', 'FIRST-PRINCIPLES-OS.md'] },
     { name: 'stack', cmd: [NODE, 'bin/siso-stack.ts', 'check'] },
     { name: 'bugs', cmd: [NODE, 'bin/siso-bugs.ts', '--check'] },
-    { name: 'god-questions', cmd: [NODE, 'packages/god-questions/bin/siso-gq-project.ts', '--registry', 'GOD-QUESTIONS/registry', '--check'] },
+    { name: 'god-questions', cmd: [NODE, 'packages/knowledge/god-questions/bin/siso-gq-project.ts', '--registry', 'GOD-QUESTIONS/registry', '--check'] },
     { name: 'radar', cmd: [NODE, 'packages/radar/bin/siso-radar-bench.ts', '--check'] },
     { name: 'repo-map', cmd: [NODE, 'packages/fleet/map-gen.ts', '--repo', '.', '--check'] },
     { name: 'skills', cmd: [NODE, 'evals/verify-skills.ts'] },

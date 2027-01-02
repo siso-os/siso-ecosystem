@@ -23,7 +23,7 @@ function small(t: TestContext): { repo: string; ways: Ways; fetched: string[]; b
   const repo = makeTmp(t, 'one-pass'), out = makeTmp(t, 'one-pass-builds'), bytes = { now: Buffer.from('#!/bin/sh\necho "one-pass 1"\n') };
   put(repo, {
     'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.0"}}', 'packages/engine/blood/main.blood': 'one', 'packages/engine/gitleaks.toml': 'rules',
-    'packages/cachelint/index.ts': 'cache', ...Object.fromEntries(TOOLS.map((f) => [f, f])),
+    'packages/bench/cachelint/index.ts': 'cache', ...Object.fromEntries(TOOLS.map((f) => [f, f])),
   });
   writeFileSync(join(out, 'onepass-toy'), bytes.now);
   writeFileSync(join(repo, PIN_FILE), JSON.stringify(makePin(repo, 'one-pass-toy', out, today)));
@@ -73,7 +73,7 @@ test('a STALE binary is not used: a rule, a tool it stands in for, or the way a 
     ['a new source file', (r) => { put(r, { 'packages/engine/blood/new.blood': '' }); }, /Blood source changed/],
     ['a rule for secrets', (r) => { appendFileSync(join(r, 'packages/engine/gitleaks.toml'), 'x'); }, /Blood source changed/],
     ...TOOLS.map((f): [string, (repo: string) => void, RegExp] => [f, (r) => { appendFileSync(join(r, f), 'x'); }, /a tool it stands in for changed/]),
-    ['the cache check', (r) => { appendFileSync(join(r, 'packages/cachelint/index.ts'), 'x'); }, /a tool it stands in for changed/],
+    ['the cache check', (r) => { appendFileSync(join(r, 'packages/bench/cachelint/index.ts'), 'x'); }, /a tool it stands in for changed/],
     ['a new ast-grep', (r) => { put(r, { 'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.1"}}' }); }, /a tool it stands in for changed/],
     ['no pin', (r) => { put(r, { [PIN_FILE]: '{}' }); }, /not a pin/],
   ];

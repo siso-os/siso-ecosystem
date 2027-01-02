@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseRoles, renderCockpit, RENDERED_NAMES, ROLES_SCHEMA_ID, runExitDrill } from "../../../packages/cockpit/index.ts";
+import { parseRoles, renderCockpit, RENDERED_NAMES, ROLES_SCHEMA_ID, runExitDrill } from "../../../packages/think/cockpit/index.ts";
 import { parseJson } from "../../../packages/contract/contract.api.ts";
 import { hireBlock, loadCatalog } from "../store/index.ts";
 import type { StoreCatalog } from "../store/index.ts";

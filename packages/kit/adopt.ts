@@ -61,8 +61,8 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
     'packages/usage-recorder'), // where products already hold their copy; `adopt --upgrade` finds it there
   graftSpec('edg-spec', 'packages/edg/spec.ts', 'packages/edg/spec.test.ts',
     'The reader of the EDG v2 data model, for a repo that builds something else from the same graph', 'packages/edg'),
-  graftSpec('trace-lock', ['trace-lock.ts', 'compiler.ts', 'def-use.ts'].map((f) => `packages/trace-compile/${f}`),
-    'packages/trace-compile/trace-compile.test.ts',
+  graftSpec('trace-lock', ['trace-lock.ts', 'compiler.ts', 'def-use.ts'].map((f) => `packages/kit/trace-compile/${f}`),
+    'packages/kit/trace-compile/trace-compile.test.ts',
     'Locks a repeated green run of commands into a sealed spell that costs no tokens, and refuses one that holds a secret'),
 ];
 
@@ -196,7 +196,7 @@ function brandNeutralBody(body: string): string {
   return body
     .replace(/\bSISO\b/g, 'Upstream')
     .replace(/\bsiso\b/g, 'upstream')
-    .replace(/\.\.\/contract\/contract\.api\.ts/g, './contract-shim.ts')
+    .replace(/(?:\.\.\/)+contract\/contract\.api\.ts/g, './contract-shim.ts')
     .replace(/(from ['"])\.\.\/([\w-]+\.ts['"])/g, '$1./$2'); // a test kept in test/ lands beside its module
 }
 

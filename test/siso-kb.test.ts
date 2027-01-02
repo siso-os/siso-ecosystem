@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { formatQuery, propose, query, status } from '../packages/kb/index.ts';
-import type { Proposal } from '../packages/kb/index.ts';
+import { formatQuery, propose, query, status } from '../packages/knowledge/kb/index.ts';
+import type { Proposal } from '../packages/knowledge/kb/index.ts';
 
 const here = join(import.meta.dirname, '..');
 const BEDROCK = here; // this repo: the tests run against the tree they sit in

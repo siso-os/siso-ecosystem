@@ -133,7 +133,7 @@
         "packages/truth/**",
         "packages/scar-promote/flywheel/**",
         "packages/radar/**",
-        "packages/god-questions/**",
+        "packages/knowledge/god-questions/**",
         "**/deploy/pull-deploy.ts",
         "**/deploy/swarm-and-shadow.ts",
         "**/deploy/toxiproxy-chaos.ts",
