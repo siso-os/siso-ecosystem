@@ -39,6 +39,8 @@ const PAGES: Readonly<Record<string, [number, string]>> = {
       on('front', (e) => { e.target.setSelectionRange(0, 0) });
     </script>`],
 };
+/** The second one is the planted leak: its screen should be closed to it. */
+const SEES_PAY: ReadonlySet<string> = new Set(['owner', 'leaky']);
 let saves = 0;
 const server = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname, role = /role=(\w+)/.exec(req.headers.cookie ?? '')?.[1] ?? '';
@@ -52,8 +54,8 @@ const server = createServer((req, res) => {
     send(200, `<h1>Home</h1><nav>${links.join(' ')}</nav>`);
     return;
   }
-  if (role === '' && path !== '/login' && !path.endsWith('-form')) { res.writeHead(302, { location: '/login' }).end(); return; }
-  if (path === '/secret' && role !== 'owner') { send(role === 'leaky' ? 200 : 403, '<h1>Pay</h1>'); return; }
+  if (!role && path !== '/login' && !path.endsWith('-form')) { res.writeHead(302, { location: '/login' }).end(); return; }
+  if (path === '/secret' && !SEES_PAY.has(role)) { send(403, '<h1>Pay</h1>'); return; }
   const [status, body] = PAGES[path] ?? [404, '<h1>Not found</h1>'];
   send(status, body);
 });

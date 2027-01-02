@@ -1,6 +1,6 @@
 import { Refused, count, counted, type Evidence, type Plug, type Ports, type SendAsk, type SendResult, type StoreRow } from '../app/index.ts';
 import { createReconcilePolicy, reconcileReceipts } from '../comms-gate/comms-gate.api.ts';
-import { judgeSend, type Consent } from './wall.core.ts';
+import { judgeSend, type Consent } from './wall.ts';
 
 type Ask = (statement: string, ...args: (string | number | null)[]) => readonly StoreRow[];
 function store(ports: Ports): Ask {

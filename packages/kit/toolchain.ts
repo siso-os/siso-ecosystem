@@ -152,7 +152,7 @@ export function requireTools(track: ToolchainTrack, probe: ToolProbeFn = default
 const VALID_TRACKS = new Set<string>(['ui', 'api', 'sql', 'ci', 'merge', 'lint', 'context']);
 
 /** `siso-kit.ts tools install`: the SQL gate's two linters, now, instead of when it first needs them. Exit 0 both there, 2 not. */
-export function installMain(out: (s: string) => void, env: NodeJS.ProcessEnv = process.env, install?: SqlToolInstaller): number {
+function installMain(out: (s: string) => void, env: NodeJS.ProcessEnv = process.env, install?: SqlToolInstaller): number {
   const got = (['pgfence', 'squawk'] as const).map((name) => ({ name, ...findSqlTool(name, env, install) }));
   for (const t of got) out(t.path === null ? `MISSING ${t.name}: ${t.why}\n` : `OK ${t.name} (${t.from}): ${t.path}\n`);
   return got.every((t) => t.path !== null) ? 0 : 2;
