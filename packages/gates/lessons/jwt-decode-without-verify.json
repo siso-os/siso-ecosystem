@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "jwt.decode($TOKEN)",
+    "jwt.decode($TOKEN, $$$)",
+    "jsonwebtoken.decode($TOKEN)",
+    "jsonwebtoken.decode($TOKEN, $$$)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "jwt.decode() parses the token payload without verifying its cryptographic signature, allowing forged claims to pass",
+  "fix": "Use `jwt.verify(token, key, { algorithms: ['RS256'] })` with an explicit algorithm allowlist instead of `jwt.decode`.",
+  "bad": [
+    "const claims = jwt.decode(authHeader);",
+    "const payload = jwt.decode(token, { complete: true });",
+    "const user = jsonwebtoken.decode(rawToken);",
+    "const parsed = jsonwebtoken.decode(rawToken, { json: true });"
+  ],
+  "good": [
+    "const claims = jwt.verify(authHeader, publicKey, { algorithms: ['RS256'] });",
+    "const user = jsonwebtoken.verify(rawToken, signingSecret, { algorithms: ['HS256'] });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

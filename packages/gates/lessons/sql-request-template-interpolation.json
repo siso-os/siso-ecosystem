@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    ".query(`${req.query.$KEY}`)",
+    ".query(`${req.body.$KEY}`)",
+    ".query(`${req.params.$KEY}`)",
+    ".execute(`${req.query.$KEY}`)",
+    ".execute(`${req.body.$KEY}`)",
+    ".raw(`${req.query.$KEY}`)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "interpolating request parameters directly into a SQL template string creates a direct SQL injection vulnerability",
+  "fix": "Use parameterized placeholders (for example `db.query('SELECT * FROM users WHERE id = $1', [req.params.id])`) instead of template interpolation.",
+  "bad": [
+    "await db.query(`SELECT * FROM users WHERE email = ${req.query.email}`);",
+    "await db.query(`UPDATE orders SET note = ${req.body.note}`);",
+    "await pool.query(`DELETE FROM items WHERE id = ${req.params.id}`);",
+    "await conn.execute(`SELECT * FROM accounts WHERE code = ${req.query.code}`);",
+    "await conn.execute(`INSERT INTO logs(msg) VALUES (${req.body.msg})`);",
+    "await knex.raw(`SELECT * FROM posts WHERE slug = ${req.query.slug}`);"
+  ],
+  "good": [
+    "await db.query('SELECT * FROM users WHERE email = $1', [req.query.email]);",
+    "await conn.execute('DELETE FROM items WHERE id = ?', [req.params.id]);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "exec(`${$VAL}`)",
+    "exec(`${$VAL}`, $$$)",
+    "execSync(`${$VAL}`)",
+    "execSync(`${$VAL}`, $$$)",
+    ".exec(`${$VAL}`, $$$)",
+    ".execSync(`${$VAL}`, $$$)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "interpolating variables into a shell command string passed to exec/execSync enables command injection via shell metacharacters",
+  "fix": "Use `execFile`, `execFileSync`, or `spawnSync` with an explicit argument array and `shell: false` instead of string interpolation.",
+  "bad": [
+    "exec(`git log -n 1 ${branchName}`);",
+    "exec(`tar -czf ${archivePath} .`, { cwd: root });",
+    "execSync(`rm -rf ${targetDir}`);",
+    "execSync(`psql ${dbUrl} -c 'SELECT 1'`, { encoding: 'utf8' });",
+    "childProcess.exec(`ls ${dir}`, cb);",
+    "childProcess.execSync(`cat ${filePath}`, { encoding: 'utf8' });"
+  ],
+  "good": [
+    "execFileSync('git', ['log', '-n', '1', branchName], { encoding: 'utf8' });",
+    "execSync('git status --short', { encoding: 'utf8' });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "spawn($CMD, $ARGS, { $$$ shell: true $$$ })",
+    "spawnSync($CMD, $ARGS, { $$$ shell: true $$$ })",
+    "execFile($CMD, $ARGS, { $$$ shell: true $$$ })",
+    "execFileSync($CMD, $ARGS, { $$$ shell: true $$$ })"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "passing shell: true to spawn or execFile re-enables shell metacharacter expansion and defeats argument-array command-injection safety",
+  "fix": "Keep `shell: false` (the default) and pass arguments as separate array elements.",
+  "bad": [
+    "spawn('git', ['checkout', branch], { cwd: dir, shell: true });",
+    "spawnSync('npm', ['run', script], { shell: true, stdio: 'inherit' });",
+    "execFile('convert', [input, output], { shell: true });",
+    "execFileSync('grep', [pattern, file], { encoding: 'utf8', shell: true });"
+  ],
+  "good": [
+    "spawn('git', ['checkout', branch], { cwd: dir, shell: false });",
+    "execFileSync('grep', [pattern, file], { encoding: 'utf8' });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

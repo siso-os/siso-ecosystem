@@ -1,0 +1,26 @@
+{
+  "patterns": [
+    "new Promise(async ($$$) => { $$$ })",
+    "new Promise(async function ($$$) { $$$ })"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "an async Promise executor hides thrown errors as unhandled rejections instead of rejecting the outer Promise",
+  "fix": "Avoid wrapping async logic in `new Promise(...)`; write an `async` function directly or resolve inside a synchronous executor.",
+  "bad": [
+    "const result = new Promise(async (resolve, reject) => { const data = await loadData(); resolve(data); });",
+    "const task = new Promise(async function (resolve) { resolve(await fetchItem()); });"
+  ],
+  "good": [
+    "async function result() { return await loadData(); }",
+    "const delay = new Promise((resolve) => { setTimeout(resolve, 100); });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}
