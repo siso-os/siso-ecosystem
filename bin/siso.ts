@@ -162,9 +162,43 @@ async function handleReality(rest: readonly string[]): Promise<number> {
   process.stdout.write(`${JSON.stringify({ ok: allFindings.length === 0, repo: targetRepo, entryFindings, reachability, tierReport }, null, 2)}\n`);
   return allFindings.length === 0 ? 0 : 1;
 }
+/** Verbs that only run one script with the rest of the arguments; undefined for any other verb. */
+function runScriptVerb(verb: string, rest: readonly string[]): number | undefined {
+  switch (verb) {
+    case 'wiring-gate': return runNode('packages/wiring-gate/bin/wiring-gate.ts', rest);
+    case 'connected': return runNode('packages/truth/bin/siso-connected.ts', rest);
+    case 'health-board': return runNode('packages/truth/bin/siso-health-board.ts', rest);
+    case 'ui-laws': return runNode('packages/ui-verify/bin/run-ui-laws.ts', rest);
+    case 'screen-rules': return runNode('packages/screen-check/bin/run-screen-rules.ts', rest);
+    case 'screen-bless': return runNode('packages/screen-check/bin/run-screen-bless.ts', rest);
+    case 'screen-calls': return runNode('packages/rewrite-gates/v22/bin/screen-calls.ts', rest);
+    case 'connected-check': return runNode('packages/code-grader/bin/siso-connected-check.ts', rest);
+    case 'take-out': return runNode('packages/truth/bin/siso-take-out.ts', rest);
+    case 'pay-drill': return runNode('packages/truth/bin/siso-pay-drill.ts', rest);
+    case 'drills': return runNode('packages/truth/bin/siso-drills.ts', rest);
+    case 'repeat-drill': return runNode('packages/truth/bin/siso-repeat-drill.ts', rest);
+    case 'sign-in-drill': return runNode('packages/truth/bin/siso-sign-in-drill.ts', rest);
+    case 'bench-matrix': return runNode('packages/bench/bin/siso-bench-matrix.ts', rest);
+    case 'edg-compile': return runNode('packages/edg/bin/edg-compile.ts', rest);
+    case 'ast-grep': return runNode('packages/gates/bin/siso-ast-grep.ts', rest);
+    case 'radar-harvest': return runNode('packages/radar/bin/siso-radar-harvest.ts', rest);
+    case 'structural-gates': return runNode('packages/rewrite-gates/v22/bin/run-gates.ts', rest);
+    case 'workflow-credentials': return runNode('packages/teeth/workflow-credentials.ts', rest);
+    case 'warp-test': return runNode('packages/testloop/bin/siso-warp-test.ts', rest);
+    case 'observed-test': return runNode('packages/testloop/bin/siso-observed-test.ts', rest);
+    case 'screen-impact': return runNode('packages/testloop/bin/siso-screen-impact.ts', rest);
+    case 'proof-tier': return runNode('packages/rewrite-gates/bin/siso-proof-tier.ts', rest);
+    case 'screen-matrix': return runNode('packages/ui-verify/bin/run-screen-matrix.ts', rest);
+    case 'structure-lock': return runNode('packages/ui-verify/bin/run-structure-lock.ts', rest);
+    default: return undefined;
+  }
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   const [verb, ...rest] = argv;
   if (!verb || verb === '--help' || verb === '-h') { process.stdout.write(USAGE); return verb ? 0 : 2; }
+  const routed = runScriptVerb(verb, rest);
+  if (routed !== undefined) return routed;
   switch (verb) {
     case 'new': return runNode('bin/siso-new.ts', rest);
     case 'ci': {
@@ -207,31 +241,6 @@ export async function main(argv: readonly string[]): Promise<number> {
       if (r.out) process.stdout.write(r.out); if (r.err) process.stderr.write(r.err);
       return r.exit;
     }
-    case 'wiring-gate': return runNode('packages/wiring-gate/bin/wiring-gate.ts', rest);
-    case 'connected': return runNode('packages/truth/bin/siso-connected.ts', rest);
-    case 'health-board': return runNode('packages/truth/bin/siso-health-board.ts', rest);
-    case 'ui-laws': return runNode('packages/ui-verify/bin/run-ui-laws.ts', rest);
-    case 'screen-rules': return runNode('packages/screen-check/bin/run-screen-rules.ts', rest);
-    case 'screen-bless': return runNode('packages/screen-check/bin/run-screen-bless.ts', rest);
-    case 'screen-calls': return runNode('packages/rewrite-gates/v22/bin/screen-calls.ts', rest);
-    case 'connected-check': return runNode('packages/code-grader/bin/siso-connected-check.ts', rest);
-    case 'take-out': return runNode('packages/truth/bin/siso-take-out.ts', rest);
-    case 'pay-drill': return runNode('packages/truth/bin/siso-pay-drill.ts', rest);
-    case 'drills': return runNode('packages/truth/bin/siso-drills.ts', rest);
-    case 'repeat-drill': return runNode('packages/truth/bin/siso-repeat-drill.ts', rest);
-    case 'sign-in-drill': return runNode('packages/truth/bin/siso-sign-in-drill.ts', rest);
-    case 'bench-matrix': return runNode('packages/bench/bin/siso-bench-matrix.ts', rest);
-    case 'edg-compile': return runNode('packages/edg/bin/edg-compile.ts', rest);
-    case 'ast-grep': return runNode('packages/gates/bin/siso-ast-grep.ts', rest);
-    case 'radar-harvest': return runNode('packages/radar/bin/siso-radar-harvest.ts', rest);
-    case 'structural-gates': return runNode('packages/rewrite-gates/v22/bin/run-gates.ts', rest);
-    case 'workflow-credentials': return runNode('packages/teeth/workflow-credentials.ts', rest);
-    case 'warp-test': return runNode('packages/testloop/bin/siso-warp-test.ts', rest);
-    case 'observed-test': return runNode('packages/testloop/bin/siso-observed-test.ts', rest);
-    case 'screen-impact': return runNode('packages/testloop/bin/siso-screen-impact.ts', rest);
-    case 'proof-tier': return runNode('packages/rewrite-gates/bin/siso-proof-tier.ts', rest);
-    case 'screen-matrix': return runNode('packages/ui-verify/bin/run-screen-matrix.ts', rest);
-    case 'structure-lock': return runNode('packages/ui-verify/bin/run-structure-lock.ts', rest);
     case 'verify-routes': return runNode('packages/ui-verify/bin/siso-door-tester.ts', ['--contracts', ...rest]);
     case 'door-tester': return runNode('packages/ui-verify/bin/siso-door-tester.ts', rest);
     case 'scar-promote': return runNode('packages/scar-promote/bin/siso-scar-promote.ts', rest);
