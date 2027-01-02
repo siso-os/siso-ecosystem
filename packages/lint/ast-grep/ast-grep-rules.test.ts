@@ -93,7 +93,65 @@ describe('v3 ast-grep rules', () => {
   test('a real scan checks the Workers log sink, file scoping and opt-in isolation', () => {
     scanPlanted(bin);
   });
+
+  test('ban-floating-json-parse-unvalidated accepts CheckJS JSDoc unknown and JS ignores while failing closed', () => {
+    scanJsonParseJs(bin);
+  });
 });
+
+function scanJsonParseJs(bin: string): void {
+  const dir = mkdtempSync(join(tmpdir(), 'json-parse-js-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const plant = (rel: string, text: string): void => {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  };
+  plant('lib/ok.mjs', [
+    '/** @type {unknown} */ const a = JSON.parse(raw);',
+    '/** @type {unknown} */ let b = await res.json();',
+    '/** @type {unknown} */ var c = JSON.parse(raw);',
+    '/** @type { unknown } */ export const d = JSON.parse(raw);',
+    '/**\n * External payload.\n * @type {unknown}\n */\nconst e = JSON.parse(raw);',
+    'const f = /** @type {unknown} */ (JSON.parse(raw));',
+    'const g = /** @type {unknown} */ (await res.json());',
+    'const h = await /** @type {unknown} */ (res.json());',
+    'try { /** @type {unknown} */ const i = JSON.parse(raw); console.log(a, b, c, d, e, f, g, h, i); } catch {}',
+    '',
+  ].join('\n'));
+  plant('lib/ok.js', '/** @type {unknown} */ const v = JSON.parse(raw);\nconsole.log(v);\n');
+  plant('lib/ok.cjs', 'const v = /** @type {unknown} */ (JSON.parse(raw));\nmodule.exports = v;\n');
+  plant('lib/parseConfig.mjs', 'export const read = (raw) => JSON.parse(raw);\n');
+  plant('lib/parseConfig.js', 'export const read = (raw) => JSON.parse(raw);\n');
+  plant('lib/parseConfig.cjs', 'module.exports = (raw) => JSON.parse(raw);\n');
+  plant('lib/cfg.test.mjs', 'const v = JSON.parse(raw);\n');
+  plant('lib/cfg.test.js', 'const v = JSON.parse(raw);\n');
+  plant('lib/cfg.test.cjs', 'const v = JSON.parse(raw);\n');
+  plant('lib/cfg.spec.mjs', 'const v = JSON.parse(raw);\n');
+  plant('lib/cfg.spec.js', 'const v = JSON.parse(raw);\n');
+  plant('lib/cfg.spec.cjs', 'const v = JSON.parse(raw);\n');
+  plant('lib/bad-any.mjs', '/** @type {any} */ const v = JSON.parse(raw);\n');
+  plant('lib/bad-cfg.js', '/** @type {Cfg} */ const v = JSON.parse(raw);\n');
+  plant('lib/bad-bare.cjs', 'const v = JSON.parse(raw);\n');
+  plant('lib/bad-res.mjs', 'export async function f(res) { return await res.json(); }\n');
+  plant('lib/bad-line.mjs', '// @type {unknown}\nconst v = JSON.parse(raw);\n');
+  plant('lib/bad-destruct.mjs', '/** @type {unknown} */ const { x } = JSON.parse(raw);\n');
+  plant('lib/bad-noparen.mjs', 'const v = /** @type {unknown} */ JSON.parse(raw);\n');
+  const r = spawnSync(bin, [
+    'scan', '-c', join(packRoot, 'sgconfig.yml'),
+    '--filter', '^ban-floating-json-parse-unvalidated$', '--json=compact', dir,
+  ], { encoding: 'utf8' });
+  assert.ok(r.status === 0 || r.status === 1, `${r.stdout}${r.stderr}`);
+  const parsed: unknown = JSON.parse(r.stdout);
+  assert.ok(Array.isArray(parsed));
+  const files = parsed
+    .map((m: unknown) => (typeof m === 'object' && m !== null ? Object.fromEntries(Object.entries(m)) : {}))
+    .map((m) => String(m['file']).slice(dir.length + 1))
+    .toSorted();
+  assert.deepEqual(files, [
+    'lib/bad-any.mjs', 'lib/bad-bare.cjs', 'lib/bad-cfg.js', 'lib/bad-destruct.mjs',
+    'lib/bad-line.mjs', 'lib/bad-noparen.mjs', 'lib/bad-res.mjs',
+  ]);
+}
 
 function scanPlanted(bin: string): void {
   const dir = mkdtempSync(join(tmpdir(), 'v3-sg-'));

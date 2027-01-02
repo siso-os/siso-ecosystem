@@ -7,24 +7,87 @@ note: |
   leaks past the boundary:
     `const order = parseJsonWith(OrderSchema, rawText);`
     `const payload = await parseBodyWith(WebhookSchema, req, MAX_BODY_BYTES);`
-  Raw `JSON.parse()` is permitted only inside `packages/contract/**` or `**/parse*.ts`.
+  In plain JS/MJS, narrow with CheckJS JSDoc (`/** @type {unknown} */ const v = JSON.parse(raw)`
+  or `const v = /** @type {unknown} */ (JSON.parse(raw))`), or put boundary parsers in `**/parse*.{ts,js,mjs,cjs}`.
+  Raw `JSON.parse()` is permitted only inside `packages/contract/**` or `**/parse*.{ts,js,mjs,cjs}`.
   See: Boundary Discipline (`poteto-noodle`), OpenAI Codex harness invariants, & `typescript-best-practices`.
 ignores:
   - "packages/contract/**"
   - "**/parse*.ts"
+  - "**/parse*.js"
+  - "**/parse*.mjs"
+  - "**/parse*.cjs"
   - "**/*.test.ts"
   - "**/*.test.tsx"
+  - "**/*.test.js"
+  - "**/*.test.mjs"
+  - "**/*.test.cjs"
   - "**/*.spec.ts"
   - "**/*.spec.tsx"
+  - "**/*.spec.js"
+  - "**/*.spec.mjs"
+  - "**/*.spec.cjs"
+utils:
+  jsdoc-unknown:
+    kind: comment
+    regex: '^/\*\*[\s\S]*@type\s*\{\s*unknown\s*\}[\s\S]*\*/$'
+  jsdoc-unknown-decl:
+    all:
+      - any:
+          - kind: lexical_declaration
+          - kind: variable_declaration
+      - any:
+          - follows:
+              matches: jsdoc-unknown
+          - inside:
+              kind: export_statement
+              stopBy: neighbor
+              follows:
+                matches: jsdoc-unknown
+  jsdoc-unknown-declarator:
+    kind: variable_declarator
+    has:
+      field: name
+      kind: identifier
+    not:
+      follows:
+        kind: variable_declarator
+        stopBy: end
+    inside:
+      stopBy: neighbor
+      matches: jsdoc-unknown-decl
 rule:
   any:
     - pattern: JSON.parse($$$ARGS)
     - pattern: $REQ.json()
-  # `const v: unknown = JSON.parse(raw)` (or `= await res.json()`) is the narrowing pattern: nothing typed leaks, a guard must narrow it next.
+  # `const v: unknown = JSON.parse(raw)` (TS) or CheckJS `/** @type {unknown} */` (JS/MJS) narrows to unknown so a guard must follow.
   not:
-    inside:
-      kind: variable_declarator
-      stopBy: end
-      has:
-        field: type
-        regex: '^:\s*unknown$'
+    any:
+      - inside:
+          kind: variable_declarator
+          stopBy: end
+          has:
+            field: type
+            regex: '^:\s*unknown$'
+      - inside:
+          kind: parenthesized_expression
+          stopBy: neighbor
+          follows:
+            matches: jsdoc-unknown
+      - inside:
+          kind: await_expression
+          stopBy: neighbor
+          inside:
+            kind: parenthesized_expression
+            stopBy: neighbor
+            follows:
+              matches: jsdoc-unknown
+      - inside:
+          stopBy: neighbor
+          matches: jsdoc-unknown-declarator
+      - inside:
+          kind: await_expression
+          stopBy: neighbor
+          inside:
+            stopBy: neighbor
+            matches: jsdoc-unknown-declarator
