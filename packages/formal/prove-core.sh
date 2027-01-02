@@ -19,6 +19,11 @@ set -uo pipefail
 # It takes a few GB in TMPDIR while it runs, and leaves nothing there.
 here=$(cd "$(dirname "$0")" && pwd)
 home=$(cd "${CORES:-$(dirname "$0")}" && pwd); core="$home/$1-core" crate=$2; [ -d "$core" ] || core="$home/core"; export TEST=${TEST:-node --test $home/$1-proof.test.ts}; at=$(mktemp -d); trap 'rm -rf "$at"' EXIT; cd "$at" || exit 2
+check_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 -c -
+  else echo "neither sha256sum nor shasum found" >&2; return 2; fi
+}
 # https://github.com/Krshs90/rattle-guard reads the contracts for ways to promise less than it seems, before any proof starts. Its no counts,
 # also when it could not run. The one on the PATH is asked; where there is none, the pinned one is fetched, and no proof goes on without it.
 if ! command -v rattle-guard >/dev/null; then
@@ -32,7 +37,7 @@ if ! command -v rattle-guard >/dev/null; then
   if [ ! -x "$tools/rattle-guard" ]; then
     curl --retry 4 --retry-all-errors -fsSLo g.tar.gz "https://github.com/Krshs90/rattle-guard/releases/download/v0.13.0/rattle-guard-v0.13.0-$on.tar.gz" || exit 2
     # It is there whole or not at all, also when two runs begin together.
-    echo "$guard  g.tar.gz" | shasum -a 256 -c - && mkdir -p "$tools" && tar -xzOf g.tar.gz ./rattle-guard > "$tools/$$" &&
+    echo "$guard  g.tar.gz" | check_sha256 && mkdir -p "$tools" && tar -xzOf g.tar.gz ./rattle-guard > "$tools/$$" &&
       chmod 755 "$tools/$$" && mv -f "$tools/$$" "$tools/rattle-guard" || exit 2
   fi
   export PATH="$tools:$PATH"
@@ -53,7 +58,7 @@ if [ "$status" != 0 ]; then
     "$here/fixtures/pair-core") known=8c74149223a58d24187714d4c72981c02a3db4e39b25606d9d0b2daa6467296a ;;
     *) exit 1 ;;
   esac
-  echo "$known  $at/cheats" | shasum -a 256 -c - || exit 1
+  echo "$known  $at/cheats" | check_sha256 || exit 1
 fi
 version=v0.1.0-preview.3 rattle=4da9a5f0d677e3e6c56fc35fc55dec74e419c25be3ac5f7b04e38fb0ba0eff5c tools="$at/rattle-x86_64-linux"
 if ! command -v cargo-rattle >/dev/null; then
@@ -86,7 +91,7 @@ PREVIEW2
   if [ -n "${KEPT:-}" ]; then tools="$KEPT/rattle-$rattle"; fi
   if [ ! -x "$tools/cargo-rattle" ]; then
     curl --retry 4 --retry-all-errors -fsSLo r.tar.xz "https://github.com/rattle-foundation/rattle/releases/download/$version/rattle-x86_64-linux.tar.xz" || exit 2
-    echo "$rattle  r.tar.xz" | sha256sum -c - && tar -xf r.tar.xz && rm r.tar.xz || exit 2
+    echo "$rattle  r.tar.xz" | check_sha256 && tar -xf r.tar.xz && rm r.tar.xz || exit 2
     # It is there whole or not at all, also when two runs begin together.
     if [ -n "${KEPT:-}" ]; then mkdir -p "$KEPT"; mv -T rattle-x86_64-linux "$tools" 2> /dev/null || [ -x "$tools/cargo-rattle" ] || exit 2; fi
   fi
