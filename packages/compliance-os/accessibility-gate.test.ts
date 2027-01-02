@@ -285,6 +285,189 @@ test('a11y: parseA11yConfig rejects unknown keys and bad schema', () => {
   assert.deepEqual(rules(parseA11yConfig({ schema: A11Y_GATE_SCHEMA, level: 'A' }).findings), ['a11y/config']);
 });
 
+test('a11y: PascalCase <Body> in TSX is a component, while intrinsic <body> in HTML and TSX is still checked', () => {
+  const jsxComponent = src(
+    'src/EmailCard.tsx',
+    [
+      'export function EmailCard() {',
+      '  return (',
+      '    <Body className="card">',
+      '      <p>Hello</p>',
+      '    </Body>',
+      '  );',
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([jsxComponent]), []);
+
+  const selfClosingBody = src('src/Section.tsx', 'export const Section = () => <Body />;');
+  assert.deepEqual(auditAccessibility([selfClosingBody]), []);
+
+  const jsxIntrinsicBody = src(
+    'src/RootLayout.tsx',
+    'export const RootLayout = () => <body><h1>Missing html and main</h1></body>;',
+  );
+  assert.deepEqual(rules(auditAccessibility([jsxIntrinsicBody])), ['a11y/html-lang', 'a11y/missing-main']);
+
+  const upperHtmlBody = src(
+    'public/upper.html',
+    '<!doctype html><BODY><H1>Title</H1></BODY>',
+  );
+  assert.deepEqual(rules(auditAccessibility([upperHtmlBody])), ['a11y/html-lang', 'a11y/missing-main']);
+});
+
+test('a11y: headless <Select> delegates label checks to its trigger while raw <select> and unlabeled triggers still fail', () => {
+  const cleanRadix = src(
+    'src/Filters.tsx',
+    [
+      'export function Filters({ fieldId, labelId }: { fieldId: string; labelId: string }) {',
+      '  return (',
+      '    <div>',
+      '      <Select>',
+      '        <SelectTrigger aria-label="Status">',
+      '          <SelectValue placeholder="All" />',
+      '        </SelectTrigger>',
+      '      </Select>',
+      '      <Select>',
+      '        <Select.Trigger aria-labelledby={labelId}>',
+      '          <Select.Value />',
+      '        </Select.Trigger>',
+      '      </Select>',
+      '      <label htmlFor={fieldId}>Region</label>',
+      '      <Select>',
+      '        <SelectTrigger id={fieldId} />',
+      '      </Select>',
+      '      <label>',
+      '        Sort',
+      '        <Select>',
+      '          <SelectPrimitive.Trigger />',
+      '        </Select>',
+      '      </label>',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([cleanRadix]), []);
+
+  const badTriggers = src(
+    'src/BadSelects.tsx',
+    [
+      'export function BadSelects({ compact }: { compact: boolean }) {',
+      '  return (',
+      '    <div>',
+      '      <select name="raw"><option>A</option></select>',
+      '      <Select><SelectTrigger><SelectValue placeholder="Pick" /></SelectTrigger></Select>',
+      '      <Select aria-label="Wrong target"><SelectTrigger /></Select>',
+      '      <Select><SelectTrigger aria-label="   " /></Select>',
+      '      <Select options={[]} />',
+      '      <Select>',
+      '        {compact ? <SelectTrigger aria-label="Compact" /> : <SelectTrigger />}',
+      '      </Select>',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n'),
+  );
+  const badFound = auditAccessibility([badTriggers]);
+  assert.equal(badFound.length, 6);
+  assert.deepEqual(rules(badFound), ['a11y/form-label']);
+
+  const upperHtmlSelect = src(
+    'public/form.html',
+    '<!doctype html><html lang="en"><body><main><SELECT name="c"><OPTION>US</OPTION></SELECT></main></body></html>',
+  );
+  assert.deepEqual(rules(auditAccessibility([upperHtmlSelect])), ['a11y/form-label']);
+});
+
+test('a11y: dynamic JSX htmlFor={expr} pairs and return<label without whitespace work without masking unlabeled inputs', () => {
+  const cleanDynamic = src(
+    'src/Field.tsx',
+    [
+      'export function Field({ id, fieldId, prefix }: { id: string; fieldId: string; prefix: string }) {',
+      '  const renderLabel = () => { return<label htmlFor={id}>Name</label>; };',
+      '  const renderFieldLabel = () => { return <label htmlFor={fieldId}>Email</label>; };',
+      '  return (',
+      '    <form>',
+      '      {renderLabel()}',
+      '      <input id={id} type="text" />',
+      '      {renderFieldLabel()}',
+      '      <input id={fieldId} type="email" />',
+      '      <label htmlFor={`${prefix}-code`}>Code</label>',
+      '      <input id={`${prefix}-code`} type="text" />',
+      '    </form>',
+      '  );',
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([cleanDynamic]), []);
+
+  const badDynamic = src(
+    'src/BadField.tsx',
+    [
+      'export function BadField({ id, otherId }: { id: string; otherId: string }) {',
+      '  const renderBare = () => { return<input type="text" />; };',
+      '  return (',
+      '    <form>',
+      '      <input id={id} type="text" />',
+      '      <label htmlFor={otherId}>Other</label>',
+      '      <label htmlFor="id">Literal string does not match expr</label>',
+      '      {renderBare()}',
+      '    </form>',
+      '  );',
+      '}',
+    ].join('\n'),
+  );
+  const badFound = auditAccessibility([badDynamic]);
+  assert.equal(badFound.length, 2);
+  assert.deepEqual(rules(badFound), ['a11y/form-label']);
+
+  const genericCall = src('src/Generic.tsx', 'export const x = <T,>(myReturn: (v: T) => T) => myReturn<input>(undefined as never);');
+  assert.deepEqual(auditAccessibility([genericCall]), []);
+});
+
+test('a11y: CSS :is()/:where()/:not() comma splitting and :focus-within/:has(:focus-visible) preserve real focus failures', () => {
+  const goodCss = src(
+    'styles/modern-focus.css',
+    [
+      ':is(a, button, input):focus { outline: none; }',
+      ':is(a, button, input):focus-visible { box-shadow: 0 0 0 2px #005fcc; }',
+      ':where(a, button):focus { outline: none; }',
+      ':where(a, button):focus-visible { outline: 2px solid #005fcc; }',
+      '.field input:focus { outline: none; }',
+      '.field:focus-within { box-shadow: 0 0 0 2px #005fcc; }',
+      '.search input:focus { outline: none; }',
+      '.search:has(:focus-visible) { outline: 2px solid #005fcc; }',
+      '.combo :is(input, textarea):focus { outline: none; }',
+      '.combo:has(input:focus-visible, textarea:focus-visible) { border-color: #005fcc; }',
+      '.panel:focus { outline: none; }',
+      '.panel:focus-within { box-shadow: 0 0 0 2px #005fcc; }',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([goodCss]), []);
+
+  const badCss = src(
+    'styles/bad-modern-focus.css',
+    [
+      ':focus { outline: none; }',
+      ':is(a, button):focus { outline: none; }',
+      'a:focus-visible { outline: 2px solid #005fcc; }',
+      ':is(span, em):focus, .card:focus { outline: none; }',
+      ':is(span, em):focus-visible { box-shadow: 0 0 0 2px #005fcc; }',
+      '.field-input:focus { outline: none; }',
+      '.field:focus-within { outline: 2px solid #005fcc; }',
+      'button:focus:not(:focus-visible) { outline: none; }',
+      '.negated:focus { outline: none; }',
+      '.negated:has(:not(:focus-visible)) { outline: 2px solid #005fcc; }',
+      '*:focus-within { outline: 2px solid #005fcc; }',
+      'textarea:focus { outline: none; }',
+    ].join('\n'),
+  );
+  const badFound = auditAccessibility([badCss]);
+  assert.equal(badFound.length, 7);
+  assert.deepEqual(rules(badFound), ['a11y/focus-outline']);
+});
+
 test('a11y CLI: exits 0 when clean, 1 on planted findings with JSON output, and 2 on bad usage', () => {
   const dir = mkdtempSync(join(tmpdir(), 'siso-a11y-'));
   try {
