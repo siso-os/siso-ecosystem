@@ -32,11 +32,11 @@ bin/siso.ts map
 bin/siso.ts spell validate
 evals/verify-skills.ts
 packages/code-grader/bin/siso-grade.ts --help
-packages/compound/bin/siso-compound.ts
+packages/scar-promote/compound/bin/siso-compound.ts
 packages/deploy/bin/siso-release-config.ts --check .
 packages/fleet/bin/wiring-audit.ts . --strict-wiring
 packages/fleet/map-gen.ts --repo . --check
-packages/flywheel/bin/siso-shipped-hash.ts
+packages/scar-promote/flywheel/bin/siso-shipped-hash.ts
 packages/formal/bin/siso-formal.ts scan
 packages/formal/bin/siso-formal.ts status
 packages/god-questions/bin/siso-gq-falsify.ts

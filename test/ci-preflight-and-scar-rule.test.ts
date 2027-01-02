@@ -37,7 +37,7 @@ import {
   renderRuleTestYaml,
   renderRuleYaml,
   runScarSelfTest,
-} from '../packages/compound/scar-to-rule.api.ts';
+} from '../packages/scar-promote/compound/scar-to-rule.api.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const PREFLIGHT_BIN = join(ROOT, 'bin/siso-ci-preflight.ts');
@@ -250,7 +250,6 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
   assert.equal(realPlan.deoptReason, null);
   assert.deepEqual(realPlan.workflows, [
     'bedrock-canary.yml',
-    'blood-tools.yml',
     'ci-queue-spawn-bench.yml',
     'ci-tools-image.yml',
     'compiler-bench.yml',

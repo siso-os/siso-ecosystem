@@ -232,7 +232,7 @@
     {
      "says": "Turn each mistake into a check, so that it helps everybody from then on.",
      "sure": "held",
-     "from": "packages/compound"
+     "from": "packages/scar-promote/compound"
     },
     {
      "says": "Send every fix to all who use the part.",

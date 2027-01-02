@@ -2,10 +2,11 @@ import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { NATIVE_TSC } from '../contract/contract.api.ts';
-import { IMPROVEMENT_REL } from '../compound/index.ts';
 import { categories, higher, lower } from './categories.ts';
 import type { Category, Manifest, Polarity, Probe, Recipe, Unit } from './categories.ts';
 
+/** Where `siso compound promote` logs an iteration; matrix.test.ts holds the two to one path. */
+export const COMPOUND_LOG = 'docs/bench/IMPROVEMENT-LOG.jsonl';
 const omit = new Set(['node_modules', '.git', '.credentials', '.out']);
 function walk(root: string, rel: string): string[] {
   const files: string[] = [];
@@ -93,7 +94,7 @@ export function generate(root: string): Manifest {
   add('parallel-fleet', 'worktree-lease', adapter('lease', 'leaseMs'));
   add('parallel-fleet', 'merge-conflicts', receipt('rate'), '%');
   add('parallel-fleet', 'root-contention', receipt('count'), 'count');
-  const logs = ['IMPROVEMENT-LOG.jsonl', 'EVOLVE-TOMBSTONES.jsonl', IMPROVEMENT_REL].filter(has);
+  const logs = ['IMPROVEMENT-LOG.jsonl', 'EVOLVE-TOMBSTONES.jsonl', COMPOUND_LOG].filter(has);
   for (const id of ['iterations', 'verified', 'reverted', 'pending', 'net-delta']) {
     const recipe = logs.length ? file(id, ...logs) : missing('no iteration logs');
     add('self-iteration', id, recipe, id === 'net-delta' ? '%' : 'count', id === 'reverted' || id === 'pending' ? lower : higher);

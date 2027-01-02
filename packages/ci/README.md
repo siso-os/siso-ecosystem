@@ -199,9 +199,9 @@ The following optional gates also run before static checks. Add individual entri
   environment, network denial and a 60-second deadline. Install `siso-sandbox` on PATH or set `SISO_SANDBOX_BIN`.
   On unsupported hosts or missing binaries the receipt reports `sandbox: "fallback"` and `ran: false`.
   Set `required` to fail in that case. A broken probe or failed confined run fails the gate. The entry never runs unconfined.
-- `curator-gate` compares two checkout directories using the [curator item format](../flywheel/bin/siso-curator-gate.ts).
+- `curator-gate` compares two checkout directories using the [curator item format](../scar-promote/flywheel/bin/siso-curator-gate.ts).
   Supply a trusted base with `.siso/gate.json` and its test command. Only `ACCEPT` passes.
-- `cost-ledger` reads a JSON object with a nonempty `events` array of [SpendEvent](../flywheel/cost-ledger.ts) records
+- `cost-ledger` reads a JSON object with a nonempty `events` array of [SpendEvent](../scar-promote/flywheel/cost-ledger.ts) records
   and a `clientCapsCents` map. Each slug needs a cap. Combined shadow spend above it fails the clock.
   The receipt reports only the number of exceeded caps.
 - `fast-gates` checks local Markdown links and secrets. Install `siso-fast-gates` and `siso-fast-cas` on the runner PATH

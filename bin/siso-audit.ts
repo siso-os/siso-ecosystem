@@ -146,7 +146,7 @@ async function check(command: string, file: string, args: readonly string[]) {
       return verified.ok ? { ok: true, id: patch.value.id } : verified;
     }
     case 'scar': {
-      const { compileBugToScar } = await import('../packages/flywheel/index.ts');
+      const { compileBugToScar } = await import('../packages/scar-promote/flywheel/index.ts');
       const bug = json(file);
       if (!isRecord(bug) || typeof bug['targetFile'] !== 'string' || !safeRepoPath(bug['targetFile'])) throw new Error('expected a relative targetFile');
       return { ok: true, ...compileBugToScar(bug, read(join(dirname(file), bug['targetFile']))) };

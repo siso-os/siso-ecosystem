@@ -1,1 +1,0 @@
-Answers its own web address and keeps its own table; no socket of the app carries a page or a press.

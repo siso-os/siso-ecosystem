@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalJson } from '../compound/index.ts';
+import { canonicalJson } from '../contract/reliability.api.ts';
 import { parseTombstones, TOMBSTONE_SCHEMA } from './miner/index.ts';
 import { count, list, number, object, parsed } from './categories.ts';
 import type { Recipe } from './categories.ts';

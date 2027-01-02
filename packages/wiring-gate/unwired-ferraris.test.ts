@@ -2,6 +2,7 @@
 // a command that CI never runs passing for a wired one; and an allowance that has no end or is past it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
@@ -163,7 +164,8 @@ test('nothing to read, a broken manifest and two formats exit 2; --json and --ma
 test('this repo has no orphan without an allowance and honestly flags synthetic-only packages', () => {
   const report = auditUnwired(KIT_ROOT, DAY);
   assert.deepEqual(report.problems.filter((p) => p.includes('nothing imports, offers or runs it')), []);
-  assert.ok(report.packages.length >= 60);
+  const folders = readdirSync(join(KIT_ROOT, 'packages'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  assert.deepEqual(report.packages.map((p) => p.name).toSorted(), folders.toSorted(), 'every package is judged');
   for (const name of ['compliance-os', 'identity-os', 'screen-map']) {
     const pkg = report.packages.find((p) => p.name === name);
     assert.ok(pkg, name);

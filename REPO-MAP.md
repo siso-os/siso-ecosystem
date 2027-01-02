@@ -23,7 +23,6 @@
 - `packages/app-checks/index.ts`: The door of app-checks: ten mistakes any business app can have, each as
 - `packages/approvals/index.ts`: 3 ts files
 - `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out
-- `packages/blood-tools/index.ts`: The door of blood-tools: three small tools as native Blood, as wasm or i
 - `packages/boundary-contract/index.ts`: The door of boundary-contract: the server's alert kinds against what the
 - `packages/cachelint/index.ts`: The cache lint's door: everything bin/siso-cache-lint.ts and its tests i
 - `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005
@@ -32,7 +31,6 @@
 - `packages/comms-gate/index.ts`: Front door of comms-gate: email authentication, delivery-receipt reconci
 - `packages/compiler/index.ts`: Fast compilers that are not trusted, behind something that is: React's t
 - `packages/compliance-os/index.ts`: The front door of compliance-os: data residency, erasure, consent, schem
-- `packages/compound/index.ts`: Front door for @siso/compound: library re-exports + a pure, testable CLI
 - `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input
 - `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG t
 - `packages/deploy/index.ts`: The deploy door. Other packages import from here, never from the files b
@@ -43,7 +41,6 @@
 - `packages/evolve/index.ts`: Goal ratchets and deflation.
 - `packages/finops-os/index.ts`: The front door of finops-os: budgets, ledger entries, bank days, adversa
 - `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard,
-- `packages/flywheel/index.ts`: The flywheel package's front door: GQ-023 cost ledger and router exports
 - `packages/formal/index.ts`: Front door for Rattle cores, contract comments proved for every input, a
 - `packages/gates/index.ts`: The gate engine's front door.
 - `packages/god-questions/index.ts`: The god-questions door: the registry reader other packages use. Reach no
@@ -76,7 +73,6 @@
 - `packages/truth/index.ts`: The truth package's door: the names other packages import. Reach nothing
 - `packages/ui-recipes/index.ts`: Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Orga
 - `packages/ui-verify/index.ts`: Front door for UI verification gates: dev-fuzz-guard (origin safety), Bo
-- `packages/usage-recorder/index.ts`: 4 ts files
 - `packages/vaccines/index.ts`: 9 ts files
 - `packages/vault/index.ts`: The Immortal Vault's front door (Blueprint §3): check specs/, ingest aud
 - `packages/wiring-gate/index.ts`: Validate shard evidence, check consumer pins and callers, and flag mispl
@@ -137,7 +133,7 @@
 - `bin/siso-provenance.ts` — Check the listed public release files against a JSON object keyed by the
 - `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on 
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: sta
-- `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/compound/scar-to-rule.api
+- `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/scar-promote/compound/sca
 - `bin/siso-shadow-diff.ts` — siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/sh
 - `bin/siso-spell.ts` — Validate, project and cast spells, then record evidence for dormant stew
 - `bin/siso-stack.ts` — siso-stack check | list | show <Dxx> (--file STACK-DECISIONS.json, --rad

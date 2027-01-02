@@ -8,7 +8,7 @@
 // --shard i/n hands the command one share of the suite (`siso-test --shard`), and the receipt names it: --merge counts a run
 // only when every share 1/n..n/n ran it, so k whole runs need k receipts of each share.
 // The command defaults to package.json's `test` script. Writes { schema, tree, ok, k, cmd, shard?, runs: [{ exit, ok, reason,
-// tests }], quarantine: [] }, the pass-k.json receipt packages/flywheel/bin/siso-next-work.ts reads. No retries: a red run is red.
+// tests }], quarantine: [] }, the pass-k.json receipt packages/scar-promote/flywheel/bin/siso-next-work.ts reads. No retries: a red run is red.
 // Exit: 0 PASS^k, 1 a run was red or not a clean GREEN, 2 bad usage.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

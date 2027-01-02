@@ -244,7 +244,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'verify-routes': return runNode('packages/ui-verify/bin/siso-door-tester.ts', ['--contracts', ...rest]);
     case 'door-tester': return runNode('packages/ui-verify/bin/siso-door-tester.ts', rest);
     case 'scar-promote': return runNode('packages/scar-promote/bin/siso-scar-promote.ts', rest);
-    case 'compound': return runNode('packages/compound/bin/siso-compound.ts', rest);
+    case 'compound': return runNode('packages/scar-promote/compound/bin/siso-compound.ts', rest);
     case 'heal': return runNode('bin/siso-heal.ts', rest);
     case 'fix': return runNode('packages/healer/fix/bin/siso-fix.ts', rest);
     case 'evolve': return runNode('packages/evolve/bin/siso-evolve.ts', rest);
@@ -311,7 +311,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'identity': return runNode('packages/identity-os/bin/siso-identity.ts', rest);
     case 'finops': return runNode('packages/finops-os/bin/siso-finops.ts', rest);
     case 'comms': return runNode('packages/comms-gate/bin/siso-comms-gate.ts', rest);
-    case 'usage': return runNode('packages/usage-recorder/read.ts', rest); // what people open and press in a product
+    case 'usage': return runNode('packages/hear-users/usage-recorder/read.ts', rest); // what people open and press in a product
     case 'merkle': return handleMerkle(rest);
     case 'every-input': return (await import('../packages/formal/index.ts')).everyInputMain(rest);
     case 'ship': return (await import('../packages/fleet/index.ts')).runShip(ROOT);
