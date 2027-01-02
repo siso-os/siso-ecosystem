@@ -123,7 +123,7 @@ test('a message nobody confirmed, or that bounced, is shown to the owner until i
 });
 
 test('with no store nothing leaves, and only this wall\'s own switch turns it off', () => {
-  const { ports } = shop(), bare: Ports = { now: ports.now, random: ports.random, report: ports.report };
+  const bare: Ports = { now: () => 1, random: () => 'id', report: () => undefined };
   assert.throws(() => connect([sendWall], bare).run('send', ask()), refused('send/no-store'));
   const off = connect([sendWall], bare, { off: ['send-wall'] });
   off.run('send', ask());

@@ -39,6 +39,17 @@ export interface DatabaseCopy {
 }
 
 const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+/** Text that is SQL already. Everything else the tag below is given becomes a quoted value. */
+class Piece {
+  readonly text: string;
+  constructor(text: string) { this.text = text; }
+}
+const sql = (parts: TemplateStringsArray, ...given: readonly (string | Piece)[]): string => parts.reduce((done, part, at) => {
+  const one = given[at - 1];
+  return done + (one instanceof Piece ? one.text : one === undefined ? '' : `'${one.replaceAll("'", "''")}'`) + part;
+});
+const named = (name: string): Piece => new Piece(quote(name));
+const listed = (names: readonly string[]): Piece => new Piece(names.map(quote).join(',') || '1');
 const short = (text: string): string => sha256(text).slice(0, 32);
 export interface Copies { readonly before: DatabaseCopy; readonly after: DatabaseCopy }
 /** Two copies, the dump and the list of row hashes stay under four times the original. A full disk would hurt whatever else runs here. */
@@ -51,10 +62,13 @@ function needRoom(dir: string, bytes: number): void {
 }
 
 /** The copy is private, but a migration can still name another file or start a program. That would leave the rehearsal. */
-const OUTSIDE = /^(?:attach\b|create subscription\b|import foreign\b|vacuum\b.*\binto\b|copy\b.*\b(?:from|to)\s+(?:program\b|'))|\b(?:dblink\w*|lo_import|lo_export|load_extension|pg_read_file|pg_write_file)\s*\(/i;
-function cannotRehearse(sql: string): string | null {
-  if (/\bfrom\s+stdin\b/i.test(sql)) return 'COPY FROM STDIN needs psql and cannot be rehearsed; use INSERT';
-  const out = splitSql(sql).find(({ text }) => OUTSIDE.test(text));
+const OUTSIDE = new RegExp([
+  /^(?:attach\b|create subscription\b|import foreign\b|vacuum\b.*\binto\b|copy\b.*\b(?:from|to)\s+(?:program\b|'))/,
+  /\b(?:dblink\w*|lo_import|lo_export|load_extension|pg_read_file|pg_write_file)\s*\(/,
+].map((one) => one.source).join('|'), 'i');
+function cannotRehearse(text: string): string | null {
+  if (/\bfrom\s+stdin\b/i.test(text)) return 'COPY FROM STDIN needs psql and cannot be rehearsed; use INSERT';
+  const out = splitSql(text).find((one) => OUTSIDE.test(one.text));
   return out ? `line ${out.line} reaches outside the database, so it cannot be rehearsed safely` : null;
 }
 
@@ -64,8 +78,8 @@ class SqliteCopy implements DatabaseCopy {
   readonly #db: DatabaseSync;
   constructor(db: DatabaseSync) { this.#db = db; }
   #names(type: string): string[] {
-    const sql = "SELECT name FROM pragma_table_list WHERE schema='main' AND type=? AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name";
-    return this.#db.prepare(sql).all(type).map((row) => String(row['name']));
+    const query = "SELECT name FROM pragma_table_list WHERE schema='main' AND type=? AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name";
+    return this.#db.prepare(query).all(type).map((row) => String(row['name']));
   }
   tables(): Promise<readonly string[]> { return Promise.resolve(this.#names('table')); }
   unread(): Promise<readonly string[]> { return Promise.resolve(this.#names('virtual')); }
@@ -91,7 +105,7 @@ class SqliteCopy implements DatabaseCopy {
     return out;
   }
   async *rows(table: string, columns: readonly string[]): AsyncIterable<string> {
-    const read = this.#db.prepare(`SELECT ${columns.map(quote).join(',') || '1'} FROM ${quote(table)}`);
+    const read = this.#db.prepare(sql`SELECT ${listed(columns)} FROM ${named(table)}`);
     read.setReadBigInts(true);
     for (const row of read.iterate()) {
       yield await Promise.resolve(short(columns.map((name) => {
@@ -108,23 +122,23 @@ class SqliteCopy implements DatabaseCopy {
       out.push(`orphans: ${String(row['n'])} rows of ${String(row['table'])} point at nothing in ${String(row['parent'])}`);
     }
     for (const view of this.#names('view')) {
-      try { this.#db.prepare(`SELECT * FROM ${quote(view)} LIMIT 0`).all(); } catch { out.push(`view: ${view} no longer runs`); }
+      try { this.#db.prepare(sql`SELECT * FROM ${named(view)} LIMIT 0`).all(); } catch { out.push(`view: ${view} no longer runs`); }
     }
     return Promise.resolve(out);
   }
   values(table: string, column: string): Promise<readonly string[]> {
-    return Promise.resolve(this.#db.prepare(`SELECT ${quote(column)} AS v FROM ${quote(table)}`).all().map((row) => String(row['v'])));
+    return Promise.resolve(this.#db.prepare(sql`SELECT ${named(column)} AS v FROM ${named(table)}`).all().map((row) => String(row['v'])));
   }
-  #run(sql: string): string | null {
-    const refused = cannotRehearse(sql);
+  #run(text: string): string | null {
+    const refused = cannotRehearse(text);
     if (refused) return refused;
     try {
-      this.#db.exec(sql);
+      this.#db.exec(text);
       return this.#db.isTransaction ? LEFT_OPEN : null;
     } catch (error) { return error instanceof Error ? error.message : 'it failed'; }
   }
-  apply(sql: string): Promise<string | null> {
-    const failed = this.#run(sql);
+  apply(text: string): Promise<string | null> {
+    const failed = this.#run(text);
     if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
     this.#db.exec('PRAGMA foreign_keys=ON');
     return Promise.resolve(failed);
@@ -147,8 +161,8 @@ function copySqlite(file: string, dir: string): { before: SqliteCopy; after: Sql
 }
 
 // ---- Postgres ----
-const USER_SCHEMA = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'";
-const THINGS = `
+const USER_SCHEMA = new Piece("n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'");
+const THINGS = sql`
   SELECT CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'view' ELSE 'table' END || ':' || n.nspname || '.' || c.relname, NULL
     FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','p','f','v','m') AND ${USER_SCHEMA}
   UNION ALL SELECT 'column:' || n.nspname || '.' || c.relname || '.' || a.attname, n.nspname || '.' || c.relname
@@ -171,50 +185,50 @@ const THINGS = `
   UNION ALL SELECT 'type:' || n.nspname || '.' || t.typname, NULL
     FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE t.typtype IN ('e','d') AND ${USER_SCHEMA}
   ORDER BY 1`;
-const literal = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 const ACTIVE_BLOCK = '25001';
 
 class PostgresCopy implements DatabaseCopy {
   readonly #conn: PgConn;
   constructor(conn: PgConn) { this.#conn = conn; }
-  async #texts(sql: string): Promise<string[]> { return (await this.#conn.query(sql)).rows.map((row) => row[0] ?? ''); }
-  #named(kinds: string): Promise<string[]> {
-    return this.#texts(`SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE c.relkind IN (${kinds}) AND ${USER_SCHEMA} ORDER BY 1`);
+  async #texts(statement: string): Promise<string[]> { return (await this.#conn.query(statement)).rows.map((row) => row[0] ?? ''); }
+  #named(kind: string): Promise<string[]> {
+    return this.#texts(sql`SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE c.relkind = ${kind} AND ${USER_SCHEMA} ORDER BY 1`);
   }
-  tables(): Promise<readonly string[]> { return this.#named("'r'"); }
-  unread(): Promise<readonly string[]> { return this.#named("'f'"); }
-  async #address(table: string): Promise<string> {
-    const [found] = await this.#texts(`SELECT format('%I.%I',n.nspname,c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname || '.' || c.relname = ${literal(table)} OR c.relname = ${literal(table)} AND n.nspname='public'`);
+  tables(): Promise<readonly string[]> { return this.#named('r'); }
+  unread(): Promise<readonly string[]> { return this.#named('f'); }
+  async #address(table: string): Promise<Piece> {
+    const [found] = await this.#texts(sql`SELECT format('%I.%I',n.nspname,c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname || '.' || c.relname = ${table} OR c.relname = ${table} AND n.nspname='public'`);
     if (found === undefined) throw new RehearsalError(`no table ${table}`);
-    return found;
+    return new Piece(found);
   }
   async columns(table: string): Promise<readonly string[]> {
-    return this.#texts(`SELECT attname FROM pg_attribute WHERE attrelid=${literal(await this.#address(table))}::regclass
+    return this.#texts(sql`SELECT attname FROM pg_attribute WHERE attrelid=${(await this.#address(table)).text}::regclass
       AND attnum>0 AND NOT attisdropped ORDER BY attnum`);
   }
   async things(): Promise<readonly SchemaThing[]> {
     return (await this.#conn.query(THINGS)).rows.map(([key, table]) => ({ key: key ?? '', ...(table ? { table } : {}) }));
   }
   async *rows(table: string, columns: readonly string[]): AsyncIterable<string> {
-    const row = `ROW(${columns.map((name) => `t.${quote(name)}`).join(',')})::text`;
-    await this.#conn.query(`BEGIN; DECLARE every_row NO SCROLL CURSOR FOR
+    const row = new Piece(`ROW(${columns.map((name) => `t.${quote(name)}`).join(',')})::text`);
+    await this.#conn.query(sql`BEGIN; DECLARE every_row NO SCROLL CURSOR FOR
       SELECT left(encode(sha256(convert_to(${row},'UTF8')),'hex'),32) FROM ONLY ${await this.#address(table)} t`);
     try {
       for (let page = await this.#texts('FETCH 5000 FROM every_row'); page.length > 0; page = await this.#texts('FETCH 5000 FROM every_row')) yield* page;
     } finally { await this.#conn.query('ROLLBACK'); }
   }
   async faults(): Promise<readonly string[]> {
-    return (await this.#texts(`SELECT n.nspname || '.' || c.relname FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
-      JOIN pg_namespace n ON n.oid=c.relnamespace WHERE NOT i.indisvalid AND ${USER_SCHEMA} ORDER BY 1`)).map((name) => `index: ${name} did not finish building`);
+    const broken = await this.#texts(sql`SELECT n.nspname || '.' || c.relname FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
+      JOIN pg_namespace n ON n.oid=c.relnamespace WHERE NOT i.indisvalid AND ${USER_SCHEMA} ORDER BY 1`);
+    return broken.map((name) => `index: ${name} did not finish building`);
   }
   async values(table: string, column: string): Promise<readonly string[]> {
-    return this.#texts(`SELECT ${quote(column)}::text FROM ${await this.#address(table)}`);
+    return this.#texts(sql`SELECT ${named(column)}::text FROM ${await this.#address(table)}`);
   }
-  async #run(sql: string): Promise<{ readonly code: string; readonly message: string } | null> {
+  async #run(text: string): Promise<{ readonly code: string; readonly message: string } | null> {
     let failed: { readonly code: string; readonly message: string } | null = null;
-    try { if ((await this.#conn.query(sql)).txStatus === 'I') return null; failed = { code: '', message: LEFT_OPEN }; }
+    try { if ((await this.#conn.query(text)).txStatus === 'I') return null; failed = { code: '', message: LEFT_OPEN }; }
     catch (error) {
       if (!(error instanceof PgError)) throw error;
       failed = error;
@@ -222,14 +236,14 @@ class PostgresCopy implements DatabaseCopy {
     await this.#conn.query('ROLLBACK');
     return failed;
   }
-  async apply(sql: string): Promise<string | null> {
-    const refused = cannotRehearse(sql);
+  async apply(text: string): Promise<string | null> {
+    const refused = cannotRehearse(text);
     if (refused) return refused;
-    let failed = await this.#run(sql);
+    let failed = await this.#run(text);
     // Statements such as CREATE INDEX CONCURRENTLY refuse to share a transaction, and a file sent whole is one.
     if (failed?.code === ACTIVE_BLOCK) {
       failed = null;
-      for (const { text } of splitSql(sql)) if (!failed) failed = await this.#run(text);
+      for (const one of splitSql(text)) if (!failed) failed = await this.#run(one.text);
     }
     // A migration may have moved this session to another schema, role or timeout.
     await this.#conn.query('RESET ALL; RESET SESSION AUTHORIZATION');
@@ -245,7 +259,8 @@ function pgEnv(url: string): NodeJS.ProcessEnv {
   if (!at || !/^postgres(?:ql)?:$/.test(at.protocol) || at.pathname.length < 2) throw new RehearsalError('the address is not postgres://user@host/database');
   const ssl = at.searchParams.get('sslmode'), root = at.searchParams.get('sslrootcert');
   return {
-    PATH: process.env['PATH'], HOME: process.env['HOME'], LC_ALL: 'C', PGOPTIONS: '-c default_transaction_read_only=on', PGCONNECT_TIMEOUT: '15', PGAPPNAME: 'siso-db-rehearse',
+    PATH: process.env['PATH'], HOME: process.env['HOME'], LC_ALL: 'C',
+    PGOPTIONS: '-c default_transaction_read_only=on', PGCONNECT_TIMEOUT: '15', PGAPPNAME: 'siso-db-rehearse',
     PGHOST: at.searchParams.get('host') ?? decodeURIComponent(at.hostname), PGPORT: at.searchParams.get('port') ?? (at.port || '5432'),
     PGDATABASE: decodeURIComponent(at.pathname.slice(1)),
     ...(at.username ? { PGUSER: decodeURIComponent(at.username) } : {}), ...(at.password ? { PGPASSWORD: decodeURIComponent(at.password) } : {}),
@@ -260,7 +275,7 @@ function tool(bin: string, name: string, args: readonly string[], env: NodeJS.Pr
 }
 async function withPostgres<T>(url: string, bin: string, dir: string, work: (copies: Copies) => Promise<T>): Promise<T> {
   const env = pgEnv(url), dump = join(dir, 'copy.dump');
-  const ask = (sql: string): string[] => tool(bin, 'psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '-c', sql], env).split('\n').filter(Boolean);
+  const ask = (text: string): string[] => tool(bin, 'psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '-c', text], env).split('\n').filter(Boolean);
   const [size = '0', encoding = 'UTF8'] = ask('SELECT pg_database_size(current_database()); SELECT getdatabaseencoding()');
   needRoom(dir, Number(size));
   const roles = ask("SELECT quote_ident(rolname) FROM pg_roles WHERE rolname !~ '^pg_' AND rolname <> 'postgres' ORDER BY 1");
@@ -274,7 +289,7 @@ async function withPostgres<T>(url: string, bin: string, dir: string, work: (cop
     const admin = await PgConn.connect({ ...at, database: 'postgres' });
     try {
       for (const role of roles) await admin.query(`CREATE ROLE ${role} NOLOGIN`);
-      await admin.query(`CREATE DATABASE before TEMPLATE template0 ENCODING ${literal(encoding)} LC_COLLATE 'C' LC_CTYPE 'C'`);
+      await admin.query(sql`CREATE DATABASE before TEMPLATE template0 ENCODING ${encoding} LC_COLLATE 'C' LC_CTYPE 'C'`);
       tool(bin, 'pg_restore', ['--exit-on-error', '-d', 'before', dump], local);
       rmSync(dump);
       await admin.query('CREATE DATABASE after TEMPLATE before');

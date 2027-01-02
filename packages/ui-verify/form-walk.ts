@@ -59,7 +59,8 @@ async function sample(page: CdpPage, expected: string): Promise<Sample> {
   await page.send('Runtime.evaluate', { expression: 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true });
   const now = await page.read(SAMPLE), seen = isRecord(now) ? now : {};
   return {
-    expected, value: String(seen['value'] ?? ''), focused: seen['focused'] === true, caret: typeof seen['caret'] === 'number' ? seen['caret'] : null,
+    expected, value: typeof seen['value'] === 'string' ? seen['value'] : '', focused: seen['focused'] === true,
+    caret: typeof seen['caret'] === 'number' ? seen['caret'] : null,
     x: Number(seen['x'] ?? 0), y: Number(seen['y'] ?? 0),
   };
 }
@@ -108,7 +109,10 @@ async function walkPage(browser: Browser, url: string, o: FormWalkOptions): Prom
   let typed = 0;
   for (const [index, field] of fields.entries()) {
     const text = textFor(field);
-    if (!text || index >= most) { left.push(`${url} ${field.name}: ${text ? 'over the limit for one page' : `a ${field.type} field is not typed into`}`); continue; }
+    if (!text || index >= most) {
+      left.push(`${url} ${field.name}: ${text ? 'over the limit for one page' : `a ${field.type} field is not typed into`}`);
+      continue;
+    }
     // A fresh page for each field, so that one field's fault is not found again in the next.
     const page = await ready(browser, url, o);
     try {

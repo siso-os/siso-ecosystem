@@ -57,7 +57,7 @@ test('PLANTED: every budget that cannot be trusted stops spending instead of let
     assert.throws(() => at.app.run('spend', { phase: 'before', ...wanted }), refused(reason), reason);
   }
   const at = shop();
-  const bare: Ports = { now: at.ports.now, random: at.ports.random, report: at.ports.report };
+  const bare: Ports = { now: () => 1, random: () => 'id', report: () => undefined };
   assert.throws(() => connect([breaker], bare).run('spend', ask('a', 1)), refused('budget/no-store'));
   for (const wrong of [{ capMinor: 0 }, { capMinor: 1.5 }, { endsAt: START }, { currency: 'dollars' }, { setBy: '' }]) {
     assert.throws(() => { setBudget(at.ports, { ...month, ...wrong }); }, Refused, JSON.stringify(wrong));

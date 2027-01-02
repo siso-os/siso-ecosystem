@@ -20,7 +20,8 @@ export function judgeRows(changes: readonly TableChange[], allow: ReadonlySet<st
   return changes.filter((one) => one.lost > 0 && !allow.has(`rows:${one.table}`)).map((one) => {
     const gone = Math.max(0, one.before - one.after), key = `rows:${one.table}`;
     return gone > 0
-      ? finding('rows-lost', key, `${one.table} had ${one.before} rows and has ${one.after}`, `Do not delete rows in a migration. If they really may go: --allow ${key}`)
+      ? finding('rows-lost', key, `${one.table} had ${one.before} rows and has ${one.after}`,
+          `Do not delete rows in a migration. If they really may go: --allow ${key}`)
       : finding('rows-changed', key, `${one.lost} of ${one.before} rows in ${one.table} no longer hold what they held`,
         `If one column is meant to change: --allow values:${one.table}.<column>. The other columns stay checked.`);
   });
@@ -32,7 +33,8 @@ export function judgeFaults(before: readonly string[], after: readonly string[])
 }
 /** A permission that no longer matches anything would hide the next loss with the same name. */
 export function judgeAllow(allow: ReadonlySet<string>, used: ReadonlySet<string>): RehearsalFinding[] {
-  return [...allow].filter((one) => !used.has(one)).map((one) => finding('allow-unused', one, `--allow ${one} matches nothing these migrations did`, 'Remove it.'));
+  return [...allow].filter((one) => !used.has(one))
+    .map((one) => finding('allow-unused', one, `--allow ${one} matches nothing these migrations did`, 'Remove it.'));
 }
 
 export interface MigrationFile { readonly name: string; readonly sha256: string }

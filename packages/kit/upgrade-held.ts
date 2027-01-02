@@ -111,7 +111,8 @@ export function applyUpgradeHeld(repo: string, findings: readonly Finding[]): Up
   const text = readFileSync(at, 'utf8');
   let list: string[];
   try { list = readEntries(text); } catch (e) {
-    return { ...none, problems: [problem('invalid', UPGRADE_HELD, `${UPGRADE_HELD}: ${e instanceof Error ? e.message : String(e)}.`, 'restore it from the trunk.')] };
+    const why = `${UPGRADE_HELD}: ${e instanceof Error ? e.message : String(e)}.`;
+    return { ...none, problems: [problem('invalid', UPGRADE_HELD, why, 'restore it from the trunk.')] };
   }
   const committed = (git: Git): boolean => [UPGRADE_HELD, LOCK].every((f) => git('show', `HEAD:${f}`) === readFileSync(join(repo, f), 'utf8'));
   const trunks = trunkPoints(repo, committed);
@@ -119,7 +120,8 @@ export function applyUpgradeHeld(repo: string, findings: readonly Finding[]): Up
   const pin = pinOf(readJsonOrNull(join(repo, LOCK))), grown = new Set<string>();
   for (const t of trunks) for (const e of beyond(list, t.entries)) if (t.pin === pin || !t.same(fileOf(e))) grown.add(e);
   const problems = grown.size === 0 ? [] : [problem('raised', UPGRADE_HELD,
-    `the list grew by ${grown.size} that no Bedrock upgrade brought to untouched code: ${some([...grown].map((e) => e.replace(/\|[^|]*$/, '').replace('|', ' ')))}.`,
+    `the list grew by ${grown.size} that no Bedrock upgrade brought to untouched code: `
+      + `${some([...grown].map((e) => e.replace(/\|[^|]*$/, '').replace('|', ' ')))}.`,
     'mend those findings and restore the list from the trunk; it only goes down. A file the upgrade itself edits is judged whole.')];
   const usable = list.filter((e) => !grown.has(e)), entry = entryMaker(repo), left = new Map<string, number>();
   for (const e of usable) left.set(e, (left.get(e) ?? 0) + 1);
@@ -129,8 +131,10 @@ export function applyUpgradeHeld(repo: string, findings: readonly Finding[]): Up
     return n === 0;
   });
   const gone = [...left].filter(([, n]) => n > 0).map(([e]) => `${e.split('|')[0] ?? ''} ${fileOf(e)}`), held = findings.length - kept.length;
-  if (gone.length > 0) problems.push(problem('lower', UPGRADE_HELD, `${gone.length} held finding(s) are mended or moved: ${some(gone)}.`, `take them off: ${LOWER}`));
-  return { findings: kept, problems, held, lines: held ? [`upgrade: ${held} finding(s) a newer Bedrock brought to old code, on ${UPGRADE_HELD}, which only goes down`] : [] };
+  if (gone.length > 0) problems.push(problem('lower', UPGRADE_HELD,
+    `${gone.length} held finding(s) are mended or moved: ${some(gone)}.`, `take them off: ${LOWER}`));
+  const line = `upgrade: ${held} finding(s) a newer Bedrock brought to old code, on ${UPGRADE_HELD}, which only goes down`;
+  return { findings: kept, problems, held, lines: held ? [line] : [] };
 }
 
 /** `siso-kit.ts upgraded <dir> --capture|--lower`. `raw` runs doctor without this list; `mark` puts in kit.lock whether there is one,
@@ -156,7 +160,8 @@ export async function upgradedMain(
   if (next.length === 0) rmSync(at, { force: true });
   else writeFileSync(at, `${JSON.stringify({ schema: UPGRADE_HELD_SCHEMA, entries: next }, null, 2)}\n`);
   mark(next.length > 0);
-  say(next.length === 0 ? 'nothing to hold' : `${next.length} held in ${UPGRADE_HELD} (${took.length} new, ${list.length - kept.length} taken off); commit it with ${LOCK}`);
+  say(next.length === 0 ? 'nothing to hold'
+    : `${next.length} held in ${UPGRADE_HELD} (${took.length} new, ${list.length - kept.length} taken off); commit it with ${LOCK}`);
   const open = new Map<string, number>(), holds = new Set(next);
   for (const f of all) { const e = entry(f); if (e === null || !holds.has(e)) open.set(f.rule, (open.get(f.rule) ?? 0) + 1); }
   if (open.size) say(`not held, mend these: ${[...open].toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([rule, n]) => `${rule} ${n}`).join(', ')}`);

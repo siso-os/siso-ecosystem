@@ -22,10 +22,13 @@ export interface Visit {
 export interface WalkProblem { readonly rule: string; readonly message: string }
 const problem = (rule: string, message: string): WalkProblem => ({ rule: `role-walk/${rule}`, message });
 
-const pathOf = (address: string): string => new URL(address, 'http://x').pathname.replace(/(.)\/+$/, '$1');
+const pathOf = (address: string): string => new URL(address, 'https://x').pathname.replace(/(.)\/+$/, '$1');
 const SIGN_IN = /(?:^|\/)(?:log-?in|sign-?in|auth|sso)(?:\/|$)/i;
 const CODE = (codes: string): RegExp => new RegExp(`^(?:error\\s*)?(?:${codes})(?:$|\\s*[-–—:|.]|\\s+(?:page|error|not|forbidden|unauth))`, 'i');
-const TURNED_AWAY = /\b(?:not found|could not be found|forbidden|access denied|no access|not (?:allowed|authori[sz]ed)|unauthori[sz]ed|(?:don.t|do not) have (?:access|permission))\b|không có quyền|không tìm thấy|từ chối truy cập/i;
+const TURNED_AWAY = new RegExp([
+  /\b(?:not found|could not be found|forbidden|access denied|no access|not (?:allowed|authori[sz]ed)|unauthori[sz]ed)\b/,
+  /\b(?:don.t|do not) have (?:access|permission)\b|không có quyền|không tìm thấy|từ chối truy cập/,
+].map((one) => one.source).join('|'), 'i');
 const BROKEN = /\b(?:something went wrong|application error|internal server error|unexpected error)\b|đã xảy ra lỗi/i;
 const signIn = (v: Visit): boolean => !SIGN_IN.test(pathOf(v.asked)) && (v.password || SIGN_IN.test(pathOf(v.landed)));
 const says = (v: Visit, code: RegExp, words: RegExp): string | undefined => v.names.find((name) => code.test(name) || words.test(name));

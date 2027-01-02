@@ -65,7 +65,8 @@ async function keeps(attempt: Try, p: string): Promise<void> {
   // Allowing one column to change keeps the others checked, and a permission nothing needs is refused.
   const both = 'UPDATE users SET age=NULL; DELETE FROM orders WHERE id=12', age = `values:${p}users.age`;
   assert.deepEqual(ats(await attempt(both, { allow: [age, `rows:${p}orders`, `table:${p}orders`] })), [`allow-unused table:${p}orders`]);
-  assert.deepEqual(ats(await attempt(`${both}; UPDATE users SET email='x' || id`, { allow: [age] })).toSorted(), [`rows-changed rows:${p}users`, `rows-lost rows:${p}orders`]);
+  assert.deepEqual(ats(await attempt(`${both}; UPDATE users SET email='x' || id`, { allow: [age] })).toSorted(),
+    [`rows-changed rows:${p}users`, `rows-lost rows:${p}orders`]);
 }
 
 describe('rehearsal', { concurrency: 2 }, () => {
@@ -85,7 +86,8 @@ describe('rehearsal', { concurrency: 2 }, () => {
     assert.deepEqual(ats(await attempt(`PRAGMA foreign_keys=OFF; CREATE TABLE u2 (id INTEGER PRIMARY KEY, email TEXT, age TEXT);
       INSERT INTO u2 SELECT * FROM users; DROP TABLE users; ALTER TABLE u2 RENAME TO users;`)), ['dropped unique:users(email)']);
     assert.ok(ats(await attempt('PRAGMA foreign_keys=OFF; DELETE FROM users WHERE id=1')).includes('broken orphans'));
-    for (const sql of [`ATTACH '${join(root, 'other.db')}' AS other; CREATE TABLE other.x (id)`, "COPY users TO PROGRAM 'cat'", "SELECT 1; SELECT lo_export(1, 'x')"]) {
+    for (const sql of [`ATTACH '${join(root, 'other.db')}' AS other; CREATE TABLE other.x (id)`,
+      "COPY users TO PROGRAM 'cat'", "SELECT 1; SELECT lo_export(1, 'x')"]) {
       assert.match(must((await attempt(sql)).findings[0]).message, /reaches outside/);
     }
     assert.equal(existsSync(join(root, 'other.db')), false);
@@ -125,7 +127,8 @@ describe('rehearsal', { concurrency: 2 }, () => {
       assert.equal(cast.message, '22P02: a stored value does not fit');
       assert.equal((await shop.query('SELECT COUNT(*) FROM orders')).rows[0]?.[0], '3');
       await shop.close();
-      await assert.rejects(rehearseMigrations({ target: { ...target, url: url.replace('shop?', 'nothing?') }, repo: root, from: '0002' }), /psql: .*"nothing" does not exist/);
+      await assert.rejects(rehearseMigrations({ target: { ...target, url: url.replace('shop?', 'nothing?') }, repo: root, from: '0002' }),
+        /psql: .*"nothing" does not exist/);
     } finally { live.stop(); }
   });
 });
@@ -184,7 +187,9 @@ test('the command says what it did, and stops rather than guess which migrations
 
 test('a ledger may name a file by path, name, number or checksum, but not by a number two files share', () => {
   const files = ['a/0001_x.sql', 'a/0002_y.sql', 'b/0002_z.sql'].map((name, i) => ({ name, sha256: `sum${i}` }));
-  for (const first of ['a/0001_x.sql', '0001_x.sql', '0001_x', '0001', '1', 'sum0']) assert.deepEqual(pendingFiles(files, [first]), ['a/0002_y.sql', 'b/0002_z.sql'], first);
+  for (const first of ['a/0001_x.sql', '0001_x.sql', '0001_x', '0001', '1', 'sum0']) {
+    assert.deepEqual(pendingFiles(files, [first]), ['a/0002_y.sql', 'b/0002_z.sql'], first);
+  }
   assert.deepEqual(pendingFiles(files, ['1', '0002']), ['a/0002_y.sql', 'b/0002_z.sql']);
   assert.equal(pendingFiles(files, ['0002']), null);
   assert.deepEqual(pendingFiles(files, []), files.map((one) => one.name));

@@ -27,7 +27,8 @@ test('PLANTED: a checkout is read as git sees it, with its routes and its own po
   });
   try {
     const report = scanRepo(made.dir, NOW);
-    assert.deepEqual(report.checks.map((one) => `${one.check} ${one.state}`), ['scan findings', 'matrix findings', 'auth findings', 'keys not-checked', 'offboard not-checked']);
+    assert.deepEqual(report.checks.map((one) => `${one.check} ${one.state}`),
+      ['scan findings', 'matrix findings', 'auth findings', 'keys not-checked', 'offboard not-checked']);
     assert.deepEqual(report.findings.filter((one) => one.rule.startsWith('keys/')).map((one) => one.at), ['src/sign.ts:1']);
     assert.ok(report.findings.some((one) => one.at.startsWith('api/openapi.json ')));
     assert.ok(report.findings.some((one) => one.at.startsWith('.siso/identity/auth.json clients.web')));

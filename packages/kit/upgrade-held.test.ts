@@ -45,9 +45,9 @@ function land(dir: string): void {
 }
 const marks: boolean[] = [];
 const upgraded = async (dir: string, mode: string, found = check(dir)): Promise<number> => {
-  const say = process.stdout.write;
-  process.stdout.write = () => true;
-  try { return await upgradedMain(dir, mode, () => Promise.resolve(found), (on) => { marks.push(on); }); } finally { process.stdout.write = say; }
+  const { stdout } = process, say = stdout.write.bind(stdout);
+  stdout.write = () => true;
+  try { return await upgradedMain(dir, mode, () => Promise.resolve(found), (on) => { marks.push(on); }); } finally { stdout.write = say; }
 };
 const entries = (dir: string): string[] => {
   const all = field(parseJson(readFileSync(join(dir, UPGRADE_HELD), 'utf8')), 'entries');
@@ -128,7 +128,8 @@ test('a mended line must come off the list, which then only holds what is left a
 });
 
 test('planted: a secret, money, a LIVE host, a way in or a tool that did not run is never held', async (t) => {
-  const never = ['secret/generic', 'live/host-literal', 'money/division', 'security/sql-concat', 'roles/is-flag', 'kit/drift', 'locks/floor', 'suppress/ts-ignore',
+  const never = ['secret/generic', 'live/host-literal', 'money/division', 'security/sql-concat',
+    'roles/is-flag', 'kit/drift', 'locks/floor', 'suppress/ts-ignore',
     'tool/failed', 'workflow/pull-request-target', 'gold/tool-problem', 'gold/sql-guard/truncate', 'gold/license-deny', 'gold/ci/gitleaks', 'law/tz-utc'];
   assert.deepEqual(never.filter(mayHoldOnUpgrade), []);
   assert.deepEqual(['gold/sql/pgfence/add-index', 'mistakes/x', 'types/non-null'].map(mayHoldOnUpgrade), [true, true, true]);

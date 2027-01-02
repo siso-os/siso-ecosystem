@@ -16,7 +16,8 @@ export interface Sample {
 }
 export interface FormProblem { readonly rule: string; readonly message: string; readonly after: string }
 
-const TEXTS: Readonly<Record<string, string>> = { number: '4821', tel: '0912345678', email: 'kim.lee@example.com', url: 'https://example.com/a', search: 'green tea' };
+const TEXTS: Readonly<Record<string, string>> = { number: '4821', tel: '0912345678',
+  email: 'kim.lee@example.com', url: 'https://example.com/a', search: 'green tea' };
 /** Something a person could type there, or null for a field that is not typed into. */
 export function textFor(field: FieldSpec): string | null {
   if (!['', 'text', 'password', 'textarea', 'editable', ...Object.keys(TEXTS)].includes(field.type)) return null;
@@ -35,7 +36,8 @@ export function judgeTyping(samples: readonly Sample[]): FormProblem[] {
     const typed = now.expected;
     if (!now.focused) add('focus-lost', typed, `loses the keyboard after ${typed.length} keys`);
     if (core(now.value) !== core(typed)) add('value-jump', typed, `holds ${now.value.length} characters after ${typed.length} keys, and not the ones typed`);
-    else if (now.focused && now.caret !== null && now.caret < now.value.length) add('caret-jump', typed, `puts the next key at ${now.caret} of ${now.value.length}`);
+    else if (now.focused && now.caret !== null && now.caret < now.value.length)
+      add('caret-jump', typed, `puts the next key at ${now.caret} of ${now.value.length}`);
     if (first && (Math.abs(now.x - first.x) > JUMP_PX || Math.abs(now.y - first.y) > JUMP_PX)) {
       add('layout-shift', typed, `moves ${Math.round(now.x - first.x)},${Math.round(now.y - first.y)} px while being typed into`);
     }

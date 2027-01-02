@@ -28,7 +28,7 @@ const npmCi: SqlToolInstaller = (dir, env) => {
   const r = spawnSync(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=2', '--fetch-timeout=30000'],
     { cwd: dir, env, encoding: 'utf8', timeout: 240_000, maxBuffer: 16 << 20 })
   if (r.error === undefined && r.status === 0) return null
-  const said = `${r.stderr ?? ''}`.split('\n').map((l) => l.trim()).filter((l) => l !== '').slice(0, 2).join(' | ').slice(0, 240)
+  const said = (r.stderr ?? '').split('\n').map((l) => l.trim()).filter((l) => l !== '').slice(0, 2).join(' | ').slice(0, 240)
   return `npm ci ${r.error === undefined ? `exited ${r.status ?? 'by signal'}` : `failed: ${r.error.message}`}${said === '' ? '' : `: ${said}`}`
 }
 

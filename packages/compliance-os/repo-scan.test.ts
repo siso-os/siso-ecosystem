@@ -24,7 +24,8 @@ const states = (dir: string): string[] => scanRepo(dir).checks.map((one) => `${o
 
 test('PLANTED: personal columns nobody declared and a field without a label are found without any policy, and the rest says it was not checked', () => {
   const dir = checkout({
-    '.gitignore': 'made/\n', 'db/0001.sql': TABLE, 'made/0002.sql': TABLE.replace('customers', 'ghosts'), 'test/0003.sql': TABLE.replace('customers', 'pretend'),
+    '.gitignore': 'made/\n', 'db/0001.sql': TABLE, 'made/0002.sql': TABLE.replace('customers', 'ghosts'),
+    'test/0003.sql': TABLE.replace('customers', 'pretend'),
     'src/form.tsx': 'export const Form = () => <form><input name="email" /></form>;',
   });
   assert.deepEqual(states(dir), ['a11y findings', 'schema-pii findings', 'sovereignty not-checked', 'consent not-checked', 'erasure not-checked']);
@@ -35,7 +36,8 @@ test('PLANTED: personal columns nobody declared and a field without a label are 
 });
 
 test('a repo\'s own policy is used, a broken one is a finding, and a declared column is clean', () => {
-  const entry = { table: 'customers', column: 'email', classification: 'personal', legalBasis: 'contract', retentionDays: 365, residencyRegimes: [], erasureStrategy: 'delete' };
+  const entry = { table: 'customers', column: 'email', classification: 'personal', legalBasis: 'contract',
+    retentionDays: 365, residencyRegimes: [], erasureStrategy: 'delete' };
   const inventory = (entries: readonly unknown[]): string => JSON.stringify({ schema: 'siso.pii-inventory/1', storageRegion: 'eu-west', entries });
   const dir = checkout({ 'db/0001.sql': TABLE, '.siso/compliance/schema-pii.json': inventory([entry]) });
   const left = scanRepo(dir).findings.filter((one) => one.rule === 'pii-inventory/undeclared-column' || one.rule === 'pii-inventory/config');

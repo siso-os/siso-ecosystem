@@ -51,7 +51,8 @@ const look = (menu: string): string => `(() => {
     names: [document.title, ...all('h1, h2, [role="heading"]').filter(seen).map((e) => e.innerText)].flatMap(tidy),
     things: all('input, button, select, textarea, img, video, canvas').filter(seen).length,
     password: all('input[type="password"]').some(seen),
-    links: ${menu === '' ? '[]' : `all(${JSON.stringify(menu)}).map((a) => ({ to: a.href, label: (a.innerText || a.getAttribute('aria-label') || '').trim() }))`},
+    links: ${menu === '' ? '[]' : `all(${JSON.stringify(menu)})
+      .map((a) => ({ to: a.href, label: (a.innerText || a.getAttribute('aria-label') || '').trim() }))`},
   };
 })()`;
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one) => typeof one === 'string') : []);
@@ -83,7 +84,8 @@ async function listen(page: CdpPage): Promise<{ status: () => number | null; bus
 async function signedIn(page: CdpPage, role: WalkRole, base: string): Promise<void> {
   for (const cookie of role.cookies ?? []) {
     const at = cookie.indexOf('='), name = cookie.slice(0, at).trim();
-    await page.send('Network.setCookie', { name, value: cookie.slice(at + 1).trim(), url: base, ...(/^__(?:Host|Secure)-/.test(name) ? { secure: true } : {}) });
+    await page.send('Network.setCookie', { name, value: cookie.slice(at + 1).trim(), url: base,
+      ...(/^__(?:Host|Secure)-/.test(name) ? { secure: true } : {}) });
   }
   await role.signIn?.(page, base);
 }
@@ -133,9 +135,13 @@ async function walkRole(browser: Browser, role: WalkRole, o: RoleWalkOptions): P
   const findings = (await mapBounded(visits, AT_ONCE, async ({ path, judge }) =>
     say(path, judge((await open(browser, role, new URL(path, o.base).href, o, '')).visit, own)))).flat();
   // On the menu and forbidden at once: one of the two is wrong, whatever the screen does.
-  for (const path of blocked.filter((one) => offered.includes(one))) findings.push(...say(path, [{ rule: 'role-walk/blocked-offered', message: 'is not for this role and is on its menu' }]));
+  for (const path of blocked.filter((one) => offered.includes(one)))
+    findings.push(...say(path, [{ rule: 'role-walk/blocked-offered', message: 'is not for this role and is on its menu' }]));
   // With a session that has run out everything is blocked, so a role that opens nothing has proved nothing.
-  if (offered.length === 0 && (role.cookies ?? role.signIn)) findings.push(...say(o.home ?? '/', [{ rule: 'role-walk/nothing-offered', message: 'shows no menu to this role; name its screens in "offered"' }]));
+  if (offered.length === 0 && (role.cookies ?? role.signIn)) {
+    const message = 'shows no menu to this role; name its screens in "offered"';
+    findings.push(...say(o.home ?? '/', [{ rule: 'role-walk/nothing-offered', message }]));
+  }
   return { offered, blocked, findings };
 }
 export async function walkRoles(o: RoleWalkOptions, browser?: Browser): Promise<WalkReport> {
@@ -162,5 +168,6 @@ export async function walkRoles(o: RoleWalkOptions, browser?: Browser): Promise<
 }
 export function formatWalk(report: WalkReport): string {
   const roles = report.roles.map((one) => `${one.role}: ${one.offered.length} offered, ${one.blocked.length} blocked`);
-  return `${[...roles, ...report.findings.map((one) => `BAD  ${one.role} ${one.path} ${one.message} (${one.rule})`), report.ok ? 'PASS' : `FAIL: ${report.findings.length}`].join('\n')}\n`;
+  const bad = report.findings.map((one) => `BAD  ${one.role} ${one.path} ${one.message} (${one.rule})`);
+  return `${[...roles, ...bad, report.ok ? 'PASS' : `FAIL: ${report.findings.length}`].join('\n')}\n`;
 }

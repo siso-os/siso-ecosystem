@@ -32,7 +32,8 @@ test('each way a screen fails a role is named, and ordinary words about errors a
     [{ names: ['404 orders today', 'Room 500'], lines: ['Payment not found? Ask us.'] }, null, 'blocked-open'],
     [{ lines: ['Ask the owner'] }, 'refused', null],
   ];
-  const own = /^ask the owner$/i, one = (rules: readonly { rule: string }[]): string | null => rules.map((r) => r.rule.slice('role-walk/'.length)).join() || null;
+  const own = /^ask the owner$/i;
+  const one = (rules: readonly { rule: string }[]): string | null => rules.map((r) => r.rule.slice('role-walk/'.length)).join() || null;
   for (const [change, offered, blocked] of cases) {
     assert.deepEqual([one(judgeOffered(visit(change), own)), one(judgeBlocked(visit(change), own))], [offered, blocked], JSON.stringify(change));
   }
@@ -54,7 +55,9 @@ test('typing is judged by the letters, so a field may tidy them but not lose, re
     [[at(''), at('a', { y: 17 })], []],
     [[at(''), at('a', { y: 34 }), at('ab', { y: 34 })], ['layout-shift']],
   ];
-  for (const [samples, wanted] of cases) assert.deepEqual(judgeTyping(samples).map((p) => p.rule.slice('form-walk/'.length)), wanted, JSON.stringify(samples.at(-1)));
+  for (const [samples, wanted] of cases) {
+    assert.deepEqual(judgeTyping(samples).map((p) => p.rule.slice('form-walk/'.length)), wanted, JSON.stringify(samples.at(-1)));
+  }
   const text = (type: string, inputMode = '', maxLength = -1): string | null => textFor({ type, inputMode, maxLength });
   assert.deepEqual([text('date'), text('checkbox'), text('number'), text('text', 'decimal'), text('text', '', 5)], [null, null, '4821', '4821', 'Hello']);
 });

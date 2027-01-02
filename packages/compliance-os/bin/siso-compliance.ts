@@ -106,7 +106,8 @@ function check(
   if (verb === 'erasure') {
     const manifest = parseErasureManifest(raw);
     // Without --dir only the manifest is judged, and not its SQL or its handlers.
-    return dir === undefined ? [...manifest.findings, ...(manifest.findings.length > 0 ? [] : checkErasure(manifest.value))] : audit(verb, raw, filesIn(dir, /\.sql$/), code());
+    if (dir !== undefined) return audit(verb, raw, filesIn(dir, /\.sql$/), code());
+    return manifest.findings.length > 0 ? manifest.findings : checkErasure(manifest.value);
   }
   if (verb === 'schema-pii') return dir === undefined ? null : audit(verb, raw, filesIn(dir, SCHEMA_FILES));
   return verb !== 'consent' || dir === undefined ? null : audit(verb, raw, code());
@@ -159,7 +160,9 @@ export function scanRepo(root: string): RepoReport {
     if (files === 0 && verb !== 'erasure') return { check: verb, state: 'not-checked', files, why: 'the checkout has no file it reads' };
     const [first = [], second = []] = groups.map((group) => group.map(read));
     const found = audit(verb, raw, first, second);
-    if (!existsSync(policy) && found.some((one) => one.rule === 'pii-inventory/no-schema')) return { check: verb, state: 'not-checked', files, why: 'the checkout defines no table' };
+    if (!existsSync(policy) && found.some((one) => one.rule === 'pii-inventory/no-schema')) {
+      return { check: verb, state: 'not-checked', files, why: 'the checkout defines no table' };
+    }
     findings.push(...found.map((one) => ({ ...one, check: verb })));
     return { check: verb, state: found.length > 0 ? 'findings' : 'clean', files };
   });
@@ -170,7 +173,8 @@ function formatRepo(report: RepoReport): string {
   const lines = report.checks.map((one) => `${one.check}: ${one.state === 'not-checked' ? `NOT CHECKED, ${one.why ?? ''}` : one.state} (${one.files} files)`);
   for (const rule of new Set(report.findings.map((one) => one.rule))) {
     const same = report.findings.filter((one) => one.rule === rule);
-    lines.push(`\n${rule} × ${same.length}`, ...same.slice(0, 5).map((one) => `  ${one.at}  ${one.message}`), ...(same.length > 5 ? [`  … ${same.length - 5} more with --json`] : []));
+    lines.push(`\n${rule} × ${same.length}`, ...same.slice(0, 5).map((one) => `  ${one.at}  ${one.message}`));
+    if (same.length > 5) lines.push(`  … ${same.length - 5} more with --json`);
   }
   return `${lines.join('\n')}\n`;
 }

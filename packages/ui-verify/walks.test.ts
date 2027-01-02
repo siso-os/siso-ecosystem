@@ -25,9 +25,11 @@ const PAGES: Readonly<Record<string, [number, string]>> = {
   '/late-no': [200, '<h1>Staff</h1><script>setTimeout(() => { location.href = "/login" }, 250)</script>'],
   '/half': [200, '<h1>Stock</h1><script>fetch("/api/stock")</script>'],
   '/login': [200, '<h1>Sign in</h1><input type="password">'],
-  '/good-form': [200, `<label>Price <input id="p" inputmode="numeric"></label><textarea name="note"></textarea><input type="date" name="day"><input name="old" value="was here">
+  '/good-form': [200, `<label>Price <input id="p" inputmode="numeric"></label><textarea name="note"></textarea>
+    <input type="date" name="day"><input name="old" value="was here">
     <script>p.oninput = () => { p.value = Number(p.value.replace(/\\D/g, '')).toLocaleString('en-US') }</script>`],
-  '/bad-form': [200, `<div id="top"></div><div id="box"><input name="remade"></div><input name="wiped"><input name="capped"><input name="pushed"><input name="front">
+  '/bad-form': [200, `<div id="top"></div><div id="box"><input name="remade"></div><input name="wiped">
+    <input name="capped"><input name="pushed"><input name="front">
     <script>
       const on = (name, run) => { document.querySelector('[name=' + name + ']').oninput = run };
       on('remade', (e) => { if (e.target.value.length === 3) box.innerHTML = '<input name="remade" value="' + e.target.value + '">' });
@@ -40,10 +42,16 @@ const PAGES: Readonly<Record<string, [number, string]>> = {
 let saves = 0;
 const server = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname, role = /role=(\w+)/.exec(req.headers.cookie ?? '')?.[1] ?? '';
-  const send = (status: number, body: string): void => { res.writeHead(status, { 'content-type': 'text/html' }).end(`<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">${body}`); };
+  const send = (status: number, body: string): void => {
+    res.writeHead(status, { 'content-type': 'text/html' }).end(`<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">${body}`);
+  };
   if (path === '/api/save') { saves++; send(200, ''); return; }
   if (path === '/api/stock') { send(403, ''); return; }
-  if (path === '/') { send(200, `<h1>Home</h1><nav>${(MENU[role] ?? '').split(' ').filter(Boolean).map((to) => `<a href="${to}">${to.slice(1)}</a>`).join(' ')}</nav>`); return; }
+  if (path === '/') {
+    const links = (MENU[role] ?? '').split(' ').filter(Boolean).map((to) => `<a href="${to}">${to.slice(1)}</a>`);
+    send(200, `<h1>Home</h1><nav>${links.join(' ')}</nav>`);
+    return;
+  }
   if (role === '' && path !== '/login' && !path.endsWith('-form')) { res.writeHead(302, { location: '/login' }).end(); return; }
   if (path === '/secret' && role !== 'owner') { send(role === 'leaky' ? 200 : 403, '<h1>Pay</h1>'); return; }
   const [status, body] = PAGES[path] ?? [404, '<h1>Not found</h1>'];
@@ -62,7 +70,8 @@ after(async () => { await chrome.close(); server.close(); rmSync(dir, { recursiv
 
 describe('in a browser', { concurrency: 4 }, () => {
   const owner: WalkRole = { name: 'owner', cookies: ['role=owner'], offered: ['/secret'] };
-  const ats = (findings: readonly { rule: string; role: string; path: string }[]): string[] => findings.map((f) => `${f.role} ${f.path} ${f.rule.slice('role-walk/'.length)}`).toSorted();
+  const ats = (findings: readonly { rule: string; role: string; path: string }[]): string[] =>
+    findings.map((f) => `${f.role} ${f.path} ${f.rule.slice('role-walk/'.length)}`).toSorted();
 
   test('a menu whose screens open, and a screen that stays shut to others, is clean, and nothing is saved on the way', async () => {
     const report = await walkRoles({ base, roles: [owner, { name: 'visitor', blocked: ['/secret'] }] }, chrome);
@@ -78,12 +87,16 @@ describe('in a browser', { concurrency: 4 }, () => {
     ]);
   });
   test('PLANTED: a screen that opens to the wrong role, and a session that has run out, are found', async () => {
-    const roles = [owner, { name: 'leaky', cookies: ['role=leaky'], offered: ['/orders'], blocked: ['/secret'] }, { name: 'gone', cookies: ['old=1'], blocked: ['/secret'] }];
+    const roles = [owner, { name: 'leaky', cookies: ['role=leaky'], offered: ['/orders'], blocked: ['/secret'] },
+      { name: 'gone', cookies: ['old=1'], blocked: ['/secret'] }];
     assert.deepEqual(ats((await walkRoles({ base, roles }, chrome)).findings), ['gone / nothing-offered', 'leaky /secret blocked-open']);
     await assert.rejects(walkRoles({ base: 'https://shop.example.org', roles, env: {} }, chrome), /BEDROCK_OWN_SITES/);
   });
   test('a role may sign in by itself', async () => {
-    const signIn: WalkRole['signIn'] = async (page, at) => { await page.open(`${at}/login`, 9_000); await page.read('document.cookie = "role=owner; path=/"'); };
+    const signIn: WalkRole['signIn'] = async (page, at) => {
+      await page.open(`${at}/login`, 9_000);
+      await page.read('document.cookie = "role=owner; path=/"');
+    };
     const report = await walkRoles({ base, roles: [{ name: 'owner', signIn }] }, chrome);
     assert.deepEqual([report.findings, report.roles[0]?.offered], [[], ['/orders', '/reports']]);
   });
@@ -103,7 +116,11 @@ describe('in a browser', { concurrency: 4 }, () => {
   });
   test('the command reads a manifest strictly and a session only from a private file', async () => {
     const file = join(dir, 'roles.json'), cookies = join(dir, 'owner.cookies');
-    const run = async (...args: string[]): Promise<[number, string]> => { let text = ''; const say = (t: string): void => { text += t; }; return [await main(args, say, say, chrome), text]; };
+    const run = async (...args: string[]): Promise<[number, string]> => {
+      let text = '';
+      const say = (t: string): void => { text += t; };
+      return [await main(args, say, say, chrome), text];
+    };
     writeFileSync(cookies, 'role=owner\n', { mode: 0o600 });
     writeFileSync(file, JSON.stringify({ roles: [{ name: 'owner', cookieFile: 'owner.cookies' }] }));
     assert.deepEqual(await run('role-walk', '--url', base, '--manifest', file), [0, 'owner: 2 offered, 0 blocked\nPASS\n']);

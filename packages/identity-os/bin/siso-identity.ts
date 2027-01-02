@@ -342,15 +342,19 @@ export function scanRepo(root: string, nowMs: number): RepoReport {
   }
   for (const check of POLICY_CHECKS) {
     const policy = `${POLICIES}/${check}.json`;
-    if (existsSync(join(root, policy))) add(check, policy, judge(check, readJsonFile(join(root, policy)), nowMs).map((one) => ({ ...one, at: `${policy} ${one.at}` })));
-    else if (!checks.some((one) => one.check === check)) checks.push({ check, state: 'not-checked', from: `it needs ${policy}${check === 'matrix' ? ' or an openapi.json' : ''}` });
+    if (existsSync(join(root, policy))) {
+      add(check, policy, judge(check, readJsonFile(join(root, policy)), nowMs).map((one) => ({ ...one, at: `${policy} ${one.at}` })));
+    } else if (!checks.some((one) => one.check === check)) {
+      checks.push({ check, state: 'not-checked', from: `it needs ${policy}${check === 'matrix' ? ' or an openapi.json' : ''}` });
+    }
   }
   if (checks.every((one) => one.state === 'not-checked')) throw new Error(`${root} has no file that any check reads`);
   return { schema: 'siso.identity-repo/1', ok: findings.length === 0, files: code.length, checks, findings };
 }
 const lineOf = (f: Finding): string => `${f.at}  ${f.rule}\n  ${f.message}\n  fix: ${f.fix}\n`;
 const formatRepo = (report: RepoReport): string =>
-  [...report.checks.map((one) => `${one.check}: ${one.state === 'not-checked' ? 'NOT CHECKED' : one.state} (${one.from})\n`), ...report.findings.map(lineOf)].join('');
+  [...report.checks.map((one) => `${one.check}: ${one.state === 'not-checked' ? 'NOT CHECKED' : one.state} (${one.from})\n`),
+    ...report.findings.map(lineOf)].join('');
 /** A config with a problem is refused whole: findings from half-read input would mislead. */
 const configProblems = (read: Shape): Finding[] =>
   read.problems.map((p) => ({ rule: 'identity/config', at: 'config', message: p, fix: 'Correct the config.' }));

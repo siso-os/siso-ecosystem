@@ -341,7 +341,8 @@ export function readLock(dir: string): KitLock | string {
     hashes[k] = v;
   }
   const str = (k: string): string => (typeof raw[k] === 'string' ? raw[k] : '');
-  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, movedIn, laid, guide, proofsOff, skills, upgradeHeld } = p;
+  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, movedIn, laid, guide, proofsOff, skills,
+    upgradeHeld } = p;
   if (ciMode !== undefined && (!isCiMode(ciMode) || verifyTriggers !== undefined)) return `${LOCK}: invalid params.ciMode or conflicting triggers`;
   if (verifyTriggers !== undefined && verifyTriggers !== 'push-only') return `${LOCK}: invalid params.verifyTriggers (expected push-only)`;
   if (strictWorkflows !== undefined && typeof strictWorkflows !== 'boolean') return `${LOCK}: invalid params.strictWorkflows (expected boolean)`;
@@ -1131,7 +1132,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   const COMMANDS = ['init', 'sync', 'doctor', 'laid', 'laws', 'typecheck', 'verify', 'strict-test-assert', 'prove', 'gold'];
   if (!cmd || !target || !COMMANDS.includes(cmd)) {
     process.stderr.write('usage: siso-kit.ts init|sync|doctor|laws|typecheck|verify|gold|prove <dir> ... '
-      + '| old-bugs <dir> [--only ID] | held <dir> --init|--lower | upgraded <dir> --capture|--lower | tools [install] | laid <dir> --generator <folder> | skill [name]\n');
+      + '| old-bugs <dir> [--only ID] | held <dir> --init|--lower | upgraded <dir> --capture|--lower | tools [install]'
+      + ' | laid <dir> --generator <folder> | skill [name]\n');
     return 2;
   }
   const dir = resolve(target);
@@ -1159,7 +1161,8 @@ export async function main(argv: readonly string[]): Promise<number> {
         process.stdout.write(`  left ${k}: the kit no longer ships it, but it was edited here or sits outside the kit's own folders, so it stays;`
           + ' delete it if nothing uses it\n');
       }
-      if (r.updated.length) process.stdout.write(`  new checks may find faults in code nobody touched; to hold those on a list that only shrinks: ${CAPTURE}\n`);
+      const hold = 'new checks may find faults in code nobody touched; to hold those on a list that only shrinks';
+      if (r.updated.length) process.stdout.write(`  ${hold}: ${CAPTURE}\n`);
       return r.kept.length ? 1 : 0;
     }
     if (cmd === 'laid') {

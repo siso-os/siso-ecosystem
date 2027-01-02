@@ -85,7 +85,10 @@ async function run(copies: Copies, dir: string, o: RehearsalOptions): Promise<Re
     const started = performance.now(), failed = await copies.after.apply(read(o.repo, file));
     ran.push({ file, ms: Math.round(performance.now() - started) });
     // Later files build on this one, so their result would say nothing.
-    if (failed) return answer([{ rule: 'rehearsal/failed', at: file, message: failed, fix: 'The same file would fail on the real database. Repair it before the release.' }]);
+    if (failed) {
+      const fix = 'The same file would fail on the real database. Repair it before the release.';
+      return answer([{ rule: 'rehearsal/failed', at: file, message: failed, fix }]);
+    }
   }
   const scratch = new DatabaseSync(join(dir, 'seen.db')), used = new Set<string>();
   try {
@@ -93,7 +96,8 @@ async function run(copies: Copies, dir: string, o: RehearsalOptions): Promise<Re
     const was = await copies.before.things(), is = await copies.after.things(), tables = await tableChanges(copies, scratch, allow, used);
     for (const one of judgeSchema(was, is, new Set())) used.add(one.at);
     for (const one of judgeRows(tables, new Set())) used.add(one.at);
-    const findings = [...judgeSchema(was, is, allow), ...judgeRows(tables, allow), ...judgeFaults(already, await copies.after.faults()), ...judgeAllow(allow, used)];
+    const findings = [...judgeSchema(was, is, allow), ...judgeRows(tables, allow),
+      ...judgeFaults(already, await copies.after.faults()), ...judgeAllow(allow, used)];
     return answer(findings, tables, await copies.before.unread());
   } finally { scratch.close(); }
 }

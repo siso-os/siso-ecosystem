@@ -224,7 +224,8 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
       let { d, report, found } = ask();
       // Nothing but the kit changed here, so a finding is a new check on old code: held on a list that only shrinks, it stops no
       // upgrade. What may never be held stays a finding. A refusal leaves every finding standing, as without a list.
-      if (found !== null && found.length > 0 && run(stage, opts.captureCmd ?? [...kitCmd, 'upgraded', '.', '--capture'], env).ok) ({ d, report, found } = ask());
+      const capture = opts.captureCmd ?? [...kitCmd, 'upgraded', '.', '--capture'];
+      if (found !== null && found.length > 0 && run(stage, capture, env).ok) ({ d, report, found } = ask());
       if (found === null || (d.status !== 0 && d.status !== 1) || d.error !== undefined) return fail(formatFailure('DOCTOR_CRASHED', d));
       const after = frozenNow().blocked;
       if (after.length > 0) return fail(`FROZEN_PATH_BLOCKED: ${after.slice(0, 5).join(', ')}`);

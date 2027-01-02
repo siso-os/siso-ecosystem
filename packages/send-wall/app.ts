@@ -10,7 +10,8 @@ function store(ports: Ports): Ask {
 }
 
 const tables = `CREATE TABLE IF NOT EXISTS foundation_send_consent (id text primary key, approver text not null, tenant text not null, channel text not null,
-  audience text not null, recipient text, first_contact integer not null, emergency integer not null, given_at bigint not null, until_at bigint, revoked_at bigint);
+  audience text not null, recipient text,
+  first_contact integer not null, emergency integer not null, given_at bigint not null, until_at bigint, revoked_at bigint);
 CREATE TABLE IF NOT EXISTS foundation_send (id text primary key, consent text not null, channel text not null, criticality text not null,
   sent_at bigint not null, status text not null, provider_id text, acked_at bigint, attempts integer not null);`;
 
@@ -49,7 +50,7 @@ export function revokeSendConsent(ports: Ports, id: string): void {
 }
 
 const consentOf = (row: StoreRow): Consent => ({
-  id: String(row['id']), approver: String(row['approver']), recipient: row['recipient'] === null ? null : String(row['recipient']),
+  id: String(row['id']), approver: String(row['approver']), recipient: typeof row['recipient'] === 'string' ? row['recipient'] : null,
   firstContact: Number(row['first_contact']) === 1, emergency: Number(row['emergency']) === 1,
 });
 function before(ask: SendAsk, ports: Ports): void {
@@ -70,7 +71,8 @@ function before(ask: SendAsk, ports: Ports): void {
       ask.id, consent.id, ask.channel, ask.criticality, now, 'queued',
     );
   } else {
-    sql('UPDATE foundation_send SET consent=?,sent_at=?,status=?,provider_id=NULL,acked_at=NULL,attempts=attempts+1 WHERE id=?', consent.id, now, 'queued', ask.id);
+    sql('UPDATE foundation_send SET consent=?,sent_at=?,status=?,provider_id=NULL,acked_at=NULL,attempts=attempts+1 WHERE id=?',
+      consent.id, now, 'queued', ask.id);
   }
   count(ports, 'send-allowed');
 }
@@ -82,7 +84,7 @@ function after(id: string, status: SendResult, providerId: string | undefined, p
   const to = rank[status], from = rank[String(row?.['status'])];
   if (to === undefined) throw new Refused('Receipt', ['receipt/unknown-status']);
   if (!row || from === undefined) throw new Refused('Receipt', ['receipt/never-allowed']);
-  const known = providerId?.trim() || (row['provider_id'] === null ? '' : String(row['provider_id']));
+  const known = providerId?.trim() || (typeof row['provider_id'] === 'string' ? row['provider_id'] : '');
   if ((status === 'sent' || status === 'delivered') && !known) throw new Refused('Receipt', ['receipt/no-provider-id']);
   if (to <= from) return;
   sql('UPDATE foundation_send SET status=?,provider_id=?,acked_at=? WHERE id=?', status, known || null, status === 'sent' ? null : ports.now(), id);
@@ -102,7 +104,7 @@ export function lateReceipts(ports: Ports): readonly string[] {
   const sends = rows.map(row => ({
     id: String(row['id']), channel: channel(row['channel']), criticality: criticality(row['criticality']), sentAtMs: Number(row['sent_at']),
     status: state(row['status']), attemptCount: Number(row['attempts']),
-    ...(row['provider_id'] === null ? {} : { providerMessageId: String(row['provider_id']) }),
+    ...(typeof row['provider_id'] === 'string' ? { providerMessageId: row['provider_id'] } : {}),
   }));
   const prefix = 'sends.';
   return [...new Set(reconcileReceipts(sends, [], createReconcilePolicy(ports.now()))
