@@ -10,9 +10,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { text } from 'node:stream/consumers';
+import { nativeBinDirs } from '../scan/native-dirs.api.ts';
 import { UNREAD, type Answer } from './answer.core.ts';
 import { diet } from './diet.core.ts';
-import { edgProve } from './edg-prove.core.ts';
+import { edgProve } from '../edg/edg-prove.api.ts';
 import { ossGate } from './oss-gate.core.ts';
 
 export const TOOLS = { diet_fast: diet, oss_gate_fast: ossGate, edg_prove_fast: edgProve } as const;
@@ -21,7 +22,8 @@ export interface Ran extends Answer {
   readonly by: 'native' | 'wasm' | 'ts';
   readonly fallbackReason?: string | undefined;
 }
-/** `builds`: the folder with native builds, named <tool>-<platform>-<arch>. `home`: the one with SHA256SUMS and the wasm. */
+/** `builds`: the folder with native builds, named <tool>-<platform>-<arch>; without it SISO_BLOOD_TOOLS, and without that the folders every
+ *  native binary is looked for in. `home`: the one with SHA256SUMS and the wasm. */
 export interface Ways {
   readonly builds?: string | undefined;
   readonly home?: string | undefined;
@@ -214,14 +216,20 @@ function askCachedWasm(entry: CachedWasm, input: string): readonly [exit: number
   return askFresh(entry, input);
 }
 
+function buildDirs(env: NodeJS.ProcessEnv): readonly string[] {
+  const named = env['SISO_BLOOD_TOOLS'];
+  return named !== undefined ? [named] : env['SISO_NATIVE_OFF'] === '1' ? [] : nativeBinDirs(env);
+}
+
 /** The input and the answer hold one character per byte. */
 export function run(tool: Tool, input: string, ways: Ways = {}): Ran {
   if (input.length > MOST) return { ...UNREAD, by: 'ts' };
-  const home = ways.home ?? import.meta.dirname, builds = ways.builds ?? process.env['SISO_BLOOD_TOOLS'] ?? '';
+  const home = ways.home ?? import.meta.dirname, dirs = ways.builds === undefined ? buildDirs(process.env) : [ways.builds];
   const onUntrusted = ways.onUntrusted ?? 'throw';
   try {
     const name = `${tool}-${process.platform}-${process.arch}`;
-    if (builds !== '' && pinned(builds, name, home) !== null) {
+    const builds = dirs.find((dir) => dir !== '' && pinned(dir, name, home) !== null);
+    if (builds !== undefined) {
       const ran = spawnSync(join(builds, name), { input: Buffer.from(input, 'latin1'), encoding: 'latin1', maxBuffer: 2 * MOST });
       return { ...sane(tool, ran.status, ran.stdout), by: 'native' };
     }

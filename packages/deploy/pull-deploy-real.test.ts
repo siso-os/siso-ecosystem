@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
-import { packTarGz, readTarGz } from '../archive/index.ts'
+import { packTarGz, readTarGz } from './archive/index.ts'
 import { fakeBin, loopbackPorts, makeTmp, must, put, requireTool, ROOT, type Ran } from '../../test-support/harness.ts'
 import * as pd from './pull-deploy.ts'
 

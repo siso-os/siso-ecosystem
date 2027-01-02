@@ -4,11 +4,11 @@
 // SPDX-License-Identifier: MIT
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { sha256, writeFileWhole } from '../packages/contract/contract.api.ts';
 import { nativeTools, resolveNativeBinary, type NativeTool } from '../packages/host/native-bin.api.ts';
+import { nativeBinDirs } from '../packages/scan/native-dirs.api.ts';
 import { probeNativeCapabilities } from '../packages/scan/index.ts';
 
 const filename = (tool: NativeTool) => `${tool}-${process.platform}-${process.arch}`;
@@ -54,7 +54,7 @@ function build(dir: string, tools: readonly NativeTool[]) {
 }
 
 function tellStatus(dir: string | undefined): number {
-  const all = probeNativeCapabilities(dir === undefined ? {} : { env: { ...process.env, SISO_NATIVE_BIN_DIR: resolve(dir) } });
+  const all = probeNativeCapabilities(dir === undefined ? {} : { env: { ...process.env, SISO_ECOSYSTEM_NATIVE_DIR: resolve(dir) } });
   for (const c of all) {
     const how = c.state === 'ready' ? `${c.at.path} (${c.at.trust}, version ${c.at.version ?? 'not told'})` : c.reason;
     process.stdout.write(`${c.state} ${c.tool}: ${how}\n`);
@@ -67,7 +67,7 @@ export function main(args: readonly string[]) {
     check: { type: 'boolean' }, status: { type: 'boolean' }, dir: { type: 'string' }, crate: { type: 'string' },
   } });
   if (values.status) return tellStatus(values.dir);
-  const dir = resolve(values.dir ?? process.env['SISO_NATIVE_BIN_DIR'] ?? join(homedir(), '.cache/siso-ecosystem/bin'));
+  const dir = resolve(values.dir ?? nativeBinDirs(process.env)[0] ?? '');
   if (values.check && values.crate !== undefined) throw new Error('--check verifies all crates');
   const tools = nativeTools.filter(tool => values.crate === undefined || values.crate === tool);
   if (!tools.length) throw new Error('Unknown native crate');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseJson } from '../contract/contract.api.ts';
-import { buildDbMerkle, ddminShrink, diffDbMerkle } from '../equiv/index.ts';
+import { buildDbMerkle, ddminShrink, diffDbMerkle } from '../shadow/equiv/index.ts';
 import { runVaccineSuite } from '../vaccines/index.ts';
 import { evaluateCostLedger } from '../flywheel/index.ts';
 import { evaluateEvolutionCandidate, selectBestCandidate } from './index.ts';

@@ -992,7 +992,8 @@ export function reason(root: string, options: ReasonOptions = {}): ReasonReport 
 /** Names of the native tools in the hydrated cache of this machine. */
 export function hydratedTools(env: NodeJS.ProcessEnv): string[] {
   const xdg = env['XDG_CACHE_HOME'],
-    dirs = [env['SISO_NATIVE_BIN_DIR'], xdg ? join(xdg, 'siso-ecosystem/bin') : undefined, join(env['HOME'] ?? homedir(), '.cache/siso-ecosystem/bin')];
+    caches = [xdg ? join(xdg, 'siso-ecosystem/bin') : undefined, join(env['HOME'] ?? homedir(), '.cache/siso-ecosystem/bin')],
+    dirs = [env['SISO_ECOSYSTEM_NATIVE_DIR'], env['SISO_NATIVE_BIN_DIR'], ...caches];
   const suffix = `-${process.platform}-${process.arch}`;
   return [
     ...new Set(

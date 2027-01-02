@@ -13,7 +13,7 @@ import {
   parseJson,
   validateOutcomeReceipt,
 } from '../packages/contract/contract.api.ts';
-import { runBedrockSelfSuite } from '../packages/arena/index.ts';
+import { runBedrockSelfSuite } from '../packages/bench/arena/index.ts';
 import { ORGANISM_STATUS_SCHEMA, checkOrganismLoops } from './siso-organism-check.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');

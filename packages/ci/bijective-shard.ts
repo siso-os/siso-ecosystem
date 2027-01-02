@@ -1,5 +1,5 @@
 // Zero-table deterministic bijective CI test sharder backed by Lean 4.16 formal proof
-// (`packages/formal-lean/FormalLean/BijectiveShard.lean`).
+// (`packages/formal/formal-lean/FormalLean/BijectiveShard.lean`).
 //
 // Maps test index i ∈ [0, N) to permuted rank r = (a * i + b) mod N with exact inverse
 // i = (a⁻¹ * (r + N - (b mod N))) mod N whenever gcd(a, N) = 1.

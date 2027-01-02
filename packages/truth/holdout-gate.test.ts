@@ -19,7 +19,7 @@ import { makeSystemReject } from './lib/holdout-verifier.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REWRITE_PARITY = realpathSync(join(HERE, 'lib/rewrite-parity.ts'));
-const MERKLE_DDMIN = realpathSync(join(HERE, '../equiv/merkle-ddmin.ts'));
+const MERKLE_DDMIN = realpathSync(join(HERE, '../shadow/equiv/merkle-ddmin.ts'));
 const CONTRACT_DIR = realpathSync(join(HERE, '../contract'));
 const EFFECTS_MODULE = realpathSync(join(HERE, 'lib/holdout-effects.ts'));
 

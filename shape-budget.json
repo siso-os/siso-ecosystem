@@ -31,7 +31,6 @@
     "evals/verify-skills.test.ts": 2,
     "evals/verify-skills.ts": 2,
     "packages/agent-kit/compute-pack.test.ts": 2,
-    "packages/archive/ustar.ts": 2,
     "packages/cachelint/drift.ts": 1,
     "packages/cachelint/report.ts": 1,
     "packages/contract/boundary.ts": 1,

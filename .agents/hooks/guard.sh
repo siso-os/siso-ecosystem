@@ -30,7 +30,8 @@ judge() {
 # The named binary, or else the one `siso hydrate-native` keeps, or else this checkout's own build.
 native=${SISO_COMMAND_GUARD_BIN:-}
 if [ -z "$native" ] && [ "${SISO_NATIVE_OFF:-}" != 1 ]; then
-  for f in "${SISO_NATIVE_BIN_DIR:-${HOME:-}/.cache/siso-ecosystem/bin}"/siso-command-guard-* \
+  for f in "${SISO_ECOSYSTEM_NATIVE_DIR:-/nonexistent}"/siso-command-guard-* \
+    "${SISO_NATIVE_BIN_DIR:-${HOME:-}/.cache/siso-ecosystem/bin}"/siso-command-guard-* \
     "$here/../../crates/siso-command-guard/target/release/siso-command-guard"; do
     if [ -f "$f" ] && [ -x "$f" ]; then native=$f; break; fi
   done

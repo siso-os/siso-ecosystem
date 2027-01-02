@@ -5,6 +5,8 @@
     "packages/*/bin/*.ts!",
     "packages/*/index.ts!",
     "packages/*/*.api.ts!",
+    "packages/{deploy/archive,bench/arena,bench/miner,shadow/equiv,healer/fix,formal/formal-lean,testloop/prove-fix}/index.ts!",
+    "packages/{healer/fix,formal/formal-lean}/bin/*.ts!",
     "packages/*/app.ts!",
     "packs/*/bin/*.ts!",
     "packs/*/packages/*/index.ts!",

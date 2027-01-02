@@ -1735,7 +1735,7 @@
     {
       "id": "M-V140-EQUIV-UUID",
       "invariant": "equiv.merkle-ddmin",
-      "file": "packages/equiv/merkle-ddmin.ts",
+      "file": "packages/shadow/equiv/merkle-ddmin.ts",
       "search": "if (typeof val === 'string' && UUID_RE.test(val)) {",
       "replace": "if (val === '__never_uuid__') {",
       "test": "node --test packages/evolve/wave2b-direct.test.ts",

@@ -1,1 +1,0 @@
-Checks Lean 4 formal proofs before release.

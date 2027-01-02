@@ -139,7 +139,7 @@ async function handleMerkle(rest: readonly string[]): Promise<number> {
   if (!left || !right || !existsSync(left) || !existsSync(right)) { process.stderr.write('usage: siso merkle <left.json> <right.json>\n'); return 2; }
   try {
     const [{ parseJson }, { buildDbMerkle, diffDbMerkle, parseDbSnapshot }] = await Promise.all([
-      import('../packages/contract/contract.api.ts'), import('../packages/equiv/index.ts')]);
+      import('../packages/contract/contract.api.ts'), import('../packages/shadow/equiv/index.ts')]);
     const l = parseDbSnapshot(parseJson(readFileSync(left, 'utf8')), left);
     const r = parseDbSnapshot(parseJson(readFileSync(right, 'utf8')), right);
     const diff = diffDbMerkle(buildDbMerkle(l), buildDbMerkle(r));
@@ -246,7 +246,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'scar-promote': return runNode('packages/scar-promote/bin/siso-scar-promote.ts', rest);
     case 'compound': return runNode('packages/compound/bin/siso-compound.ts', rest);
     case 'heal': return runNode('bin/siso-heal.ts', rest);
-    case 'fix': return runNode('packages/fix/bin/siso-fix.ts', rest);
+    case 'fix': return runNode('packages/healer/fix/bin/siso-fix.ts', rest);
     case 'evolve': return runNode('packages/evolve/bin/siso-evolve.ts', rest);
     case 'race': return runNode('bin/siso-race.ts', rest);
     case 'knowledge': {

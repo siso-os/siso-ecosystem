@@ -2,9 +2,9 @@
 // EVOLVE-TOMBSTONES.jsonl holds one siso.evolve-tombstone/1 object per line.
 import { createHash } from 'node:crypto';
 
-import type { Tombstone } from '../miner/index.ts';
-export { parseTombstones, TOMBSTONE_SCHEMA } from '../miner/index.ts';
-export type { Tombstone } from '../miner/index.ts';
+import type { Tombstone } from '../bench/miner/index.ts';
+export { parseTombstones, TOMBSTONE_SCHEMA } from '../bench/miner/index.ts';
+export type { Tombstone } from '../bench/miner/index.ts';
 
 const STOP = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'or', 'in', 'on', 'for', 'with', 'by', 'via', 'use', 'using']);
 

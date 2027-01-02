@@ -5,10 +5,10 @@
 name: blood-tools
 on:
   pull_request:
-    paths: ['packages/blood-tools/**', '.github/workflows/blood-tools.yml']
+    paths: ['packages/blood-tools/**', 'packages/edg/edg-prove.core.ts', '.github/workflows/blood-tools.yml']
   push:
     branches: [main]
-    paths: ['packages/blood-tools/**', '.github/workflows/blood-tools.yml']
+    paths: ['packages/blood-tools/**', 'packages/edg/edg-prove.core.ts', '.github/workflows/blood-tools.yml']
   schedule:
     - cron: '43 5 * * *' # nightly UTC
   workflow_dispatch:

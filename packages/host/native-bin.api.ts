@@ -1,7 +1,7 @@
 import { accessSync, constants, lstatSync, readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { sha256 } from '../contract/contract.api.ts'
+import { ecosystemNativeDir, nativeBinDirs } from '../scan/native-dirs.api.ts'
 
 const overrides = {
   'siso-fast-cas': 'SISO_FAST_CAS_BIN',
@@ -60,16 +60,17 @@ function verify(path: string, expected?: string): string {
   return path
 }
 
-/** Where a tool may be when nobody names it: the hydrated cache, then Cargo's release build. None when discovery is off. findFactIndexBin
- *  in packages/testloop looks in the same two: its layer is below this one. */
+/** Where a tool may be when nobody names it: the hydrated folders, Cargo's release build, then PATH for the two fast tools, whose names are
+ *  ours alone. None when discovery is off. findFactIndexBin in packages/testloop looks in the same folders: its layer is below this one. */
 function nativeCandidates(tool: NativeTool, options: NativeOptions): string[] {
   const env = options.env ?? process.env
   if (env['SISO_NATIVE_OFF'] === '1') return []
-  const cache = options.cacheDir ?? env['SISO_NATIVE_BIN_DIR'] ?? join(homedir(), '.cache', 'siso-ecosystem', 'bin')
+  const caches = options.cacheDir === undefined ? nativeBinDirs(env) : [...ecosystemNativeDir(env), options.cacheDir]
   const crates = resolve(options.repoRoot ?? resolve(import.meta.dirname, '../..'), 'crates')
   return [
-    resolve(cache, `${tool}-${process.platform}-${process.arch}`),
+    ...caches.map((dir) => resolve(dir, `${tool}-${process.platform}-${process.arch}`)),
     join(workspaceMembers.has(tool) ? crates : join(crates, tool), 'target/release', tool),
+    ...(workspaceMembers.has(tool) ? (env['PATH'] ?? '').split(delimiter).filter((dir) => dir !== '').map((dir) => resolve(dir, tool)) : []),
   ]
 }
 

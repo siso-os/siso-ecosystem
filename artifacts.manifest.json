@@ -41,10 +41,9 @@
   "ratchets": {
     "maxLegacyViolations": 0,
     "legacyPartsViolations": [],
-    "maxLegacyShippingViolations": 4,
+    "maxLegacyShippingViolations": 3,
     "legacyShippingViolations": [
       "packages/ci -> packages/fleet",
-      "packages/edg -> packages/blood-tools",
       "packages/kit -> packages/radar",
       "packages/ui-verify -> packages/ui-recipes"
     ]
@@ -67,18 +66,6 @@
       "artifact": "bedrock-parts",
       "shipsToClients": true,
       "reason": "Zero-dep DB-enforced approval state machine copied into apps."
-    },
-    "packages/archive": {
-      "bucket": "ship",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Deterministic tar.gz release archive writer and fail-closed extractor."
-    },
-    "packages/arena": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Competitor Killer Arena engine, siso.arena-receipt/1 schema, interleaved ABAB runner, and p95 regression ratchet."
     },
     "packages/bench": {
       "bucket": "check",
@@ -188,12 +175,6 @@
       "shipsToClients": true,
       "reason": "Fused one-pass static wall runner."
     },
-    "packages/equiv": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Database Merkle diff and ddmin shrinker for equivalence proofs."
-    },
     "packages/evolve": {
       "bucket": "lab",
       "artifact": "none",
@@ -205,12 +186,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Budget breaker, exchange-rate and ledger checks, and bank-day reconciliation in whole minor units."
-    },
-    "packages/fix": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Deterministic autofix planner for static gate violations."
     },
     "packages/fleet": {
       "bucket": "extract-agent-os",
@@ -229,12 +204,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Rattle and TLA+ formal contract verification cores."
-    },
-    "packages/formal-lean": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Lean 4 kernel proofs for Blood SIMD kernels and bijective CI sharding."
     },
     "packages/gates": {
       "bucket": "check",
@@ -313,18 +282,6 @@
       "artifact": "bedrock-parts",
       "shipsToClients": true,
       "reason": "Zero-dep runtime prompt-injection and output-leakage fence copied into apps."
-    },
-    "packages/miner": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Verifies signed benchmark receipts and enforces suite-wide promotion rules."
-    },
-    "packages/prove-fix": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Fail-on-base, pass-on-head bug-fix proof runner with vacuous-run rejection."
     },
     "packages/race": {
       "bucket": "lab",

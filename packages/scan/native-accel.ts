@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { sha256 } from '../contract/contract.api.ts';
+import { nativeBinDirs } from './native-dirs.api.ts';
 
 /** Each crate, and the variable that names its binary. */
 export const NATIVE_ACCEL_TOOLS = Object.freeze({
@@ -115,17 +116,16 @@ function verified(tool: NativeAccelTool, path: string, place: Place, crate: stri
 }
 
 /**
- * The binary to use, or why there is none. Looks at: `binary`; the tool's variable; then, unless SISO_NATIVE_OFF is 1, SISO_NATIVE_BIN_DIR or
- * without it the two caches of this machine; crates/<tool>/target/release; PATH. The first that is there must be right: one that is not throws,
- * and no later place is tried. A digest shows that a cached binary is whole, not that its source is still the one here.
+ * The binary to use, or why there is none. Looks at: `binary`; the tool's variable; then, unless SISO_NATIVE_OFF is 1, SISO_ECOSYSTEM_NATIVE_DIR;
+ * SISO_NATIVE_BIN_DIR or without it the two caches of this machine; crates/<tool>/target/release; PATH. The first that is there must be
+ * right: one that is not throws, and no later place is tried. A digest shows that a cached binary is whole, not that its source is still the one here.
  */
 export function resolveNativeTool(tool: NativeAccelTool, o: NativeAccelOptions = {}): NativeResolution {
   const env = o.env ?? process.env, named = o.binary ?? env[NATIVE_ACCEL_TOOLS[tool]];
   const crate = join(o.repoRoot ?? resolve(import.meta.dirname, '../..'), 'crates', tool);
   if (named !== undefined && named !== '') return verified(tool, resolve(named), 'named', crate, o);
   if (env['SISO_NATIVE_OFF'] === '1') return { found: false, tool, reason: 'SISO_NATIVE_OFF is 1' };
-  const dir = env['SISO_NATIVE_BIN_DIR'], cache = join(o.home ?? homedir(), '.cache');
-  const caches = dir === undefined || dir === '' ? [join(cache, 'siso/native'), join(cache, 'siso-ecosystem/bin')] : [resolve(dir)];
+  const cache = join(o.home ?? homedir(), '.cache'), caches = nativeBinDirs(env, [join(cache, 'siso/native'), join(cache, 'siso-ecosystem/bin')]);
   const here = `${tool}-${process.platform}-${process.arch}`;
   const paths = (env['PATH'] ?? '').split(delimiter).filter((d) => d !== '').map((d) => resolve(d, tool));
   const places: readonly (readonly [string, Place])[] = [

@@ -13,7 +13,7 @@ import {
   parseJson,
   validateOutcomeReceipt,
 } from '../packages/contract/contract.api.ts';
-import { ARENA_RECEIPT_SCHEMA, validateArenaReceipt } from '../packages/arena/index.ts';
+import { ARENA_RECEIPT_SCHEMA, validateArenaReceipt } from '../packages/bench/arena/index.ts';
 
 export const ORGANISM_STATUS_SCHEMA = 'siso.organism-status/1' as const;
 export const ORGANISM_LOOPS = [
