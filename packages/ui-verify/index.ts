@@ -32,6 +32,10 @@ export {
 export type { SmokeDriver, SmokeFinding, SmokeOptions, SmokeReport, SmokeViewport } from './smoke.ts';
 export { formatCutReport, mayVisit, runCutOff } from './cut-off.ts';
 export type { Cut, CutFinding, CutReport } from './cut-off.ts';
+export { DEFAULT_MENU, formatWalk, walkRoles } from './role-walk.ts';
+export type { RoleWalkOptions, WalkFinding, WalkReport, WalkRole } from './role-walk.ts';
+export { formatForms, walkForms } from './form-walk.ts';
+export type { FormFinding, FormReport, FormWalkOptions } from './form-walk.ts';
 export { openChrome } from './chrome.ts';
 export type { Browser, CdpFields, CdpPage, Page, PageRequest, PageSize } from './chrome.ts';
 export { auditHtmlLayerOrder, auditResetCascadeRegression } from './css-layer-order-guard.ts';

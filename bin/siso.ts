@@ -12,7 +12,7 @@ const TOOLS: ReadonlySet<string> = new Set([
   'bedrock-mcp', 'canary-trial', 'arena', 'organism-check', 'autoupdate', 'db-rehearse',
 ]);
 const USAGE = 'usage: siso <new|check|map|ask|query|ui-provenance|sql-compat|ctx|route|store|cockpit|agent-kit|adopt|reality|'
-  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|verify-routes|hydrate-native|'
+  + 'drills|pay-drill|repeat-drill|sign-in-drill|door-tester|role-walk|form-walk|verify-routes|hydrate-native|'
   + 'bench-matrix|edg-compile|ast-grep|radar-harvest|structural-gates|workflow-credentials|warp-test|screen-matrix|structure-lock|'
   + 'compound|scar-promote|every-input|race|heal|fix|evolve|knowledge|try|deliver|test-fast|ci-bench|ci-costs|speed-audit|prove-fix|ci|'
   + 'connected|connected-check|screen-calls|ui-laws|screen-rules|screen-bless|wiring-gate|health-board|take-out|'
@@ -229,6 +229,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'screen-matrix': return runNode('packages/ui-verify/bin/run-screen-matrix.ts', rest);
     case 'structure-lock': return runNode('packages/ui-verify/bin/run-structure-lock.ts', rest);
     case 'verify-routes': return runNode('packages/ui-verify/bin/siso-door-tester.ts', ['--contracts', ...rest]);
+    case 'role-walk': return runNode('packages/ui-verify/bin/siso-walks.ts', ['role-walk', ...rest]);
+    case 'form-walk': return runNode('packages/ui-verify/bin/siso-walks.ts', ['form-walk', ...rest]);
     case 'door-tester': return runNode('packages/ui-verify/bin/siso-door-tester.ts', rest);
     case 'scar-promote': return runNode('packages/scar-promote/bin/siso-scar-promote.ts', rest);
     case 'compound': return runNode('packages/compound/bin/siso-compound.ts', rest);

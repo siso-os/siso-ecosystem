@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // siso-compliance: CLI door for packages/compliance-os. Exit 0 clean, 1 findings, 2 bad usage or unreadable input.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,7 +26,9 @@ import {
 import type { Finding, SourceFile } from '../index.ts';
 
 const USAGE = [
-  'usage: siso-compliance <sovereignty|erasure|consent|schema-pii|a11y|breach> [--config FILE] [--dir DIR] [--now ISO] [--json]',
+  'usage: siso-compliance repo <checkout> [--json]',
+  '     | siso-compliance <sovereignty|erasure|consent|schema-pii|a11y|breach> [--config FILE] [--dir DIR] [--now ISO] [--json]',
+  '  repo         every check below on a real checkout, with the policies it keeps in .siso/compliance/<check>.json',
   '  sovereignty  marked data must not reach a host its residency profile refuses',
   '  erasure      every store of personal data can forget one person in time (--dir also checks SQL and handlers)',
   '  consent      every send stands behind a live consent check (--dir is required)',
@@ -51,6 +54,33 @@ function filesIn(root: string, wanted: RegExp, dir = root): SourceFile[] {
     });
 }
 
+/** One check over files already read. `code` is the second group that erasure reads: its SQL first, then its handlers. */
+function audit(verb: RepoCheck, raw: unknown, files: readonly SourceFile[], code: readonly SourceFile[] = []): readonly Finding[] {
+  switch (verb) {
+    case 'a11y': {
+      const config = parseA11yConfig(raw);
+      return config.findings.length > 0 ? config.findings : auditAccessibility(files, config.value);
+    }
+    case 'sovereignty': {
+      const policy = parseSovereigntyPolicy(raw);
+      return policy.findings.length > 0 ? policy.findings : auditSovereignty(policy.value, files);
+    }
+    case 'schema-pii': {
+      const manifest = parsePiiInventory(raw);
+      return manifest.findings.length > 0 ? manifest.findings : auditSchemaPiiInventory(manifest.value, files);
+    }
+    case 'consent': {
+      const policy = parseConsentPolicy(raw);
+      return policy.findings.length > 0 ? policy.findings : auditConsent(policy.value, files);
+    }
+    case 'erasure': {
+      const manifest = parseErasureManifest(raw);
+      if (manifest.findings.length > 0) return manifest.findings;
+      return [...checkErasure(manifest.value), ...checkSchema(manifest.value, files), ...checkHandlers(manifest.value, code)];
+    }
+  }
+}
+
 function check(
   verb: string,
   configPath: string | undefined,
@@ -71,26 +101,77 @@ function check(
     const parsed = parseBreachNotice(raw);
     return parsed.findings.length > 0 ? parsed.findings : evaluateBreachNotice(parsed.value, nowIso === undefined ? {} : { nowIso });
   }
-  if (verb === 'sovereignty') {
-    const policy = parseSovereigntyPolicy(raw);
-    return policy.findings.length > 0 ? policy.findings : auditSovereignty(policy.value, code());
-  }
+  if (verb === 'sovereignty') return audit(verb, raw, code());
   if (verb === 'erasure') {
     const manifest = parseErasureManifest(raw);
-    if (manifest.findings.length > 0) return manifest.findings;
-    return [
-      ...checkErasure(manifest.value),
-      ...(dir === undefined ? [] : [...checkSchema(manifest.value, filesIn(dir, /\.sql$/)), ...checkHandlers(manifest.value, code())]),
-    ];
+    // Without --dir only the manifest is judged, and not its SQL or its handlers.
+    return dir === undefined ? [...manifest.findings, ...(manifest.findings.length > 0 ? [] : checkErasure(manifest.value))] : audit(verb, raw, filesIn(dir, /\.sql$/), code());
   }
-  if (verb === 'schema-pii') {
-    if (dir === undefined) return null;
-    const manifest = parsePiiInventory(raw);
-    return manifest.findings.length > 0 ? manifest.findings : auditSchemaPiiInventory(manifest.value, filesIn(dir, SCHEMA_FILES));
+  if (verb === 'schema-pii') return dir === undefined ? null : audit(verb, raw, filesIn(dir, SCHEMA_FILES));
+  return verb !== 'consent' || dir === undefined ? null : audit(verb, raw, code());
+}
+
+// --- A whole checkout -----------------------------------------------------------------------------------------------
+/** Where a repo keeps its own policies, one file per check. */
+const POLICIES = '.siso/compliance';
+const REPO_CHECKS = ['a11y', 'schema-pii', 'sovereignty', 'consent', 'erasure'] as const;
+type RepoCheck = (typeof REPO_CHECKS)[number];
+const READS: Readonly<Record<RepoCheck, readonly RegExp[]>> = {
+  a11y: [A11Y_FILES], 'schema-pii': [SCHEMA_FILES], sovereignty: [CODE], consent: [CODE], erasure: [/\.sql$/, CODE],
+};
+/** What can be known without a policy. An empty inventory makes every personal column a finding, which is how the first one gets written. */
+const WITHOUT: Partial<Record<RepoCheck, unknown>> = { a11y: { schema: 'siso.a11y-gate/1' }, 'schema-pii': { schema: 'siso.pii-inventory/1', entries: [] } };
+const ASIDE = /(?:^|\/)(?:node_modules|dist|build|coverage|fixtures|tests?|__tests__|e2e)\//;
+
+export interface RepoCheckResult {
+  readonly check: RepoCheck;
+  readonly state: 'clean' | 'findings' | 'not-checked';
+  readonly files: number;
+  /** Why it was not checked. */
+  readonly why?: string;
+}
+export interface RepoReport {
+  readonly schema: 'siso.compliance-repo/1';
+  readonly ok: boolean;
+  readonly files: number;
+  readonly checks: readonly RepoCheckResult[];
+  readonly findings: readonly (Finding & { readonly check: RepoCheck })[];
+}
+/** Every file git knows in the checkout, so build output and anything ignored stay out. */
+function repoFiles(root: string): string[] {
+  const ran = spawnSync('git', ['-C', root, 'ls-files', '-z', '-co', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (ran.status !== 0) throw new Error(`${root} is not a git checkout`);
+  return [...new Set(ran.stdout.split('\0'))].filter((path) => path !== '' && !ASIDE.test(path) && !TEST.test(path) && existsSync(join(root, path))).sort();
+}
+export function scanRepo(root: string): RepoReport {
+  const paths = repoFiles(root), texts = new Map<string, string>(), findings: (Finding & { readonly check: RepoCheck })[] = [];
+  const read = (path: string): SourceFile => {
+    const text = texts.get(path) ?? readFileSync(join(root, path), 'utf8');
+    texts.set(path, text);
+    return { path, text };
+  };
+  const checks = REPO_CHECKS.map((check): RepoCheckResult => {
+    const policy = join(root, POLICIES, `${check}.json`), groups = READS[check].map((wanted) => paths.filter((path) => wanted.test(path)));
+    const files = groups.reduce((sum, group) => sum + group.length, 0), raw = existsSync(policy) ? readJsonFile(policy) : WITHOUT[check];
+    if (raw === undefined) return { check, state: 'not-checked', files, why: `it needs ${POLICIES}/${check}.json` };
+    // Erasure can judge its manifest alone. The others read files, and with none they have proved nothing.
+    if (files === 0 && check !== 'erasure') return { check, state: 'not-checked', files, why: 'the checkout has no file it reads' };
+    const [first = [], second = []] = groups.map((group) => group.map(read));
+    const found = audit(check, raw, first, second);
+    if (!existsSync(policy) && found.some((one) => one.rule === 'pii-inventory/no-schema')) return { check, state: 'not-checked', files, why: 'the checkout defines no table' };
+    findings.push(...found.map((one) => ({ ...one, check })));
+    return { check, state: found.length > 0 ? 'findings' : 'clean', files };
+  });
+  if (texts.size === 0 && findings.length === 0) throw new Error(`${root} has no file that any check reads`);
+  return { schema: 'siso.compliance-repo/1', ok: findings.length === 0, files: texts.size, checks, findings };
+}
+function formatRepo(report: RepoReport): string {
+  const lines = report.checks.map((one) => `${one.check}: ${one.state === 'not-checked' ? `NOT CHECKED, ${one.why ?? ''}` : one.state} (${one.files} files)`);
+  for (const rule of [...new Set(report.findings.map((one) => one.rule))]) {
+    const same = report.findings.filter((one) => one.rule === rule);
+    lines.push(`\n${rule} × ${same.length}`, ...same.slice(0, 5).map((one) => `  ${one.at}  ${one.message}`), ...(same.length > 5 ? [`  … ${same.length - 5} more with --json`] : []));
   }
-  if (verb !== 'consent' || dir === undefined) return null;
-  const policy = parseConsentPolicy(raw);
-  return policy.findings.length > 0 ? policy.findings : auditConsent(policy.value, code());
+  return `${lines.join('\n')}\n`;
 }
 
 export function main(
@@ -117,6 +198,11 @@ export function main(
     }
     const [verb, ...extra] = positionals,
       dir = values.dir === undefined ? undefined : resolve(values.dir);
+    if (verb === 'repo' && extra.length <= 1 && values.config === undefined && dir === undefined) {
+      const report = scanRepo(resolve(extra[0] ?? '.'));
+      write(values.json === true ? `${JSON.stringify(report, null, 2)}\n` : formatRepo(report));
+      return report.ok ? 0 : 1;
+    }
     if (verb === undefined || extra.length > 0) {
       write(`${USAGE}\n`);
       return 2;
