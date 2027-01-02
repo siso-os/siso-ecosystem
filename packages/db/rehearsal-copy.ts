@@ -258,7 +258,7 @@ function tool(bin: string, name: string, args: readonly string[], env: NodeJS.Pr
   if (ran.status !== 0) throw new RehearsalError(`${name}: ${(ran.stderr || ran.error?.message || 'failed').trim().split('\n')[0] ?? ''}`);
   return ran.stdout;
 }
-async function withPostgres<T>(url: string, bin: string, dir: string, use: (copies: Copies) => Promise<T>): Promise<T> {
+async function withPostgres<T>(url: string, bin: string, dir: string, work: (copies: Copies) => Promise<T>): Promise<T> {
   const env = pgEnv(url), dump = join(dir, 'copy.dump');
   const ask = (sql: string): string[] => tool(bin, 'psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '-c', sql], env).split('\n').filter(Boolean);
   const [size = '0', encoding = 'UTF8'] = ask('SELECT pg_database_size(current_database()); SELECT getdatabaseencoding()');
@@ -282,18 +282,18 @@ async function withPostgres<T>(url: string, bin: string, dir: string, use: (copi
     const before = await PgConn.connect({ ...at, database: 'before' });
     try {
       const after = await PgConn.connect({ ...at, database: 'after' });
-      try { return await use({ before: new PostgresCopy(before), after: new PostgresCopy(after) }); } finally { await after.close(); }
+      try { return await work({ before: new PostgresCopy(before), after: new PostgresCopy(after) }); } finally { await after.close(); }
     } finally { await before.close(); }
   } finally { cluster.stop(); }
 }
 
 /** Makes the copies, lends them out with a private folder, and deletes it all however that ends. */
-export async function withCopies<T>(target: RehearsalTarget, use: (copies: Copies, dir: string) => Promise<T>, tmp = tmpdir()): Promise<T> {
+export async function withCopies<T>(target: RehearsalTarget, work: (copies: Copies, dir: string) => Promise<T>, tmp = tmpdir()): Promise<T> {
   const dir = mkdtempSync(join(tmp, 'rehearse-'));
   removeWhenGone(dir);
   try {
-    if (target.kind === 'postgres') return await withPostgres(target.url, target.bin, dir, (copies) => use(copies, dir));
+    if (target.kind === 'postgres') return await withPostgres(target.url, target.bin, dir, (copies) => work(copies, dir));
     const copies = copySqlite(target.file, dir);
-    try { return await use(copies, dir); } finally { copies.before.close(); copies.after.close(); }
+    try { return await work(copies, dir); } finally { copies.before.close(); copies.after.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

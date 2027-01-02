@@ -115,7 +115,7 @@ test('a message nobody confirmed, or that bounced, is shown to the owner until i
   at.app.run('send', { phase: 'after', id: 'fine', status: 'delivered', providerId: 'p2' });
   assert.deepEqual(lateReceipts(at.ports), ['bounced']);
   at.go(25 * HOUR);
-  assert.deepEqual([...lateReceipts(at.ports)].sort(), ['bounced', 'quiet']);
+  assert.deepEqual([...lateReceipts(at.ports)].toSorted(), ['bounced', 'quiet']);
   const shown = at.app.describe()[0];
   assert.deepEqual(shown?.evidence.map((one) => one.en), ['Messages allowed out · 3', 'Messages with no proof they arrived · 2']);
   for (const id of ['quiet', 'bounced']) at.app.run('send', { phase: 'after', id, status: 'dead_letter' });

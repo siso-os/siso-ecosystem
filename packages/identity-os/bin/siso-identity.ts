@@ -324,7 +324,7 @@ export interface RepoReport {
 function repoFiles(root: string): string[] {
   const ran = spawnSync('git', ['-C', root, 'ls-files', '-z', '-co', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (ran.status !== 0) throw new Error(`${root} is not a git checkout`);
-  return [...new Set(ran.stdout.split('\0'))].filter((path) => path !== '' && !ASIDE.test(path) && !TEST.test(path) && existsSync(join(root, path))).sort();
+  return [...new Set(ran.stdout.split('\0'))].filter((path) => path !== '' && !ASIDE.test(path) && !TEST.test(path) && existsSync(join(root, path))).toSorted();
 }
 function judge(check: Exclude<RepoCheck, 'scan'>, raw: unknown, nowMs: number): Finding[] {
   const read = shape(), found = { auth, keys, offboard, matrix }[check](read, raw, nowMs);

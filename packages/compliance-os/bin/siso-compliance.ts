@@ -78,6 +78,7 @@ function audit(verb: RepoCheck, raw: unknown, files: readonly SourceFile[], code
       if (manifest.findings.length > 0) return manifest.findings;
       return [...checkErasure(manifest.value), ...checkSchema(manifest.value, files), ...checkHandlers(manifest.value, code)];
     }
+    default: return verb satisfies never;
   }
 }
 
@@ -141,7 +142,7 @@ export interface RepoReport {
 function repoFiles(root: string): string[] {
   const ran = spawnSync('git', ['-C', root, 'ls-files', '-z', '-co', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (ran.status !== 0) throw new Error(`${root} is not a git checkout`);
-  return [...new Set(ran.stdout.split('\0'))].filter((path) => path !== '' && !ASIDE.test(path) && !TEST.test(path) && existsSync(join(root, path))).sort();
+  return [...new Set(ran.stdout.split('\0'))].filter((path) => path !== '' && !ASIDE.test(path) && !TEST.test(path) && existsSync(join(root, path))).toSorted();
 }
 export function scanRepo(root: string): RepoReport {
   const paths = repoFiles(root), texts = new Map<string, string>(), findings: (Finding & { readonly check: RepoCheck })[] = [];
@@ -150,24 +151,24 @@ export function scanRepo(root: string): RepoReport {
     texts.set(path, text);
     return { path, text };
   };
-  const checks = REPO_CHECKS.map((check): RepoCheckResult => {
-    const policy = join(root, POLICIES, `${check}.json`), groups = READS[check].map((wanted) => paths.filter((path) => wanted.test(path)));
-    const files = groups.reduce((sum, group) => sum + group.length, 0), raw = existsSync(policy) ? readJsonFile(policy) : WITHOUT[check];
-    if (raw === undefined) return { check, state: 'not-checked', files, why: `it needs ${POLICIES}/${check}.json` };
+  const checks = REPO_CHECKS.map((verb): RepoCheckResult => {
+    const policy = join(root, POLICIES, `${verb}.json`), groups = READS[verb].map((wanted) => paths.filter((path) => wanted.test(path)));
+    const files = groups.reduce((sum, group) => sum + group.length, 0), raw = existsSync(policy) ? readJsonFile(policy) : WITHOUT[verb];
+    if (raw === undefined) return { check: verb, state: 'not-checked', files, why: `it needs ${POLICIES}/${verb}.json` };
     // Erasure can judge its manifest alone. The others read files, and with none they have proved nothing.
-    if (files === 0 && check !== 'erasure') return { check, state: 'not-checked', files, why: 'the checkout has no file it reads' };
+    if (files === 0 && verb !== 'erasure') return { check: verb, state: 'not-checked', files, why: 'the checkout has no file it reads' };
     const [first = [], second = []] = groups.map((group) => group.map(read));
-    const found = audit(check, raw, first, second);
-    if (!existsSync(policy) && found.some((one) => one.rule === 'pii-inventory/no-schema')) return { check, state: 'not-checked', files, why: 'the checkout defines no table' };
-    findings.push(...found.map((one) => ({ ...one, check })));
-    return { check, state: found.length > 0 ? 'findings' : 'clean', files };
+    const found = audit(verb, raw, first, second);
+    if (!existsSync(policy) && found.some((one) => one.rule === 'pii-inventory/no-schema')) return { check: verb, state: 'not-checked', files, why: 'the checkout defines no table' };
+    findings.push(...found.map((one) => ({ ...one, check: verb })));
+    return { check: verb, state: found.length > 0 ? 'findings' : 'clean', files };
   });
   if (texts.size === 0 && findings.length === 0) throw new Error(`${root} has no file that any check reads`);
   return { schema: 'siso.compliance-repo/1', ok: findings.length === 0, files: texts.size, checks, findings };
 }
 function formatRepo(report: RepoReport): string {
   const lines = report.checks.map((one) => `${one.check}: ${one.state === 'not-checked' ? `NOT CHECKED, ${one.why ?? ''}` : one.state} (${one.files} files)`);
-  for (const rule of [...new Set(report.findings.map((one) => one.rule))]) {
+  for (const rule of new Set(report.findings.map((one) => one.rule))) {
     const same = report.findings.filter((one) => one.rule === rule);
     lines.push(`\n${rule} × ${same.length}`, ...same.slice(0, 5).map((one) => `  ${one.at}  ${one.message}`), ...(same.length > 5 ? [`  … ${same.length - 5} more with --json`] : []));
   }
@@ -182,7 +183,7 @@ export function main(
 ): number {
   try {
     const { values, positionals } = parseArgs({
-      args: [...argv],
+      args: argv.slice(),
       allowPositionals: true,
       options: {
         config: { type: 'string' },

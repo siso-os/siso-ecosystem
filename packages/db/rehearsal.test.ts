@@ -58,14 +58,14 @@ async function keeps(attempt: Try, p: string): Promise<void> {
   for (const [sql, wanted] of planted) {
     const report = await attempt(sql);
     assert.equal(report.ok, false, sql);
-    assert.deepEqual(ats(report).sort(), wanted, sql);
+    assert.deepEqual(ats(report).toSorted(), wanted, sql);
     assert.doesNotMatch(JSON.stringify(report), /example\.com|unknown/, 'a report never quotes a row');
   }
 
   // Allowing one column to change keeps the others checked, and a permission nothing needs is refused.
   const both = 'UPDATE users SET age=NULL; DELETE FROM orders WHERE id=12', age = `values:${p}users.age`;
   assert.deepEqual(ats(await attempt(both, { allow: [age, `rows:${p}orders`, `table:${p}orders`] })), [`allow-unused table:${p}orders`]);
-  assert.deepEqual(ats(await attempt(`${both}; UPDATE users SET email='x' || id`, { allow: [age] })).sort(), [`rows-changed rows:${p}users`, `rows-lost rows:${p}orders`]);
+  assert.deepEqual(ats(await attempt(`${both}; UPDATE users SET email='x' || id`, { allow: [age] })).toSorted(), [`rows-changed rows:${p}users`, `rows-lost rows:${p}orders`]);
 }
 
 describe('rehearsal', { concurrency: 2 }, () => {

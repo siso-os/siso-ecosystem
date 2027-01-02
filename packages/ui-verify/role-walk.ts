@@ -59,11 +59,11 @@ interface Opened { readonly visit: Visit; readonly links: readonly string[] }
 
 /** Collects what the browser says while a page opens: its status, what it asked for and did not get, and what broke. */
 async function listen(page: CdpPage): Promise<{ status: () => number | null; busy: () => boolean; refused: string[]; crashes: string[] }> {
-  const open = new Set<unknown>(), refused: string[] = [], crashes: string[] = [];
+  const waiting = new Set<unknown>(), refused: string[] = [], crashes: string[] = [];
   const tree = (await page.send('Page.getFrameTree'))['frameTree'], frame = isRecord(tree) && isRecord(tree['frame']) ? tree['frame']['id'] : '';
   let status: number | null = null;
-  page.on('Network.requestWillBeSent', (e) => { if (!OPEN_ENDED.has(String(e['type']))) open.add(e['requestId']); });
-  for (const end of ['Network.loadingFinished', 'Network.loadingFailed']) page.on(end, (e) => { open.delete(e['requestId']); });
+  page.on('Network.requestWillBeSent', (e) => { if (!OPEN_ENDED.has(String(e['type']))) waiting.add(e['requestId']); });
+  for (const end of ['Network.loadingFinished', 'Network.loadingFailed']) page.on(end, (e) => { waiting.delete(e['requestId']); });
   page.on('Network.responseReceived', (e) => {
     const answer = e['response'];
     if (!isRecord(answer) || typeof answer['status'] !== 'number') return;
@@ -78,7 +78,7 @@ async function listen(page: CdpPage): Promise<{ status: () => number | null; bus
     crashes.push((typeof said === 'string' ? said : 'an error').split('\n')[0] ?? '');
   });
   await Promise.all([page.send('Network.enable'), page.send('Runtime.enable')]);
-  return { status: () => status, busy: () => open.size > 0, refused, crashes };
+  return { status: () => status, busy: () => waiting.size > 0, refused, crashes };
 }
 async function signedIn(page: CdpPage, role: WalkRole, base: string): Promise<void> {
   for (const cookie of role.cookies ?? []) {
@@ -126,8 +126,8 @@ async function menuOf(browser: Browser, role: WalkRole, o: RoleWalkOptions): Pro
 }
 async function walkRole(browser: Browser, role: WalkRole, o: RoleWalkOptions): Promise<{ offered: string[]; blocked: string[]; findings: WalkFinding[] }> {
   const own = o.denied === undefined ? null : new RegExp(o.denied, 'i');
-  const offered = [...new Set([...(await menuOf(browser, role, o)), ...(role.offered ?? []).map((path) => short(path, o.base))])].sort();
-  const blocked = [...new Set((role.blocked ?? []).map((path) => short(path, o.base)))].sort();
+  const offered = [...new Set([...(await menuOf(browser, role, o)), ...(role.offered ?? []).map((path) => short(path, o.base))])].toSorted();
+  const blocked = [...new Set((role.blocked ?? []).map((path) => short(path, o.base)))].toSorted();
   const say = (path: string, problems: readonly WalkProblem[]): WalkFinding[] => problems.map((one) => ({ ...one, role: role.name, path }));
   const visits = [...offered.map((path) => ({ path, judge: judgeOffered })), ...blocked.map((path) => ({ path, judge: judgeBlocked }))];
   const findings = (await mapBounded(visits, AT_ONCE, async ({ path, judge }) =>

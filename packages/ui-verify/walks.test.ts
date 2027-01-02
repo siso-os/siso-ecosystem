@@ -62,7 +62,7 @@ after(async () => { await chrome.close(); server.close(); rmSync(dir, { recursiv
 
 describe('in a browser', { concurrency: 4 }, () => {
   const owner: WalkRole = { name: 'owner', cookies: ['role=owner'], offered: ['/secret'] };
-  const ats = (findings: readonly { rule: string; role: string; path: string }[]): string[] => findings.map((f) => `${f.role} ${f.path} ${f.rule.slice('role-walk/'.length)}`).sort();
+  const ats = (findings: readonly { rule: string; role: string; path: string }[]): string[] => findings.map((f) => `${f.role} ${f.path} ${f.rule.slice('role-walk/'.length)}`).toSorted();
 
   test('a menu whose screens open, and a screen that stays shut to others, is clean, and nothing is saved on the way', async () => {
     const report = await walkRoles({ base, roles: [owner, { name: 'visitor', blocked: ['/secret'] }] }, chrome);
