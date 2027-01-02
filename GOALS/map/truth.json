@@ -323,7 +323,7 @@
     {
      "says": "Put the old fault back, and demand that the check notices.",
      "sure": "held",
-     "from": "packages/vaccines/bin/siso-scar-guards.ts"
+     "from": "packages/scar-promote/vaccines/bin/siso-scar-guards.ts"
     },
     {
      "says": "The checks that decide a merge cannot be weakened quietly.",
@@ -440,7 +440,7 @@
     {
      "says": "Let the page itself report what broke. A site can copy ours in, and nothing the visitor wrote is sent.",
      "sure": "held",
-     "from": "packages/hear-users/hear-users.ts"
+     "from": "packages/app/hear-users/hear-users.ts"
     },
     {
      "says": "Working is not the same as useful. At Microsoft only about a third of tested ideas improved what they were meant to improve.",
@@ -533,7 +533,7 @@
     {
      "says": "Ask the old version twice as well. Where it disagrees with itself, the difference is noise.",
      "sure": "held",
-     "from": "packages/shadow/diff.ts"
+     "from": "packages/deploy/shadow/diff.ts"
     },
     {
      "says": "Compare on made-up input too. Giving C compilers the same generated programs found more than 325 bugs.",

@@ -249,7 +249,7 @@ export const DOMAINS: readonly Domain[] = [
         'paid-too-early',
       ),
       elsewhere('pay-drill', 'A script orders, pays and refunds in a running shop', 'truth/pay-drill.ts'),
-      elsewhere('second-person', 'The database refuses a yes from whoever asked', 'approvals/approvals.ts'),
+      elsewhere('second-person', 'The database refuses a yes from whoever asked', 'app/approvals/approvals.ts'),
     ],
   },
   {

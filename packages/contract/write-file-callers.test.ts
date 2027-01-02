@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { writeAtomic } from '../healer/fix/index.ts';
-import { heal } from '../healer/index.ts';
+import { writeAtomic } from '../lint/healer/fix/index.ts';
+import { heal } from '../lint/healer/index.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'write-callers-')));
 after(() => rmSync(root, { recursive: true, force: true }));

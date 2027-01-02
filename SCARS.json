@@ -127,10 +127,10 @@
     {
       "id": "BOS-012",
       "title": "Retention succeeds with nothing eligible to prune",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "({ retention: r }) => r.recent >= 4 && r.removed === 0 && r.exit === 0),",
         "replace": "({ retention: r }) => r.recent >= 4 && r.removed === 0),"
       }
@@ -139,10 +139,10 @@
       "id": "BOS-013",
       "title": "Outbound links and deploy settings agree with PUBLIC_HOST",
       "astGrepRule": "bos-013-hardcoded-dev-public-url",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "Object.entries(s.settings).every(([key, value]) => !/_(HOST|PUBLIC)_URL$/.test(key) || sameOrigin(value, s.origin))",
         "replace": "true"
       }
@@ -150,10 +150,10 @@
     {
       "id": "BOS-014",
       "title": "Only failures after the latest clean start halt imports",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "s.halted === (s.failures.filter(t => t > watermark).length >= s.threshold);",
         "replace": "s.halted === (s.failures.length >= s.threshold);"
       }
@@ -162,10 +162,10 @@
       "id": "BOS-015",
       "title": "Newest poll, strict schema, fresh briefing and two link gates",
       "astGrepRule": "bos-015-newest-ascending-sort",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "const newest = s.polls.toSorted((a, b) => b.timestamp - a.timestamp)[0];",
         "replace": "const newest = s.polls.toSorted((a, b) => a.timestamp - b.timestamp)[0];"
       }
@@ -173,10 +173,10 @@
     {
       "id": "BOS-016",
       "title": "Real PostgreSQL kills thirty distinct mutants across seven ledger rules",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "new Set(s.mutants.map(m => m.id)).size >= 30",
         "replace": "new Set(s.mutants.map(m => m.id)).size >= 1"
       }
@@ -185,10 +185,10 @@
       "id": "BOS-017",
       "title": "One writer per external field and no sheet-wide clears",
       "astGrepRule": "bos-017-sheet-wide-clear",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "if (owners.has(key)) return owners.get(key) === w.writer;",
         "replace": "if (owners.has(key)) return true;"
       }
@@ -196,10 +196,10 @@
     {
       "id": "BOS-018",
       "title": "Release verdict requires clean exit, valid workers, suite coverage and completed viewports",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "return run.rc === 0 && run.failed === 0 && Number.isSafeInteger(run.passed) && run.passed > 0 &&",
         "replace": "return run.failed === 0 && Number.isSafeInteger(run.passed) &&"
       }
@@ -207,10 +207,10 @@
     {
       "id": "BOS-019",
       "title": "Per-line cumulative reversals and exact opening and daily balances",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "row.reversed[i] === amount * used / book.quantity - amount * previous / book.quantity);",
         "replace": "row.reversed[i] === amount * row.units / book.quantity);"
       }
@@ -218,10 +218,10 @@
     {
       "id": "BOS-020",
       "title": "Lease rechecks, error cleanup, reset fingerprints and serialized bundle publication",
-      "machineGuard": "packages/vaccines/business.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
-        "file": "packages/vaccines/business.ts",
+        "file": "packages/scar-promote/vaccines/business.ts",
         "search": "['pg_sequence', 'pg_rewrite', 'pg_db_role_setting'].every(name => c.catalogs.includes(name)) &&",
         "replace": "true &&"
       }
@@ -236,11 +236,11 @@
         "Multistream PR #207 (f201638017dc)",
         "Multistream PR #217 (83d83b5d82e7)"
       ],
-      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/multistream-gate.test.ts",
       "fast": true,
       "safeToDeleteWhen": "The launcher closes inherited descriptors and the build service guarantees disk storage and cleanup on termination.",
       "plant": {
-        "file": "packages/vaccines/multistream-gate.ts",
+        "file": "packages/scar-promote/vaccines/multistream-gate.ts",
         "search": "[3, 4, 5, 6, 7, 8, 9].every(fd => l.closedBeforeSetsid.includes(fd))",
         "replace": "[3, 4, 5, 6, 7, 8].every(fd => l.closedBeforeSetsid.includes(fd))"
       }
@@ -256,11 +256,11 @@
         "Multistream PR #199 (e9ad041e0711)",
         "Multistream PR #214 (f43537026be2)"
       ],
-      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/multistream-gate.test.ts",
       "fast": true,
       "safeToDeleteWhen": "Every provider request goes through a metered reader that rejects idle, overlapping and paused sends.",
       "plant": {
-        "file": "packages/vaccines/multistream-gate.ts",
+        "file": "packages/scar-promote/vaccines/multistream-gate.ts",
         "search": "if (!r.reader || (prior && prior.reader !== r.reader)) return false;",
         "replace": "if (!r.reader) return false;"
       }
@@ -272,11 +272,11 @@
       "sources": [
         "Multistream PR #221 (902a4df63195)"
       ],
-      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/multistream-gate.test.ts",
       "fast": true,
       "safeToDeleteWhen": "The storage boundary enforces provider identity and monotone updates for both save and restore.",
       "plant": {
-        "file": "packages/vaccines/multistream-gate.ts",
+        "file": "packages/scar-promote/vaccines/multistream-gate.ts",
         "search": "i.cookies.some(c => i.loginOnly.includes(c.name) && c.expires > i.now)",
         "replace": "i.cookies.some(c => c.expires > i.now)"
       }
@@ -288,11 +288,11 @@
       "sources": [
         "Multistream PR #218 (7d2a3cb10382)"
       ],
-      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/multistream-gate.test.ts",
       "fast": true,
       "safeToDeleteWhen": "The browser runtime verifies target removal and revokes publication even with a frozen controller.",
       "plant": {
-        "file": "packages/vaccines/multistream-gate.ts",
+        "file": "packages/scar-promote/vaccines/multistream-gate.ts",
         "search": "c.acknowledgedFor === c.target && ",
         "replace": ""
       }
@@ -305,11 +305,11 @@
         "Multistream PR #196 (8f8ad2d664f6)",
         "Multistream PR #207 (f201638017dc)"
       ],
-      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/multistream-gate.test.ts",
       "fast": true,
       "safeToDeleteWhen": "The mutation boundary issues a completion fence and the store preserves absent deadline keys.",
       "plant": {
-        "file": "packages/vaccines/multistream-gate.ts",
+        "file": "packages/scar-promote/vaccines/multistream-gate.ts",
         "search": "Object.hasOwn(m.patch, 'testUntil') ? m.patch.testUntil : m.rearmedUntil",
         "replace": "m.patch.testUntil"
       }
@@ -326,11 +326,11 @@
         "Multistream PR #216 (c2f8e1ee4de1)",
         "Multistream PR #220 (40a1e078441e)"
       ],
-      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/multistream-gate.test.ts",
       "fast": true,
       "safeToDeleteWhen": "A mandatory transport drill proves tenant isolation, pause bounds and timely recovery with unreadable blind siblings.",
       "plant": {
-        "file": "packages/vaccines/multistream-gate.ts",
+        "file": "packages/scar-promote/vaccines/multistream-gate.ts",
         "search": "(t.readAt) && t.readAt >= t.cutAt &&\n      s.tunnels.every(peer => peer.tenant !== t.tenant || t.readAt <= peer.resumedAt));",
         "replace": "(t.readAt) && t.readAt >= t.cutAt);"
       }
@@ -339,10 +339,10 @@
       "id": "SCAR-027",
       "title": "macOS test Postgres churn leaking fseventsd to tens of GiB RAM and terabytes of swap writes",
       "astGrepRule": "scar-027-unprotected-pgdata-tmp",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Every macOS disposable test DB mounts on a .fseventsd/no_log APFS sparseimage or kernel FSEvents exempts PGDATA.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "s.platform === 'darwin' && !s.testPgNoLogMarker",
         "replace": "s.platform === 'linux' && !s.testPgNoLogMarker"
       }
@@ -351,10 +351,10 @@
       "id": "SCAR-028",
       "title": "Static Linux VM pinning half of unified RAM on <=32 GiB Apple Silicon hosts and starving services/builders",
       "astGrepRule": "scar-028-static-vm-oversized-ram",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Apple Silicon Business OS hosts run native services dynamically with live fseventsd and swap-rate telemetry.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "s.staticVmRamGiB / s.hostRamGiB >= 0.4",
         "replace": "s.staticVmRamGiB / s.hostRamGiB >= 0.8"
       }
@@ -363,10 +363,10 @@
       "id": "SCAR-029",
       "title": "In-place truncation of non-O_APPEND daemon logs creating multi-GB sparse null holes that hang stops",
       "astGrepRule": "scar-029-in-place-log-truncation",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "All daemon log rotation uses atomic rename+reopen or O_APPEND-enforced log pipes.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "const UNSAFE_TRUNC_RE = /(?:^|[;&|]\\s*)(?:(?::\\s*)?>>?\\s*\\S+\\.log\\b|truncate\\s+-s\\s*0\\b)/m;",
         "replace": "const UNSAFE_TRUNC_RE = /(?:^|[;&|]\\s*)(?:(?::\\s*)?>>?\\s*\\S+\\.log\\b)/m;"
       }
@@ -375,10 +375,10 @@
       "id": "SCAR-030",
       "title": "Shell-sourcing Docker-style .env files failing on unquoted spaces and evaluating tokens",
       "astGrepRule": "scar-030-shell-source-dotenv",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Every native service launcher parses .env via a non-eval env-exec loader or node --env-file.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "const UNSAFE_ENV_SOURCE_RE = /(?:^|[;&|]\\s*)(?:source|\\.)\\s+[\"']?\\S*\\.env\\b/m;",
         "replace": "const UNSAFE_ENV_SOURCE_RE = /(?:^|[;&|]\\s*)source\\s+[\"']?\\S*\\.env\\b/m;"
       }
@@ -387,10 +387,10 @@
       "id": "SCAR-031",
       "title": "Disposable browser user-data .db cache files deadlocking worktree retirement guards",
       "astGrepRule": "scar-031-browser-profile-in-repo",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Worktree cleanup recognizes secret-free browser profiles while rejecting standalone DBs and credential files.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "if (isDisposable && !w.allowedCleanup) return { ok: false, detail: 'disposable browser profile deadlocked cleanup' };",
         "replace": ""
       }
@@ -400,10 +400,10 @@
       "date": "2026-12-13",
       "title": "Native cutover leaving orphaned LaunchAgents and helper scripts polling deleted Lima docker.sock",
       "astGrepRule": "scar-032-lima-docker-sock",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "All host daemons route through a single native/Docker adapter (box.sh/env-exec) verified by unit tests.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "const UNGUARDED_DOCKER_RE = /\\b(?:docker\\s+(?:exec|ps|compose)|limactl)\\b|lima\\/[^/\\s]+\\/sock\\/docker\\.sock/;",
         "replace": "const UNGUARDED_DOCKER_RE = /\\blimactl\\b/;"
       }
@@ -413,10 +413,10 @@
       "date": "2026-12-13",
       "title": "Silent LaunchAgent/daemon failures and stale heartbeats going undetected until staff report broken mic/feedback",
       "astGrepRule": "scar-033-silent-launchagent-failure",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "60s probes and health checks alert on any non-zero periodic daemon exit or stale voice heartbeat.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "if (w.maxHeartbeatAgeSec > 90) {",
         "replace": "if (w.maxHeartbeatAgeSec > 86400) {"
       }
@@ -426,10 +426,10 @@
       "date": "2026-12-13",
       "title": "Release/land gates proceeding after rejected git push or ignoring a broken journey gate on main",
       "astGrepRule": "scar-034-ignored-git-push-failure",
-      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "machineGuard": "packages/scar-promote/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Land gates fail closed on push errors and broken main journeys are repaired before landing further PRs.",
       "plant": {
-        "file": "packages/vaccines/host-scars.ts",
+        "file": "packages/scar-promote/vaccines/host-scars.ts",
         "search": "if ((g.checksExitCode !== 0 || g.pushExitCode !== 0) && g.allowedMergeOrSkip) {",
         "replace": "if (g.checksExitCode !== 0 && g.allowedMergeOrSkip) {"
       }

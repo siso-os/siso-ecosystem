@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { must } from '../../packages/contract/index.ts';
 import { field, isRecord, parseStrictJson, sha256 } from '../../packages/contract/contract.api.ts';
 import { canonicalJson } from '../../packages/contract/reliability.api.ts';
-import { scanRepo, type Scan } from '../../packages/labs-gen/labs-gen.api.ts';
+import { scanRepo, type Scan } from '../../packages/knowledge/labs-gen/labs-gen.api.ts';
 
 export const outputs = ['AGENTS.md', 'ECOSYSTEM.json', 'site-facts.json'] as const;
 export const encode = (value: unknown): string => canonicalJson(value) + '\n';

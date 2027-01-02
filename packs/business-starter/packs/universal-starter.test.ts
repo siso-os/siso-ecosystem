@@ -164,7 +164,7 @@ describe("birth: every client gets the Day-0 kit at commit #1", () => {
     const pins = arr(mods["modules"]).map(rec);
     assert.deepEqual(pins.map((m) => m["id"]), STARTER_MODULES.map(([id]) => id));
     assert.deepEqual(pins.map((m) => m["id"]), ["ledger", "auth-capabilities", "audit-trail", "support-inbox", "approvals"]);
-    const rules = readText(import.meta.dirname, "../../../packages/approvals/approvals.pg.sql");
+    const rules = readText(import.meta.dirname, "../../../packages/app/approvals/approvals.pg.sql");
     assert.equal(readText(dir, "db/approvals.sql"), rules, "the rules themselves, not a copy of the idea");
     for (const [i, m] of pins.entries()) {
       const blockId = STARTER_MODULES[i]?.[1] ?? "";

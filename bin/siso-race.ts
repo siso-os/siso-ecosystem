@@ -1,12 +1,12 @@
-// siso race: is this rewrite right, and is it faster? In any language, on any machine, however busy. The logic is packages/race.
+// siso race: is this rewrite right, and is it faster? In any language, on any machine, however busy. The logic is packages/dst/race.
 import { randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { field, isRecord } from '../packages/contract/contract.api.ts';
-import { race, render } from '../packages/race/index.ts';
-import type { Race } from '../packages/race/index.ts';
+import { race, render } from '../packages/dst/race/index.ts';
+import type { Race } from '../packages/dst/race/index.ts';
 
 const USAGE = `usage: siso race <folder> [--seed N] [--rounds N] [--json]
 Races today's code against a rewrite in any language. The folder holds a race.ts that exports \`race\`:

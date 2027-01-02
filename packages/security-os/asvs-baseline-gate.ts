@@ -148,7 +148,7 @@ export const ASVS_L2_MATRIX: readonly AsvsChapterControl[] = [
     title: 'Business Logic',
     level: 'L2',
     controls: [
-      'packages/approvals/approvals.ts',
+      'packages/app/approvals/approvals.ts',
       'packages/truth/pay-drill.ts',
       'packages/truth/repeat-drill.ts',
       'packages/contract/money.ts',

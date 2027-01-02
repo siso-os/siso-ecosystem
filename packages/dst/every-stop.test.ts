@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { createApprovals, runSync, sqlite, type Ask, type Steps } from '../approvals/approvals.ts';
+import { createApprovals, runSync, sqlite, type Ask, type Steps } from '../app/approvals/approvals.ts';
 import { makeTmp } from '../../test-support/support.ts';
 import { ActFailed, AnswerLost, everyStop, type Life, type Program } from './index.ts';
 
@@ -219,7 +219,7 @@ test('a real process: its output comes back, a second break counts from the firs
   );
 });
 
-const APPROVAL_RULES = readFileSync(new URL('../approvals/approvals.sqlite.sql', import.meta.url), 'utf8');
+const APPROVAL_RULES = readFileSync(new URL('../app/approvals/approvals.sqlite.sql', import.meta.url), 'utf8');
 test('approvals on SQLite: what was approved is sent at most once, and a lost send is unfinished', async () => {
   const ask: Ask = { scope: 's', kind: 'post', subject: 'p-1', body: 'hello' };
   const approvals = createApprovals({ needs: () => 1, mayApprove: () => true, ttlMs: 60_000 });

@@ -17,11 +17,11 @@ function upstreamAndClient(t: TestContext): { up: string; client: string; commit
     const r = spawnSync('git', ['-C', up, ...as, ...args], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   };
-  mkdirSync(join(up, 'packages/vaccines'), { recursive: true });
-  writeFileSync(join(up, 'packages/vaccines/vaccine.test.ts'), "import './vaccine.ts';\n");
+  mkdirSync(join(up, 'packages/scar-promote/vaccines'), { recursive: true });
+  writeFileSync(join(up, 'packages/scar-promote/vaccines/vaccine.test.ts'), "import './vaccine.ts';\n");
   const commit = (version: string, source: string): void => {
     writeFileSync(join(up, 'package.json'), JSON.stringify({ version }));
-    writeFileSync(join(up, 'packages/vaccines/vaccine.ts'), source);
+    writeFileSync(join(up, 'packages/scar-promote/vaccines/vaccine.ts'), source);
     git('add', '-A'); git('commit', '-qm', version);
   };
   git('init', '-q');
@@ -72,9 +72,9 @@ test("a client's fix goes back into the upstream source, without undoing what up
   assert.deepEqual(offerGraftEdits(client, up), { offered: [], conflicts: [] });
   writeFileSync(mine, readFileSync(mine, 'utf8').replace('last = 1', 'last = 3'));
   commit('1.1.0', V1.replace('first = 1', 'first = 2'));
-  assert.deepEqual(offerGraftEdits(client, up), { offered: ['packages/vaccines/vaccine.ts'], conflicts: [] });
+  assert.deepEqual(offerGraftEdits(client, up), { offered: ['packages/scar-promote/vaccines/vaccine.ts'], conflicts: [] });
   const both = V1.replace('first = 1', 'first = 2').replace('last = 1', 'last = 3');
-  assert.equal(readFileSync(join(up, 'packages/vaccines/vaccine.ts'), 'utf8'), both, 'the brand line is untouched');
+  assert.equal(readFileSync(join(up, 'packages/scar-promote/vaccines/vaccine.ts'), 'utf8'), both, 'the brand line is untouched');
 });
 
 test('a file upstream dropped is removed only while it is still the copy, and nothing outside the module goes', (t) => {
@@ -113,10 +113,10 @@ test('a file upstream dropped is removed only while it is still the copy, and no
 test('an upstream that sits inside a bigger repo is recorded at the commit of that repo', (t) => {
   const outer = mkdtempSync(join(tmpdir(), 'adopt-outer-')), client = mkdtempSync(join(tmpdir(), 'adopt-client-')), up = join(outer, 'kit');
   t.after(() => { rmSync(outer, { recursive: true, force: true }); rmSync(client, { recursive: true, force: true }); });
-  mkdirSync(join(up, 'packages/vaccines'), { recursive: true });
+  mkdirSync(join(up, 'packages/scar-promote/vaccines'), { recursive: true });
   writeFileSync(join(up, 'package.json'), '{"version":"1.0.0"}');
-  writeFileSync(join(up, 'packages/vaccines/vaccine.test.ts'), "import './vaccine.ts';\n");
-  writeFileSync(join(up, 'packages/vaccines/vaccine.ts'), V1);
+  writeFileSync(join(up, 'packages/scar-promote/vaccines/vaccine.test.ts'), "import './vaccine.ts';\n");
+  writeFileSync(join(up, 'packages/scar-promote/vaccines/vaccine.ts'), V1);
   const as = ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', '-c', 'commit.gpgsign=false'];
   const git = (...args: string[]): string => {
     const r = spawnSync('git', ['-C', outer, ...as, ...args], { encoding: 'utf8' });

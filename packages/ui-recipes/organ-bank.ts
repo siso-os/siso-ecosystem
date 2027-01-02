@@ -1,7 +1,7 @@
 // Compiler-Bound 15-Organ Business-OS UI Bank Contract (`siso-ui-bank`):
 // Eliminates passive dead UI shelves by constraining frontend composition to 15 data-driven Lego organs
 // bound to edg.json + brand.json and self-iterating strictly through k-monotone deflation + real-browser gates.
-import { evaluateEvolutionCandidate, type EvalMetrics, type EvolutionDecision } from "../evolve/index.ts";
+import { evaluateEvolutionCandidate, type EvalMetrics, type EvolutionDecision } from "../radar/evolve/index.ts";
 
 export const CANONICAL_UI_ORGANS = [
   "RecordTable",

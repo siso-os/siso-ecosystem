@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import hear from '../hear-users/app.ts';
+import hear from './hear-users/app.ts';
 import fence from '../llm-fence/app.ts';
 import { READ_MAX } from '../llm-fence/words.core.ts';
 import { connect, counts, type Plug, type Ports } from './index.ts';
@@ -15,7 +15,7 @@ registerHooks({
     ? { format: 'module', shortCircuit: true, source: `export default ${JSON.stringify(readFileSync(fileURLToPath(url), 'utf8'))}` }
     : next(url, context),
 });
-const { default: approvals } = await import('../approvals/app.ts');
+const { default: approvals } = await import('./approvals/app.ts');
 
 type Row = Record<string, unknown>;
 type Value = string | number | null;

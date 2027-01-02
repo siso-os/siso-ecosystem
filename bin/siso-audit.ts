@@ -69,7 +69,7 @@ function outcomes(value: unknown) {
 async function check(command: string, file: string, args: readonly string[]) {
   const [second, third] = args;
   if (command === 'claims' && second) {
-    const docs = await import('../packages/docgc/index.ts');
+    const docs = await import('../packages/knowledge/docgc/index.ts');
     const inputs = Object.fromEntries(args.map(path => [path, read(path)]));
     return findings(docs.scanRetiredClaims(docs.validateRetiredClaimsSchema(json(file)), inputs));
   }

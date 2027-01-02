@@ -1,4 +1,4 @@
-// Horizontal business physics: double-entry ledger, capability RBAC, outbox+idempotency. Approvals live in packages/approvals.
+// Horizontal business physics: double-entry ledger, capability RBAC, outbox+idempotency. Approvals live in packages/app/approvals.
 export class MoneyError extends Error { constructor(m: string) { super(m); this.name = "MoneyError"; } }
 export class UnbalancedEntryError extends Error { constructor(m: string) { super(m); this.name = "UnbalancedEntryError"; } }
 export class PhysicsError extends Error {

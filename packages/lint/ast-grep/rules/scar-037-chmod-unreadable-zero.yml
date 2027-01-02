@@ -3,7 +3,7 @@ language: typescript
 severity: error
 message: "chmod with mode 0 / 0o000 / a-rwx leaves files or directories unreadable and can deadlock cleanup and lose test verdicts."
 note: "SCAR-037. Fix: keep owner permissions (e.g. 0o600/0o700), or if a fault-injection test must lock a path, restore 0o700 in a finally block and harden teardown with removeCopy()."
-# packages/live-types/race/lint.ts deliberately chmods a test fixture to 0 and immediately restores 0o644.
+# packages/lint/live-types/race/lint.ts deliberately chmods a test fixture to 0 and immediately restores 0o644.
 ignores:
   - "**/*.test.ts"
   - "**/*.test.tsx"

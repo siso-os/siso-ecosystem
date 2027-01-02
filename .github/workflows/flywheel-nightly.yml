@@ -60,7 +60,7 @@ jobs:
       # Each engine is its own step and runs after a red one too: one broken engine must not hide the next.
       - name: vaccines, every scar guard and every old bug put back
         if: ${{ !cancelled() }}
-        run: node packages/vaccines/bin/siso-scar-guards.ts --replant --guards
+        run: node packages/scar-promote/vaccines/bin/siso-scar-guards.ts --replant --guards
       - name: scar-promote, no scar waits for a guard
         if: ${{ !cancelled() }}
         run: node packages/scar-promote/bin/siso-scar-promote.ts --check
@@ -243,6 +243,6 @@ jobs:
       - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - run: >-
           node packages/teeth/strict-test-assert.ts --
-          packages/{vaccines,scar-promote,boundary-contract,healer,hear-users,screen-map,llm-fence,shadow,scar-promote/compound,evolve,radar,security-os,compliance-os,identity-os,finops-os,comms-gate}/*.test.ts
-          packages/{vaccines,screen-map,llm-fence}/bin/*.test.ts packages/radar/test/*.test.ts packages/wiring-gate/unwired-ferraris.test.ts packages/formal/authz-prover.test.ts
+          packages/{scar-promote/vaccines,scar-promote,screen-check/boundary-contract,lint/healer,app/hear-users,screen-check/screen-map,llm-fence,deploy/shadow,scar-promote/compound,radar/evolve,radar,security-os,compliance-os,identity-os,finops-os,comms-gate}/*.test.ts
+          packages/{scar-promote/vaccines,screen-check/screen-map,llm-fence}/bin/*.test.ts packages/radar/test/*.test.ts packages/wiring-gate/unwired-ferraris.test.ts packages/formal/authz-prover.test.ts
           packages/db/replication-failover.test.ts packages/db/data-quality-contracts.test.ts packages/kit/release-lifecycle.test.ts packages/truth/fault-injection.test.ts packages/truth/product-integrity.test.ts

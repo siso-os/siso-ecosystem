@@ -180,17 +180,17 @@
     {
      "says": "Let the database refuse a yes from the person who asked, a second yes from the same person, and a yes from a program.",
      "sure": "held",
-     "from": "packages/approvals/approvals.pg.sql"
+     "from": "packages/app/approvals/approvals.pg.sql"
     },
     {
      "says": "A yes belongs to one exact request. When the amount changes, everybody says yes again.",
      "sure": "shown",
-     "from": "packages/approvals/approvals.ts"
+     "from": "packages/app/approvals/approvals.ts"
     },
     {
      "says": "Write each yes on a line of its own that nobody can edit. A box on the request can be filled in by the wrong person, and changed.",
      "sure": "held",
-     "from": "packages/approvals/approvals-pg.test.ts"
+     "from": "packages/app/approvals/approvals-pg.test.ts"
     },
     {
      "says": "Show the amount and who gets it, not only \"do you want to continue?\". In 2020 three people at Citibank agreed to a payment that sent out 894 million dollars by mistake. The warning on the screen named no amount.",

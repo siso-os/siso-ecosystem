@@ -1,5 +1,5 @@
 //! Document lifecycle checks using `DOC-GC-POLICY.json`, `doc-gc.baseline.json`, and
-//! `siso-ecosystem/packages/docgc/{scope,frontmatter,checks,distill,ratchet}.ts`.
+//! `siso-ecosystem/packages/knowledge/docgc/{scope,frontmatter,checks,distill,ratchet}.ts`.
 //!
 //! Checks:
 //! - `over-cap`: permanent allowlist docs exceeding their `maxLines` cap
@@ -166,7 +166,7 @@ fn unquote(s: &str) -> String {
     trimmed.to_owned()
 }
 
-/// Exact parity with `packages/docgc/frontmatter.ts`.
+/// Exact parity with `packages/knowledge/docgc/frontmatter.ts`.
 fn parse_frontmatter(text: &str) -> Option<Frontmatter> {
     let lines: Vec<&str> = text.split('\n').collect();
     if lines.first()?.trim() != "---" {
@@ -383,7 +383,7 @@ pub fn scan_classified_file(
             }
         }
         DocClass::Inbox => {
-            // Check ungraded numbers on inbox docs (parity with `packages/docgc/numbers.ts`).
+            // Check ungraded numbers on inbox docs (parity with `packages/knowledge/docgc/numbers.ts`).
             for hit in unsourced_numbers::lint_markdown(&text) {
                 out.push(DocGcRawFinding {
                     code: "ungraded-number",

@@ -4,8 +4,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { runVaccineSuite } from '../vaccines/index.ts';
-import type { ScarVaccine, VaccineSuiteReport } from '../vaccines/index.ts';
+import { runVaccineSuite } from '../scar-promote/vaccines/index.ts';
+import type { ScarVaccine, VaccineSuiteReport } from '../scar-promote/vaccines/index.ts';
 import {
   auditHtmlLayerOrder,
   auditResetCascadeRegression,

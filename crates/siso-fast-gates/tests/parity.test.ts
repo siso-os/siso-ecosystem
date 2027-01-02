@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { field, parseJson } from '../../../packages/contract/contract.api.ts';
-import { lifecycle } from '../../../packages/docgc/index.ts';
+import { lifecycle } from '../../../packages/knowledge/docgc/index.ts';
 import { lintText } from '../../../packages/scan/scan.api.ts';
 
 const manifest = join(import.meta.dirname, '../Cargo.toml');

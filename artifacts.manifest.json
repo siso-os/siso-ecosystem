@@ -59,13 +59,7 @@
       "bucket": "parts",
       "artifact": "bedrock-parts",
       "shipsToClients": true,
-      "reason": "The six sockets a pack plugs into; every app.ts is bundled into the one foundation file of a release."
-    },
-    "packages/approvals": {
-      "bucket": "parts",
-      "artifact": "bedrock-parts",
-      "shipsToClients": true,
-      "reason": "Zero-dep DB-enforced approval state machine copied into apps."
+      "reason": "The host write boundary, DB-enforced approvals, visitor/server fault intake (hear-users), and usage-recorder bundled into foundation.js."
     },
     "packages/bench": {
       "bucket": "check",
@@ -89,7 +83,7 @@
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Offline email auth (SPF/DKIM/DMARC/RFC 8058), multi-channel receipt reconciliation, and human send-wall checks."
+      "reason": "Offline email auth (SPF/DKIM/DMARC/RFC 8058), multi-channel receipt reconciliation, human send-wall checks, and foundation send-wall plug."
     },
     "packages/compiler": {
       "bucket": "check",
@@ -119,19 +113,13 @@
       "bucket": "ship",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Release gate, signed pull-deploy manifest helpers, bwrap sandbox, and release receipts."
-    },
-    "packages/docgc": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Documentation GC and ADR line-budget enforcement."
+      "reason": "Release gate, signed pull-deploy manifest helpers, bwrap sandbox, release receipts, and three-way shadow cutover diffs."
     },
     "packages/dst": {
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Deterministic simulation testing harness with seeded clocks and chaos."
+      "reason": "Deterministic simulation testing harness with seeded clocks, chaos, and multi-language rewrite racer (race)."
     },
     "packages/edg": {
       "bucket": "check",
@@ -144,12 +132,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Fused one-pass static wall runner."
-    },
-    "packages/evolve": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Experimental k-monotone deflation and autonomous evolution harness."
     },
     "packages/finops-os": {
       "bucket": "check",
@@ -175,18 +157,6 @@
       "shipsToClients": true,
       "reason": "Core T3 static gate engine, layer-order checks, strictness ratchets, and consumer app-checks."
     },
-    "packages/healer": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Deterministic zero-LLM single-file auto-healer for DB/check failures."
-    },
-    "packages/hear-users": {
-      "bucket": "parts",
-      "artifact": "bedrock-parts",
-      "shipsToClients": true,
-      "reason": "Zero-dep intake of what fails for real visitors, and the recorder of pages and presses copied into apps."
-    },
     "packages/host": {
       "bucket": "ship",
       "artifact": "bedrock-check",
@@ -209,25 +179,13 @@
       "bucket": "lab",
       "artifact": "none",
       "shipsToClients": false,
-      "reason": "Corpus compiler, forensic inventory indexer, local knowledge-base CLI (kb), and God Questions registry/falsifier."
-    },
-    "packages/labs-gen": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Static documentation site generator from internal registries."
+      "reason": "Corpus compiler, forensic inventory indexer, local KB CLI, God Questions registry/falsifier, doc-gc, and static labs-gen site generator."
     },
     "packages/lint": {
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Oxlint configs, ast-grep rules, mock ratchet, and deadcode checks."
-    },
-    "packages/live-types": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "In-memory TypeScript typecheck server for inner-loop verification."
+      "reason": "Oxlint configs, ast-grep rules, mock ratchet, deadcode checks, zero-LLM healer/fix, and resident live-types checker."
     },
     "packages/llm-fence": {
       "bucket": "parts",
@@ -235,17 +193,11 @@
       "shipsToClients": true,
       "reason": "Zero-dep runtime prompt-injection and output-leakage fence copied into apps."
     },
-    "packages/race": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Experimental multi-language rewrite racer."
-    },
     "packages/radar": {
       "bucket": "lab",
       "artifact": "none",
       "shipsToClients": false,
-      "reason": "OSS tool discovery and candidate benchmark radar."
+      "reason": "OSS tool discovery, candidate benchmark radar, and k-monotone deflation/evolution harness (evolve)."
     },
     "packages/rewrite-gates": {
       "bucket": "check",
@@ -263,7 +215,7 @@
       "bucket": "check",
       "artifact": "bedrock-check",
       "shipsToClients": true,
-      "reason": "Promotes verified repo scars into universal Bedrock guards, distils agent returns (compound) and routes the next work of this repo (flywheel)."
+      "reason": "Promotes verified repo scars into universal Bedrock guards, runs SCARS.json vaccines, checks/ingests the spec vault, distils agent returns (compound) and routes next work (flywheel)."
     },
     "packages/screen-check": {
       "bucket": "check",
@@ -276,18 +228,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "Seven static security checks and one scorecard over twelve areas; reads a repo without a model."
-    },
-    "packages/send-wall": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "App plug that holds every outbound message until the owner's standing consent and the comms-gate wall allow it, and records delivery receipts."
-    },
-    "packages/shadow": {
-      "bucket": "ship",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "Three-way wire diff for shadow cutovers."
     },
     "packages/teeth": {
       "bucket": "check",
@@ -324,18 +264,6 @@
       "artifact": "bedrock-check",
       "shipsToClients": true,
       "reason": "UI verification gates: dev-fuzz-guard, Bombadil, odiff, and CSP lint."
-    },
-    "packages/vaccines": {
-      "bucket": "check",
-      "artifact": "bedrock-check",
-      "shipsToClients": true,
-      "reason": "SCARS.json planted-bug guard runner (old-bugs)."
-    },
-    "packages/vault": {
-      "bucket": "lab",
-      "artifact": "none",
-      "shipsToClients": false,
-      "reason": "Spec vault checker and audit-to-scar ingestor."
     },
     "packages/wiring-gate": {
       "bucket": "check",

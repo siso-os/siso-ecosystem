@@ -42,7 +42,7 @@ Goal: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 
 ## Layout
 
-- `packages/` contains `agent-kit` `app` `approvals` `bench` `ci` `code-grader` `comms-gate` `compiler` `compliance-os` `contract` `db` `deploy` `docgc` `dst` `edg` `engine` `evolve` `finops-os` `fleet` `formal` `gates` `healer` `hear-users` `host` `identity-os` `kit` `knowledge` `labs-gen` `lint` `live-types` `llm-fence` `race` `radar` `rewrite-gates` `scan` `scar-promote` `screen-check` `security-os` `send-wall` `shadow` `teeth` `testloop` `think` `truth` `ui-recipes` `ui-verify` `vaccines` `vault` `wiring-gate`.
+- `packages/` contains `agent-kit` `app` `bench` `ci` `code-grader` `comms-gate` `compiler` `compliance-os` `contract` `db` `deploy` `dst` `edg` `engine` `finops-os` `fleet` `formal` `gates` `host` `identity-os` `kit` `knowledge` `lint` `llm-fence` `radar` `rewrite-gates` `scan` `scar-promote` `screen-check` `security-os` `teeth` `testloop` `think` `truth` `ui-recipes` `ui-verify` `wiring-gate`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON.
 
 ## Spells and God Questions

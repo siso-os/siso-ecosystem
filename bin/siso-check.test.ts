@@ -222,7 +222,10 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
 
 test('old bugs: ship and a pull request put back the ones a change can reach, certification puts back every one', (t) => {
   const cmd = (list: readonly Step[]): readonly string[] => list.find((s) => s.name === 'old-bugs')?.cmd ?? [];
-  assert.deepEqual(cmd(certSteps(KIT_ROOT)).slice(1), ['packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--guards', '--base', 'last-release']);
+  assert.deepEqual(
+    cmd(certSteps(KIT_ROOT)).slice(1),
+    ['packages/scar-promote/vaccines/bin/siso-scar-guards.ts', '--replant', '--guards', '--base', 'last-release'],
+  );
   for (const near of [prSteps, pushSteps]) assert.deepEqual(cmd(near(KIT_ROOT)), [...cmd(certSteps(KIT_ROOT)), '--touched']);
   assert.deepEqual(cmd(ciSteps(KIT_ROOT)), cmd(certSteps(KIT_ROOT)), 'main puts back every one too');
   const none = makeTmp(t, 'no-scars');
@@ -267,15 +270,17 @@ test('industry-gold walls are wired into verify and --push (not --inner), and ev
     for (const f of files) assert.ok(existsSync(join(KIT_ROOT, f)), `${n}: ${f} exists`);
   }
   const suites = byName.get('gold-suites')?.cmd ?? [];
-  for (const s of ['packages/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts', 'packages/shadow/shadow.test.ts',
-    'packages/truth/test/rewrite-parity.test.ts']) assert.ok(suites.includes(s), s);
+  for (const s of ['packages/*/!(multistream)-gate.test.ts', 'packages/*/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts',
+    'packages/deploy/shadow/shadow.test.ts', 'packages/truth/test/rewrite-parity.test.ts']) assert.ok(suites.includes(s), s);
   assert.ok(NEVER_CACHED.has('gold-suites'), 'the real pgfence + squawk proof re-runs every time: a removed binary is never a cached green');
 });
 
 test('gold-suites leaves out one gate suite, and old-bugs runs that one', () => {
-  const gates = globSync('packages/*/*-gate.test.ts', { cwd: KIT_ROOT }), kept = new Set(globSync('packages/*/!(multistream)-gate.test.ts', { cwd: KIT_ROOT }));
+  const gates = [...globSync('packages/*/*-gate.test.ts', { cwd: KIT_ROOT }), ...globSync('packages/*/*/*-gate.test.ts', { cwd: KIT_ROOT })];
+  const kept = new Set([...globSync('packages/*/!(multistream)-gate.test.ts', { cwd: KIT_ROOT }),
+    ...globSync('packages/*/*/!(multistream)-gate.test.ts', { cwd: KIT_ROOT })]);
   const out = gates.filter((f) => !kept.has(f));
-  assert.deepEqual(out, ['packages/vaccines/multistream-gate.test.ts']);
+  assert.deepEqual(out, ['packages/scar-promote/vaccines/multistream-gate.test.ts']);
   const { scars } = JSON.parse(readFileSync(join(KIT_ROOT, 'SCARS.json'), 'utf8')) as { scars: { machineGuard: string }[] };
   assert.ok(scars.some((s) => s.machineGuard === out[0]), 'no scar names it any more: put it back in gold-suites');
   assert.ok(pushSteps(KIT_ROOT).some((s) => s.name === 'old-bugs' && s.cmd.includes('--guards')), 'every guard, also when only some bugs are put back');
@@ -547,8 +552,8 @@ test('live-types routing: --fast and --inner use resident daemon when cached; --
   const hash = 'a'.repeat(64);
   put(repo, {
     'node_modules/.bin/tsgo': '', 'node_modules/.bin/tsc-rs': '', 'node_modules/.bin/oxlint': '', 'node_modules/.bin/ast-grep': '',
-    'packages/live-types/bin/live-types-fast.sh': '#!/bin/sh\n',
-    'packages/live-types/pin.json': { release: 'test', source: 'b'.repeat(64), binaries: { [machine]: hash } },
+    'packages/lint/live-types/bin/live-types-fast.sh': '#!/bin/sh\n',
+    'packages/lint/live-types/pin.json': { release: 'test', source: 'b'.repeat(64), binaries: { [machine]: hash } },
     'bin/siso-types.ts': '', 'src/a.ts': 'export const a = 1;\n',
   });
   const liveEnv: NodeJS.ProcessEnv = { XDG_CACHE_HOME: cache, SISO_LIVE: '1' };
@@ -563,7 +568,7 @@ test('live-types routing: --fast and --inner use resident daemon when cached; --
   assert.equal(liveTypesReady(repo, { XDG_CACHE_HOME: cache, SISO_LIVE_OFF: '1' }), false);
 
   const fast = fastSteps(repo, ['src/a.ts'], liveEnv);
-  assert.deepEqual(fast.find((s) => s.name === 'typecheck')?.cmd, ['sh', join(repo, 'packages/live-types/bin/live-types-fast.sh'), '-p', 'tsconfig.json']);
+  assert.deepEqual(fast.find((s) => s.name === 'typecheck')?.cmd, ['sh', join(repo, 'packages/lint/live-types/bin/live-types-fast.sh'), '-p', 'tsconfig.json']);
   assert.deepEqual(fast.find((s) => s.name === 'oxlint')?.cmd, [
     process.execPath, join(repo, 'bin/siso-types.ts'), 'oxlint', '-c', 'packages/lint/oxlint.json', '--format', 'unix',
     '--ignore-pattern', '**/fixtures/**', 'src/a.ts',
@@ -573,7 +578,7 @@ test('live-types routing: --fast and --inner use resident daemon when cached; --
   ]);
 
   const inner = innerSteps(repo, liveEnv);
-  assert.equal(inner.find((s) => s.name === 'typecheck')?.cmd[1], join(repo, 'packages/live-types/bin/live-types-fast.sh'));
+  assert.equal(inner.find((s) => s.name === 'typecheck')?.cmd[1], join(repo, 'packages/lint/live-types/bin/live-types-fast.sh'));
   assert.equal(inner.find((s) => s.name === 'oxlint')?.cmd[1], join(repo, 'bin/siso-types.ts'));
   assert.equal(inner.find((s) => s.name === 'ast-grep-scan')?.cmd[1], join(repo, 'bin/siso-types.ts'));
   assert.ok(inner.find((s) => s.name === 'oxlint')?.cmd.includes('src'));
@@ -602,7 +607,7 @@ test('live-types --fast: planted errors fail loudly, runtime daemon failure fall
   const box = makeTmp(t, 'live-fast-e2e'), repo = join(box, 'repo'), cache = join(box, 'cache'), emptyCache = join(box, 'empty-cache');
   const builds = join(box, 'builds'), logFile = join(box, 'daemon.log'), downFlag = join(box, 'daemon-down');
   const machine = `${process.platform}-${process.arch}`;
-  for (const rel of ['bin/siso-types.ts', 'package.json', 'packages/contract', 'packages/live-types', 'packages/compiler']) {
+  for (const rel of ['bin/siso-types.ts', 'package.json', 'packages/contract', 'packages/lint/live-types', 'packages/compiler']) {
     mkdirSync(dirname(join(repo, rel)), { recursive: true });
     cpSync(join(KIT_ROOT, rel), join(repo, rel), { recursive: true });
   }
@@ -644,7 +649,7 @@ test('live-types --fast: planted errors fail loudly, runtime daemon failure fall
   writeFileSync(join(builds, `live-types-${machine}`), `${stub}\n`);
   const pinRun = spawnSync(process.execPath, [join(repo, 'bin/siso-types.ts'), 'pin', 'live-types-test', builds], { cwd: repo, encoding: 'utf8' });
   assert.equal(pinRun.status, 0, pinRun.stderr);
-  const pinJson = JSON.parse(readFileSync(join(repo, 'packages/live-types/pin.json'), 'utf8')) as { binaries: Record<string, string> };
+  const pinJson = JSON.parse(readFileSync(join(repo, 'packages/lint/live-types/pin.json'), 'utf8')) as { binaries: Record<string, string> };
   const sum = pinJson.binaries[machine] ?? '';
   assert.match(sum, /^[0-9a-f]{64}$/);
   const cachedBin = join(cache, 'live-types', sum, 'live-types');

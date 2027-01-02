@@ -36,7 +36,7 @@ interface World {
 
 function world(t: TestContext): World {
   const box = makeTmp(t, 'siso-types'), root = join(box, 'kit'), builds = join(box, 'builds'), project = join(box, 'project'), cache = join(box, 'cache');
-  for (const f of ['bin/siso-types.ts', 'bin/siso.ts', 'package.json', 'packages/contract', 'packages/live-types']) {
+  for (const f of ['bin/siso-types.ts', 'bin/siso.ts', 'package.json', 'packages/contract', 'packages/lint/live-types']) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     cpSync(join(ROOT, f), join(root, f), { recursive: true });
   }
@@ -52,7 +52,7 @@ function world(t: TestContext): World {
   };
   const ask = (...args: string[]): Said => askWith({}, ...args);
   assert.deepEqual(ask('pin', 'live-types-test', builds), { status: 0, out: '', err: '' });
-  const pin = readFileSync(join(root, 'packages/live-types/pin.json'), 'utf8'), sum = /"([0-9a-f]{64})"\n {2}\}/.exec(pin)?.[1] ?? '';
+  const pin = readFileSync(join(root, 'packages/lint/live-types/pin.json'), 'utf8'), sum = /"([0-9a-f]{64})"\n {2}\}/.exec(pin)?.[1] ?? '';
   const home = join(cache, 'live-types', sum);
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'live-types'), PROGRAM);
@@ -76,7 +76,7 @@ test('types: when it cannot say, one line says why and the compiler of Microsoft
   assert.deepEqual(ask('stop'), { status: 1, out: 'asked: stop\n', err: why });
   assert.deepEqual(ask('--proof', '-p', 'tsconfig.json'), { status: 2, out: WRONG, err: '' });
   assert.deepEqual(readdirSync(join(root, '../project')).toSorted(), ['a.ts', 'busy.json', 'tsconfig.json'], 'it writes nothing');
-  put(root, { 'packages/live-types/build.sh': 'changed\n' });
+  put(root, { 'packages/lint/live-types/build.sh': 'changed\n' });
   assert.deepEqual(ask('why'), { status: 1, out: 'not used: its source changed since its last release\n', err: '' });
 });
 

@@ -1,1 +1,0 @@
-Checks stale documentation in source repositories.

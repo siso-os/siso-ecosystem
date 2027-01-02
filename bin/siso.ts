@@ -139,7 +139,7 @@ async function handleMerkle(rest: readonly string[]): Promise<number> {
   if (!left || !right || !existsSync(left) || !existsSync(right)) { process.stderr.write('usage: siso merkle <left.json> <right.json>\n'); return 2; }
   try {
     const [{ parseJson }, { buildDbMerkle, diffDbMerkle, parseDbSnapshot }] = await Promise.all([
-      import('../packages/contract/contract.api.ts'), import('../packages/shadow/equiv/index.ts')]);
+      import('../packages/contract/contract.api.ts'), import('../packages/deploy/shadow/equiv/index.ts')]);
     const l = parseDbSnapshot(parseJson(readFileSync(left, 'utf8')), left);
     const r = parseDbSnapshot(parseJson(readFileSync(right, 'utf8')), right);
     const diff = diffDbMerkle(buildDbMerkle(l), buildDbMerkle(r));
@@ -246,8 +246,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'scar-promote': return runNode('packages/scar-promote/bin/siso-scar-promote.ts', rest);
     case 'compound': return runNode('packages/scar-promote/compound/bin/siso-compound.ts', rest);
     case 'heal': return runNode('bin/siso-heal.ts', rest);
-    case 'fix': return runNode('packages/healer/fix/bin/siso-fix.ts', rest);
-    case 'evolve': return runNode('packages/evolve/bin/siso-evolve.ts', rest);
+    case 'fix': return runNode('packages/lint/healer/fix/bin/siso-fix.ts', rest);
+    case 'evolve': return runNode('packages/radar/evolve/bin/siso-evolve.ts', rest);
     case 'race': return runNode('bin/siso-race.ts', rest);
     case 'knowledge': {
       const [sub, ...kRest] = rest;
@@ -284,7 +284,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const traceIdx = rest.indexOf('--trace'), tracePath = traceIdx >= 0 ? rest[traceIdx + 1] : undefined;
       const requireUi = rest.includes('--ui') || tracePath !== undefined;
       const [vaccines, { runStaticUiParityVaccines, runUiParityVaccines, scanUiParityState }] = await Promise.all([
-        import('../packages/vaccines/index.ts'), import('../packages/ui-verify/index.ts')]);
+        import('../packages/scar-promote/vaccines/index.ts'), import('../packages/ui-verify/index.ts')]);
       const repoRes = vaccines.runRepoVaccines(targetRepo);
       const hostRes = vaccines.runVaccineSuite(vaccines.HOST_SCAR_VACCINES, vaccines.DEFAULT_HEALTHY_HOST_STATE);
       const linuxHostRes = vaccines.runVaccineSuite(
@@ -311,7 +311,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'identity': return runNode('packages/identity-os/bin/siso-identity.ts', rest);
     case 'finops': return runNode('packages/finops-os/bin/siso-finops.ts', rest);
     case 'comms': return runNode('packages/comms-gate/bin/siso-comms-gate.ts', rest);
-    case 'usage': return runNode('packages/hear-users/usage-recorder/read.ts', rest); // what people open and press in a product
+    case 'usage': return runNode('packages/app/hear-users/usage-recorder/read.ts', rest); // what people open and press in a product
     case 'merkle': return handleMerkle(rest);
     case 'every-input': return (await import('../packages/formal/index.ts')).everyInputMain(rest);
     case 'ship': return (await import('../packages/fleet/index.ts')).runShip(ROOT);

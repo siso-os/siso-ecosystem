@@ -437,7 +437,7 @@
   {
    "id": "labs-gen.on-demand",
    "paths": [
-    "packages/labs-gen/**/*.ts",
+    "packages/knowledge/labs-gen/**/*.ts",
     "packages/contract/feature-map.ts",
     "packages/contract/json.ts",
     "packages/contract/brand.ts",
@@ -445,17 +445,17 @@
     "packages/scar-promote/flywheel/lib/util.ts",
     "packages/knowledge/god-questions/src/registry.ts",
     "test-support/*.ts",
-    "packages/labs-gen/test/labs-gen.test.ts"
+    "packages/knowledge/labs-gen/test/labs-gen.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/labs-gen/test/labs-gen.test.ts"
+    "packages/knowledge/labs-gen/test/labs-gen.test.ts"
    ],
    "planted": [
     {
      "id": "M-X08",
-     "file": "packages/labs-gen/src/cockpit.ts",
+     "file": "packages/knowledge/labs-gen/src/cockpit.ts",
      "from": "if (r.value.feature !== id)",
      "to": "if (r.value.feature === id)"
     }
@@ -1174,7 +1174,7 @@
    "id": "tools.doc-gc",
    "paths": [
     "bin/siso-doc-gc.ts",
-    "packages/docgc/**",
+    "packages/knowledge/docgc/**",
     "DOC-GC-POLICY.json",
     "test/siso-doc-gc.test.ts"
    ],
@@ -1186,13 +1186,13 @@
    "planted": [
     {
      "id": "M-T03",
-     "file": "packages/docgc/checks.ts",
+     "file": "packages/knowledge/docgc/checks.ts",
      "from": "  if (!STATUSES.has(status)) return at(",
      "to": "  if (false) return at("
     },
     {
      "id": "M-V113-V14-READER",
-     "file": "packages/docgc/corpus.ts",
+     "file": "packages/knowledge/docgc/corpus.ts",
      "from": "if (text.includes(f) && namesCorpusFile(text, f)) unread.delete(f);",
      "to": "if (text.includes(f)) unread.delete(f);"
     }
@@ -1613,88 +1613,88 @@
   {
    "id": "approvals.exact-once",
    "paths": [
-    "packages/approvals/approvals.ts",
-    "packages/approvals/approvals.pg.sql",
-    "packages/approvals/approvals.sqlite.sql",
-    "packages/approvals/approvals.test.ts",
-    "packages/approvals/approvals-pg.test.ts"
+    "packages/app/approvals/approvals.ts",
+    "packages/app/approvals/approvals.pg.sql",
+    "packages/app/approvals/approvals.sqlite.sql",
+    "packages/app/approvals/approvals.test.ts",
+    "packages/app/approvals/approvals-pg.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/approvals/approvals.test.ts",
-    "packages/approvals/approvals-pg.test.ts"
+    "packages/app/approvals/approvals.test.ts",
+    "packages/app/approvals/approvals-pg.test.ts"
    ],
    "planted": [
     {
      "id": "M-V320-CHANGED-ASK",
-     "file": "packages/approvals/approvals.ts",
+     "file": "packages/app/approvals/approvals.ts",
      "from": "if (p.digest !== digestOf(ask)) return refuse",
      "to": "if (p.id === '') return refuse"
     },
     {
      "id": "M-V320-SCREEN",
-     "file": "packages/approvals/approvals.ts",
+     "file": "packages/app/approvals/approvals.ts",
      "from": "if (p.digest !== digest) return refuse",
      "to": "if (p.id === '') return refuse"
     },
     {
      "id": "M-V320-LOST-RIGHT",
-     "file": "packages/approvals/approvals.ts",
+     "file": "packages/app/approvals/approvals.ts",
      "from": "if (yield* may(person, p.ask)) standing",
      "to": "if (person !== '') standing"
     },
     {
      "id": "M-V320-RETRY-KEEPS",
-     "file": "packages/approvals/approvals.ts",
+     "file": "packages/app/approvals/approvals.ts",
      "from": "if (last?.digest === digest && STANDS.has(last.state)) return last;",
      "to": ""
     },
     {
      "id": "M-V320-BROKEN-LIMIT",
-     "file": "packages/approvals/approvals.ts",
+     "file": "packages/app/approvals/approvals.ts",
      "from": "return Number.isSafeInteger(n) && n >= 0 ? n :",
      "to": "return n !== -1 ? n :"
     },
     {
      "id": "M-V320-PG-QUEUE",
-     "file": "packages/approvals/approvals.pg.sql",
+     "file": "packages/app/approvals/approvals.pg.sql",
      "from": "perform pg_advisory_xact_lock(hashtext('approval'), ",
      "to": "perform ("
     },
     {
      "id": "M-V320-PG-INDEX",
-     "file": "packages/approvals/approvals.pg.sql",
+     "file": "packages/app/approvals/approvals.pg.sql",
      "from": "unique (id, scope),",
      "to": "unique (scope, id),"
     },
     {
      "id": "M-V320-PG-SELF",
-     "file": "packages/approvals/approvals.pg.sql",
+     "file": "packages/app/approvals/approvals.pg.sql",
      "from": "if new.actor in (p.proposer, coalesce(p.for_person, p.proposer)) then",
      "to": "if new.actor = p.proposer then"
     },
     {
      "id": "M-V320-PG-SNAPSHOT",
-     "file": "packages/approvals/approvals.pg.sql",
+     "file": "packages/app/approvals/approvals.pg.sql",
      "from": "not in ('read committed', 'read uncommitted')",
      "to": "in ('x')"
     },
     {
      "id": "M-V320-PG-SHADOW",
-     "file": "packages/approvals/approvals.pg.sql",
+     "file": "packages/app/approvals/approvals.pg.sql",
      "from": "set search_path = %I, pg_temp', f, current_schema()",
      "to": "set search_path = pg_temp, %I', f, current_schema()"
     },
     {
      "id": "M-V320-LITE-HUMAN",
-     "file": "packages/approvals/approvals.sqlite.sql",
+     "file": "packages/app/approvals/approvals.sqlite.sql",
      "from": "new.verdict = 'approve' and new.actor_human = 0",
      "to": "false"
     },
     {
      "id": "M-V320-LITE-HISTORY",
-     "file": "packages/approvals/approvals.sqlite.sql",
+     "file": "packages/app/approvals/approvals.sqlite.sql",
      "from": "before delete on approval_proposal begin",
      "to": "before delete on approval_proposal when false begin"
     }
@@ -1703,61 +1703,61 @@
   {
    "id": "usage-recorder.walls",
    "paths": [
-    "packages/hear-users/usage-recorder/recorder.ts",
-    "packages/hear-users/usage-recorder/usage.ts",
-    "packages/hear-users/usage-recorder/usage.test.ts"
+    "packages/app/hear-users/usage-recorder/recorder.ts",
+    "packages/app/hear-users/usage-recorder/usage.ts",
+    "packages/app/hear-users/usage-recorder/usage.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/hear-users/usage-recorder/usage.test.ts"
+    "packages/app/hear-users/usage-recorder/usage.test.ts"
    ],
    "planted": [
     {
      "id": "M-USAGE-SPOOF",
-     "file": "packages/hear-users/usage-recorder/usage.ts",
+     "file": "packages/app/hear-users/usage-recorder/usage.ts",
      "from": "!only(message, ['app', 'width', 'events'])",
      "to": "false"
     },
     {
      "id": "M-USAGE-PAGE",
-     "file": "packages/hear-users/usage-recorder/usage.ts",
+     "file": "packages/app/hear-users/usage-recorder/usage.ts",
      "from": "?? pages.find(same) ?? OTHER_PAGE;",
      "to": "?? pages.find(same) ?? address;"
     },
     {
      "id": "M-USAGE-NAME",
-     "file": "packages/hear-users/usage-recorder/usage.ts",
+     "file": "packages/app/hear-users/usage-recorder/usage.ts",
      "from": "said === null || holdsName(said, names) ?",
      "to": "said === null ?"
     },
     {
      "id": "M-USAGE-READ",
-     "file": "packages/hear-users/usage-recorder/usage.ts",
+     "file": "packages/app/hear-users/usage-recorder/usage.ts",
      "from": "if ((await settings.mayRead(person)) !== true)",
      "to": "if ((await settings.mayRead(person)) === undefined)"
     },
     {
      "id": "M-USAGE-LOST",
-     "file": "packages/hear-users/usage-recorder/usage.ts",
+     "file": "packages/app/hear-users/usage-recorder/usage.ts",
      "from": "} catch (error) { settings.onLost?.(error); }",
      "to": "} catch (error) { settings.onLost?.(error); throw error; }"
     },
     {
      "id": "M-USAGE-TWICE",
-     "file": "packages/hear-users/usage-recorder/usage.ts",
+     "file": "packages/app/hear-users/usage-recorder/usage.ts",
      "from": "delete from usage_event where daily = 0 and",
      "to": "delete from usage_event where"
     },
     {
      "id": "M-USAGE-QUIET",
-     "file": "packages/hear-users/usage-recorder/recorder.ts",
+     "file": "packages/app/hear-users/usage-recorder/recorder.ts",
      "from": "(typeof o.pagesOnly === 'function' ? o.pagesOnly() : o.pagesOnly) === true",
      "to": "o.pagesOnly === true"
     },
     {
      "id": "M-USAGE-ROW",
-     "file": "packages/hear-users/usage-recorder/recorder.ts",
+     "file": "packages/app/hear-users/usage-recorder/recorder.ts",
      "from": "const hidden = data || ",
      "to": "const hidden = "
     }
@@ -1766,72 +1766,72 @@
   {
    "id": "hear-users.walls",
    "paths": [
-    "packages/hear-users/hear-users.ts",
-    "packages/hear-users/hear-users.test.ts"
+    "packages/app/hear-users/hear-users.ts",
+    "packages/app/hear-users/hear-users.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/hear-users/hear-users.test.ts"
+    "packages/app/hear-users/hear-users.test.ts"
    ],
    "planted": [
     {
      "id": "M-V330-HEAR-ADDRESS",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "?? pages.find(same) ?? OTHER_PAGE;",
      "to": "?? pages.find(same) ?? address;"
     },
     {
      "id": "M-V330-HEAR-STORED-PAGE",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "const page = pages.includes(c.page) ? c.page : OTHER_PAGE,",
      "to": "const page = c.page,"
     },
     {
      "id": "M-V330-HEAR-WORDS",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "?? { page, kind, status, times: 0,",
      "to": "?? { ...c, page, kind, status, times: 0,"
     },
     {
      "id": "M-V330-HEAR-SERVER-OFF",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "if (!isOn(site.privacyPage) || url.pathname",
      "to": "if (url.pathname"
     },
     {
      "id": "M-V330-HEAR-PAGE-OFF",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "  if (!isOn(site.privacyPage)) return async () => {};\n",
      "to": ""
     },
     {
      "id": "M-V330-HEAR-SHORT-KEY",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "typeof key !== 'string' || key.length < MIN_KEY || ",
      "to": "typeof key === 'string' && "
     },
     {
      "id": "M-V330-HEAR-SECRETS",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "visitorWords: withoutSecrets(s['words'])",
      "to": "visitorWords: s['words']"
     },
     {
      "id": "M-V330-HEAR-FLOOD",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "count(*) >= ?10 and",
      "to": "count(*) < 0 * ?10 and"
     },
     {
      "id": "M-V330-HEAR-SLOW",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "/(^|[^\\w.%+-])[\\w.%+-]+@",
      "to": "/()[\\w.%+-]+@"
     },
     {
      "id": "M-V330-HEAR-OWN-LOOP",
-     "file": "packages/hear-users/hear-users.ts",
+     "file": "packages/app/hear-users/hear-users.ts",
      "from": "if (!res.ok) throw new Error(String(res.status));",
      "to": ""
     }
@@ -1842,8 +1842,8 @@
    "paths": [
     "packages/kit/adopt.ts",
     "packages/kit/adopt.test.ts",
-    "packages/vaccines/vaccine.ts",
-    "packages/vaccines/vaccine.test.ts",
+    "packages/scar-promote/vaccines/vaccine.ts",
+    "packages/scar-promote/vaccines/vaccine.test.ts",
     "packages/truth/reality-gates.ts",
     "packages/truth/test/reality-gates.test.ts",
     "packages/truth/feature-parity.ts",
@@ -1852,12 +1852,12 @@
     "packages/db/non-superuser-guard.test.ts",
     "packages/contract/horizontal-physics.ts",
     "packages/contract/horizontal-physics.test.ts",
-    "packages/approvals/approvals.ts",
-    "packages/approvals/approvals.pg.sql",
-    "packages/approvals/approvals.sqlite.sql",
-    "packages/approvals/approvals.test.ts",
-    "packages/hear-users/hear-users.ts",
-    "packages/hear-users/hear-users.test.ts",
+    "packages/app/approvals/approvals.ts",
+    "packages/app/approvals/approvals.pg.sql",
+    "packages/app/approvals/approvals.sqlite.sql",
+    "packages/app/approvals/approvals.test.ts",
+    "packages/app/hear-users/hear-users.ts",
+    "packages/app/hear-users/hear-users.test.ts",
     "packages/kit/adopt-merge.test.ts",
     "packages/kit/adopt-hooks.test.ts"
    ],
@@ -2166,31 +2166,31 @@
   {
    "id": "healer.edit-time",
    "paths": [
-    "packages/healer/*.ts",
+    "packages/lint/healer/*.ts",
     "bin/siso-heal.ts",
-    "packages/healer/healer.test.ts"
+    "packages/lint/healer/healer.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/healer/healer.test.ts"
+    "packages/lint/healer/healer.test.ts"
    ],
    "planted": [
     {
      "id": "M-V120-HEAL-FENCE",
-     "file": "packages/healer/index.ts",
+     "file": "packages/lint/healer/index.ts",
      "from": "export const PROTECTED: readonly string[] = ['**/money*', '**/ledger*',",
      "to": "export const PROTECTED: readonly string[] = ['**/ledger*',"
     },
     {
      "id": "M-V120-HEAL-ROLLBACK",
-     "file": "packages/healer/index.ts",
+     "file": "packages/lint/healer/index.ts",
      "from": "    if (err !== null) return done('rolled-back'",
      "to": "    if (err !== null && applied.length < 0) return done('rolled-back'"
     },
     {
      "id": "M-V120-HEAL-MASK",
-     "file": "packages/healer/fixers.ts",
+     "file": "packages/lint/healer/fixers.ts",
      "from": "      if (mask[m.index] !== 'i') continue\n      const start",
      "to": "      const start"
     }
@@ -2199,25 +2199,25 @@
   {
    "id": "shadow.wire-diff",
    "paths": [
-    "packages/shadow/*.ts",
+    "packages/deploy/shadow/*.ts",
     "bin/siso-shadow-diff.ts",
-    "packages/shadow/shadow.test.ts"
+    "packages/deploy/shadow/shadow.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/shadow/shadow.test.ts"
+    "packages/deploy/shadow/shadow.test.ts"
    ],
    "planted": [
     {
      "id": "M-V120-SHADOW-SACRED",
-     "file": "packages/shadow/diff.ts",
+     "file": "packages/deploy/shadow/diff.ts",
      "from": "      if (sacred) add(p, 'sacred'",
      "to": "      if (sacred && va === undefined) add(p, 'sacred'"
     },
     {
      "id": "M-V120-SHADOW-ALPHA",
-     "file": "packages/shadow/diff.ts",
+     "file": "packages/deploy/shadow/diff.ts",
      "from": "if (hasA !== undefined && hasA !== a) return",
      "to": "if (hasA !== undefined && hasA === a) return"
     }
@@ -2466,19 +2466,19 @@
   {
    "id": "equiv.merkle-ddmin",
    "paths": [
-    "packages/shadow/equiv/merkle-ddmin.ts",
-    "packages/shadow/equiv/index.ts",
-    "packages/evolve/wave2b-direct.test.ts"
+    "packages/deploy/shadow/equiv/merkle-ddmin.ts",
+    "packages/deploy/shadow/equiv/index.ts",
+    "packages/radar/evolve/wave2b-direct.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/evolve/wave2b-direct.test.ts"
+    "packages/radar/evolve/wave2b-direct.test.ts"
    ],
    "planted": [
     {
      "id": "M-V140-EQUIV-UUID",
-     "file": "packages/shadow/equiv/merkle-ddmin.ts",
+     "file": "packages/deploy/shadow/equiv/merkle-ddmin.ts",
      "from": "if (typeof val === 'string' && UUID_RE.test(val)) {",
      "to": "if (val === '__never_uuid__') {"
     }
@@ -2487,23 +2487,23 @@
   {
    "id": "vaccines.scar-suite",
    "paths": [
-    "packages/vaccines/vaccine.ts",
-    "packages/vaccines/index.ts",
-    "packages/vaccines/repo-vaccines.ts",
-    "packages/vaccines/scar-guards.test.ts",
-    "packages/vaccines/bin/siso-scar-guards.ts",
-    "packages/vaccines/bin/scar-guard-harness.ts",
-    "packages/evolve/wave2b-direct.test.ts"
+    "packages/scar-promote/vaccines/vaccine.ts",
+    "packages/scar-promote/vaccines/index.ts",
+    "packages/scar-promote/vaccines/repo-vaccines.ts",
+    "packages/scar-promote/vaccines/scar-guards.test.ts",
+    "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
+    "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
+    "packages/radar/evolve/wave2b-direct.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/evolve/wave2b-direct.test.ts"
+    "packages/radar/evolve/wave2b-direct.test.ts"
    ],
    "planted": [
     {
      "id": "M-V140-VACCINE-SELFTEST",
-     "file": "packages/vaccines/vaccine.ts",
+     "file": "packages/scar-promote/vaccines/vaccine.ts",
      "from": "const selfTestPassed = !broken.ok && fixed.ok;",
      "to": "const selfTestPassed = true;"
     }
@@ -2512,41 +2512,41 @@
   {
    "id": "vaccines.scar-guards",
    "paths": [
-    "packages/vaccines/repo-vaccines.ts",
-    "packages/vaccines/index.ts",
-    "packages/vaccines/bin/siso-scar-guards.ts",
-    "packages/vaccines/bin/scar-guard-harness.ts",
-    "packages/vaccines/bin/scar-guard-harness.test.ts",
-    "packages/vaccines/scar-guards.test.ts"
+    "packages/scar-promote/vaccines/repo-vaccines.ts",
+    "packages/scar-promote/vaccines/index.ts",
+    "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
+    "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
+    "packages/scar-promote/vaccines/bin/scar-guard-harness.test.ts",
+    "packages/scar-promote/vaccines/scar-guards.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/vaccines/scar-guards.test.ts",
-    "packages/vaccines/bin/scar-guard-harness.test.ts"
+    "packages/scar-promote/vaccines/scar-guards.test.ts",
+    "packages/scar-promote/vaccines/bin/scar-guard-harness.test.ts"
    ],
    "planted": [
     {
      "id": "M-SCAR-GUARD-WITH-BUG",
-     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "file": "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
      "from": "dir !== undefined && bug === undefined",
      "to": "dir !== undefined"
     },
     {
      "id": "M-SCAR-GUARD-EXIT-CODE",
-     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "file": "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
      "from": "Number(process.exitCode ?? 0) !== 0) counts",
      "to": "false) counts"
     },
     {
      "id": "M-SCAR-GUARD-CUT-OFF",
-     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "file": "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
      "from": "counts.fileFailed ||= !finished;",
      "to": ""
     },
     {
      "id": "M-A2-SCAR-GUARD-SKIP",
-     "file": "packages/vaccines/repo-vaccines.ts",
+     "file": "packages/scar-promote/vaccines/repo-vaccines.ts",
      "from": "const bad = (['fail', 'skipped', 'todo', 'cancelled'] as const).filter((k) => c[k] > 0);",
      "to": "const bad = (['fail'] as const).filter((k) => c[k] > 0);"
     }
@@ -2555,97 +2555,97 @@
   {
    "id": "vaccines.old-bug-replant",
    "paths": [
-    "packages/vaccines/replant.ts",
-    "packages/vaccines/bin/siso-scar-guards.ts",
-    "packages/vaccines/index.ts",
-    "packages/vaccines/replant.test.ts",
-    "packages/vaccines/replant-runs.test.ts",
-    "packages/vaccines/repo-vaccines.ts",
-    "packages/vaccines/bin/scar-guard-harness.ts",
+    "packages/scar-promote/vaccines/replant.ts",
+    "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
+    "packages/scar-promote/vaccines/index.ts",
+    "packages/scar-promote/vaccines/replant.test.ts",
+    "packages/scar-promote/vaccines/replant-runs.test.ts",
+    "packages/scar-promote/vaccines/repo-vaccines.ts",
+    "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
     "packages/truth/lib/kill.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/vaccines/replant.test.ts",
-    "packages/vaccines/replant-runs.test.ts"
+    "packages/scar-promote/vaccines/replant.test.ts",
+    "packages/scar-promote/vaccines/replant-runs.test.ts"
    ],
    "planted": [
     {
      "id": "M-REPLANT-GUARDS-RED",
-     "file": "packages/vaccines/bin/siso-scar-guards.ts",
+     "file": "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
      "from": "return ok && guards?.ok !== false ? 0 : 1;",
      "to": "return ok ? 0 : 1;"
     },
     {
      "id": "M-V340-REPLANT-MISSED",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "ok: caught === rows.length, rows, clean };",
      "to": "ok: rows.every((r) => r.status !== 'broken'), rows, clean };"
     },
     {
      "id": "M-V340-REPLANT-BROKEN",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "if (s.problem !== null) return { ...base, status: 'broken', detail: s.problem };",
      "to": "if (s.problem !== null) return { ...base, status: 'caught', detail: s.problem };"
     },
     {
      "id": "M-V340-REPLANT-DEBT",
-     "file": "packages/vaccines/bin/siso-scar-guards.ts",
+     "file": "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
      "from": "const ok = report.ok && debts.length === 0,",
      "to": "const ok = report.ok,"
     },
     {
      "id": "M-V340-REPLANT-LOST",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "return was.plant === null ? [] : [",
      "to": "return was.plant === null || was.plant ? [] : ["
     },
     {
      "id": "M-V340-REPLANT-EDITS-TEST",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "if (TEST_FILE.test(file)) return `",
      "to": "if (file === '') return `"
     },
     {
      "id": "M-V340-REPLANT-CRASH",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "v?.status === 'KILLED' && v.reason === ON_ASSERTION)",
      "to": "v?.status === 'KILLED')"
     },
     {
      "id": "M-V340-REPLANT-GONE",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "    return [...gone, ...readPlants(",
      "to": "    return [...gone.slice(0, 0), ...readPlants("
     },
     {
      "id": "M-V340-REPLANT-IN-PLACE",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "String(process.pid), '--mode', 'clone',",
      "to": "String(process.pid), '--mode', 'auto',"
     },
     {
      "id": "M-V340-REPLANT-NESTS",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "  if (process.env[SCAR_GUARD_ENV] === '1') throw",
      "to": "  if (process.env[SCAR_GUARD_ENV] === 'never') throw"
     },
     {
      "id": "M-V340-REPLANT-LOADED",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "c.unresolved.length > 0 || c.files.some((f) => changed.has(f))",
      "to": "false"
     },
     {
      "id": "M-V340-REPLANT-STRAY",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "problem: unfit(repo, s) }",
      "to": "problem: null }"
     },
     {
      "id": "M-V340-REPLANT-TWICE",
-     "file": "packages/vaccines/replant.ts",
+     "file": "packages/scar-promote/vaccines/replant.ts",
      "from": "    if (seen.has(key)) return",
      "to": "    if (seen.has(`${key} `)) return"
     }
@@ -2654,16 +2654,16 @@
   {
    "id": "evolve.deflation-and-ledger",
    "paths": [
-    "packages/evolve/deflate.ts",
-    "packages/evolve/index.ts",
+    "packages/radar/evolve/deflate.ts",
+    "packages/radar/evolve/index.ts",
     "packages/scar-promote/flywheel/cost-ledger.ts",
     "packages/scar-promote/flywheel/index.ts",
-    "packages/evolve/wave2b-direct.test.ts"
+    "packages/radar/evolve/wave2b-direct.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/evolve/wave2b-direct.test.ts"
+    "packages/radar/evolve/wave2b-direct.test.ts"
    ],
    "planted": [
     {
@@ -2674,7 +2674,7 @@
     },
     {
      "id": "M-V140-EVOLVE-MONO",
-     "file": "packages/evolve/deflate.ts",
+     "file": "packages/radar/evolve/deflate.ts",
      "from": "if (candidate.mutantKills < baseline.mutantKills) {",
      "to": "if (candidate.mutantKills < -1) {"
     }
@@ -2951,72 +2951,72 @@
   {
    "id": "race.judge",
    "paths": [
-    "packages/race/race.ts",
-    "packages/race/race.core.ts",
-    "packages/race/left.ts",
-    "packages/race/count.ts",
-    "packages/race/serve.ts",
-    "packages/race/race.test.ts",
-    "packages/race/race.core.test.ts",
-    "packages/race/count.test.ts",
-    "packages/race/race-runs.test.ts",
-    "packages/race/count-runs.test.ts"
+    "packages/dst/race/race.ts",
+    "packages/dst/race/race.core.ts",
+    "packages/dst/race/left.ts",
+    "packages/dst/race/count.ts",
+    "packages/dst/race/serve.ts",
+    "packages/dst/race/race.test.ts",
+    "packages/dst/race/race.core.test.ts",
+    "packages/dst/race/count.test.ts",
+    "packages/dst/race/race-runs.test.ts",
+    "packages/dst/race/count-runs.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/race/race.core.test.ts",
-    "packages/race/count.test.ts",
-    "packages/race/race.test.ts",
-    "packages/race/count-runs.test.ts",
-    "packages/race/race-runs.test.ts"
+    "packages/dst/race/race.core.test.ts",
+    "packages/dst/race/count.test.ts",
+    "packages/dst/race/race.test.ts",
+    "packages/dst/race/count-runs.test.ts",
+    "packages/dst/race/race-runs.test.ts"
    ],
    "planted": [
     {
      "id": "M-RACE-WEAK-JUDGE",
-     "file": "packages/race/race.core.ts",
+     "file": "packages/dst/race/race.core.ts",
      "from": "j.seen / real >= STRONG;",
      "to": "j.seen / real >= 0;"
     },
     {
      "id": "M-RACE-RANDOM-TWICE",
-     "file": "packages/race/race.core.ts",
+     "file": "packages/dst/race/race.core.ts",
      "from": ">= RANDOM && x[n] !== undefined",
      "to": ">= Number.POSITIVE_INFINITY && x[n] !== undefined"
     },
     {
      "id": "M-RACE-FILES",
-     "file": "packages/race/race.core.ts",
+     "file": "packages/dst/race/race.core.ts",
      "from": "if (s === undefined || (t === again.get(f) && t !== s))",
      "to": "if (s === undefined)"
     },
     {
      "id": "M-RACE-CLOCK",
-     "file": "packages/race/race.core.ts",
+     "file": "packages/dst/race/race.core.ts",
      "from": "median(r.clock) <= 1)",
      "to": "median(r.clock) <= 0)"
     },
     {
      "id": "M-RACE-HIDDEN",
-     "file": "packages/race/race.ts",
+     "file": "packages/dst/race/race.ts",
      "from": "...saved, ...made, ...hidden];",
      "to": "...saved, ...made];"
     },
     {
      "id": "M-RACE-STALE",
-     "file": "packages/race/race.ts",
+     "file": "packages/dst/race/race.ts",
      "from": "if (spec.follows) await mapBounded(rivals",
      "to": "if (!spec.follows) await mapBounded(rivals"
     },
     {
      "id": "M-RACE-FENCE",
-     "file": "packages/race/race.ts",
+     "file": "packages/dst/race/race.ts",
      "from": "'--permission', '--allow-fs-read=*', ",
      "to": ""
     },
     {
      "id": "M-RACE-HELPERS",
-     "file": "packages/race/count.ts",
+     "file": "packages/dst/race/count.ts",
      "from": "c.cpuMs < 50 || ",
      "to": "c.cpuMs > 0 || "
     }

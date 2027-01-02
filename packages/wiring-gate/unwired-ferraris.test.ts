@@ -172,5 +172,5 @@ test('this repo has no orphan without an allowance and honestly flags synthetic-
     assert.equal(pkg.status, 'synthetic-only', `${name} must be flagged synthetic-only, not wired`);
   }
   assert.equal(report.packages.find((p) => p.name === 'finops-os')?.status, 'runtime-plug', 'finops-os is wired as a runtime-plug');
-  assert.equal(report.packages.find((p) => p.name === 'comms-gate')?.status, 'consumer-used', 'comms-gate is wired into foundation.js');
+  assert.equal(report.packages.find((p) => p.name === 'comms-gate')?.status, 'runtime-plug', 'comms-gate is wired into foundation.js');
 });

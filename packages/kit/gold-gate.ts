@@ -13,10 +13,10 @@ import { checkSqlSafety, guardMigration, migrationFiles, verifyRoleConformance, 
 import type { V2Finding as Finding } from '../gates/index.ts';
 import { isManifest, licenseFindings } from '../radar/license-deny.api.ts';
 import { auditNeatnessDiff, checkStranglerSeamAt, REWRITE_MANIFEST } from '../rewrite-gates/index.ts';
-import { runOasDiff, runSchemathesisDiff } from '../shadow/index.ts';
+import { runOasDiff, runSchemathesisDiff } from '../deploy/shadow/index.ts';
 import { runCiSupplyGate } from '../teeth/index.ts';
 import { lintCsp, runBombadil, runOdiff } from '../ui-verify/index.ts';
-import { runMultistreamGate, type MultistreamEvidence } from '../vaccines/index.ts';
+import { runMultistreamGate, type MultistreamEvidence } from '../scar-promote/vaccines/index.ts';
 import { repoFiles } from './laws.ts';
 
 const SEE = 'packages/kit/gold-gate.ts';

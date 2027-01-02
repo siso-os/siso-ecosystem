@@ -74,7 +74,7 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 - `pool` takes `{"key":"new","leases":1,"live":{"socket":"service.sock","snapshotKey":"old","pid":5}}`. Use null for an unknown key or lease count or an absent pool. Exit 1 means use a private pool.
 - `loop-room` takes `backingFreeBytes`, `loopAvailBytes` and optional `reserveBytes` and `currentHeldBytes`. Current overcommit fails even when the proposed adjustment would fix it.
 - `fragments DIR` combines `DIR/packages/*/pkg.meta.json` contributions to exports, bin, layer and entries. Duplicate registry keys are errors.
-- `release-run` checks a [ReleaseRun](../packages/vaccines/business.ts) with exit code `rc`, counts `passed`, `failed`, `skipped`, worker count as a string, suite lists `required` and `executed`, and `planned` and `completed` job pairs. Include ops and vaccines in executed suites.
+- `release-run` checks a [ReleaseRun](../packages/scar-promote/vaccines/business.ts) with exit code `rc`, counts `passed`, `failed`, `skipped`, worker count as a string, suite lists `required` and `executed`, and `planned` and `completed` job pairs. Include ops and vaccines in executed suites.
 - `decimals` validates and normalizes a nonempty array of decimal strings without floating-point conversion.
 - `seams` accepts a seam-xray JSON report. Explicitly allowed findings are counted separately.
 
@@ -137,7 +137,7 @@ In code: `rehearseMigrations` from `packages/db/index.ts`.
 - `trace-key` takes `trace` (ftrace text), `salt` and `expected` (the saved input key). Run from the original workspace root. Changes to file bytes, directory listings or missing inputs invalidate the key.
 - `graph` takes a UTC day `asOf` and a nonempty `nodes` array for the [problem graph](../packages/think/problem-graph.core.ts). It reports cycles, missing targets, expired reviews and stored verdicts.
 - `brief INDEX.json PLAN.json` tests a compiled knowledge index with `{"question":"replay","bytes":512}`. At least one whole answer with its citation must fit.
-- `organ` takes [baseline metrics](../packages/evolve/deflate.ts) under `baseline` and an [organ evaluation](../packages/ui-recipes/organ-bank.ts) under `candidate`. Both accessibility and measured improvement must pass.
+- `organ` takes [baseline metrics](../packages/radar/evolve/deflate.ts) under `baseline` and an [organ evaluation](../packages/ui-recipes/organ-bank.ts) under `candidate`. Both accessibility and measured improvement must pass.
 - `diet` takes `{"cap":600,"line":120,"exit":0,"handle":"abc123","label":"log","body":"..."}` and trims oversized passing output through `diet_fast` while keeping failing output intact.
 
 For regression promotion run `node bin/siso.ts scar-promote --repo DIR --check --json`. It compares the repository’s SCARS.json with shipped guards and exits 1 for a universal regression awaiting promotion.

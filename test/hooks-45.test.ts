@@ -215,7 +215,7 @@ describe('hooks: wiring, neutrality, diagnostics', () => {
 
   test('neutral core: the hook plane, gates, teeth, kit and lint code name no product host (only reserved or public ones)', () => {
     // A product's hosts come from config (gates.config.json liveHosts, $SISO_LIVE_HOSTS), never from the core's source.
-    const ALLOWED = new Set(['github.com', 'hooks.slack.com', 'api.dev', 'payments.dev', 'osv.dev', 'registry.npmjs.org', 'ns.adobe.com']);
+    const ALLOWED = new Set(['github.com', 'hooks.slack.com', 'api.dev', 'payments.dev', 'osv.dev', 'registry.npmjs.org', 'crates.io', 'ns.adobe.com']);
     const HOST = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:net|com|io|org|dev|app|ai)\b/g;
     const hits: string[] = [];
     const walk = (dir: string): void => {

@@ -13,14 +13,13 @@
 - `npm run lint` — `oxlint -c packages/lint/oxlint.json -f default --deny-warnings --ignore-pattern '**/fixtures/**' . .agents`
 - `npm run gates` — `node packages/gates/bin/siso-gates.ts --repo . --fail-below T3`
 - `npm run ctx` — `node bin/siso-ctx.ts`
-- `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
+- `npm run docs` — `node packages/knowledge/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
 ## Packages — run `npm run ctx <pkg>` for full signatures
 
 - `packages/agent-kit/index.ts`: agent-kit: homes for agents. spawn births one home from a template, stor
 - `packages/app/index.ts`: The host owns transactions and business records. Hooks run synchronously
-- `packages/approvals/index.ts`: 3 ts files
 - `packages/bench/index.ts`: The bench pillar's front door: budgets in, timings and token weights out
 - `packages/ci/index.ts`: SISO CI front door: signed proof-store (F05), volatility policy (S12-005
 - `packages/code-grader/index.ts`: code-grader's front door: grade a repo in 100 deterministic zero-AI sign
@@ -30,42 +29,31 @@
 - `packages/contract/index.ts`: The contract's front door (12 names, the T3 cap): parse untrusted input
 - `packages/db/index.ts`: The db package's front door: the grants matrix (pure and live), the PG t
 - `packages/deploy/index.ts`: The deploy door. Other packages import from here, never from the files b
-- `packages/docgc/index.ts`: The doc GC's door: everything bin/siso-doc-gc.ts and its tests import.
 - `packages/dst/index.ts`: The DST engine's front door: seeded RNG -> simulation clock -> chaotic n
 - `packages/edg/index.ts`: Public surface of the multi-entity EDG compiler.
 - `packages/engine/index.ts`: The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cach
-- `packages/evolve/index.ts`: Goal ratchets and deflation.
 - `packages/finops-os/index.ts`: The front door of finops-os: budgets, ledger entries, bank days, adversa
 - `packages/fleet/index.ts`: Fleet velocity & legibility front door: leaf worktree scopes, RAM guard,
 - `packages/formal/index.ts`: Front door for Rattle cores, contract comments proved for every input, a
 - `packages/gates/index.ts`: The gate engine's front door.
-- `packages/healer/index.ts`: The healer door: a deterministic, zero-LLM, single-file TypeScript auto-
-- `packages/hear-users/index.ts`: 3 ts files
 - `packages/host/index.ts`: The host door: read-only probes of the machine a check runs on. Tool loo
 - `packages/identity-os/index.ts`: The front door of identity-os: sign-in, offboarding and key rotation, ch
 - `packages/kit/index.ts`: The kit's front door: stamp a repo from siso-bedrock (init, sync), hold
 - `packages/knowledge/index.ts`: Public door for packages/knowledge — Layer-8 Compiled Knowledge Engine (
-- `packages/labs-gen/labs-gen.api.ts`: 1 ts files
 - `packages/lint/index.ts`: The lint slice's front door: the type check that keeps what it learned,
-- `packages/live-types/index.ts`: The live-types door: TypeScript's checker kept in memory, asked by a com
 - `packages/llm-fence/index.ts`: Keep strangers' words from steering a model, and a model's answer from t
-- `packages/race/index.ts`: Race today's code against a rewrite in any language: is it right, does i
 - `packages/radar/license-deny.api.ts`: license-deny: the license and dead-package traps the industry-gold audit
 - `packages/rewrite-gates/index.ts`: Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak
 - `packages/scan/index.ts`: The scanner's front door: one walk, one read, one lex, every fact a gate
 - `packages/scar-promote/index.ts`: The door of scar-promote: a scar one repo paid for becomes a guard every
 - `packages/screen-check/index.ts`: The door: the screen rules and the screenshot approval guard. The comman
 - `packages/security-os/index.ts`: Security OS: seven checks that read a repo without a model, and one scor
-- `packages/send-wall/index.ts`: The front door of send-wall: the owner's standing consent, and the recor
-- `packages/shadow/index.ts`: The shadow door: the 3-way wire diff for shadow cutovers (baseline A, ba
 - `packages/teeth/index.ts`: The teeth front door: the enforcement locks, the anti-forge proof and th
 - `packages/testloop/index.ts`: The test loop's door: the names bin/siso-test.ts and the tests import. R
 - `packages/think/index.ts`: Front door for Bedrock's Living Problem Graph, Prompting IR & Dispatch G
 - `packages/truth/index.ts`: The truth package's door: the names other packages import. Reach nothing
 - `packages/ui-recipes/index.ts`: Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Orga
 - `packages/ui-verify/index.ts`: Front door for UI verification gates: dev-fuzz-guard (origin safety), Bo
-- `packages/vaccines/index.ts`: 9 ts files
-- `packages/vault/index.ts`: The Immortal Vault's front door (Blueprint §3): check specs/, ingest aud
 - `packages/wiring-gate/index.ts`: Validate shard evidence, check consumer pins and callers, and flag mispl
 
 ## CLIs (`bin/`)
@@ -105,7 +93,7 @@
 - `bin/siso-format-check.ts` — siso-format-check: two shape rules with a shrink-only baseline (shape-bu
 - `bin/siso-frontdoor-counts.ts` — Live README counts and relative-link gate.
 - `bin/siso-grade.ts` — siso-grade: the one canonical 100-signal, 7-layer zero-AI grader lives i
-- `bin/siso-heal.ts` — siso-heal: the zero-LLM edit-time healer (packages/healer) on one or mor
+- `bin/siso-heal.ts` — siso-heal: the zero-LLM edit-time healer (packages/lint/healer) on one o
 - `bin/siso-hydrate-native.ts` — Build or verify the platform-specific native tool cache and its SHA-256 
 - `bin/siso-kb.ts` — siso-kb: one door to what the stack already knows, hot (the repo's regis
 - `bin/siso-kit-sync-safe.ts` — siso-kit-sync-safe: a kit upgrade that can never break a client repo (an
@@ -118,14 +106,14 @@
 - `bin/siso-oss-check.ts` — siso-oss-check: fail-closed (exit 1) OSS publish gate for git trees, his
 - `bin/siso-pin-proof.ts` — siso-pin-proof: a pinned program lands only when its own workflow built 
 - `bin/siso-pre-push.ts` — siso-pre-push: git pre-push gate that scans commits being pushed for pri
-- `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-p
+- `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/scar-promote/vau
 - `bin/siso-proof-passport.ts` — siso-proof-passport: compact (<) Ed25519-signed Proof Passport CLI (siso
 - `bin/siso-prove-fix.ts`
 - `bin/siso-provenance.ts` — Check the listed public release files against a JSON object keyed by the
 - `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on 
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: sta
 - `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/scar-promote/compound/sca
-- `bin/siso-shadow-diff.ts` — siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/sh
+- `bin/siso-shadow-diff.ts` — siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/de
 - `bin/siso-spell.ts` — Validate, project and cast spells, then record evidence for dormant stew
 - `bin/siso-stack.ts` — siso-stack check | list | show <Dxx> (--file STACK-DECISIONS.json, --rad
 - `bin/siso-sync-meta.ts` — siso-sync-meta: regenerates BEDROCK-STATUS.json, corpus/corpus-index.jso
@@ -135,7 +123,7 @@
 - `bin/siso-trace-lock.ts` — siso-trace-lock: 0-LLM-token sealed spells over packages/kit/trace-compi
 - `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in m
 - `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed 
-- `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts
+- `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/scar-promote/vault/bin/
 - `bin/siso-workflow-health.ts` — siso-workflow-health: which workflows of a repository are red or have go
 - `bin/siso.ts` — siso: Unified 1-Command DX Entry Point (crisp verbs, listed in USAGE, + 
 - `bin/speed-loader.ts` — Load this package's TypeScript under node_modules without changing how o

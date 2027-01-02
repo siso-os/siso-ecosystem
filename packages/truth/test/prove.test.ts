@@ -355,6 +355,8 @@ describe('siso-prove: the one prover', () => {
     assert.equal((await prove(makeTmp(t), '--check')).status, 2);
   });
   test('the old labs-gen prover and the old name are gone', () => {
-    for (const gone of ['packages/labs-gen/bin/siso-prove.ts', 'packages/labs-gen/src/prove.ts', 'packages/truth/bin/siso-prove-features.ts']) assert.equal(existsSync(new URL(`../../../${gone}`, import.meta.url)), false, gone);
+    for (const gone of ['packages/knowledge/labs-gen/bin/siso-prove.ts', 'packages/knowledge/labs-gen/src/prove.ts', 'packages/truth/bin/siso-prove-features.ts']) {
+      assert.equal(existsSync(new URL(`../../../${gone}`, import.meta.url)), false, gone);
+    }
   });
 });

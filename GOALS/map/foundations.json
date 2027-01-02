@@ -357,7 +357,7 @@
     {
      "says": "Hear it from the visitor. A site reports when something fails for a real person.",
      "sure": "held",
-     "from": "packages/hear-users"
+     "from": "packages/app/hear-users"
     },
     {
      "says": "Let agents read the same records, so that they can find the cause themselves.",

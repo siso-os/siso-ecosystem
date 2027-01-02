@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/shadow). Noise is learned from the two
+// siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/deploy/shadow). Noise is learned from the two
 // baseline answers; status, money, authorization flags and error codes are never masked; ids must map 1-to-1.
 //   siso-shadow-diff.ts <trace.json> [--json]   exit 0 equivalent, 1 a finding (one line each), 2 usage or unreadable
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { parityRatchetMain, parseTrace, shadowDiff } from '../packages/shadow/index.ts'
+import { parityRatchetMain, parseTrace, shadowDiff } from '../packages/deploy/shadow/index.ts'
 
 export function main(argv: readonly string[]): number {
   if (argv[0] === 'ratchet' || argv[0] === '--parity-ratchet') return parityRatchetMain(argv.slice(1))

@@ -37,10 +37,10 @@ export interface StepResult {
 }
 
 const NODE = process.execPath;
-const GUARD_RUNNER = 'packages/vaccines/bin/siso-scar-guards.ts';
+const GUARD_RUNNER = 'packages/scar-promote/vaccines/bin/siso-scar-guards.ts';
 const GATES = 'packages/gates/bin/siso-gates.ts';
-const LIVE_FAST_SH = 'packages/live-types/bin/live-types-fast.sh';
-const LIVE_PIN = 'packages/live-types/pin.json';
+const LIVE_FAST_SH = 'packages/lint/live-types/bin/live-types-fast.sh';
+const LIVE_PIN = 'packages/lint/live-types/pin.json';
 const SISO_TYPES = 'bin/siso-types.ts';
 const OXLINT_CONFIG = 'packages/lint/oxlint.json';
 const ROOT_CODE = /\.(?:[mc]?[jt]sx?|html|htm|xhtml)$/;
@@ -133,7 +133,7 @@ function hookScripts(repo: string): string[] {
 const LINT = 'packages/lint/typeaware-and-deadcode.ts';
 const OX = ['--ignore-pattern', '**/fixtures/**', '.', '.agents'];
 /** Every gate's suite but multistream-gate: that one guards scars, so old-bugs runs it, and fails on a skip as well. */
-const GOLD = ['packages/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts'];
+const GOLD = ['packages/*/!(multistream)-gate.test.ts', 'packages/*/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts'];
 function consumerSteps(repo: string, configPath?: string): Step[] | undefined {
   // A checkout cannot replace the kernel's own enforcement plan by adding a config.
   if (realpathSync(repo) === resolve(import.meta.dirname, '..')) {
@@ -211,7 +211,7 @@ export function steps(repo: string): Step[] {
     { name: 'knip-production', cmd: [NODE, LINT, 'deadcode', '--production'] },
     { name: 'mock-ratchet', cmd: [NODE, 'packages/lint/mock-ratchet.ts', '--repo', '.', '--base', 'trunk'] },
     { name: 'ast-grep-coverage', cmd: [NODE, LINT, 'rule-tests', 'sgconfig.yml', 'packages/lint/ast-grep/opt-in/sgconfig.yml'] },
-    { name: 'gold-suites', cmd: [NODE, '--test', ...GOLD, 'packages/shadow/shadow.test.ts', 'packages/truth/test/rewrite-parity.test.ts'] },
+    { name: 'gold-suites', cmd: [NODE, '--test', ...GOLD, 'packages/deploy/shadow/shadow.test.ts', 'packages/truth/test/rewrite-parity.test.ts'] },
   ];
 }
 
@@ -433,7 +433,7 @@ function treeSha(repo: string, given: string | undefined): string | null {
 
 /** A client can run Bedrock's guards without vendoring the runner or keeping Bedrock release tags. */
 async function scarProblem(repo: string): Promise<string | null> {
-  const { loadRepoVaccines } = await import('../packages/vaccines/index.ts');
+  const { loadRepoVaccines } = await import('../packages/scar-promote/vaccines/index.ts');
   const { scarCount, malformedScars, guardPaths } = loadRepoVaccines(repo);
   if (!existsSync(join(repo, 'SCARS.json'))) return 'missing ledger';
   if (malformedScars > 0) return 'invalid ledger or scar entry';

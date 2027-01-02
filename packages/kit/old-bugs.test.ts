@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { here } from '../../test-support/here.ts';
-import { replantScars, SCAR_GUARD_ENV } from '../vaccines/index.ts';
+import { replantScars, SCAR_GUARD_ENV } from '../scar-promote/vaccines/index.ts';
 import { kitFiles, main, verify } from './index.ts';
 import { oldBugs, oldBugsFor, oldBugsMain } from './old-bugs.ts';
 

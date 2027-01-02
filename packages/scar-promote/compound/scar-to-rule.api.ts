@@ -374,7 +374,9 @@ export function auditScars(opts: ScarAuditOptions = {}): ScarAuditReport {
     const coverage: ScarCoverageKind = hasAst && hasMistake ? 'ast-grep+mistakes' : hasAst ? 'ast-grep' : hasMistake ? 'mistakes' : 'repo-local';
     const localKind: ScarLocalKind = (plantFile?.startsWith('packages/gates/v2/') || machineGuard.startsWith('packages/gates/v2/'))
       ? 'gates-v2'
-      : machineGuard.startsWith('packages/vaccines/') ? 'vaccine' : 'repo-test';
+      : (machineGuard.startsWith('packages/scar-promote/vaccines/') || machineGuard.startsWith('packages/vaccines/'))
+        ? 'vaccine'
+        : 'repo-test';
     return { id, title, machineGuard, plantFile, covered: hasAst || hasMistake, coverage, astGrepRules, mistakeRules, missingDeclaredRules, localKind };
   });
 
