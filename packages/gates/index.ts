@@ -56,3 +56,17 @@ export type {
 } from './runtime-fences.ts';
 export { EgressBlockedError, installLoopbackFence, isLoopbackHost, LOOPBACK_FENCE_PRELOAD } from './loopback-fence.ts';
 export type { LoopbackFence, LoopbackFenceOptions } from './loopback-fence.ts';
+export {
+  DEFAULT_IGNORE_DIRS, DEFAULT_OPS_DIRS, extractLiveCommands, judgeOpsWiring, listRepoFiles,
+  OPS_WIRING_SCHEMA, opsWiringMain, parseOpsWiringBaseline, scanOpsWiring,
+} from './gates/ops-wiring-guard.ts';
+export type {
+  OpsWiringBaseline, OpsWiringFinding, OpsWiringJudgement, OpsWiringKind, OpsWiringOptions,
+} from './gates/ops-wiring-guard.ts';
+export {
+  isWildcardCandidateFile, judgeWildcardBarrels, parseWildcardBaseline, scanWildcardBarrels,
+  scanWildcardCheckout, WILDCARD_BARREL_SCHEMA, wildcardBarrelMain, wildcardEdgesOf, wildcardIncreases,
+} from './gates/wildcard-barrel-gate.ts';
+export type {
+  WildcardBarrelBaseline, WildcardCounts, WildcardEdge, WildcardJudgement,
+} from './gates/wildcard-barrel-gate.ts';

@@ -158,3 +158,13 @@ export {
   askedTests, browserRegistration, definePartition, partsBelowFloor, shortParts, surfaceTestsFor, surfaceUses,
 } from './screen-impact.ts';
 export type { Partition, SurfaceConfig, SurfaceUses } from './screen-impact.ts';
+export {
+  applyFaultToCdpPage, assertLoopbackUpstream, BROWSER_FAULTS_SCHEMA, buildCdpFailRequest, buildCdpFaultCommands,
+  buildCdpFulfill503, buildCdpRestoreCommands, buildDeviceRevokedInitScript, createBrowserFaultProxy,
+  createFaultController, faultMatchesUrl, parseFaultSpec, resolveBusy503Response, runBrowserFaultsCli, runLoopbackSelfTest,
+} from './browser-faults.api.ts';
+export type {
+  BrowserFault, BrowserFaultController, BrowserFaultProxy, BrowserFaultProxyOptions, BrowserFaultsIo, Busy503Fault,
+  CdpCommand, CdpFaultFields, CdpFaultPage, CutNetworkFault, CutNetworkMode, DeviceRevokedFault, DeviceRevokedReason,
+  FaultEvent, FaultEvidence, RevokableDevice, SlowLinkFault,
+} from './browser-faults.api.ts';

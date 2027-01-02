@@ -27,7 +27,7 @@ Bedrock — live counts from disk (`node bin/siso.ts frontdoor-counts --check`; 
 |---|---:|---|
 | [Packages](packages) | 49 | `packages/` |
 | [CLI commands](bin) | 69 | `bin/*.ts` (non-test) |
-| [Proved cores](packages/formal/catalog.ts) & [gates](packages/gates/gates) | 15 cores, 10 gates | `packages/formal/*-core`, `packages/gates/gates/` |
+| [Proved cores](packages/formal/catalog.ts) & [gates](packages/gates/gates) | 15 cores, 12 gates | `packages/formal/*-core`, `packages/gates/gates/` |
 | [Scars](SCARS.json) & [rules](rules.json) | 48 scars, 27 rules | `SCARS.json`, `rules.json` |
 | [Mutants](mutants.json) | 321 | `mutants.json` (bugs tests must kill) |
 | [Canon pillars](corpus/CANON-PILLARS.json) & [strata](corpus/strata) | 12 pillars, 21 strata | `corpus/CANON-PILLARS.json`, `corpus/strata/*.json` |

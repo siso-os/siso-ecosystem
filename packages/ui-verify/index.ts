@@ -34,6 +34,16 @@ export { isWaiting } from './cut-off.core.ts';
 export { formatCutReport, mayVisit, runCutOff, type Cut, type CutFinding, type CutReport } from './cut-off.ts';
 export { openChrome } from './chrome.ts';
 export type { Browser, CdpFields, CdpPage, Page, PageRequest, PageSize } from './chrome.ts';
+export {
+  applyFaultToCdpPage, assertLoopbackUpstream, BROWSER_FAULTS_SCHEMA, buildCdpFailRequest, buildCdpFaultCommands,
+  buildCdpFulfill503, buildCdpRestoreCommands, buildDeviceRevokedInitScript, createBrowserFaultProxy,
+  createFaultController, faultMatchesUrl, parseFaultSpec, resolveBusy503Response, runBrowserFaultsCli, runLoopbackSelfTest,
+} from '../testloop/browser-faults.api.ts';
+export type {
+  BrowserFault, BrowserFaultController, BrowserFaultProxy, BrowserFaultProxyOptions, BrowserFaultsIo, Busy503Fault,
+  CdpCommand, CdpFaultFields, CdpFaultPage, CutNetworkFault, CutNetworkMode, DeviceRevokedFault, DeviceRevokedReason,
+  FaultEvent, FaultEvidence, RevokableDevice, SlowLinkFault,
+} from '../testloop/browser-faults.api.ts';
 export { auditHtmlLayerOrder, auditResetCascadeRegression } from './css-layer-order-guard.ts';
 export type {
   ComputedControlSample,
@@ -161,39 +171,17 @@ export type {
   MotionJudgeVideoReport,
 } from './motion-judge-adapter.ts';
 export {
-  checkBlankGuard,
-  checkBlankGuardPair,
-  DEFAULT_BLANK_THRESHOLD,
-  DOM_ATTESTED_BLANK_THRESHOLD,
-  hasDomAttestation,
-  measureDominantColor,
+  checkBlankGuard, checkBlankGuardPair, DEFAULT_BLANK_THRESHOLD, DOM_ATTESTED_BLANK_THRESHOLD, hasDomAttestation, measureDominantColor,
 } from './blank-guard.ts';
 export type {
-  BlankGuardImageStats,
-  BlankGuardOptions,
-  BlankGuardPairResult,
-  BlankGuardSide,
-  BlankGuardSideResult,
-  DomAttestation,
+  BlankGuardImageStats, BlankGuardOptions, BlankGuardPairResult, BlankGuardSide, BlankGuardSideResult, DomAttestation,
 } from './blank-guard.ts';
 export {
-  extractAnimationNames,
-  extractImportTargets,
-  extractSelectorTokens,
-  extractVarRefs,
-  hasVendorPseudo,
-  isLayerOrderStatement,
-  parseCss,
-  splitSelectorList,
+  extractAnimationNames, extractImportTargets, extractSelectorTokens, extractVarRefs, hasVendorPseudo,
+  isLayerOrderStatement, parseCss, splitSelectorList,
 } from './css-parse.ts';
 export type {
-  CssAtRuleNode,
-  CssDeclarationNode,
-  CssNode,
-  CssRuleNode,
-  CssSelectorSpan,
-  CssStylesheet,
-  SelectorTokens,
+  CssAtRuleNode, CssDeclarationNode, CssNode, CssRuleNode, CssSelectorSpan, CssStylesheet, SelectorTokens,
 } from './css-parse.ts';
 export { buildCssUsageIndex, runCssCensus } from './css-census.ts';
 export type {
