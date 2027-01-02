@@ -107,15 +107,55 @@ export function jsonWrites(sql: string, into: Map<string, Set<string>>): void {
 }
 
 const SKIP_WORDS = new Set(['set', 'select', 'lateral', 'only', 'values', 'skip', 'nowait', 'of', 'x', 'unnest']);
+const EXPR_FROM_FN = /\b(?:extract|substring|trim|overlay)\s*\(/gi;
+const TABLE_REF = new RegExp(
+  String.raw`\b(from|join|update|(?:insert|merge)\s+into|into\s+(?:(?:temp|temporary|unlogged)\s+)?table)\s+(?:only\s+)?`
+  + QNAME
+  + String.raw`(\s*\()?`,
+  'gi',
+);
 
-/** Table names a DML/query string reads or writes, minus CTE names, functions and subqueries. */
+/** Neutralizes depth-1 `FROM` inside EXTRACT/SUBSTRING/TRIM/OVERLAY while preserving nested subqueries. */
+function stripExprFromKeywords(sql: string): string {
+  const lower = sql.toLowerCase();
+  if (!lower.includes('extract') && !lower.includes('substring') && !lower.includes('trim') && !lower.includes('overlay')) {
+    return sql;
+  }
+  const chars = sql.split('');
+  for (const m of sql.matchAll(EXPR_FROM_FN)) {
+    const open = m.index + m[0].length - 1;
+    let depth = 0;
+    for (let i = open; i < sql.length; i += 1) {
+      const ch = sql[i];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') {
+        depth -= 1;
+        if (depth === 0) break;
+      } else if (
+        depth === 1
+        && (ch === 'f' || ch === 'F')
+        && /^from\b/i.test(sql.slice(i, i + 5))
+        && (i === 0 || !/[\w$"]/.test(sql[i - 1] ?? ''))
+      ) {
+        chars[i] = ' ';
+        chars[i + 1] = ' ';
+        chars[i + 2] = ' ';
+        chars[i + 3] = ' ';
+      }
+    }
+  }
+  return chars.join('');
+}
+
+/** Table names a DML/query string reads or writes, minus CTE names, expression FROM clauses, PL/pgSQL INTO targets, functions and subqueries. */
 export function tableRefs(sql: string): string[] {
   const lower = sql.toLowerCase();
   if (!lower.includes('from') && !lower.includes('join') && !lower.includes('into') && !lower.includes('update')) return [];
-  const clean = sql
-    .replace(/'(?:[^']|'')*'/g, "''")
-    .replace(/\bis\s+(?:not\s+)?distinct\s+from\b/gi, ' = ')
-    .replace(/\b(?:extract|substring|trim|overlay|position)\s*\([^()]*\)/gi, ' 0 ')
+  const clean = stripExprFromKeywords(
+    sql
+      .replace(/'(?:[^']|'')*'/g, "''")
+      .replace(/\bis\s+(?:not\s+)?distinct\s+from\b/gi, ' = '),
+  )
     .replace(/\bfor\s+(?:no\s+key\s+)?(?:update|share)\b/gi, ' ')
     .replace(/\bdo\s+update\b/gi, ' ');
   const ctes = new Set<string>();
@@ -124,9 +164,10 @@ export function tableRefs(sql: string): string[] {
     if (n !== undefined) ctes.add(n);
   }
   const out: string[] = [];
-  for (const m of clean.matchAll(/\b(?:from|join|into|update)\s+(?:only\s+)?((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)(\s*\()?/gi)) {
-    if (m[2] !== undefined) continue;
-    const n = normName(m[1] ?? '');
+  for (const m of clean.matchAll(TABLE_REF)) {
+    const kw = (m[1] ?? '').toLowerCase();
+    if (m[3] !== undefined && (kw === 'from' || kw === 'join')) continue;
+    const n = normName(m[2] ?? '');
     if (n === undefined || ctes.has(n) || SKIP_WORDS.has(n) || /^\d/.test(n)) continue;
     out.push(n);
   }
