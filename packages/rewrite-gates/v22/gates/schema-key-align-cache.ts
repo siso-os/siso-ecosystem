@@ -6,7 +6,7 @@ import { writeFileWhole } from '../../../contract/contract.api.ts';
 import { isRecord } from './shared.ts';
 
 const CACHE_FILENAME = 'v22-schema-facts-v1.json';
-const CACHE_VERSION = 'v22-schema-facts-1';
+const CACHE_VERSION = 'v22-schema-facts-2';
 
 export type KeyPair = readonly [column: string, key: string];
 export type CachedSite = readonly [
