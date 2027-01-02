@@ -40,14 +40,14 @@ const CODE = /\.[cm]?[jt]sx?$/,
   SCHEMA_FILES = /(?:\.sql|\.prisma|\.[cm]?[jt]sx?)$/,
   A11Y_FILES = /\.(?:html?|jsx|tsx|css)$/i,
   TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
-const SKIP = new Set(['node_modules', '.git', '.out', 'dist', 'build', 'coverage', 'fixtures']);
+const SKIP = new Set(['node_modules', '.git', '.out', 'dist', 'build', 'coverage', 'fixtures', '__fixtures__', 'testdata', 'replays', 'recordings']);
 
 function filesIn(root: string, wanted: RegExp, dir = root): SourceFile[] {
   return readdirSync(dir, { withFileTypes: true })
     .toSorted((a, b) => (a.name < b.name ? -1 : 1))
     .flatMap((e): SourceFile[] => {
       const path = join(dir, e.name);
-      if (e.isDirectory()) return SKIP.has(e.name) ? [] : filesIn(root, wanted, path);
+      if (e.isDirectory()) return SKIP.has(e.name.toLowerCase()) ? [] : filesIn(root, wanted, path);
       return e.isFile() && wanted.test(e.name) && !TEST.test(e.name)
         ? [{ path: relative(root, path).replaceAll('\\', '/'), text: readFileSync(path, 'utf8') }]
         : [];
@@ -123,7 +123,7 @@ const READS: Readonly<Record<RepoCheck, readonly RegExp[]>> = {
 };
 /** What can be known without a policy. An empty inventory makes every personal column a finding, which is how the first one gets written. */
 const WITHOUT: Partial<Record<RepoCheck, unknown>> = { a11y: { schema: 'siso.a11y-gate/1' }, 'schema-pii': { schema: 'siso.pii-inventory/1', entries: [] } };
-const ASIDE = /(?:^|\/)(?:node_modules|dist|build|coverage|fixtures|tests?|__tests__|e2e)\//;
+const ASIDE = /(?:^|\/)(?:node_modules|dist|build|coverage|fixtures|__fixtures__|testdata|replays|recordings|tests?|__tests__|e2e)\//i;
 
 export interface RepoCheckResult {
   readonly check: RepoCheck;
