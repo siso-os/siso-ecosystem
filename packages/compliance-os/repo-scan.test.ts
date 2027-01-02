@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parseStrictJson } from '../contract/contract.api.ts';
 import { main, scanRepo } from './bin/siso-compliance.ts';
 
 const made: string[] = [];
@@ -62,4 +63,60 @@ test('this repository itself is read whole', () => {
   const report = scanRepo(fileURLToPath(new URL('../..', import.meta.url)));
   assert.ok(report.files > 500, String(report.files));
   assert.notEqual(report.checks.find((one) => one.check === 'a11y')?.state, 'not-checked');
+});
+
+test('non-app fixture, recording, replay and testdata directories are skipped while real app paths stay audited', () => {
+  const badHtml = '<!doctype html><html><body><img src="x.png"><button></button><input type="text"></body></html>';
+  const badTsx = 'export const View = () => <div><img src="x.png" /><button></button><input type="text" /></div>;';
+  const cleanHtml = '<!doctype html><html lang="en"><head><title>App</title></head><body><main><h1>Ok</h1></main></body></html>';
+  const skippedPaths = [
+    'recordings/page.html',
+    'replays/page.html',
+    '__fixtures__/page.html',
+    'testdata/page.html',
+    'packages/adapter/replays/nights/recorded/page.html',
+    'features/sites/recordings/login.html',
+    'Recordings/mixed.html',
+    'TestData/mixed.html',
+  ];
+  const runA11y = (dir: string): { code: number; ok: boolean; files: string[] } => {
+    let text = '';
+    const code = main(['a11y', '--dir', dir, '--json'], (t) => { text += t; });
+    const parsed = parseStrictJson(text);
+    assert.equal(parsed.ok, true);
+    const body = parsed.value as { readonly ok: boolean; readonly findings: readonly { readonly at: string }[] };
+    return { code, ok: body.ok, files: [...new Set(body.findings.map((f) => f.at.split(':')[0] ?? ''))].toSorted() };
+  };
+
+  // Negative (precision): violating HTML in non-app dirs produces 0 findings in both repo and a11y --dir.
+  const onlySkipped = checkout({
+    'apps/web/clean.html': cleanHtml,
+    ...Object.fromEntries(skippedPaths.map((path) => [path, badHtml])),
+  });
+  const cleanRepo = scanRepo(onlySkipped);
+  assert.equal(cleanRepo.ok, true);
+  assert.deepEqual(cleanRepo.findings, []);
+  assert.equal(cleanRepo.checks.find((one) => one.check === 'a11y')?.state, 'clean');
+  assert.equal(cleanRepo.checks.find((one) => one.check === 'a11y')?.files, 1);
+  assert.deepEqual(runA11y(onlySkipped), { code: 0, ok: true, files: [] });
+
+  // Positive (soundness): real app paths (including deceptive filename/dir substrings) must still be caught.
+  const appPaths = [
+    'apps/web/index.html',
+    'src/views/Login.tsx',
+    'src/views/recordings-panel.tsx',
+    'src/views/my-recordings/index.html',
+  ].toSorted();
+  const mixed = checkout({
+    ...Object.fromEntries(skippedPaths.map((path) => [path, badHtml])),
+    'apps/web/index.html': badHtml,
+    'src/views/Login.tsx': badTsx,
+    'src/views/recordings-panel.tsx': badTsx,
+    'src/views/my-recordings/index.html': badHtml,
+  });
+  const mixedRepo = scanRepo(mixed);
+  assert.equal(mixedRepo.ok, false);
+  const repoFilesFound = [...new Set(mixedRepo.findings.filter((f) => f.check === 'a11y').map((f) => f.at.split(':')[0] ?? ''))].toSorted();
+  assert.deepEqual(repoFilesFound, appPaths);
+  assert.deepEqual(runA11y(mixed), { code: 1, ok: false, files: appPaths });
 });
