@@ -468,6 +468,184 @@ test('a11y: CSS :is()/:where()/:not() comma splitting and :focus-within/:has(:fo
   assert.deepEqual(rules(badFound), ['a11y/focus-outline']);
 });
 
+test('a11y: CSS :focus self replacement passes with visible indicator and fails without one', () => {
+  const goodCss = src(
+    'styles/focus-self.css',
+    [
+      '.field-input:focus { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)), 0 0 0 4px rgb(var(--accent) / 0.14); }',
+      '.field-select:focus { outline: 0; border-color: #005fcc; }',
+      '.field-note:focus:not(:focus-visible) { outline: none; box-shadow: 0 0 0 2px #005fcc; }',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([goodCss]), []);
+
+  const badCss = src(
+    'styles/bad-focus-self.css',
+    [
+      '.field-input:focus { outline: none; }',
+      '.field-select:focus { outline: none; box-shadow: none; }',
+      '.field-note:focus { outline: none; color: #005fcc; }',
+      '.field-mixed:focus, .plain { outline: none; box-shadow: 0 0 0 2px #005fcc; }',
+    ].join('\n'),
+  );
+  const badFound = auditAccessibility([badCss]);
+  assert.equal(badFound.length, 4);
+  assert.deepEqual(rules(badFound), ['a11y/focus-outline']);
+  assert.deepEqual(
+    badFound.map((f) => f.at),
+    [
+      'styles/bad-focus-self.css:1',
+      'styles/bad-focus-self.css:2',
+      'styles/bad-focus-self.css:3',
+      'styles/bad-focus-self.css:4',
+    ],
+  );
+});
+
+test('a11y: CSS sibling :focus-visible descendant, combinator, and pseudo-element rings pass and keep mismatched controls failing', () => {
+  const goodCss = src(
+    'styles/focus-visible-sibling.css',
+    [
+      '.rail-btn:focus-visible { outline: none; }',
+      '.rail-btn:focus-visible .rail-btn__icon { box-shadow: 0 0 0 2px #ffffff; }',
+      '.card a.stretch:focus-visible { outline: none; }',
+      '.card a.stretch:focus-visible::after { outline: 2px solid var(--brand); outline-offset: 2px; }',
+      '.tab:focus-visible { outline: none; }',
+      '.tab:focus-visible>.tab__ring { border: 2px solid #005fcc; }',
+      '.toggle:focus-visible { outline: none; }',
+      '.toggle:focus-visible + .toggle__track { box-shadow: 0 0 0 2px #005fcc; }',
+      '.step:focus-visible { outline: none; }',
+      '.step:focus-visible ~ .step__dot { outline: 2px solid #005fcc; }',
+      '.nav-item { outline: none; }',
+      '.nav-item:focus-visible .nav-item__pill { box-shadow: 0 0 0 2px #005fcc; }',
+      '.chip:focus-visible { outline: none; }',
+      '.chip:focus-visible:after { outline: 2px solid #005fcc; }',
+      '.item:not(.disabled):focus-visible { outline: none; }',
+      '.item:not(.disabled):focus-visible .item__dot { box-shadow: 0 0 0 2px #005fcc; }',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([goodCss]), []);
+
+  const badCss = src(
+    'styles/bad-focus-visible-sibling.css',
+    [
+      '.rail-btn:focus-visible { outline: none; }',
+      '.rail-btn:focus-visible .rail-btn__icon { color: #ffffff; }',
+      '.other-btn:focus-visible { outline: none; }',
+      '.unrelated:focus-visible .other-btn__icon { box-shadow: 0 0 0 2px #ffffff; }',
+      '.card a.stretch:focus-visible { outline: none; }',
+      '.card a.stretch-alt:focus-visible::after { outline: 2px solid #005fcc; }',
+      '.hovered:focus-visible { outline: none; }',
+      '.hovered:focus-visible:hover .icon { box-shadow: 0 0 0 2px #005fcc; }',
+      ':focus-visible .icon { box-shadow: 0 0 0 2px #005fcc; }',
+      '.bare-btn { outline: none; }',
+      '.negated-host:focus-visible { outline: none; }',
+      '.negated-host:has(:focus-visible) { box-shadow: 0 0 0 2px #005fcc; }',
+      '.child-host:focus-visible { outline: none; }',
+      '.child-host:focus-visible .ring { box-shadow: 0 0 0 2px #005fcc; }',
+      '.child-host:focus-visible .label { outline: none; }',
+    ].join('\n'),
+  );
+  const badFound = auditAccessibility([badCss]);
+  assert.equal(badFound.length, 7);
+  assert.deepEqual(rules(badFound), ['a11y/focus-outline']);
+  assert.deepEqual(
+    badFound.map((f) => f.at),
+    [
+      'styles/bad-focus-visible-sibling.css:1',
+      'styles/bad-focus-visible-sibling.css:3',
+      'styles/bad-focus-visible-sibling.css:5',
+      'styles/bad-focus-visible-sibling.css:7',
+      'styles/bad-focus-visible-sibling.css:10',
+      'styles/bad-focus-visible-sibling.css:11',
+      'styles/bad-focus-visible-sibling.css:15',
+    ],
+  );
+});
+
+test('a11y: CSS nesting flattens & selectors, supports nested @media and rings, and reports exact line on failure', () => {
+  const goodCss = src(
+    'styles/nested-focus.css',
+    [
+      '.panel {',
+      '  & .search-box {',
+      '    border: 1px solid var(--border);',
+      '    & input {',
+      '      width: 100%;',
+      '      outline: none;',
+      '    }',
+      '  }',
+      '  & .search-box:focus-within {',
+      '    outline: 2px solid var(--ring);',
+      '    outline-offset: 2px;',
+      '  }',
+      '}',
+      '.rail-btn {',
+      '  &:focus-visible {',
+      '    outline: none;',
+      '    & .rail-btn__icon {',
+      '      box-shadow: 0 0 0 2px #ffffff;',
+      '    }',
+      '  }',
+      '}',
+      '.toolbar {',
+      '  @media (min-width: 768px) {',
+      '    & .action:focus-visible {',
+      '      outline: 2px solid #005fcc;',
+      '    }',
+      '    & .action {',
+      '      outline: none;',
+      '    }',
+      '  }',
+      '}',
+      '.group-a, .group-b {',
+      '  & input { outline: none; }',
+      '  &:focus-within { box-shadow: 0 0 0 2px #005fcc; }',
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(auditAccessibility([goodCss]), []);
+
+  const badCss = src(
+    'styles/bad-nested-focus.css',
+    [
+      '.panel {',
+      '  & .search-box {',
+      '    border: 1px solid #cccccc;',
+      '    & input {',
+      '      width: 100%;',
+      '      outline: none;',
+      '    }',
+      '  }',
+      '}',
+      '.card {',
+      '  & .title { color: #111111; }',
+      '  outline: none;',
+      '}',
+      '.box {',
+      '  @media (min-width: 768px) {',
+      '    & button {',
+      '      outline: none;',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  const badFound = auditAccessibility([badCss]);
+  assert.equal(badFound.length, 3);
+  assert.deepEqual(rules(badFound), ['a11y/focus-outline']);
+  assert.deepEqual(
+    badFound.map((f) => f.at),
+    [
+      'styles/bad-nested-focus.css:6',
+      'styles/bad-nested-focus.css:12',
+      'styles/bad-nested-focus.css:17',
+    ],
+  );
+  assert.match(badFound[0]?.message ?? '', /\.panel \.search-box input/);
+  assert.match(badFound[2]?.message ?? '', /\.box button/);
+});
+
 test('a11y CLI: exits 0 when clean, 1 on planted findings with JSON output, and 2 on bad usage', () => {
   const dir = mkdtempSync(join(tmpdir(), 'siso-a11y-'));
   try {
