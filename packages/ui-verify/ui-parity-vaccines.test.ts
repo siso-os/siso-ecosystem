@@ -168,3 +168,80 @@ test('siso-ui CLI audit & matrix verbs exit 0 on clean repos/receipts, 1 on viol
   const badMatrix = await runCapture(['matrix', '--trace', badTracePath]);
   assert.equal(badMatrix.code, 1);
 });
+
+test('VAX-UI-01 scopes CSS per app root, ignores replays/recordings, supports CSP link anchors, and keeps single-app soundness', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-ui-monorepo-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  // App A: multiple @layer reset CSS bundles WITH CSP-safe <link> @layer order anchor (mounted prefix).
+  mkdirSync(join(dir, 'screens/apps/app-a/shared'), { recursive: true });
+  writeFileSync(join(dir, 'screens/apps/app-a/index.html'), [
+    '<!doctype html><html><head>',
+    '<link rel="stylesheet" href="/ui/shared/layers.css">',
+    '<link rel="stylesheet" href="/ui/shared/reset.css">',
+    '</head><body><main id="app"></main></body></html>',
+  ].join('\n'));
+  writeFileSync(join(dir, 'screens/apps/app-a/shared/layers.css'), '@layer reset, base, kit, app, utilities, overrides;\n');
+  writeFileSync(join(dir, 'screens/apps/app-a/shared/reset.css'), '@layer reset { button { all: unset; } }\n');
+
+  // App B: plain CSS with no @layer reset and no inline <style> (strict style-src 'self' CSP).
+  mkdirSync(join(dir, 'apps/app-b/shared'), { recursive: true });
+  mkdirSync(join(dir, 'apps/app-b/pages'), { recursive: true });
+  writeFileSync(join(dir, 'apps/app-b/pages/index.html'), [
+    '<!doctype html><html><head>',
+    '<link rel="stylesheet" href="/ui/shared/styles.css">',
+    '</head><body><main id="b"></main></body></html>',
+  ].join('\n'));
+  writeFileSync(join(dir, 'apps/app-b/shared/styles.css'), 'body { margin: 0; font-family: sans-serif; }\n');
+
+  // Recorded third-party HTML replays/recordings/fixtures/dist MUST be ignored.
+  mkdirSync(join(dir, 'packages/adapter/replays/nights'), { recursive: true });
+  mkdirSync(join(dir, 'pillars/site/recordings/pages'), { recursive: true });
+  mkdirSync(join(dir, 'apps/app-b/dist'), { recursive: true });
+  writeFileSync(join(dir, 'packages/adapter/replays/nights/recorded.html'), '<html><head></head><body><link rel="stylesheet" href="/ext.css"></body></html>');
+  writeFileSync(join(dir, 'pillars/site/recordings/pages/page.html'), '<html><head></head><body><link rel="stylesheet" href="/ext2.css"></body></html>');
+  writeFileSync(join(dir, 'apps/app-b/dist/index.html'), '<html><head></head><body><link rel="stylesheet" href="/built.css"></body></html>');
+
+  const scannedOk = scanUiParityState(dir);
+  assert.equal(scannedOk.htmlFiles?.length, 2);
+  const okReport = runStaticUiParityVaccines(scannedOk);
+  assert.equal(okReport.ok, true, JSON.stringify(okReport.rows));
+  assert.equal(auditRepoUi(dir).ok, true);
+
+  // Removing App A's anchor MUST still fail RED and specifically blame App A (never App B).
+  writeFileSync(join(dir, 'screens/apps/app-a/index.html'), [
+    '<!doctype html><html><head>',
+    '<link rel="stylesheet" href="/ui/shared/reset.css">',
+    '</head><body><main id="app"></main></body></html>',
+  ].join('\n'));
+  const brokenA = runStaticUiParityVaccines(scanUiParityState(dir));
+  assert.equal(brokenA.ok, false);
+  const vax01 = brokenA.rows.find((r) => r.id === 'VAX-UI-01');
+  assert.equal(vax01?.targetPassed, false);
+  assert.match(vax01?.detail ?? '', /^screens\/apps\/app-a\/index\.html:/);
+
+  // Flat single-app fixture with multiple @layer reset bundles and no anchor MUST still fail RED.
+  const flat = createCleanUiParityState();
+  const flatBroken = runStaticUiParityVaccines({
+    ...flat,
+    html: '<html><head><link rel="stylesheet" href="/app.css"></head><body></body></html>',
+    cssFiles: [
+      { name: 'app.css', content: '@layer app { .x { color: red; } }' },
+      { name: 'reset.css', content: '@layer reset { button { all: unset; } }' },
+    ],
+  });
+  assert.equal(flatBroken.ok, false);
+  assert.equal(flatBroken.rows.find((r) => r.id === 'VAX-UI-01')?.targetPassed, false);
+
+  // In-memory state replays/recordings HTML entries are ignored too.
+  const memReplays = runStaticUiParityVaccines({
+    ...flat,
+    htmlFiles: [
+      { name: 'apps/app-b/index.html', content: '<html><head><link rel="stylesheet" href="/app.css"></head><body></body></html>' },
+      { name: 'replays/sample/recorded.html', content: '<html><head></head><body><link rel="stylesheet" href="/late.css"></body></html>' },
+      { name: 'recordings/sample/page.html', content: '<html><head></head><body><link rel="stylesheet" href="/late.css"></body></html>' },
+    ],
+    cssFiles: [{ name: 'apps/app-b/app.css', content: 'body { color: #111; }' }],
+  });
+  assert.equal(memReplays.ok, true, JSON.stringify(memReplays.rows));
+});
