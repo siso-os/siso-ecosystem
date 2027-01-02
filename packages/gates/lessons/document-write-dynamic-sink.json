@@ -1,0 +1,26 @@
+{
+  "patterns": [
+    "document.write($ARG)",
+    "document.writeln($ARG)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "document.write and document.writeln create a direct DOM XSS sink and overwrite the entire document when invoked after initial parsing",
+  "fix": "Create DOM nodes with `document.createElement` and `textContent`, or render through a framework template instead of `document.write`.",
+  "bad": [
+    "document.write('<p>' + userName + '</p>');",
+    "document.writeln(`<div>${bannerHtml}</div>`);"
+  ],
+  "good": [
+    "const el = document.createElement('p'); el.textContent = userName;",
+    "document.body.appendChild(node);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4940,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

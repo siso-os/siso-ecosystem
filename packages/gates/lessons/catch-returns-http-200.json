@@ -1,0 +1,32 @@
+{
+  "patterns": [
+    "catch ($ERR) { $$$ res.status(200) $$$ }",
+    "catch { $$$ res.status(200) $$$ }",
+    "catch ($ERR) { $$$ reply.code(200) $$$ }",
+    "catch ($ERR) { $$$ NextResponse.json($BODY, { $$$ status: 200 $$$ }) $$$ }",
+    "catch ($ERR) { $$$ new Response($BODY, { $$$ status: 200 $$$ }) $$$ }"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "returning HTTP 200 inside a catch block masks server errors as success from callers, retries, and health monitors",
+  "fix": "Return an appropriate 4xx or 5xx error status code (for example `500`, `502`, or `503`) inside exception handlers.",
+  "bad": [
+    "try { await saveOrder(); } catch (err) { res.status(200).json({ ok: false }); }",
+    "try { await saveOrder(); } catch { res.status(200).send('ok'); }",
+    "try { await saveOrder(); } catch (err) { reply.code(200).send({ error: 'failed' }); }",
+    "try { await saveOrder(); } catch (err) { return NextResponse.json({ error: 'failed' }, { status: 200 }); }",
+    "try { await saveOrder(); } catch (err) { return new Response('failed', { status: 200 }); }"
+  ],
+  "good": [
+    "try { await saveOrder(); } catch (err) { res.status(500).json({ error: 'internal_error' }); }",
+    "try { await saveOrder(); } catch (err) { return NextResponse.json({ error: 'internal_error' }, { status: 500 }); }"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

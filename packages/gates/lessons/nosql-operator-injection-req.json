@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    ".findOne(req.body)",
+    ".findOne(req.query)",
+    ".find(req.body)",
+    ".find(req.query)",
+    ".findOneAndUpdate(req.body, $$$)",
+    ".deleteOne(req.body)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "passing raw req.body or req.query as a database filter allows NoSQL operator injection (such as { $ne: null }) to bypass authentication or leak data",
+  "fix": "Validate and extract explicit primitive fields (for example `{ email: String(parsed.email) }`) before constructing a query filter.",
+  "bad": [
+    "const user = await users.findOne(req.body);",
+    "const user = await users.findOne(req.query);",
+    "const rows = await orders.find(req.body);",
+    "const rows = await orders.find(req.query);",
+    "await users.findOneAndUpdate(req.body, { $set: { verified: true } });",
+    "await sessions.deleteOne(req.body);"
+  ],
+  "good": [
+    "const user = await users.findOne({ email: String(parsed.email) });",
+    "const rows = await orders.find({ status: parsed.status, tenantId });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 4941,
+    "reposScanned": 2,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}
