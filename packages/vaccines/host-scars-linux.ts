@@ -237,13 +237,13 @@ export const LINUX_PROD_HOST_VACCINES: readonly ScarVaccine<LinuxProdHostState>[
       deadUpstreamErrorUnits: ['door-watch.service'],
     },
     fixedFixture: DEFAULT_HEALTHY_LINUX_PROD_STATE,
-    check: (s) => {
-      if (s.hasIntentional401Probe) return { ok: false, detail: 'intentional unauthenticated expect:401 liveness probe floods auth logs' };
-      if (s.maxIdenticalWarnLines24h > 500) {
-        return { ok: false, detail: `unit emitted ${s.maxIdenticalWarnLines24h} identical warn/error lines in 24h (>500 wall)` };
+    check: (state) => {
+      if (state.hasIntentional401Probe) return { ok: false, detail: 'intentional unauthenticated expect:401 liveness probe floods auth logs' };
+      if (state.maxIdenticalWarnLines24h > 500) {
+        return { ok: false, detail: `unit emitted ${state.maxIdenticalWarnLines24h} identical warn/error lines in 24h (>500 wall)` };
       }
-      if (s.deadUpstreamErrorUnits.length > 0) {
-        return { ok: false, detail: `dead-upstream polling noise in: ${s.deadUpstreamErrorUnits.join(', ')}` };
+      if (state.deadUpstreamErrorUnits.length > 0) {
+        return { ok: false, detail: `dead-upstream polling noise in: ${state.deadUpstreamErrorUnits.join(', ')}` };
       }
       return { ok: true };
     },
