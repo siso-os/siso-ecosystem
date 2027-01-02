@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { scarRatchet } from '../formal/cores.api.ts';
 import type { V2Finding } from '../gates/index.ts';
-import { askInOne, goneSince, PUT_BACK, readPlants, replantScars, touchedSince, unfit, type PlantedScar } from '../vaccines/index.ts';
+import { askInOne, goneSince, PUT_BACK, readPlants, replantScars, touchedSince, unfit, type PlantedScar } from '../scar-promote/vaccines/index.ts';
 
 const LEDGER = 'SCARS.json', SEE = 'packages/kit/old-bugs.ts';
 const HOW = 'add "plant": { "file": …, "search": …, "replace": … }, the one edit that puts the bug back';

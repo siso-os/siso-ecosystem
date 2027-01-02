@@ -210,7 +210,7 @@
     {
      "says": "Write less. Our check complains when the pages grow by more than a tenth in a month.",
      "sure": "held",
-     "from": "packages/docgc/growth.ts"
+     "from": "packages/knowledge/docgc/growth.ts"
     },
     {
      "says": "A link to something that is gone fails like a test.",

@@ -162,7 +162,7 @@
       "dependsOn": [
         "BP-001"
       ],
-      "nextAction": "Lift probeBoth() from the crucible into packages/shadow and expose it as siso reality parity."
+      "nextAction": "Lift probeBoth() from the crucible into packages/deploy/shadow and expose it as siso reality parity."
     },
     {
       "rank": 6,

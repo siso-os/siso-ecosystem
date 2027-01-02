@@ -49,10 +49,10 @@ function clientOfModules(t: TestContext) {
   const kit = kitRepo(t), client = repo(t), bare = mkdtempSync(join(tmpdir(), 'siso-client-origin-'));
   t.after(() => rmSync(bare, { recursive: true, force: true }));
   const release = (code: string): void => {
-    mkdirSync(join(kit.dir, 'packages/vaccines'), { recursive: true });
+    mkdirSync(join(kit.dir, 'packages/scar-promote/vaccines'), { recursive: true });
     writeFileSync(join(kit.dir, 'package.json'), JSON.stringify({ version: '1.0.0' }));
-    writeFileSync(join(kit.dir, 'packages/vaccines/vaccine.ts'), code);
-    writeFileSync(join(kit.dir, 'packages/vaccines/vaccine.test.ts'), CHECK);
+    writeFileSync(join(kit.dir, 'packages/scar-promote/vaccines/vaccine.ts'), code);
+    writeFileSync(join(kit.dir, 'packages/scar-promote/vaccines/vaccine.test.ts'), CHECK);
     git(kit.dir, 'add', '-A'); git(kit.dir, 'commit', '-qm', 'release'); kit.push();
   };
   release(source(1, 1));

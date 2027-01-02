@@ -164,7 +164,8 @@ function followNames(src: Source, scope: Range, calls: readonly ModelCall[]): Fl
 }
 
 const FIX =
-  "Break one of the three. Let the model that reads strangers' text see no private data, or wait for a person before anything leaves (`packages/approvals`), " +
+  "Break one of the three. Let the model that reads strangers' text see no private data, " +
+  'or wait for a person before anything leaves (`packages/app/approvals`), ' +
   'or fence the text and gate the answer (`buildTurn`, `release` in `packages/llm-fence`). `createTurn` holds the rule while it runs.';
 
 export function checkPromptTaint(all: Repo): CheckResult {

@@ -16,7 +16,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { render, runDocGc } from '../packages/docgc/index.ts';
+import { render, runDocGc } from '../packages/knowledge/docgc/index.ts';
 
 const USAGE = 'usage: siso-doc-gc.ts [--repo DIR] [--policy FILE] [--now YYYY-MM-DD] [--numbers-tool FILE] [--json] [--baseline FILE | --write-baseline FILE]';
 const OPTIONS = {

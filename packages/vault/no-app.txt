@@ -1,1 +1,0 @@
-Stores engineering specifications outside the app.

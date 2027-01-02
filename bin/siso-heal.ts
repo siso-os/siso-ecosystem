@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// siso-heal: the zero-LLM edit-time healer (packages/healer) on one or more TypeScript files.
+// siso-heal: the zero-LLM edit-time healer (packages/lint/healer) on one or more TypeScript files.
 //   siso-heal.ts --check <file>...   report what the Class-A fixers would change; exit 1 when a file is fixable
 //   siso-heal.ts --fix <file>...     apply them (proof before and after, atomic rename); exit 1 on a rollback
 //   siso-heal.ts --hook              PostToolUse: read the hook JSON on stdin, fix its tool_input.file_path; exit 0
@@ -9,8 +9,8 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parseJson } from '../packages/contract/contract.api.ts'
-import { heal } from '../packages/healer/index.ts'
-import type { HealResult } from '../packages/healer/index.ts'
+import { heal } from '../packages/lint/healer/index.ts'
+import type { HealResult } from '../packages/lint/healer/index.ts'
 
 const USAGE = 'usage: siso-heal.ts --check|--fix <file>... [--protect GLOB]... [--json] | --hook\n'
 const line = (r: HealResult): string => {

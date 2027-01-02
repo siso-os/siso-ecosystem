@@ -227,9 +227,9 @@ describe('promoted SCARS.json ast-grep rules', () => {
         'setInterval(async () => { await poll(); }, 1000);',
       ].join('\n') + '\n',
     );
-    plant('packages/live-types/race/lint.ts', "chmodSync('fixture.ts', 0);\nchmodSync('fixture.ts', 0o644);\n");
+    plant('packages/lint/live-types/race/lint.ts', "chmodSync('fixture.ts', 0);\nchmodSync('fixture.ts', 0o644);\n");
     plant(
-      'packages/vaccines/host-scars.ts',
+      'packages/scar-promote/vaccines/host-scars.ts',
       "export const f = { a: 'truncate -s 0 ha.stderr.log', b: 'set -a; source ./prod.env; set +a', c: '.lima/example-vm/sock/docker.sock' };\n",
     );
 

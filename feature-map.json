@@ -310,7 +310,7 @@
       "owner": "bedrock",
       "harm": 1,
       "paths": [
-        "packages/labs-gen/**/*.ts",
+        "packages/knowledge/labs-gen/**/*.ts",
         "packages/contract/feature-map.ts",
         "packages/contract/json.ts",
         "packages/contract/brand.ts",
@@ -319,7 +319,7 @@
         "packages/knowledge/god-questions/src/registry.ts",
         "test-support/*.ts"
       ],
-      "verifier": "node --test packages/labs-gen/test/labs-gen.test.ts",
+      "verifier": "node --test packages/knowledge/labs-gen/test/labs-gen.test.ts",
       "planted": [
         "M-X08"
       ]
@@ -694,7 +694,7 @@
       "harm": 2,
       "paths": [
         "bin/siso-doc-gc.ts",
-        "packages/docgc/**",
+        "packages/knowledge/docgc/**",
         "DOC-GC-POLICY.json"
       ],
       "verifier": "node --test test/siso-doc-gc.test.ts",
@@ -961,13 +961,13 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/approvals/approvals.ts",
-        "packages/approvals/approvals.pg.sql",
-        "packages/approvals/approvals.sqlite.sql",
-        "packages/approvals/approvals.test.ts",
-        "packages/approvals/approvals-pg.test.ts"
+        "packages/app/approvals/approvals.ts",
+        "packages/app/approvals/approvals.pg.sql",
+        "packages/app/approvals/approvals.sqlite.sql",
+        "packages/app/approvals/approvals.test.ts",
+        "packages/app/approvals/approvals-pg.test.ts"
       ],
-      "verifier": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "verifier": "node --test packages/app/approvals/approvals.test.ts packages/app/approvals/approvals-pg.test.ts",
       "planted": [
         "M-V320-CHANGED-ASK",
         "M-V320-SCREEN",
@@ -991,11 +991,11 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/hear-users/usage-recorder/recorder.ts",
-        "packages/hear-users/usage-recorder/usage.ts",
-        "packages/hear-users/usage-recorder/usage.test.ts"
+        "packages/app/hear-users/usage-recorder/recorder.ts",
+        "packages/app/hear-users/usage-recorder/usage.ts",
+        "packages/app/hear-users/usage-recorder/usage.test.ts"
       ],
-      "verifier": "node --test packages/hear-users/usage-recorder/usage.test.ts",
+      "verifier": "node --test packages/app/hear-users/usage-recorder/usage.test.ts",
       "planted": [
         "M-USAGE-SPOOF",
         "M-USAGE-PAGE",
@@ -1015,10 +1015,10 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/hear-users/hear-users.ts",
-        "packages/hear-users/hear-users.test.ts"
+        "packages/app/hear-users/hear-users.ts",
+        "packages/app/hear-users/hear-users.test.ts"
       ],
-      "verifier": "node --test packages/hear-users/hear-users.test.ts",
+      "verifier": "node --test packages/app/hear-users/hear-users.test.ts",
       "planted": [
         "M-V330-HEAR-ADDRESS",
         "M-V330-HEAR-STORED-PAGE",
@@ -1042,8 +1042,8 @@
       "paths": [
         "packages/kit/adopt.ts",
         "packages/kit/adopt.test.ts",
-        "packages/vaccines/vaccine.ts",
-        "packages/vaccines/vaccine.test.ts",
+        "packages/scar-promote/vaccines/vaccine.ts",
+        "packages/scar-promote/vaccines/vaccine.test.ts",
         "packages/truth/reality-gates.ts",
         "packages/truth/test/reality-gates.test.ts",
         "packages/truth/feature-parity.ts",
@@ -1052,12 +1052,12 @@
         "packages/db/non-superuser-guard.test.ts",
         "packages/contract/horizontal-physics.ts",
         "packages/contract/horizontal-physics.test.ts",
-        "packages/approvals/approvals.ts",
-        "packages/approvals/approvals.pg.sql",
-        "packages/approvals/approvals.sqlite.sql",
-        "packages/approvals/approvals.test.ts",
-        "packages/hear-users/hear-users.ts",
-        "packages/hear-users/hear-users.test.ts"
+        "packages/app/approvals/approvals.ts",
+        "packages/app/approvals/approvals.pg.sql",
+        "packages/app/approvals/approvals.sqlite.sql",
+        "packages/app/approvals/approvals.test.ts",
+        "packages/app/hear-users/hear-users.ts",
+        "packages/app/hear-users/hear-users.test.ts"
       ],
       "verifier": "node --test packages/kit/adopt.test.ts packages/kit/adopt-merge.test.ts packages/kit/adopt-hooks.test.ts",
       "planted": [
@@ -1230,10 +1230,10 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/healer/*.ts",
+        "packages/lint/healer/*.ts",
         "bin/siso-heal.ts"
       ],
-      "verifier": "node --test packages/healer/healer.test.ts",
+      "verifier": "node --test packages/lint/healer/healer.test.ts",
       "planted": [
         "M-V120-HEAL-FENCE",
         "M-V120-HEAL-ROLLBACK",
@@ -1248,10 +1248,10 @@
       "owner": "bedrock",
       "harm": 3,
       "paths": [
-        "packages/shadow/*.ts",
+        "packages/deploy/shadow/*.ts",
         "bin/siso-shadow-diff.ts"
       ],
-      "verifier": "node --test packages/shadow/shadow.test.ts",
+      "verifier": "node --test packages/deploy/shadow/shadow.test.ts",
       "planted": [
         "M-V120-SHADOW-SACRED",
         "M-V120-SHADOW-ALPHA"
@@ -1420,11 +1420,11 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/shadow/equiv/merkle-ddmin.ts",
-        "packages/shadow/equiv/index.ts",
-        "packages/evolve/wave2b-direct.test.ts"
+        "packages/deploy/shadow/equiv/merkle-ddmin.ts",
+        "packages/deploy/shadow/equiv/index.ts",
+        "packages/radar/evolve/wave2b-direct.test.ts"
       ],
-      "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
+      "verifier": "node --test packages/radar/evolve/wave2b-direct.test.ts",
       "planted": [
         "M-V140-EQUIV-UUID"
       ]
@@ -1437,15 +1437,15 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/vaccines/vaccine.ts",
-        "packages/vaccines/index.ts",
-        "packages/vaccines/repo-vaccines.ts",
-        "packages/vaccines/scar-guards.test.ts",
-        "packages/vaccines/bin/siso-scar-guards.ts",
-        "packages/vaccines/bin/scar-guard-harness.ts",
-        "packages/evolve/wave2b-direct.test.ts"
+        "packages/scar-promote/vaccines/vaccine.ts",
+        "packages/scar-promote/vaccines/index.ts",
+        "packages/scar-promote/vaccines/repo-vaccines.ts",
+        "packages/scar-promote/vaccines/scar-guards.test.ts",
+        "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
+        "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
+        "packages/radar/evolve/wave2b-direct.test.ts"
       ],
-      "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
+      "verifier": "node --test packages/radar/evolve/wave2b-direct.test.ts",
       "planted": [
         "M-V140-VACCINE-SELFTEST"
       ]
@@ -1458,14 +1458,14 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/vaccines/repo-vaccines.ts",
-        "packages/vaccines/index.ts",
-        "packages/vaccines/bin/siso-scar-guards.ts",
-        "packages/vaccines/bin/scar-guard-harness.ts",
-        "packages/vaccines/bin/scar-guard-harness.test.ts",
-        "packages/vaccines/scar-guards.test.ts"
+        "packages/scar-promote/vaccines/repo-vaccines.ts",
+        "packages/scar-promote/vaccines/index.ts",
+        "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
+        "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
+        "packages/scar-promote/vaccines/bin/scar-guard-harness.test.ts",
+        "packages/scar-promote/vaccines/scar-guards.test.ts"
       ],
-      "verifier": "node --test packages/vaccines/scar-guards.test.ts packages/vaccines/bin/scar-guard-harness.test.ts",
+      "verifier": "node --test packages/scar-promote/vaccines/scar-guards.test.ts packages/scar-promote/vaccines/bin/scar-guard-harness.test.ts",
       "planted": [
         "M-SCAR-GUARD-WITH-BUG",
         "M-SCAR-GUARD-EXIT-CODE",
@@ -1481,16 +1481,16 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/vaccines/replant.ts",
-        "packages/vaccines/bin/siso-scar-guards.ts",
-        "packages/vaccines/index.ts",
-        "packages/vaccines/replant.test.ts",
-        "packages/vaccines/replant-runs.test.ts",
-        "packages/vaccines/repo-vaccines.ts",
-        "packages/vaccines/bin/scar-guard-harness.ts",
+        "packages/scar-promote/vaccines/replant.ts",
+        "packages/scar-promote/vaccines/bin/siso-scar-guards.ts",
+        "packages/scar-promote/vaccines/index.ts",
+        "packages/scar-promote/vaccines/replant.test.ts",
+        "packages/scar-promote/vaccines/replant-runs.test.ts",
+        "packages/scar-promote/vaccines/repo-vaccines.ts",
+        "packages/scar-promote/vaccines/bin/scar-guard-harness.ts",
         "packages/truth/lib/kill.ts"
       ],
-      "verifier": "node --test packages/vaccines/replant.test.ts packages/vaccines/replant-runs.test.ts",
+      "verifier": "node --test packages/scar-promote/vaccines/replant.test.ts packages/scar-promote/vaccines/replant-runs.test.ts",
       "planted": [
         "M-REPLANT-GUARDS-RED",
         "M-V340-REPLANT-MISSED",
@@ -1515,13 +1515,13 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/evolve/deflate.ts",
-        "packages/evolve/index.ts",
+        "packages/radar/evolve/deflate.ts",
+        "packages/radar/evolve/index.ts",
         "packages/scar-promote/flywheel/cost-ledger.ts",
         "packages/scar-promote/flywheel/index.ts",
-        "packages/evolve/wave2b-direct.test.ts"
+        "packages/radar/evolve/wave2b-direct.test.ts"
       ],
-      "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
+      "verifier": "node --test packages/radar/evolve/wave2b-direct.test.ts",
       "planted": [
         "M-V140-LEDGER-INT",
         "M-V140-EVOLVE-MONO"
@@ -1712,18 +1712,18 @@
       "owner": "bedrock",
       "harm": 2,
       "paths": [
-        "packages/race/race.ts",
-        "packages/race/race.core.ts",
-        "packages/race/left.ts",
-        "packages/race/count.ts",
-        "packages/race/serve.ts",
-        "packages/race/race.test.ts",
-        "packages/race/race.core.test.ts",
-        "packages/race/count.test.ts",
-        "packages/race/race-runs.test.ts",
-        "packages/race/count-runs.test.ts"
+        "packages/dst/race/race.ts",
+        "packages/dst/race/race.core.ts",
+        "packages/dst/race/left.ts",
+        "packages/dst/race/count.ts",
+        "packages/dst/race/serve.ts",
+        "packages/dst/race/race.test.ts",
+        "packages/dst/race/race.core.test.ts",
+        "packages/dst/race/count.test.ts",
+        "packages/dst/race/race-runs.test.ts",
+        "packages/dst/race/count-runs.test.ts"
       ],
-      "verifier": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts packages/race/count-runs.test.ts packages/race/race-runs.test.ts",
+      "verifier": "node --test packages/dst/race/race.core.test.ts packages/dst/race/count.test.ts packages/dst/race/race.test.ts packages/dst/race/count-runs.test.ts packages/dst/race/race-runs.test.ts",
       "planted": [
         "M-RACE-WEAK-JUDGE",
         "M-RACE-RANDOM-TWICE",

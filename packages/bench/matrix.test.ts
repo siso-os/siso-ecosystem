@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { IMPROVEMENT_REL as COMPOUND_LOG, PACKET_SCHEMA, promote } from '../scar-promote/compound/index.ts';
-import { evaluateCandidate, parseGoal } from '../evolve/index.ts';
+import { evaluateCandidate, parseGoal } from '../radar/evolve/index.ts';
 import { generate, IMPROVEMENT_REL } from './auto-gen.ts';
 import { categoryIds, higher, lower, object, parsed } from './categories.ts';
 import type { Reading } from './categories.ts';

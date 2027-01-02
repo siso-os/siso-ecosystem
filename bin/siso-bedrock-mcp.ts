@@ -115,7 +115,7 @@ async function call(id: Id, params: Record<string, unknown>) {
     return invalid('Unknown graft module');
   }
   if (name === 'bedrock_fix') {
-    const { hits, scanned, fixable } = (await import('../packages/healer/fix/index.ts')).runAutofix({ root: repo, apply: !dryRun });
+    const { hits, scanned, fixable } = (await import('../packages/lint/healer/fix/index.ts')).runAutofix({ root: repo, apply: !dryRun });
     return reply(id, result({ dryRun, hits, scanned, fixable }));
   }
   const plan = { dryRun, repo, action: name, ...extrasForPlan(name, project, kind, module) };

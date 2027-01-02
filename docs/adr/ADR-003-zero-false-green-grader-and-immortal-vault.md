@@ -29,7 +29,7 @@ paid for again on every rewrite, because they lived in prose or in client copies
   exists, and that a lock 2 minors behind upstream caps the grade at <= 89. [wire]
 - `packages/agent-kit/receipt.ts`: a hand-typed `{passK, passRate}` without trials failed verification. [live v2.4.0,
   deleted in v3.0.0 with the skill copying it guarded]
-- `node bin/siso-vault.ts check` (`packages/vault/`: check, ingest, promote): every vault row resolves to a fixture its
+- `node bin/siso-vault.ts check` (`packages/scar-promote/vault/`: check, ingest, promote): every vault row resolves to a fixture its
   named gate FAILS on, and every tombstone names a subsuming rule or type that exists. [live, v2.4.0]
 - `node bin/siso-promote-gate.ts <dir>`: a client rule enters the kit only when its ast-grep rule flags `bad.*` and
   passes `good.*`, with no private terms. [live, v2.4.0]

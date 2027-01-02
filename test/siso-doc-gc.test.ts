@@ -7,8 +7,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { applyBaseline, classifier, globRx, markdownFiles, parseFrontmatter, parsePolicy, readJson, render, runDocGc } from '../packages/docgc/index.ts';
-import type { Finding } from '../packages/docgc/index.ts';
+import {
+  applyBaseline, classifier, globRx, markdownFiles, parseFrontmatter, parsePolicy, readJson, render, runDocGc,
+} from '../packages/knowledge/docgc/index.ts';
+import type { Finding } from '../packages/knowledge/docgc/index.ts';
 import { fastCloneSync } from '../packages/truth/index.ts';
 
 const here = join(import.meta.dirname, '..');

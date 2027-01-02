@@ -42,13 +42,13 @@
 /packages/formal/                        @example-org/enforcement-owners
 /packages/kit/                           @example-org/enforcement-owners
 /packages/truth/                         @example-org/enforcement-owners
-/packages/docgc/                         @example-org/enforcement-owners
+/packages/knowledge/docgc/               @example-org/enforcement-owners
 /packages/engine/                      @example-org/enforcement-owners
 /packages/deploy/bwrap-sandbox.ts        @example-org/enforcement-owners
 /packages/deploy/pull-deploy.ts          @example-org/enforcement-owners
 /packages/dst/release-ledger-dst.ts      @example-org/enforcement-owners
 /packages/contract/secret-patterns.ts    @example-org/enforcement-owners
-/packages/healer/index.ts                @example-org/enforcement-owners
+/packages/lint/healer/index.ts           @example-org/enforcement-owners
 /packages/host/cap-proxy.ts              @example-org/enforcement-owners
 /docs/receipts/                          @example-org/enforcement-owners
 /docs/flywheel/                          @example-org/enforcement-owners

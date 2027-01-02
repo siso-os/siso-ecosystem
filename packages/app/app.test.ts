@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { bundle, discover } from '../../bin/foundation.ts'
 import type * as App from './index.ts'
 import type * as Contract from '../contract/app.ts'
-import { digestOf as original } from '../approvals/index.ts'
+import { digestOf as original } from './approvals/index.ts'
 
 // The built file itself, as an app takes it, made here from the source as it stands: a change to any plug is a change to it.
 await bundle()

@@ -699,7 +699,7 @@
       "claim": "Schemathesis 4.35.3 catches planted HTTP 500 OpenAPI contract violations (ST101) on loopback in 928 ms",
       "grade": "MEASURED",
       "provenance": "spike/1",
-      "source": "packages/shadow/ + darwin/arm64 loopback OpenAPI planted-500 spike (2026-12-13)",
+      "source": "packages/deploy/shadow/ + darwin/arm64 loopback OpenAPI planted-500 spike (2026-12-13)",
       "machine": "darwin/arm64, schemathesis 4.35.3",
       "n": 1,
       "verdict": "SPIKE-PASS",

@@ -54,6 +54,6 @@ Inside `siso-os/siso-ecosystem`, every `packages/*` and `packs/*` folder maps to
 
 Verification and repeatable engineering steps must ratchet downward from LLM tokens into deterministic code:
 
-1. **Defect ratchet (`SCARS.json`):** Every recurring defect becomes a deterministic guard row in `SCARS.json` paired with a planted-bug fixture verified by `old-bugs` (`packages/vaccines/bin/siso-scar-guards.ts`), never prose alone.
+1. **Defect ratchet (`SCARS.json`):** Every recurring defect becomes a deterministic guard row in `SCARS.json` paired with a planted-bug fixture verified by `old-bugs` (`packages/scar-promote/vaccines/bin/siso-scar-guards.ts`), never prose alone.
 2. **Workflow ratchet (`packages/trace-compile`):** Repeated green multi-step agent tool-call traces compile into zero-LLM-token sealed Spell manifests (`siso.trace-lock/1` in `packages/trace-compile/trace-lock.ts`) with fail-closed secret scanning, path-glob containment, and SHA-256 source/tree/spell digests.
 3. **Unified proof cache (`packages/testloop` lineage):** Converge overlapping verification caches (`siso-check`, gates cache, `testloop`, CI proof store, and `proved-skip` shadow) onto one content-addressed key (command, input content digests, tool versions) and one Ed25519-signed receipt (`siso.ci-proof/1` in `packages/testloop/proof-envelope.ts`), retiring redundant cache formats once parity is proven.

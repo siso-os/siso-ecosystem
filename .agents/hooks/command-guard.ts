@@ -990,7 +990,7 @@ const GENERATED = /(^|\/)docs\/(generated|receipts)(\/|$)/;
 function generatedSee(path: string): { fix: string; see: string } {
   return /(^|\/)docs\/receipts(\/|$)/.test(path)
     ? { fix: 'change the feature or its verifier, then run npm run prove to rewrite the receipt.', see: 'packages/truth/bin/siso-prove.ts' }
-    : { fix: 'edit the generator or its inputs, then run npm run docs; the page is built into .out/docs.', see: 'packages/labs-gen/bin/siso-labs-gen.ts' };
+    : { fix: 'edit the generator or its inputs, then run npm run docs; the page is built into .out/docs.', see: 'packages/knowledge/labs-gen/bin/siso-labs-gen.ts' };
 }
 
 function generated(p: Payload, n: Normalized | null, ctx: Context): Verdict | null {
@@ -1313,11 +1313,12 @@ export const ENFORCEMENT_PLANE: readonly string[] = [
   'proof.features.json', 'shape-budget.json', '.gitleaks.toml', 'DOC-GC-POLICY.json', 'corpus/RETIRED-CLAIMS.json', 'bugs.json',
   'bin/siso-check.ts', 'bin/siso-test.ts', 'bin/siso-oss-check.ts', 'bin/siso-format-check.ts', 'bin/siso-agent-exec.ts', 'bin/siso-flywheel-fresh.ts',
   'bin/siso-bugs.ts', 'bin/siso-kit.ts', 'bin/siso-doc-gc.ts', 'bin/siso-cache-lint.ts', 'bin/siso-diff-mutants.ts', 'bin/fixtures/oss-canary-deny.txt',
-  'packages/lint/', 'packages/gates/', 'packages/teeth/', 'packages/testloop/', 'packages/formal/', 'packages/kit/', 'packages/truth/', 'packages/docgc/', 'packages/engine/',
+  'packages/lint/', 'packages/gates/', 'packages/teeth/', 'packages/testloop/', 'packages/formal/', 'packages/kit/', 'packages/truth/',
+  'packages/knowledge/docgc/', 'packages/engine/',
   'packages/deploy/bwrap-sandbox.ts', 'packages/deploy/pull-deploy.ts', 'packages/dst/release-ledger-dst.ts', 'packages/contract/secret-patterns.ts',
   'docs/receipts/', 'docs/flywheel/',
   // v1.2.0: the healer's protected-path fence and the cap-box egress policy decide what an agent may rewrite or reach.
-  'packages/healer/index.ts', 'packages/host/cap-proxy.ts',
+  'packages/lint/healer/index.ts', 'packages/host/cap-proxy.ts',
   // The verifier's own tests and probe corpus (re-audit #3, V08: an agent that edits the test edits the check).
   'test/locks.test.ts', 'test/survivors-and-locks.test.ts', 'test/command-guard.test.ts', 'test/hooks-45.test.ts', 'test/hooks-hostile-corpus.test.ts',
   'test/bypass-75.test.ts', 'test/corpus/', 'bin/siso-agent-exec.test.ts', 'bin/siso-check.test.ts',

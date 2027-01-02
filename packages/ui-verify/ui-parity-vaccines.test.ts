@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { runVaccineSuite } from '../vaccines/index.ts';
+import { runVaccineSuite } from '../scar-promote/vaccines/index.ts';
 import { runCli as sisoUiCli } from './siso-ui.ts';
 import {
   auditMatrixReceiptFile,

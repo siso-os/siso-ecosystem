@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { loadContext, parsePayload, plane, ruleOf } from '../.agents/hooks/command-guard.ts';
 import { SeededRng } from '../packages/dst/index.ts';
-import { ddminShrink } from '../packages/shadow/equiv/index.ts';
+import { ddminShrink } from '../packages/deploy/shadow/equiv/index.ts';
 import { AUDIT, BENIGN, CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS, EXTENDED, M1 } from './corpus/hook-probes.ts';
 
 /** A rewrite of a command, or null where it does not apply. `pick` chooses the word or the space. */

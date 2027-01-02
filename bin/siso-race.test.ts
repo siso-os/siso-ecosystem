@@ -8,7 +8,7 @@ import { splitCents } from '../packages/contract/money.ts';
 import { field, parseJson } from '../packages/contract/contract.api.ts';
 import { SeededRng } from '../packages/dst/index.ts';
 import { makeTmp, put, runTs } from '../test-support/support.ts';
-import type { Race } from '../packages/race/index.ts';
+import type { Race } from '../packages/dst/race/index.ts';
 
 const race = (...args: string[]): ReturnType<typeof runTs> => runTs('bin/siso-race.ts', args);
 // Enough work that the rival wins by ten times: a close race may go either way on a busy machine.

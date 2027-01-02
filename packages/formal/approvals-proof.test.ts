@@ -6,8 +6,8 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { twoAbove } from '../approvals/approvals.ts'
-import { digestOfAnswers, HISTORIES, PROVED_ANSWERS } from '../approvals/approvals.test.ts'
+import { twoAbove } from '../app/approvals/approvals.ts'
+import { digestOfAnswers, HISTORIES, PROVED_ANSWERS } from '../app/approvals/approvals.test.ts'
 
 const KEPT = process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'approvals-core', 'approvals-linux-x64') : null
 /** prove-core.sh puts programs with a planted mistake here: this file must then be red. */

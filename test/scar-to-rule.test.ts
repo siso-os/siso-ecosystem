@@ -32,7 +32,7 @@ test('auditScars classifies ast-grep, mistakes.ts, combined, missing-declared, a
       { id: 'SCAR-002', title: 'Matched by mistakes.ts mention', machineGuard: 'test/b.test.ts' },
       { id: 'SCAR-003', title: 'Matched by declared ast-grep rule', astGrepRule: ['rule-b', '   ', 42], machineGuard: 'test/c.test.ts' },
       { id: 'SCAR-004', title: 'Matched by both', machineGuard: 'test/d.test.ts' },
-      { id: 'SCAR-005', title: 'Dangling declared rule stays uncovered', rule: 'does-not-exist', machineGuard: 'packages/vaccines/x.test.ts' },
+      { id: 'SCAR-005', title: 'Dangling declared rule stays uncovered', rule: 'does-not-exist', machineGuard: 'packages/scar-promote/vaccines/x.test.ts' },
       { id: 'SCAR-006', title: 'Gates v2 local guard', machineGuard: 'test/gates-local.test.ts',
         plant: { file: 'packages/gates/v2/ci-physics.ts' } },
       { id: 'SCAR-007', title: 'Direct mistakes guard', machineGuard: 'packages/gates/mistakes.test.ts' },

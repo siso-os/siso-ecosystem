@@ -1,6 +1,6 @@
 // The Universal Day-0 kit every birth ships at commit #1, whatever the industry pack:
 //   modules.json            siso.modules/2 starter bundle (ledger, auth-capabilities, audit-trail, support-inbox, approvals), twin mode
-//   db/approvals.sql        one person asks, another says yes: the rules live in the business's own database (packages/approvals)
+//   db/approvals.sql        one person asks, another says yes: the rules live in the business's own database (packages/app/approvals)
 //   cockpit/*               client-owned roles.json + rendered T3 policy, Claude settings, Bifrost keys, upstream.lock
 //   gates.config.json       prodEntrypoints, so wire-reachability and T4-REALITY run from the first commit
 //   DISCOVERY-INTAKE.json   the 20-minute new-industry intake (pack's own, else the universal-starter default)
@@ -30,7 +30,7 @@ const DEFAULT_CATALOG = fileURLToPath(new URL("../../../corpus/store/starter-25-
 const json = (v: unknown): string => `${JSON.stringify(v, null, 2)}\n`;
 export const SELF_CHECK = "test/day0.test.ts";
 
-const APPROVALS_SQL = readFileSync(new URL("../../../packages/approvals/approvals.pg.sql", import.meta.url), "utf8");
+const APPROVALS_SQL = readFileSync(new URL("../../../packages/app/approvals/approvals.pg.sql", import.meta.url), "utf8");
 /** Runs in the client repo with plain `node --test`: it must never import the kit. */
 const SELF_CHECK_SOURCE = readFileSync(new URL("./templates/day0.test.ts.tpl", import.meta.url), "utf8");
 

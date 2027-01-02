@@ -3,11 +3,11 @@
  "source": {
   "repo": "sisodias/siso-ecosystem",
   "inputs": {
-   "corpus/strata/13-agent-compute-and-context-physics.json": "caf27bc97d83e1ae",
-   "corpus/infra/oss-physics-breakers.json": "df52b1636083d1b5",
+   "corpus/strata/13-agent-compute-and-context-physics.json": "f9d435fd6ca971c6",
+   "corpus/infra/oss-physics-breakers.json": "f15a37d022d76483",
    "corpus/infra/providers.json": "b6ebf300a53e1761",
    "packages/radar/candidates.json": "7a41aaa68b8bb9aa",
-   "packages/radar/benchmarks.json": "d8719728809bd7f7",
+   "packages/radar/benchmarks.json": "4061b0fb70e16e41",
    "IMPOSSIBLE-GOALS.json": "4a07b0844e53605a"
   },
   "stratum13Atoms": 18
@@ -93,7 +93,7 @@
    "headroom": "60x + 13-20x",
    "physicalFloor": "40 tok (now 65)",
    "repoPaths": [
-    "packages/evolve/deflate.ts",
+    "packages/radar/evolve/deflate.ts",
     "siso-token-factory/packages/token-factory/cascade.core.ts"
    ]
   },
@@ -105,8 +105,8 @@
    "physicalFloor": "0.172 ms rollback vs 146 ms clone",
    "repoPaths": [
     "packages/edg/compiler.ts",
-    "packages/vaccines",
-    "packages/vault"
+    "packages/scar-promote/vaccines",
+    "packages/scar-promote/vault"
    ]
   },
   {

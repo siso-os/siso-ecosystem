@@ -7,10 +7,15 @@ import { isRecord, parseJson, writeFileWhole } from '../packages/contract/contra
 
 const root = resolve(import.meta.dirname, '..');
 const out = join(root, '.out', 'speed');
+const DOOR_FILES: Readonly<Record<string, string>> = {
+  healer: 'packages/lint/healer/index.ts',
+  'live-types': 'packages/lint/live-types/index.ts',
+  'strip-cache': 'packages/testloop/strip-cache.ts',
+};
 const doors = ['ci', 'engine', 'healer', 'live-types', 'truth', 'testloop', 'strip-cache', 'wiring-gate'].map(name => ({
   name,
   key: name === 'strip-cache' ? './testloop/strip-cache' : './' + name,
-  file: name === 'strip-cache' ? 'packages/testloop/strip-cache.ts' : `packages/${name}/index.ts`,
+  file: DOOR_FILES[name] ?? `packages/${name}/index.ts`,
 }));
 
 async function generate(): Promise<void> {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// siso-types: the type errors of a project, from a checker that stays in memory (packages/live-types/index.ts).
+// siso-types: the type errors of a project, from a checker that stays in memory (packages/lint/live-types/index.ts).
 //   siso-types.ts [-p <tsconfig>] [--typeRoots <dir>]   the errors, as tsc --noEmit prints them. Exit 0 or 2, as tsc
 //   siso-types.ts --proof [...]                          the same question to Microsoft's compiler, which has the last word
 //   siso-types.ts lint --config <file> [--ignore <name>] <folder>...   what `ast-grep scan` says of these folders, in its own words. Exit 0, or as it
@@ -14,7 +14,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { askLint, askLive, askOxlint, liveBinary, makePin, sameAsPinned } from '../packages/live-types/index.ts';
+import { askLint, askLive, askOxlint, liveBinary, makePin, sameAsPinned } from '../packages/lint/live-types/index.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
@@ -162,7 +162,7 @@ export async function typesCli(args: readonly string[]): Promise<number> {
     return 'bin' in got ? 0 : 1;
   }
   if (verb === 'pin' && a && b) {
-    writeFileSync(root('packages/live-types/pin.json'), `${JSON.stringify(makePin(a, b), null, 2)}\n`);
+    writeFileSync(root('packages/lint/live-types/pin.json'), `${JSON.stringify(makePin(a, b), null, 2)}\n`);
     return 0;
   }
   if (verb === 'same' && a && b) {

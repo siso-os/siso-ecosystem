@@ -42,7 +42,7 @@ function pairs(value: unknown) {
 }
 
 async function releaseRun(input: unknown) {
-  const { releasePassed } = await import('../../packages/vaccines/index.ts');
+  const { releasePassed } = await import('../../packages/scar-promote/vaccines/index.ts');
   const { rc, passed, skipped, failed, workers, required, executed, planned, completed } =
     record(input, ['rc', 'passed', 'skipped', 'failed', 'workers', 'required', 'executed', 'planned', 'completed']);
   const run = { rc: count(rc), passed: count(passed), skipped: count(skipped), failed: count(failed), workers: name(workers),
@@ -109,7 +109,7 @@ export async function evidenceCheck(command: string, file: string) {
       return { ok: true, create, migrate: onceTableSql(name(table)), seal, clone: cloneSql(name(clone), name(template)) };
     }
     case 'shadow': {
-      const { compareObservations } = await import('../../packages/shadow/index.ts');
+      const { compareObservations } = await import('../../packages/deploy/shadow/index.ts');
       const { baseline, candidate } = record(json(file), ['baseline', 'candidate']);
       return findings(compareObservations(observation(baseline), observation(candidate)));
     }

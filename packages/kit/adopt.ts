@@ -33,7 +33,7 @@ const graftSpec = (id: string, sourceFiles: string | readonly string[], testFile
 };
 
 export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
-  graftSpec('vaccines', 'packages/vaccines/vaccine.ts', 'packages/vaccines/vaccine.test.ts',
+  graftSpec('vaccines', 'packages/scar-promote/vaccines/vaccine.ts', 'packages/scar-promote/vaccines/vaccine.test.ts',
     'Zero-dep ScarVaccine regression runner (pins real production scars as deterministic checks)'),
   graftSpec('reality-gates', 'packages/truth/reality-gates.ts', 'packages/truth/test/reality-gates.test.ts',
     'Five Lauren Tan T4-REALITY anti-fake gates (no-prod-stubs, conformance lock, Tier A/B/C, non-vacuous parity)'),
@@ -44,19 +44,19 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
   graftSpec('business-core', 'packages/contract/horizontal-physics.ts', 'packages/contract/horizontal-physics.test.ts',
     'Whole-number money ledger, role permissions and do-it-once commits',
     'packages/business-core'), // the app runs on it; under ops/ the kit's audit/factory-ratio counts it as tooling
-  graftSpec('approvals', ['approvals.ts', 'approvals.pg.sql', 'approvals.sqlite.sql'].map((f) => `packages/approvals/${f}`),
-    'packages/approvals/approvals.test.ts',
+  graftSpec('approvals', ['approvals.ts', 'approvals.pg.sql', 'approvals.sqlite.sql'].map((f) => `packages/app/approvals/${f}`),
+    'packages/app/approvals/approvals.test.ts',
     'Someone else approves exactly what they read, and it happens once: rules in PostgreSQL or SQLite, with cases to run on your own database',
     'packages/approvals'),
   graftSpec('do-once', ['do-once.ts', 'once-sqlite.ts', 'assert.ts'].map((f) => `packages/contract/${f}`),
     'packages/contract/once-sqlite.test.ts',
     'A form, a booking or a payment that is sent twice happens once, also after a crash. The SQLite store comes with it',
     'packages/do-once'),
-  graftSpec('hear-users', 'packages/hear-users/hear-users.ts', 'packages/hear-users/hear-users.test.ts',
+  graftSpec('hear-users', 'packages/app/hear-users/hear-users.ts', 'packages/app/hear-users/hear-users.test.ts',
     'Hear when something fails for a real visitor: the page, the kind, the status, how many and when. Off until you name your privacy page',
     'packages/hear-users'),
-  graftSpec('usage-recorder', ['recorder.ts', 'usage.ts', 'usage.sql', 'read.ts', 'README.md'].map((f) => `packages/hear-users/usage-recorder/${f}`),
-    'packages/hear-users/usage-recorder/usage.test.ts',
+  graftSpec('usage-recorder', ['recorder.ts', 'usage.ts', 'usage.sql', 'read.ts', 'README.md'].map((f) => `packages/app/hear-users/usage-recorder/${f}`),
+    'packages/app/hear-users/usage-recorder/usage.test.ts',
     'Which pages people open and which buttons they press: one import, one route, one table. Who and role from your own session, no typed text',
     'packages/usage-recorder'), // where products already hold their copy; `adopt --upgrade` finds it there
   graftSpec('edg-spec', 'packages/edg/spec.ts', 'packages/edg/spec.test.ts',

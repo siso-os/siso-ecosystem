@@ -3,7 +3,7 @@ language: typescript
 severity: error
 message: "Hardcoded Lima docker.sock path or unguarded limactl invocation breaks after native Apple Silicon cutover."
 note: "SCAR-032. Fix: route host daemon commands through a single native/Docker adapter (box.sh/box_native or env-exec) instead of hardcoding lima/<vm>/sock/docker.sock or invoking limactl directly."
-# packages/vaccines/host-scars.ts holds the SCAR-032 regex and brokenFixture string intentionally.
+# packages/scar-promote/vaccines/host-scars.ts holds the SCAR-032 regex and brokenFixture string intentionally.
 ignores:
   - "**/*.test.ts"
   - "**/*.test.tsx"

@@ -144,8 +144,8 @@ A row without its bug is refused too, so write one only for a mistake that code 
 A repo with a long older list, or several lists, calls the check directly:
 
 ```sh
-node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client>                                 # every night: all of them
-node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base origin/main --touched    # on a pull request
+node packages/scar-promote/vaccines/bin/siso-scar-guards.ts --replant --repo <client>                                 # every night: all of them
+node packages/scar-promote/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base origin/main --touched    # on a pull request
 ```
 
 With `--base`, only a new row must bring its bug, and no row may lose it. When a bug can no longer happen, remove its row

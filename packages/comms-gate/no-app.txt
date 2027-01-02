@@ -1,1 +1,0 @@
-Checks outbound email authentication, multi-channel delivery receipts, and human send-wall rules at build and CI time.

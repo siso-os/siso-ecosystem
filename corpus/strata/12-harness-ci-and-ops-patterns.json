@@ -66,7 +66,7 @@
       "summary": "On a red watched trunk, pick the nearest recorded green first-parent ancestor, reproduce both boundaries, bisect with --first-parent (infrastructure errors return skip code 125), confirm the culprit fails while its parent passes, then revert on a recovery branch and land it as a PR. No direct push, no force push; an ambiguous bisect reverts nothing.",
       "principle": "Recovery identifies a bad landing, not an arbitrary feature-branch ancestor, and always leaves evidence behind.",
       "physics": "Each incident checkout of the monorepo was about 3.5 GB and three of them filled a build machine, so only the newest incident keeps its checkout, and an older one is removed only if its lock is free, it made no revert, git status is clean and a remote holds its HEAD.",
-      "bedrockMapping": "packages/healer red-main bot; ties to disk invariants INV-03/INV-07 for incident checkout cleanup."
+      "bedrockMapping": "packages/lint/healer red-main bot; ties to disk invariants INV-03/INV-07 for incident checkout cleanup."
     },
     {
       "id": "S12-008",

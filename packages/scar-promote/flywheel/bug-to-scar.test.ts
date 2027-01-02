@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
-import { readPlants } from '../../vaccines/index.ts';
+import { readPlants } from '../vaccines/index.ts';
 import { compileBugToScar } from './index.ts';
 
 const PAY = 'export function pay(paid: boolean): string {\n  if (paid) return "nothing";\n  return "charged";\n}\n';

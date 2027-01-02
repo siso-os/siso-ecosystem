@@ -245,7 +245,7 @@
     {
      "says": "Let a machine compare the old and the new description, and refuse a change that breaks the other side.",
      "sure": "held",
-     "from": "packages/shadow/api-parity-gate.ts"
+     "from": "packages/deploy/shadow/api-parity-gate.ts"
     },
     {
      "says": "Each side writes down what it expects from the other, and both are tested against that.",
@@ -304,7 +304,7 @@
     {
      "says": "Our tool compares the two, and never excuses a difference in money, access or success.",
      "sure": "held",
-     "from": "packages/shadow/diff.ts"
+     "from": "packages/deploy/shadow/diff.ts"
     },
     {
      "says": "Keep the way back open. Our stop switch never blocks a step back.",

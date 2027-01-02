@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { field, parseJson } from '../contract/contract.api.ts';
 import { checkSqlSafety, findPoolPgBin, PoolDaemon, sockFile } from '../db/index.ts';
-import { heal } from '../healer/index.ts';
+import { heal } from '../lint/healer/index.ts';
 import { findSandboxBinary, probeSandbox, runSandboxed } from '../host/index.ts';
 import { resolveNativeBinary, type NativeTool } from '../host/native-bin.api.ts';
 import { loadRepoConfig, runGates } from '../gates/index.ts';

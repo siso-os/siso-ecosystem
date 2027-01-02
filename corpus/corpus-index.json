@@ -3,7 +3,7 @@
  "generatedAt": "2026-12-14",
  "fileCount": 31,
  "totalItems": 1122,
- "totalBytes": 894963,
+ "totalBytes": 895031,
  "entries": [
   {
    "id": "strata/01-coding-language-physics",
@@ -118,8 +118,8 @@
    "path": "strata/12-harness-ci-and-ops-patterns.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 36325,
-   "sha256": "ff5d59c1b8f3f9c96518f99f625c21ce98552bf15921197c249f689ce46bb14e",
+   "bytes": 36330,
+   "sha256": "bfc470c5d000246806c6e6a6ed5a66251919b95aa4b919c2b38a9e4b7c90d8dc",
    "itemCount": 26
   },
   {
@@ -127,8 +127,8 @@
    "path": "strata/13-agent-compute-and-context-physics.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 31830,
-   "sha256": "caf27bc97d83e1ae1e5e5637223051ed49f693c6e3711c7b018188de157d85ef",
+   "bytes": 31862,
+   "sha256": "f9d435fd6ca971c68d04fa0187d13006ef639b1175a1418172da6f41d4e5e9aa",
    "itemCount": 14
   },
   {
@@ -154,8 +154,8 @@
    "path": "infra/oss-physics-breakers.json",
    "group": "infra",
    "schema": "siso.gap-breaker-candidates/1",
-   "bytes": 56922,
-   "sha256": "df52b1636083d1b539baa06391d4993ff35c6d76ce31230a7938ce4fb1524ba1",
+   "bytes": 56941,
+   "sha256": "f15a37d022d764835d8734b384211edb217c053ade15e1a637a178dcc8f0f70c",
    "itemCount": 57
   },
   {
@@ -217,8 +217,8 @@
    "path": "store/starter-25-blocks.json",
    "group": "store",
    "schema": "siso.software-store-catalog/1",
-   "bytes": 40659,
-   "sha256": "a132fda4400c29eda21ffca5aeb81b81f6b341efee60dfd0a639dce70890f61f",
+   "bytes": 40671,
+   "sha256": "ec3941127ab1e77debad88b3c13f12f0d427aa38813fa45d6a241e935605334c",
    "itemCount": 25
   },
   {

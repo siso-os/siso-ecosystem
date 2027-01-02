@@ -3,7 +3,7 @@ language: typescript
 severity: error
 message: "In-place truncation of a .log file creates multi-GB sparse null holes on open non-O_APPEND daemon descriptors."
 note: "SCAR-029. Fix: rotate logs by atomic rename + reopen/USR1 (mv daemon.log daemon.log.1 && kill -USR1 $pid) or write through an O_APPEND pipe."
-# packages/vaccines/host-scars.ts holds the SCAR-029 brokenFixture string intentionally.
+# packages/scar-promote/vaccines/host-scars.ts holds the SCAR-029 brokenFixture string intentionally.
 ignores:
   - "**/*.test.ts"
   - "**/*.test.tsx"

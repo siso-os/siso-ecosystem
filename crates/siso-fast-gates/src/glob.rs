@@ -1,4 +1,4 @@
-//! Exact parity path-glob matcher matching `packages/gates/v2/source.ts` and `packages/docgc/scope.ts`.
+//! Exact parity path-glob matcher matching `packages/gates/v2/source.ts` and `packages/knowledge/docgc/scope.ts`.
 //!
 //! Supported syntax:
 //! - `**/` matches zero or more directory segments

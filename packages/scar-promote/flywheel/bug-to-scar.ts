@@ -2,7 +2,7 @@
 // caller reads the file, appends the row and writes the test. `search` is the fixed text as it stands, `replace` the bug.
 import { posix } from 'node:path';
 import { isRecord } from '../../contract/contract.api.ts';
-import { readPlants } from '../../vaccines/index.ts';
+import { readPlants } from '../vaccines/index.ts';
 
 export interface ScarRow {
   readonly id: string; readonly title: string; readonly machineGuard: string; readonly safeToDeleteWhen: string;

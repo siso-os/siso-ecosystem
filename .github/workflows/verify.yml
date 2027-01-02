@@ -664,7 +664,7 @@ jobs:
           ledger ledger packages/contract
           shard share packages/contract
           backoff backoff packages/contract
-          approvals approvals packages/approvals
+          approvals approvals packages/app/approvals
           landing landing packages/ci/landing-line.ts
           money money packages/contract
           policy-rls policy_rls packages/contract

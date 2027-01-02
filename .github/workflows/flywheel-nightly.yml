@@ -60,7 +60,7 @@ jobs:
       # Each engine is its own step and runs after a red one too: one broken engine must not hide the next.
       - name: vaccines, every scar guard and every old bug put back
         if: ${{ !cancelled() }}
-        run: node packages/vaccines/bin/siso-scar-guards.ts --replant --guards
+        run: node packages/scar-promote/vaccines/bin/siso-scar-guards.ts --replant --guards
       - name: scar-promote, no scar waits for a guard
         if: ${{ !cancelled() }}
         run: node packages/scar-promote/bin/siso-scar-promote.ts --check
