@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { signReceipt, suiteCommitment, type SuiteManifest } from '../miner/index.ts';
+import { signReceipt, suiteCommitment, type SuiteManifest } from '../bench/miner/index.ts';
 import { main } from './index.ts';
 
 test('judge CLI checks the signed JSONL against an independent head and never writes the ledger', t => {

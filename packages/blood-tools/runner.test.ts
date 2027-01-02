@@ -25,7 +25,9 @@ import {
 import { MOST } from './runner.ts';
 import { isRandom, SHAPES } from './oss-gate.core.ts';
 
-const HERE = import.meta.dirname, BUILDS = process.env['SISO_BLOOD_TOOLS'] ?? '';
+const HERE = import.meta.dirname, NAMED = process.env['SISO_BLOOD_TOOLS'] ?? '';
+// A host names the folder before anything is built into it, so a folder that is not there is no build. The workflow reads its sums after this.
+const BUILDS = existsSync(NAMED) ? NAMED : '';
 const { diet_fast: diet, oss_gate_fast: gate, edg_prove_fast: prove } = TOOLS;
 type Pick = <T>(from: ArrayLike<T>) => T;
 /** The same draws for the same seed. */
@@ -349,6 +351,16 @@ test('the launcher refuses a build it cannot trust', (t) => {
     writeFileSync(join(home, 'SHA256SUMS'), sums(home, 'edg_prove_fast.wasm'));
     assert.throws(() => run('edg_prove_fast', GRAPH, { builds: '', home }), why);
   }
+});
+
+test('without SISO_BLOOD_TOOLS a build is looked for where every native binary is, and one that is not ours is an error', (t) => {
+  const { SISO_BLOOD_TOOLS: _named, SISO_NATIVE_OFF: _off, ...rest } = process.env;
+  const ask = (env: NodeJS.ProcessEnv): number | null =>
+    spawnSync(process.execPath, [join(HERE, 'runner.ts'), 'diet_fast'], { input: log('a'), encoding: 'latin1', env: { ...rest, ...env } }).status;
+  const ours = standIn(t, 'diet_fast', 'cat').builds;
+  assert.equal(ask({ SISO_ECOSYSTEM_NATIVE_DIR: ours }), 1, 'it is found, and refused: SHA256SUMS does not name it');
+  assert.equal(ask({ SISO_ECOSYSTEM_NATIVE_DIR: ours, SISO_NATIVE_OFF: '1' }), 0);
+  assert.equal(ask({ SISO_ECOSYSTEM_NATIVE_DIR: ours, SISO_BLOOD_TOOLS: '' }), 0, 'an empty name still means none');
 });
 
 test('on the command line it prints and exits like the tool', (t) => {

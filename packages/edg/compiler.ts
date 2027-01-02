@@ -1,6 +1,6 @@
 // EDG compiler: graph spec -> plan -> static proof -> SQL + HTTP artifacts -> artifact read-back proof. A second prover reads the raw text.
 import { createHash } from "node:crypto";
-import { run } from "../blood-tools/index.ts";
+import { edgProve } from "./edg-prove.core.ts";
 import { buildPlan, parseGraph } from "./spec.ts";
 import type { Graph, GraphPlan } from "./spec.ts";
 import { emitPlatformSql, emitSql } from "./emit-sql.ts";
@@ -37,13 +37,13 @@ export function parseSpecText(specText: string): Graph {
 }
 
 /**
- * The same text through edg_prove_fast (packages/blood-tools). It reads the raw JSON, so it sees a key that is there twice; JSON.parse
+ * The same text through the second prover (edg-prove.core.ts). It reads the raw JSON, so it sees a key that is there twice; JSON.parse
  * keeps the last one and says nothing. What it finds is added to the proof. It reads printable ASCII without escapes only: exit 2 means
  * it could not read this text, and then the proof stands on the TypeScript prover alone.
  */
 function provenTwice(specText: string, proof: Proof): Proof {
   // One character per byte, or a letter above U+00FF would be cut down to some other one.
-  const { exit, out } = run("edg_prove_fast", Buffer.from(specText, "utf8").toString("latin1"));
+  const { exit, out } = edgProve(Buffer.from(specText, "utf8").toString("latin1"));
   if (exit !== 1) return proof;
   // No name it can read holds a quote or a backslash, so each finding is plain text here.
   const violations = [...out.matchAll(/"rule":"([^"]*)","at":"([^"]*)"/g)].map(([, rule = "", at = ""]): Counterexample => {

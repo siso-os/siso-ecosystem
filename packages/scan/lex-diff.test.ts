@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
 import { SeededRng } from '../dst/index.ts';
-import { ddminShrink } from '../equiv/index.ts';
+import { ddminShrink } from '../shadow/equiv/index.ts';
 import { blank, lexJs } from './lex.ts';
 
 type Lex = (src: string, jsx: boolean) => { readonly code: string };

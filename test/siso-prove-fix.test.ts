@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { classify, verdict } from '../packages/prove-fix/index.ts';
+import { classify, verdict } from '../packages/testloop/prove-fix/index.ts';
 
 const CLI = join(import.meta.dirname, '../bin/siso-prove-fix.ts');
 const command = 'node --test check.test.mjs';

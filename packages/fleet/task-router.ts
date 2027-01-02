@@ -40,7 +40,7 @@ export const TASK_ROUTES: readonly TaskRoute[] = [
   {
     task: 'add-package',
     edit: ['packages/<name>/index.ts', 'layers.json', 'package.json'],
-    example: 'packages/equiv/index.ts',
+    example: 'packages/shadow/equiv/index.ts',
     verify: 'TZ=UTC node --test test/doors.test.ts',
     budget: 'node bin/siso-format-check.ts',
   },

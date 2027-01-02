@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, existsSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { classifyRun, missingTests, tapNames, verdict as decide } from '../prove-fix/index.ts';
+import { classifyRun, missingTests, tapNames, verdict as decide } from './prove-fix/index.ts';
 export { classifyRun, tapNames };
 
 export type Outcome = 'pass' | 'assertion' | 'crash' | 'timeout' | 'missing' | 'empty';

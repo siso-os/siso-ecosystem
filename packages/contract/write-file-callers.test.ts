@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { writeAtomic } from '../fix/index.ts';
+import { writeAtomic } from '../healer/fix/index.ts';
 import { heal } from '../healer/index.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'write-callers-')));

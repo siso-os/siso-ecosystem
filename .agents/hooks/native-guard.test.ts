@@ -41,6 +41,10 @@ test('guard.sh takes a plain yes or no from the compiled guard, and asks the rul
   const call = '{"command":"printf \'%s\\n\' \\"$x\\" \\\\ 100% é"}';
   assert.deepEqual(ask(call), [0, `rules bash-guard ${call}`], 'the call reaches the rules as it was');
   assert.deepEqual(ask('stop'), [2, 'rules bash-guard stop']);
+  const hydrated = join(dir, 'hydrated');
+  mkdirSync(hydrated);
+  program(join(hydrated, 'siso-command-guard-any-host'), 'cat >/dev/null; printf allow');
+  assert.deepEqual(ask('stop', { SISO_ECOSYSTEM_NATIVE_DIR: hydrated }), [0, ''], "Bedrock's own folder is before the older variable's");
   const named = program(join(dir, 'named'), 'cat >/dev/null; printf allow');
   assert.deepEqual(ask('stop', { SISO_COMMAND_GUARD_BIN: named, SISO_NATIVE_OFF: '1' }), [0, ''], 'a named one is used whatever else is set');
 });

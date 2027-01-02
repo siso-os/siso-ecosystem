@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { TOMBSTONE_SCHEMA } from '../miner/index.ts';
+import { TOMBSTONE_SCHEMA } from './miner/index.ts';
 import { fileValue, iterations, logValue, Missing } from './iterations.ts';
 
 const timestamp = '2026-12-01T00:00:00Z';

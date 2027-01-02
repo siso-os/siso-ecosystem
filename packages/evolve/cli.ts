@@ -13,7 +13,7 @@ import { briefPacket, buildBrief, estimateTokens, renderBrief } from './brief.ts
 import { achievedMultiplier, gapMultiplier, goalScore, parseGoals, progressToFloorPct, rankGoals, remainingMultiplier } from './goals.ts';
 import type { GoalsFile } from './goals.ts';
 import { evaluateCandidate } from './ratchet.ts';
-import { judge } from '../miner/index.ts';
+import { judge } from '../bench/miner/index.ts';
 import { parseJson } from '../contract/contract.api.ts';
 import { defaultRunners } from './runners.ts';
 import type { Runners } from './runners.ts';

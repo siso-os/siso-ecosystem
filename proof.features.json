@@ -2466,8 +2466,8 @@
   {
    "id": "equiv.merkle-ddmin",
    "paths": [
-    "packages/equiv/merkle-ddmin.ts",
-    "packages/equiv/index.ts",
+    "packages/shadow/equiv/merkle-ddmin.ts",
+    "packages/shadow/equiv/index.ts",
     "packages/evolve/wave2b-direct.test.ts"
    ],
    "verifier": [
@@ -2478,7 +2478,7 @@
    "planted": [
     {
      "id": "M-V140-EQUIV-UUID",
-     "file": "packages/equiv/merkle-ddmin.ts",
+     "file": "packages/shadow/equiv/merkle-ddmin.ts",
      "from": "if (typeof val === 'string' && UUID_RE.test(val)) {",
      "to": "if (val === '__never_uuid__') {"
     }

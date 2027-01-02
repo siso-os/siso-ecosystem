@@ -19,7 +19,7 @@ import {
   validateArenaReceipt,
   type ArenaReceipt,
   type SecretScanSuite,
-} from '../packages/arena/index.ts';
+} from '../packages/bench/arena/index.ts';
 
 const USAGE = [
   'usage: siso arena [--suite bedrock-self|secret-scan] [--rounds N] [--warmup N]',

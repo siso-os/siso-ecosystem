@@ -8,7 +8,7 @@
 //   2. refuses anything not strictly newer (monotonic semver); a version or commit seen before with other bytes is a
 //      tag mutation and is refused; a release that failed its health gate, or was rolled back, is never retried
 //   3. accepts only a tag-pinned https://github.com/<owner>/<repo>/releases/download/<tag>/<asset> of an allowed repo,
-//      then checks length and SHA-256 BEFORE unpacking a byte (packages/archive/ustar.ts unpacks fail-closed)
+//      then checks length and SHA-256 BEFORE unpacking a byte (packages/deploy/archive/ustar.ts unpacks fail-closed)
 //   4. starts the release on the idle blue/green slot and health-gates it there: a release that never answers never
 //      takes traffic and never moves `current`
 //   5. swaps `current` atomically (symlink + rename), moves traffic (kamal-proxy deploy: health-checked, drained),
@@ -28,7 +28,7 @@ import { err, ok, type Parsed } from '../contract/index.ts'
 import { findSecrets, isRecord, parseStrictJson, redact, shape, takePidLock, unknownKeys, writeFileWhole } from '../contract/contract.api.ts'
 import { formatProbe, probeTool } from '../host/index.ts'
 import { RetryBudget, retry, withWideEvent, type WideEventRecord } from '../contract/reliability.api.ts'
-import { collectDir, packTarGz, readTarGz, TAR_LIMITS, unsafePath, writeEntries } from '../archive/index.ts'
+import { collectDir, packTarGz, readTarGz, TAR_LIMITS, unsafePath, writeEntries } from './archive/index.ts'
 import { activeLevels, killedFor, loadReleaseConfig } from './release-gate.ts'
 
 // ---------------------------------------------------------------------------------------------------------- names

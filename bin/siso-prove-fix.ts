@@ -2,7 +2,7 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { proveFix, type Options } from '../packages/prove-fix/index.ts';
+import { proveFix, type Options } from '../packages/testloop/prove-fix/index.ts';
 
 const USAGE = 'usage: siso-prove-fix [--repo DIR] [--base REF] [--head REF | --worktree] --test "<cmd>"'
   + ' [--test-file PATH]... [--runs N] [--timeout-ms N] [--name LABEL] [--json]\n';

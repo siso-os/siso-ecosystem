@@ -5,7 +5,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { packTarGz } from '../archive/index.ts'
+import { packTarGz } from './archive/index.ts'
 import { makeTmp, must, put } from '../../test-support/harness.ts'
 import * as pd from './pull-deploy.ts'
 const keys = (): { pub: string; priv: string } => {

@@ -3,9 +3,9 @@
 // and fresh (mtime >= all crate sources), and transparently falls back to a memoized pure-TS reference matcher.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { sha256 } from '../contract/contract.api.ts';
+import { nativeBinDirs } from '../scan/native-dirs.api.ts';
 
 const IMPORTED = /\b(?:from|import|require)\s*\(?\s*(['"])[^'"\n]*\1/g;
 const JOINED = /(['"`])\s*,\s*(['"`])/g;
@@ -158,12 +158,11 @@ export function findFactIndexBin(
   const crateDir = opts.crateDir ?? DEFAULT_CRATE_DIR;
   const ext = process.platform === 'win32' ? '.exe' : '';
   const named = env['SISO_FACT_INDEX_BIN'];
-  const cache = env['SISO_NATIVE_BIN_DIR'] ?? join(homedir(), '.cache/siso-ecosystem/bin');
   const candidates = opts.candidates ?? (named !== undefined ? [resolve(named)] : env['SISO_NATIVE_OFF'] === '1' ? [] : [
     join(root, `.out/bin/siso-fact-index${ext}`),
     join(root, `.out/cargo-target-fact-index/release/siso-fact-index${ext}`),
     join(root, `.out/cargo-target/release/siso-fact-index${ext}`),
-    resolve(cache, `siso-fact-index-${process.platform}-${process.arch}`),
+    ...nativeBinDirs(env).map((dir) => resolve(dir, `siso-fact-index-${process.platform}-${process.arch}`)),
     join(crateDir, `target/release/siso-fact-index${ext}`),
   ]);
   const sources = crateSourcePaths(crateDir);
