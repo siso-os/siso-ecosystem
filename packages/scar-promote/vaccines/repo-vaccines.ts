@@ -18,6 +18,8 @@ export interface RepoVaccineState {
   readonly guardBytes: Readonly<Record<string, number>>;
   readonly statusBytes: number | null;
   readonly statusHowToUpdate: string | null;
+  /** True for the Bedrock repository itself; false for consumer repos that do not own BEDROCK-STATUS.json. */
+  readonly isBedrockRepo?: boolean;
 }
 
 interface ScarEntry {
@@ -73,7 +75,9 @@ export function scanRepoVaccineState(repoRoot: string, guardPaths: readonly stri
       statusHowToUpdate = null;
     }
   }
-  return { scarCount, malformedScars, guardBytes, statusBytes, statusHowToUpdate };
+  const sisoEntry = join(root, 'bin', 'siso.ts');
+  const isBedrockRepo = existsSync(sisoEntry) && statSync(sisoEntry).isFile() && !existsSync(join(root, 'bedrock.pin'));
+  return { scarCount, malformedScars, guardBytes, statusBytes, statusHowToUpdate, isBedrockRepo };
 }
 
 /** Build real, self-tested ScarVaccines from the repo's SCARS.json registry plus built-in repo invariants. */
@@ -123,10 +127,20 @@ export function loadRepoVaccines(repoRoot: string): {
       id: 'VAC-STATUS-ROUTE-VALID',
       scarOrigin: 'FORENSIC-1',
       invariant: 'BEDROCK-STATUS.json <= 400 bytes with valid route verb',
-      brokenFixture: { scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 512, statusHowToUpdate: 'node bin/siso.ts ctx <task>' },
-      fixedFixture: { scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
+      brokenFixture: {
+        scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 512,
+        statusHowToUpdate: 'node bin/siso.ts ctx <task>', isBedrockRepo: true,
+      },
+      fixedFixture: {
+        scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 240,
+        statusHowToUpdate: 'node bin/siso.ts route <task>', isBedrockRepo: true,
+      },
       check: (state) => {
-        if (state.statusBytes === null) return { ok: false, detail: 'BEDROCK-STATUS.json missing' };
+        if (state.statusBytes === null) {
+          return state.isBedrockRepo === false
+            ? { ok: true, detail: 'not bedrock repo' }
+            : { ok: false, detail: 'BEDROCK-STATUS.json missing' };
+        }
         if (state.statusBytes > 400) return { ok: false, detail: `BEDROCK-STATUS.json is ${state.statusBytes}B > 400B` };
         if (state.statusHowToUpdate !== 'node bin/siso.ts route <task>') {
           return { ok: false, detail: `BEDROCK-STATUS.json howToUpdate="${state.statusHowToUpdate ?? ''}" is stale` };
