@@ -106,7 +106,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathS
     catch (e) { return usage(`unreadable tree: ${String(e)}`); }
   };
   const result = run();
-  console.log(v['json'] ? JSON.stringify(result) : `${result.class} ${result.baseHash.slice(0, 12)} -> ${result.headHash.slice(0, 12)}`
-    + `${result.changedRuntimeFiles.length ? `\n  ${result.changedRuntimeFiles.join('\n  ')}` : ''}`);
+  const files = result.changedRuntimeFiles.map((f) => `\n  ${f}`).join('');
+  console.log(v['json'] ? JSON.stringify(result) : `${result.class} ${result.baseHash.slice(0, 12)} -> ${result.headHash.slice(0, 12)}${files}`);
   process.exit(result.class === 'Z' ? 0 : 1);
 }
