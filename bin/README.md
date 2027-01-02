@@ -80,13 +80,13 @@ These commands read local evidence. They do not send requests, execute SQL, acqu
 
 #### Rehearse a release's migrations
 
-`node bin/siso.ts db-rehearse` runs the new migrations on a private copy of the real database and compares it with a second copy they
+`node bin/siso-db-rehearse.ts` runs the new migrations on a private copy of the real database and compares it with a second copy they
 never touched. It names every table, column, constraint, policy and row that would be gone or changed, and both copies are deleted
 however it ends. The database itself is only read.
 
 ```sh
-node bin/siso.ts db-rehearse --sqlite data/app.db --repo ../app --ledger schema_migrations.name
-node bin/siso.ts db-rehearse --postgres-env DATABASE_URL --repo ../app --from 0042_add_city.sql --json
+node bin/siso-db-rehearse.ts --sqlite data/app.db --repo ../app --ledger schema_migrations.name
+node bin/siso-db-rehearse.ts --postgres-env DATABASE_URL --repo ../app --from 0042_add_city.sql --json
 ```
 
 - `--ledger table.column` leaves out the migrations the database has had. Otherwise say `--from <file>` or `--all`.

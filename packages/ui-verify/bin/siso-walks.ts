@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// siso role-walk | form-walk: screens as each role sees them, and fields as a person types into them.
+// siso-walks role-walk | form-walk: screens as each role sees them, and fields as a person types into them.
 // Exit 0 clean, 1 findings, 2 it could not run.
 import { realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -11,8 +11,8 @@ import type { Browser } from '../chrome.ts';
 import { formatForms, walkForms } from '../form-walk.ts';
 import { formatWalk, walkRoles, type RoleWalkOptions, type WalkRole } from '../role-walk.ts';
 
-const USAGE = `usage: siso role-walk --url <app> --manifest <roles.json> [--json]
-       siso form-walk --url <page> [<page>...] [--cookie-file <0600 file>] [--json]
+const USAGE = `usage: siso-walks role-walk --url <app> --manifest <roles.json> [--json]
+       siso-walks form-walk --url <page> [<page>...] [--cookie-file <0600 file>] [--json]
 `;
 const ANY = /\S/, PATH = /^\//;
 

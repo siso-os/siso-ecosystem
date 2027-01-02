@@ -1,5 +1,5 @@
 // form-walk: type into every field of a page, one key at a time, and hold the field to what a person expects of it.
-//   siso form-walk --url http://127.0.0.1:3000/orders/new [<page>...] [--cookie-file <0600 file>] [--json]
+//   siso-walks form-walk --url http://127.0.0.1:3000/orders/new [<page>...] [--cookie-file <0600 file>] [--json]
 // It waits half-way and at the end, because a save or a refresh that comes back late is what wipes a field. It presses no button and
 // submits nothing, but the page's own saving while typing does go out, so it opens loopback and dev.* only.
 import { isRecord } from '../contract/contract.api.ts';

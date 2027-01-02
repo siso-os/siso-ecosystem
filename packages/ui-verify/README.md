@@ -37,7 +37,7 @@ every fault.
 Signs in as each role, opens every link on its menu, and opens the screens it must not have. Every visit is a fresh browser that only reads.
 
 ```sh
-node bin/siso.ts role-walk --url http://127.0.0.1:3000 --manifest roles.json [--json]
+node packages/ui-verify/bin/siso-walks.ts role-walk --url http://127.0.0.1:3000 --manifest roles.json [--json]
 ```
 
 ```json
@@ -64,7 +64,7 @@ node bin/siso.ts role-walk --url http://127.0.0.1:3000 --manifest roles.json [--
 ## Fields that stay put (`form-walk`)
 
 ```sh
-node bin/siso.ts form-walk --url http://127.0.0.1:3000/orders/new [<page>...] [--cookie-file me.cookies] [--json]
+node packages/ui-verify/bin/siso-walks.ts form-walk --url http://127.0.0.1:3000/orders/new [<page>...] [--cookie-file me.cookies] [--json]
 ```
 
 Types into every field with real keys and looks after each: is the keyboard still there, is the text what was typed, does the next key go to

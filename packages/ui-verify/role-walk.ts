@@ -1,5 +1,5 @@
 // role-walk: open every screen a role is offered, signed in as that role, and every screen it must not have.
-//   siso role-walk --manifest roles.json --url http://127.0.0.1:3000 [--json]
+//   siso-walks role-walk --manifest roles.json --url http://127.0.0.1:3000 [--json]
 // The screens come from the menu itself, so a new menu item is walked without anyone listing it. Every visit is a browser of its own, and
 // it only reads: a request that is not GET, HEAD or OPTIONS is refused, and a link that signs out is not followed.
 import { isRecord, mapBounded } from '../contract/contract.api.ts';

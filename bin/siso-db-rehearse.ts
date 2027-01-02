@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// siso db-rehearse: run the next release's migrations on a private copy of the real database, and say what they would take away.
+// siso-db-rehearse: run the next release's migrations on a private copy of the real database, and say what they would take away.
 // Exit 0 nothing is lost, 1 something would be lost or a file fails, 2 the rehearsal could not run.
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPgBin, RehearsalError, rehearseMigrations, type RehearsalReport, type RehearsalTarget } from '../packages/db/index.ts';
 
-const USAGE = `usage: siso db-rehearse (--sqlite <file> | --postgres-env <NAME>) [--repo <dir>] [--migrations <dir>]
+const USAGE = `usage: siso-db-rehearse (--sqlite <file> | --postgres-env <NAME>) [--repo <dir>] [--migrations <dir>]
          (--ledger <table.column> | --from <file name> | --all) [--allow <key>]... [--tmp <dir>] [--json]
   --postgres-env  the variable that holds the postgres:// address, so that no password is typed on a command line
   --ledger        where the database lists the migrations it has had; only the others are run
@@ -48,7 +48,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
     else print(report, io);
     return report.ok ? 0 : 1;
   } catch (error) {
-    io.err(`siso db-rehearse: ${error instanceof Error ? error.message : 'failed'}\n${error instanceof RehearsalError ? USAGE : ''}`);
+    io.err(`siso-db-rehearse: ${error instanceof Error ? error.message : 'failed'}\n${error instanceof RehearsalError ? USAGE : ''}`);
     return 2;
   }
 }
