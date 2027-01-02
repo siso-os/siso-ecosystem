@@ -1,5 +1,71 @@
 id: ban-floating-json-parse-unvalidated
 snapshots:
+  "/* @type {unknown} */\nconst v = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 32
+      end: 47
+  "/** @type {Config} */ const v = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 32
+      end: 47
+  "/** @type {any} */ const v = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 29
+      end: 44
+  "/** @type {unknown | string} */ const v = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 42
+      end: 57
+  "/** @type {unknown} */\n/** @type {any} */\nconst v = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 52
+      end: 67
+  "/** @type {unknown} */ const a = 1, b = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 40
+      end: 55
+  "/** @type {unknown} */ const a = 1; const b = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 46
+      end: 61
+  "/** @type {unknown} */ const fn = () => JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 40
+      end: 55
+  "/** @type {unknown} */ const v = JSON.parse(raw).foo;":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 33
+      end: 48
+  "/** @type {unknown} */ const { a } = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 37
+      end: 52
+  "// @type {unknown}\nconst v = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 29
+      end: 44
   const body = await req.json();:
     labels:
     - source: req.json()
@@ -18,6 +84,30 @@ snapshots:
       style: primary
       start: 19
       end: 29
+  "const v = /** @type {Config} */ (JSON.parse(raw));":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 33
+      end: 48
+  "const v = /** @type {any} */ (JSON.parse(raw));":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 30
+      end: 45
+  "const v = /** @type {unknown} */ (JSON.parse(raw).foo);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 34
+      end: 49
+  "const v = /** @type {unknown} */ JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 33
+      end: 48
   const v = JSON.parse(raw);:
     labels:
     - source: JSON.parse(raw)
