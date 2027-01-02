@@ -3,7 +3,7 @@
 // relative @import inside/after @layer blocks, and real-browser @layer reset regressions.
 
 export interface CssFileInput { readonly name: string; readonly content: string }
-export interface HtmlLayerOrderOptions { readonly hasLazyCssChunks?: boolean; readonly layerOrder?: readonly string[] }
+export interface HtmlLayerOrderOptions { readonly hasLazyCssChunks?: boolean; readonly layerOrder?: readonly string[]; readonly htmlPath?: string }
 export type LayerOrderViolationCode =
   | 'BODY_STYLESHEET_WITHOUT_HEAD_LAYER_ANCHOR'
   | 'LAZY_CSS_WITHOUT_HEAD_LAYER_ANCHOR'
@@ -38,11 +38,22 @@ const mkResetViolation = (code: ResetRegressionViolationCode, selector: string, 
 
 const stripHtmlComments = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, '');
 const stripCssComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-const normAsset = (raw: string): string => raw.split(/[?#]/)[0]?.replace(/^\.?\/+/, '').toLowerCase() ?? '';
+const REMOTE_URL_RE = /^(?:https?:|\/\/|data:)/i;
+const normAsset = (raw: string): string => raw.replaceAll('\\', '/').split(/[?#]/)[0]?.replace(/^\.?\/+/, '').toLowerCase() ?? '';
 const attrVal = (attrs: string, name: string): string => {
   const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`, 'i').exec(attrs);
   return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim();
 };
+
+function resolveRelativeAsset(htmlPath: string, href: string): string {
+  const cleanHref = href.split(/[?#]/)[0]?.trim() ?? '';
+  if (cleanHref === '' || cleanHref.startsWith('/') || REMOTE_URL_RE.test(cleanHref)) return '';
+  const segs = normAsset(htmlPath).split('/').slice(0, -1).filter(Boolean);
+  for (const part of cleanHref.replaceAll('\\', '/').split('/')) {
+    if (part === '..') { if (segs.length > 0) segs.pop(); } else if (part !== '' && part !== '.') segs.push(part.toLowerCase());
+  }
+  return segs.join('/');
+}
 
 function extractHeadAndAfter(html: string): { readonly head: string; readonly afterHead: string } {
   const clean = stripHtmlComments(html);
@@ -58,35 +69,67 @@ function isStylesheetLink(attrs: string): boolean {
   return relTokens.includes('preload') && attrVal(attrs, 'as').toLowerCase() === 'style' && /\bstylesheet\b/i.test(attrVal(attrs, 'onload'));
 }
 
-function matchCssFile(href: string, cssFiles: readonly CssFileInput[]): CssFileInput | undefined {
-  const target = normAsset(href);
+export function extractStylesheetHrefs(html: string): readonly string[] {
+  const hrefs: string[] = [];
+  for (const m of stripHtmlComments(html).matchAll(/<link\b([^>]*?)>/gi)) {
+    const attrs = m[1] ?? '';
+    const href = isStylesheetLink(attrs) ? attrVal(attrs, 'href') : '';
+    if (href !== '') hrefs.push(href);
+  }
+  return hrefs;
+}
+
+const matchesSuffix = (file: CssFileInput, suffix: string): boolean => { const n = normAsset(file.name); return n === suffix || n.endsWith(`/${suffix}`); };
+
+export function matchCssFile(
+  href: string, cssFiles: readonly CssFileInput[], htmlPath?: string, mode: 'scoped' | 'strict' = 'scoped',
+): CssFileInput | undefined {
+  const trimmed = href.trim();
+  if (trimmed === '' || REMOTE_URL_RE.test(trimmed)) return undefined;
+  const rel = htmlPath === undefined ? '' : resolveRelativeAsset(htmlPath, trimmed);
+  if (rel !== '') { const hit = cssFiles.find((f) => normAsset(f.name) === rel); if (hit) return hit; }
+  const target = normAsset(trimmed);
   if (target === '') return undefined;
-  return cssFiles.find((f) => { const n = normAsset(f.name); return n === target || n.endsWith(`/${target}`) || target.endsWith(`/${n}`); });
+  const direct = cssFiles.find((f) => { const n = normAsset(f.name); return n === target || n.endsWith(`/${target}`) || target.endsWith(`/${n}`); });
+  if (direct || mode === 'strict') return direct;
+  const segs = target.split('/').filter(Boolean);
+  for (let i = 1; i <= segs.length - 2; i++) {
+    const mounted = cssFiles.find((f) => matchesSuffix(f, segs.slice(i).join('/')));
+    if (mounted) return mounted;
+  }
+  if (segs.length >= 2) {
+    const byBase = cssFiles.filter((f) => matchesSuffix(f, segs.at(-1) ?? ''));
+    if (byBase.length === 1) return byBase[0];
+  }
+  return undefined;
 }
 
 function collectCssPreludeLayers(css: string, out: string[]): void {
   const clean = stripCssComments(css);
+  const firstBrace = maskCssStringsAndComments(css).indexOf('{');
+  const prelude = firstBrace >= 0 ? clean.slice(0, firstBrace) : clean;
   const push = (raw: string): void => { const n = raw.trim().toLowerCase(); if (n !== '' && !out.includes(n)) out.push(n); };
   const stmtRe = /@layer\s+([^{};@]+);|@import\b[^;]*\blayer\(\s*([^)\s]+)\s*\)[^;]*;/gi;
-  for (const m of clean.matchAll(stmtRe)) {
+  for (const m of prelude.matchAll(stmtRe)) {
     if (m[1] !== undefined) { for (const name of m[1].split(',')) push(name); }
     else if (m[2] !== undefined) push(m[2]);
   }
 }
 
-function extractHeadLayersAndCount(headHtml: string, cssFiles: readonly CssFileInput[]): { readonly layers: readonly string[]; readonly headStyles: number } {
+function extractHeadLayersAndCount(
+  headHtml: string, cssFiles: readonly CssFileInput[], htmlPath?: string,
+): { readonly layers: readonly string[]; readonly headStyles: number } {
   const layers: string[] = [];
   let headStyles = 0;
+  let seenLayerBlock = false;
   const tokenRe = /<style\b[^>]*>([\s\S]*?)<\/style\s*>|<link\b([^>]*?)>/gi;
   for (const m of headHtml.matchAll(tokenRe)) {
-    if (m[1] !== undefined) {
-      headStyles++;
-      collectCssPreludeLayers(m[1], layers);
-    } else if (m[2] !== undefined && isStylesheetLink(m[2])) {
-      headStyles++;
-      const matched = matchCssFile(attrVal(m[2], 'href'), cssFiles);
-      if (matched) collectCssPreludeLayers(matched.content, layers);
-    }
+    let css: string | undefined;
+    if (m[1] !== undefined) { headStyles++; css = m[1]; }
+    else if (m[2] !== undefined && isStylesheetLink(m[2])) { headStyles++; css = matchCssFile(attrVal(m[2], 'href'), cssFiles, htmlPath)?.content; }
+    if (css === undefined) continue;
+    if (!seenLayerBlock) collectCssPreludeLayers(css, layers);
+    if (/@layer\s+[^{};@]+\{/i.test(stripCssComments(css))) seenLayerBlock = true;
   }
   return { layers, headStyles };
 }
@@ -192,7 +235,7 @@ export function auditHtmlLayerOrder(
   html: string, cssFiles: readonly CssFileInput[] = [], opts: HtmlLayerOrderOptions = {},
 ): LayerOrderAuditResult {
   const { head, afterHead } = extractHeadAndAfter(html);
-  const { layers: headDeclaredLayers, headStyles } = extractHeadLayersAndCount(head, cssFiles);
+  const { layers: headDeclaredLayers, headStyles } = extractHeadLayersAndCount(head, cssFiles, opts.htmlPath);
   const bodyStylesheetCount = countBodyStylesheetTriggers(afterHead, headStyles);
   const anchor = evaluateHeadLayerAnchor(headDeclaredLayers, opts.layerOrder);
   const violations: LayerOrderViolation[] = [];

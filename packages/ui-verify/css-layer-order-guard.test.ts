@@ -139,6 +139,50 @@ test('auditHtmlLayerOrder: Tailwind v4, custom layerOrder, Vite head <link> CSS,
   assert.equal(explicitLazy.violations[0]?.code, 'LAZY_CSS_WITHOUT_HEAD_LAYER_ANCHOR');
 });
 
+test('auditHtmlLayerOrder: CSP style-src self <link> layer anchor, mounted prefixes, relative hrefs, and late/post-rule rejection', () => {
+  const cspMountedHtml = [
+    '<!doctype html><html><head>',
+    '<link rel="stylesheet" href="/ui/shared/layers.css">',
+    '<link rel="stylesheet" href="/ui/shared/reset.css">',
+    '</head><body><div id="root"></div></body></html>',
+  ].join('\n');
+  const cspCss = [
+    { name: 'apps/app-a/shared/layers.css', content: '@charset "utf-8";\n@layer reset, base, kit, app, utilities, overrides;\n' },
+    { name: 'apps/app-a/shared/reset.css', content: '@layer reset { button { all: unset; } }\n' },
+  ];
+  const cspOk = auditHtmlLayerOrder(cspMountedHtml, cspCss, { htmlPath: 'apps/app-a/pages/index.html' });
+  assert.equal(cspOk.ok, true, JSON.stringify(cspOk.violations));
+  assert.deepEqual(cspOk.headDeclaredLayers, ['reset', 'base', 'kit', 'app', 'utilities', 'overrides']);
+
+  const relHtml = '<html><head><link rel="stylesheet" href="../shared/layers.css"></head><body></body></html>';
+  const relOk = auditHtmlLayerOrder(relHtml, cspCss, { htmlPath: 'apps/app-a/pages/index.html' });
+  assert.equal(relOk.ok, true, JSON.stringify(relOk.violations));
+
+  // Rule before @layer statement MUST NOT count as a valid prelude anchor.
+  const lateStmtCss = [
+    { name: 'apps/app-a/shared/layers.css', content: '.btn { color: red; }\n@layer reset, base, kit, app;\n' },
+    { name: 'apps/app-a/shared/reset.css', content: '@layer reset { button { all: unset; } }\n' },
+  ];
+  const lateStmt = auditHtmlLayerOrder(cspMountedHtml, lateStmtCss, { htmlPath: 'apps/app-a/pages/index.html' });
+  assert.equal(lateStmt.ok, false);
+  assert.equal(lateStmt.violations[0]?.code, 'LAZY_CSS_WITHOUT_HEAD_LAYER_ANCHOR');
+
+  // Earlier <link> opening an @layer block before layers.css MUST fail.
+  const wrongOrderHtml = [
+    '<html><head>',
+    '<link rel="stylesheet" href="/ui/shared/kit.css">',
+    '<link rel="stylesheet" href="/ui/shared/layers.css">',
+    '</head><body></body></html>',
+  ].join('\n');
+  const wrongOrder = auditHtmlLayerOrder(wrongOrderHtml, [
+    { name: 'apps/app-a/shared/kit.css', content: '@layer kit { .btn { padding: 8px; } }\n' },
+    { name: 'apps/app-a/shared/layers.css', content: '@layer reset, base, kit, app;\n' },
+    { name: 'apps/app-a/shared/reset.css', content: '@layer reset { button { all: unset; } }\n' },
+  ], { htmlPath: 'apps/app-a/pages/index.html' });
+  assert.equal(wrongOrder.ok, false);
+  assert.equal(wrongOrder.violations[0]?.code, 'LAZY_CSS_WITHOUT_HEAD_LAYER_ANCHOR');
+});
+
 test('auditHtmlLayerOrder: unexpanded relative @import (./, ../, bare) inside/after @layer, respecting comments and escaped quotes', () => {
   const headAnchored = '<html><head><style>@layer reset, base, kit, app;</style></head><body><link rel="stylesheet" href="/m.css"></body></html>';
 
