@@ -4,13 +4,16 @@ import { readFileSync } from 'node:fs';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { diffLiveAuditReceipts, evaluateLiveAudit, formatLiveAuditTable } from './audit-live-eval.ts';
 import { collectLiveSnapshots, type ProbeRuntimeOptions } from './audit-live-probe.ts';
+import { SAMPLE_LIVE_ESTATE_MANIFEST } from './audit-live.sample.ts';
 import {
   LIVE_AUDIT_SCHEMA, parseLiveAuditManifest,
   type EdgeProbeSnapshot, type HostProbeSnapshot, type LiveAuditDiff, type LiveAuditManifest, type LiveAuditReceipt,
 } from './audit-live-types.ts';
 
 export const LIVE_AUDIT_USAGE = `usage: siso audit live --manifest <estate.json> [--host <name|all>] [--json] [--diff <prev.json>] [--strict]
+       siso audit live --sample
   --manifest FILE   Estate manifest (schema: siso.live-estate/1)
+  --sample          Print a generic redacted siso.live-estate/1 manifest template
   --host NAME|all   Filter to one host alias or 'all' (default: all)
   --json            Emit redacted siso.live-audit/1 JSON receipt
   --diff FILE       Compare against a prior siso.live-audit/1 JSON receipt
@@ -23,6 +26,7 @@ export interface LiveAuditCliOptions {
   readonly json: boolean;
   readonly diffPath: string | null;
   readonly strict: boolean;
+  readonly sample: boolean;
   readonly help: boolean;
 }
 
@@ -44,12 +48,15 @@ export function parseLiveAuditArgs(argv: readonly string[]): LiveAuditCliOptions
   let json = false;
   let diffPath: string | null = null;
   let strict = false;
+  let sample = false;
   let help = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
       help = true;
+    } else if (arg === '--sample') {
+      sample = true;
     } else if (arg === '--json') {
       json = true;
     } else if (arg === '--strict') {
@@ -70,7 +77,7 @@ export function parseLiveAuditArgs(argv: readonly string[]): LiveAuditCliOptions
       throw new Error(`unknown flag: ${String(arg)}`);
     }
   }
-  return { manifestPath, hostFilter, json, diffPath, strict, help };
+  return { manifestPath, hostFilter, json, diffPath, strict, sample, help };
 }
 
 export function filterManifestByHost(manifest: LiveAuditManifest, hostFilter: string): LiveAuditManifest {
@@ -94,13 +101,14 @@ function parsePriorReceipt(raw: unknown): LiveAuditReceipt {
   const auditedAt = typeof raw['auditedAt'] === 'string' ? raw['auditedAt'] : '';
   const estate = typeof raw['estate'] === 'string' ? raw['estate'] : '';
   const digestSha256 = typeof raw['digestSha256'] === 'string' ? raw['digestSha256'] : '';
+  const strField = (v: unknown): string => (typeof v === 'string' ? v : '');
   const findings = raw['findings'].filter(isRecord).map((f) => ({
-    id: String(f['id'] ?? ''),
-    target: String(f['target'] ?? ''),
+    id: strField(f['id']),
+    target: strField(f['target']),
     layer: (typeof f['layer'] === 'number' ? f['layer'] : 1) as 1 | 2 | 3 | 4 | 5 | 6,
-    severity: (f['severity'] === 'fail' ? 'fail' : 'warn') as 'fail' | 'warn',
-    code: String(f['code'] ?? ''),
-    detail: String(f['detail'] ?? ''),
+    severity: f['severity'] === 'fail' ? ('fail' as const) : ('warn' as const),
+    code: strField(f['code']),
+    detail: strField(f['detail']),
   }));
   return {
     schema: LIVE_AUDIT_SCHEMA,
@@ -141,6 +149,10 @@ export async function runLiveAuditCli(argv: readonly string[], deps: LiveAuditDe
     const opts = parseLiveAuditArgs(argv);
     if (opts.help) {
       out(LIVE_AUDIT_USAGE);
+      return 0;
+    }
+    if (opts.sample) {
+      out(`${JSON.stringify(SAMPLE_LIVE_ESTATE_MANIFEST, null, 2)}\n`);
       return 0;
     }
     if (!opts.manifestPath) {

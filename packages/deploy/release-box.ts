@@ -266,7 +266,7 @@ export function evaluateRestoreDrill(input: RestoreDrillInput): RestoreDrillVerd
   }
   if (input.requirePitr) {
     if (input.pgArchiveMode !== 'on') {
-      violations.push(`PITR required but live PG archive_mode=${String(input.pgArchiveMode ?? 'unknown')}`);
+      violations.push(`PITR required but live PG archive_mode=${input.pgArchiveMode ?? 'unknown'}`);
     }
     if ((input.pgArchiverFailedCount ?? 0) > 0) {
       violations.push(`PG WAL archiver has ${input.pgArchiverFailedCount} failed archival attempt(s)`);

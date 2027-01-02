@@ -274,13 +274,22 @@ export async function main(argv: readonly string[]): Promise<number> {
         import('../packages/vaccines/index.ts'), import('../packages/ui-verify/index.ts')]);
       const repoRes = vaccines.runRepoVaccines(targetRepo);
       const hostRes = vaccines.runVaccineSuite(vaccines.HOST_SCAR_VACCINES, vaccines.DEFAULT_HEALTHY_HOST_STATE);
+      const linuxHostRes = vaccines.runVaccineSuite(
+        vaccines.LINUX_PROD_HOST_VACCINES,
+        vaccines.DEFAULT_HEALTHY_LINUX_PROD_STATE,
+      );
       const uiState = scanUiParityState(targetRepo, { ...(tracePath ? { tracePath } : {}), requireEmbeddedHost: rest.includes('--require-embedded') });
       const uiRes = requireUi ? runUiParityVaccines(uiState) : runStaticUiParityVaccines(uiState);
-      const rows = [...repoRes.rows, ...uiRes.rows, ...hostRes.rows.map((row) => ({ ...row, source: 'host-fixture' }))];
+      const rows = [
+        ...repoRes.rows,
+        ...uiRes.rows,
+        ...hostRes.rows.map((row) => ({ ...row, source: 'host-fixture' })),
+        ...linuxHostRes.rows.map((row) => ({ ...row, source: 'linux-host-fixture' })),
+      ];
       const total = rows.length;
       const selfTestsPassed = rows.filter((r) => r.selfTestPassed).length;
       const targetPassed = rows.filter((r) => r.targetPassed).length;
-      const ok = repoRes.ok && uiRes.ok && hostRes.ok;
+      const ok = repoRes.ok && uiRes.ok && hostRes.ok && linuxHostRes.ok;
       process.stdout.write(`${JSON.stringify({ schema: 'bedrock.vaccines/1', total, selfTestsPassed, targetPassed, ok, rows }, null, 2)}\n`);
       return ok ? 0 : 1;
     }

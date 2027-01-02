@@ -75,7 +75,7 @@ export function evaluateBedrockLiveGuard(
   request: LiveGuardRequest,
 ): LiveGuardVerdict {
   if (!VALID_ACTIONS.has(request.action)) {
-    throw new Error(`Invalid live-guard action "${String(request.action)}"`);
+    throw new Error(`Invalid live-guard action "${request.action}"`);
   }
   const blastRadius: LiveGuardBlastRadius = request.action === 'read' ? 'LOW' : policy.blastRadius;
   const byHost = new Map(hosts.map((h) => [h.host, h]));

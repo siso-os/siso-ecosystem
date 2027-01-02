@@ -137,9 +137,10 @@ test('a component without provenance fails the public CLI', t => {
   assert.match(cli(repo, 1, 'ui-provenance', '.', '--json'), /UIHUB_PROVENANCE_MISSING/);
 });
 
-test('siso audit live exposes help and fails closed on missing or invalid manifests', t => {
+test('siso audit live exposes help, sample manifest, and fails closed on missing or invalid manifests', t => {
   const repo = makeTmp(t);
   assert.match(audit(repo, 0, 'live', '--help'), /siso\.live-estate\/1/);
+  assert.match(audit(repo, 0, 'live', '--sample'), /"schema":\s*"siso\.live-estate\/1"/);
   assert.match(audit(repo, 2, 'live'), /missing --manifest/);
   put(repo, { 'bad.json': { schema: 'wrong/1' } });
   assert.match(audit(repo, 2, 'live', '--manifest', 'bad.json'), /expected schema/);
