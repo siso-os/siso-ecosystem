@@ -1,0 +1,28 @@
+{
+  "patterns": [
+    "res.cookie($NAME, $VAL, { $$$ httpOnly: false $$$ })",
+    "cookies.set($NAME, $VAL, { $$$ httpOnly: false $$$ })",
+    "setCookie($CTX, $NAME, $VAL, { $$$ httpOnly: false $$$ })"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "explicitly setting httpOnly: false on a cookie lets client-side JavaScript read and exfiltrate it if XSS occurs",
+  "fix": "Set `httpOnly: true` for session and auth cookies, or keep non-sensitive UI preferences outside auth cookies.",
+  "bad": [
+    "res.cookie('session', token, { httpOnly: false, secure: true, sameSite: 'lax' });",
+    "cookies.set('sid', value, { path: '/', httpOnly: false });",
+    "setCookie(ctx, 'auth', token, { httpOnly: false, sameSite: 'strict' });"
+  ],
+  "good": [
+    "res.cookie('session', token, { httpOnly: true, secure: true, sameSite: 'lax' });",
+    "cookies.set('sid', value, { path: '/', httpOnly: true });"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

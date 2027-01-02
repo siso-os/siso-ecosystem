@@ -1,0 +1,30 @@
+{
+  "patterns": [
+    "Object.assign($TARGET, req.body)",
+    "Object.assign($TARGET, request.body)",
+    "Object.assign($TARGET, req.query)",
+    "Object.assign($TARGET, request.query)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "assigning req.body or req.query directly onto an object allows mass-assignment of privileged fields such as roles or balances",
+  "fix": "Validate input with a strict schema and copy only an explicit allowlist of permitted fields.",
+  "bad": [
+    "Object.assign(account, req.body);",
+    "Object.assign(profile, request.body);",
+    "Object.assign(filterState, req.query);",
+    "Object.assign(searchOpts, request.query);"
+  ],
+  "good": [
+    "Object.assign(account, { displayName: parsed.displayName, timezone: parsed.timezone });",
+    "Object.assign(defaults, validatedConfig);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

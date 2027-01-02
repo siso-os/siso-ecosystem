@@ -1,0 +1,28 @@
+{
+  "patterns": [
+    "{ $$$ rejectUnauthorized: false $$$ }",
+    "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'",
+    "process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0'"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "disabling TLS certificate verification allows man-in-the-middle attackers to intercept or spoof encrypted connections",
+  "fix": "Keep TLS certificate verification enabled and configure the expected CA bundle via `ca` or `NODE_EXTRA_CA_CERTS`.",
+  "bad": [
+    "const agent = new https.Agent({ keepAlive: true, rejectUnauthorized: false });",
+    "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';",
+    "process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';"
+  ],
+  "good": [
+    "const agent = new https.Agent({ keepAlive: true, rejectUnauthorized: true, ca: trustedCa });",
+    "const tlsSetting = process.env.NODE_TLS_REJECT_UNAUTHORIZED;"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

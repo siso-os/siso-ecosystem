@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "const token = Math.random().toString($$$)",
+    "const secret = Math.random().toString($$$)",
+    "const nonce = Math.random().toString($$$)",
+    "const apiKey = Math.random().toString($$$)",
+    "const sessionId = Math.random().toString($$$)",
+    "const csrfToken = Math.random().toString($$$)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "Math.random() is a predictable non-cryptographic PRNG and must not be used to generate tokens, secrets, nonces, or session identifiers",
+  "fix": "Generate security-sensitive values with `crypto.randomBytes(32).toString('hex')` or `crypto.randomUUID()`.",
+  "bad": [
+    "const token = Math.random().toString(36).slice(2);",
+    "const secret = Math.random().toString(16).slice(2);",
+    "const nonce = Math.random().toString(36);",
+    "const apiKey = Math.random().toString(36).substring(2);",
+    "const sessionId = Math.random().toString(36).slice(2);",
+    "const csrfToken = Math.random().toString(36).slice(2);"
+  ],
+  "good": [
+    "const token = randomBytes(32).toString('hex');",
+    "const jitterMs = Math.floor(Math.random() * 250);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}

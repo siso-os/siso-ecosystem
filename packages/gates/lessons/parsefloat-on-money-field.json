@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    "parseFloat($OBJ.amount)",
+    "parseFloat($OBJ.price)",
+    "parseFloat($OBJ.cents)",
+    "parseFloat($OBJ.balance)",
+    "Number.parseFloat($OBJ.amount)",
+    "Number.parseFloat($OBJ.price)"
+  ],
+  "needs": [],
+  "unless": [],
+  "message": "parsing monetary fields with parseFloat introduces binary IEEE-754 floating-point drift on decimal currency amounts",
+  "fix": "Store and parse money as integer minor units (for example cents) using an exact decimal-to-integer parser.",
+  "bad": [
+    "const subtotal = parseFloat(line.amount);",
+    "const unit = parseFloat(item.price);",
+    "const total = parseFloat(invoice.cents);",
+    "const remaining = parseFloat(ledger.balance);",
+    "const charge = Number.parseFloat(order.amount);",
+    "const fee = Number.parseFloat(plan.price);"
+  ],
+  "good": [
+    "const subtotalCents = parseMinorUnits(line.amount);",
+    "const ratio = parseFloat(metrics.cpuLoad);"
+  ],
+  "enforcement": "block",
+  "graduation": {
+    "verifiedAt": "2027-01-02",
+    "filesScanned": 1259,
+    "reposScanned": 1,
+    "falsePositives": 0,
+    "truePositives": 0
+  }
+}
