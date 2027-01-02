@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/harness.ts';
-import { auditTurn, shadow, symbolRecording } from './selection-audit.ts';
+import { auditTurn, DEFAULT_SHADOW_BPS, judgeShadow, shadow, shadowCanary, shadowSample, symbolRecording } from './selection-audit.ts';
 import { runSuite } from './suite.ts';
 import { buildSymbolMap, symbolCacheDir, writeSymbolMap } from './symbol-select.ts';
 
@@ -99,4 +99,68 @@ test('foreign runtimes and invalid recorded ranges cannot justify dropping a tes
     record(process.version, bad);
     assert.equal(symbolRecording(root), null);
   }
+});
+
+const names = (n: number, prefix = 'pkg/t'): string[] => Array.from({ length: n }, (_, i) => `${prefix}${String(i)}.test.ts`);
+
+test('the commit-seeded shadow sample is deterministic per seed, rotates across seeds and holds its 5% rate', () => {
+  const skipped = names(10_000);
+  const a = shadowSample(skipped, 'a'.repeat(40));
+  assert.deepEqual(shadowSample(skipped, 'a'.repeat(40)), a, 'a rerun of one head audits the same files');
+  assert.equal(DEFAULT_SHADOW_BPS, 500);
+  assert.ok(a.length >= 400 && a.length <= 600, `500 bps of 10000 should be about 500, got ${String(a.length)}`);
+  const b = new Set(shadowSample(skipped, 'b'.repeat(40)));
+  const overlap = a.filter((t) => b.has(t)).length;
+  assert.ok(overlap < a.length / 4, `a new head must audit other files (overlap ${String(overlap)} of ${String(a.length)})`);
+  assert.deepEqual(a, skipped.filter((t) => a.includes(t)), 'input order is kept');
+  assert.deepEqual(shadowSample(skipped, 'seed', 0), []);
+  assert.deepEqual(shadowSample(skipped, 'seed', 10_000), skipped);
+  for (const bad of [-1, 10_001, 1.5, Number.NaN]) assert.throws(() => shadowSample(skipped, 'seed', bad), RangeError);
+  assert.throws(() => shadowSample(skipped, '', 500), /non-empty/);
+});
+
+test('the uncached canary is ceil(n/8) of the sample, disjoint from the cached rest, stable per sample and rotating', () => {
+  assert.deepEqual(shadowCanary([]), { canary: [], cached: [] });
+  for (const [n, k] of [[1, 1], [8, 1], [9, 2], [16, 2], [17, 3], [80, 10]] as const) {
+    const sample = names(n);
+    const { canary, cached } = shadowCanary(sample);
+    assert.equal(canary.length, k, `${String(n)} files -> ${String(k)} canary`);
+    assert.equal(canary.length + cached.length, n);
+    assert.deepEqual([...canary, ...cached].toSorted(), sample.toSorted(), 'every sampled file is audited once');
+    assert.deepEqual(canary, sample.filter((f) => canary.includes(f)), 'input order is kept');
+    assert.deepEqual(shadowCanary(sample), { canary, cached });
+  }
+  const picks = new Set(Array.from({ length: 12 }, (_, i) => shadowCanary(names(16, `s${String(i)}/t`)).canary.map((f) => f.replace(/^s\d+\//, '')).join()));
+  assert.ok(picks.size > 1, 'the canary rotates with the sample');
+});
+
+test('judgeShadow fails on a false skip, names a cache gap, and never counts an audit that did not run fresh', () => {
+  const plan = { canary: ['c.test.ts'], cached: ['a.test.ts', 'b.test.ts'] };
+  const ok = (file: string, over: Partial<{ ok: boolean; fromCache: boolean; hadReceipt: boolean }> = {}) =>
+    ({ file, ok: true, fromCache: false, hadReceipt: false, ...over });
+  const green = judgeShadow(plan, [ok('c.test.ts'), ok('a.test.ts', { fromCache: true }), ok('b.test.ts')]);
+  assert.deepEqual({ ok: green.ok, lines: green.lines }, { ok: true, lines: [] });
+  const skip = judgeShadow(plan, [ok('c.test.ts'), ok('a.test.ts', { ok: false }), ok('b.test.ts')]);
+  assert.equal(skip.ok, false);
+  assert.deepEqual(skip.falseSkips, ['a.test.ts']);
+  assert.deepEqual(skip.cacheGaps, []);
+  const gap = judgeShadow(plan, [ok('c.test.ts', { ok: false, hadReceipt: true }), ok('a.test.ts'), ok('b.test.ts')]);
+  assert.deepEqual([gap.ok, gap.falseSkips, gap.cacheGaps], [false, ['c.test.ts'], ['c.test.ts']]);
+  assert.match(gap.lines.join('\n'), /observer missed/);
+  // Planted: a canary the cache served and a sampled file that never ran are audits that did not happen, not passes.
+  const served = judgeShadow(plan, [ok('c.test.ts', { fromCache: true }), ok('a.test.ts')]);
+  assert.deepEqual([served.ok, served.unaudited], [false, ['c.test.ts', 'b.test.ts']]);
+});
+
+test('a selector that drops a dependent test is caught by the shadow sample of what it skipped', () => {
+  const all = ['core/money.test.ts', 'core/tax.test.ts', 'ui/page.test.ts', 'ui/list.test.ts'];
+  // Planted selector bug: tax.test.ts imports the changed file but the graph lost the edge.
+  const selected = new Set(['core/money.test.ts']);
+  const skipped = all.filter((t) => !selected.has(t));
+  const sample = shadowSample(skipped, 'f'.repeat(40), 10_000);
+  const plan = shadowCanary(sample);
+  const runs = sample.map((file) => ({ file, ok: file !== 'core/tax.test.ts', fromCache: false, hadReceipt: false }));
+  const verdict = judgeShadow(plan, runs);
+  assert.equal(verdict.ok, false);
+  assert.deepEqual(verdict.falseSkips, ['core/tax.test.ts']);
 });

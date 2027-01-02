@@ -16,7 +16,7 @@
     "packages/cockpit/kit/*.ts!",
     "packages/kit/launcher.ts!",
     "packages/cachelint/public.ts!",
-    "packages/testloop/{reporter,fs-trace-hook,env-trace-hook,pure-sentinel,prove-fix}.ts!",
+    "packages/testloop/{reporter,fs-trace-hook,env-trace-hook,pure-sentinel,prove-fix,observe-hook}.ts!",
     "packages/deploy/{pull-deploy,release-gate,swarm-and-shadow}.ts!",
     "packages/teeth/{strict-test-assert,prove-anti-forge,supply-lock,workflow-credentials}.ts!",
     "packages/lint/oxlint-v22/refresh-known-rules.ts!",

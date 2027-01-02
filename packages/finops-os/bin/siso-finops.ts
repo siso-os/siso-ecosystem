@@ -9,9 +9,11 @@ import {
   MONEY_HARNESS_SCHEMA,
   REVENUE_CLOSE_SCHEMA,
   TAX_EINVOICE_SCHEMA,
+  BudgetExceeded,
   checkInvoiceSequence,
   checkLedger,
   createReferenceMoneyLedger,
+  dailyBudget,
   evaluateBudget,
   evaluateIdiotIndex,
   evaluateRevenueClose,
@@ -62,12 +64,14 @@ const USAGE = [
   '     | siso-finops harness   --config FILE [--json]',
   '     | siso-finops tax       --config FILE [--json]',
   '     | siso-finops close     --config FILE [--json]',
+  '     | siso-finops daily     --config FILE [--json]',
   '  budget     OK, WARN, THROTTLE or HARD_STOP for the spend so far',
   '  ledger     whole minor units, a currency on every amount, fresh exact exchange rates',
   '  reconcile  one bank day against the ledger, and invoice numbers without gaps',
   '  harness    adversarial money ledger invariant suite and Idiot-Index margin-floor gate',
   '  tax        regime-parameterized e-invoicing and indirect-tax invariant verifier',
   '  close      period-close trial balance, bank recon, lock immutability, and revenue schedules',
+  '  daily      replays a metered call log through the daily provider ceiling: what it admits and refuses, UTC day by day',
 ].join('\n');
 const ANY = /^[^\0]{0,500}$/,
   TOP = Number.MAX_SAFE_INTEGER;
@@ -113,8 +117,21 @@ interface Answer {
     | TaxEinvoiceReport
     | RevenueCloseReport
     | { readonly findings: readonly Finding[] }
+    | DailyReplay
     | { readonly ledger?: HarnessReport; readonly idiotIndex?: readonly IdiotIndexReport[]; readonly findings: readonly Finding[] };
   readonly lines: readonly string[];
+}
+/** One UTC day of a replayed call log: calls and units the ceiling admitted, and the calls it refused before they were paid. */
+interface DailyDay {
+  readonly day: string;
+  readonly admitted: number;
+  readonly units: number;
+  readonly refused: number;
+}
+interface DailyReplay {
+  readonly limit: number;
+  readonly days: readonly DailyDay[];
+  readonly refused: number;
 }
 const listed = (
   findings: readonly { readonly rule: string; readonly at: string; readonly message: string; readonly fix: string }[],
@@ -652,6 +669,52 @@ function close(s: Shape, raw: unknown): Answer {
   };
 }
 
+/** Replays a metered provider's call log through dailyBudget in time order. Red when the ceiling would have refused a call:
+ *  size the limit before it is set, or read back yesterday's log to see which calls a runaway would have been stopped at. */
+function daily(s: Shape, raw: unknown): Answer {
+  const o = s.obj(raw, '', ['limit', 'what', 'code', 'calls']);
+  const limit = s.int(o, 'limit', '', 1, TOP),
+    what = s.str(o, 'what', '', ANY),
+    code = s.str(o, 'code', '', ANY);
+  const calls = rows(s, o, 'calls', ['atMs', 'units', 'key'], (r, at) => ({
+    atMs: s.int(r, 'atMs', at, 0, TOP),
+    units: s.int(r, 'units', at, 0, TOP),
+    key: r['key'] === undefined ? undefined : s.str(r, 'key', at, ANY),
+  }));
+  const empty: DailyReplay = { limit, days: [], refused: 0 };
+  if (s.problems.length > 0) return { ok: false, body: empty, lines: [] };
+  let now = 0;
+  const guard = dailyBudget({ limit, what, code, nowMs: () => now }),
+    days = new Map<string, { admitted: number; units: number; refused: number }>(),
+    refusals: string[] = [];
+  for (const call of calls.toSorted((a, b) => a.atMs - b.atMs)) {
+    now = call.atMs;
+    const day = new Date(call.atMs).toISOString().slice(0, 10),
+      tally = days.get(day) ?? { admitted: 0, units: 0, refused: 0 },
+      before = guard.used();
+    days.set(day, tally);
+    try {
+      guard.admit(call.units, call.key);
+      tally.admitted++;
+      tally.units += guard.used() - before;
+    } catch (e) {
+      if (!(e instanceof BudgetExceeded)) throw e;
+      tally.refused++;
+      refusals.push(`  refused ${new Date(call.atMs).toISOString()} ${String(call.units)} units${call.key === undefined ? '' : ` (${call.key})`}: ${e.code}`);
+    }
+  }
+  const list = [...days].map(([day, t]): DailyDay => ({ day, ...t }));
+  return {
+    ok: refusals.length === 0,
+    body: { limit, days: list, refused: refusals.length },
+    lines: [
+      `daily: ${refusals.length === 0 ? 'clean' : `${String(refusals.length)} calls refused`}, ceiling ${String(limit)} units a UTC day`,
+      ...list.map((d) => `  ${d.day}  admitted ${String(d.admitted)} calls, ${String(d.units)} units, refused ${String(d.refused)}`),
+      ...refusals,
+    ],
+  };
+}
+
 export function main(
   argv: readonly string[],
   write: (text: string) => void = (t) => {
@@ -673,7 +736,8 @@ export function main(
       read = shape();
     if (Number.isNaN(nowMs)) throw new Error('--now is not a time');
     if (
-      (verb !== 'budget' && verb !== 'ledger' && verb !== 'reconcile' && verb !== 'harness' && verb !== 'tax' && verb !== 'close') ||
+      (verb !== 'budget' && verb !== 'ledger' && verb !== 'reconcile' && verb !== 'harness' && verb !== 'tax' && verb !== 'close' &&
+        verb !== 'daily') ||
       extra.length > 0 ||
       values.config === undefined
     ) {
@@ -692,7 +756,9 @@ export function main(
                 ? harness(read, raw)
                 : verb === 'tax'
                   ? tax(read, raw)
-                  : close(read, raw);
+                  : verb === 'daily'
+                    ? daily(read, raw)
+                    : close(read, raw);
     // A config with a problem is refused whole: an answer from half-read input would mislead.
     const ok = answer.ok && read.problems.length === 0;
     const body = read.problems.length > 0 ? { problems: read.problems } : answer.body,

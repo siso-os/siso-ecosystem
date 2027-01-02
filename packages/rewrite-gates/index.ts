@@ -1,5 +1,6 @@
 // Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the pack itself, the P0
-// strangler-seam-first gate, and the four v2.2 structural gates (orphan migrations, schema-key alignment, systemd deploy contract, client-route wire).
+// strangler-seam-first gate, the four v2.2 structural gates (orphan migrations, schema-key alignment, systemd deploy contract, client-route wire)
+// and the proof-tier gate (UNIT_ONLY / LOOPBACK_PG16 / LIVE_PROVEN with a live receipt).
 export * from './types.ts';
 export { listFiles, readTree, DEFAULT_SKIP_DIRS } from './fs-walk.ts';
 export type { WalkOptions } from './fs-walk.ts';
@@ -9,6 +10,7 @@ export * from './non-superuser-pg-gate.ts';
 export * from './elite-rules-coverage-gate.ts';
 export * from './kit-drift-guard.ts';
 export * from './oss-leak-scan.ts';
+export * from './proof-tier-gate.ts';
 export {
   DEFAULT_SYSTEMD_OPTIONS, checkOrphanMigrations, checkOrphanMigrationsAt, checkRouteWire, checkRouteWireAt, checkSchemaKeyAlign,
   checkSchemaKeyAlignAt, checkSystemdContract, checkSystemdContractAt, clientCalls, extractStrings, manifestRoutes, normalizePath,
